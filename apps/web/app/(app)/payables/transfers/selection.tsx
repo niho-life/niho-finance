@@ -55,12 +55,12 @@ export function TransferToggle({
       ) : null}
       {part === "pick" ? null : disabled ? (
         <span id={hint} className="min-w-0 text-muted">
-          {unavailable ? (
+          {unavailable?.settingsHref ? (
             <Link className="break-words underline" href={unavailable.settingsHref}>
               {unavailable.problem}
             </Link>
           ) : (
-            "振込できません"
+            (unavailable?.problem ?? "振込できません")
           )}
         </span>
       ) : previous ? (

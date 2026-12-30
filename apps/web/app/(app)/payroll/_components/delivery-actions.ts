@@ -14,7 +14,7 @@ import { authorizeAction } from "@/lib/authz";
 import { attemptPayroll } from "../_lib/errors";
 
 export async function publishDeliveryAction(input: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await publishPayrollDelivery(getPrismaClient(), input, { actor: await actor() });
@@ -25,7 +25,7 @@ export async function publishDeliveryAction(input: unknown) {
 }
 
 export async function revokeDeliveryAction(input: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await revokePayrollDelivery(getPrismaClient(), input, { actor: await actor() });
@@ -36,7 +36,7 @@ export async function revokeDeliveryAction(input: unknown) {
 }
 
 export async function recordHandoffAction(input: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await recordPayrollHandoff(getPrismaClient(), input, { actor: await actor() });
@@ -46,7 +46,7 @@ export async function recordHandoffAction(input: unknown) {
 }
 
 export async function undoHandoffAction(id: string) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await undoPayrollHandoff(getPrismaClient(), id, { actor: await actor() });
@@ -56,7 +56,7 @@ export async function undoHandoffAction(id: string) {
 }
 
 export async function remindDeliveryAction(input: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await remindUnreadPayrollDeliveries(getPrismaClient(), input, { actor: await actor() });

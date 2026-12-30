@@ -74,33 +74,33 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/invoices/[id]/pdf/route.ts": '"accountant"',
   "(app)/invoices/preview/pdf/route.ts": '"accountant", { json: true, registerFirstOwner: false }',
   "(app)/invoices/[id]/receipt/pdf/route.ts": '"accountant"',
-  "(app)/payroll/annual/labor/[id]/export/route.ts": '"accountant"',
-  "(app)/payroll/annual/filings/csv/route.ts": '"accountant"',
-  "(app)/payroll/bonus/[id]/payslips/[employeeId]/pdf/route.ts": '"accountant"',
-  "(app)/payroll/employees/onboarding/attachments/[id]/[kind]/route.ts": '"accountant"',
-  "(app)/payroll/employees/onboarding/filings/[employeeId]/[kind]/route.ts": '"accountant"',
+  "(app)/payroll/annual/labor/[id]/export/route.ts": '"payroll"',
+  "(app)/payroll/annual/filings/csv/route.ts": '"payroll"',
+  "(app)/payroll/bonus/[id]/payslips/[employeeId]/pdf/route.ts": '"payroll"',
+  "(app)/payroll/employees/onboarding/attachments/[id]/[kind]/route.ts": '"payroll"',
+  "(app)/payroll/employees/onboarding/filings/[employeeId]/[kind]/route.ts": '"payroll"',
   "(app)/sales/pdf/route.ts": '"accountant"',
   "(app)/sales/receipts/[id]/pdf/route.ts": '"accountant"',
-  "(app)/payroll/runs/[id]/csv/route.ts": '"accountant"',
-  "(app)/payroll/runs/[id]/payslips/[employeeId]/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/[employeeId]/report/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/[employeeId]/slip/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/csv/download/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/fees/csv/download/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/fees/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/summary/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/totals/pdf/route.ts": '"accountant"',
-  "(app)/payroll/year-end/[year]/[employeeId]/files/[id]/route.ts": '"accountant"',
-  "(app)/payroll/year-end/[year]/[employeeId]/ledger/pdf/route.ts": '"accountant"',
+  "(app)/payroll/runs/[id]/csv/route.ts": '"payroll"',
+  "(app)/payroll/runs/[id]/payslips/[employeeId]/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/[employeeId]/report/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/[employeeId]/slip/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/csv/download/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/fees/csv/download/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/fees/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/summary/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/totals/pdf/route.ts": '"payroll"',
+  "(app)/payroll/year-end/[year]/[employeeId]/files/[id]/route.ts": '"payroll"',
+  "(app)/payroll/year-end/[year]/[employeeId]/ledger/pdf/route.ts": '"payroll"',
   "(app)/entries/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "(app)/reports/aging/confirmation/route.ts": '"viewer"',
   "(app)/reports/export/route.ts": '"viewer"',
   "(app)/settings/audit-log/export/route.ts": '"owner", { registerFirstOwner: false }',
   "(app)/settings/export/package/download/route.ts": '"viewer"',
   "(app)/settings/export/download/route.ts": "downloadMinimum(request)",
-  "(app)/payroll/withholding/csv/route.ts": '"accountant"',
-  "(app)/payroll/employees/[id]/retirement/pdf/route.ts": '"accountant"',
-  "(app)/payroll/employees/[id]/terms/[version]/route.ts": '"accountant"',
+  "(app)/payroll/withholding/csv/route.ts": '"payroll"',
+  "(app)/payroll/employees/[id]/retirement/pdf/route.ts": '"payroll"',
+  "(app)/payroll/employees/[id]/terms/[version]/route.ts": '"payroll"',
   "me/payslips/terms/[id]/route.ts": '"employee", { allowPayrollOnly: true }',
   "me/preapprovals/[id]/attachment/route.ts": '"employee"',
   "me/year-end/[year]/files/[id]/route.ts": '"employee"',
@@ -269,7 +269,9 @@ describe("Server Actions authorize first (23 §3.1)", () => {
                 ? '"employee"'
                 : VIEWER_ACTIONS[name]?.includes(label)
                   ? '"viewer"'
-                  : '"accountant"';
+                  : name.startsWith("(app)/payroll/")
+                    ? '"payroll"'
+                    : '"accountant"';
           expect(guardArguments(fn, source, "authorizeAction"), label).toBe(expected);
         }
       });
@@ -306,5 +308,37 @@ describe("routes authorize first (23 §3.2)", () => {
         expect(guardArguments(fn, source, "authorizeRoute"), fn.name?.text).toBe(expected);
       }
     });
+  }
+});
+
+describe("payroll pages and inline actions", () => {
+  for (const file of filesUnder(appDir)) {
+    const name = relative(file);
+    const source = parse(file);
+    const payroll = name.startsWith("(app)/payroll/");
+    if (payroll && name.endsWith("/page.tsx")) {
+      it(name, () => {
+        const page = exportedFunctions(source).find((fn) =>
+          fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword),
+        );
+        const first = page?.body?.statements[0]?.getText(source);
+        expect(first).toMatch(/^await requirePageRole\("(payroll|owner)"\)/);
+      });
+    }
+    function visit(node: ts.Node) {
+      if (ts.isBlock(node) && node.statements[0]?.getText(source).match(/^["']use server["']/)) {
+        it(`${name} inline action`, () => {
+          const guard = node.statements[1]?.getText(source);
+          expect(guard).toMatch(
+            /^(const (?:denied|actor) = )?await authorize(Action)?\("(viewer|accountant|employee|owner|payroll)"\)/,
+          );
+          if (payroll) expect(guard).toMatch(/"(payroll|owner)"/);
+          if (guard?.includes("authorizeAction"))
+            expect(node.statements[2]?.getText(source)).toMatch(/^if \(denied\) return denied/);
+        });
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
   }
 });

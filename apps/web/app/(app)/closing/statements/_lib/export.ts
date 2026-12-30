@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   getSetupProgress,
@@ -192,7 +193,7 @@ export async function exportStatements(request: Request): Promise<Response> {
   if (!(await getSetupProgress(prisma)).ready) redirect("/setup");
 
   const params = new URL(request.url).searchParams;
-  const source = await loadFinancialStatementsSource(prisma);
+  const source = await loadFinancialStatementsSource(prisma, await payrollVisibility());
   const named = yearOfParam(source.fiscalYears, params.get("fy") ?? undefined);
   const year = named ?? defaultStatementsYear(source.fiscalYears, todayInJapan());
   if (!year) redirect("/settings/fiscal-years");

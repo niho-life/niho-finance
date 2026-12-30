@@ -10,7 +10,7 @@ function cell(value: string | bigint | null) {
 }
 
 export async function GET(request: Request) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const url = new URL(request.url);
   const value = url.searchParams.get("year");

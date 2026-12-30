@@ -12,7 +12,7 @@ import { authorizeAction } from "@/lib/authz";
 import { attemptPayroll } from "../_lib/errors";
 
 export async function requestYearEndAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     const count = await requestYearEndSubmissions(getPrismaClient(), values, {
@@ -24,7 +24,7 @@ export async function requestYearEndAction(values: unknown) {
 }
 
 export async function reviewYearEndAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await finishYearEndReview(getPrismaClient(), values, { actor: await actor() });
@@ -34,7 +34,7 @@ export async function reviewYearEndAction(values: unknown) {
 }
 
 export async function saveSettlementSettingAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await saveYearEndSettlementSetting(getPrismaClient(), values, { actor: await actor() });

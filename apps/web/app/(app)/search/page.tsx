@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   isSearchKind,
   searchAll,
@@ -86,6 +87,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
     body = <p className="text-[13px] text-muted">{SEARCH_HINT}</p>;
   } else if (kind) {
     const result = await searchKind(prisma, q, kind, {
+      ...(await payrollVisibility()),
       page: Number.isFinite(requestedPage) ? requestedPage : 1,
     });
     const group = groupView(
@@ -108,7 +110,11 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
         </GroupSection>
       );
   } else {
-    const view = searchView(await searchAll(prisma, q), SEARCH_KIND_LABELS, SEARCH_PER_KIND);
+    const view = searchView(
+      await searchAll(prisma, q, await payrollVisibility()),
+      SEARCH_KIND_LABELS,
+      SEARCH_PER_KIND,
+    );
     body =
       view.groups.length === 0 ? (
         <p className="text-[14px] text-muted">{noHitsMessage(q)}</p>

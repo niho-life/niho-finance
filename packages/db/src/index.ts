@@ -816,6 +816,7 @@ export {
   OWNER_ONLY_MESSAGE,
   registerFirstOwner,
   resolveUserAccess,
+  canHandlePayroll,
   roleAtLeast,
   setUserActive,
   UNREGISTERED_USER_MESSAGE,

@@ -87,7 +87,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             },
             options,
           );
-          const first = await loadCashPlan(tx);
+          const first = await loadCashPlan(tx, undefined, undefined, 12, { payrollDetail: true });
           expect(first.lines[0]).toMatchObject({ timing: 3, partnerId: partner.id });
           expect(first.view.movements).toEqual(
             expect.arrayContaining([
@@ -117,7 +117,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             },
             options,
           );
-          const updated = await loadCashPlan(tx);
+          const updated = await loadCashPlan(tx, undefined, undefined, 12, { payrollDetail: true });
           const plannedSalary = (plan: typeof first) =>
             plan.view.movements.find(
               ({ key, profitMonth, segmentId }) =>
@@ -154,7 +154,9 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             insured: true,
           } as const;
           const hireLine = await saveCashPlanLine(tx, null, hire, options);
-          const before = await loadCashPlan(tx, "2026-12-31");
+          const before = await loadCashPlan(tx, "2026-12-31", undefined, 12, {
+            payrollDetail: true,
+          });
           expect(before.view.movements).toContainEqual(
             expect.objectContaining({
               key: `manual:${hireLine}:employer`,
@@ -171,7 +173,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
           const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
           vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
           await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2027-01-31" }, options);
-          const closed = await loadCashPlan(tx);
+          const closed = await loadCashPlan(tx, undefined, undefined, 12, { payrollDetail: true });
           expect(closed.view.columns[0]).toMatchObject({
             key: "2026-12",
             actual: true,

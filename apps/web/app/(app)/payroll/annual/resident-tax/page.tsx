@@ -15,7 +15,7 @@ export default async function ResidentTaxPage({
 }: {
   searchParams: Promise<{ year?: string; view?: string }>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { year: query, view } = await searchParams;
   const paymentsView = view === "payments";
   const selected = typeof query === "string" && /^[2-9]\d{3}$/.test(query) ? Number(query) : null;

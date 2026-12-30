@@ -1,3 +1,4 @@
+import { payrollEntrySelect, payrollRedactions, type PayrollVisibility } from "./payroll-privacy";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
@@ -179,7 +180,11 @@ export async function listBookComments(db: Db, target: CommentTarget, targetId: 
 
 export type BookCommentThread = Awaited<ReturnType<typeof listBookComments>>[number];
 
-export async function loadCommentActions(db: Db, role: UserRole): Promise<ActionItem[]> {
+export async function loadCommentActions(
+  db: Db,
+  role: UserRole,
+  options: PayrollVisibility = {},
+): Promise<ActionItem[]> {
   if (role === "employee") return [];
   const roots = await db.comment.findMany({
     where: { threadId: null, resolvedAt: null },
@@ -202,7 +207,7 @@ export async function loadCommentActions(db: Db, role: UserRole): Promise<Action
   const [entries, documents, fiscalYears] = await Promise.all([
     db.journalEntry.findMany({
       where: { id: { in: ids("entry") } },
-      select: { id: true, description: true },
+      select: { ...payrollEntrySelect, description: true },
     }),
     db.document.findMany({
       where: { id: { in: ids("document") }, discardedAt: null },
@@ -213,7 +218,10 @@ export async function loadCommentActions(db: Db, role: UserRole): Promise<Action
       select: { id: true, no: true },
     }),
   ]);
-  const entryNames = new Map(entries.map(({ id, description }) => [id, description]));
+  const labels = await payrollRedactions(db, entries, role === "viewer" ? {} : options);
+  const entryNames = new Map(
+    entries.map(({ id, description }) => [id, labels.get(id) ?? description]),
+  );
   const documentNames = new Map(
     documents.map(({ id, originalName }) => [id, originalName ?? "証憑"]),
   );

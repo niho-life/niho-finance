@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   fromDbDate,
   listManualOpenTrades,
@@ -503,6 +504,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
           "general",
           undefined,
           rows.flatMap((row) => row.transferRefs ?? [row.id]),
+          await payrollVisibility(),
         )
       : null;
   const table = rows.length ? (

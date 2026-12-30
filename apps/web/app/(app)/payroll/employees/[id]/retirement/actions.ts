@@ -7,13 +7,13 @@ import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
 export async function previewRetirementAction(employeeId: string, form: FormData) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(() => previewRetirement(getPrismaClient(), parseId(employeeId), formValues(form)));
 }
 
 export async function postRetirementAction(employeeId: string, form: FormData) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => {
     const row = await postRetirement(

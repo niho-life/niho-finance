@@ -24,7 +24,7 @@ export default async function FilingsPage({
 }: {
   searchParams: Promise<{ year?: string }>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const query = (await searchParams).year;
   const year =
     typeof query === "string" && /^[2-9]\d{3}$/.test(query)

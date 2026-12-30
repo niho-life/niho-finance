@@ -155,7 +155,7 @@ export async function recordHandoverDirectDownload(
 /** `requested`: a job was asked to make the package. Returns the new request id. */
 export async function recordHandoverRequest(
   db: Db,
-  input: HandoverPeriodInput & { estimateBytes: number },
+  input: HandoverPeriodInput & { estimateBytes: number; payrollDetail?: boolean },
   options: { actor: string; requestId?: string },
 ): Promise<string> {
   const requestId = options.requestId ?? newId();
@@ -172,6 +172,7 @@ export async function recordHandoverRequest(
       from: input.from,
       to: input.to,
       includeDocuments: input.includeDocuments,
+      payrollDetail: input.payrollDetail === true,
       estimateBytes: input.estimateBytes,
     },
   });
@@ -241,6 +242,7 @@ export interface HandoverRequest {
   from: CalendarDate;
   to: CalendarDate;
   includeDocuments: boolean;
+  payrollDetail: boolean;
   estimateBytes: number;
   state: HandoverRequestState;
   /** The storage key of a made package. */
@@ -298,6 +300,7 @@ function resolveRequest(
     from,
     to,
     includeDocuments: after.includeDocuments === true,
+    payrollDetail: after.payrollDetail !== false,
     estimateBytes: count(after.estimateBytes) ?? 0,
     state: ready ? "ready" : failed ? "failed" : stale ? "stale" : "pending",
     key: ready ? text(finishedAfter.key) : null,

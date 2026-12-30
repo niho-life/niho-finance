@@ -652,11 +652,13 @@ export function ActionList({
                     >
                       {label}
                     </ButtonLink>
+                  ) : !row && !item.calendarId ? (
+                    <span className="text-sm text-muted">{label}</span>
                   ) : (
                     <Button
                       size="sm"
                       variant="primary"
-                      disabled={busy || (!row && !item.calendarId)}
+                      disabled={busy}
                       onClick={() => primary(item, row)}
                       className="max-w-full whitespace-normal"
                     >

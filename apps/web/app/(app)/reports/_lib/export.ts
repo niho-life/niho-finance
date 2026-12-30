@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   getSetupProgress,
@@ -46,7 +47,7 @@ import {
 } from "@niho-finance/reports";
 import { redirect } from "next/navigation";
 import { createElement, type ReactElement } from "react";
-import { currentUser } from "@/lib/authz";
+
 import { actor } from "@/lib/actor";
 import { csvResponse, pdfResponse } from "@/lib/pdf/download";
 import { renderPdf } from "@/lib/pdf/render";
@@ -231,7 +232,12 @@ async function outputOf(
     }
     case "cashflow": {
       if (params.budget) {
-        const budget = buildBudgetComparison(source, period, await loadBudget());
+        const budget = buildBudgetComparison(
+          source,
+          period,
+          await loadBudget(),
+          await payrollVisibility(),
+        );
         if (!budget.hasBudget) return null;
         const monthly = params.budgetMonthly;
         return {
@@ -241,8 +247,8 @@ async function outputOf(
         };
       }
       if (params.cashPlan) {
-        const [plan, user] = await Promise.all([loadPlan(), currentUser()]);
-        const readOnly = user.state === "unregistered" || user.role === "viewer";
+        const [plan, visibility] = await Promise.all([loadPlan(), payrollVisibility()]);
+        const readOnly = !visibility.payrollDetail;
         return {
           name: `cash-plan-${params.cashPlanMode}`,
           csv: () => [
@@ -449,7 +455,9 @@ export async function exportReport(request: Request): Promise<Response> {
     return notFound("書き出す帳簿が見つかりません。会計帳簿の「CSV」「PDF」から書き出します。");
   }
 
+  const visibility = await payrollVisibility();
   const source = await loadReportSource(prisma, {
+    ...visibility,
     evidence: tab === "journal" || (tab === "ledger" && url.searchParams.get("view") === "cash"),
     evidenceCandidates: tab === "journal" && url.searchParams.get("review") === "missing",
   });
@@ -466,7 +474,7 @@ export async function exportReport(request: Request): Promise<Response> {
     () => loadWalletStatus(prisma, { through: period.to }),
     today,
     (start, days) => loadCashflowInputs(prisma, { start, days }),
-    () => loadCashPlan(prisma, today, source),
+    () => loadCashPlan(prisma, today, source, 12, visibility),
     () => loadFrozenBudget(prisma, period.fiscalYear.id),
     () => loadSegmentAllocation(prisma, period.fiscalYear.id),
   );

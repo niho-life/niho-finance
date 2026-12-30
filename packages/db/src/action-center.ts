@@ -25,6 +25,7 @@ import {
   filingCalendarSection,
   FILING_PREPARATION_KEYS,
   isPayrollCalendarItem,
+  visibleDeadline,
   laborNoticeCalendarHref,
 } from "./calendar";
 import { loadCommentActions } from "./comments";
@@ -310,6 +311,7 @@ export async function loadActionCenter(
   db: Db,
   today: CalendarDate,
   options: {
+    payrollDetail?: boolean;
     commentRole?: UserRole;
     notificationFailures?: number;
     expenseApprovalActorId?: string | undefined;
@@ -318,7 +320,9 @@ export async function loadActionCenter(
     timestamp?: TimestampSettings | null;
   } = {},
 ) {
-  const comments = options.commentRole ? await loadCommentActions(db, options.commentRole) : [];
+  const comments = options.commentRole
+    ? await loadCommentActions(db, options.commentRole, options)
+    : [];
   if (options.commentRole === "viewer") {
     const items = comments.sort(compareActionItems);
     return { items, waiting: [], ...summarizeActionItems(items) };
@@ -526,7 +530,7 @@ export async function loadActionCenter(
   );
 
   const invoiceTargets = invoices.filter((invoice) => (invoice.balance ?? 0n) > 0n);
-  const matchedWithdrawals = await loadOutgoingMatches(db, today);
+  const matchedWithdrawals = await loadOutgoingMatches(db, today, options);
   const outgoingTargets = new Set(
     [...matchedWithdrawals.values()].flatMap((items) =>
       items
@@ -628,19 +632,19 @@ export async function loadActionCenter(
         : [];
     }),
   );
-  const [settings, employeeCount, ...work] = await Promise.all([
-    getPayrollSettings(db),
-    db.employee.count(),
-    onboardingActionItems(db),
-    payrollDeliveryActionItems(db),
-    residentTaxActionItems(db),
-    payrollRevisionActionItems(db, today),
-    yearEndReviewActionItems(db),
-  ]);
-  const items: ActionItem[] = [
-    ...work.flat(),
-    ...payrollTableActionItems(today, settings, employeeCount > 0),
-  ];
+  const items: ActionItem[] = [];
+  if (options.payrollDetail) {
+    const [settings, employeeCount, ...work] = await Promise.all([
+      getPayrollSettings(db),
+      db.employee.count(),
+      onboardingActionItems(db),
+      payrollDeliveryActionItems(db),
+      residentTaxActionItems(db),
+      payrollRevisionActionItems(db, today),
+      yearEndReviewActionItems(db),
+    ]);
+    items.push(...work.flat(), ...payrollTableActionItems(today, settings, employeeCount > 0));
+  }
   const sendFailures = await db.documentMailSchedule.findMany({
     where: {
       status: "failed",
@@ -745,6 +749,22 @@ export async function loadActionCenter(
   for (const line of lines) {
     if (matchedDeposits.has(line.id)) continue;
     const outgoing = matchedWithdrawals.get(line.id) ?? [];
+    if (outgoing.some((item) => item.restricted)) {
+      items.push({
+        key: `outgoing:${line.id}`,
+        kind: "payment",
+        category: "payment",
+        date: fromDbDate(line.txnDate),
+        title: "給与の支払",
+        status: "給与を扱う人が照合します",
+        amount: line.amount,
+        label: outgoing.length > 1 ? "候補を確認" : "給与を扱う人が照合します",
+        ...(outgoing.length > 1
+          ? { href: `/payables/match?statement=${encodeURIComponent(line.id)}` }
+          : {}),
+      });
+      continue;
+    }
     if (outgoing.length === 1) {
       const match = outgoing[0]!;
       items.push({
@@ -1119,7 +1139,7 @@ export async function loadActionCenter(
     });
   }
   items.push(...contractActions);
-  if (options.commentRole === "owner" || options.commentRole === "accountant") {
+  if (options.payrollDetail) {
     items.push(...(await payrollUnconfirmedActions(db, today)));
     for (const { employee, changeRequestId } of await listProfileChanges(db)) {
       items.push({
@@ -1168,6 +1188,7 @@ export async function loadActionCenter(
     });
   }
   for (const item of deadlines) {
+    if (!visibleDeadline(item, options.payrollDetail)) continue;
     if (item.ruleKey && outgoingTargets.has(`payroll_tax:${item.id}`)) continue;
     const contractHref = serviceContractCalendarHref(item.ruleKey);
     if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
@@ -1212,7 +1233,11 @@ export async function loadActionCenter(
                 : contractHref
                   ? "契約を開く"
                   : "完了にする",
-      ...(href ? { href } : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+      ...(payroll && !options.payrollDetail
+        ? { label: "給与を扱う人が確かめます" }
+        : href
+          ? { href }
+          : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }
   for (const wallet of wallets) {

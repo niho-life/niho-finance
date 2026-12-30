@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { loadReportSource, todayInJapan } from "@niho-finance/db";
 import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import {
@@ -234,7 +235,11 @@ export function ledgerSplitLabels(source: ReportSource, params: ReportParams) {
 /** The book and today, read once per request (the frame and the page share it). */
 export const loadReports = cache(async (evidence = false, evidenceCandidates = false) => {
   const prisma = await db();
-  const source = await loadReportSource(prisma, { evidence, evidenceCandidates });
+  const source = await loadReportSource(prisma, {
+    ...(await payrollVisibility()),
+    evidence,
+    evidenceCandidates,
+  });
   return { prisma, source, today: todayInJapan() };
 });
 

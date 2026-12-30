@@ -24,7 +24,7 @@ const COLUMNS = {
 };
 
 export default async function PayrollAnnualPage() {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const today = todayInJapan();
   const { year, month } = dateParts(today);
   const statementsYear = month <= 3 ? year - 1 : year;

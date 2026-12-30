@@ -34,8 +34,8 @@ export default async function OnboardingManagementPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePageRole("accountant");
-  const user = await authorize("accountant");
+  await requirePageRole("payroll");
+  const user = await authorize("payroll");
   const params = await searchParams;
   const startRequest = params.request === "1";
   const prisma = await db();

@@ -25,6 +25,7 @@ export interface UserRowView {
   email: string;
   name: string | null;
   role: UserRole;
+  payrollAccess: boolean;
   isActive: boolean;
   invited: boolean;
   employeeId: string | null;
@@ -110,6 +111,8 @@ function EditUserSheet({
 }) {
   const id = useId();
   const toast = useToast();
+  const [role, setRole] = useState<UserRole>(user.role);
+  const [initialAccess, setInitialAccess] = useState(user.payrollAccess);
   const [confirming, setConfirming] = useState(false);
   const [activeError, setActiveError] = useState<string | null>(null);
   const [activePending, startTransition] = useTransition();
@@ -126,6 +129,7 @@ function EditUserSheet({
       return updateUserAction(user.id, {
         name: text("name"),
         role,
+        payrollAccess: data.get("payrollAccess") === "on",
         ...(data.has("defaultSegmentId") ? { defaultSegmentId: text("defaultSegmentId") } : {}),
         managerId: text("managerId", user.managerId ?? ""),
       });
@@ -176,7 +180,15 @@ function EditUserSheet({
               <Input id={`${id}-name`} name="name" defaultValue={user.name ?? ""} maxLength={40} />
             </FormField>
             <FormField label="役割" htmlFor={`${id}-role`} error={error?.fieldErrors.role}>
-              <Select id={`${id}-role`} name="role" defaultValue={user.role}>
+              <Select
+                id={`${id}-role`}
+                name="role"
+                value={role}
+                onChange={(event) => {
+                  setInitialAccess(false);
+                  setRole(event.target.value as UserRole);
+                }}
+              >
                 {roleOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -184,6 +196,7 @@ function EditUserSheet({
                 ))}
               </Select>
             </FormField>
+            <PayrollAccess role={role} checked={initialAccess} />
             {isSelf && user.role === "owner" ? (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" name="confirmRole" />
@@ -233,7 +246,11 @@ function EditUserSheet({
           <dl className="space-y-3 text-sm">
             <div>
               <dt className="text-muted">役割</dt>
-              <dd>{roleOptions.find((option) => option.value === user.role)?.label}</dd>
+              <dd>
+                {user.role === "accountant" && user.payrollAccess
+                  ? "経理・給与"
+                  : roleOptions.find((option) => option.value === user.role)?.label}
+              </dd>
             </div>
             {organizationFields.map(({ key, label }) => (
               <div key={key}>
@@ -281,6 +298,7 @@ function AddUserSheet({
   onAdded: (email: string) => void;
 }) {
   const id = useId();
+  const [role, setRole] = useState<UserRole>("viewer");
   const [url, setUrl] = useState(appUrl);
   const [urlInformed, setUrlInformed] = useState(false);
   const [iapAllowed, setIapAllowed] = useState(false);
@@ -371,7 +389,12 @@ function AddUserSheet({
             </InfoButton>
           }
         >
-          <Select id={`${id}-role`} name="role" defaultValue="viewer">
+          <Select
+            id={`${id}-role`}
+            name="role"
+            value={role}
+            onChange={(event) => setRole(event.target.value as UserRole)}
+          >
             {roleOptions.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -379,6 +402,7 @@ function AddUserSheet({
             ))}
           </Select>
         </FormField>
+        <PayrollAccess role={role} checked={false} />
         {error && Object.keys(error.fieldErrors).length === 0 ? <FormError error={error} /> : null}
       </form>
     </Sheet>
@@ -550,7 +574,11 @@ export function UsersTable({
                   <span className="block break-words text-xs text-muted">{employeeLabel}</span>
                 )}
               </Td>
-              <Td>{roleOptions.find((option) => option.value === user.role)?.label}</Td>
+              <Td>
+                {user.role === "accountant" && user.payrollAccess
+                  ? "経理・給与"
+                  : roleOptions.find((option) => option.value === user.role)?.label}
+              </Td>
               {organizationFields.map(({ key, label }) => (
                 <Td key={key} label={label} sm="hide">
                   {options[key].find((option) => option.value === user[key])?.label ?? (
@@ -670,5 +698,20 @@ function DefaultApproverSheet({
         {error ? <FormError error={error} /> : null}
       </form>
     </Sheet>
+  );
+}
+
+function PayrollAccess({ role, checked }: { role: UserRole; checked: boolean }) {
+  if (role === "owner") return <p>管理者は給与を扱えます</p>;
+  if (role !== "accountant") return null;
+  return (
+    <div>
+      <label>
+        <input type="checkbox" name="payrollAccess" defaultChecked={checked} /> 給与を扱う
+      </label>
+      <p className="text-sm text-muted">
+        オフの場合、給与の画面と個人の支給額は見えません。会社全体の合計と、口座の明細に載る振込先の名前は見えます。手で書いた摘要はそのまま見えます
+      </p>
+    </div>
   );
 }

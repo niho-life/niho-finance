@@ -1,3 +1,4 @@
+import { payrollSearchScope, type PayrollVisibility } from "./payroll-privacy";
 import {
   normalizeInvoiceRegistrationNumber,
   normalizeText,
@@ -207,12 +208,28 @@ function withMatches(arms: Prisma.Sql[], select: Prisma.Sql): Prisma.Sql {
   return Prisma.sql`WITH "m" AS (${Prisma.join(arms, " UNION ")}) ${select}`;
 }
 
-function entrySql(query: ParsedSearchQuery, pattern: string | null): KindSql {
+function entrySql(
+  query: ParsedSearchQuery,
+  pattern: string | null,
+  visibleIds?: string[],
+): KindSql {
+  const visible = visibleIds
+    ? Prisma.sql`AND ("source_kind" <> 'payroll' OR ${visibleIds.length ? Prisma.sql`"id" IN (${Prisma.join(visibleIds)})` : Prisma.sql`false`})`
+    : Prisma.empty;
+  const lineVisible = visibleIds
+    ? Prisma.sql`AND "journal_entry_id" IN (SELECT "id" FROM "journal_entry" WHERE true ${visible})`
+    : Prisma.empty;
+  // A new entry can commit between the scope query and the hit query. Fail closed for its text.
+  const description = visibleIds
+    ? Prisma.sql`CASE WHEN e."source_kind" = 'payroll' ${visibleIds.length ? Prisma.sql`AND e."id" NOT IN (${Prisma.join(visibleIds)})` : Prisma.empty} THEN '給与の仕訳' ELSE e."description" END`
+    : Prisma.sql`e."description"`;
   const arms: Prisma.Sql[] = [];
   if (pattern !== null) {
-    arms.push(Prisma.sql`SELECT "id" FROM "journal_entry" WHERE ${like(`"description"`, pattern)}`);
     arms.push(
-      Prisma.sql`SELECT "journal_entry_id" AS "id" FROM "journal_line" WHERE ${like(`"description"`, pattern)}`,
+      Prisma.sql`SELECT "id" FROM "journal_entry" WHERE ${like(`"description"`, pattern)} ${visible}`,
+    );
+    arms.push(
+      Prisma.sql`SELECT "journal_entry_id" AS "id" FROM "journal_line" WHERE ${like(`"description"`, pattern)} ${lineVisible}`,
     );
     arms.push(Prisma.sql`SELECT l."journal_entry_id" AS "id" FROM "journal_line" l
       JOIN "partner" p ON p."id" = l."partner_id"
@@ -239,7 +256,7 @@ function entrySql(query: ParsedSearchQuery, pattern: string | null): KindSql {
       withMatches(
         arms,
         Prisma.sql`SELECT e."id", e."no", fy."no" AS "fiscalYearNo", e."entry_date" AS "entryDate",
-          e."description", e."status"::text AS "status",
+          ${description} AS "description", e."status"::text AS "status",
           (SELECT string_agg(DISTINCT p."name", ', ' ORDER BY p."name") FROM "journal_line" l
             JOIN "partner" p ON p."id" = l."partner_id" WHERE l."journal_entry_id" = e."id") AS "partnerName",
           (SELECT coalesce(sum(l."amount"), 0) FROM "journal_line" l
@@ -537,7 +554,7 @@ function periodOf(count: CountRow): SearchGroup["period"] {
 export async function searchAll(
   db: Db,
   input: string,
-  options: { perKind?: number } = {},
+  options: PayrollVisibility & { perKind?: number } = {},
 ): Promise<{ query: ParsedSearchQuery; groups: SearchGroup[] }> {
   const query = parseSearchQuery(input);
   if (!isSearchable(query)) return { query, groups: [] };
@@ -545,11 +562,16 @@ export async function searchAll(
   const pattern = prepare(query);
   const groups = await Promise.all(
     SEARCH_KINDS.map(async (kind): Promise<SearchGroup> => {
-      const sql = KIND_SQL[kind](query, pattern);
+      const scope = kind === "entry" ? await payrollSearchScope(db, options) : undefined;
+      const sql =
+        kind === "entry"
+          ? entrySql(query, pattern, scope?.visible)
+          : KIND_SQL[kind](query, pattern);
       const [count, hits] = await Promise.all([
         countKind(db, sql),
         hitsOfKind(db, kind, sql, perKind, 0),
       ]);
+      if (scope) redactHits(hits, scope.labels);
       return { kind, total: count.total, hits, period: periodOf(count) };
     }),
   );
@@ -561,23 +583,34 @@ export async function searchKind(
   db: Db,
   input: string,
   kind: SearchKind,
-  options: { page?: number; pageSize?: number } = {},
+  options: PayrollVisibility & { page?: number; pageSize?: number } = {},
 ): Promise<{ query: ParsedSearchQuery; group: SearchGroup; page: number; pageCount: number }> {
   const query = parseSearchQuery(input);
   const pageSize = options.pageSize ?? SEARCH_PAGE_SIZE;
   const empty = { kind, total: 0, hits: [], period: null };
   if (!isSearchable(query)) return { query, group: empty, page: 1, pageCount: 1 };
-  const sql = KIND_SQL[kind](query, prepare(query));
+  const scope = kind === "entry" ? await payrollSearchScope(db, options) : undefined;
+  const sql =
+    kind === "entry"
+      ? entrySql(query, prepare(query), scope?.visible)
+      : KIND_SQL[kind](query, prepare(query));
   const count = await countKind(db, sql);
   const pageCount = Math.max(1, Math.ceil(count.total / pageSize));
   const requested = Number.isFinite(options.page) ? Math.trunc(options.page ?? 1) : 1;
   const page = Math.min(Math.max(1, requested), pageCount);
   const hits =
     count.total === 0 ? [] : await hitsOfKind(db, kind, sql, pageSize, (page - 1) * pageSize);
+  if (scope) redactHits(hits, scope.labels);
   return {
     query,
     group: { kind, total: count.total, hits, period: periodOf(count) },
     page,
     pageCount,
   };
+}
+
+function redactHits(hits: SearchHit[], labels: ReadonlyMap<string, string>) {
+  for (const hit of hits) {
+    if (hit.kind === "entry") hit.description = labels.get(hit.id) ?? hit.description;
+  }
 }

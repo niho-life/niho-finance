@@ -14,7 +14,7 @@ import { authorizeAction } from "@/lib/authz";
 import { findProfileBanks } from "@/app/me/profile/bank-search";
 
 export async function changeProfileAction(employeeId: string, form: FormData) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => {
     await changeEmployeeProfileFields(
@@ -28,13 +28,13 @@ export async function changeProfileAction(employeeId: string, form: FormData) {
 }
 
 export async function readProfileChangeAction(id: string) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => readProfileChange(getPrismaClient(), parseId(id), await actor()));
 }
 
 export async function acceptProfileChangeAction(id: string) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => {
     await acceptProfileChange(getPrismaClient(), parseId(id), await actor());
@@ -43,7 +43,7 @@ export async function acceptProfileChangeAction(id: string) {
 }
 
 export async function returnProfileChangeAction(id: string, reason: string) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => {
     await returnProfileChange(getPrismaClient(), parseId(id), reason, await actor());
@@ -55,7 +55,7 @@ export async function returnProfileChangeAction(id: string, reason: string) {
 }
 
 export async function searchEmployeeBankAction(query: string, bankCode?: string) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(() => Promise.resolve(findProfileBanks(query, bankCode)));
 }

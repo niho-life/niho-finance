@@ -7,7 +7,7 @@ import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
 export async function saveLaborRosterAction(id: string, form: FormData) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => {
     await saveLaborRoster(getPrismaClient(), parseId(id), formValues(form), await actor());
@@ -17,7 +17,7 @@ export async function saveLaborRosterAction(id: string, form: FormData) {
 }
 
 export async function saveWagePeriodAction(id: string, month: string, form: FormData) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attempt(async () => {
     await saveWagePeriod(getPrismaClient(), parseId(id), month, formValues(form), await actor());

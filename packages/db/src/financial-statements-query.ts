@@ -83,8 +83,11 @@ export async function loadFixedAssetRegister(
  * the partners' addresses, the partner of each sub-account, each year's 決算書の設定 and the tax rate
  * rules).
  */
-export async function loadFinancialStatementsSource(db: Db): Promise<FinancialStatementsSource> {
-  const base = await loadReportSource(db);
+export async function loadFinancialStatementsSource(
+  db: Db,
+  options: { payrollDetail?: boolean } = {},
+): Promise<FinancialStatementsSource> {
+  const base = await loadReportSource(db, options);
   const company = await requireCompanyRow(db);
   const accounts = await db.account.findMany({ select: { id: true, eTaxCode: true } });
   const partners = await db.partner.findMany({ select: { id: true, address: true } });

@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   getSetupProgress,
@@ -39,6 +40,7 @@ export const dynamic = "force-dynamic";
  */
 function downloadMinimum(request: Request): MinimumRole {
   const kind = new URL(request.url).searchParams.get("kind");
+  if (kind === "backup") return "payroll";
   return kind === "freee" || kind === "yayoi" || kind === "beancount" ? "viewer" : "accountant";
 }
 
@@ -138,7 +140,7 @@ export async function GET(request: Request): Promise<Response> {
     return zipResponse(zip, `backup_${stamp(now)}.zip`);
   }
 
-  const source = await loadReportSource(prisma);
+  const source = await loadReportSource(prisma, await payrollVisibility());
   const range = resolveRange(params, source, todayInJapan());
   if (!range) redirect("/settings/export?error=period");
   const name = `${compactDate(range.from)}-${compactDate(range.to)}`;

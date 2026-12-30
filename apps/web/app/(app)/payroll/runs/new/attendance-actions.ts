@@ -16,7 +16,7 @@ function fileOf(form: FormData) {
 }
 
 export async function previewAttendanceAction(month: string, form: FormData, choices: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const file = fileOf(form);
   if (!file)
@@ -27,7 +27,7 @@ export async function previewAttendanceAction(month: string, form: FormData, cho
 }
 
 export async function saveAttendanceAction(month: string, form: FormData, choices: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const file = fileOf(form);
   if (!file)
@@ -40,7 +40,7 @@ export async function saveAttendanceAction(month: string, form: FormData, choice
 }
 
 export async function attendanceTemplateAction(month: string) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(() => attendanceTemplate(getPrismaClient(), month));
 }

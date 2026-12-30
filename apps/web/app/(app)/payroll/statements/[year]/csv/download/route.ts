@@ -32,7 +32,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ year: string }> },
 ): Promise<Response> {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   if (!isSameOrigin(request)) return plainResponse("この画面からは書き出せません。", 403);
   const prisma = await setUpPrisma();

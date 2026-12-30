@@ -1,3 +1,9 @@
+import {
+  payrollEntrySelect,
+  payrollSearchScope,
+  payrollRedactions,
+  type PayrollVisibility,
+} from "./payroll-privacy";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import {
   prepareExternalDocumentNumber,
@@ -1490,6 +1496,7 @@ export interface JournalEntryPage {
 async function entriesWhere(
   db: Db,
   filters: JournalEntryFilters,
+  options: PayrollVisibility,
 ): Promise<Prisma.JournalEntryWhereInput> {
   const and: Prisma.JournalEntryWhereInput[] = [];
   if (filters.from || filters.to) {
@@ -1512,6 +1519,10 @@ async function entriesWhere(
     and.push({ lines: { some: { memoTags: { some: { memoTagId: filters.tag } } } } });
   }
   if (filters.q) {
+    const scope = await payrollSearchScope(db, options);
+    const visible = scope.visible
+      ? { OR: [{ sourceKind: { not: "payroll" as const } }, { id: { in: scope.visible } }] }
+      : {};
     const externalNumber = normalizeEvidenceNumber(filters.q);
     const amount = parseYenInput(filters.q);
     const amounts =
@@ -1526,7 +1537,7 @@ async function entriesWhere(
     `;
     and.push({
       OR: [
-        { description: { contains: filters.q, mode: "insensitive" } },
+        { ...visible, description: { contains: filters.q, mode: "insensitive" } },
         ...(externalNumber
           ? [
               {
@@ -1541,7 +1552,10 @@ async function entriesWhere(
               },
             ]
           : []),
-        { lines: { some: { description: { contains: filters.q, mode: "insensitive" } } } },
+        {
+          ...visible,
+          lines: { some: { description: { contains: filters.q, mode: "insensitive" } } },
+        },
         { lines: { some: { partner: { name: { contains: filters.q, mode: "insensitive" } } } } },
         ...(amounts.length ? [{ id: { in: amounts.map(({ id }) => id) } }] : []),
       ],
@@ -1652,10 +1666,10 @@ export async function listJournalEntries(
   db: Db,
   filters: JournalEntryFilters,
   page = 1,
-  options: { pageSize?: number } = {},
+  options: PayrollVisibility & { pageSize?: number } = {},
 ): Promise<JournalEntryPage> {
   const pageSize = options.pageSize ?? ENTRY_PAGE_SIZE;
-  const where = await entriesWhere(db, filters);
+  const where = await entriesWhere(db, filters, options);
   const total = await db.journalEntry.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Math.trunc(page)), pageCount);
@@ -1666,7 +1680,10 @@ export async function listJournalEntries(
     take: pageSize,
     include: listInclude,
   });
-  const results = rows.map(toListRow);
+  const labels = await payrollRedactions(db, rows, options);
+  const results = rows.map((row) =>
+    toListRow({ ...row, description: labels.get(row.id) ?? row.description }),
+  );
   const opening = rows.find((row) => row.kind === "opening");
   if (opening && (await isCarriedOpening(db, opening, fromDbDate(opening.entryDate)))) {
     for (const row of results)
@@ -1777,10 +1794,12 @@ const detailInclude = {
 export async function getJournalEntryDetail(
   db: Db,
   entryId: string,
+  options: PayrollVisibility = {},
 ): Promise<JournalEntryDetail | null> {
   const row = await db.journalEntry.findUnique({ where: { id: entryId }, include: detailInclude });
   if (!row) return null;
   const entryDate = fromDbDate(row.entryDate);
+  const label = (await payrollRedactions(db, [row], options)).get(row.id);
   const period = toFiscalYearContext(row.fiscalYear);
   const plan = reversalPlan({ status: row.status, kind: row.kind, entryDate }, row.fiscalYear);
   // An entry the invoices posted is voided there (decision 2026-10-29), never on this screen.
@@ -1795,13 +1814,13 @@ export async function getJournalEntryDetail(
     id: row.id,
     no: row.no,
     entryDate,
-    description: row.description,
+    description: label ?? row.description,
     kind: row.kind,
     sourceKind: row.sourceKind,
     externalNumber: row.externalDocumentNumber?.number ?? null,
-    sourceId: row.sourceId,
+    sourceId: label ? null : row.sourceId,
     status: row.status,
-    voidReason: row.voidReason,
+    voidReason: label ? null : row.voidReason,
     voidedAt: row.voidedAt,
     createdBy: row.createdBy,
     createdAt: row.createdAt,
@@ -1832,7 +1851,7 @@ export async function getJournalEntryDetail(
       segmentName: line.segment?.name ?? null,
       partnerId: line.partnerId,
       partnerName: line.partner?.name ?? null,
-      description: line.description,
+      description: label ? null : line.description,
       memoTags: line.memoTags.map((tag) => tag.memoTag),
     })),
     debitTotal,
@@ -1882,6 +1901,7 @@ export interface EntryHistoryRow {
 export async function loadEntryHistory(
   db: Db,
   entryIds: readonly string[],
+  options: PayrollVisibility = {},
 ): Promise<EntryHistoryRow[]> {
   const ids = [...new Set(entryIds)];
   if (ids.length === 0) return [];
@@ -1891,8 +1911,9 @@ export async function loadEntryHistory(
   });
   const entries = await db.journalEntry.findMany({
     where: { id: { in: ids } },
-    select: { id: true, no: true },
+    select: { ...payrollEntrySelect, no: true },
   });
+  const hidden = await payrollRedactions(db, entries, options);
   const numbers = new Map(entries.map((entry) => [entry.id, entry.no]));
   return rows.map((row) => ({
     id: row.id,
@@ -1901,9 +1922,9 @@ export async function loadEntryHistory(
     action: row.action,
     entryId: row.entityId,
     entryNo: row.entityId ? (numbers.get(row.entityId) ?? null) : null,
-    before: row.before,
-    after: row.after,
-    reason: row.reason,
+    before: hidden.has(row.entityId ?? "") ? null : row.before,
+    after: hidden.has(row.entityId ?? "") ? null : row.after,
+    reason: hidden.has(row.entityId ?? "") ? null : row.reason,
   }));
 }
 

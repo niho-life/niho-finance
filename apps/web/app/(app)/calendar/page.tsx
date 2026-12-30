@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { listCalendarItems, todayInJapan } from "@niho-finance/db";
 import { isCalendarDate } from "@niho-finance/ledger";
 import type { Metadata } from "next";
@@ -20,7 +21,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const rawThrough = Array.isArray(params.through) ? params.through[0] : params.through;
   const through = rawThrough && isCalendarDate(rawThrough) ? rawThrough : null;
   const today = todayInJapan();
-  const allGroups = await listCalendarItems(await db());
+  const allGroups = await listCalendarItems(await db(), await payrollVisibility());
   const groups =
     status === "overdue" || through
       ? allGroups

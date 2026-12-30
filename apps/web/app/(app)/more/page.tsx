@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
@@ -36,6 +37,7 @@ function MoreRow({ item }: { item: MoreItem }) {
  * the side navigation (`MORE_GROUPS`), with 設定 last.
  */
 export default async function MorePage() {
+  const { payrollDetail } = await payrollVisibility();
   const account = companyAccount(await currentUser());
   return (
     <>
@@ -56,7 +58,7 @@ export default async function MorePage() {
         <Button type="submit">検索</Button>
       </Form>
       <div className="flex flex-col gap-5">
-        {MORE_GROUPS.map((group) => {
+        {MORE_GROUPS.filter((group) => payrollDetail || group.key !== "payroll").map((group) => {
           const headingId = `more-group-${group.key}`;
           return (
             <div key={group.key}>

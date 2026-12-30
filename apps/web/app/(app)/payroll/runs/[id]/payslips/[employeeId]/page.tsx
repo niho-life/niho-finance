@@ -18,7 +18,7 @@ export default async function PayslipPage({
 }: {
   params: Promise<{ id: string; employeeId: string }>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { id, employeeId } = await params;
   const payslip = await loadPayslip(await db(), id, employeeId);
   if (!payslip) notFound();

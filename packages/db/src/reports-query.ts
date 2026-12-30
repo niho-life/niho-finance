@@ -1,3 +1,4 @@
+import { payrollRedactions, type PayrollVisibility } from "./payroll-privacy";
 /**
  * Reads for the reports, the home and the exports (14-reports §13). Everything the reports show
  * is derived by `@niho-finance/reports` from what is loaded here; nothing is stored. Exports are
@@ -29,6 +30,8 @@ const entrySelect = {
   description: true,
   kind: true,
   sourceKind: true,
+  sourceId: true,
+  reversalOf: { select: { no: true } },
   status: true,
   reversalOfId: true,
   replacedById: true,
@@ -53,19 +56,23 @@ const entrySelect = {
 
 type EntryRow = Prisma.JournalEntryGetPayload<{ select: typeof entrySelect }>;
 
-function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): ReportEntry {
+function toReportEntry(
+  row: EntryRow,
+  canonical: ReadonlyMap<string, string>,
+  label?: string,
+): ReportEntry {
   return {
     id: row.id,
     fiscalYearId: row.fiscalYearId,
     no: row.no,
     entryDate: fromDbDate(row.entryDate),
-    description: row.description,
+    description: label ?? row.description,
     kind: row.kind,
     sourceKind: row.sourceKind,
     status: row.status,
     reversalOfId: row.reversalOfId,
     replacedById: row.replacedById,
-    voidReason: row.voidReason,
+    voidReason: label ? null : row.voidReason,
     lines: row.lines.map((line) => ({
       lineNo: line.lineNo,
       side: line.side,
@@ -76,7 +83,7 @@ function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): R
       taxAmount: line.taxAmount,
       segmentId: line.segmentId,
       partnerId: line.partnerId ? (canonical.get(line.partnerId) ?? line.partnerId) : null,
-      description: line.description,
+      description: label ? null : line.description,
       memoTagIds: line.memoTags.map((tag) => tag.memoTagId),
     })),
   };
@@ -88,7 +95,7 @@ function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): R
  */
 export async function loadReportSource(
   db: Db,
-  options: { evidence?: boolean; evidenceCandidates?: boolean } = {},
+  options: PayrollVisibility & { evidence?: boolean; evidenceCandidates?: boolean } = {},
 ): Promise<ReportSource> {
   const company = await requireCompanyRow(db);
   const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
@@ -111,6 +118,7 @@ export async function loadReportSource(
     select: entrySelect,
     orderBy: [{ entryDate: "asc" }, { no: "asc" }],
   });
+  const labels = await payrollRedactions(db, entries, options);
   const evidence = options.evidence ? await loadReportEvidence(db) : null;
   const evidenceCandidates: ReportEvidence[] = options.evidenceCandidates
     ? (
@@ -191,7 +199,7 @@ export async function loadReportSource(
       isActive: wallet.isActive,
     })),
     entries: entries.map((entry) => ({
-      ...toReportEntry(entry, canonical),
+      ...toReportEntry(entry, canonical, labels.get(entry.id)),
       ...(evidence ? { evidenceIds: [...(evidence.get(entry.id) ?? [])] } : {}),
     })),
     ...(options.evidenceCandidates ? { evidenceCandidates } : {}),
@@ -478,7 +486,7 @@ export async function loadDocumentsForArchive(
 
 /** The reports' source plus the settings, statements and documents the daily backup writes. */
 export async function loadBackupSource(db: Db): Promise<BackupSource> {
-  const source = await loadReportSource(db);
+  const source = await loadReportSource(db, { payrollDetail: true });
   const company = await requireCompanyRow(db);
   const taxRateRules = await db.taxRateRule.findMany({
     orderBy: [{ taxCategoryCode: "asc" }, { effectiveFrom: "asc" }],

@@ -9,6 +9,7 @@ export const metadata: Metadata = { title: "この画面は開けません" };
 
 /** Why the screen is refused (`proxy.ts` rewrites here with the reason). */
 const REASONS = {
+  payroll: "給与を扱う権限がありません。管理者に確認してください",
   employee: "この画面を開く権限がありません",
   role: "閲覧の役割では帳簿の「損益・残高」、書き出し、帳簿へのコメントを使えます",
   unregistered: UNREGISTERED_USER_MESSAGE,

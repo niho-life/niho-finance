@@ -1,3 +1,4 @@
+import { payrollEntrySelect, payrollRedactions } from "./payroll-privacy";
 import {
   abs,
   dateParts,
@@ -54,6 +55,7 @@ export async function loadMonthlyReview(
   from: CalendarDate,
   to: CalendarDate,
   today: CalendarDate,
+  options: { payrollDetail?: boolean } = {},
 ) {
   const scope = reviewScopes(from, to);
   const [
@@ -73,7 +75,7 @@ export async function loadMonthlyReview(
     db.expenseWait.count({ where: scope.waiting }),
     db.documentEmail.count({ where: scope.originals }),
     listWalletBalanceRows(db, to),
-    listCalendarItems(db),
+    listCalendarItems(db, options),
     countOpenReceivableInvoices(db, today),
     db.monthlyWalletBalance.findMany({ where: { monthEnd: toDbDate(to) } }),
     listOpenExpenseReports(db, { from, to }),
@@ -382,6 +384,7 @@ export async function loadMonthlyBookChecks(
   db: Db,
   from: CalendarDate,
   to: CalendarDate,
+  options: { payrollDetail?: boolean } = {},
 ): Promise<MonthlyBookChecks> {
   const fiscalYears = await db.fiscalYear.findMany({
     where: { startDate: { lte: toDbDate(to) } },
@@ -438,7 +441,7 @@ export async function loadMonthlyBookChecks(
       subAccount: { select: { name: true } },
       journalEntry: {
         select: {
-          id: true,
+          ...payrollEntrySelect,
           entryDate: true,
           description: true,
           kind: true,
@@ -454,6 +457,11 @@ export async function loadMonthlyBookChecks(
       { id: "asc" },
     ],
   });
+  const labels = await payrollRedactions(
+    db,
+    entries.map((line) => line.journalEntry),
+    options,
+  );
   const findings = findBookChecks(
     entries.map((line) => ({
       id: line.id,
@@ -466,7 +474,7 @@ export async function loadMonthlyBookChecks(
             line.journalEntry.reversal && fromDbDate(line.journalEntry.reversal.entryDate) > to,
           )),
       date: fromDbDate(line.journalEntry.entryDate),
-      description: line.journalEntry.description,
+      description: labels.get(line.journalEntry.id) ?? line.journalEntry.description,
       side: line.side,
       amount: line.amount,
       cash:

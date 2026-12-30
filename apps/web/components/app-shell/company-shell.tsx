@@ -1,4 +1,4 @@
-import { USER_ROLE_LABELS, userDisplayName } from "@niho-finance/db";
+import { canHandlePayroll, USER_ROLE_LABELS, userDisplayName } from "@niho-finance/db";
 import type { ReactNode } from "react";
 import type { CurrentUser } from "@/lib/authz";
 import { loadActions, loadShell } from "@/lib/data";
@@ -27,6 +27,7 @@ export async function CompanyShell({
       companyName={companyName}
       fiscalYearNo={fiscalYearNo}
       pendingCount={pendingCount}
+      payrollDetail={!!user && user.state !== "unregistered" && canHandlePayroll(user)}
       viewer={viewer}
       account={companyAccount(user)}
     >

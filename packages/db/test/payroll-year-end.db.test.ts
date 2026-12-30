@@ -931,7 +931,9 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
           actor,
         );
         const ref = `payroll:${december.id}:${officerId}`;
-        expect(await loadTransferOptions(tx, "payroll", december.id, [ref])).toMatchObject({
+        expect(
+          await loadTransferOptions(tx, "payroll", december.id, [ref], { payrollDetail: true }),
+        ).toMatchObject({
           rows: [
             {
               ref,
@@ -1023,7 +1025,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         where: { id: shortfall.settlementEntry?.id ?? "" },
       });
       expect(entry).toMatchObject({ sourceKind: "payroll", sourceId: shortfall.id });
-      expect(entry.description).toBe("年末調整 2026 年分 年調 二子（不足額の徴収）");
+      expect(entry.description).toBe("年末調整の精算 2026年分");
       await expectWithholdingMatchesSchedule(tx);
 
       // The officer: 過納 (paid separately after the December payroll transfer is matched).
@@ -1081,7 +1083,9 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         amount: -refund.result.difference,
       });
       const refundRef = `payroll:${december.id}:${officerId}:year-end:${refund.id}`;
-      const refundOptions = await loadTransferOptions(tx, "payroll", december.id, [refundRef]);
+      const refundOptions = await loadTransferOptions(tx, "payroll", december.id, [refundRef], {
+        payrollDetail: true,
+      });
       expect(refundOptions.rows).toHaveLength(1);
       expect(refundOptions.rows[0]).toMatchObject({
         ref: refundRef,
@@ -1170,7 +1174,11 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
         ),
       ).toBe(false);
       expect(
-        (await loadTransferOptions(tx, "payroll", december.id, [refundRef])).rows,
+        (
+          await loadTransferOptions(tx, "payroll", december.id, [refundRef], {
+            payrollDetail: true,
+          })
+        ).rows,
       ).toHaveLength(0);
       await expectWithholdingMatchesSchedule(tx);
 

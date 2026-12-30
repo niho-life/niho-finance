@@ -11,7 +11,7 @@ export async function GET(
   _request: Request,
   { params }: RouteContext<"/payroll/employees/[id]/retirement/pdf">,
 ) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { id } = await params;
   const payment = await loadRetirement(await db(), id, await actor(), "export");

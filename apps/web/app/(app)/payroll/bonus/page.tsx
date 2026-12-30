@@ -31,7 +31,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 /** 賞与 (22-payroll §10.5): 賞与の計算への入口と賞与の履歴. */
 export default async function BonusRunsPage() {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const prisma = await db();
   const month = yearMonthOf(todayInJapan());
   const [employees, runs] = await Promise.all([listEmployees(prisma), listBonusRuns(prisma)]);

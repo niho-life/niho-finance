@@ -12,7 +12,7 @@ import {
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
-import { currentUser } from "./authz";
+import { currentUser, payrollVisibility } from "./authz";
 import { timestampConfig } from "./timestamp/config";
 
 /**
@@ -46,6 +46,7 @@ export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) 
   const prisma = await db();
   const user = await currentUser();
   return loadActionCenter(prisma, today, {
+    ...(await payrollVisibility()),
     ...(user.state === "registered" ? { commentRole: user.role } : {}),
     expenseApprovalActorId: user.state === "registered" ? user.id : undefined,
     showExpenseReportsToPay:

@@ -242,10 +242,11 @@ export async function loadCashPlan(
   today = todayInJapan(),
   existingSource?: ReportSource,
   monthCount = 12,
+  options: { payrollDetail?: boolean } = {},
 ) {
   const [settings, source, plan] = await Promise.all([
     getPayrollSettings(db),
-    existingSource ?? loadReportSource(db),
+    existingSource ?? loadReportSource(db, options),
     planRecord(db),
   ]);
   const savedStart = plan ? fromDbDate(plan.startedOn) : today;
@@ -406,8 +407,16 @@ export async function loadCashPlan(
   );
   return {
     source,
-    lines,
-    view,
+    lines: options.payrollDetail ? lines : lines.filter((line) => line.kind !== "hire"),
+    view: options.payrollDetail
+      ? view
+      : {
+          ...view,
+          movements: summarizePersonnel(
+            view.movements,
+            new Set(lines.filter((line) => line.kind === "hire").map((line) => line.id)),
+          ),
+        },
     start,
     end,
     today,
@@ -434,7 +443,7 @@ export async function captureCashPlanMonthStart(db: Db, now: Date = new Date()) 
     const plan = await planRecord(tx);
     if (!plan || plan.versions.some((version) => version.key === key)) return false;
     // Include the next month when it is just beyond the saved plan's 12-month window.
-    const forecast = await loadCashPlan(tx, today, undefined, 13);
+    const forecast = await loadCashPlan(tx, today, undefined, 13, { payrollDetail: true });
     // A forecast without the payroll would be kept as the plan of the month.
     if (forecast.insuranceSettingsMissing) return false;
     const closing = forecast.view.columns.find((column) => column.key === key)?.closing;
@@ -645,4 +654,33 @@ export async function importCashPlanLines(
     });
     return written.length;
   });
+}
+
+function summarizePersonnel(movements: readonly CashPlanMovement[], hires: Set<string>) {
+  const result: CashPlanMovement[] = [];
+  const totals = new Map<string, CashPlanMovement>();
+  for (const move of movements) {
+    const hire = move.assumptionId && hires.has(move.assumptionId);
+    if (!hire && !move.key.startsWith("payroll:")) {
+      result.push(move);
+      continue;
+    }
+    const key = hire ? "hire" : "payroll:summary";
+    const period = JSON.stringify([key, move.cashMonth, move.profitMonth]);
+    const total = totals.get(period) ?? {
+      key,
+      name: hire ? "採用予定" : "給与・会社負担 合計",
+      cashMonth: move.cashMonth,
+      profitMonth: move.profitMonth,
+      amount: 0n,
+      profit: 0n,
+      accountId: null,
+      segmentId: null,
+      assumptionId: null,
+    };
+    total.amount += move.amount;
+    total.profit += move.profit;
+    totals.set(period, total);
+  }
+  return [...result, ...totals.values()];
 }

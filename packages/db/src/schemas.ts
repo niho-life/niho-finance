@@ -2822,6 +2822,7 @@ const userOrganizationFields = {
 export const userCreateSchema = z.object({
   email: userEmailField,
   name: userNameField,
+  payrollAccess: z.boolean().default(false),
   role: enumWithDefault("役割", USER_ROLES, "viewer"),
   ...userOrganizationFields,
 });
@@ -2831,6 +2832,7 @@ export type UserCreateInput = z.input<typeof userCreateSchema>;
 export const userUpdateSchema = z.object({
   id: idField("利用者"),
   name: userNameField.optional(),
+  payrollAccess: z.boolean().optional(),
   role: enumField("役割", USER_ROLES).optional(),
   ...z.object(userOrganizationFields).partial().shape,
 });

@@ -9,8 +9,8 @@ import { db } from "@/lib/data";
 import { OfficerForms } from "./forms";
 
 export default async function OfficerPayPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePageRole("accountant");
-  await authorize("accountant");
+  await requirePageRole("payroll");
+  await authorize("payroll");
   const { id } = await params;
   const data = await loadOfficerPay(await db(), id).catch((error: unknown) => {
     if (error instanceof SettingsError) notFound();

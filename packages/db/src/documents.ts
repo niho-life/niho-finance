@@ -1,3 +1,4 @@
+import { payrollEntrySelect, payrollRedactions } from "./payroll-privacy";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { issuerFromName } from "./external-document-numbers";
 /**
@@ -414,6 +415,7 @@ function dbDateOrNull(date: CalendarDate | null): Date | null {
 // ---------------------------------------------------------------------------
 
 const journalEntrySummarySelect = {
+  ...payrollEntrySelect,
   id: true,
   no: true,
   entryDate: true,
@@ -498,6 +500,7 @@ async function loadLinkTarget(
         select: journalEntrySummarySelect,
       });
       if (!row) return null;
+      row.description = (await payrollRedactions(db, [row], {})).get(row.id) ?? row.description;
       const partners = new Set(
         row.lines.flatMap((line) => (line.partnerId ? [line.partnerId] : [])),
       );
@@ -682,6 +685,11 @@ async function loadHistory(db: Db, id: string): Promise<DocumentHistoryEntry[]> 
  */
 export async function getDocumentDetail(db: Db, id: string): Promise<DocumentDetail | null> {
   const row = await db.document.findUnique({ where: { id }, include: detailInclude });
+  if (row) {
+    const entries = row.links.flatMap((link) => (link.journalEntry ? [link.journalEntry] : []));
+    const labels = await payrollRedactions(db, entries, {});
+    for (const entry of entries) entry.description = labels.get(entry.id) ?? entry.description;
+  }
   if (!row || row.discardedAt) return null;
   return toDocumentDetail(row, await loadHistory(db, id));
 }
@@ -1749,6 +1757,7 @@ export async function findLinkCandidates(
           where: { id: { in: entryIds } },
           select: candidateEntrySelect,
         });
+  const labels = await payrollRedactions(db, entries, {});
   const journalEntries = entries
     .map((entry) => {
       const date = fromDbDate(entry.entryDate);
@@ -1767,7 +1776,7 @@ export async function findLinkCandidates(
       fiscalYearNo: entry.fiscalYear.no,
       no: entry.no,
       entryDate: date,
-      description: entry.description,
+      description: labels.get(entry.id) ?? entry.description,
       amount: debitTotal(entry.lines),
       daysApart,
       documentCount,

@@ -1,5 +1,7 @@
 "use server";
 
+import { payrollVisibility } from "@/lib/authz";
+
 import {
   correctJournalEntry,
   correctJournalEntries,
@@ -91,7 +93,11 @@ export async function previewVoucherCopyTaxAction(entryId: string, date: string)
   if (denied) return denied;
   return attempt(async () => {
     if (!isCalendarDate(date)) throw new SettingsError("日付を確認してください");
-    const source = await getJournalEntryDetail(prisma(), parseId(entryId));
+    const source = await getJournalEntryDetail(
+      prisma(),
+      parseId(entryId),
+      await payrollVisibility(),
+    );
     if (!source || !["normal", "adjusting", "transfer"].includes(source.kind))
       throw new SettingsError("この取引はコピーできません");
     const preview = await previewVoucherCopyTax(

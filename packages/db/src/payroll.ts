@@ -3079,7 +3079,7 @@ export async function payPayrollFromStatement(
         {
           fiscalYearId: refs.fiscalYear.id,
           entryDate: date,
-          description: `給与振込 ${choice.name}`,
+          description: `給与の支払 ${yearMonthLabel(parseYearMonth(choice.paymentDate.slice(0, 7)))}支給`,
           kind: "normal",
           sourceKind: "payroll",
           sourceId: `payout:${line.id}`,

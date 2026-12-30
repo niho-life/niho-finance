@@ -19,7 +19,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string; employeeId: string }> },
 ): Promise<Response> {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const prisma = getPrismaClient();
   if (!(await getSetupProgress(prisma)).ready) redirect("/setup");

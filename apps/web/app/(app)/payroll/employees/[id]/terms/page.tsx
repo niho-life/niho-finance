@@ -19,8 +19,8 @@ import { NoticeEditor } from "./editor";
 const columns = { columns: "minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto" };
 
 export default async function TermsPage({ params }: PageProps<"/payroll/employees/[id]/terms">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();
   const employee = await prisma.employee.findFirst({

@@ -7,7 +7,10 @@ import { proxyDecision, viewerMayOpen, type CurrentUser } from "../lib/authz";
 const page = (pathname: string) => ({ pathname, serverAction: false });
 const action = (pathname: string) => ({ pathname, serverAction: true });
 
-function user(role: UserRole, state: "registered" | "first_owner" = "registered"): CurrentUser {
+function user(
+  role: UserRole,
+  state: "registered" | "first_owner" = "registered",
+): Extract<CurrentUser, { role: UserRole }> {
   return { email: "someone@example.com", role, name: null, state };
 }
 const unregistered: CurrentUser = { email: "someone@example.com", state: "unregistered" };
@@ -168,4 +171,23 @@ describe("proxyDecision", () => {
     expect(proxyDecision(page("/forbidden"), unregistered)).toEqual({ kind: "next" });
     expect(proxyDecision(page("/forbidden"), null)).toEqual({ kind: "next" });
   });
+});
+
+it("restricts payroll pages and actions to authorized accountants and owners", () => {
+  for (const path of ["/payroll", "/payroll/runs/new", "/payroll/runs/run/csv"]) {
+    expect(proxyDecision(page(path), user("accountant"))).toEqual({
+      kind: "forbidden_page",
+      reason: "payroll",
+      status: 403,
+    });
+    expect(proxyDecision(action(path), user("accountant"))).toMatchObject({
+      kind: "refuse",
+      status: 403,
+    });
+    expect(proxyDecision(page(path), { ...user("accountant"), payrollAccess: true })).toEqual({
+      kind: "next",
+    });
+    expect(proxyDecision(page(path), user("owner", "first_owner"))).toEqual({ kind: "next" });
+  }
+  expect(proxyDecision(page("/payables"), user("accountant"))).toEqual({ kind: "next" });
 });

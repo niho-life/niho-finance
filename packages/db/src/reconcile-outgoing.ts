@@ -25,9 +25,14 @@ export interface OutgoingMatch {
   amount: bigint;
   sourceKind?: "monthly" | "bonus" | "year_end";
   employeeIds?: string[];
+  restricted?: boolean;
 }
 
-export async function loadOutgoingMatches(db: Db, today: CalendarDate) {
+export async function loadOutgoingMatches(
+  db: Db,
+  today: CalendarDate,
+  options: { payrollDetail?: boolean } = {},
+) {
   const [lines, payables, trades, claims, payroll, taxSchedule] = await Promise.all([
     db.walletTransaction.findMany({
       where: {
@@ -156,6 +161,21 @@ export async function loadOutgoingMatches(db: Db, today: CalendarDate) {
           amount,
         });
       }
+      if (
+        !options.payrollDetail &&
+        choices.some((item) => item.kind === "payroll" || item.kind === "payroll_tax")
+      ) {
+        const other = choices.filter(
+          (item) => item.kind !== "payroll" && item.kind !== "payroll_tax",
+        );
+        choices.splice(0, choices.length, ...other, {
+          kind: "payroll",
+          id: "",
+          name: "給与の支払",
+          amount,
+          restricted: true,
+        });
+      }
       return choices.length ? ([line.id, choices] as const) : null;
     }),
   );
@@ -171,9 +191,11 @@ export async function applyOutgoingMatch(
     sourceKind?: "monthly" | "bonus" | "year_end";
     employeeIds?: string[];
   },
-  options: ActorOptions,
+  options: ActorOptions & { payrollDetail?: boolean },
 ) {
-  const matches = await loadOutgoingMatches(db, todayInJapan());
+  if ((selection.kind === "payroll" || selection.kind === "payroll_tax") && !options.payrollDetail)
+    throw new SettingsError("給与を扱う権限がありません。管理者に確認してください");
+  const matches = await loadOutgoingMatches(db, todayInJapan(), options);
   const candidates = (matches.get(statementId) ?? []).filter(
     (row) => row.kind === selection.kind && row.id === selection.id,
   );

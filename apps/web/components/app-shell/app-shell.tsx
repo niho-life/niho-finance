@@ -39,6 +39,7 @@ export function AppShell({
   fiscalYearNo,
   pendingCount = 0,
   viewer = false,
+  payrollDetail = false,
   account = null,
   children,
 }: {
@@ -46,6 +47,7 @@ export function AppShell({
   fiscalYearNo: number | null;
   pendingCount?: number;
   viewer?: boolean;
+  payrollDetail?: boolean;
   account?: AccountNavIdentity | null;
   children: ReactNode;
 }) {
@@ -55,7 +57,12 @@ export function AppShell({
         <Brand companyName={companyName} fiscalYearNo={fiscalYearNo} />
         {viewer ? null : <CreateMenu variant="sidebar" />}
         {viewer ? null : <SearchLauncher />}
-        <SideNav viewer={viewer} pendingCount={pendingCount} account={account} />
+        <SideNav
+          payrollDetail={payrollDetail}
+          viewer={viewer}
+          pendingCount={pendingCount}
+          account={account}
+        />
       </aside>
       <main className="min-w-0 px-4 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] md:px-7 md:pt-[22px] md:pb-10">
         <div className="mx-auto w-full max-w-[1080px]">{children}</div>

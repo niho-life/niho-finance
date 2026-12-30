@@ -658,7 +658,7 @@ describe("精算の仕訳 (§11.4)", () => {
       payFrom: "accrued",
     });
     expect(refund).toEqual({
-      description: "年末調整 2026 年分 年調 一郎（過納額の還付）",
+      description: "年末調整の精算 2026年分",
       lines: [
         {
           side: "debit",
@@ -684,7 +684,7 @@ describe("精算の仕訳 (§11.4)", () => {
       ["debit", "wallet", 32_200n],
       ["credit", "account", 32_200n],
     ]);
-    expect(shortfall?.description).toMatch(/不足額の徴収/);
+    expect(shortfall?.description).toBe("年末調整の精算 2026年分");
     expect(
       buildYearEndSettlementEntry({ year: 2026, name: "x", difference: 0n, payFrom: "accrued" }),
     ).toBeNull();

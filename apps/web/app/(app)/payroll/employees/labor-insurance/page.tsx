@@ -38,8 +38,8 @@ function parseRate(value: string | undefined) {
 export default async function InitialLaborInsurancePage({
   searchParams,
 }: PageProps<"/payroll/employees/labor-insurance">) {
-  await requirePageRole("accountant");
-  await authorize("accountant");
+  await requirePageRole("payroll");
+  await authorize("payroll");
   const prisma = await db();
   const [basis, settings] = await Promise.all([
     loadInitialLaborFilings(prisma),

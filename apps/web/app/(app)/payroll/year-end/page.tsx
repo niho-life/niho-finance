@@ -47,7 +47,7 @@ export default async function YearEndListPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { year: yearParam, status } = await searchParams;
   const current = dateParts(todayInJapan()).year;
   const prisma = await db();
