@@ -1,18 +1,38 @@
+import { DEFAULT_LOCAL_TAX } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
 import {
   buildCorporateFiling,
   buildFilingChecks,
   buildFinancialStatements,
   compareFilingValues,
+  filingReceipts,
+  filingTaskGroups,
   type CorporateFilingInputs,
 } from "../../src";
 import { BOOK, FY1, FY2, withSource } from "./fixture";
+
+describe("申告の手順", () => {
+  it("特別区の会社には市町村の申告と受信通知を求めない", () => {
+    const keys = (municipality: boolean) => {
+      const scope = { municipality, consumption: false };
+      return [
+        ...filingTaskGroups(scope).flatMap((group) => group.tasks.map((task) => task.key)),
+        ...filingReceipts(scope).map((receipt) => `${receipt.key} receipt`),
+      ];
+    };
+    expect(keys(false)).not.toContain("local-municipality");
+    expect(keys(false)).not.toContain("municipality receipt");
+    expect(keys(true)).toEqual(
+      expect.arrayContaining(["local-municipality", "municipality receipt"]),
+    );
+  });
+});
 
 describe("申告前の検算", () => {
   it("matches all sources in a closed-out fictional period and flags a moved amount", () => {
     const source = withSource({
       entries: [],
-      company: { ...BOOK.company, address: "神奈川県鎌倉市 架空町" },
+      company: { ...BOOK.company, address: "架空町", localTax: DEFAULT_LOCAL_TAX },
     });
     const statements = buildFinancialStatements(source, FY1.id);
     const inputs: CorporateFilingInputs = {

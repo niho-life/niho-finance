@@ -1,5 +1,5 @@
 import type { loadFilingWorkflow } from "@niho-finance/db";
-import { FILING_TASK_GROUPS, type FilingTaskKey } from "@niho-finance/reports";
+import type { FilingTaskKey } from "@niho-finance/reports";
 import type { ReactNode } from "react";
 import { InfoButton } from "@/components/ui/info-button";
 import { displayActor, formatAmountDisplay, formatDateTime } from "@/lib/format";
@@ -63,7 +63,7 @@ export function FilingWorkflow({
   anchor?: boolean;
 }) {
   const year = workflow.statements.fiscalYear;
-  const { preparation, progress, checks, ready, comparisons, receipts, hasConsumption, revision } =
+  const { preparation, progress, checks, ready, comparisons, receipts, groups, revision } =
     workflow;
   const links = stepsLinks(year.no);
   const prepared = preparation.items.every((item) => item.completedAt !== null);
@@ -76,9 +76,6 @@ export function FilingWorkflow({
         : undefined;
   const canProceed = !blocked;
   const status = { mismatch: "合わない", pending: "入力待ち", match: "一致" };
-  const selectedGroups = FILING_TASK_GROUPS.filter(
-    (group) => group.key !== "consumption" || hasConsumption,
-  );
   const done = (key: FilingTaskKey) => progress.steps[key]?.revision === revision;
   return (
     <section className="grid gap-3" id={anchor ? "filing-procedure" : undefined}>
@@ -161,7 +158,7 @@ export function FilingWorkflow({
         </p>
       )}
       <h3 className="font-bold">入力順</h3>
-      {selectedGroups.map((group) => (
+      {groups.map((group) => (
         <section
           key={group.key}
           className="overflow-hidden rounded-card border border-border bg-surface"

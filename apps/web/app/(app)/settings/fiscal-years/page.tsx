@@ -38,13 +38,12 @@ export default async function FiscalYearsPage({
         founding={
           !!company && !!fiscalYears[0] && isFoundingYear(fiscalYears[0], company.foundedOn)
         }
-        nextMissing={assessments.proposed?.missingBefore}
+        nextAssessment={assessments.proposed}
         canManage={user.state !== "unregistered" && user.role === "owner"}
         openNext={query.next === "1"}
         today={today}
         next={next}
         assessments={assessments.years}
-        nextTaxable={assessments.proposed?.taxable ?? null}
         fiscalYearEndMonth={company?.fiscalYearEndMonth ?? DEFAULT_FISCAL_YEAR_END_MONTH}
         closeOptions={Object.fromEntries(
           fiscalYears.map((year) => [year.id, listCloseOptions(year, today)]),

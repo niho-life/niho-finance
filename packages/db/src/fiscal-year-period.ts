@@ -22,7 +22,7 @@ import {
   type FiscalYearPeriodUpdate,
   type FiscalYearPeriodUpdateInput,
 } from "./schemas";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+import { readPreBookTax, requireCompanyRow, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export interface FiscalYearPeriodPreview {
@@ -63,6 +63,9 @@ async function inspectFiscalYearPeriod(
     if (first?.id !== id)
       throw new SettingsError("開始日と期の番号を変えられるのは最初の期だけです");
     if (startDate <= founded) throw new SettingsError("開始日は設立日より後にしてください");
+    const { years, losses } = readPreBookTax(company.preBookTax);
+    if (years.length || losses.length)
+      throw new SettingsError("導入前の期の入力を消してから、期間を変更してください");
     if (await db.journalEntry.count({ where: { fiscalYearId: id } }))
       throw new SettingsError("仕訳があるため開始日と期の番号は変更できません");
   }

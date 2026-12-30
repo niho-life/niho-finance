@@ -15,6 +15,7 @@ import { db } from "@/lib/data";
 import { toCompanyFormValues } from "@/lib/form-values";
 import { FirstMonthGuideSetting } from "@/app/(app)/_components/first-month-guide-setting";
 import { saveCompanyAction } from "../actions";
+import { LocalTaxForm } from "./local-tax-form";
 import { ElectronicBooksNoticeForm } from "./electronic-books-notice-form";
 import { InvoiceBuildingNameForm } from "./invoice-building-name-form";
 
@@ -55,11 +56,14 @@ export default async function CompanySettingsPage() {
         </div>
       </section>
       {company ? (
-        <ElectronicBooksNoticeForm
-          key={`${company.electronicBooksNoticeFiledOn}-${company.electronicBooksNoticeOptedOut}`}
-          filedOn={company.electronicBooksNoticeFiledOn}
-          optedOut={company.electronicBooksNoticeOptedOut}
-        />
+        <>
+          <LocalTaxForm initial={company.localTax} />
+          <ElectronicBooksNoticeForm
+            key={`${company.electronicBooksNoticeFiledOn}-${company.electronicBooksNoticeOptedOut}`}
+            filedOn={company.electronicBooksNoticeFiledOn}
+            optedOut={company.electronicBooksNoticeOptedOut}
+          />
+        </>
       ) : null}
       <FilingShareholdersForm shareholders={shareholders} />
       {labor ? (

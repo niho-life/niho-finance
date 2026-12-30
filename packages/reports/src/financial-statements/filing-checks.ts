@@ -1,4 +1,4 @@
-import { LOSS_CARRYFORWARD_YEARS, yearsBefore } from "@niho-finance/ledger";
+import { isLossUsable } from "@niho-finance/ledger";
 import { buildTrialBalance } from "../trial-balance";
 import { buildAccountDetails } from "./account-details";
 import type { buildConsumptionFiling } from "./consumption-filing";
@@ -152,12 +152,11 @@ export function buildFilingChecks(args: {
     val("損益計算書の減価償却費", depreciation),
     val("別表十六・固定資産台帳", corporate.figures.depreciation),
   );
-  const cutoff = yearsBefore(year.startDate, LOSS_CARRYFORWARD_YEARS);
   const transferred = previousInput?.carriedLosses
-    ?.filter((row) => row.startDate >= cutoff)
+    ?.filter((row) => isLossUsable(row.startDate, year.startDate))
     .reduce((total, row) => total + BigInt(row.remaining), 0n);
   const initial = inputs.priorLosses
-    ?.filter((row) => row.startDate >= cutoff && row.endDate < year.startDate)
+    ?.filter((row) => isLossUsable(row.startDate, year.startDate) && row.endDate < year.startDate)
     .reduce((total, row) => total + BigInt(row.remaining), 0n);
   add(
     "loss",
@@ -185,6 +184,7 @@ export function buildFilingChecks(args: {
     );
   }
   const grossTax = form("schedule-1", "2");
+  const municipal = rows.some((section) => section.id === "municipality");
   const localBase = grossTax === null ? null : (grossTax / 1_000n) * 1_000n;
   add(
     "local-base",
@@ -192,7 +192,7 @@ export function buildFilingChecks(args: {
     "#prefecture",
     val("別表一から求めた課税標準", localBase),
     val("第六号様式 ⑤", form("prefecture", "⑤")),
-    val("第二十号様式 ⑤", form("municipality", "⑤（課税標準）")),
+    ...(municipal ? [val("第二十号様式 ⑤", form("municipality", "⑤（課税標準）"))] : []),
   );
   const months = corporate.figures.localMonths;
   const localMonths = (id: string, field: string) => {
@@ -204,10 +204,10 @@ export function buildFilingChecks(args: {
   add(
     "local-months",
     "均等割の月数",
-    "#municipality",
+    municipal ? "#municipality" : "#prefecture",
     val("会計期間の対象月数", months === null ? null : BigInt(months)),
     val("第六号様式 ⑰", localMonths("prefecture", "⑰")),
-    val("第二十号様式 ⑯", localMonths("municipality", "⑯")),
+    ...(municipal ? [val("第二十号様式 ⑯", localMonths("municipality", "⑯"))] : []),
   );
   if (consumption) {
     const baseOnBooks = (code: string, grossRefund: bigint, factor: bigint) => {

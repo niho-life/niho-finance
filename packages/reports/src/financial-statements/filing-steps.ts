@@ -51,10 +51,37 @@ export const FILING_TASK_GROUPS = [
 
 export const FILING_RECEIPTS = [
   { key: "corporate", group: "corporate", label: "法人税の受信通知" },
-  { key: "prefecture", group: "local", label: "道府県の受信通知" },
+  { key: "prefecture", group: "local", label: "都道府県の受信通知" },
   { key: "municipality", group: "local", label: "市町村の受信通知" },
   { key: "consumption", group: "consumption", label: "消費税の受信通知" },
 ] as const;
 
 export type FilingTaskKey = (typeof FILING_TASK_GROUPS)[number]["tasks"][number]["key"];
 export type FilingReceiptKey = (typeof FILING_RECEIPTS)[number]["key"];
+
+export interface FilingScope {
+  /** 第二十号様式. A company in the 23 wards files the 都民税 on 第六号様式 only. */
+  municipality: boolean;
+  consumption: boolean;
+}
+
+/** The groups of steps a year goes through. */
+export function filingTaskGroups({ municipality, consumption }: FilingScope) {
+  return FILING_TASK_GROUPS.filter((group) => group.key !== "consumption" || consumption).map(
+    (group) => ({
+      ...group,
+      tasks: group.tasks.filter(
+        (task): boolean => task.key !== "local-municipality" || municipality,
+      ),
+    }),
+  );
+}
+
+/** The notices a year collects. */
+export function filingReceipts({ municipality, consumption }: FilingScope) {
+  return FILING_RECEIPTS.filter(
+    (receipt) =>
+      (receipt.key !== "municipality" || municipality) &&
+      (receipt.key !== "consumption" || consumption),
+  );
+}
