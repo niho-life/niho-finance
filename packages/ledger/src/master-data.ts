@@ -278,6 +278,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "manual_open_trade.cancel": "後日入出金の取消",
   "journal_import.register": "仕訳の引き継ぎ",
   "journal_import.void": "仕訳の引き継ぎの取消",
+  "import_batch.cancel": "取込の取消",
   "import_batch.import": "明細の取込",
   "import_batch.sync": "明細の同期",
   "wallet.update_importer": "取込形式の変更",

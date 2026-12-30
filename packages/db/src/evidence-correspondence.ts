@@ -142,7 +142,7 @@ export async function copyRecordedEvidenceLinks(tx: Tx, from: string, to: string
       documentId: from,
       OR: [
         { journalEntry: { status: "posted" } },
-        { walletTransaction: { status: { in: ["registered", "transfer"] } } },
+        { walletTransaction: { cancelledAt: null, status: { in: ["registered", "transfer"] } } },
         { invoice: { status: { notIn: ["void", "draft"] } } },
       ],
     },

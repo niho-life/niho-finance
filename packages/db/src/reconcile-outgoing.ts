@@ -33,11 +33,13 @@ export interface OutgoingMatch {
 export async function loadOutgoingMatches(
   db: Db,
   today: CalendarDate,
-  options: { payrollDetail?: boolean } = {},
+  options: { payrollDetail?: boolean; statementIds?: string[] } = {},
 ) {
   const [lines, payables, trades, claims, payroll, taxSchedule, cutoff] = await Promise.all([
     db.walletTransaction.findMany({
       where: {
+        ...(options.statementIds ? { id: { in: options.statementIds } } : {}),
+        cancelledAt: null,
         status: "pending",
         autoPosted: false,
         amount: { lt: 0n },
@@ -220,7 +222,9 @@ export async function applyOutgoingMatch(
         ? candidates[0]
         : undefined;
   if (!choice) throw new SettingsError("照合の候補が変わりました。明細を確認してください");
-  const line = await db.walletTransaction.findUnique({ where: { id: statementId } });
+  const line = await db.walletTransaction.findUnique({
+    where: { cancelledAt: null, id: statementId },
+  });
   if (!line || line.status !== "pending" || line.amount !== -choice.amount) {
     throw new SettingsError("明細が変わりました。画面を読み込み直してください");
   }
@@ -265,7 +269,9 @@ export async function applyOutgoingMatch(
   } else {
     await runInTransaction(db, async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${statementId} FOR UPDATE`;
-      const current = await tx.walletTransaction.findUnique({ where: { id: statementId } });
+      const current = await tx.walletTransaction.findUnique({
+        where: { cancelledAt: null, id: statementId },
+      });
       if (!current || current.status !== "pending" || current.amount !== -choice.amount)
         throw new SettingsError("明細は処理済みです");
       const posted = await postManualTradeSettlementInTransaction(

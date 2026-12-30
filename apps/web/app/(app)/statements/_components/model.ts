@@ -33,6 +33,7 @@ export type ClientStatementRow = Omit<StatementRow, "amount" | "candidates" | "s
 export type StatementOptions = Pick<
   EntryFormOptions,
   | "accounts"
+  | "subAccounts"
   | "taxCategories"
   | "partners"
   | "segments"
@@ -52,6 +53,7 @@ export type DraftMode = "register" | "transfer" | "ignore";
  */
 export interface RowDraft {
   mode: DraftMode;
+  subAccountId?: string;
   accountId: string;
   taxCategoryCode: string;
   partnerId: string;
@@ -225,14 +227,15 @@ export function ruleIdOf(row: ClientStatementRow, draft: RowDraft): string {
 }
 
 /** The input of 登録 with the row's chips (one line: the whole amount). */
-export function registerInput(row: ClientStatementRow, draft: RowDraft) {
+export function registerInput(row: ClientStatementRow, draft: RowDraft, bulk = false) {
   return {
     description: draft.description,
     partnerId: draft.partnerId,
-    ruleId: ruleIdOf(row, draft),
+    ruleId: bulk ? "" : ruleIdOf(row, draft),
     lines: [
       {
         accountId: draft.accountId,
+        subAccountId: draft.subAccountId ?? "",
         amount: "",
         taxCategoryCode: draft.taxCategoryCode,
         segmentId: draft.segmentId,
@@ -301,4 +304,44 @@ export function reversalDateOf(
   const year = fiscalYears.find((item) => item.startDate <= date && item.endDate >= date);
   if (!year?.lockedThrough || date > year.lockedThrough) return date;
   return firstOpenDate(year) ?? addDays(year.lockedThrough, 1);
+}
+
+export type BulkDirection = "in" | "out";
+export function bulkTargets(
+  rows: ClientStatementRow[],
+  years: StatementOptions["fiscalYears"],
+  direction: BulkDirection | "",
+) {
+  const excluded = new Map<string, number>();
+  const eligible: Record<BulkDirection, ClientStatementRow[]> = { in: [], out: [] };
+  for (const row of rows) {
+    const year = years.find((year) => year.startDate <= row.txnDate && row.txnDate <= year.endDate);
+    let reason = "";
+    if (row.status === "ignored") reason = "無視";
+    else if (row.status !== "pending") reason = row.status === "transfer" ? "振替" : "登録済み";
+    else if (
+      !year ||
+      year.status !== "open" ||
+      (year.lockedThrough && row.txnDate <= year.lockedThrough)
+    )
+      reason = "締め済み・期間外";
+    else if (!row.walletActive) reason = "無効口座";
+    else if (amountOf(row) === 0n) reason = "金額 0 円";
+    else if (
+      row.bulkMatch ||
+      row.candidates.length ||
+      row.nihoAppBankCandidates?.length ||
+      row.nihoAppSales ||
+      row.nihoAppCorrection ||
+      row.nihoAppBankMatch === "changed" ||
+      row.nihoAppBankMatch === "cancelled"
+    )
+      reason = "照合候補・個別確認";
+    if (reason) excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
+    else eligible[amountOf(row) > 0n ? "in" : "out"].push(row);
+  }
+  const counts = { in: eligible.in.length, out: eligible.out.length };
+  // One account fits one direction only: start with the one that has more lines.
+  const chosen = direction || (counts.in > counts.out ? "in" : "out");
+  return { targets: eligible[chosen], excluded, counts, direction: chosen };
 }

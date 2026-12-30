@@ -1598,8 +1598,11 @@ export type ParsedCsvImportInput = z.output<typeof csvImportInputSchema>;
 export const STATEMENT_STATUS_FILTERS = ["pending", "registered", "transfer", "ignored"] as const;
 export type StatementStatusFilter = (typeof STATEMENT_STATUS_FILTERS)[number];
 
-/** `/statements?wallet&status&q&by&page` (15 §3). */
+/** `/statements?from&to&batch&wallet&status&q&by&page` (15 §3). */
 export const statementsFilterSchema = z.object({
+  from: filterDate,
+  to: filterDate,
+  batch: filterId,
   wallet: filterId,
   item: filterId,
   status: lenient<StatementStatusFilter>(z.enum(STATEMENT_STATUS_FILTERS), "pending"),
@@ -1613,6 +1616,7 @@ export type StatementsFilter = z.output<typeof statementsFilterSchema>;
 
 /** A line of 登録 (one, or several for 分割, 15 §9). The amount is tax-inclusive. */
 export const statementLineSchema = z.object({
+  subAccountId: optionalIdField("補助科目"),
   accountId: idField("科目"),
   /** Empty → the whole amount of the statement line (only with one line). */
   amount: optionalPositiveYen("金額"),
@@ -1674,7 +1678,10 @@ export const ignoreStatementSchema = z.object({
 export type IgnoreStatementInput = z.input<typeof ignoreStatementSchema>;
 
 /** 未処理に戻す: the reason is required when an entry is voided (checked by the repository). */
-export const reopenStatementSchema = z.object({ reason: optionalText("理由", 500) });
+export const reopenStatementSchema = z.object({
+  reason: optionalText("理由", 500),
+  expectedJournalEntryId: idField("仕訳").nullable().optional(),
+});
 export type ReopenStatementInput = z.input<typeof reopenStatementSchema>;
 
 /** メモ of a statement line (any state; never written to the entry). */

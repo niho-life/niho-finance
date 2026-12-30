@@ -135,7 +135,10 @@ async function unpostedEvidence(tx: Tx, id: string) {
   const postedLink = await tx.documentLink.findFirst({
     where: {
       documentId: id,
-      OR: [{ journalEntry: { status: "posted" } }, { walletTransaction: { status: "registered" } }],
+      OR: [
+        { journalEntry: { status: "posted" } },
+        { walletTransaction: { cancelledAt: null, status: "registered" } },
+      ],
     },
     select: { id: true },
   });
@@ -241,7 +244,7 @@ export async function postStatementWithDocument(
     }
     await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${form.statementId} FOR UPDATE`;
     const line = await tx.walletTransaction.findUnique({
-      where: { id: form.statementId },
+      where: { cancelledAt: null, id: form.statementId },
       select: { amount: true, txnDate: true, status: true },
     });
     if (

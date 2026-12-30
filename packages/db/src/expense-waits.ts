@@ -204,7 +204,7 @@ async function activeWallet(tx: Tx, walletId: string) {
   return wallet;
 }
 
-function candidateMatches(
+export function candidateMatches(
   row: {
     walletId: string;
     spentOn: Date;
@@ -241,6 +241,7 @@ async function candidatesFor(
   through.setUTCDate(through.getUTCDate() + EXPENSE_WAIT_MATCH_DAYS);
   const lines = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       walletId: row.walletId,
       status: "pending",
       amount: -row.amount,
@@ -322,7 +323,7 @@ export async function saveExpenseWait(
             where: {
               OR: [
                 { journalEntry: { status: "posted" } },
-                { walletTransaction: { status: "registered" } },
+                { walletTransaction: { cancelledAt: null, status: "registered" } },
                 { invoice: { isNot: null } },
               ],
             },
@@ -528,7 +529,7 @@ export async function registerExpenseWaitFromStatement(
     }
     if (wait.status !== "waiting") throw new SettingsError("この経費はすでに処理済みです");
     const line = await tx.walletTransaction.findUnique({
-      where: { id: statementId },
+      where: { cancelledAt: null, id: statementId },
       select: {
         id: true,
         walletId: true,

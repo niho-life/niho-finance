@@ -22,6 +22,8 @@ import {
   buildDetailedSimpleEntry,
   buildSimpleEntry,
   buildVoucherEntry,
+  assertValidEntry,
+  voucherLineTaxAmount,
   CORPORATE_SEGMENT_CODE,
   displayDate,
   ENTRY_KIND_LABELS,
@@ -41,6 +43,7 @@ import {
   type AccountKind,
   type CalendarDate,
   type ConsumptionTaxMethod,
+  type EntryAccount,
   type EntryKind,
   type EntryStatus,
   type FiscalYearStatus,
@@ -77,6 +80,9 @@ import { applyNewEntrySegment, newEntrySegmentOverride, usesSegments } from "./c
 import { newId } from "./ids";
 import {
   CARRIED_OPENING_CORRECTION,
+  loadValidationContext,
+  loadBookOnlyContext,
+  assertBookOnlyPurchases,
   isCarriedOpening,
   JournalEntryNotFoundError,
   loadStoredEntry,
@@ -92,6 +98,7 @@ import {
   copiedVoucherSchema,
   correctEntrySchema,
   idField,
+  taxCategoryCodeField,
   simpleEntrySchema,
   voidEntrySchema,
   VOUCHER_KINDS,
@@ -428,7 +435,7 @@ export async function lockAvailableEvidence(
               OR: [
                 { journalEntry: { status: "posted", id: { notIn: allowedEntryIds } } },
                 { invoice: { isNot: null } },
-                { walletTransaction: { journalEntry: { status: "posted" } } },
+                { walletTransaction: { cancelledAt: null, journalEntry: { status: "posted" } } },
               ],
             },
             select: { id: true },
@@ -1041,6 +1048,12 @@ const bulkChangeSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("segment"), to: idField("セグメント") }),
   z.object({ kind: z.literal("tag"), to: idField("タグ") }),
+  z.object({ kind: z.literal("partner"), to: idField("取引先") }),
+  z.object({
+    kind: z.literal("tax"),
+    from: taxCategoryCodeField("変更元の税区分"),
+    to: taxCategoryCodeField("変更先の税区分"),
+  }),
 ]);
 const bulkCorrectionSchema = z.object({
   ids: z.array(idField("取引")).min(1).max(50),
@@ -1053,6 +1066,7 @@ export interface BulkCorrectionPreview {
   count: number;
   amount: bigint;
   destination: string;
+  excluded: { reason: string; count: number }[];
   taxChanges: { before: string; after: string; count: number }[];
 }
 
@@ -1110,7 +1124,6 @@ function exclusiveTaxCorrection(
       const amounts = new Map<number, Money>();
       const added: JournalLineInput[] = [];
       for (const { side, code, delta } of changes.values()) {
-        if (delta === 0n) continue;
         const existing = originals.flatMap((line, index) =>
           line.side === side && line.account.code === code ? [index] : [],
         );
@@ -1136,6 +1149,7 @@ function exclusiveTaxCorrection(
             `No. ${entryNo} の消費税の内訳は、個別に確認して訂正してください`,
           );
         }
+        if (delta === 0n) continue;
         if (index !== undefined) {
           amounts.set(index, amount);
           continue;
@@ -1251,6 +1265,33 @@ export async function previewVoucherCopyTax(
   }
 }
 
+export function inclusiveCorrectionTax(
+  amount: Money,
+  code: string,
+  date: CalendarDate,
+  rules: TaxRateRule[],
+) {
+  const taxAmount = voucherLineTaxAmount(amount, code, date, "tax_inclusive", rules);
+  if (taxAmount === null) throw new SettingsError("税率の設定なし");
+  return { amount, taxAmount };
+}
+
+export function bulkTaxFitsAccount(
+  account: Omit<EntryAccount, "name">,
+  direction: TaxDirection,
+  walletAccountIds: ReadonlySet<string>,
+): boolean {
+  if (direction === "none") return true;
+  if (direction === "sales") return allowedSimpleEntryAccount(account, "income", walletAccountIds);
+  if (!allowedSimpleEntryAccount(account, "expense", walletAccountIds)) return false;
+  // 支出には返済も含む。仕入の対象は費用と、仕入を既定に持つ資産だけ。
+  return (
+    account.kind === "expense" ||
+    (account.kind === "asset" &&
+      getTaxCategory(account.defaultTaxCategoryCode ?? "na")?.direction === "purchase")
+  );
+}
+
 async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionSchema>) {
   if (new Set(input.ids).size !== input.ids.length) {
     throw new SettingsError("同じ取引が複数選ばれています。選択をやり直してください");
@@ -1264,7 +1305,15 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
       lines: {
         orderBy: { lineNo: "asc" },
         include: {
-          account: { select: { code: true, kind: true } },
+          account: {
+            select: {
+              id: true,
+              code: true,
+              kind: true,
+              isCashLike: true,
+              defaultTaxCategoryCode: true,
+            },
+          },
           taxCategory: { select: { name: true, direction: true } },
           memoTags: { select: { memoTagId: true } },
         },
@@ -1277,18 +1326,22 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
       throw new SettingsError(CARRIED_OPENING_CORRECTION);
   }
   const { change } = input;
-  const [destination, taxRules, taxAccounts] = await Promise.all([
+  const changesTax = change.kind === "tax" || change.kind === "account";
+  const [destination, taxRules, taxAccounts, wallets] = await Promise.all([
     change.kind === "account"
       ? db.account.findFirst({
           where: { id: change.to, isActive: true },
           include: { defaultTaxCategory: true },
         })
-      : change.kind === "segment"
-        ? db.segment.findFirst({ where: { id: change.to, isActive: true } })
-        : db.memoTag.findFirst({ where: { id: change.to, isActive: true } }),
-    change.kind === "account" ? loadTaxRules(db) : [],
-    change.kind === "account" &&
-    rows.some((row) => row.fiscalYear.accountingMethod === "tax_exclusive")
+      : change.kind === "partner"
+        ? db.partner.findFirst({ where: { id: change.to, isActive: true } })
+        : change.kind === "tax"
+          ? db.taxCategory.findFirst({ where: { code: change.to, isActive: true } })
+          : change.kind === "segment"
+            ? db.segment.findFirst({ where: { id: change.to, isActive: true } })
+            : db.memoTag.findFirst({ where: { id: change.to, isActive: true } }),
+    changesTax ? loadTaxRules(db) : [],
+    changesTax && rows.some((row) => row.fiscalYear.accountingMethod === "tax_exclusive")
       ? db.account.findMany({
           where: {
             code: { in: [INPUT_TAX_ACCOUNT_CODE, OUTPUT_TAX_ACCOUNT_CODE] },
@@ -1297,93 +1350,136 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
           select: { code: true, id: true },
         })
       : [],
+    change.kind === "tax"
+      ? db.wallet.findMany({ select: { accountId: true, isActive: true } })
+      : [],
   ]);
+  const walletAccountIds = walletAccountIdsOf(wallets);
   const taxAccountsByCode = new Map(taxAccounts.map(({ code, id }) => [code, id]));
   if (!destination) throw new SettingsError("変更先を選び直してください");
   const account = "defaultTaxCategory" in destination ? destination : null;
   if (change.kind === "account" && change.from === change.to) {
     throw new SettingsError("変更先は元と異なる科目を選んでください");
   }
+  if (change.kind === "tax" && change.from === change.to)
+    throw new SettingsError("変更先は元と異なる税区分を選んでください");
   const taxChanges = new Map<string, BulkCorrectionPreview["taxChanges"][number]>();
-  const plans = rows.map((row) => {
+  const excluded = new Map<string, number>();
+  const plans: {
+    id: string;
+    fiscalYearId: string;
+    amount: Money;
+    replacement: JournalEntryInput;
+  }[] = [];
+  for (const row of rows) {
     const date = fromDbDate(row.entryDate);
     const blocked = bulkBlockedReason(row, date);
     if (blocked) throw new SettingsError(`No. ${row.no} は選べません。${blocked}`);
+    const changes = new Map<string, BulkCorrectionPreview["taxChanges"][number]>();
     let affected = false;
     let amount = 0n;
-    const changedTaxCodes = new Set<string>();
     const method = row.fiscalYear.accountingMethod;
     const vat =
-      account && method === "tax_exclusive"
+      changesTax && method === "tax_exclusive"
         ? exclusiveTaxCorrection(row.lines, date, taxRules, taxAccountsByCode, row.no)
         : null;
-    const lines = row.lines.map((line) => {
-      if (line.side === "debit") amount += line.amount;
-      const entryLine = { ...line, memoTagIds: line.memoTags.map((tag) => tag.memoTagId) };
-      if (change.kind === "tag" && !entryLine.memoTagIds.includes(change.to)) {
-        affected = true;
-        return { ...entryLine, memoTagIds: [...entryLine.memoTagIds, change.to] };
-      }
-      if (change.kind === "segment" && PROFIT_AND_LOSS.has(line.account.kind)) {
-        affected ||= line.segmentId !== change.to;
-        return { ...entryLine, segmentId: change.to };
-      }
-      if (change.kind !== "account" || line.accountId !== change.from || !account) return entryLine;
-      if (
-        [INPUT_TAX_ACCOUNT_CODE, OUTPUT_TAX_ACCOUNT_CODE].some(
-          (code) => line.account.code === code || account.code === code,
+    try {
+      const lines = row.lines.map((line) => {
+        if (line.side === "debit") amount += line.amount;
+        const entryLine = { ...line, memoTagIds: line.memoTags.map((tag) => tag.memoTagId) };
+        if (change.kind === "tag" && !entryLine.memoTagIds.includes(change.to)) {
+          affected = true;
+          return { ...entryLine, memoTagIds: [...entryLine.memoTagIds, change.to] };
+        }
+        if (change.kind === "segment" && PROFIT_AND_LOSS.has(line.account.kind)) {
+          affected ||= line.segmentId !== change.to;
+          return { ...entryLine, segmentId: change.to };
+        }
+        if (change.kind === "partner") {
+          affected ||= line.partnerId !== change.to;
+          return { ...entryLine, partnerId: change.to };
+        }
+        if (change.kind === "account" && line.accountId !== change.from) return entryLine;
+        if (change.kind === "tax" && line.taxCategoryCode !== change.from) return entryLine;
+        if (!changesTax) return entryLine;
+        if (
+          [INPUT_TAX_ACCOUNT_CODE, OUTPUT_TAX_ACCOUNT_CODE].some(
+            (code) => line.account.code === code || account?.code === code,
+          )
+        ) {
+          if (change.kind === "tax") return entryLine;
+          throw new SettingsError("仮受・仮払消費税の科目は個別に訂正してください");
+        }
+        const taxCategory =
+          change.kind === "tax"
+            ? getTaxCategory(change.to)
+            : (account?.defaultTaxCategory ?? getTaxCategory("na"));
+        if (!taxCategory) throw new SettingsError("対象外の税区分が設定されていません");
+        if (
+          change.kind === "tax" &&
+          !bulkTaxFitsAccount(line.account, taxCategory.direction, walletAccountIds)
         )
-      )
-        throw new SettingsError("仮受・仮払消費税の科目は個別に訂正してください");
-      const taxCategory = account.defaultTaxCategory ?? getTaxCategory("na");
-      if (!taxCategory) throw new SettingsError("対象外の税区分が設定されていません");
-      const split =
-        line.taxCategoryCode === taxCategory.code
-          ? { amount: line.amount, taxAmount: line.taxAmount }
-          : (vat?.split(line, taxCategory) ??
-            splitTaxInclusive(line.amount, taxCategory.code, date, {
-              accountingMethod: method,
-              taxRules,
-            }));
-      affected = true;
-      if (!changedTaxCodes.has(line.taxCategoryCode)) {
-        changedTaxCodes.add(line.taxCategoryCode);
-        const total = taxChanges.get(line.taxCategoryCode);
-        taxChanges.set(line.taxCategoryCode, {
+          return entryLine;
+        const split =
+          line.taxCategoryCode === taxCategory.code
+            ? { amount: line.amount, taxAmount: line.taxAmount }
+            : (vat?.split(line, taxCategory) ??
+              inclusiveCorrectionTax(line.amount, taxCategory.code, date, taxRules));
+        affected = true;
+        changes.set(line.taxCategoryCode, {
           before: line.taxCategory.name,
           after: taxCategory.name,
-          count: (total?.count ?? 0) + 1,
+          count: 1,
         });
-      }
-      return {
-        ...entryLine,
-        accountId: account.id,
-        subAccountId: null,
-        segmentId: line.segmentId ?? account.defaultSegmentId,
-        taxCategoryCode: taxCategory.code,
-        amount: split.amount,
-        taxAmount: split.taxAmount,
+        return {
+          ...entryLine,
+          ...split,
+          taxCategoryCode: taxCategory.code,
+          ...(account
+            ? {
+                accountId: account.id,
+                subAccountId: null,
+                segmentId: line.segmentId ?? account.defaultSegmentId,
+              }
+            : {}),
+        };
+      });
+      if (!affected) throw new SettingsError("変更対象なし");
+      const replacement: JournalEntryInput = {
+        entryDate: date,
+        description: row.description,
+        kind: row.kind,
+        sourceKind: "manual",
+        lines: vat?.apply(lines) ?? lines,
       };
-    });
-    if (!affected) {
-      throw new SettingsError(
-        `No. ${row.no} に変更する行がありません。その取引の選択を外してください`,
-      );
+      if (change.kind === "tax" || change.kind === "partner") {
+        assertValidEntry(
+          replacement,
+          await loadValidationContext(db, row.fiscalYear, [replacement]),
+        );
+        assertBookOnlyPurchases(
+          row.fiscalYear,
+          replacement,
+          await loadBookOnlyContext(db, row.fiscalYear, [replacement]),
+        );
+      }
+      plans.push({ id: row.id, fiscalYearId: row.fiscalYearId, amount, replacement });
+      for (const [code, change] of changes) {
+        taxChanges.set(code, { ...change, count: (taxChanges.get(code)?.count ?? 0) + 1 });
+      }
+    } catch (error) {
+      if (change.kind !== "tax" && change.kind !== "partner") throw error;
+      if (!(error instanceof SettingsError || error instanceof LedgerValidationError)) throw error;
+      const reason = error.message.replace(/^No. \d+ の/, "").replace(/^\d+ 行目の/, "");
+      excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
     }
-    const replacement: JournalEntryInput = {
-      entryDate: date,
-      description: row.description,
-      kind: row.kind,
-      sourceKind: "manual",
-      lines: vat?.apply(lines) ?? lines,
-    };
-    return { id: row.id, fiscalYearId: row.fiscalYearId, amount, replacement };
-  });
+  }
   const preview: BulkCorrectionPreview = {
     count: plans.length,
     amount: sum(plans.map((plan) => plan.amount)),
     destination: destination.name,
     taxChanges: [...taxChanges.values()],
+    excluded: [...excluded].map(([reason, count]) => ({ reason, count })),
   };
   return { plans, preview };
 }
@@ -1417,9 +1513,11 @@ export async function correctJournalEntries(
       (options.expected.count !== preview.count ||
         options.expected.amount !== preview.amount ||
         options.expected.destination !== preview.destination ||
+        JSON.stringify(options.expected.excluded) !== JSON.stringify(preview.excluded) ||
         JSON.stringify(options.expected.taxChanges) !== JSON.stringify(preview.taxChanges))
     )
       throw new SettingsError("取引または設定が変わりました。内容を確認し直してください");
+    if (!plans.length) throw new SettingsError("変更対象なし");
     const results: CorrectJournalEntryResult[] = [];
     for (const plan of plans) {
       results.push(

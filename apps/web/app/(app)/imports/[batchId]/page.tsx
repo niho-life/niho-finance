@@ -7,6 +7,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { CancelImport } from "../_components/cancel-import";
 import { FailuresTable, WarningsList } from "../_components/results";
 import { importSourceLabel } from "../_lib/format";
 
@@ -75,7 +76,13 @@ export default async function ImportBatchPage({ params }: PageProps<"/imports/[b
           </span>
         </Item>
         <Item label="状態">
-          {batch.error ? <span className="font-bold text-danger">失敗</span> : "完了"}
+          {batch.cancelledAt ? (
+            "取消済み"
+          ) : batch.error ? (
+            <span className="font-bold text-danger">失敗</span>
+          ) : (
+            "完了"
+          )}
         </Item>
       </dl>
       {batch.failures.length > 0 ? (
@@ -97,13 +104,38 @@ export default async function ImportBatchPage({ params }: PageProps<"/imports/[b
           <WarningsList warnings={batch.warnings} />
         </section>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-        <ButtonLink href="/imports" variant="primary">
-          取込へ
-        </ButtonLink>
-        <span aria-disabled="true" className="text-[13px] font-bold text-muted-2">
-          明細を見る（準備中）
-        </span>
+      <div className="flex flex-wrap items-center gap-3">
+        {batch.importedCount > 0 && !batch.cancelledAt ? (
+          <ButtonLink
+            href={`/actions/statements?batch=${encodeURIComponent(batch.id)}`}
+            variant="primary"
+          >
+            取り込んだ明細を開く
+          </ButtonLink>
+        ) : null}
+        {batch.source === "csv" && !batch.cancelledAt ? (
+          batch.blockers.length ? (
+            batch.blockers.map(({ status, count }) => (
+              <Link
+                key={status}
+                className="underline underline-offset-4"
+                href={`${status === "pending" ? "/actions" : ""}/statements?batch=${encodeURIComponent(batch.id)}&status=${status}`}
+              >
+                {
+                  {
+                    pending: "未処理・照合記録",
+                    ignored: "無視・照合記録",
+                    registered: "登録済み",
+                    transfer: "振替",
+                  }[status]
+                }{" "}
+                {count} 件を確認する
+              </Link>
+            ))
+          ) : (
+            <CancelImport id={batch.id} count={batch.importedCount} />
+          )
+        ) : null}
       </div>
     </>
   );

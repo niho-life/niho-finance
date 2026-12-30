@@ -4,6 +4,8 @@ import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   countPendingWalletTransactions,
+  cancelImportBatch,
+  getImportBatch,
   createRule,
   createWallet,
   describeAuditTargets,
@@ -129,6 +131,117 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         ...overrides,
       },
     ],
+  });
+
+  it("科目を付けて登録する行は税込・税抜を個別に処理し、締め済みと二重登録を拒否する", async () => {
+    const closed = await addLine(bank, "2061-04-30", -1100n, "締め済み");
+    const inclusive = await addLine(bank, "2061-05-01", -1100n, "税込");
+    const exclusive = await addLine(bank, "2062-05-01", -1100n, "税抜");
+    const post = (id: string) =>
+      registerWalletTransaction(prisma, id, oneLine(), { actor, bulkDirection: "out" });
+    await expect(post(closed)).rejects.toThrow();
+    const results = await Promise.allSettled([post(inclusive), post(inclusive)]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(
+      await prisma.journalEntry.count({ where: { sourceKind: "wallet_txn", sourceId: inclusive } }),
+    ).toBe(1);
+    expect((await lineState(closed)).status).toBe("pending");
+    expect(await linesOf((await lineState(inclusive)).journalEntryId!)).toContainEqual([
+      "debit",
+      "5330",
+      1100n,
+      "purchase_10",
+      100n,
+    ]);
+    const result = await post(exclusive);
+    expect(await linesOf(result.entry.id)).toContainEqual([
+      "debit",
+      "5330",
+      1000n,
+      "purchase_10",
+      100n,
+    ]);
+    expect(await linesOf(result.entry.id)).toContainEqual(["debit", "1400", 100n, "na", 0n]);
+  });
+
+  it("登録し直した明細は古い仕訳 ID で取り消せない", async () => {
+    const id = await addLine(bank, "2061-05-02", -1100n, "再登録");
+    const post = () =>
+      registerWalletTransaction(prisma, id, oneLine(), { actor, bulkDirection: "out" });
+    const first = await post();
+    await reopenWalletTransaction(prisma, id, { reason: "明細の再確認" }, { actor });
+    const second = await post();
+    const undo = (expectedJournalEntryId: string) =>
+      reopenWalletTransaction(
+        prisma,
+        id,
+        { reason: "登録直後の取消", expectedJournalEntryId },
+        { actor },
+      );
+    expect(await undo(first.entry.id)).toEqual({
+      reopenedIds: [],
+      reversal: null,
+      skippedCount: 1,
+    });
+    expect(await lineState(id)).toMatchObject({
+      status: "registered",
+      journalEntryId: second.entry.id,
+    });
+    expect(
+      await prisma.journalEntry.findUniqueOrThrow({ where: { id: second.entry.id } }),
+    ).toMatchObject({ status: "posted" });
+    expect((await undo(second.entry.id)).reopenedIds).toEqual([id]);
+  });
+
+  it("取込の登録済み明細が1件でも残ると全体の取消を拒否する", async () => {
+    const batch = await prisma.importBatch.create({
+      data: { id: newId(), walletId: bank.id, source: "csv", executedBy: actor },
+    });
+    const ids = [
+      await addLine(bank, "2061-05-03", -1100n, "登録"),
+      await addLine(bank, "2061-05-04", -1100n, "未処理"),
+    ];
+    await prisma.walletTransaction.updateMany({
+      where: { id: { in: ids } },
+      data: { importBatchId: batch.id },
+    });
+    await registerWalletTransaction(prisma, ids[0]!, oneLine(), { actor });
+    expect((await getImportBatch(prisma, batch.id))?.blockers).toEqual([
+      { status: "registered", count: 1 },
+    ]);
+    await expect(cancelImportBatch(prisma, batch.id, "", { actor })).rejects.toThrow("登録");
+    await reopenWalletTransaction(prisma, ids[0]!, { reason: "明細の再確認" }, { actor });
+    await expect(cancelImportBatch(prisma, batch.id, "", { actor })).rejects.toThrow("登録");
+    expect(
+      await prisma.walletTransaction.count({
+        where: { importBatchId: batch.id, cancelledAt: null },
+      }),
+    ).toBe(2);
+  });
+
+  it("取込の振替照合が取消を止め、登録候補からも除く", async () => {
+    const batch = await prisma.importBatch.create({
+      data: { id: newId(), walletId: bank.id, source: "csv", executedBy: actor },
+    });
+    const out = await addLine(bank, "2061-05-22", -32941n, "振替元");
+    const incoming = await addLine(card, "2061-05-22", 32941n, "振替先");
+    await prisma.walletTransaction.update({
+      where: { id: out },
+      data: { importBatchId: batch.id },
+    });
+    await expect(
+      registerWalletTransaction(prisma, out, oneLine(), { actor, bulkDirection: "out" }),
+    ).rejects.toThrow("照合候補");
+    await transferWalletTransaction(prisma, out, { counterpart: `txn:${incoming}` }, { actor });
+    expect((await getImportBatch(prisma, batch.id))?.blockers).toEqual([
+      { status: "transfer", count: 1 },
+    ]);
+    await expect(cancelImportBatch(prisma, batch.id, "", { actor })).rejects.toThrow("照合");
+    expect(
+      (await listWalletTransactions(prisma, { batch: batch.id, status: "transfer" })).rows.map(
+        (row) => row.id,
+      ),
+    ).toEqual([out]);
   });
 
   it("posts a reviewed document with one card entry and links both in the same transaction", async () => {

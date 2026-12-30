@@ -1092,7 +1092,9 @@ model WalletTransaction {
   manualTradeSettlements ManualOpenTradeSettlement[]
   depositAllocations     DepositAllocation[]
 
-  @@unique([walletId, externalId])
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+
+  @@index([importBatchId])
   @@index([walletId, status, txnDate])
   @@index([status, txnDate])
   @@map("wallet_transaction")
@@ -1125,8 +1127,9 @@ model ImportBatch {
   originalName   String?      @map("original_name")
   /// The imported file kept as evidence
   documentId     String?      @map("document_id")
-  /// Re-importing the same file is rejected by this unique constraint
-  fileSha256     String?      @unique @map("file_sha256")
+  /// Active batches have a partial unique index on file_sha256.
+  cancelledAt    DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  fileSha256     String?      @map("file_sha256")
   /// The imported file itself, until S6 moves it to a document (`documentId`) and drops this column
   fileBytes      Bytes?       @map("file_bytes")
   /// First and last dates of the imported lines

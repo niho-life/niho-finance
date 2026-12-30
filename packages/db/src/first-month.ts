@@ -467,7 +467,9 @@ export async function loadFirstMonthFacts(
   ] = await Promise.all([
     // The import history (`listImportBatches`) has every source and failed syncs: count the
     // bank and card statements that came in.
-    db.importBatch.count({ where: { source: { in: ["csv", "api"] }, error: null } }),
+    db.importBatch.count({
+      where: { cancelledAt: null, source: { in: ["csv", "api"] }, error: null },
+    }),
     listImportableWallets(db),
     countActiveRecurringItems(db),
     getRecordsPolicy(db),

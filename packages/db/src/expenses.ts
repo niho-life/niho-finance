@@ -250,7 +250,7 @@ async function lockWalletTransaction(tx: Tx, id: string) {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "wallet_transaction" WHERE "id" = ${id} FOR UPDATE`;
   if (locked.length === 0) return null;
-  return tx.walletTransaction.findUnique({ where: { id } });
+  return tx.walletTransaction.findUnique({ where: { cancelledAt: null, id } });
 }
 
 /** The reversal of an entry that was already voided elsewhere (e.g. on the transaction screen). */
@@ -914,6 +914,7 @@ export async function loadExpensePaymentCandidates(
   if (input.amount <= 0n) return [];
   const rows = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       walletId: input.walletId,
       status: "pending",
       amount: -input.amount,

@@ -748,7 +748,11 @@ async function seedStatementsIntoExistingBook(
   tx: Prisma.TransactionClient,
   companyId: string,
 ): Promise<boolean> {
-  if ((await tx.rule.count()) > 0 || (await tx.walletTransaction.count()) > 0) return false;
+  if (
+    (await tx.rule.count()) > 0 ||
+    (await tx.walletTransaction.count({ where: { cancelledAt: null } })) > 0
+  )
+    return false;
   const accountIds = new Map(
     (await tx.account.findMany({ select: { id: true, code: true } })).map((row) => [
       row.code,

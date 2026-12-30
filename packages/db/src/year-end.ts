@@ -270,6 +270,7 @@ export async function listWalletBalanceRows(
     const ledgerBalance = debitNormal ? net : -net;
     const statement = await db.walletTransaction.findFirst({
       where: {
+        cancelledAt: null,
         walletId: wallet.id,
         txnDate: { lte: toDbDate(endDate) },
         balanceAfter: { not: null },
