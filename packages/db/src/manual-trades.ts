@@ -1,3 +1,4 @@
+import { queueChatEvent } from "./chat";
 import {
   buildPayablePaymentEntry,
   buildReceivablePaymentEntry,
@@ -373,6 +374,7 @@ export async function postManualTradeSettlementInTransaction(
       statementLineId: input.statementLineId ?? null,
     },
   });
+  if (incoming) await queueChatEvent(tx, "deposit", id);
   const balance = trade.balance - applied;
   await tx.manualOpenTrade.update({ where: { id: trade.id }, data: { balance } });
   await appendAuditLog(tx, {

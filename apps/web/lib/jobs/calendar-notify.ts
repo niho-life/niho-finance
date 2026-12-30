@@ -1,4 +1,7 @@
 import {
+  runInTransaction,
+  queueChatDeadlines,
+  queueChatFailure,
   loadOpenCalendarItems,
   markCalendarItemsNotified,
   selectCalendarNotices,
@@ -43,7 +46,11 @@ export function calendarNoticeText(notices: readonly CalendarNotice[], appUrl?: 
 }
 
 export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<JobSummary> {
-  const { created, updated, removed } = await syncCalendarItems(prisma, { actor: JOB_ACTOR });
+  const { created, updated, removed } = await runInTransaction(prisma, async (tx) => {
+    const result = await syncCalendarItems(tx, { actor: JOB_ACTOR });
+    await queueChatDeadlines(tx, today);
+    return result;
+  });
   const notices = selectCalendarNotices(await loadOpenCalendarItems(prisma), today);
   if (notices.length === 0) {
     const check = await checkMail();
@@ -55,7 +62,10 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
     subject: `期限のお知らせ（${displayDate(today)}）`,
     text: calendarNoticeText(notices, appEnv().NIHO_FINANCE_APP_URL),
   });
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) {
+    await queueChatFailure(prisma, "calendar:" + today);
+    throw new Error(result.error);
+  }
   await markCalendarItemsNotified(
     prisma,
     notices.map((notice) => notice.item.id),

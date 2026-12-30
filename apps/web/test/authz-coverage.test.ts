@@ -19,6 +19,7 @@ const componentsDir = path.join(webDir, "components");
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/company/labor-insurance-action.ts": ["saveLaborInsuranceAction"],
   "(app)/settings/fiscal-years/carried-trades/actions.ts": "all",
+  "(app)/settings/chat/actions.ts": "all",
   "(app)/settings/features/actions.ts": "all",
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [

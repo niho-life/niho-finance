@@ -4,6 +4,7 @@ import { optionalSignedYen } from "./schemas";
 import { appendAuditLog, type Db } from "./audit";
 import { todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
+import { cancelChatQueue } from "./chat";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export function usesSegments(segments: readonly { isActive: boolean }[]) {
@@ -30,6 +31,7 @@ export const COMPANY_FEATURES = [
   { key: "attendance", column: "attendanceEnabled" },
   { key: "payroll", column: "payrollEnabled" },
   { key: "planning", column: "planningEnabled" },
+  { key: "chatNotifications", column: "chatNotificationsEnabled" },
   { key: "monthlyAdjustments", column: "monthlyAdjustmentsEnabled" },
 ] as const satisfies readonly { key: string; column: string; requires?: string }[];
 export type CompanyFeatureKey = (typeof COMPANY_FEATURES)[number]["key"];
@@ -42,6 +44,7 @@ const featureColumns = {
   attendanceEnabled: true,
   payrollEnabled: true,
   planningEnabled: true,
+  chatNotificationsEnabled: true,
   monthlyAdjustmentsEnabled: true,
 } as const satisfies Record<(typeof COMPANY_FEATURES)[number]["column"], true>;
 
@@ -83,6 +86,7 @@ export async function getCompanyFeatures(db: Db) {
     attendance: company?.attendanceEnabled ?? false,
     payroll: company?.payrollEnabled ?? true,
     planning: company?.planningEnabled ?? true,
+    chatNotifications: company?.chatNotificationsEnabled ?? false,
     monthlyAdjustments: company?.monthlyAdjustmentsEnabled ?? false,
     employeeSelfService: employee !== null,
     yearEndSelfService: employee !== null || linkedAccounting !== null,
@@ -129,6 +133,7 @@ export function setCompanyFeature(
       throw new SettingsError("先に経費の申請をオンにしてください");
     }
     if (before[feature.column] === value) return;
+    if (key === "chatNotifications" && !value) await cancelChatQueue(tx, before.id);
     await tx.company.update({ where: { id: before.id }, data: { [feature.column]: value } });
     await appendAuditLog(tx, {
       actor: options.actor,

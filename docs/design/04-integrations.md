@@ -149,6 +149,14 @@
 | 証憑 zip（索引 CSV つき） | 税務調査・税理士 |
 | 財務諸表 CSV、勘定科目内訳明細書 CSV | e-Tax（v2） |
 
+## 8.1 チャットへの通知（#526）
+
+会社ごとに一つの送り先を個人情報用の鍵で暗号化する。控えには暗号文を保存し、復元後は再確認を求める。画面は末尾 4 文字だけを表示し、監査には変更の事実を残す。
+
+HTTPS の許可先だけに転送なしで POST する。10 秒で打ち切り、応答は先頭 4 KiB まで読む。Slack は hooks.slack.com の services、Google Chat は chat.googleapis.com の spaces と key・token、Teams は Workflows の Adaptive Card 1.2（28 KB 以下）、Chatwork は api.chatwork.com のルームと API トークンを使う。Google Chat はスペースごとに毎秒 1 回、Chatwork はルームごとに 10 秒 10 回、全体で 5 分 300 回まで。
+
+429・5xx・時間切れ・通信の失敗は間隔を延ばして最大 5 回試す。400・401・403・404・410 では停止する。再設定で直近 24 時間の未送信分をまとめる。詳細は[決定](../decisions/2026-12-31-chat-notifications.md)。
+
 ## 9. 要確認（実装前に実物で確かめる）
 
 freee の税区分名と、仕訳帳・試算表の CSV は、免税・税込経理の事業所に架空の取引を登録し、明細の入った実物で確かめた（[決定](../decisions/2026-12-31-freee-real-files.md)）。次は確かめていない。
