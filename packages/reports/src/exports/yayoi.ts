@@ -19,6 +19,9 @@ export const YAYOI_COLUMN_COUNT = 25;
 export const YAYOI_DESCRIPTION_WIDTH = 64;
 export const YAYOI_MEMO_WIDTH = 180;
 
+/** In the memo of a voucher with a 経過措置 line: the 税区分 name does not tell which line. */
+export const YAYOI_TRANSITIONAL_MEMO = "登録番号のない仕入（経過措置）を含む";
+
 export const YAYOI_FLAGS = {
   simple: "2000",
   single: "2111",
@@ -58,7 +61,7 @@ function memoOf(entry: ReportEntry, index: SourceIndex, row: PairedRow): string 
     parts.push(REPORT_ENTRY_STATUS_LABELS[entry.status]);
   }
   if (entry.lines.some((line) => isTransitionalPurchase(line.taxCategoryCode))) {
-    parts.push("登録番号のない仕入（経過措置）を含む");
+    parts.push(YAYOI_TRANSITIONAL_MEMO);
   }
   parts.push(...exportBookOnlyNotes(row));
   return truncateHalfWidth(parts.join(" ・ "), YAYOI_MEMO_WIDTH);
