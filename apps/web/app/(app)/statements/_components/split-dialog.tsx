@@ -16,6 +16,7 @@ import {
   directionOf,
   fillSplitRemainder,
   splitTotals,
+  taxFits,
   ruleIdOf,
   shortDate,
   signedAmount,
@@ -400,7 +401,10 @@ export function SplitDialog({
                 >
                   <option value="">税区分</option>
                   <TaxCategoryOptions
-                    categories={options.taxCategories}
+                    categories={options.taxCategories.filter(
+                      ({ code }) =>
+                        code === line.taxCategoryCode || taxFits(code, lineDirection(line)),
+                    )}
                     first={lineDirection(line) === "in" ? "sales" : "purchase"}
                     bookOnly={{
                       date: row.txnDate,

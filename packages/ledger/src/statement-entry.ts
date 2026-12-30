@@ -13,6 +13,7 @@ import {
   type EntryWallet,
   type SimpleEntryContext,
 } from "./simple-entry";
+import { getTaxCategory } from "./tax-categories";
 import { allowedStatementAccount, statementDirection, type StatementDirection } from "./suggest";
 import type { JournalEntryInput, JournalLineInput, Side } from "./types";
 
@@ -234,6 +235,14 @@ export function buildStatementEntry(
       }),
     );
     if (!account || !split) return;
+    const taxDirection = getTaxCategory(line.taxCategoryCode)?.direction ?? "none";
+    if (taxDirection !== "none" && taxDirection !== (lineDirection === "in" ? "sales" : "purchase"))
+      problems.add({
+        code: "UNKNOWN_TAX_CATEGORY",
+        message:
+          lineDirection === "in" ? "売上の税区分を選んでください" : "仕入の税区分を選んでください",
+        field: field("taxCategoryCode"),
+      });
     taxTotals[lineDirection] += split.taxLineAmount;
     accountLines.push({
       side: lineSide,

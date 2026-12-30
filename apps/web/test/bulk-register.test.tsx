@@ -302,6 +302,8 @@ const template = {
   name: "架空の返済",
   body: {
     description: "返済",
+    accountingMethod: "tax_inclusive" as const,
+    entryDate: "2026-05-01" as const,
     lines: [
       templateLine,
       { ...templateLine, amount: null },
@@ -409,7 +411,10 @@ it("分割の候補は科目の代わりに表示し、Enter から金額を入�
   expect(suggestion.autoPost).toBe(false);
   const item = row("one", { suggestion });
   expect(primaryPlan(item, initialDraft(item))).toEqual({ kind: "split" });
-  expect(primaryPlan(item, { ...initialDraft(item), edited: true })).toEqual({ kind: "edit" });
+  expect(primaryPlan(item, { ...initialDraft(item), edited: true })).toEqual({
+    kind: "edit",
+    focus: "account",
+  });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

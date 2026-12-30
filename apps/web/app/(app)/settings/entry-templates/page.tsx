@@ -25,6 +25,7 @@ export default async function EntryTemplatesPage() {
             key={row.id}
             id={row.id}
             name={row.name}
+            updatedAt={row.updatedAt.toISOString()}
             summary={
               row.body?.lines
                 .map(

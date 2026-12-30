@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { parseEntryTemplateBody, resolveEntryTemplate, ruleActionSchema } from "../src";
+import {
+  entryTemplateOn,
+  parseEntryTemplateBody,
+  resolveEntryTemplate,
+  ruleActionSchema,
+} from "../src";
 import { parseRuleAction, ruleActionToJson } from "../src/rule-json";
 
 const line = {
@@ -14,6 +19,8 @@ const line = {
 };
 const body = {
   description: "架空の返済",
+  accountingMethod: "tax_inclusive",
+  entryDate: "2026-05-01",
   lines: [line, { ...line, side: "credit", accountId: "bank", amount: "500" }],
 };
 
@@ -32,6 +39,53 @@ it("JSON の金額を文字列の整数か null に限定する", () => {
   ]) {
     expect(parseEntryTemplateBody(invalid)).toBeNull();
   }
+});
+
+it("税抜経理の金額は、経理方式と税率が同じ日付でだけ使う", () => {
+  const saved = parseEntryTemplateBody({
+    ...body,
+    accountingMethod: "tax_exclusive",
+    lines: [
+      { ...line, taxCategoryCode: "purchase_10_ni", amount: "10300" },
+      { ...line, accountId: "input-tax", taxCategoryCode: "na", amount: "700" },
+      { ...line, side: "credit", accountId: "bank", taxCategoryCode: "na", amount: "11000" },
+    ],
+  })!;
+  const rate = { taxCategoryCode: "purchase_10_ni", ratePercent: 10, enabled: true };
+  const options = (accountingMethod: "tax_inclusive" | "tax_exclusive") => ({
+    fiscalYears: [
+      { startDate: "2026-04-01" as const, endDate: "2027-03-31" as const, accountingMethod },
+    ],
+    accounts: [
+      { id: "cost", code: "5400" },
+      { id: "input-tax", code: "1400" },
+      { id: "bank", code: "1100" },
+    ],
+    taxRules: [
+      {
+        ...rate,
+        effectiveFrom: "2023-10-01" as const,
+        effectiveTo: "2026-09-30" as const,
+        deductiblePercent: 80,
+      },
+      {
+        ...rate,
+        effectiveFrom: "2026-10-01" as const,
+        effectiveTo: "2028-09-30" as const,
+        deductiblePercent: 70,
+      },
+    ],
+  });
+  const amounts = (result: typeof saved) => result.lines.map((item) => item.amount);
+  expect(entryTemplateOn(saved, options("tax_exclusive"), "2026-06-01")).toEqual(saved);
+  expect(amounts(entryTemplateOn(saved, options("tax_exclusive"), "2026-11-01"))).toEqual([
+    null,
+    null,
+    null,
+  ]);
+  const inclusive = entryTemplateOn(saved, options("tax_inclusive"), "2026-06-01");
+  expect(inclusive.lines.map((item) => item.accountId)).toEqual(["cost", "bank"]);
+  expect(amounts(inclusive)).toEqual([null, null]);
 });
 
 it("停止した参照だけを空にする", () => {

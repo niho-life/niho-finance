@@ -12,6 +12,7 @@ import {
   listRecordableEvidenceIds,
   listRecurringEntryTemplates,
   listEntryTemplates,
+  entryTemplateOn,
   resolveEntryTemplate,
   loadEntryCandidates,
   loadLastEvidencePayment,
@@ -470,7 +471,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           {...(savedTemplate?.body
             ? {
                 initial: templateVoucherDraft(
-                  resolveEntryTemplate(savedTemplate.body, options),
+                  resolveEntryTemplate(
+                    entryTemplateOn(savedTemplate.body, options, today),
+                    options,
+                  ),
                   today,
                 ),
                 focusAmount: true,

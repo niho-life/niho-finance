@@ -256,7 +256,20 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
     await expect(saveEntryTemplate(prisma, posted.entry.id, input, { actor })).rejects.toThrow(
       SettingsError,
     );
-    await updateEntryTemplate(prisma, id, { name: "架空の分割変更" }, { actor });
+    const updatedAt = saved?.updatedAt;
+    await updateEntryTemplate(prisma, id, { name: "架空の分割変更", updatedAt }, { actor });
+    await expect(
+      updateEntryTemplate(prisma, id, { name: "古い画面の変更", updatedAt }, { actor }),
+    ).rejects.toThrow("画面を読み込み直してください");
+    const stop = async (templateId: string) => {
+      const row = (await listEntryTemplates(prisma)).find((item) => item.id === templateId);
+      await updateEntryTemplate(
+        prisma,
+        templateId,
+        { isActive: false, updatedAt: row?.updatedAt },
+        { actor },
+      );
+    };
     const rule = await createRule(
       prisma,
       {
@@ -306,7 +319,7 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       expect(total).toBe(0n);
     }
     expect(await linesOf(exclusive.entry.id)).toContainEqual(["debit", "1400", 300n, "na", 0n]);
-    await updateEntryTemplate(prisma, id, { isActive: false }, { actor });
+    await stop(id);
     expect((await getRule(prisma, rule.id))?.actionSummary).toBe("テンプレートが使えません");
     const next = await addLine(bank, "2062-06-02", -3300n, "架空の分割候補");
     expect((await getWalletTransaction(prisma, next))?.suggestion?.splitTemplate).toBeUndefined();
@@ -323,7 +336,7 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       { ...input, name: "架空の分割変更" },
       { actor },
     );
-    await updateEntryTemplate(prisma, reused, { isActive: false }, { actor });
+    await stop(reused);
   });
 
   it("科目を付けて登録する行は税込・税抜を個別に処理し、締め済みと二重登録を拒否する", async () => {

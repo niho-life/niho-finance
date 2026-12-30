@@ -228,6 +228,13 @@ describe("buildStatementEntry", () => {
       expect(
         errorsOf(() => buildStatementEntry({ ...input, amount: 9901n }, context(method))),
       ).toContainEqual({ code: "UNBALANCED", field: "lines" });
+      const wrong = {
+        ...input,
+        lines: [input.lines[0]!, { ...input.lines[1]!, taxCategoryCode: "sales_10" }],
+      };
+      expect(errorsOf(() => buildStatementEntry(wrong, context(method)))).toEqual([
+        { code: "UNKNOWN_TAX_CATEGORY", field: "lines.1.taxCategoryCode" },
+      ]);
     },
   );
   it("is balanced and accepted by the ledger for any split of the line", () => {

@@ -240,13 +240,15 @@ export default async function EntryDetailPage({
                   <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
                     コピーして記録
                   </ButtonLink>
-                  <SaveTemplateMenu
-                    entryId={detail.id}
-                    lines={detail.lines.map((line) => ({
-                      label: `${line.side === "debit" ? "借方" : "貸方"} ${line.accountName}`,
-                      amount: line.amount.toString(),
-                    }))}
-                  />
+                  {detail.sourceKind === "payroll" ? null : (
+                    <SaveTemplateMenu
+                      entryId={detail.id}
+                      lines={detail.lines.map((line) => ({
+                        label: `${line.side === "debit" ? "借方" : "貸方"} ${line.accountName}`,
+                        amount: line.amount.toString(),
+                      }))}
+                    />
+                  )}
                 </>
               ) : null}
               {canChange && detail.reversalDate ? (

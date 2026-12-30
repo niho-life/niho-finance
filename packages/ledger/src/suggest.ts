@@ -899,6 +899,7 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
     if (!before && hasAnyField(suggestion)) suggestion.source = "partner";
   }
 
+  let taxUnclear = false;
   if (!suggestion.accountId && !line.salesRefund && !suggestion.autoPost) {
     if (direction === "out" && suggestion.source === "none" && isCashWithdrawal(key)) {
       const cash = [...context.wallets.values()].filter(
@@ -917,6 +918,7 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
     if (general) {
       fill(suggestion, general, "general", line, context, walletAccountIds);
       if (suggestion.accountId) {
+        taxUnclear = general.taxUnclear;
         if (suggestion.source === "none" || suggestion.source === "partner")
           suggestion.source = "general";
         suggestion.accountEvidence = { source: "general", label: general.label };
@@ -930,7 +932,7 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
   fill(
     suggestion,
     {
-      taxCategoryCode: account?.defaultTaxCategoryCode ?? null,
+      taxCategoryCode: taxUnclear ? null : (account?.defaultTaxCategoryCode ?? null),
       segmentId: account?.defaultSegmentId ?? wallet?.defaultSegmentId ?? null,
     },
     "default",

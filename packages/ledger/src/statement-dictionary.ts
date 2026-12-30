@@ -4,12 +4,17 @@ import type { RuleSign, SuggestAccount } from "./suggest";
 interface DictionaryEntry {
   label: string;
   words: string[];
+  /** Words that match only as the whole description. */
+  exact?: string[];
   not?: string[];
   direction: RuleSign;
   accountCode: string;
   fallbackCode?: string;
+  /** The text does not tell the tax category (exempt, reduced, foreign): the user chooses it. */
+  taxUnclear?: boolean;
 }
 
+// Professional fees are left out: the amount paid can be net of the income tax withheld.
 const outgoing: Omit<DictionaryEntry, "direction">[] = [
   {
     label: "電気",
@@ -105,9 +110,10 @@ const outgoing: Omit<DictionaryEntry, "direction">[] = [
   { label: "電話", words: ["電話", "デンワ", "携帯", "ケイタイ"], accountCode: "5320" },
   {
     label: "通信",
-    words: ["通信", "ツウシン", "インターネット", "プロバイダ", "サーバー", "サーバ"],
+    words: ["通信", "ツウシン", "インターネット", "プロバイダ"],
     accountCode: "5320",
   },
+  { label: "サーバー", words: ["サーバー", "サーバ"], accountCode: "5320", taxUnclear: true },
   {
     label: "郵便",
     words: ["郵便", "ユウビン"],
@@ -121,11 +127,14 @@ const outgoing: Omit<DictionaryEntry, "direction">[] = [
       "フリコミテスウリョウ",
       "口座振替手数料",
       "コウザフリカエテスウリョウ",
+      "引出手数料",
+      "ヒキダシテスウリョウ",
+      "時間外手数料",
+      "ジカンガイテスウリョウ",
       "ATM手数料",
       "ATMテスウリョウ",
-      "手数料",
-      "テスウリョウ",
     ],
+    exact: ["手数料", "テスウリョウ"],
     accountCode: "5400",
   },
   { label: "利息", words: ["利息", "リソク"], accountCode: "5500" },
@@ -134,22 +143,20 @@ const outgoing: Omit<DictionaryEntry, "direction">[] = [
     words: ["家賃", "ヤチン", "賃料", "チンリョウ", "地代", "ジダイ"],
     not: ["時代", "ジダイゲキ"],
     accountCode: "5300",
+    taxUnclear: true,
   },
   {
     label: "車両",
-    words: [
-      "駐車場",
-      "チュウシャジョウ",
-      "ガソリン",
-      "給油",
-      "キュウユ",
-      "軽油",
-      "ケイユ",
-      "車検",
-      "シャケン",
-    ],
+    words: ["駐車場", "チュウシャジョウ", "ガソリン", "給油", "キュウユ"],
     accountCode: "5345",
     fallbackCode: "5360",
+  },
+  {
+    label: "車両",
+    words: ["軽油", "ケイユ", "車検", "シャケン"],
+    accountCode: "5345",
+    fallbackCode: "5360",
+    taxUnclear: true,
   },
   {
     label: "交通",
@@ -164,14 +171,13 @@ const outgoing: Omit<DictionaryEntry, "direction">[] = [
       "高速道路",
       "コウソクドウロ",
       "ETC",
-      "航空",
-      "コウクウ",
     ],
     accountCode: "5360",
   },
+  { label: "航空", words: ["航空", "コウクウ"], accountCode: "5360", taxUnclear: true },
   {
     label: "配送",
-    words: ["宅配", "タクハイ", "配送", "ハイソウ", "運送", "ウンソウ", "運賃", "ウンチン"],
+    words: ["宅配便", "タクハイビン", "配送", "ハイソウ", "運送", "ウンソウ"],
     accountCode: "5120",
     fallbackCode: "5400",
   },
@@ -184,18 +190,15 @@ const outgoing: Omit<DictionaryEntry, "direction">[] = [
       "カサイホケン",
       "自動車保険",
       "ジドウシャホケン",
-      "生命保険",
-      "セイメイホケン",
       "保険料",
       "ホケンリョウ",
     ],
+    // A part of life insurance can be an asset.
+    not: ["生命", "セイメイ"],
     accountCode: "5450",
   },
-  {
-    label: "書籍",
-    words: ["書店", "ショテン", "書籍", "ショセキ", "新聞", "シンブン"],
-    accountCode: "5420",
-  },
+  { label: "書籍", words: ["書店", "ショテン", "書籍", "ショセキ"], accountCode: "5420" },
+  { label: "新聞", words: ["新聞", "シンブン"], accountCode: "5420", taxUnclear: true },
   {
     label: "印紙",
     words: ["印紙", "インシ"],
@@ -228,30 +231,15 @@ const outgoing: Omit<DictionaryEntry, "direction">[] = [
     accountCode: "5305",
     fallbackCode: "5300",
   },
-  { label: "広告", words: ["広告", "コウコク"], accountCode: "5350" },
-  {
-    label: "専門家",
-    words: [
-      "税理士",
-      "ゼイリシ",
-      "会計事務所",
-      "カイケイジムショ",
-      "司法書士",
-      "シホウショシ",
-      "行政書士",
-      "ギョウセイショシ",
-      "社会保険労務士",
-      "シャカイホケンロウムシ",
-      "弁護士",
-      "ベンゴシ",
-      "法律事務所",
-      "ホウリツジムショ",
-    ],
-    accountCode: "5410",
-  },
+  { label: "広告", words: ["広告", "コウコク"], accountCode: "5350", taxUnclear: true },
   { label: "研修", words: ["研修", "ケンシュウ", "セミナー"], accountCode: "5425" },
   { label: "採用", words: ["求人", "キュウジン", "採用", "サイヨウ"], accountCode: "5435" },
-  { label: "会費", words: ["年会費", "ネンカイヒ", "会費", "カイヒ"], accountCode: "5430" },
+  {
+    label: "会費",
+    words: ["年会費", "ネンカイヒ", "会費", "カイヒ"],
+    accountCode: "5430",
+    taxUnclear: true,
+  },
   { label: "文具", words: ["文具", "ブング", "事務用品", "ジムヨウヒン"], accountCode: "5330" },
 ];
 
@@ -270,6 +258,7 @@ const entries: DictionaryEntry[] = [
 const dictionary = entries.map((entry) => ({
   ...entry,
   words: entry.words.map(largeKana),
+  exact: entry.exact?.map(largeKana),
   not: entry.not?.map(largeKana),
 }));
 
@@ -297,7 +286,7 @@ export function dictionaryAccount(
   key: string,
   direction: RuleSign,
   accounts: ReadonlyMap<string, SuggestAccount>,
-): { accountId: string; label: string } | null {
+): { accountId: string; label: string; taxUnclear: boolean } | null {
   const text = largeKana(key);
   if (excluded.test(text)) return null;
   let best: DictionaryEntry | undefined;
@@ -305,7 +294,7 @@ export function dictionaryAccount(
   let ambiguous = false;
   for (const entry of dictionary) {
     if (entry.direction !== direction || entry.not?.some((word) => text.includes(word))) continue;
-    for (const word of entry.words) {
+    for (const word of [...entry.words, ...(entry.exact?.includes(text) ? [text] : [])]) {
       if (word.length < length || !matches(text, word)) continue;
       if (word.length > length) {
         best = entry;
@@ -328,7 +317,11 @@ export function dictionaryAccount(
       (account.standardChart ||
         (account.name === template.name && account.group === template.group))
     )
-      return { accountId: account.id, label: best.label };
+      return {
+        accountId: account.id,
+        label: best.label,
+        taxUnclear: best.taxUnclear === true,
+      };
   }
   return null;
 }

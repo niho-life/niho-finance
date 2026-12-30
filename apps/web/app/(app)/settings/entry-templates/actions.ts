@@ -8,7 +8,7 @@ import { authorizeAction } from "@/lib/authz";
 
 export async function updateTemplateAction(
   id: string,
-  change: { name: string } | { isActive: false },
+  change: ({ name: string } | { isActive: false }) & { updatedAt: string },
 ) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;

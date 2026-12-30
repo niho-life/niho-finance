@@ -319,7 +319,7 @@ export function StatementsList({
         register(row, draft);
         return;
       case "edit":
-        setDialog({ kind: "edit", rowId: row.id, focus: "account" });
+        setDialog({ kind: "edit", rowId: row.id, focus: plan.focus });
         return;
       case "transfer":
         transfer(row, draft, { counterpart: plan.counterpart, fee: "" });
@@ -603,10 +603,11 @@ export function StatementsList({
         );
         setBulkPending(false);
         const verb = kind === "register" ? "登録" : "無視";
-        const note = skippedCount > 0 ? `。科目のない ${skippedCount} 件は登録しませんでした` : "";
+        const note =
+          skippedCount > 0 ? `。個別の確認が必要な ${skippedCount} 件は登録しませんでした` : "";
         if (groups.length > 0)
           showUndo(`${done.size} 件を${verb}しました${note}`, groups, ruleSuggestionId);
-        else if (note) toast(`科目のない ${skippedCount} 件は登録しませんでした`);
+        else if (note) toast(`個別の確認が必要な ${skippedCount} 件は登録しませんでした`);
         const firstFailed = failed[0]?.[0];
         const remaining = rows.find((row) => !hiddenRef.current.has(row.id));
         // The rows stay usable while they are processed: keep the focus the user moved meanwhile.
@@ -1120,7 +1121,7 @@ export function StatementsList({
         ) : null}
         {skipped > 0 ? (
           <p className="mt-2 text-[13px] text-muted">
-            科目のない {skipped} 件は登録しません。行のチップで科目を選んでから登録します。
+            科目や税区分の確認が必要な {skipped} 件は登録しません。行ごとに登録します。
           </p>
         ) : null}
       </ConfirmDialog>

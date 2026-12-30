@@ -225,7 +225,7 @@ export function buildLookups(options: StatementOptions): Lookups {
 export type PrimaryPlan =
   | { kind: "register" }
   | { kind: "split" }
-  | { kind: "edit" }
+  | { kind: "edit"; focus: "account" | "taxCategory" }
   | { kind: "transfer"; counterpart: string }
   | { kind: "transferDialog" }
   | { kind: "ignore" };
@@ -244,7 +244,8 @@ export function primaryPlan(row: ClientStatementRow, draft: RowDraft): PrimaryPl
     return { kind: "transferDialog" };
   }
   if (!draft.edited && row.suggestion?.splitTemplate) return { kind: "split" };
-  return draft.accountId ? { kind: "register" } : { kind: "edit" };
+  if (!draft.accountId) return { kind: "edit", focus: "account" };
+  return draft.taxCategoryCode ? { kind: "register" } : { kind: "edit", focus: "taxCategory" };
 }
 
 export const PRIMARY_LABELS: Readonly<Record<DraftMode, string>> = {

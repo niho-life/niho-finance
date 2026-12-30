@@ -1614,7 +1614,13 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
     where: {
       cancelledAt: null,
       status: { in: ["registered", "transfer"] },
-      journalEntry: { is: { status: "posted" } },
+      journalEntry: {
+        is: {
+          status: "posted",
+          kind: { notIn: ["opening", "closing", "reversal"] },
+          sourceKind: { not: "payroll" },
+        },
+      },
     },
     orderBy: [{ txnDate: "desc" }, { id: "desc" }],
     take: HISTORY_LIMIT,
@@ -1628,6 +1634,7 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
           lines: {
             orderBy: { lineNo: "asc" },
             select: {
+              side: true,
               accountId: true,
               subAccountId: true,
               taxCategoryCode: true,
@@ -1667,10 +1674,12 @@ async function loadSuggestBase(db: Db): Promise<SuggestBase> {
       );
       if (other) item = { ...base, mode: "transfer", transferToWalletId: other.id };
     } else {
-      const main = lines.find(
+      const mains = lines.filter(
         (line) => !onWallet(line) && !TAX_LINE_ACCOUNT_CODES.includes(line.account.code),
       );
-      if (main) {
+      const [main] = mains;
+      // A split with an opposite line (a fee taken from a sale) is not one account's history.
+      if (main && mains.every((line) => line.side === main.side)) {
         item = {
           ...base,
           mode: "register",

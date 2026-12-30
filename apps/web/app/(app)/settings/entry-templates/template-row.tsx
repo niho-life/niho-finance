@@ -6,7 +6,17 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Input } from "@/components/ui/form";
 import { updateTemplateAction } from "./actions";
 
-export function TemplateRow({ id, name, summary }: { id: string; name: string; summary: string }) {
+export function TemplateRow({
+  id,
+  name,
+  updatedAt,
+  summary,
+}: {
+  id: string;
+  name: string;
+  updatedAt: string;
+  summary: string;
+}) {
   const field = useId();
   const [editing, setEditing] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -15,7 +25,7 @@ export function TemplateRow({ id, name, summary }: { id: string; name: string; s
 
   function save(change: { name: string } | { isActive: false }) {
     startTransition(async () => {
-      const result = await updateTemplateAction(id, change);
+      const result = await updateTemplateAction(id, { ...change, updatedAt });
       if (!result.ok) {
         setError(result.fieldErrors.name ?? result.error);
         return;
