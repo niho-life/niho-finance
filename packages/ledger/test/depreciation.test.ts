@@ -564,12 +564,17 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
     expect(isDepreciableAccount({ code: "1600", group: "fixed_assets" })).toBe(false);
     expect(isDepreciableAccount({ code: "1800", group: "fixed_assets" })).toBe(false);
     expect(isDepreciableAccount({ code: "1700", group: "deferred_assets" })).toBe(false);
-    expect(allowedDepreciationMethods("1520")).toEqual([
+    expect(allowedDepreciationMethods({ accountCode: "1520" })).toEqual([
       "straight_line",
       "immediate",
       "lump_sum_3y",
     ]);
-    expect(allowedDepreciationMethods("1510")).toEqual([...DEPRECIATION_METHODS]);
+    expect(allowedDepreciationMethods({ accountCode: "1510" })).toEqual([...DEPRECIATION_METHODS]);
+    // 1490 は標準の科目だけが建物。独自の科目に割り当てた帳簿では定率法を選べる。
+    expect(allowedDepreciationMethods({ accountCode: "1490", standardChart: true })).not.toContain(
+      "declining_balance",
+    );
+    expect(allowedDepreciationMethods({ accountCode: "1490" })).toContain("declining_balance");
   });
 
   it("償却資産税の対象: 有形の定額・定率と特例", () => {
@@ -638,7 +643,7 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
       method: "declining_balance",
       accountCode: "1500",
     });
-    expect(lineProblem?.message).toBe("建物附属設備とソフトウェアは定額法だけです");
+    expect(lineProblem?.message).toBe("建物・建物附属設備・ソフトウェアは定額法だけです");
     const [limitProblem] = checkDepreciationChoice({ ...base, method: "immediate" });
     expect(limitProblem?.message).toBe("即時償却は 400,000 円未満の資産だけです");
   });

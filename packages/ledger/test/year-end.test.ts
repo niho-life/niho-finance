@@ -8,6 +8,7 @@ import {
   accrualReversalSourceId,
   ACCRUAL_TYPES,
   buildAccrualEntry,
+  buildInventoryEntries,
   buildAccrualReversal,
   buildClosingEntry,
   buildConsumptionTaxSettlement,
@@ -31,6 +32,9 @@ import {
 import { ACCOUNTS as BASE_ACCOUNTS, FISCAL_YEAR, validEntryArb } from "./fixtures";
 
 const ACCOUNTS = {
+  goods: { id: "goods", code: "1270", kind: "asset" },
+  opening: { id: "opening", code: "5010", kind: "expense" },
+  ending: { id: "ending", code: "5020", kind: "expense" },
   bank: { id: "acc_bank", code: "1100", kind: "asset" },
   receivable: { id: "acc_receivable", code: "1250", kind: "asset" },
   prepaid: { id: "acc_prepaid", code: "1300", kind: "asset" },
@@ -678,4 +682,45 @@ describe("決算振替 (§10)", () => {
       { numRuns: 100 },
     );
   });
+});
+
+describe("inventory", () => {
+  const input = {
+    date: YEAR_END,
+    fiscalYearId: FY,
+    segmentId: CORPORATE,
+    goodsId: "goods",
+    openingAccountId: "opening",
+    endingAccountId: "ending",
+    memo: "棚卸表",
+  };
+  it.each([
+    [300000n, 450000n, 2],
+    [0n, 450000n, 1],
+    [300000n, 0n, 1],
+    [0n, 0n, 0],
+  ] as const)("opening %s, ending %s", (opening, ending, count) => {
+    const entries = buildInventoryEntries({ ...input, opening, ending });
+    expect(entries).toHaveLength(count);
+    let balance = opening;
+    for (const entry of entries) {
+      expectValid(entry);
+      expect(entry).toMatchObject({
+        entryDate: YEAR_END,
+        kind: "adjusting",
+        sourceKind: "year_end",
+        sourceId: yearEndSourceId("inventory", FY),
+      });
+      for (const line of entry.lines) {
+        expect(line).toMatchObject({ segmentId: CORPORATE, taxCategoryCode: "na", taxAmount: 0n });
+        if (line.accountId === "goods")
+          balance += line.side === "debit" ? line.amount : -line.amount;
+      }
+    }
+    expect(balance).toBe(ending);
+  });
+  it("rejects negative amounts", () =>
+    expect(() => buildInventoryEntries({ ...input, opening: 0n, ending: -1n })).toThrow(
+      LedgerValidationError,
+    ));
 });

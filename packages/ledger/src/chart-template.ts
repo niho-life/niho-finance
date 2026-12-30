@@ -11,12 +11,16 @@ export interface SegmentDefinition {
   sortOrder: number;
 }
 
-export const STANDARD_SEGMENTS: readonly SegmentDefinition[] = [
+export const LEGACY_SEGMENTS: readonly SegmentDefinition[] = [
   { code: "platform", name: "プラットフォーム", sortOrder: 10 },
   { code: "kamakura", name: "鎌倉", sortOrder: 20 },
   { code: "contract", name: "受託", sortOrder: 30 },
   { code: "corporate", name: "共通", sortOrder: 90 },
 ];
+
+export const STANDARD_SEGMENTS: readonly SegmentDefinition[] = LEGACY_SEGMENTS.filter(
+  ({ code }) => code === "corporate",
+);
 
 export interface ChartTemplateAccount {
   /** 4 digits: 1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx revenue, 5xxx/8xxx expenses, 9xxx internal. */
@@ -204,7 +208,7 @@ const INTERNAL: readonly Row[] = [
 ];
 
 /** Standard chart of accounts (02-accounting-rules §2), ordered by code. */
-export const CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
+export const LEGACY_CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
   ...rows("asset", ASSETS),
   ...rows("liability", LIABILITIES),
   ...rows("equity", EQUITY),
@@ -213,6 +217,52 @@ export const CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
   ...rows("internal", INTERNAL),
 ];
 
+const additions = [
+  ...rows("asset", [
+    ["1270", "商品", "current_assets", "na"],
+    ["1280", "貯蔵品", "current_assets", "na"],
+    ["1490", "建物", "fixed_assets", "purchase_10"],
+    ["1503", "機械装置", "fixed_assets", "purchase_10"],
+    ["1506", "車両運搬具", "fixed_assets", "purchase_10"],
+  ]),
+  ...rows("revenue", [["4000", "売上高", "sales", "sales_10"]]),
+  ...rows("expense", [
+    ["5000", "仕入高", "cost_of_sales", "purchase_10"],
+    ["5010", "期首商品棚卸高", "cost_of_sales", "na"],
+    ["5020", "期末商品棚卸高", "cost_of_sales", "na"],
+  ]),
+];
+
+export function isAddedStandardAccount(code: string) {
+  return additions.some((account) => account.code === code);
+}
+
+export const CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
+  ...LEGACY_CHART_TEMPLATE.filter(({ code }) => code < "4010" || code > "4040").map((account) => {
+    if (account.code === "1200") return { ...account, note: "請求書。取引先ごとに補助科目" };
+    if (account.code === "2200") return { ...account, note: "期をまたぐ取引の前受" };
+    return account;
+  }),
+  ...additions,
+].sort((a, b) => a.code.localeCompare(b.code));
+
+export function standardAccountChoices(existing: readonly { code: string; name: string }[]) {
+  return CHART_TEMPLATE.flatMap(({ code, name }) => {
+    const byCode = existing.find((row) => row.code === code);
+    if (byCode?.name === name) return [];
+    const byName = existing.find((row) => row.name === name);
+    const conflict = byCode
+      ? `コード ${code} は「${byCode.name}」で使っています`
+      : byName
+        ? `「${name}」はコード ${byName.code} にあります`
+        : null;
+    return [{ code, name, conflict }];
+  });
+}
+
 export function findTemplateAccount(code: string): ChartTemplateAccount | undefined {
-  return CHART_TEMPLATE.find((account) => account.code === code);
+  return (
+    CHART_TEMPLATE.find((account) => account.code === code) ??
+    LEGACY_CHART_TEMPLATE.find((account) => account.code === code)
+  );
 }

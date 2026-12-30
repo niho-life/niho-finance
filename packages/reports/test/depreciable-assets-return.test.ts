@@ -135,6 +135,20 @@ describe("classifyDepreciableAsset (§14.1)", () => {
     }
   });
 
+  it("leaves out 建物 of the standard chart only", () => {
+    const building = {
+      accountCode: "1490",
+      method: "straight_line" as const,
+      cost: 10_000_000n,
+      propertyTaxExcludedReason: null,
+    };
+    expect(classifyDepreciableAsset({ ...building, standardChart: true })).toEqual({
+      taxable: false,
+      reason: "家屋（固定資産税の対象）",
+    });
+    expect(classifyDepreciableAsset({ ...building, standardChart: false }).taxable).toBe(true);
+  });
+
   it("puts the 10 万円 line between 少額 and the special measure", () => {
     const at = (cost: bigint) =>
       classifyDepreciableAsset({

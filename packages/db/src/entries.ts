@@ -25,6 +25,7 @@ import {
   OUTPUT_TAX_ACCOUNT_CODE,
   resolveTaxRule,
   parseYenInput,
+  parseYearEndSourceId,
   splitTaxInclusive,
   isLocked,
   LedgerValidationError,
@@ -667,6 +668,18 @@ async function postVoucherInTransaction(
   );
 }
 
+const INVENTORY_CORRECTION = "棚卸の仕訳は 決算 で取り消してください";
+
+/** 棚卸 is registered and voided as a pair in 決算: its entries are not copied or voided alone. */
+export function isInventoryEntry(entry: {
+  sourceKind: SourceKind;
+  sourceId: string | null;
+}): boolean {
+  return (
+    entry.sourceKind === "year_end" && parseYearEndSourceId(entry.sourceId)?.purpose === "inventory"
+  );
+}
+
 /** Posts a 伝票 (11 §4.4). An unbalanced one is rejected with `UNBALANCED`. */
 export async function postVoucherEntry(
   db: Db,
@@ -685,6 +698,7 @@ export async function postVoucherEntry(
       if (
         original.kind === "reversal" ||
         original.kind === "opening" ||
+        isInventoryEntry(original) ||
         (data.kind === "transfer" && original.kind !== "transfer")
       )
         throw new SettingsError("この取引はコピーできません");
@@ -811,6 +825,9 @@ async function ownedEntryProblem(
     if (trade || settlement) {
       return OPEN_TRADE_CORRECTION;
     }
+  }
+  if (owner !== "year_end" && isInventoryEntry(entry)) {
+    return INVENTORY_CORRECTION;
   }
   if (!OWNED_SOURCE_KINDS.has(entry.sourceKind) || entry.sourceKind === owner) return null;
   if (entry.sourceKind === "expense") {
@@ -1596,6 +1613,7 @@ function bulkBlockedReason(
   if (row.acquiredAssets.length > 0) return FIXED_ASSET_CORRECTION;
   if (row.manualOpenTrade || row.manualTradeSettlement) return OPEN_TRADE_CORRECTION;
   if (row.sourceKind === "expense") return EXPENSE_CLAIM_CORRECTION;
+  if (isInventoryEntry(row)) return INVENTORY_CORRECTION;
   return row.sourceKind === "invoice" ? invoiceEntryMessage(null) : null;
 }
 
@@ -1930,6 +1948,8 @@ export interface EntryFormAccount {
   defaultSegmentId: string | null;
   isCashLike: boolean;
   isActive: boolean;
+  /** Made from the current standard chart (its codes mean what the chart says). */
+  standardChart?: boolean;
   /** Practical guidance for choosing this account; never an internal code. */
   note?: string | null;
 }
@@ -2061,6 +2081,7 @@ export async function loadEntryFormOptions(
       defaultSegmentId: account.defaultSegmentId,
       isCashLike: account.isCashLike,
       isActive: account.isActive,
+      standardChart: account.standardChart,
       note: account.note,
     })),
     subAccounts,

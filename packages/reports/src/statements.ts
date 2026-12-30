@@ -168,10 +168,17 @@ export function layoutIncomeStatement<T>(
 
   const rows: StatementRow<T>[] = [];
   for (const group of INCOME_STATEMENT_GROUPS) {
+    // Put the opening inventory before purchases, keeping the other accounts in code order.
+    const order = (account: ReportAccount) =>
+      group === "cost_of_sales" && account.standardChart !== false && account.code === "5010"
+        ? "5000"
+        : account.code;
     const list = (byGroup.get(group) ?? [])
       .slice()
-      .sort((a, b) =>
-        a.account.code < b.account.code ? -1 : a.account.code > b.account.code ? 1 : 0,
+      .sort(
+        (a, b) =>
+          order(a.account).localeCompare(order(b.account)) ||
+          b.account.code.localeCompare(a.account.code),
       );
     if (list.length > 0) {
       rows.push({

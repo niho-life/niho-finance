@@ -4,6 +4,7 @@ import {
   buildReadingProposal,
   expenseEvidenceDetails,
   getExpenseWaitDraft,
+  isInventoryEntry,
   loadExpenseFormOptions,
   loadExpenseAssetLimits,
   expenseEvidenceProblem,
@@ -178,7 +179,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     const id = queryText(copyParam, 64);
     if (!id) notFound();
     const source = await getJournalEntryDetail(prisma, id);
-    if (!source || !canCopyEntry(source.kind)) notFound();
+    if (!source || !canCopyEntry(source.kind) || isInventoryEntry(source)) notFound();
     const today = todayInJapan();
     const preview = await previewVoucherCopyTax(
       prisma,

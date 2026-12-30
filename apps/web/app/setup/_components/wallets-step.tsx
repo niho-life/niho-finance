@@ -177,23 +177,25 @@ export function WalletsStep({
                     ))}
                   </Select>
                 </label>
-                <label className="flex flex-col gap-1">
-                  <span className="text-[12px] font-bold text-muted">既定セグメント</span>
-                  <Select
-                    value={row.defaultSegmentId}
-                    disabled={!row.include}
-                    onChange={(event) =>
-                      update(row.key, { defaultSegmentId: event.currentTarget.value })
-                    }
-                  >
-                    <option value="">なし</option>
-                    {segments.map((segment) => (
-                      <option key={segment.value} value={segment.value}>
-                        {segment.label}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
+                {segments.length > 1 ? (
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[12px] font-bold text-muted">既定セグメント</span>
+                    <Select
+                      value={row.defaultSegmentId}
+                      disabled={!row.include}
+                      onChange={(event) =>
+                        update(row.key, { defaultSegmentId: event.currentTarget.value })
+                      }
+                    >
+                      <option value="">なし</option>
+                      {segments.map((segment) => (
+                        <option key={segment.value} value={segment.value}>
+                          {segment.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
               </div>
               {message ? (
                 <p role="alert" className="mt-2 text-[12px] font-bold text-danger">

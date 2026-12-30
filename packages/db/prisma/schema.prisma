@@ -469,6 +469,8 @@ model Account {
   isCashLike             Boolean           @default(false) @map("is_cash_like")
   cashflowCategory       CashflowCategory? @map("cashflow_category")
   planningRole           PlanningRole?     @map("planning_role")
+  /// Created from the general chart, eligible for its additional default mappings.
+  standardChart          Boolean           @default(false) @map("standard_chart")
   /// e-Tax financial statements CSV (HOT010) mapping (v2)
   eTaxCode               String?           @map("e_tax_code")
   eTaxHierarchy          Int?              @map("e_tax_hierarchy")

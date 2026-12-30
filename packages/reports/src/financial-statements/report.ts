@@ -8,6 +8,7 @@
  */
 import {
   ACCUMULATED_DEPRECIATION_CODE,
+  CONTRACT_REVENUE_ACCOUNT_CODE,
   isFoundingYear as isFoundingFiscalYear,
   formatYen,
   INPUT_TAX_ACCOUNT_CODE,
@@ -332,14 +333,19 @@ export function buildFinancialStatements(
   });
 
   // 決算書の設定 with its defaults.
+  const inUse = (account: FinancialStatementsAccount) =>
+    (endNet.get(account.id) ?? 0n) !== 0n || (yearNet.get(account.id) ?? 0n) !== 0n;
   const hasDeferredAssets = accounts.some(
-    (account) =>
-      account.group === "deferred_assets" &&
-      ((endNet.get(account.id) ?? 0n) !== 0n || (yearNet.get(account.id) ?? 0n) !== 0n),
+    (account) => account.group === "deferred_assets" && inUse(account),
+  );
+  const hasInventory = accounts.some(
+    (account) => account.code === "1270" && account.standardChart !== false && inUse(account),
   );
   const settingsDefaults = statementSettingsDefaults({
     accountingMethod: fiscalYear.accountingMethod,
     hasDeferredAssets,
+    hasInventory,
+    legacyChart: accounts.some((account) => account.code === CONTRACT_REVENUE_ACCOUNT_CODE),
     previousIssuedShares: earlierIssuedShares(source, fiscalYear),
     sales: incomeStatement.sales,
     netIncome,

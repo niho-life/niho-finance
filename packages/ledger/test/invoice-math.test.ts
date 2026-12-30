@@ -4,6 +4,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  invoiceDefaults,
   buildInvoiceIssueEntry,
   buildInvoicePaymentEntry,
   computeInvoiceTotals,
@@ -749,4 +750,26 @@ describe("receipts (領収書, 18 §15)", () => {
       "発行日は今日以前にしてください",
     );
   });
+});
+
+it("prefers the existing contract defaults independently of the new sales and common defaults", () => {
+  const sales = { code: "4000", isActive: true, standardChart: true };
+  const contract = { code: "4040", isActive: true, standardChart: false };
+  const common = { code: "corporate", isActive: true };
+  const segment = { code: "contract", isActive: true };
+  expect(invoiceDefaults([sales], [common])).toEqual({ account: sales, segment: common });
+  expect(invoiceDefaults([sales, contract], [common, segment])).toEqual({
+    account: contract,
+    segment,
+  });
+  // A book that stopped using 4040 and 受託 chooses for itself.
+  expect(
+    invoiceDefaults(
+      [
+        { ...sales, standardChart: false },
+        { ...contract, isActive: false },
+      ],
+      [common, { ...segment, isActive: false }],
+    ),
+  ).toEqual({ account: undefined, segment: undefined });
 });

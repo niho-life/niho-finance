@@ -316,6 +316,7 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
                 accounts={accounts.map((account) => ({
                   id: account.id,
                   code: account.code,
+                  standardChart: account.standardChart,
                   label: accountLabel(account, accounts),
                   propertyTaxDefault: propertyTaxDefault(account.code),
                 }))}
