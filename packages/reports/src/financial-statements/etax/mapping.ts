@@ -5,7 +5,11 @@
  * item under the group's title, reported in the 確認. A title code means "a custom item under it":
  * the statements give it a branch number (`10E200010-1`).
  */
-import { ACCOUNT_GROUP_LABELS, type AccountGroup } from "@niho-finance/ledger";
+import {
+  isAddedStandardAccount,
+  ACCOUNT_GROUP_LABELS,
+  type AccountGroup,
+} from "@niho-finance/ledger";
 import {
   codeRow,
   ETAX_STATEMENT_NAMES,
@@ -163,6 +167,7 @@ export interface AccountEtaxCode {
 }
 
 interface MappableAccount {
+  standardChart?: boolean;
   id: string;
   code: string;
   group: AccountGroup;
@@ -214,6 +219,10 @@ export function resolveAccountEtaxCode(
     problem = "override_unusable";
   }
 
+  // An older book may already use a newly assigned code for its own account.
+  if (account.standardChart === false && isAddedStandardAccount(account.code)) {
+    return fallback(problem ?? "default_missing");
+  }
   const mapped = edition.defaultMapping[account.code];
   if (mapped === undefined) return fallback(problem ?? "default_missing");
   if (typeof mapped === "string") {

@@ -50,6 +50,7 @@ export interface CandidateView {
   entryId: string;
   accountId: string;
   accountCode: string;
+  standardChart: boolean;
   accountLabel: string;
   entryDate: string;
   description: string;
@@ -172,10 +173,11 @@ export function FixedAssetForm({
   const account =
     source === "entry"
       ? candidate
-        ? { code: candidate.accountCode }
+        ? { code: candidate.accountCode, standardChart: candidate.standardChart }
         : null
       : (lookups.accounts.get(draft.accountId) ?? null);
   const accountCode = account?.code ?? null;
+  const standardChart = account?.standardChart;
   const acquisitionDate = source === "entry" ? (candidate?.entryDate ?? "") : draft.entryDate;
   const year = fiscalYearContaining(acquisitionDate, options.fiscalYears);
 
@@ -197,9 +199,11 @@ export function FixedAssetForm({
 
   const suggestion =
     cost !== null && cost > 0n && accountCode && isCalendarDate(acquisitionDate)
-      ? suggestDepreciationMethod({ cost, acquisitionDate, accountCode })
+      ? suggestDepreciationMethod({ cost, acquisitionDate, accountCode, standardChart })
       : null;
-  const allowed = accountCode ? allowedDepreciationMethods(accountCode) : [...DEPRECIATION_METHODS];
+  const allowed = accountCode
+    ? allowedDepreciationMethods({ accountCode, standardChart })
+    : [...DEPRECIATION_METHODS];
   const picked = methodTouched ? draft.method : (suggestion ?? "");
   // A method the account does not allow (定率法 after switching to ソフトウェア) is chosen again.
   const method: DepreciationMethod | "" = picked && allowed.includes(picked) ? picked : "";
@@ -214,6 +218,7 @@ export function FixedAssetForm({
           cost,
           acquisitionDate,
           accountCode,
+          standardChart,
           usefulLifeYears:
             !lifeAllowed || draft.usefulLifeYears.trim() === ""
               ? null
@@ -226,6 +231,7 @@ export function FixedAssetForm({
           method,
           cost,
           accountCode,
+          standardChart,
           fiscalYear: year ? { no: year.no, endDate: year.endDate } : null,
         })
       : [];

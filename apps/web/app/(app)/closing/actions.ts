@@ -11,6 +11,9 @@ import {
   markFilingDeadline,
   SettingsError,
   postAccrual,
+  postInventory,
+  voidZeroInventory,
+  type InventoryEntryInput,
   postConsumptionTaxSettlement,
   postCorporateTax,
   postDeferredAmortization,
@@ -274,6 +277,36 @@ export async function postDeferredAmortizationAction(
 }
 
 /** 前払・未払・前受・貯蔵品, with the reversal on the next year's first day when chosen. */
+export async function postInventoryAction(
+  fiscalYearId: string,
+  input: InventoryEntryInput,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      postInventory(
+        prisma(),
+        parseId(fiscalYearId),
+        values<InventoryEntryInput>(input),
+        await by(),
+      ),
+    () => null,
+  );
+}
+
+export async function voidZeroInventoryAction(
+  fiscalYearId: string,
+  reason: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => voidZeroInventory(prisma(), parseId(fiscalYearId), { reason }, await by()),
+    () => null,
+  );
+}
+
 export async function postAccrualAction(
   fiscalYearId: string,
   input: unknown,

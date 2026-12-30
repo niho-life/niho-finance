@@ -306,7 +306,7 @@ export const FIXED_ASSET_STATUS_LABELS: Readonly<Record<FixedAssetStatus, string
 };
 
 const assetInclude = {
-  account: { select: { code: true, name: true } },
+  account: { select: { code: true, name: true, standardChart: true } },
   segment: { select: { name: true } },
   acquisitionEntry: { select: { id: true, no: true, entryDate: true, status: true } },
   disposalEntry: {
@@ -616,7 +616,11 @@ export async function getFixedAssetDetail(
     propertyTaxAssetType: asset.propertyTaxAssetType,
     propertyTaxExcludedReason: asset.propertyTaxExcludedReason,
     propertyTax: {
-      ...classifyDepreciableAsset({ ...asset, accountCode: asset.account.code }),
+      ...classifyDepreciableAsset({
+        ...asset,
+        accountCode: asset.account.code,
+        standardChart: asset.account.standardChart,
+      }),
       assetType: effectivePropertyTaxAssetType({ ...asset, accountCode: asset.account.code }),
     },
   };
@@ -634,6 +638,7 @@ export interface AcquisitionCandidate {
   fiscalYearNo: number;
   accountId: string;
   accountCode: string;
+  standardChart: boolean;
   accountName: string;
   /** The debit lines on the account in the entry. */
   amount: Money;
@@ -644,15 +649,17 @@ export interface AcquisitionCandidate {
 
 export const ACQUISITION_CANDIDATE_LIMIT = 200;
 
-async function depreciableAccountIds(db: Db): Promise<Map<string, { code: string; name: string }>> {
+async function depreciableAccountIds(
+  db: Db,
+): Promise<Map<string, { code: string; name: string; standardChart: boolean }>> {
   const accounts = await db.account.findMany({
     where: { group: "fixed_assets" },
-    select: { id: true, code: true, name: true, group: true },
+    select: { id: true, code: true, name: true, group: true, standardChart: true },
   });
   return new Map(
     accounts
       .filter((account) => isDepreciableAccount(account))
-      .map((account) => [account.id, { code: account.code, name: account.name }]),
+      .map(({ id, code, name, standardChart }) => [id, { code, name, standardChart }]),
   );
 }
 
@@ -717,6 +724,7 @@ export async function listAcquisitionCandidates(db: Db): Promise<AcquisitionCand
       fiscalYearNo: entry.fiscalYear.no,
       accountId: line.accountId,
       accountCode: account.code,
+      standardChart: account.standardChart,
       accountName: account.name,
       amount: 0n,
       registered: 0n,
@@ -757,13 +765,21 @@ interface AssetAccount {
   id: string;
   code: string;
   name: string;
+  standardChart: boolean;
 }
 
 /** The account must be an active depreciable account (§5.4). */
 async function requireDepreciableAccount(db: Db, accountId: string): Promise<AssetAccount> {
   const account = await db.account.findUnique({
     where: { id: accountId },
-    select: { id: true, code: true, name: true, group: true, isActive: true },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      group: true,
+      isActive: true,
+      standardChart: true,
+    },
   });
   if (!account) {
     throw new SettingsError("勘定科目が見つかりません。一覧から選んでください", {
@@ -782,7 +798,12 @@ async function requireDepreciableAccount(db: Db, accountId: string): Promise<Ass
       { field: "accountId" },
     );
   }
-  return { id: account.id, code: account.code, name: account.name };
+  return {
+    id: account.id,
+    code: account.code,
+    name: account.name,
+    standardChart: account.standardChart,
+  };
 }
 
 /** Locks and returns the fiscal year containing `date` (the acquisition or the disposal). */
@@ -1086,6 +1107,7 @@ export async function registerFixedAsset(
       cost,
       acquisitionDate,
       accountCode: account.code,
+      standardChart: account.standardChart,
       usefulLifeYears: data.usefulLifeYears,
     };
     throwFirstProblem(checkDepreciationChoice(choice), data.source === "entry" ? "cost" : "amount");
@@ -1207,7 +1229,11 @@ export async function updateFixedAsset(
           );
         }
       }
-      const choice = { ...next, accountCode: account.code };
+      const choice = {
+        ...next,
+        accountCode: account.code,
+        standardChart: account.standardChart,
+      };
       throwFirstProblem(checkDepreciationChoice(choice), "cost");
       await assertSpecialCap(tx, choice, year, id);
       derived = {
@@ -1681,6 +1707,7 @@ export async function loadDepreciableAssetsReturn(
       name: asset.name,
       accountCode: asset.account.code,
       accountName: asset.account.name,
+      standardChart: asset.account.standardChart,
       acquisitionDate: fromDbDate(asset.acquisitionDate),
       cost: asset.cost,
       method: asset.method,

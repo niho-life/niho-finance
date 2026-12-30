@@ -69,6 +69,8 @@ describe("決算書の設定", () => {
     const inclusive = statementSettingsDefaults({
       accountingMethod: "tax_inclusive",
       hasDeferredAssets: true,
+      hasInventory: false,
+      legacyChart: true,
       previousIssuedShares: null,
       sales: 33_000n,
       netIncome: -71_884n,
@@ -83,11 +85,20 @@ describe("決算書の設定", () => {
     const exclusive = statementSettingsDefaults({
       accountingMethod: "tax_exclusive",
       hasDeferredAssets: false,
+      hasInventory: true,
+      legacyChart: false,
       previousIssuedShares: 10000,
       sales: 0n,
       netIncome: 0n,
     });
-    expect(exclusive.notes.otherSignificant).toBe("消費税等の会計処理は、税抜方式によっています。");
+    expect(exclusive.notes.otherSignificant).toBe(
+      "商品の評価基準及び評価方法は、最終仕入原価法による原価法によっています。\n消費税等の会計処理は、税抜方式によっています。",
+    );
+    expect(inclusive.notes.revenueRecognition).toContain("受託開発");
+    expect(exclusive.notes.revenueRecognition).toBe(
+      "商品の販売は引渡しの日に、役務の提供は提供を終えた日に収益を計上しています。",
+    );
+    expect(exclusive.notes.depreciation).toContain("建物並びに");
     expect(exclusive.issuedShares).toBe(10000);
     expect(businessProgressSentence(509_000n, 247_595n)).toBe(
       "当事業年度の売上高は509,000円、当期純利益は247,595円となりました。",

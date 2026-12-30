@@ -14,8 +14,11 @@ import { createHash } from "node:crypto";
 import {
   buildInvoiceIssueEntry,
   buildInvoicePaymentEntry,
+  invoiceDefaults,
+  SALES_ACCOUNT_CODE,
   CONTRACT_REVENUE_ACCOUNT_CODE,
   CONTRACT_SEGMENT_CODE,
+  CORPORATE_SEGMENT_CODE,
   computeInvoiceTotals,
   displayDate,
   draftInvoiceNumber,
@@ -1679,9 +1682,9 @@ export interface InvoiceFormOptions {
   issuer: InvoiceIssuerInfo | null;
   bankAccount: InvoiceBankAccount | null;
   defaults: {
-    /** 4040 売上高 受託開発 */
+    /** 4040 or 4000 */
     revenueAccountId: string | null;
-    /** 受託 */
+    /** 受託 or 共通 */
     segmentId: string | null;
     taxCategoryCode: SalesTaxCategoryCode;
   };
@@ -1740,7 +1743,14 @@ export async function loadInvoiceFormOptions(
   const revenueAccounts = await db.account.findMany({
     where: { kind: "revenue", ...activeOr },
     orderBy: { code: "asc" },
-    select: { id: true, code: true, name: true, defaultSegmentId: true, isActive: true },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      defaultSegmentId: true,
+      isActive: true,
+      standardChart: true,
+    },
   });
   const segments = await db.segment.findMany({
     where: activeOr,
@@ -1758,14 +1768,10 @@ export async function loadInvoiceFormOptions(
     include: { account: { select: { name: true } }, subAccount: { select: { name: true } } },
   });
   const issuer = await loadIssuer(db);
-  const defaultAccount = await db.account.findUnique({
-    where: { code: CONTRACT_REVENUE_ACCOUNT_CODE },
-    select: { id: true },
-  });
-  const defaultSegment = await db.segment.findUnique({
-    where: { code: CONTRACT_SEGMENT_CODE },
-    select: { id: true },
-  });
+  const { account: defaultAccount, segment: defaultSegment } = invoiceDefaults(
+    revenueAccounts,
+    await db.segment.findMany({ select: { id: true, code: true, isActive: true } }),
+  );
   return {
     partners: partners.map(({ isIndividual, ...partner }) => ({
       ...partner,
@@ -2235,7 +2241,7 @@ function usableRevenueAccount(account: Account | null): account is Account {
   return account !== null && account.kind === "revenue" && account.isActive;
 }
 
-/** The chosen revenue account, or the partner's default revenue account, or 4040 (18 §8). */
+/** The chosen revenue account, or the partner's default revenue account, or 4040 / 4000 (18 §8). */
 export async function resolveRevenueAccount(
   tx: Tx,
   accountId: string | null,
@@ -2261,17 +2267,17 @@ export async function resolveRevenueAccount(
     const account = await tx.account.findUnique({ where: { id: partnerDefaultId } });
     if (usableRevenueAccount(account)) return account;
   }
-  const fallback = await tx.account.findUnique({ where: { code: CONTRACT_REVENUE_ACCOUNT_CODE } });
-  if (!usableRevenueAccount(fallback)) {
-    throw new SettingsError(
-      `勘定科目 ${CONTRACT_REVENUE_ACCOUNT_CODE} が使えません。売上の科目を選んでください`,
-      { field },
-    );
+  const accounts = await tx.account.findMany({
+    where: { kind: "revenue", code: { in: [CONTRACT_REVENUE_ACCOUNT_CODE, SALES_ACCOUNT_CODE] } },
+  });
+  const fallback = invoiceDefaults(accounts, []).account;
+  if (!fallback) {
+    throw new SettingsError("売上の科目を選んでください", { field });
   }
   return fallback;
 }
 
-/** The chosen segment, or the first active default (account, partner), or 受託 (18 §8). */
+/** The chosen segment, or the first active default (account, partner), or 受託 / 共通 (18 §8). */
 export async function resolveSegment(
   tx: Tx,
   segmentId: string | null,
@@ -2297,8 +2303,10 @@ export async function resolveSegment(
     const segment = await tx.segment.findUnique({ where: { id } });
     if (segment?.isActive) return segment.id;
   }
-  const contract = await tx.segment.findUnique({ where: { code: CONTRACT_SEGMENT_CODE } });
-  return contract?.id ?? null;
+  const segments = await tx.segment.findMany({
+    where: { code: { in: [CONTRACT_SEGMENT_CODE, CORPORATE_SEGMENT_CODE] } },
+  });
+  return invoiceDefaults([], segments).segment?.id ?? null;
 }
 
 /** Lock every selected document and the quote behind each selected delivery in one order. */

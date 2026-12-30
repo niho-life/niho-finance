@@ -6,6 +6,7 @@ import {
   correctOpeningBalance,
   type OpeningBalanceLine,
   createAccount,
+  addStandardAccounts,
   createMemoTag,
   createNextFiscalYear,
   createPartner,
@@ -282,6 +283,16 @@ function accountValues(account: AccountSettings): RowValues {
     planningRole: account.planningRole ?? "",
     eTaxCode: account.eTaxCode ?? "",
   };
+}
+
+export async function addStandardAccountsAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      addStandardAccounts(prisma(), z.array(z.string()).parse(formData.getAll("code")), await by()),
+    nothing,
+  );
 }
 
 export async function createAccountAction(formData: FormData): Promise<ActionResult> {

@@ -64,6 +64,7 @@ export default async function NewFixedAssetPage({
     entryId: row.entryId,
     accountId: row.accountId,
     accountCode: row.accountCode,
+    standardChart: row.standardChart,
     accountLabel: row.accountName,
     entryDate: row.entryDate,
     description: row.description,

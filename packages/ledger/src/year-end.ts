@@ -55,6 +55,7 @@ export const TAXES_AND_DUES_CODE = "5440";
 
 export const YEAR_END_SOURCE_PURPOSES = [
   "deferred",
+  "inventory",
   "accrual",
   "consumption_tax",
   "corporate_tax",
@@ -133,6 +134,43 @@ function requirePositive(amount: Money, field = "amount"): void {
       { code: "NON_POSITIVE_AMOUNT", message: "金額は 1 円以上にしてください", field },
     ]);
   }
+}
+
+// ---------------------------------------------------------------------------
+// 棚卸 (§6.1)
+// ---------------------------------------------------------------------------
+
+export function buildInventoryEntries(input: {
+  date: CalendarDate;
+  fiscalYearId: string;
+  segmentId: string;
+  goodsId: string;
+  openingAccountId: string;
+  endingAccountId: string;
+  opening: Money;
+  ending: Money;
+  memo: string;
+}): JournalEntryInput[] {
+  const entries: JournalEntryInput[] = [];
+  const memo = input.memo.trim();
+  const add = (label: string, debit: string, credit: string, amount: Money) => {
+    if (amount === 0n) return;
+    requirePositive(amount);
+    entries.push({
+      entryDate: input.date,
+      description: memo ? `${label}（${memo}）` : label,
+      kind: "adjusting",
+      sourceKind: "year_end",
+      sourceId: yearEndSourceId("inventory", input.fiscalYearId),
+      lines: [
+        naLine("debit", debit, amount, input.segmentId),
+        naLine("credit", credit, amount, input.segmentId),
+      ],
+    });
+  };
+  add("期首商品棚卸高", input.openingAccountId, input.goodsId, input.opening);
+  add("期末商品棚卸高", input.goodsId, input.endingAccountId, input.ending);
+  return entries;
 }
 
 // ---------------------------------------------------------------------------

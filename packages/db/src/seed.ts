@@ -3,7 +3,7 @@
  * no real company, account number, registration number or Stripe ID may appear in this file.
  */
 import {
-  CHART_TEMPLATE,
+  LEGACY_CHART_TEMPLATE,
   inclusiveTaxAmount,
   resolveTaxRule,
   STANDARD_TAX_RATE_RULES,
@@ -16,7 +16,7 @@ import {
 } from "@niho-finance/ledger";
 import type { Prisma, PrismaClient } from "./prisma";
 import { appendAuditLog } from "./audit";
-import { bootstrapStandardData } from "./bootstrap";
+import { bootstrapSampleData } from "./bootstrap";
 import { CALENDAR_RULES } from "./calendar";
 import { toDbDate } from "./dates";
 import { newId } from "./ids";
@@ -304,8 +304,8 @@ async function seedInTransaction(tx: Prisma.TransactionClient): Promise<SeedResu
     },
   });
 
-  // Tax categories, rate rules, segments and the chart: the same standard data as the setup's Step 3.
-  await bootstrapStandardData(tx, { actor: SEED_ACTOR });
+  // The sample entries and rules use the original chart and its four segments.
+  await bootstrapSampleData(tx, { actor: SEED_ACTOR });
   const segmentIds = new Map(
     (await tx.segment.findMany({ select: { id: true, code: true } })).map((segment) => [
       segment.code,
@@ -452,7 +452,7 @@ async function seedInTransaction(tx: Prisma.TransactionClient): Promise<SeedResu
     entityId: companyId,
     after: {
       fiscalYearId,
-      accounts: CHART_TEMPLATE.length,
+      accounts: LEGACY_CHART_TEMPLATE.length,
       entries: entryCount,
       rules: statements.rules,
       statementLines: statements.lines,

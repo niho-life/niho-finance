@@ -17,8 +17,8 @@
  *     消費税: 課税売上 509,000 (tax 50,900), 課税仕入 90,360 (tax 9,037) + 経過措置 2,060 (tax 140)
  */
 import {
-  CHART_TEMPLATE,
-  STANDARD_SEGMENTS,
+  LEGACY_CHART_TEMPLATE,
+  LEGACY_SEGMENTS,
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
   type CalendarDate,
@@ -92,7 +92,7 @@ export const FY2: FinancialStatementsFiscalYear = {
   statementSettings: null,
 };
 
-export const ACCOUNTS: FinancialStatementsAccount[] = CHART_TEMPLATE.map((account) => ({
+export const ACCOUNTS: FinancialStatementsAccount[] = LEGACY_CHART_TEMPLATE.map((account) => ({
   id: `acc:${account.code}`,
   code: account.code,
   name: account.name,
@@ -658,7 +658,7 @@ export const BOOK: FinancialStatementsSource = {
   fiscalYears: [FY1, FY2],
   accounts: ACCOUNTS,
   subAccounts: SUB_ACCOUNTS,
-  segments: STANDARD_SEGMENTS.map((segment) => ({
+  segments: LEGACY_SEGMENTS.map((segment) => ({
     id: `seg:${segment.code}`,
     code: segment.code,
     name: segment.name,

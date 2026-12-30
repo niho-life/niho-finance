@@ -32,6 +32,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
+import { InventorySheet } from "./_components/inventory-sheet";
 import { AccrualSheet, type AccrualAccountOption } from "./_components/accrual-sheet";
 import { CheckToggle } from "./_components/check-toggle";
 import { CloseYearButton } from "./_components/close-year-button";
@@ -366,6 +367,26 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
             </>
           ),
         };
+      case "inventory": {
+        const inventory = checklist.inventory;
+        if (!inventory) return {};
+        return {
+          details: inventory.zeroMemo ? <p>{inventory.zeroMemo}</p> : undefined,
+          actions: readOnly ? undefined : (
+            <InventorySheet
+              fiscalYearId={year.id}
+              canPost={mode === "closing"}
+              opening={formatYenInput(inventory.opening)}
+              endDate={endDate}
+              posted={inventory.posted}
+              zero={inventory.zeroMemo !== null}
+              entries={checklist.adjustingEntries
+                .filter((entry) => entry.purpose === "inventory")
+                .map(({ id, no }) => ({ id, no }))}
+            />
+          ),
+        };
+      }
       case "accruals":
         return {
           details: <AccrualsDetails rows={checklist.accruals.entries} readOnly={readOnly} />,

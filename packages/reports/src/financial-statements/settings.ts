@@ -199,6 +199,17 @@ export const DEFAULT_DEPRECIATION_POLICY =
 export const DEFAULT_REVENUE_RECOGNITION_POLICY =
   "会費・利用料は決済日に、受託開発は検収の日に収益を計上しています。";
 
+/** The same two for a book on the current standard chart: no particular business. */
+export const STANDARD_DEPRECIATION_POLICY =
+  "有形固定資産は定率法（ただし、平成10年4月1日以後に取得した建物並びに平成28年4月1日以後に取得した建物附属設備及び構築物は定額法）、無形固定資産（自社利用のソフトウェア）は社内における利用可能期間（5年）に基づく定額法によっています。";
+
+export const STANDARD_REVENUE_RECOGNITION_POLICY =
+  "商品の販売は引渡しの日に、役務の提供は提供を終えた日に収益を計上しています。";
+
+/** The valuation when no method was notified (法人税法施行令 31 条). */
+export const INVENTORY_POLICY =
+  "商品の評価基準及び評価方法は、最終仕入原価法による原価法によっています。";
+
 export const DEFERRED_ASSETS_POLICY = "創立費及び開業費は、5年間で均等額を償却しています。";
 
 /** 対処すべき課題 and その他の重要な事項 until written. */
@@ -224,6 +235,10 @@ export interface StatementSettingsContext {
   accountingMethod: AccountingMethod;
   /** 繰延資産の残高か期中の動きがある. */
   hasDeferredAssets: boolean;
+  /** 商品の残高か期中の動きがある. */
+  hasInventory: boolean;
+  /** The book has 売上高 受託開発 (4040), the chart these texts were first written for. */
+  legacyChart: boolean;
   /** The latest 発行済株式の総数 of an earlier year (`null` in the first year). */
   previousIssuedShares: number | null;
   /** 売上高 of the income statement. */
@@ -247,12 +262,17 @@ export function statementSettingsDefaults(
   context: StatementSettingsContext,
 ): StatementSettingsDefaults {
   const otherSignificant = [consumptionTaxPolicy(context.accountingMethod)];
+  if (context.hasInventory) otherSignificant.unshift(INVENTORY_POLICY);
   if (context.hasDeferredAssets) otherSignificant.push(DEFERRED_ASSETS_POLICY);
   return {
     issuedShares: context.previousIssuedShares,
     notes: {
-      depreciation: DEFAULT_DEPRECIATION_POLICY,
-      revenueRecognition: DEFAULT_REVENUE_RECOGNITION_POLICY,
+      depreciation: context.legacyChart
+        ? DEFAULT_DEPRECIATION_POLICY
+        : STANDARD_DEPRECIATION_POLICY,
+      revenueRecognition: context.legacyChart
+        ? DEFAULT_REVENUE_RECOGNITION_POLICY
+        : STANDARD_REVENUE_RECOGNITION_POLICY,
       otherSignificant: otherSignificant.join("\n"),
     },
     businessReport: {

@@ -4,6 +4,7 @@ import { PLANNING_ROLE_LABELS } from "@niho-finance/reports";
 import type { AccountSettings, SelectOption, SubAccountSettings } from "@niho-finance/db";
 import {
   ACCOUNT_GROUP_LABELS,
+  standardAccountChoices,
   ACCOUNT_GROUPS_BY_KIND,
   ACCOUNT_KIND_LABELS,
   ACCOUNT_KINDS,
@@ -36,6 +37,7 @@ import { gridStyle, Table, TableGroup, TableHead, TableRow, Td, Th } from "@/com
 import { useToast } from "@/components/ui/toast";
 import {
   createAccountAction,
+  addStandardAccountsAction,
   createSubAccountAction,
   setAccountActiveAction,
   setSubAccountActiveAction,
@@ -44,7 +46,8 @@ import {
 } from "../actions";
 
 const COLUMNS = {
-  columns: "52px minmax(0,1.4fr) 150px minmax(128px,1fr) 180px 60px 96px 104px minmax(72px,130px)",
+  columns:
+    "52px minmax(140px,1.4fr) 150px minmax(128px,1fr) 180px 60px 96px 104px minmax(72px,130px)",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
@@ -479,6 +482,59 @@ function AddAccountRow() {
   );
 }
 
+function StandardAccountsSheet({
+  accounts,
+  onClose,
+}: {
+  accounts: AccountSettings[];
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const [count, setCount] = useState(0);
+  const choices = standardAccountChoices(accounts);
+  const { onSubmit, pending, error } = useFormSubmit(addStandardAccountsAction, {
+    onSuccess: () => {
+      toast(`${count} 科目を追加しました`);
+      onClose();
+    },
+  });
+  return (
+    <Sheet open title="標準の科目を追加" onClose={onClose}>
+      <form
+        onSubmit={onSubmit}
+        className="flex flex-col gap-3"
+        onChange={(event) => setCount(new FormData(event.currentTarget).getAll("code").length)}
+      >
+        {choices.length === 0 ? (
+          <p>標準の科目は登録済みです</p>
+        ) : (
+          choices.map(({ code, name, conflict }) => (
+            <label key={code} className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                name="code"
+                value={code}
+                disabled={pending || !!conflict}
+                className="mt-1"
+              />
+              <span>
+                <span className="num">{code}</span> {name}
+                {conflict ? <span className="block text-sm text-muted">{conflict}</span> : null}
+              </span>
+            </label>
+          ))
+        )}
+        <FormError error={error} />
+        {choices.length > 0 ? (
+          <Button type="submit" variant="primary" disabled={pending || count === 0}>
+            {count} 科目を追加
+          </Button>
+        ) : null}
+      </form>
+    </Sheet>
+  );
+}
+
 export function AccountsTable({
   accounts,
   subAccounts,
@@ -491,6 +547,7 @@ export function AccountsTable({
   /** 勘定科目コード by account id (internal accounts have none). */
   codes?: Readonly<Record<string, AccountCodeCell>>;
 }) {
+  const [showStandard, setShowStandard] = useState(false);
   const [showInactive, setShowInactive] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const opened = accounts.find((account) => account.id === openId);
@@ -498,6 +555,12 @@ export function AccountsTable({
 
   return (
     <>
+      <div className="mb-3 flex justify-end">
+        <Button onClick={() => setShowStandard(true)}>標準の科目を追加</Button>
+      </div>
+      {showStandard ? (
+        <StandardAccountsSheet accounts={accounts} onClose={() => setShowStandard(false)} />
+      ) : null}
       <Table label="勘定科目">
         <TableHead {...COLUMNS}>
           <Th>コード</Th>
