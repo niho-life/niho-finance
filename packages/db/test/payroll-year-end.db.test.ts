@@ -27,7 +27,7 @@ import {
   type YearEndDeclaration,
 } from "@niho-finance/payroll";
 import type { FiscalYear, Prisma, PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import {
   appendAuditLog,
@@ -40,6 +40,7 @@ import {
   exportAuditLog,
   finishYearEndReview,
   yearEndReviewActionItems,
+  pendingPriorYearEnd,
   listYearEndSubmissions,
   setUserEmployeeLink,
   getOwnYearEndSubmission,
@@ -215,6 +216,7 @@ async function monthly(
     ),
   };
   const shown = await previewPayrollRun(tx, input);
+  assert(shown.kind === "complete");
   return confirmPayrollRun(
     tx,
     { ...input, tableIds: shown.tableIds, expected: shown.expected },
@@ -652,6 +654,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       ]);
       expect(rows[1]?.result.difference).toBe(preview.result.difference);
       expect(overview.decemberRun?.id).toBe(december.id);
+      expect(await pendingPriorYearEnd(tx, 2028)).toBe(0);
       await expect(loadYearEnd(tx, 2027)).rejects.toBeInstanceOf(PayrollTableMissingError);
     });
   }, 180_000);
@@ -890,10 +893,13 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
           settlementLabel: "2026 年 12 月の給与",
         }),
       ).rejects.toThrow("精算先が変わりました");
+      const before = await pendingPriorYearEnd(tx, 2027);
+      expect(before).toBeGreaterThan(0);
       const settled = await confirmYearEnd(tx, 2026, employeeId, {
         actor,
         settlementLabel: shown.settlementLabel,
       });
+      expect(await pendingPriorYearEnd(tx, 2027)).toBe(before - 1);
       expect(settled.year).toBe(2026);
       expect(settled.result).toEqual(shown.result);
       expect(settled.settledRun.id).toBe(january.id);

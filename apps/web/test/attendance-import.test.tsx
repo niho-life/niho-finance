@@ -97,7 +97,7 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
   const imported = vi.fn();
   try {
     act(() => root.render(<AttendanceImport month="2026-12" onImported={imported} />));
-    await click("勤怠の集計");
+    await click("勤怠を取り込む");
     await act(() =>
       user.upload(
         host.querySelector("input")!,

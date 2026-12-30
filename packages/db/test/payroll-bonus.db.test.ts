@@ -19,7 +19,7 @@ import {
   serializeBonusRunItems,
 } from "@niho-finance/payroll";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assert, afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   completeCalendarItem,
   confirmBonusRun,
@@ -224,6 +224,7 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
       residentTaxSpecialDue: false,
     };
     const shown = await previewPayrollRun(prisma, input);
+    assert(shown.kind === "complete");
     monthly = await confirmPayrollRun(
       prisma,
       { ...input, tableIds: shown.tableIds, expected: shown.expected },

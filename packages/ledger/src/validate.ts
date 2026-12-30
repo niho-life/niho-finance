@@ -35,14 +35,11 @@ function isBlank(value: string | null | undefined): boolean {
   return value === null || value === undefined || value.trim() === "";
 }
 
-/**
- * Checks an entry against the ledger rules (02-accounting-rules §1, 01-domain-model §3).
- * Never throws for bad input: every violation is returned with a code.
- */
-export function validateEntry(input: JournalEntryInput, ctx: ValidationContext): ValidationResult {
+export function entryPeriodErrors(
+  input: Pick<JournalEntryInput, "entryDate" | "kind">,
+  fiscalYear: FiscalYearContext,
+): LedgerError[] {
   const errors: LedgerError[] = [];
-  const fiscalYear = ctx.fiscalYear;
-
   if (!isCalendarDate(input.entryDate)) {
     errors.push({
       code: "INVALID_DATE",
@@ -72,6 +69,16 @@ export function validateEntry(input: JournalEntryInput, ctx: ValidationContext):
         "決算整理中です。通常の仕訳を登録するには 月次・決算 › 決算 で決算整理をやめてください",
     });
   }
+
+  return errors;
+}
+
+/**
+ * Checks an entry against the ledger rules (02-accounting-rules §1, 01-domain-model §3).
+ * Never throws for bad input: every violation is returned with a code.
+ */
+export function validateEntry(input: JournalEntryInput, ctx: ValidationContext): ValidationResult {
+  const errors = entryPeriodErrors(input, ctx.fiscalYear);
 
   if (!(ENTRY_KINDS as readonly string[]).includes(input.kind)) {
     errors.push({

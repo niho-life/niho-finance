@@ -23,6 +23,7 @@ import {
   LedgerValidationError,
   splitTaxInclusive,
   validateEntry,
+  entryPeriodErrors,
   type AccountKind,
   type CalendarDate,
   type JournalEntryInput,
@@ -41,6 +42,8 @@ import {
   employedInPayMonth,
   finalPayExtraPremiumMonth,
   findKenpoTable,
+  findWithholdingTable,
+  findEmploymentInsuranceTable,
   findPensionTable,
   findTableById,
   findAttendancePremiumTable,
@@ -154,6 +157,8 @@ import {
   employeeUpdateSchema,
   payrollPaymentSchema,
   payrollRunSchema,
+  payrollRunPreviewSchema,
+  type ParsedPayrollPreview,
   type ActiveToggleInput,
   type EmployeeCreateInput,
   type EmployeeUpdateInput,
@@ -1302,8 +1307,10 @@ function itemInputError(error: PayrollInputError, index: number, name: string): 
   );
 }
 
+type RunSettings = Omit<ParsedPayrollRun, "items">;
+
 interface RunPlan {
-  data: ParsedPayrollRun;
+  data: RunSettings;
   premiumMonth: YearMonth;
   employees: EmployeeRecord[];
   items: PayrollRunItem[];
@@ -1324,7 +1331,7 @@ interface RunPlan {
 }
 
 /** The rules of a new run that need no calculation (22-payroll §5.1, §5.5, §6.3). */
-function checkRunRules(data: ParsedPayrollRun, runs: readonly StoredRun[]): YearMonth {
+function checkRunRules(data: RunSettings, runs: readonly StoredRun[]): YearMonth {
   if (yearMonthOf(data.paymentDate) !== data.payMonth) {
     throw new SettingsError(
       `支払日は ${yearMonthLabel(data.payMonth)}の日付にしてください（支給月は支払日の月です）`,
@@ -1395,7 +1402,11 @@ function requestedTables(
   return pinnedTables(ids);
 }
 
-async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
+async function planRun(
+  db: Db,
+  entered: ParsedPayrollRun | ParsedPayrollPreview,
+  preview = false,
+): Promise<RunPlan | PartialPayrollPreview> {
   const [runs, bonusRuns, settings, allowances, officerAmounts, attendance, residentTax] =
     await Promise.all([
       loadRuns(db),
@@ -1458,7 +1469,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
     !data.residentTaxSpecialDue &&
     (settings.residentTaxSpecialDue === false || residentTaxApprovalLost);
   const byId = new Map(employees.map((employee) => [employee.id, employee]));
-  const rows = new Map<string, ParsedPayrollRun["items"][number]>();
+  const rows = new Map<string, { row: ParsedPayrollPreview["items"][number]; index: number }>();
   data.items.forEach((row, index) => {
     if (!byId.has(row.employeeId)) {
       throw new SettingsError(
@@ -1471,7 +1482,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
         field: `items.${index}.employeeId`,
       });
     }
-    rows.set(row.employeeId, row);
+    rows.set(row.employeeId, { row, index });
   });
   const missing = employees.find((employee) => !rows.has(employee.id));
   if (missing) {
@@ -1484,10 +1495,11 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
   const tables = requestedTables(data.tableIds, run);
   checkPreviewInsurance(tables, insurance);
   const officerWarnings: string[] = [];
-  const items = employees.map((employee): PayrollRunItem => {
-    const row = rows.get(employee.id);
-    const index = data.items.findIndex((item) => item.employeeId === employee.id);
-    if (!row) throw new Error("unreachable: every employee has a row");
+  function calculateItem(
+    employee: EmployeeRecord,
+    row: ParsedPayrollRun["items"][number],
+    index: number,
+  ): PayrollRunItem {
     const entered = new Map(row.allowances.map(({ id, amount }) => [id, amount]));
     if (
       entered.size !== row.allowances.length ||
@@ -1617,7 +1629,54 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       if (error instanceof PayrollInputError) throw itemInputError(error, index, employee.name);
       throw error;
     }
-  });
+  }
+
+  const items: PayrollRunItem[] = [];
+  const issues: PayrollRowIssue[] = [];
+  for (const employee of employees) {
+    const { row, index } = rows.get(employee.id)!;
+    const person = { employeeId: employee.id, name: employee.name };
+    const path = `items.${index}`;
+    if ("issues" in row) {
+      for (const issue of row.issues) {
+        issues.push({ ...person, field: [path, ...issue.path].join("."), message: issue.message });
+      }
+      continue;
+    }
+    try {
+      items.push(calculateItem(employee, row, index));
+    } catch (error) {
+      if (!preview) throw error;
+      const problems =
+        error instanceof PayrollInputError
+          ? error.issues
+          : error instanceof SettingsError
+            ? [error]
+            : [];
+      if (
+        !problems.length ||
+        problems.some(({ field }) => field !== path && !field?.startsWith(path + "."))
+      ) {
+        throw error;
+      }
+      for (const { field, message } of problems) {
+        issues.push({ ...person, field: field ?? path, message });
+      }
+    }
+  }
+  if (issues.length) {
+    // Missing rows can prevent the calculator from looking up the applicable tables.
+    findWithholdingTable(data.paymentDate);
+    findKenpoTable(premiumMonth, insurance.kenpoPrefecture);
+    findPensionTable(premiumMonth);
+    if (employees.some((employee) => employee.employmentInsured)) {
+      findEmploymentInsuranceTable(
+        yearMonthOf(data.wageCutoffDate ?? data.paymentDate),
+        insurance.employmentInsuranceBusiness,
+      );
+    }
+    return { kind: "partial", premiumMonth, items, issues };
+  }
 
   const tableIds = tableIdsOf(items.map((item) => item.result));
   const summary = summarizePayrollRun({
@@ -1726,7 +1785,24 @@ function schedulePreview(plan: RunPlan): PayrollSchedulePreviewRow[] {
   }));
 }
 
-export interface PayrollPreview {
+export interface PayrollRowIssue {
+  employeeId: string;
+  name: string;
+  field: string;
+  message: string;
+}
+
+export interface PartialPayrollPreview {
+  kind: "partial";
+  premiumMonth: YearMonth;
+  items: PayrollRunItem[];
+  issues: PayrollRowIssue[];
+}
+
+export type PayrollPreview = CompletePayrollPreview | PartialPayrollPreview;
+
+export interface CompletePayrollPreview {
+  kind: "complete";
   payMonth: YearMonth;
   premiumMonth: YearMonth;
   paymentDate: CalendarDate;
@@ -1754,10 +1830,11 @@ export interface PayrollPreview {
 
 function previewOf(
   plan: RunPlan,
-  revisionCandidates: PayrollPreview["revisionCandidates"],
+  revisionCandidates: CompletePayrollPreview["revisionCandidates"],
   entries: { pay: PayrollEntryPreview; employer: PayrollEntryPreview | null },
-): PayrollPreview {
+): CompletePayrollPreview {
   return {
+    kind: "complete",
     payMonth: plan.data.payMonth,
     premiumMonth: plan.premiumMonth,
     paymentDate: plan.data.paymentDate,
@@ -1793,8 +1870,8 @@ function previewOf(
  * shows is what `confirmPayrollRun` posts.
  */
 export async function previewPayrollRun(db: Db, input: PayrollRunInput): Promise<PayrollPreview> {
-  const data = payrollRunSchema.parse(input);
-  const plan = await planRun(db, data);
+  const data = payrollRunPreviewSchema.parse(input);
+  const plan = await planRun(db, data, true);
   try {
     const refs = await loadLedgerRefs(db, {
       date: data.paymentDate,
@@ -1803,6 +1880,14 @@ export async function previewPayrollRun(db: Db, input: PayrollRunInput): Promise
       dateField: "paymentDate",
       walletField: "payFromWalletId",
     });
+    if ("kind" in plan) {
+      const errors = entryPeriodErrors(
+        { entryDate: data.paymentDate, kind: "normal" },
+        toFiscalYearContext(refs.fiscalYear),
+      );
+      if (errors.length) throw new LedgerValidationError(errors);
+      return plan;
+    }
     const context = { date: data.paymentDate, sourceId: "preview", pendingSubAccounts: true };
     const pay = toJournalEntry(plan.pay, refs, context);
     const employer = plan.employer ? toJournalEntry(plan.employer, refs, context) : null;
@@ -1853,6 +1938,7 @@ export async function confirmPayrollRun(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const plan = await planRun(tx, entered);
+    if ("kind" in plan) throw new Error("Expected a complete payroll plan");
     const { data } = plan;
     if (plan.transitionResidentTaxDeadline) {
       await advanceOpenResidentTaxDeadline(tx, data.payMonth, options.actor);

@@ -2,9 +2,9 @@
 
 import type { PremiumTiming, ProrationMode } from "@niho-finance/payroll";
 import { formatYen, parseYenInput } from "@niho-finance/ledger";
-import { INSURANCE_SETTINGS_REQUIRED } from "@niho-finance/payroll";
+import { INSURANCE_SETTINGS_REQUIRED, PREMIUM_TIMING_LABELS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
-import { Fragment, useId, useRef, useState, useTransition, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox, describedBy, FormField, Input, Select } from "@/components/ui/form";
@@ -52,6 +52,8 @@ interface PreviewState {
 }
 
 const SETTING_FIELDS = new Set([
+  "daysOff",
+  "extraWorkdays",
   "paymentDate",
   "wageCutoffDate",
   "premiumTiming",
@@ -178,11 +180,30 @@ export function RunForm({
 
   const key = previewKey(payMonth, draft);
   const upToDate = preview.key === key && !previewing;
-  const view = preview.result.ok ? preview.result.data : null;
+  const result = preview.result.ok ? preview.result.data : null;
+  const view = result?.kind === "complete" ? result : null;
+  const partial = result?.kind === "partial" ? result : null;
+  const missingIds = new Set(partial?.issues.map(({ employeeId }) => employeeId));
+  const settings = useRef<HTMLDetailsElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
   const stale = !upToDate;
   const shownError = submitted ?? (preview.result.ok ? null : preview.result);
-  const fieldError = (field: string) => shownError?.fieldErrors[field];
+  const fieldError = (field: string) =>
+    shownError?.fieldErrors[field] ??
+    Object.entries(shownError?.fieldErrors ?? {}).find(([key]) => key.startsWith(field + "."))?.[1];
+  const settingsError = [...SETTING_FIELDS].some((field) => fieldError(field));
+  useEffect(() => {
+    if (settingsError && settings.current) settings.current.open = true;
+  }, [shownError, settingsError]);
+
   const itemError = (index: number, field?: string) => {
+    const path = field ? `items.${index}.${field}` : `items.${index}`;
+    const issue = partial?.issues.find(
+      (issue) =>
+        issue.field === path ||
+        (!field && issue.field.startsWith(path + ".") && !ITEM_FIELD.test(issue.field)),
+    );
+    if (issue) return issue.message;
     const item = draft.items[index];
     if (
       field === "taxablePay" &&
@@ -199,36 +220,40 @@ export function RunForm({
       !item.commuteAllowance.trim()
     )
       return "勤怠を取り込むか、当月の通勤手当を入力してください";
-    return shownError?.fieldErrors[field ? `items.${index}.${field}` : `items.${index}`];
+    return shownError?.fieldErrors[path];
   };
   const alerts = formLevelErrors(shownError, (field) => {
-    if (SETTING_FIELDS.has(field)) return true;
+    if (SETTING_FIELDS.has(field.split(".")[0]!)) return true;
+    if (field.endsWith(".employeeId")) return false;
     const match = ITEM_FIELD.exec(field);
     return match !== null && Number(match[1]) < draft.items.length;
   });
   const canConfirm =
     view !== null &&
     upToDate &&
-    !confirming &&
     draft.items.every(
       (item) =>
         (item.autoBase !== undefined || item.taxablePay.trim()) &&
         (!item.commuteDaily || item.autoCommute !== undefined || item.commuteAllowance.trim()),
     );
-  const rowResults = new Map(view?.items.map((item) => [item.employeeId, item]));
+  const rowResults = new Map(result?.items.map((item) => [item.employeeId, item]));
   const columns = allowances.filter(
     ({ id }) =>
       draft.items.some((row) =>
         row.allowances.some((entry) => entry.id === id && Boolean(parseYenInput(entry.amount))),
       ) ||
-      view?.items.some((row) => row.allowances.some((entry) => entry.id === id && entry.nonzero)),
+      result?.items.some((row) => row.allowances.some((entry) => entry.id === id && entry.nonzero)),
   );
   const [initialDifferences] = useState(() =>
-    initialPreview.ok ? initialPreview.data.differences : null,
+    initialPreview.ok && initialPreview.data.kind === "complete"
+      ? initialPreview.data.differences
+      : null,
   );
   const changedIds = new Set(initialDifferences?.people.map(({ employeeId }) => employeeId));
   const mobileChanged = employees.flatMap((employee, index) =>
-    !initialDifferences || changedIds.has(employee.id) ? [index] : [],
+    !initialDifferences || changedIds.has(employee.id) || missingIds.has(employee.id)
+      ? [index]
+      : [],
   );
   const mobileUnchanged = employees
     .map((_, index) => index)
@@ -267,7 +292,7 @@ export function RunForm({
   }
 
   function confirm() {
-    if (!view || !upToDate) return;
+    if (confirming || !view || !upToDate) return;
     const input = {
       ...toInput(payMonth, draft),
       tableIds: view.tableIds,
@@ -289,6 +314,18 @@ export function RunForm({
   const paidFrom = wallets.find((wallet) => wallet.value === draft.payFromWalletId);
   const timing = premiumTimings.find((option) => option.value === draft.premiumTiming);
 
+  function focusMissing(index: number) {
+    const targets = rows.current?.querySelectorAll<HTMLElement>(`[data-payroll-row="${index}"]`);
+    if (!targets) return;
+    for (const selector of ['[aria-invalid="true"]', "input, textarea", "button"]) {
+      for (const target of targets) {
+        const input = target.querySelector<HTMLElement>(selector);
+        input?.focus();
+        if (document.activeElement === input) return;
+      }
+    }
+  }
+
   function prorationLabel(employee: RunEmployee, result: RunItemResultView | null) {
     if (!result?.proration) return null;
     const period = employee.hiredOn?.startsWith(payMonth)
@@ -308,13 +345,15 @@ export function RunForm({
     const calculated = result?.allowances.find(({ id }) => id === column.id);
     if (column.fixed) return <span className="num">{calculated?.amount ?? "—"}</span>;
     const item = draft.items[index]!;
-    const amount = item.allowances.find(({ id }) => id === column.id)?.amount ?? "";
+    const at = item.allowances.findIndex(({ id }) => id === column.id);
+    const amount = item.allowances[at]?.amount ?? "";
     return (
       <div className="flex min-w-0 items-center gap-0.5">
         {column.kind === "deduction" ? <span aria-hidden="true">−</span> : null}
         <MoneyInput
           id={inputId}
           aria-label={`${employees[index]?.name} ${column.name}（円）`}
+          aria-invalid={Boolean(itemError(index, `allowances.${at}.amount`))}
           className="w-full min-w-0"
           variant={inputId ? "control" : "cell"}
           value={amount}
@@ -398,7 +437,7 @@ export function RunForm({
     const result = await previewPayrollRunAction(toInput(payMonth, next));
     if (request !== sequence.current) return;
     setPreview({ key: previewKey(payMonth, next), result });
-    if (!result.ok) {
+    if (!result.ok || result.data.kind === "partial") {
       toast(`${ids.length} 人の勤怠を取り込みました。支給の入力を確認してください`);
       return;
     }
@@ -415,7 +454,7 @@ export function RunForm({
     const employee = employees[index];
     const item = draft.items[index];
     if (!employee || !item) return null;
-    const result = view?.items.find((row) => row.employeeId === employee.id) ?? null;
+    const result = rowResults.get(employee.id) ?? null;
     const notes = result?.coverageNotes ?? employee.coverageNotes;
     const adjusted = isAdjusted(item);
     const adjustmentError =
@@ -429,7 +468,8 @@ export function RunForm({
       <section
         key={employee.id}
         aria-labelledby={itemField("name")}
-        className="flex flex-col gap-3 rounded-card border border-border bg-surface p-3 sm:p-4"
+        data-payroll-row={index}
+        className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-3 sm:p-4"
       >
         <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 id={itemField("name")} className="text-[15px] font-extrabold">
@@ -572,7 +612,7 @@ export function RunForm({
             aria-expanded={showAdjustments}
             aria-controls={itemField("adjustments")}
             disabled={adjusted || Boolean(adjustmentError)}
-            className="inline-flex min-h-8 w-fit items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-muted hover:bg-black/5 hover:text-text disabled:cursor-default disabled:hover:bg-transparent"
+            className="inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-muted hover:bg-black/5 hover:text-text disabled:cursor-default disabled:hover:bg-transparent"
           >
             <span aria-hidden="true">{showAdjustments ? "▾" : "▸"}</span>
             {adjusted ? "調整（入力あり）" : "調整"}
@@ -663,40 +703,52 @@ export function RunForm({
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-6">
+    <div ref={rows} className="flex min-w-0 flex-col gap-6">
       <div className="grid gap-3">
         <PayrollStage current="計算中" />
-        {view ? (
-          <p className="text-sm" aria-live="polite">
-            {view.totals.headcount} 人 · 総支給 <b className="num">{view.totals.grossPay}</b> 円 ·
-            控除 <b className="num">{view.totals.totalDeductions}</b> 円 · 差引支給{" "}
-            <b className="num">{view.totals.netPay}</b> 円
-            {view.differences ? ` · 前月との差 ${view.differences.grossDifference} 円` : ""}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <details className="relative text-sm">
-            <summary className="cursor-pointer rounded-lg border border-border bg-surface px-3 py-2 font-bold hover:bg-surface-2">
-              取り込む
-            </summary>
-            <div className="absolute z-10 mt-1 grid min-w-48 gap-1 rounded-card border border-border bg-surface p-2 shadow-sm">
-              {employees.some(({ kind }) => kind === "employee") ? (
-                <AttendanceImport month={payMonth} onImported={refreshAttendance} />
-              ) : null}
-              {allowances.some(({ fixed }) => !fixed) ? (
-                <Button size="sm" variant="ghost" onClick={() => setVariationOpen(true)}>
-                  変動の額（CSV）
-                </Button>
-              ) : null}
-              {!employees.some(({ kind }) => kind === "employee") &&
-              !allowances.some(({ fixed }) => !fixed) ? (
-                <p className="px-2 py-1 text-xs text-muted">取り込める項目がありません</p>
-              ) : null}
+        <div aria-live="polite" className="text-sm">
+          {view ? (
+            <p>
+              {view.totals.headcount} 人 · 総支給 <b className="num">{view.totals.grossPay}</b> 円 ·
+              控除 <b className="num">{view.totals.totalDeductions}</b> 円 · 差引支給{" "}
+              <b className="num">{view.totals.netPay}</b> 円
+              {view.differences ? ` · 前月との差 ${view.differences.grossDifference} 円` : ""}
+            </p>
+          ) : partial ? (
+            <div className="flex flex-wrap items-center gap-x-2">
+              <span>
+                {employees.length} 人中 {partial.items.length} 人を計算済み · 入力が足りない人{" "}
+                {missingIds.size} 人
+              </span>
+              {employees.map((employee, index) =>
+                missingIds.has(employee.id) ? (
+                  <Button
+                    key={employee.id}
+                    variant="ghost"
+                    className="min-h-11 max-w-full whitespace-normal break-all underline"
+                    onClick={() => focusMissing(index)}
+                  >
+                    {employee.name}
+                  </Button>
+                ) : null,
+              )}
             </div>
-          </details>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-start gap-3">
+          {employees.some(({ kind }) => kind === "employee") ? (
+            <AttendanceImport month={payMonth} onImported={refreshAttendance} />
+          ) : null}
+          {allowances.some(({ fixed }) => !fixed) ? (
+            <Button className="min-h-11" onClick={() => setVariationOpen(true)}>
+              変動の額を取り込む
+            </Button>
+          ) : null}
           <Button
             variant="primary"
+            className="ml-auto min-h-11"
             onClick={() => {
+              if (confirming) return;
               setSubmitted(null);
               setConfirmOpen(true);
             }}
@@ -735,22 +787,6 @@ export function RunForm({
           ) : null}
         </Sheet>
       </div>
-      <PayrollDifferences differences={view?.differences ?? null} />
-      {view?.revisionCount ? (
-        <div className="text-sm font-bold">
-          月額変更の候補 {view.revisionCount} 人（届出は速やかに）
-          <ul>
-            {view.revisionPeople.map((person) => (
-              <li key={person.id}>
-                <a className="underline" href="/payroll/annual/filings">
-                  {person.name} · 算定基礎・月額変更を開く
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
       {alerts.length > 0 ? (
         <div role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
           {alerts.includes(INSURANCE_SETTINGS_REQUIRED) ? (
@@ -771,8 +807,15 @@ export function RunForm({
           ))}
         </ul>
       ) : null}
-      <details open={premiumTimingLocked ? undefined : true}>
-        <summary className="mb-3 cursor-pointer text-sm font-bold">支給の設定</summary>
+      <details ref={settings} open={!premiumTimingLocked || settingsError}>
+        <summary className="mb-3 min-h-11 cursor-pointer break-words py-3 text-sm font-bold">
+          支給の設定 · 支払日 {draft.paymentDate.replaceAll("-", "/")}
+          {draft.wageCutoffDate ? ` · 締切日 ${draft.wageCutoffDate.replaceAll("-", "/")}` : null}
+          {" · "}
+          {PREMIUM_TIMING_LABELS[draft.premiumTiming]}
+          {" · "}
+          {paidFrom ? `${paidFrom.label}から支払` : "未払金〔給与〕に計上"}
+        </summary>
         <div className="grid gap-4 rounded-card border border-border bg-surface p-4 md:grid-cols-2">
           <FormField
             label="支払日"
@@ -842,14 +885,22 @@ export function RunForm({
           </FormField>
           {proration === "workdays" ? (
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label="今月の休日" htmlFor={field("days-off")}>
+              <FormField
+                label="今月の休日"
+                htmlFor={field("days-off")}
+                error={fieldError("daysOff")}
+              >
                 <Input
                   id={field("days-off")}
                   value={draft.daysOff}
                   onChange={(event) => changeSettings({ daysOff: event.currentTarget.value })}
                 />
               </FormField>
-              <FormField label="臨時勤務日" htmlFor={field("workdays")}>
+              <FormField
+                label="臨時勤務日"
+                htmlFor={field("workdays")}
+                error={fieldError("extraWorkdays")}
+              >
                 <Input
                   id={field("workdays")}
                   value={draft.extraWorkdays}
@@ -935,11 +986,11 @@ export function RunForm({
                 const result = rowResults.get(employee.id) ?? null;
                 return (
                   <Fragment key={employee.id}>
-                    <tr className="border-b border-border align-top">
+                    <tr data-payroll-row={index} className="border-b border-border align-top">
                       <th scope="row" className="p-2 text-left">
                         <button
                           type="button"
-                          className="text-left underline underline-offset-4"
+                          className="min-h-11 text-left underline underline-offset-4"
                           onClick={() => toggleAdjustments(employee.id)}
                           aria-expanded={expanded.has(employee.id)}
                         >
@@ -1004,6 +1055,7 @@ export function RunForm({
                       <td className="num p-2 text-right font-bold">{result?.netPay ?? "—"}</td>
                     </tr>
                     {expanded.has(employee.id) ||
+                    missingIds.has(employee.id) ||
                     Object.keys(shownError?.fieldErrors ?? {}).some((key) =>
                       key.startsWith(`items.${index}.`),
                     ) ? (
@@ -1025,7 +1077,7 @@ export function RunForm({
           ))}
           {mobileUnchanged.length ? (
             <details className="min-w-0 space-y-3 text-sm">
-              <summary className="cursor-pointer font-bold">
+              <summary className="min-h-11 cursor-pointer py-3 font-bold">
                 前月と同じ {mobileUnchanged.length} 人
               </summary>
               {mobileUnchanged.map((index) => (
@@ -1042,6 +1094,22 @@ export function RunForm({
         </p>
       ) : null}
 
+      {view ? <PayrollDifferences differences={view.differences} /> : null}
+      {view?.revisionCount ? (
+        <div className="text-sm font-bold">
+          月額変更の候補 {view.revisionCount} 人（届出は速やかに）
+          <ul>
+            {view.revisionPeople.map((person) => (
+              <li key={person.id}>
+                <a className="underline" href="/payroll/annual/filings">
+                  {person.name} · 算定基礎・月額変更を開く
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       <Section title="作る仕訳と納付予定">
         {view ? (
           <div className={`flex flex-col gap-5 ${stale ? "opacity-60" : ""}`} aria-busy={stale}>
@@ -1052,13 +1120,6 @@ export function RunForm({
               <Result label="差引支給の合計（円）" value={view.totals.netPay} strong />
               <Result label="会社負担（円）" value={view.totals.employerTotal} />
             </dl>
-            <div className="flex flex-col gap-1">
-              <h3 className="text-[13px] font-bold text-muted">使う表の版</h3>
-              <p className="text-[13px]">
-                {view.tableTitles.join(" / ")}
-                <span className="ml-2 text-muted">社会保険料の対象月 {view.premiumMonthLabel}</span>
-              </p>
-            </div>
             <EntryPreview entry={view.entries.pay} label="仕訳 1" />
             {view.entries.employer ? (
               <EntryPreview entry={view.entries.employer} label="仕訳 2" />
@@ -1090,7 +1151,16 @@ export function RunForm({
                 <p className="text-[13px] text-muted">納付予定なし</p>
               )}
             </div>
+            <div className="flex flex-col gap-1 text-muted">
+              <h3 className="text-xs font-bold text-muted">使う表の版</h3>
+              <p className="text-xs">
+                {view.tableTitles.join(" / ")}
+                <span className="ml-2 text-muted">社会保険料の対象月 {view.premiumMonthLabel}</span>
+              </p>
+            </div>
           </div>
+        ) : partial ? (
+          <p className="text-sm text-muted">全員の入力がそろうと表示</p>
         ) : (
           <p className="rounded-card border border-dashed border-border-2 bg-surface px-5 py-6 text-[14px]">
             {previewing ? "計算中…" : "計算結果なし"}
@@ -1103,6 +1173,7 @@ export function RunForm({
         title={`${payMonthLabel}の支給を確定します`}
         confirmLabel="確定する"
         pending={confirming}
+        keepFocusWhilePending
         error={submitted?.error ?? null}
         onCancel={() => setConfirmOpen(false)}
         onConfirm={confirm}

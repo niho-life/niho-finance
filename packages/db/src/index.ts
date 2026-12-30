@@ -610,6 +610,7 @@ export {
   type PayrollPaymentPreview,
   type PayrollPaymentResult,
   type PayrollPreview,
+  type PayrollRowIssue,
   type PayrollRunDetail,
   type PayrollRunItemValues,
   type PayrollRunListRow,
