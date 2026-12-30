@@ -26,7 +26,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { currentUser } from "@/lib/authz";
 import { showProxyExpenseClaim } from "@/lib/expense-claim-action";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, walletLabel } from "@/lib/format";
 import { TransferSelection } from "../payables/transfers/selection";
 import { manualTradeHref } from "../_manual-trades/view";
@@ -234,6 +234,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     rawWallets,
     contractCount,
     linkedEmployee,
+    features,
   ] = await Promise.all([
     listPayables(prisma, { status: "open", view: "due" }, 1, {
       today,
@@ -250,8 +251,10 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     linkedEmployeeId
       ? prisma.employee.findUnique({ where: { id: linkedEmployeeId }, select: { kind: true } })
       : Promise.resolve(null),
+    loadCompanyFeatures(),
   ]);
-  const showProxyClaimAction = showProxyExpenseClaim(linkedEmployee?.kind);
+  const showProxyClaimAction =
+    features.expenseRequests && showProxyExpenseClaim(linkedEmployee?.kind);
   const wallets = walletOptions(rawWallets);
   const baseGroups = overview.unpaid.groups.map(toGroupView);
   const periodGroups = claimGroupsInRange(baseGroups, openRange);
@@ -445,9 +448,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     <EmptyState
       title="支払予定はありません"
       action={
-        <ButtonLink href="/payables/new" size="sm">
-          受領した請求書を登録
-        </ButtonLink>
+        features.payables ? (
+          <ButtonLink href="/payables/new" size="sm">
+            受領した請求書を登録
+          </ButtonLink>
+        ) : undefined
       }
     />
   ) : filters.queue === "claims" ? (
@@ -529,7 +534,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         meta={fiscalYear ? `第${fiscalYear.no}期` : undefined}
         actions={
           <>
-            {canManageContracts ? (
+            {canManageContracts && features.payables ? (
               <ButtonLink href="/payables/new" variant="secondary" size="sm">
                 支払予定を登録
               </ButtonLink>
@@ -591,13 +596,20 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       ) : null}
 
       <div className="min-w-0">
-        <ExpenseQueueNav filters={filters} counts={counts} contractCount={contractCount} />
-        <p className="mb-3 text-sm">
-          未払の合計 <strong className="num">{formatAmountDisplay(unpaidAmount)} 円</strong>
-          <span className="text-muted">
-            （立替を含む · 期日超過 {formatAmountDisplay(overdueAmount)} 円）
-          </span>
-        </p>
+        <ExpenseQueueNav
+          filters={filters}
+          counts={counts}
+          contractCount={contractCount}
+          features={features}
+        />
+        {features.payables || features.expenseRequests || unpaidAmount > 0n ? (
+          <p className="mb-3 text-sm">
+            未払の合計 <strong className="num">{formatAmountDisplay(unpaidAmount)} 円</strong>
+            <span className="text-muted">
+              （立替を含む · 期日超過 {formatAmountDisplay(overdueAmount)} 円）
+            </span>
+          </p>
+        ) : null}
         {filters.queue === "due" || filters.queue === "overdue" ? (
           <Link
             href="/reports/aging?side=payable"

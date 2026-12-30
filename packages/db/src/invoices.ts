@@ -349,7 +349,7 @@ export function readRecipientSnapshot(
 }
 
 /** The stored 振込先 (`Company.bankAccountForInvoice`), normalized; `null` when none. */
-function readBankAccount(value: Prisma.JsonValue | null): InvoiceBankAccount | null {
+export function readBankAccount(value: Prisma.JsonValue | null): InvoiceBankAccount | null {
   if (!isRecord(value)) return null;
   const parsed = invoiceSettingsSchema.safeParse(value);
   return parsed.success ? parsed.data : null;

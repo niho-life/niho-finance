@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  COMPANY_FEATURES,
+  countOpenFeatureWork,
   createSegment,
   correctJournalEntry,
   getCompanyFeatures,
   loadEntryFormOptions,
+  newId,
   postVoucherEntry,
   saveLaborInsuranceSettings,
-  savePreapprovalEnabled,
+  setCompanyFeature,
   setSegmentActive,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
@@ -32,7 +35,12 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         }
         expect(await getCompanyFeatures(tx)).toEqual({
           segments: false,
+          invoicing: true,
+          payables: true,
+          expenseRequests: true,
           preapproval: false,
+          payroll: true,
+          planning: true,
           employeeSelfService: false,
           yearEndSelfService: false,
           laborRegisters: false,
@@ -65,7 +73,12 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         ).toBe(false);
         expect(await getCompanyFeatures(tx)).toEqual({
           segments: false,
+          invoicing: true,
+          payables: true,
+          expenseRequests: true,
           preapproval: false,
+          payroll: true,
+          planning: true,
           employeeSelfService: true,
           yearEndSelfService: true,
           laborRegisters: true,
@@ -196,7 +209,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         ).toBe(2);
 
         await tx.employee.createMany({ data: people(7, 3) });
-        await savePreapprovalEnabled(tx, true, actor);
+        await setCompanyFeature(tx, "preapproval", true, { actor });
         await saveLaborInsuranceSettings(
           tx,
           {
@@ -208,12 +221,108 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         );
         expect(await getCompanyFeatures(tx)).toEqual({
           segments: true,
+          invoicing: true,
+          payables: true,
+          expenseRequests: true,
           preapproval: true,
+          payroll: true,
+          planning: true,
           employeeSelfService: true,
           yearEndSelfService: true,
           laborRegisters: true,
           annualLaborRenewal: true,
         });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("機能ごとに切り替え、変えたときだけ監査ログに残す", async () => {
+    const db = testPrisma();
+    const rollback = new Error("rollback test data");
+    await expect(
+      db.$transaction(async (tx) => {
+        const logs = () => tx.auditLog.count({ where: { action: "company.feature" } });
+        const before = await logs();
+        for (const { key } of COMPANY_FEATURES) {
+          if (key === "preapproval") continue;
+          await setCompanyFeature(tx, key, false, { actor });
+          await setCompanyFeature(tx, key, false, { actor });
+          expect((await getCompanyFeatures(tx))[key]).toBe(false);
+        }
+        expect(await logs()).toBe(before + 5);
+        const last = await tx.auditLog.findFirst({
+          where: { action: "company.feature" },
+          select: { entity: true, after: true },
+        });
+        expect(last).toMatchObject({ entity: "company" });
+        expect(Object.keys(last!.after as object)).toHaveLength(1);
+        for (const { key } of COMPANY_FEATURES) {
+          if (key !== "preapproval") await setCompanyFeature(tx, key, true, { actor });
+        }
+        expect(await getCompanyFeatures(tx)).toMatchObject({ invoicing: true, payroll: true });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("事前申請は経費の申請がオンのときだけ使え、選択は残る", async () => {
+    const db = testPrisma();
+    const rollback = new Error("rollback test data");
+    await expect(
+      db.$transaction(async (tx) => {
+        await setCompanyFeature(tx, "preapproval", true, { actor });
+        await setCompanyFeature(tx, "expenseRequests", false, { actor });
+        expect(await getCompanyFeatures(tx)).toMatchObject({
+          expenseRequests: false,
+          preapproval: false,
+        });
+        await setCompanyFeature(tx, "preapproval", false, { actor });
+        await expect(setCompanyFeature(tx, "preapproval", true, { actor })).rejects.toThrow(
+          "先に経費の申請をオンにしてください",
+        );
+        await setCompanyFeature(tx, "expenseRequests", true, { actor });
+        await setCompanyFeature(tx, "preapproval", true, { actor });
+        await setCompanyFeature(tx, "expenseRequests", false, { actor });
+        await setCompanyFeature(tx, "expenseRequests", true, { actor });
+        expect(await getCompanyFeatures(tx)).toMatchObject({ preapproval: true });
+        const before = await countOpenFeatureWork(tx);
+        expect(Object.keys(before).sort()).toEqual(COMPANY_FEATURES.map(({ key }) => key).sort());
+        // A returned 事前申請 is hidden with 経費の申請 too: it counts for both.
+        const claimant = await tx.user.create({
+          data: { id: newId(), email: "claimant-features@example.com", role: "employee" },
+        });
+        await tx.preapprovalRequest.create({
+          data: {
+            id: newId(),
+            claimantId: claimant.id,
+            title: "架空の備品",
+            purpose: "架空の目的",
+            plannedOn: new Date("2026-12-20"),
+            estimatedAmount: 10_000n,
+            method: "invoice",
+            status: "returned",
+            history: [],
+          },
+        });
+        expect(await countOpenFeatureWork(tx)).toEqual({
+          ...before,
+          expenseRequests: before.expenseRequests + 1,
+          preapproval: before.preapproval + 1,
+        });
+        // 労働保険の届出 belongs to 給与 as its own rule key, not `payroll.`.
+        for (const completedAt of [null, new Date()])
+          await tx.calendarItem.create({
+            data: {
+              id: newId(),
+              title: "架空の労働保険の届出",
+              dueDate: new Date("2026-12-20"),
+              kind: "filing",
+              ruleKey: `labor-insurance.initial.fictional-${completedAt ? "done" : "open"}`,
+              completedAt,
+            },
+          });
+        expect((await countOpenFeatureWork(tx)).payroll).toBe(before.payroll + 1);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

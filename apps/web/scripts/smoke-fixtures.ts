@@ -23,7 +23,7 @@ import {
   registerPayable,
   saveExpenseReport,
   savePayrollSettings,
-  savePreapprovalEnabled,
+  setCompanyFeature,
   savePreapprovalRequest,
   setPayrollDeliveryConsent,
   setDocumentApprovalTypes,
@@ -369,7 +369,7 @@ export async function prepareSmokeFixtures(storage: string) {
         description: "架空支払申請",
       },
     });
-    await savePreapprovalEnabled(db, true, actors.owner);
+    await setCompanyFeature(db, "preapproval", true, { actor: actors.owner });
     const preapproval = await savePreapprovalRequest(
       db,
       null,

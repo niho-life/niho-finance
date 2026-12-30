@@ -1,4 +1,5 @@
 import { loadFirstMonthGuide, todayInJapan } from "@niho-finance/db";
+import { payrollVisibility } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { ShowFirstMonthGuideButton } from "./first-month-guide-client";
 
@@ -7,7 +8,9 @@ import { ShowFirstMonthGuideButton } from "./first-month-guide-client";
  * home does not show the card (every step done, 10 §3.1).
  */
 export async function FirstMonthGuideSetting() {
-  const guide = await loadFirstMonthGuide(await db(), todayInJapan());
+  const guide = await loadFirstMonthGuide(await db(), todayInJapan(), {
+    payroll: (await payrollVisibility()).payrollDetail,
+  });
   if (!guide) return null;
   return (
     <section

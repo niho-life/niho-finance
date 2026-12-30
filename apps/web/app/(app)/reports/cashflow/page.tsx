@@ -10,6 +10,7 @@ import { InfoButton } from "@/components/ui/info-button";
 import { formatAmountDisplay, formatDate, formatYenDisplay } from "@/lib/format";
 import { BudgetPage } from "../_components/budget-page";
 import { CashPlanPage } from "../_components/cash-plan-page";
+import { loadCompanyFeatures } from "@/lib/data";
 import { CashflowViewTabs } from "../_components/cashflow-view-tabs";
 import { ForecastChart } from "../_components/forecast-chart";
 import { NoFiscalYear } from "../_components/empty";
@@ -63,6 +64,7 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
   const params = parseReportParams(await searchParams, source);
   const period = resolvePeriodOrNull(source, params.query, today);
   if (!period) return <NoFiscalYear />;
+  const features = await loadCompanyFeatures();
   if (params.budget)
     return (
       <BudgetPage prisma={prisma} source={source} period={period} monthly={params.budgetMonthly} />
@@ -116,14 +118,16 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
         {chart.firstNegative ? (
           <div role="alert" className="rounded-card bg-danger-soft px-3 py-2.5 text-sm text-danger">
             <p className="font-bold">{negativeWarning(chart.firstNegative, formatYenDisplay)}</p>
-            <p>
-              <Link
-                href={reportHref("cashflow", period, { view: "plan" })}
-                className="font-semibold underline underline-offset-4"
-              >
-                計画で見る
-              </Link>
-            </p>
+            {features.planning ? (
+              <p>
+                <Link
+                  href={reportHref("cashflow", period, { view: "plan" })}
+                  className="font-semibold underline underline-offset-4"
+                >
+                  計画で見る
+                </Link>
+              </p>
+            ) : null}
           </div>
         ) : null}
         <section aria-labelledby="cashflow-curve">
@@ -134,7 +138,8 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
           <SectionHeading id="cashflow-months">
             月ごと
             <InfoButton label="月ごと">
-              実績は現預金の仕訳から、予定は入金待ちの請求・支払予定・定期取引・給与・納付の期限から集計します。見込みの入出金は「計画」で足せます。
+              実績は現預金の仕訳から、予定は入金待ちの請求・支払予定・定期取引・給与・納付の期限から集計します。
+              {features.planning ? "見込みの入出金は「計画」で足せます。" : null}
             </InfoButton>
           </SectionHeading>
           <MonthlyCashflowTable report={monthly} />

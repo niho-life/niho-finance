@@ -1245,9 +1245,14 @@ export {
 } from "./labor-insurance";
 export {
   getCompanyFeatures,
+  COMPANY_FEATURES,
   getPreapprovalSettings,
-  savePreapprovalEnabled,
+  isCompanyFeatureKey,
+  savePreapprovalThreshold,
+  setCompanyFeature,
+  type CompanyFeatureKey,
 } from "./company-features";
+export { countOpenFeatureWork } from "./company-feature-work";
 
 export {
   documentCsvExample,
