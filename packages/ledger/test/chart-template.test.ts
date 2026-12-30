@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   CHART_TEMPLATE,
+  LEGACY_SEGMENTS,
+  LEGACY_CHART_TEMPLATE,
+  standardAccountChoices,
   findTemplateAccount,
   isTaxCategoryCode,
   SEGMENT_CODES,
@@ -25,6 +28,21 @@ describe("standard chart of accounts", () => {
     expect([...codes].sort()).toEqual(codes);
   });
 
+  it("reports both types of conflict and omits identical accounts", () => {
+    const choices = standardAccountChoices([
+      { code: "1270", name: "在庫" },
+      { code: "1290", name: "貯蔵品" },
+      { code: "1490", name: "建物" },
+    ]);
+    expect(choices.find((row) => row.code === "1270")?.conflict).toBe(
+      "コード 1270 は「在庫」で使っています",
+    );
+    expect(choices.find((row) => row.code === "1280")?.conflict).toBe(
+      "「貯蔵品」はコード 1290 にあります",
+    );
+    expect(choices.some((row) => row.code === "1490")).toBe(false);
+  });
+
   it("derives the kind from the code prefix", () => {
     for (const account of CHART_TEMPLATE) {
       const prefix = account.code[0] as keyof typeof KIND_BY_PREFIX;
@@ -37,7 +55,19 @@ describe("standard chart of accounts", () => {
       expect(isTaxCategoryCode(account.defaultTaxCategoryCode), account.code).toBe(true);
       if (account.defaultSegmentCode) expect(SEGMENT_CODES).toContain(account.defaultSegmentCode);
     }
-    expect(STANDARD_SEGMENTS.map((segment) => segment.code)).toEqual([...SEGMENT_CODES]);
+    expect(LEGACY_SEGMENTS.map((segment) => segment.code)).toEqual([...SEGMENT_CODES]);
+    expect(STANDARD_SEGMENTS.map((segment) => segment.name)).toEqual(["共通"]);
+    expect(CHART_TEMPLATE.filter((a) => a.group === "sales").map((a) => a.code)).toEqual([
+      "4000",
+      "4090",
+    ]);
+    expect(LEGACY_CHART_TEMPLATE.filter((a) => a.group === "sales").map((a) => a.code)).toEqual([
+      "4010",
+      "4020",
+      "4030",
+      "4040",
+      "4090",
+    ]);
   });
 
   it("keeps internal tax and account codes out of every account note", () => {

@@ -763,6 +763,8 @@ export {
   loadYearEndChecklist,
   listWalletBalanceRows,
   postAccrual,
+  postInventory,
+  voidZeroInventory,
   postConsumptionTaxSettlement,
   postCorporateTax,
   postDeferredAmortization,

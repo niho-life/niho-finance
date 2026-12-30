@@ -4,6 +4,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  invoiceDefaults,
   buildInvoiceIssueEntry,
   buildInvoicePaymentEntry,
   computeInvoiceTotals,
@@ -748,5 +749,21 @@ describe("receipts (領収書, 18 §15)", () => {
     expect(receiptDateProblem("2026-12-21", "2026-12-10", "2026-12-20")).toBe(
       "発行日は今日以前にしてください",
     );
+  });
+});
+
+it("prefers the existing contract defaults independently of the new sales and common defaults", () => {
+  const sales = { code: "4000", isActive: true };
+  const contract = { code: "4040", isActive: true };
+  const common = { code: "corporate", isActive: true };
+  const segment = { code: "contract", isActive: true };
+  expect(invoiceDefaults([sales], [common])).toEqual({ account: sales, segment: common });
+  expect(invoiceDefaults([sales, contract], [common, segment])).toEqual({
+    account: contract,
+    segment,
+  });
+  expect(invoiceDefaults([sales, contract], [common])).toEqual({
+    account: contract,
+    segment: common,
   });
 });

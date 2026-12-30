@@ -11,6 +11,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   bootstrapStandardData,
+  loadInvoiceFormOptions,
   createCompany,
   createEmployee,
   createFirstFiscalYear,
@@ -419,11 +420,19 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     expect(await prisma.subAccount.count()).toBe(0);
     expect(await auditCount("standard_data.bootstrap")).toBe(1);
 
-    const revenue = await prisma.account.findUniqueOrThrow({
-      where: { code: "4030" },
-      include: { defaultSegment: true },
+    const { defaults } = await loadInvoiceFormOptions(prisma);
+    expect(defaults.revenueAccountId).toBe(
+      (await prisma.account.findUniqueOrThrow({ where: { code: "4000" } })).id,
+    );
+    expect(defaults.segmentId).toBe(
+      (await prisma.segment.findUniqueOrThrow({ where: { code: "corporate" } })).id,
+    );
+    expect(await prisma.segment.findMany({ select: { name: true } })).toEqual([{ name: "共通" }]);
+    expect(await prisma.account.findUnique({ where: { code: "4010" } })).toBeNull();
+    expect(await prisma.account.findUnique({ where: { code: "4000" } })).toMatchObject({
+      name: "売上高",
+      standardChart: true,
     });
-    expect(revenue.defaultSegment?.code).toBe("platform");
     expect((await getSetupProgress(prisma)).current).toBe("wallets");
   });
 

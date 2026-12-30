@@ -25,6 +25,7 @@ import {
   OUTPUT_TAX_ACCOUNT_CODE,
   resolveTaxRule,
   parseYenInput,
+  parseYearEndSourceId,
   splitTaxInclusive,
   isLocked,
   LedgerValidationError,
@@ -796,6 +797,13 @@ async function ownedEntryProblem(
     if (trade || settlement) {
       return OPEN_TRADE_CORRECTION;
     }
+  }
+  if (
+    owner !== "year_end" &&
+    entry.sourceKind === "year_end" &&
+    parseYearEndSourceId(entry.sourceId)?.purpose === "inventory"
+  ) {
+    return "棚卸の仕訳は 決算 で取り消してください";
   }
   if (!OWNED_SOURCE_KINDS.has(entry.sourceKind) || entry.sourceKind === owner) return null;
   if (entry.sourceKind === "expense") {

@@ -404,7 +404,11 @@ export function AdjustingEntries({
                 <Td sm="hide" />
               ) : (
                 <Td sm="full" className="text-right">
-                  <VoidYearEndEntryButton entryId={entry.id} no={entry.no} />
+                  <VoidYearEndEntryButton
+                    entryId={entry.id}
+                    no={entry.no}
+                    inventory={entry.purpose === "inventory"}
+                  />
                 </Td>
               )}
             </TableRow>

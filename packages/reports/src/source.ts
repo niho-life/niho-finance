@@ -59,6 +59,7 @@ export function isPersonnelRole(role: PlanningRole | null | undefined) {
 }
 
 export interface ReportAccount {
+  standardChart?: boolean;
   id: string;
   code: string;
   name: string;

@@ -1,4 +1,4 @@
-import { CHART_TEMPLATE } from "@niho-finance/ledger";
+import { CHART_TEMPLATE, LEGACY_CHART_TEMPLATE } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
 import {
   accountEtaxCodeViews,
@@ -34,7 +34,7 @@ describe("the 2019 edition", () => {
   });
 
   it("maps every account of the standard chart to a code of its table and section", () => {
-    for (const account of CHART_TEMPLATE) {
+    for (const account of [...CHART_TEMPLATE, ...LEGACY_CHART_TEMPLATE]) {
       if (account.group === "internal") {
         expect(edition.defaultMapping[account.code], account.code).toBeUndefined();
         continue;
@@ -53,8 +53,28 @@ describe("the 2019 edition", () => {
     }
   });
 
+  it("keeps a pre-existing custom account under its group even when the standard now uses its code", () => {
+    const account = {
+      id: "old",
+      code: "1270",
+      group: "current_assets" as const,
+      eTaxCode: null,
+      standardChart: false,
+    };
+    expect(resolveAccountEtaxCode(account, edition)).toMatchObject({
+      origin: "fallback",
+      branch: true,
+    });
+    expect(resolveAccountEtaxCode({ ...account, standardChart: true }, edition)).toMatchObject({
+      code: "10A100280",
+      origin: "standard",
+    });
+  });
+
   it("only maps codes of the standard chart", () => {
-    const chart = new Set(CHART_TEMPLATE.map((account) => account.code));
+    const chart = new Set(
+      [...CHART_TEMPLATE, ...LEGACY_CHART_TEMPLATE].map((account) => account.code),
+    );
     for (const code of Object.keys(edition.defaultMapping))
       expect(chart.has(code), code).toBe(true);
   });

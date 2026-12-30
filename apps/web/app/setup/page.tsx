@@ -213,8 +213,9 @@ async function AccountsStep({ prisma, done }: { prisma: PrismaClient; done: bool
       <ChartPreview accounts={CHART_TEMPLATE} />
       <p className="mt-4 text-[13px] text-muted">
         {CHART_TEMPLATE.length} 科目と、税区分 {TAX_CATEGORIES.length}・税率規則{" "}
-        {STANDARD_TAX_RATE_RULES.length}・セグメント {STANDARD_SEGMENTS.length}
-        （プラットフォーム・鎌倉・受託・共通）を作ります。すでにあるものはそのままです。
+        {STANDARD_TAX_RATE_RULES.length}・セグメント {STANDARD_SEGMENTS.length}（
+        {STANDARD_SEGMENTS.map((segment) => segment.name).join("・")}
+        ）を作ります。すでにあるものはそのままです。
       </p>
       <div className="mt-6 flex justify-end">
         <ActionButton

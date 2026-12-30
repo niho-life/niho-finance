@@ -5,6 +5,10 @@
  */
 import {
   bookOnlyPurchase,
+  CHART_TEMPLATE,
+  isAddedStandardAccount,
+  findTemplateAccount,
+  standardAccountChoices,
   ACCOUNT_GROUP_LABELS,
   ACCOUNT_KIND_LABELS,
   checkFiscalYearPeriod,
@@ -466,6 +470,7 @@ export interface AccountSettings {
   subAccountCount: number;
   /** Names of the active wallets that post to the account. */
   walletNames: string[];
+  standardChart: boolean;
   /** 勘定科目コードの上書き (17-financial-statements §6.4); `null` = the standard code. */
   eTaxCode: string | null;
 }
@@ -493,6 +498,7 @@ function toAccountSettings(row: AccountRow): AccountSettings {
     note: row.note,
     subAccountCount: row._count.subAccounts,
     walletNames: row.wallets.filter((wallet) => wallet.isActive).map((wallet) => wallet.name),
+    standardChart: row.standardChart,
     eTaxCode: row.eTaxCode,
   };
 }
@@ -522,6 +528,55 @@ async function assertTaxCategoryExists(tx: Tx, code: string, field: string): Pro
   }
 }
 
+export async function addStandardAccounts(
+  db: Db,
+  codes: readonly string[],
+  options: WriteOptions,
+): Promise<AccountSettings[]> {
+  const selected = CHART_TEMPLATE.filter((account) => codes.includes(account.code));
+  if (!selected.length || selected.length !== codes.length)
+    throw new SettingsError("追加する科目を選んでください");
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "standardData");
+    const existing = await tx.account.findMany({ select: { code: true, name: true } });
+    const choices = standardAccountChoices(existing);
+    const added: AccountSettings[] = [];
+    for (const account of selected) {
+      const choice = choices.find((item) => item.code === account.code);
+      if (!choice) throw new SettingsError(`「${account.name}」は登録済みです`);
+      if (choice.conflict) throw new SettingsError(choice.conflict);
+      await assertTaxCategoryExists(tx, account.defaultTaxCategoryCode, "defaultTaxCategoryCode");
+      const segment = account.defaultSegmentCode
+        ? await tx.segment.findUnique({ where: { code: account.defaultSegmentCode } })
+        : null;
+      const row = await tx.account.create({
+        data: {
+          id: newId(),
+          standardChart: true,
+          code: account.code,
+          name: account.name,
+          kind: account.kind,
+          group: account.group,
+          defaultTaxCategoryCode: account.defaultTaxCategoryCode,
+          defaultSegmentId: segment?.id ?? null,
+          isCashLike: account.isCashLike,
+          sortOrder: Number(account.code),
+          note: account.note ?? null,
+        },
+        include: accountInclude,
+      });
+      await audit(tx, options, {
+        action: "account.create",
+        entity: "account",
+        entityId: row.id,
+        after: accountSnapshot(row),
+      });
+      added.push(toAccountSettings(row));
+    }
+    return added;
+  });
+}
+
 export async function createAccount(
   db: Db,
   input: AccountCreateInput,
@@ -530,6 +585,7 @@ export async function createAccount(
   const data = accountCreateSchema.parse(input);
   const taken = `コード ${data.code} はすでに使っています。別のコードにしてください`;
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "standardData");
     const existing = await tx.account.findUnique({ where: { code: data.code } });
     if (existing) {
       throw new SettingsError(
@@ -537,7 +593,15 @@ export async function createAccount(
         { field: "code" },
       );
     }
-    const taxCategoryCode = defaultTaxCategoryFor(data.kind);
+    const template = findTemplateAccount(data.code);
+    const standardChart =
+      isAddedStandardAccount(data.code) &&
+      template?.name === data.name &&
+      template.group === data.group;
+    const taxCategoryCode =
+      standardChart && template
+        ? template.defaultTaxCategoryCode
+        : defaultTaxCategoryFor(data.kind);
     const hasTaxCategory = await tx.taxCategory.findUnique({
       where: { code: taxCategoryCode },
       select: { id: true },
@@ -547,6 +611,7 @@ export async function createAccount(
         data: {
           id: newId(),
           code: data.code,
+          standardChart,
           name: data.name,
           kind: data.kind,
           group: data.group,
@@ -594,6 +659,7 @@ export async function updateAccount(
 ): Promise<AccountSettings> {
   const data = accountUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "standardData");
     const current = await tx.account.findUnique({
       where: { id: data.id },
       include: accountInclude,

@@ -12,6 +12,8 @@ import {
   ACCRUAL_TYPE_LABELS,
   ACCUMULATED_DEPRECIATION_CODE,
   buildAccrualEntry,
+  buildInventoryEntries,
+  findTemplateAccount,
   buildAccrualReversal,
   buildConsumptionTaxSettlement,
   buildCorporateTaxEntry,
@@ -82,6 +84,8 @@ import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { toFiscalYearContext } from "./queries";
 import {
   accrualEntrySchema,
+  inventoryEntrySchema,
+  type InventoryEntryInput,
   consumptionTaxSettlementSchema,
   corporateTaxEntrySchema,
   deferredAmortizationSchema,
@@ -664,6 +668,7 @@ export async function loadCorporateTaxEstimate(
 export type YearEndPurpose =
   | "depreciation"
   | "deferred"
+  | "inventory"
   | "accrual"
   | "accrual_reversal"
   | "consumption_tax"
@@ -673,6 +678,7 @@ export type YearEndPurpose =
 export const YEAR_END_PURPOSE_LABELS: Readonly<Record<YearEndPurpose, string>> = {
   depreciation: "減価償却",
   deferred: "繰延資産の償却",
+  inventory: "棚卸",
   accrual: "前払・未払",
   accrual_reversal: "振り戻し",
   consumption_tax: "消費税",
@@ -739,6 +745,16 @@ interface YearEndCheckRecord {
 
 export type YearEndChecks = Record<YearEndCheckKey, YearEndCheckRecord | null>;
 
+function storedChecks(checks: YearEndChecks, memo: string | null) {
+  const stored: Record<string, Prisma.InputJsonValue> = {};
+  for (const key of ["balances", "accruals", "corporate_tax"] as const) {
+    const item = checks[key];
+    if (item) stored[key] = { at: item.at, actor: item.actor };
+  }
+  if (memo !== null) stored.inventoryMemo = memo;
+  return stored;
+}
+
 function readChecks(value: Prisma.JsonValue | null): YearEndChecks {
   const result: YearEndChecks = { balances: null, accruals: null, corporate_tax: null };
   if (!value || typeof value !== "object" || Array.isArray(value)) return result;
@@ -761,6 +777,7 @@ export const YEAR_END_STEP_LABELS = {
   documents: "未紐づけの証憑",
   balances: "残高の照合",
   depreciation: "減価償却・繰延資産",
+  inventory: "棚卸",
   accruals: "前払・未払",
   consumption_tax: "消費税",
   corporate_tax: "法人税等",
@@ -811,6 +828,7 @@ export interface YearEndChecklist {
   wallets: YearEndWalletRow[];
   depreciation: YearEndDepreciationRow[];
   deferred: YearEndDeferredRow[];
+  inventory: { opening: Money; current: Money; posted: boolean; zeroMemo: string | null } | null;
   accruals: YearEndAccruals;
   consumptionTax: YearEndConsumptionTax;
   corporateTax: CorporateTaxSummary;
@@ -859,6 +877,7 @@ export async function loadYearEndChecklist(
   const wallets = await listWalletBalanceRows(db, period.endDate);
   const depreciation = await loadDepreciationRows(db, year);
   const deferred = await loadDeferredRows(db, year);
+  const inventory = await loadInventory(db, year);
   const accruals = await loadAccruals(db, year, next);
   const consumptionTax = await loadConsumptionTax(db, year);
   const corporateTax = await corporateTaxSummary(db, year);
@@ -999,8 +1018,22 @@ export async function loadYearEndChecklist(
       summary: statementsSteps.export.summary,
     },
   ];
+  if (inventory) {
+    steps.splice(4, 0, {
+      key: "inventory",
+      no: 5,
+      label: YEAR_END_STEP_LABELS.inventory,
+      state: inventory.posted ? "done" : "todo",
+      summary: inventory.posted
+        ? `期末の商品 ${formatYen(inventory.current)} 円`
+        : `期首の商品 ${formatYen(inventory.opening)} 円`,
+    });
+    steps.forEach((step, index) => {
+      step.no = index + 1;
+    });
+  }
   const warnings = steps
-    .filter((step) => step.no >= 4 && step.no <= 7 && step.state === "todo")
+    .filter((step) => step.no >= 4 && step.no <= (inventory ? 8 : 7) && step.state === "todo")
     .map((step) => `${step.label}が未完了です（${step.summary}）`);
 
   return {
@@ -1021,6 +1054,12 @@ export async function loadYearEndChecklist(
     wallets,
     depreciation,
     deferred,
+    inventory: inventory && {
+      opening: inventory.opening,
+      current: inventory.current,
+      posted: inventory.posted,
+      zeroMemo: inventory.zeroMemo,
+    },
     accruals,
     consumptionTax,
     corporateTax,
@@ -1164,6 +1203,138 @@ export async function postDeferredAmortization(
       options,
     );
     return { id: stored.id, no: stored.no, entryDate: stored.entryDate };
+  });
+}
+
+function zeroInventory(year: FiscalYear) {
+  const checks = year.yearEndChecks;
+  if (!checks || typeof checks !== "object" || Array.isArray(checks)) return null;
+  return typeof checks.inventoryMemo === "string" ? checks.inventoryMemo : null;
+}
+
+async function loadInventory(db: Db, year: FiscalYear) {
+  const accounts = await db.account.findMany({
+    where: { code: { in: ["1270", "5000", "5010", "5020"] } },
+    select: { code: true, id: true, name: true, group: true, standardChart: true, isActive: true },
+  });
+  const relevant = accounts.filter((account) => {
+    const template = findTemplateAccount(account.code);
+    return (
+      (account.standardChart || template?.name === account.name) &&
+      template?.group === account.group
+    );
+  });
+  const ids = relevant.map((account) => account.id);
+  if (!ids.length) return null;
+  const opening = await netByAccount(db, {
+    accountId: { in: ids },
+    journalEntry: {
+      OR: [{ entryDate: { lt: year.startDate } }, { fiscalYearId: year.id, kind: "opening" }],
+    },
+  });
+  const movement = await netByAccount(db, {
+    accountId: { in: ids },
+    journalEntry: { fiscalYearId: year.id, kind: { notIn: ["opening", "closing"] } },
+  });
+  const goodsId = relevant.find((a) => a.code === "1270")?.id ?? "";
+  const start = opening.get(goodsId) ?? 0n;
+  const current = start + (movement.get(goodsId) ?? 0n);
+  const memo = zeroInventory(year);
+  const posted =
+    memo !== null || !!(await liveEntry(db, year.id, yearEndSourceId("inventory", year.id)));
+  if (!posted && ![...opening.values()].some((amount) => amount !== 0n) && !movement.size)
+    return null;
+  return { opening: start, current, posted, zeroMemo: memo, accounts: relevant };
+}
+
+export async function postInventory(
+  db: Db,
+  fiscalYearId: string,
+  input: InventoryEntryInput,
+  options: ActorOptions,
+) {
+  const data = inventoryEntrySchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    const year = await lockClosingYear(tx, fiscalYearId);
+    const inventory = await loadInventory(tx, year);
+    if (!inventory) throw new SettingsError("棚卸の対象となる取引がありません");
+    if (inventory.posted) throw new SettingsError(ALREADY_POSTED);
+    const difference = inventory.current - inventory.opening;
+    if (difference !== 0n)
+      throw new SettingsError(
+        `商品の科目に期中の仕訳があります（${formatYen(difference)} 円）。仕入高に振り替えてから登録してください`,
+      );
+    const memo = data.memo ?? "";
+    const accountId = (code: string) => {
+      const account = inventory.accounts.find((a) => a.code === code);
+      if (!account?.isActive)
+        throw new SettingsError(
+          `設定 › 勘定科目 で「${findTemplateAccount(code)?.name}」を確かめてください`,
+        );
+      return account.id;
+    };
+    const entries = buildInventoryEntries({
+      date: fromDbDate(year.endDate),
+      fiscalYearId: year.id,
+      segmentId: await corporateSegmentId(tx),
+      goodsId: inventory.opening || data.ending ? accountId("1270") : "",
+      openingAccountId: inventory.opening ? accountId("5010") : "",
+      endingAccountId: data.ending ? accountId("5020") : "",
+      opening: inventory.opening,
+      ending: data.ending,
+      memo,
+    });
+    const posted: EntryRef[] = [];
+    for (const entry of entries) {
+      const stored = await postJournalEntryInTransaction(
+        tx,
+        { ...entry, fiscalYearId: year.id },
+        options,
+      );
+      posted.push({ id: stored.id, no: stored.no, entryDate: stored.entryDate });
+    }
+    if (!posted.length) await saveZeroInventory(tx, year, memo, options);
+    else {
+      const after = await loadInventory(tx, year);
+      if (after?.current !== data.ending)
+        throw new SettingsError("商品の残高が期末の商品と一致しません");
+    }
+    return posted;
+  });
+}
+
+async function saveZeroInventory(
+  tx: Tx,
+  year: FiscalYear,
+  memo: string | null,
+  options: ActorOptions,
+  reason?: string,
+) {
+  const checks = readChecks(year.yearEndChecks);
+  const stored = storedChecks(checks, memo);
+  await tx.fiscalYear.update({ where: { id: year.id }, data: { yearEndChecks: stored } });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: "fiscal_year.check",
+    entity: "fiscal_year",
+    entityId: year.id,
+    before: { inventoryMemo: zeroInventory(year) },
+    after: { inventoryMemo: memo },
+    reason,
+  });
+}
+
+export async function voidZeroInventory(
+  db: Db,
+  fiscalYearId: string,
+  input: YearEndVoidInput,
+  options: ActorOptions,
+) {
+  const data = yearEndVoidSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    const year = await lockClosingYear(tx, fiscalYearId);
+    if (zeroInventory(year) === null) throw new SettingsError("棚卸の確認がありません");
+    await saveZeroInventory(tx, year, null, options, data.reason);
   });
 }
 
@@ -1384,6 +1555,22 @@ export async function voidYearEndEntry(
       select: { id: true, kind: true, fiscalYearId: true, sourceKind: true, sourceId: true },
     });
     if (!original) throw new SettingsError("仕訳が見つかりません。画面を読み込み直してください");
+    const isInventory =
+      original.sourceKind === "year_end" &&
+      parseYearEndSourceId(original.sourceId)?.purpose === "inventory";
+    const inventoryEntries = isInventory
+      ? await tx.journalEntry.findMany({
+          where: {
+            fiscalYearId: original.fiscalYearId,
+            sourceKind: "year_end",
+            sourceId: original.sourceId,
+            kind: "adjusting",
+            status: "posted",
+          },
+          orderBy: { no: "asc" },
+          select: { id: true },
+        })
+      : [];
     const isAccrual =
       original.sourceKind === "year_end" &&
       parseYearEndSourceId(original.sourceId)?.purpose === "accrual";
@@ -1398,7 +1585,9 @@ export async function voidYearEndEntry(
         })
       : null;
     // Entry rows first, then the fiscal years in ascending `no`.
-    await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
+    for (const id of isInventory ? inventoryEntries.map((row) => row.id) : [entryId]) {
+      await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${id} FOR UPDATE`;
+    }
     if (reversalOfAccrual) {
       await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${reversalOfAccrual.id} FOR UPDATE`;
     }
@@ -1442,10 +1631,19 @@ export async function voidYearEndEntry(
         },
       };
     }
-    const result =
+    const cancel = (id: string) =>
       year.status === "open"
-        ? await voidJournalEntryWithOpenDate(tx, entryId, { reason: data.reason }, options)
-        : await voidEntryInYearEnd(tx, entryId, { reason: data.reason, actor: options.actor });
+        ? voidJournalEntryWithOpenDate(
+            tx,
+            id,
+            { reason: data.reason },
+            { ...options, owner: "year_end" },
+          )
+        : voidEntryInYearEnd(tx, id, { reason: data.reason, actor: options.actor });
+    for (const item of inventoryEntries) {
+      if (item.id !== entryId) await cancel(item.id);
+    }
+    const result = await cancel(entryId);
     return {
       voided: { id: result.voided.id, no: result.voided.no, entryDate: result.voided.entryDate },
       reversal: {
@@ -1494,11 +1692,7 @@ export async function setYearEndCheck(
     }
     const after = data.checked ? { at: new Date().toISOString(), actor: options.actor } : null;
     const next: YearEndChecks = { ...checks, [data.key]: after };
-    const stored: Record<string, Prisma.InputJsonObject> = {};
-    for (const key of ["balances", "accruals", "corporate_tax"] as const) {
-      const item = next[key];
-      if (item) stored[key] = { at: item.at, actor: item.actor };
-    }
+    const stored = storedChecks(next, zeroInventory(year));
     await tx.fiscalYear.update({ where: { id: year.id }, data: { yearEndChecks: stored } });
     await appendAuditLog(tx, {
       actor: options.actor,
