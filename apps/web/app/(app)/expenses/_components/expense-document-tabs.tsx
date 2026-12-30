@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { loadCompanyFeatures } from "@/lib/data";
 
 const TABS = [
   ["payments", "支払", "/expenses"],
@@ -6,7 +7,9 @@ const TABS = [
   ["payment-notice", "支払通知書", "/expenses?type=payment-notice"],
 ] as const;
 
-export function ExpenseDocumentTabs({ active }: { active: (typeof TABS)[number][0] }) {
+/** 発注書 and 支払通知書 are 支払予定・振込 of 使う機能 (10 §4.9); one opened by URL keeps the row. */
+export async function ExpenseDocumentTabs({ active }: { active: (typeof TABS)[number][0] }) {
+  if (active === "payments" && !(await loadCompanyFeatures()).payables) return null;
   return (
     <nav aria-label="経費・支払の種類" className="mb-4 flex flex-wrap border-b border-border">
       {TABS.map(([key, label, href]) => (

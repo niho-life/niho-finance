@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AccountNavIdentity } from "./account-nav";
+import type { NavFeatures } from "./nav-items";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
 import { CreateMenu } from "./create-menu";
@@ -39,7 +40,7 @@ export function AppShell({
   fiscalYearNo,
   pendingCount = 0,
   viewer = false,
-  payrollDetail = false,
+  features,
   account = null,
   children,
 }: {
@@ -47,7 +48,7 @@ export function AppShell({
   fiscalYearNo: number | null;
   pendingCount?: number;
   viewer?: boolean;
-  payrollDetail?: boolean;
+  features: NavFeatures;
   account?: AccountNavIdentity | null;
   children: ReactNode;
 }) {
@@ -58,7 +59,7 @@ export function AppShell({
         {viewer ? null : <CreateMenu variant="sidebar" />}
         {viewer ? null : <SearchLauncher />}
         <SideNav
-          payrollDetail={payrollDetail}
+          features={features}
           viewer={viewer}
           pendingCount={pendingCount}
           account={account}

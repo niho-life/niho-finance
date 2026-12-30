@@ -335,6 +335,12 @@ model Company {
   laborInsuranceNumber          String?   @map("labor_insurance_number")
   employmentOfficeNumber        String?   @map("employment_office_number")
   workersCompensationIndustry   String?   @map("workers_compensation_industry")
+  /// 使う機能 (10 §4.9): what the company uses. Off hides the entries only; the records stay.
+  invoicingEnabled              Boolean   @default(true) @map("invoicing_enabled")
+  payablesEnabled               Boolean   @default(true) @map("payables_enabled")
+  expenseRequestsEnabled        Boolean   @default(true) @map("expense_requests_enabled")
+  payrollEnabled                Boolean   @default(true) @map("payroll_enabled")
+  planningEnabled               Boolean   @default(true) @map("planning_enabled")
   preapprovalEnabled            Boolean   @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?   @map("preapproval_threshold")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again

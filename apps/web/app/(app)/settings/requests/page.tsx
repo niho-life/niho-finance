@@ -12,7 +12,6 @@ export default async function RequestSettingsPage() {
     <>
       <PageHeader title="申請" back={{ href: "/settings", label: "設定" }} />
       <PreapprovalForm
-        enabled={settings.enabled}
         threshold={settings.threshold?.toString() ?? ""}
         canEdit={user.state === "registered" && user.role === "owner"}
       />

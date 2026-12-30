@@ -8,10 +8,12 @@ import { useNavigationPathname } from "./use-navigation-pathname";
 import {
   isActiveItem,
   isActivePath,
+  itemsInUse,
   NAV_ITEMS,
   SETTINGS_NAV_ITEM,
   SELF_SERVICE_PATH,
   VIEWER_NAV_ITEMS,
+  type NavFeatures,
   type NavItem,
 } from "./nav-items";
 
@@ -63,17 +65,17 @@ function NavLink({
 }
 
 /**
- * The PC navigation of 10 §1: the ordered 7 task items, then 設定 at the bottom. 閲覧 sees 帳簿 and
+ * The PC navigation of 10 §1: the ordered task items in use, then 設定 at the bottom. 閲覧 sees 帳簿 and
  * 書き出し only (23 §3.4).
  */
 export function SideNav({
   viewer = false,
-  payrollDetail = false,
+  features,
   pendingCount = 0,
   account = null,
 }: {
   viewer?: boolean;
-  payrollDetail?: boolean;
+  features: NavFeatures;
   pendingCount?: number;
   account?: AccountNavIdentity | null;
 }) {
@@ -93,7 +95,7 @@ export function SideNav({
       ) : (
         <>
           <ul className="flex grow flex-col gap-0.5">
-            {NAV_ITEMS.filter((item) => payrollDetail || item.key !== "payroll").map((item) => (
+            {itemsInUse(NAV_ITEMS, features).map((item) => (
               <NavLink key={item.key} item={item} pathname={pathname} pendingCount={pendingCount} />
             ))}
           </ul>

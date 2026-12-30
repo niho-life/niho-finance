@@ -1,7 +1,7 @@
 import { canHandlePayroll, USER_ROLE_LABELS, userDisplayName } from "@niho-finance/db";
 import type { ReactNode } from "react";
 import type { CurrentUser } from "@/lib/authz";
-import { loadActions, loadShell } from "@/lib/data";
+import { loadActions, loadCompanyFeatures, loadShell } from "@/lib/data";
 import type { AccountNavIdentity } from "./account-nav";
 import { AppShell } from "./app-shell";
 
@@ -20,6 +20,7 @@ export async function CompanyShell({
   user: CurrentUser | undefined;
 }) {
   const { companyName, fiscalYearNo, today } = await loadShell();
+  const { invoicing, payroll } = await loadCompanyFeatures();
   const viewer = !user || user.state === "unregistered" || user.role === "viewer";
   const pendingCount = user && user.state !== "unregistered" ? (await loadActions(today)).total : 0;
   return (
@@ -27,7 +28,10 @@ export async function CompanyShell({
       companyName={companyName}
       fiscalYearNo={fiscalYearNo}
       pendingCount={pendingCount}
-      payrollDetail={!!user && user.state !== "unregistered" && canHandlePayroll(user)}
+      features={{
+        invoicing,
+        payroll: payroll && !!user && user.state !== "unregistered" && canHandlePayroll(user),
+      }}
       viewer={viewer}
       account={companyAccount(user)}
     >
