@@ -114,3 +114,38 @@ export function checkFiscalYearPeriod(period: {
   }
   return { ok: true };
 }
+
+export function firstFiscalYear<T extends { no: number }>(years: readonly T[]): T | undefined {
+  return years.reduce<T | undefined>(
+    (first, year) => (!first || year.no < first.no ? year : first),
+    undefined,
+  );
+}
+
+export function isFirstFiscalYear(
+  source: { fiscalYears: readonly { no: number }[] },
+  year: { no: number },
+): boolean {
+  return firstFiscalYear(source.fiscalYears)?.no === year.no;
+}
+
+export function isFoundingYear(
+  year: { no: number; startDate: CalendarDate },
+  foundedOn: CalendarDate,
+): boolean {
+  return year.no === 1 && year.startDate === foundedOn;
+}
+
+export function proposeFiscalYear(
+  foundedOn: CalendarDate,
+  fiscalYearEndMonth: number,
+  today: CalendarDate,
+) {
+  let period = deriveFirstFiscalYear(foundedOn, fiscalYearEndMonth);
+  let no = 1;
+  while (period.endDate < today) {
+    period = deriveNextFiscalYear(period.endDate);
+    no++;
+  }
+  return { no, ...period };
+}

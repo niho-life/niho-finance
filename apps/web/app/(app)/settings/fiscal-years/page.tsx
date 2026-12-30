@@ -6,6 +6,7 @@ import {
   proposeNextFiscalYear,
   todayInJapan,
 } from "@niho-finance/db";
+import { isFoundingYear } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
@@ -34,6 +35,10 @@ export default async function FiscalYearsPage({
       <PageHeader title="会計期間" back={{ href: "/settings", label: "設定" }} />
       <FiscalYearsTable
         fiscalYears={fiscalYears}
+        founding={
+          !!company && !!fiscalYears[0] && isFoundingYear(fiscalYears[0], company.foundedOn)
+        }
+        nextMissing={assessments.proposed?.missingBefore}
         canManage={user.state !== "unregistered" && user.role === "owner"}
         openNext={query.next === "1"}
         today={today}

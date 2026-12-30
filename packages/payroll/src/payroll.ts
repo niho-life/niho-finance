@@ -19,6 +19,7 @@ import {
 import {
   isTableEffective,
   tableRef,
+  type InsuranceSettings,
   type EmploymentInsuranceTable,
   type KenpoTable,
   type PayrollTable,
@@ -322,7 +323,10 @@ function validateInput(input: PayrollInput): void {
 }
 
 /** The premiums of the second premium month (§12.3), on that month's tables. */
-function extraPremiumOf(input: PayrollInput): PayrollExtraPremium | undefined {
+function extraPremiumOf(
+  input: PayrollInput,
+  insurance: InsuranceSettings,
+): PayrollExtraPremium | undefined {
   const extra = input.extraPremium;
   if (!extra) return undefined;
   const pinned = extra.tables ?? {};
@@ -333,7 +337,7 @@ function extraPremiumOf(input: PayrollInput): PayrollExtraPremium | undefined {
       checkPinnedTable(pinned.pension, "pension", "extraPremium.pension", extra.premiumMonth),
   ].filter((issue): issue is PayrollInputIssue => typeof issue === "object" && issue !== null);
   if (issues.length > 0) throw new PayrollInputError(issues);
-  const kenpo = pinned.kenpo ?? findKenpoTable(extra.premiumMonth);
+  const kenpo = pinned.kenpo ?? findKenpoTable(extra.premiumMonth, insurance.kenpoPrefecture);
   const pension = pinned.pension ?? findPensionTable(extra.premiumMonth);
   return {
     premiumMonth: extra.premiumMonth,
@@ -383,7 +387,10 @@ export function checkPinnedTable(
   return null;
 }
 
-function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> & {
+function resolveTables(
+  input: PayrollInput,
+  insurance: InsuranceSettings,
+): Omit<PayrollTables, "employment"> & {
   employment: EmploymentInsuranceTable | null;
 } {
   const pinned = input.tables ?? {};
@@ -400,10 +407,11 @@ function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> &
   if (issues.length > 0) throw new PayrollInputError(issues);
   return {
     withholding: pinned.withholding ?? findWithholdingTable(input.paymentDate),
-    kenpo: pinned.kenpo ?? findKenpoTable(input.premiumMonth),
+    kenpo: pinned.kenpo ?? findKenpoTable(input.premiumMonth, insurance.kenpoPrefecture),
     pension: pinned.pension ?? findPensionTable(input.premiumMonth),
     employment: input.coverage.employment
-      ? (pinned.employment ?? findEmploymentInsuranceTable(employmentMonth))
+      ? (pinned.employment ??
+        findEmploymentInsuranceTable(employmentMonth, insurance.employmentInsuranceBusiness))
       : null,
   };
 }
@@ -418,9 +426,9 @@ function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> &
  * number of dependents, an officer with employment insurance, a standard remuneration that is not
  * a grade amount, an adjustment that is not a bigint) and `PayrollTableMissingError` when no table covers the date or month.
  */
-export function calculatePayroll(input: PayrollInput): PayrollResult {
+export function calculatePayroll(input: PayrollInput, insurance: InsuranceSettings): PayrollResult {
   validateInput(input);
-  const tables = resolveTables(input);
+  const tables = resolveTables(input, insurance);
   const socialInsurance = socialInsurancePremiums(
     tables.kenpo,
     tables.pension,
@@ -428,7 +436,7 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
     input.standardRemuneration,
     input.coverage,
   );
-  const extraPremium = extraPremiumOf(input);
+  const extraPremium = extraPremiumOf(input, insurance);
   const grossPay = input.taxablePay + input.nonTaxablePay;
   const employmentInsurance = tables.employment
     ? employmentInsurancePremium(tables.employment, input.employmentWages ?? grossPay)

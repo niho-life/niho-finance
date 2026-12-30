@@ -4,7 +4,8 @@
  * derived on every render from the lanes' own reads (nothing derived is stored); only the steps
  * checked by hand and 「ホームに表示する」 are stored, on `Company.setupGuide`.
  */
-import type { CalendarDate } from "@niho-finance/ledger";
+import { isFoundingYear, type CalendarDate } from "@niho-finance/ledger";
+import { fromDbDate } from "./dates";
 import type { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
@@ -102,6 +103,8 @@ function toStoredState(state: SetupGuideState): Prisma.InputJsonObject {
 
 /** What the lanes' reads say about the book (10 §3.1's 「済み（自動の判定）」). */
 export interface FirstMonthFacts {
+  /** The books start in the founding year. A company moving from other software has filed already. */
+  startsAtFounding: boolean;
   /** An active bank or card wallet is available. */
   hasBankOrCardWallet: boolean;
   /** Both of the standard cash and owner wallets are active. */
@@ -331,7 +334,8 @@ export function buildFirstMonthGuide(
   state: SetupGuideState,
   today: CalendarDate,
 ): FirstMonthGuide {
-  const steps = FIRST_MONTH_STEP_KEYS.map((key): FirstMonthStep => {
+  const keys = FIRST_MONTH_STEP_KEYS.filter((key) => key !== "filings" || facts.startsAtFounding);
+  const steps = keys.map((key): FirstMonthStep => {
     const auto = doneAutomatically(key, facts);
     const check = state.checked[key] ?? null;
     const doneBy = auto ? "auto" : check ? "manual" : null;
@@ -410,9 +414,19 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
   const stripeWallets = wallets.filter((wallet) => wallet.kind === "stripe");
   const activeWalletKinds = new Set(activeWallets.map((wallet) => wallet.kind));
   const foundingIds = new Set(foundingRows.map((row) => row.id));
-  const firstYear = calendar.find((group) => group.fiscalYear?.no === 1);
-  const firstYearItems = firstYear ? [...firstYear.open, ...firstYear.completed] : [];
+  const company = await requireCompanyRow(db);
+  const foundedOn = fromDbDate(company.foundedOn);
+  const first = await db.fiscalYear.findFirst({
+    orderBy: { no: "asc" },
+    select: { no: true, startDate: true },
+  });
+  const foundingYear = calendar.find(
+    (group) => group.fiscalYear && isFoundingYear(group.fiscalYear, foundedOn),
+  );
+  const foundingItems = foundingYear ? [...foundingYear.open, ...foundingYear.completed] : [];
   return {
+    startsAtFounding:
+      !first || isFoundingYear({ no: first.no, startDate: fromDbDate(first.startDate) }, foundedOn),
     hasBankOrCardWallet: activeWalletKinds.has("bank") || activeWalletKinds.has("card"),
     hasDefaultWallets: activeWalletKinds.has("cash") && activeWalletKinds.has("owner"),
     hasEvidence: activeDocuments > 0,
@@ -425,7 +439,7 @@ export async function loadFirstMonthFacts(db: Db): Promise<FirstMonthFacts> {
     activeRecurringCount,
     policyEffectiveOn: policy.effectiveOn,
     activePartnerCount: partners.filter((partner) => partner.isActive).length,
-    foundingDeadlines: firstYearItems
+    foundingDeadlines: foundingItems
       .filter((item) => foundingIds.has(item.id))
       .map((item) => ({
         id: item.id,

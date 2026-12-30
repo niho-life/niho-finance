@@ -8,6 +8,8 @@ import {
   type AllowanceAmount,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 const weekdays = [1, 2, 3, 4, 5];
 
 describe("月の途中の入退社", () => {
@@ -115,8 +117,11 @@ it("prorates fixed pay and calculates the taxable, social insurance and employme
     taxColumn: { column: "kou", dependents: 0 },
     residentTax: 0n,
   } as const;
-  const actual = calculatePayroll({ ...input, ...amounts });
-  const full = calculatePayroll({ ...input, taxablePay: 300_000n, nonTaxablePay: 10_000n });
+  const actual = calculatePayroll({ ...input, ...amounts }, insurance);
+  const full = calculatePayroll(
+    { ...input, taxablePay: 300_000n, nonTaxablePay: 10_000n },
+    insurance,
+  );
   expect(actual.socialInsurance).toEqual(full.socialInsurance);
   expect(actual.grossPay).toBe(172_000n);
   expect(actual.employmentInsurance?.employee).toBe(835n);

@@ -8,7 +8,7 @@ import {
   parseCalendarDate,
   type CalendarDate,
 } from "./date";
-import type { FiscalYearPeriod } from "./fiscal-year";
+import { firstFiscalYear, type FiscalYearPeriod } from "./fiscal-year";
 import type { Money } from "./money";
 
 export const TAXABLE_SALES_LIMIT = 10_000_000n;
@@ -82,7 +82,18 @@ export function consumptionTaxPeriods(target: AssessmentYear, years: readonly As
       );
     }
   }
+  const first = firstFiscalYear(years);
+  const missingBefore =
+    first &&
+    first.no > 1 &&
+    (target.no - 2 < first.no ||
+      (preceding &&
+        preceding.endDate < monthsAfterInclusive(preceding.startDate, 12) &&
+        addDays(addMonthsClamped(target.startDate, -24), -1) < first.startDate))
+      ? first.no
+      : null;
   return {
+    ...(missingBefore ? { missingBefore } : {}),
     basis: basis.map((year) => ({
       yearId: year.id,
       startDate: year.startDate,
@@ -92,8 +103,9 @@ export function consumptionTaxPeriods(target: AssessmentYear, years: readonly As
   };
 }
 
-export interface ConsumptionTaxAssessment {
-  taxable: boolean;
+export type ConsumptionTaxAssessment = (
+  { taxable: boolean; missingBefore?: never } | { taxable: null; missingBefore: number }
+) & {
   registered: boolean;
   basis: {
     ranges: AssessmentRange[];
@@ -103,13 +115,21 @@ export interface ConsumptionTaxAssessment {
     exceedsLimit: boolean;
   } | null;
   specific: { range: AssessmentRange; sales: Money } | null;
-}
+};
 
 export function assessConsumptionTax(
   periods: ReturnType<typeof consumptionTaxPeriods>,
   registered: boolean,
   salesOf: (range: AssessmentRange) => Money,
 ): ConsumptionTaxAssessment {
+  if (periods.missingBefore)
+    return {
+      taxable: null,
+      missingBefore: periods.missingBefore,
+      registered,
+      basis: null,
+      specific: null,
+    };
   const months = periods.basis.reduce((total, range) => total + periodMonths(range), 0);
   const sales = periods.basis.reduce((total, range) => total + salesOf(range), 0n);
   const annualized = months > 0 ? (sales * 12n) / BigInt(months) : 0n;

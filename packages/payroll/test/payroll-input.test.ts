@@ -13,6 +13,8 @@ import {
   type PayrollInputErrorCode,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 function input(overrides: Partial<PayrollInput> = {}): PayrollInput {
   return {
     paymentDate: "2026-12-25",
@@ -31,7 +33,7 @@ function input(overrides: Partial<PayrollInput> = {}): PayrollInput {
 /** The codes and fields of the PayrollInputError thrown for `value`. */
 function issuesOf(value: PayrollInput): { code: PayrollInputErrorCode; field: string }[] {
   try {
-    calculatePayroll(value);
+    calculatePayroll(value, insurance);
   } catch (error) {
     if (!(error instanceof PayrollInputError)) throw error;
     for (const issue of error.issues) expect(issue.message).not.toBe("");
@@ -45,7 +47,7 @@ const untyped = <T>(value: unknown): T => value as T;
 
 describe("calculatePayroll input validation", () => {
   it("accepts the valid input", () => {
-    expect(calculatePayroll(input()).netPay).toBe(206_945n);
+    expect(calculatePayroll(input(), insurance).netPay).toBe(206_945n);
   });
 
   it("rejects negative and non-integer amounts", () => {
@@ -103,6 +105,7 @@ describe("calculatePayroll input validation", () => {
         standardRemuneration: { health: 260_000n, pension: 0n },
         coverage: { health: true, care: false, pension: false, employment: true },
       }),
+      insurance,
     );
     expect(notCovered.socialInsurance.pension.employee).toBe(0n);
     expect(notCovered.socialInsurance.childContribution).toEqual({ num: 0n, den: 1n });
@@ -130,36 +133,41 @@ describe("calculatePayroll input validation", () => {
 
 describe("the tables option", () => {
   it("pins any subset of tables and takes the rest from the registry", () => {
-    const pinned = calculatePayroll(input({ tables: { kenpo: findKenpoTable("2026-11") } }));
-    expect(pinned).toStrictEqual(calculatePayroll(input()));
+    const pinned = calculatePayroll(
+      input({ tables: { kenpo: findKenpoTable("2026-11", "14") } }),
+      insurance,
+    );
+    expect(pinned).toStrictEqual(calculatePayroll(input(), insurance));
     const all = calculatePayroll(
       input({
         tables: {
           withholding: findWithholdingTable("2026-12-25"),
-          kenpo: findKenpoTable("2026-11"),
+          kenpo: findKenpoTable("2026-11", "14"),
           pension: findPensionTable("2026-11"),
-          employment: findEmploymentInsuranceTable("2026-11"),
+          employment: findEmploymentInsuranceTable("2026-11", "general"),
         },
       }),
+      insurance,
     );
-    expect(all).toStrictEqual(calculatePayroll(input()));
+    expect(all).toStrictEqual(calculatePayroll(input(), insurance));
   });
 
   it("rejects a pinned table that is not in force or of another kind", () => {
     expect(
       issuesOf(input({ tables: { withholding: findWithholdingTable("2027-01-01") } })),
     ).toEqual([{ code: "TABLE_NOT_EFFECTIVE", field: "tables.withholding" }]);
-    expect(issuesOf(input({ tables: { pension: untyped(findKenpoTable("2026-11")) } }))).toEqual([
-      { code: "TABLE_NOT_EFFECTIVE", field: "tables.pension" },
-    ]);
+    expect(
+      issuesOf(input({ tables: { pension: untyped(findKenpoTable("2026-11", "14")) } })),
+    ).toEqual([{ code: "TABLE_NOT_EFFECTIVE", field: "tables.pension" }]);
   });
 
   it("ignores the employment table when not insured", () => {
     const result = calculatePayroll(
       input({
         coverage: { health: true, care: false, pension: true, employment: false },
-        tables: { employment: findEmploymentInsuranceTable("2026-11") },
+        tables: { employment: findEmploymentInsuranceTable("2026-11", "general") },
       }),
+      insurance,
     );
     expect(result.employmentInsurance).toBeNull();
     expect(result.tables.employment).toBeNull();

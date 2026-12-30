@@ -22,7 +22,7 @@ export interface SetupProgress {
   skipped: Readonly<Record<SkippableSetupStep, boolean>>;
   /** The first step that is not done, or `complete`. */
   current: SetupStep | "complete";
-  /** Company, fiscal year 1 and the chart exist: the rest of the app can be used. */
+  /** Company, the first fiscal year and the chart exist: the rest of the app can be used. */
   ready: boolean;
 }
 
@@ -31,12 +31,15 @@ export async function getSetupProgress(db: Db): Promise<SetupProgress> {
     orderBy: { createdAt: "asc" },
     select: { setupWalletsSkippedAt: true, setupOpeningSkippedAt: true },
   });
-  const hasFiscalYear = company ? (await db.fiscalYear.count({ where: { no: 1 } })) > 0 : false;
+  const first = company
+    ? await db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { id: true } })
+    : null;
+  const hasFiscalYear = first !== null;
   const hasAccounts = await hasStandardData(db);
   const walletCount = await db.wallet.count();
-  const openingCount = await db.journalEntry.count({
-    where: { kind: "opening", fiscalYear: { no: 1 } },
-  });
+  const openingCount = first
+    ? await db.journalEntry.count({ where: { kind: "opening", fiscalYearId: first.id } })
+    : 0;
 
   const skipped = {
     wallets: walletCount === 0 && Boolean(company?.setupWalletsSkippedAt),

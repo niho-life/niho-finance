@@ -347,8 +347,14 @@ const accountingMethodField = orNull(
   ),
 );
 
+const carryOverFields = {
+  no: z.number().int().min(2).max(200),
+  startDate: requiredDate("開始日"),
+};
+
 export const firstFiscalYearSchema = z
   .object({
+    carryOver: z.object(carryOverFields).optional(),
     endDate: requiredDate("終了日"),
     consumptionTax: enumField("消費税の区分", CONSUMPTION_TAX_METHODS),
     accountingMethod: accountingMethodField,
@@ -377,6 +383,8 @@ export type FiscalYearUpdateInput = z.input<typeof fiscalYearUpdateSchema>;
 
 export const fiscalYearPeriodUpdateSchema = z.object({
   id: idField("会計期間"),
+  no: carryOverFields.no.optional(),
+  startDate: carryOverFields.startDate.optional(),
   /** 第 1 期 only: it starts on the founding date. Left out, the first day stays as it is. */
   foundedOn: requiredDate("設立日").optional(),
   endDate: requiredDate("終了日"),

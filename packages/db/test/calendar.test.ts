@@ -291,3 +291,9 @@ describe("calendarItemStatus", () => {
     });
   });
 });
+
+it("includes interim filings but skips founding deadlines for a book starting in year 8", () => {
+  const due = build("2019-11-10", { no: 8, startDate: "2027-04-01", endDate: "2028-03-31" });
+  expect(Object.keys(due).some((key) => key.startsWith("founding."))).toBe(false);
+  expect(due["annual.interim-return"]).toBeDefined();
+});

@@ -22,6 +22,7 @@ import {
   registerDocument,
   registerPayable,
   saveExpenseReport,
+  savePayrollSettings,
   savePreapprovalEnabled,
   savePreapprovalRequest,
   setPayrollDeliveryConsent,
@@ -108,6 +109,16 @@ export async function prepareSmokeFixtures(storage: string) {
     const staff = await db.user.findUniqueOrThrow({ where: { email: actors.employee } });
     const staffActor = { id: staff.id, email: staff.email, role: "employee" as const };
 
+    await savePayrollSettings(
+      db,
+      {
+        kenpoPrefecture: "14",
+        employmentInsuranceBusiness: "general",
+        proration: "calendar",
+        weekdays: [1, 2, 3, 4, 5],
+      },
+      options,
+    );
     const payroll = await loadPayrollDraft(db, payMonth);
     const salary = await confirmPayrollRun(
       db,

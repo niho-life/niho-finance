@@ -1,5 +1,7 @@
 import {
   getCompany,
+  todayInJapan,
+  loadOpeningBalance,
   listAccounts,
   listFiscalYears,
   listSegmentOptions,
@@ -14,6 +16,8 @@ import {
 } from "@niho-finance/db";
 import {
   ACCOUNT_KIND_LABELS,
+  proposeFiscalYear,
+  isFoundingYear,
   ACCOUNTING_METHOD_LABELS,
   CHART_TEMPLATE,
   CONSUMPTION_TAX_METHOD_LABELS,
@@ -39,6 +43,7 @@ import { toCompanyFormValues } from "@/lib/form-values";
 import { toOpeningPreviewView, type OpeningPreviewView } from "@/lib/opening-view";
 import { ChartPreview } from "./_components/chart-preview";
 import { FiscalYearStep } from "./_components/fiscal-year-step";
+import { OpeningBalanceTable } from "./_components/opening-balance-table";
 import { OpeningStep } from "./_components/opening-step";
 import { OpeningEntriesTable } from "./_components/opening-table";
 import { SetupProgressBar } from "./_components/progress";
@@ -53,7 +58,7 @@ const HEADINGS: Record<WizardStep, { title: string; lead: string }> = {
   },
   fiscal_year: {
     title: "会計期間",
-    lead: "設立日と決算月から第 1 期を作ります。",
+    lead: "帳簿を始める期を選びます。",
   },
   accounts: {
     title: "勘定科目",
@@ -92,14 +97,34 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
   }
 
   const prisma = await db();
-  const heading = HEADINGS[step];
+  const first = progress.done.fiscal_year ? (await listFiscalYears(prisma))[0] : undefined;
+  const company = first ? await getCompany(prisma) : null;
+  const moving = !!first && !!company && !isFoundingYear(first, company.foundedOn);
+  const heading = step === "opening" && moving ? { title: "開始残高", lead: "" } : HEADINGS[step];
   return (
     <>
-      <SetupProgressBar current={step} progress={progress} />
+      <SetupProgressBar current={step} progress={progress} moving={moving} />
       <section className="rounded-card border border-border bg-surface px-5 py-6 md:px-7">
         <h1 className="text-[20px] font-extrabold">{heading.title}</h1>
-        <p className="mt-1 mb-6 text-[14px] text-muted">{heading.lead}</p>
-        <StepContent step={step} prisma={prisma} progress={progress} />
+        {heading.lead && (
+          <p className="mt-1 mb-6 text-[14px] text-muted">
+            {moving ? heading.lead.replace("開始仕訳", "開始残高") : heading.lead}
+          </p>
+        )}
+        {moving && step === "opening" ? (
+          <div className="mt-4">
+            <OpeningBalanceTable view={await loadOpeningBalance(prisma)} />
+            {progress.done.opening ? (
+              <NextLink step="complete" />
+            ) : (
+              <div className="mt-3">
+                <ActionButton action={skipOpeningAction} label="あとで" variant="secondary" />
+              </div>
+            )}
+          </div>
+        ) : (
+          <StepContent step={step} prisma={prisma} progress={progress} moving={moving} />
+        )}
       </section>
     </>
   );
@@ -109,10 +134,13 @@ function StepContent({
   step,
   prisma,
   progress,
+  moving,
 }: {
   step: WizardStep;
   prisma: PrismaClient;
   progress: SetupProgress;
+  /** The books start in the middle of the company's life (開始残高 instead of 開始仕訳). */
+  moving: boolean;
 }): ReactNode {
   switch (step) {
     case "company":
@@ -122,11 +150,11 @@ function StepContent({
     case "accounts":
       return <AccountsStep prisma={prisma} done={progress.done.accounts} />;
     case "wallets":
-      return <WalletsStepContent prisma={prisma} />;
+      return <WalletsStepContent prisma={prisma} moving={moving} />;
     case "opening":
       return <OpeningStepContent prisma={prisma} />;
     case "complete":
-      return <DoneStep prisma={prisma} />;
+      return <DoneStep prisma={prisma} moving={moving} />;
   }
 }
 
@@ -148,6 +176,9 @@ async function CompanyStep({ prisma }: { prisma: PrismaClient }) {
       action={saveCompanyStepAction}
       initial={toCompanyFormValues(company)}
       locked={fiscalYears.length > 0}
+      allowFoundingEdit={
+        !!company && !!fiscalYears[0] && !isFoundingYear(fiscalYears[0], company.foundedOn)
+      }
       submitLabel="次へ"
       showRegisteredOn={false}
     />
@@ -163,7 +194,7 @@ async function FiscalYearStepContent({ prisma }: { prisma: PrismaClient }) {
       <>
         <dl className="grid gap-4 md:grid-cols-3">
           <div>
-            <dt className="text-[12px] font-bold text-muted">第 1 期</dt>
+            <dt className="text-[12px] font-bold text-muted">第 {first.no} 期</dt>
             <dd className="num mt-1 font-bold">{formatPeriod(first.startDate, first.endDate)}</dd>
           </div>
           <div>
@@ -178,8 +209,7 @@ async function FiscalYearStepContent({ prisma }: { prisma: PrismaClient }) {
           </div>
         </dl>
         <p className="mt-4 text-[13px] text-muted">
-          作成済みです。期間は変えられません。消費税の区分と経理方式は 設定 › 会計期間
-          で変えられます。
+          作成済みです。期間・消費税の区分・経理方式は 設定 › 会計期間 で変えられます。
         </p>
         <NextLink step="accounts" />
       </>
@@ -189,6 +219,7 @@ async function FiscalYearStepContent({ prisma }: { prisma: PrismaClient }) {
     <FiscalYearStep
       startDate={company.foundedOn}
       proposedEndDate={proposeFirstFiscalYear(company).endDate}
+      proposal={proposeFiscalYear(company.foundedOn, company.fiscalYearEndMonth, todayInJapan())}
       fiscalYearEndMonth={company.fiscalYearEndMonth}
     />
   );
@@ -227,7 +258,7 @@ async function AccountsStep({ prisma, done }: { prisma: PrismaClient; done: bool
   );
 }
 
-async function WalletsStepContent({ prisma }: { prisma: PrismaClient }) {
+async function WalletsStepContent({ prisma, moving }: { prisma: PrismaClient; moving: boolean }) {
   const wallets = await listWallets(prisma);
   if (wallets.length > 0) {
     const columns = {
@@ -266,7 +297,13 @@ async function WalletsStepContent({ prisma }: { prisma: PrismaClient }) {
     const account = code ? accounts.find((item) => item.code === code) : undefined;
     if (code && account) accountNames[code] = account.name;
   }
-  return <WalletsStep segments={await listSegmentOptions(prisma)} accountNames={accountNames} />;
+  return (
+    <WalletsStep
+      segments={await listSegmentOptions(prisma)}
+      accountNames={accountNames}
+      moving={moving}
+    />
+  );
 }
 
 async function OpeningStepContent({ prisma }: { prisma: PrismaClient }) {
@@ -340,7 +377,7 @@ async function OpeningStepContent({ prisma }: { prisma: PrismaClient }) {
   );
 }
 
-async function DoneStep({ prisma }: { prisma: PrismaClient }) {
+async function DoneStep({ prisma, moving }: { prisma: PrismaClient; moving: boolean }) {
   const [first] = await listFiscalYears(prisma);
   if (!first) redirect(stepHref("fiscal_year"));
   const tb = await loadTrialBalance(prisma, first.id);
@@ -373,7 +410,7 @@ async function DoneStep({ prisma }: { prisma: PrismaClient }) {
       <p className={`mt-3 text-[13px] font-bold ${balanced ? "text-primary-ink" : "text-danger"}`}>
         {balanced
           ? "資産 = 負債 + 純資産 + 当期純利益 で一致しています"
-          : "資産と負債・純資産が一致しません。開始仕訳を確かめてください"}
+          : `資産と負債・純資産が一致しません。${moving ? "開始残高" : "開始仕訳"}を確かめてください`}
       </p>
       {rows.length > 0 ? (
         <div className="mt-4">
@@ -402,7 +439,8 @@ async function DoneStep({ prisma }: { prisma: PrismaClient }) {
         </div>
       ) : (
         <p className="mt-4 text-[13px] text-muted">
-          まだ仕訳がありません。開始仕訳はホームの「はじめの手順」から登録できます。
+          まだ仕訳がありません。{moving ? "開始残高" : "開始仕訳"}
+          はホームの「はじめの手順」から登録できます。
         </p>
       )}
       <div className="mt-6 flex justify-end">

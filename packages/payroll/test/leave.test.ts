@@ -31,6 +31,8 @@ import {
   type PayrollRunItemInput,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 describe("資格喪失日 and the premium months (§12.3)", () => {
   it("is the day after leaving; a month-end leaver's 資格喪失月 is the next month", () => {
     expect(socialInsuranceLossDate("2026-11-15")).toBe("2026-11-16");
@@ -102,7 +104,7 @@ function item(
     kind: "employee",
     input,
     adjustmentNote: null,
-    result: calculatePayroll(payrollInputOf(run, { kind: "employee", input })),
+    result: calculatePayroll(payrollInputOf(run, { kind: "employee", input }), insurance),
   };
 }
 
@@ -119,7 +121,10 @@ describe("the final pay of a month-end leaver (翌月控除, §12.3)", () => {
   };
   const leaver = item("emp_leaver", leaverInput, NOVEMBER);
   const stayer = item("emp_stayer", BASE, NOVEMBER);
-  const single = calculatePayroll(payrollInputOf(NOVEMBER, { kind: "employee", input: BASE }));
+  const single = calculatePayroll(
+    payrollInputOf(NOVEMBER, { kind: "employee", input: BASE }),
+    insurance,
+  );
 
   it("deducts both premium months and lowers the withholding base by both", () => {
     const extra = leaver.result.extraPremium;
@@ -142,6 +147,7 @@ describe("the final pay of a month-end leaver (翌月控除, §12.3)", () => {
     expect(stored).toEqual(leaver);
     const again = calculatePayroll(
       payrollInputOf(NOVEMBER, stored!, undefined, pinnedExtraPremiumTables(stored!.result)),
+      insurance,
     );
     expect(again).toEqual(leaver.result);
     // Old snapshots (no extraPremium) still read.
@@ -237,6 +243,7 @@ describe("the final pay of a month-end leaver (翌月控除, §12.3)", () => {
             },
           },
         }),
+        insurance,
       ),
     ).toThrow(/同じ/);
   });
@@ -264,6 +271,7 @@ describe("a mid-month leaver (§12.3)", () => {
           },
         },
       ),
+      insurance,
     );
     expect(result.socialInsurance.employeeTotal).toBe(0n);
     expect(result.employmentInsurance?.employee).toBeGreaterThan(0n);
@@ -275,16 +283,19 @@ describe("a bonus in the 資格喪失月 (§10.2・§12.3)", () => {
     // Leaves 2026-12-15 (資格喪失日 12-16): a bonus paid 2026-12-10 is in the 資格喪失月.
     const insured = premiumDueForMonth("2026-12-15", "2026-12");
     expect(insured).toBe(false);
-    const result = calculateBonus({
-      paymentDate: "2026-12-10",
-      worker: "employee",
-      bonus: 500_000n,
-      coverage: { health: insured, care: false, pension: insured, employment: true },
-      taxColumn: { column: "kou", dependents: 0 },
-      previousMonth: { pay: 280_000n, incomeTax: 5_000n },
-      calcPeriodOver6Months: false,
-      priorHealthStandardBonus: 0n,
-    });
+    const result = calculateBonus(
+      {
+        paymentDate: "2026-12-10",
+        worker: "employee",
+        bonus: 500_000n,
+        coverage: { health: insured, care: false, pension: insured, employment: true },
+        taxColumn: { column: "kou", dependents: 0 },
+        previousMonth: { pay: 280_000n, incomeTax: 5_000n },
+        calcPeriodOver6Months: false,
+        priorHealthStandardBonus: 0n,
+      },
+      insurance,
+    );
     expect(result.socialInsurance.employeeTotal).toBe(0n);
     expect(result.employmentInsurance?.employee).toBeGreaterThan(0n);
     // A month-end leaver's bonus of the leaving month still gets them.

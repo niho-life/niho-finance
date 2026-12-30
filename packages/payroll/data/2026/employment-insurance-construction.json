@@ -1,0 +1,20 @@
+{
+  "kind": "employment-insurance",
+  "id": "employment-insurance-construction-2026",
+  "title": "令和8年度 雇用保険料率のご案内（建設の事業）",
+  "effectiveFrom": "2026-04",
+  "effectiveTo": "2027-03",
+  "legalBasis": "労働保険の保険料の徴収等に関する法律第12条（雇用保険率）・第31条（被保険者の負担）・第32条（賃金からの控除）",
+  "source": {
+    "url": "https://www.mhlw.go.jp/content/001692566.pdf",
+    "fetchedAt": "2026-10-28",
+    "sha256": "69ca914736d051ffa067464756500c2a8cf597186e9cf091b54512a68d3b1be9",
+    "note": "建設の事業の労働者負担 6/1,000、事業主負担 10.5/1,000、合計 16.5/1,000。令和8年4月1日〜令和9年3月31日。"
+  },
+  "businessType": "construction",
+  "ratesPerMille": {
+    "employee": "6",
+    "employer": "10.5",
+    "total": "16.5"
+  }
+}

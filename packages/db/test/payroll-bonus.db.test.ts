@@ -49,6 +49,8 @@ import { rejectionOf } from "./support/fictional";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 const actor = "tester@example.com";
 
 /** 第 220 期 (shared with payroll.db.test.ts; whichever file runs first creates it). */
@@ -477,6 +479,27 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
     await expectBalancesMatchSchedule();
   });
 
+  it("stops a bonus calculation if the business is missing", async () => {
+    const input = await bonusInput(
+      "2026-08",
+      { [employeeId]: { bonus: 100_000n } },
+      { paymentDate: "2026-08-10" },
+    );
+    const rollback = new Error("restore insurance settings");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.payrollSettings.update({
+          where: { id: 1 },
+          data: { employmentInsuranceBusiness: null },
+        });
+        await expect(previewBonusRun(tx, input)).rejects.toThrow(
+          "健康保険の支部と雇用保険の業種を選んでください",
+        );
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("lists the bonuses, recalculates them identically and gives the payslips", async () => {
     const rows = await listBonusRuns(prisma);
     expect(rows.map((row) => [row.payMonth, row.title, row.totals.headcount])).toEqual([
@@ -493,7 +516,7 @@ describe.skipIf(!hasTestDatabase)("bonus runs (賞与の計算と確定)", () =>
       };
       const again = parseBonusRunItems(row.items).map((item) => ({
         ...item,
-        result: calculateBonus(bonusInputOf(run, item, tables)),
+        result: calculateBonus(bonusInputOf(run, item, tables), insurance),
       }));
       expect(serializeBonusRunItems(again)).toEqual(row.items);
     }

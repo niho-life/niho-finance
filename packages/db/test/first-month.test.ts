@@ -13,6 +13,7 @@ const today: CalendarDate = "2026-11-20";
 
 /** A book just out of the setup wizard: nothing of the guide is done yet. */
 const NEW_BOOK: FirstMonthFacts = {
+  startsAtFounding: true,
   hasBankOrCardWallet: false,
   hasDefaultWallets: false,
   hasEvidence: false,
@@ -28,6 +29,7 @@ const NEW_BOOK: FirstMonthFacts = {
 const EMPTY: SetupGuideState = { checked: {}, shownAt: null };
 
 const ALL_DONE: FirstMonthFacts = {
+  startsAtFounding: true,
   hasBankOrCardWallet: true,
   hasDefaultWallets: true,
   hasEvidence: true,
@@ -62,6 +64,15 @@ function deadline(id: string, dueDate: CalendarDate, completed = false) {
 }
 
 describe("buildFirstMonthGuide (10 §3.1)", () => {
+  it("leaves the founding filings out for a company moving from other software", () => {
+    const guide = buildFirstMonthGuide({ ...NEW_BOOK, startsAtFounding: false }, EMPTY, today);
+    expect(guide.steps.map((item) => item.key)).toEqual(
+      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "filings"),
+    );
+    expect(guide.total).toBe(FIRST_MONTH_STEP_KEYS.length - 1);
+    expect(guide.visible).toBe(true);
+  });
+
   it("lists the ten steps of a new book, none done, and shows the card", () => {
     const guide = buildFirstMonthGuide(NEW_BOOK, EMPTY, today);
     expect(guide.steps.map((item) => item.key)).toEqual([...FIRST_MONTH_STEP_KEYS]);

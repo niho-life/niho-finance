@@ -234,16 +234,20 @@ function previousTaxSections(
     return amount === null || !months ? null : floor100((amount * 6n) / months);
   };
   const corporate = calc("corporate");
-  const required =
-    previous && countMonths(period.startDate, period.endDate) > 6
+  const missing = !previous && period.no > 1;
+  const required = missing
+    ? null
+    : previous && countMonths(period.startDate, period.endDate) > 6
       ? corporate === null
         ? null
         : corporate > 100_000n
       : false;
-  const status = required === null ? null : required ? "必要" : "不要";
-  const due = (key: FilingTaxKey) => (required ? calc(key) : required === null ? null : 0n);
+  const status = missing ? "資料なし" : required === null ? null : required ? "必要" : "不要";
+  const due = (key: FilingTaxKey) =>
+    missing ? "資料なし" : required ? calc(key) : required === null ? null : 0n;
   const localDue = (key: FilingTaxKey) => (localScope ? due(key) : null);
-  const prev = (key: FilingTaxKey) => readFilingAmount(prior?.finalTaxes?.[key]);
+  const prev = (key: FilingTaxKey) =>
+    missing ? "資料なし" : readFilingAmount(prior?.finalTaxes?.[key]);
   return [
     form("interim-corporate", "別表十九 法人税・地方法人税の予定申告", [
       filingRow("判定", "予定申告", status, "前期の確定法人税"),
@@ -254,7 +258,7 @@ function previousTaxSections(
         prev("localCorporate"),
         "前期 別表一 38",
       ),
-      filingRow("月数換算", "前事業年度の月数", months, "会計期間"),
+      filingRow("月数換算", "前事業年度の月数", missing ? "資料なし" : months, "会計期間"),
       filingRow("納付すべき法人税額", "予定額", due("corporate"), CALC),
       filingRow("納付すべき地方法人税額", "予定額", due("localCorporate"), CALC),
     ]),

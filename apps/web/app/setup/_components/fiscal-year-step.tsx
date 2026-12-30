@@ -18,23 +18,32 @@ import { formatDate, formatPeriod } from "@/lib/format";
 import { createFirstFiscalYearAction } from "../actions";
 
 const CONSUMPTION_TAX_HELP: Record<ConsumptionTaxMethod, string> = {
-  exempt: "設立 1 期目の多くはこれ。インボイスに登録したら変えます",
+  exempt: "インボイスに登録したら変えます",
   general: "課税事業者で、仕入の消費税を実額で差し引く",
   simplified: "課税事業者で、みなし仕入率で計算する（届出が必要）",
 };
 
-/** Step 2: 第 1 期 from the founding date. Only the end date can be changed (10 §3). */
+/** Step 2: choose the first fiscal year of the book. */
 export function FiscalYearStep({
-  startDate,
+  startDate: foundedOn,
   proposedEndDate,
+  proposal,
   fiscalYearEndMonth,
 }: {
   startDate: string;
   proposedEndDate: string;
+  proposal: { no: number; startDate: string; endDate: string };
   fiscalYearEndMonth: number;
 }) {
   const id = useId();
-  const [endDate, setEndDate] = useState(proposedEndDate);
+  const [moving, setMoving] = useState(proposal.no > 1);
+  const [no, setNo] = useState(String(Math.max(2, proposal.no)));
+  const [carriedStart, setCarriedStart] = useState(proposal.no === 1 ? "" : proposal.startDate);
+  const [carriedEnd, setCarriedEnd] = useState(proposal.endDate);
+  const [foundingEnd, setFoundingEnd] = useState(proposedEndDate);
+  const startDate = moving ? carriedStart : foundedOn;
+  const endDate = moving ? carriedEnd : foundingEnd;
+  const setEndDate = moving ? setCarriedEnd : setFoundingEnd;
   const [consumptionTax, setConsumptionTax] = useState<ConsumptionTaxMethod>("exempt");
   const [accountingMethod, setAccountingMethod] = useState<AccountingMethod>("tax_inclusive");
   const [confirming, setConfirming] = useState(false);
@@ -43,12 +52,13 @@ export function FiscalYearStep({
 
   const exempt = consumptionTax === "exempt";
   const method = exempt ? "tax_inclusive" : accountingMethod;
-  const period = endDate ? formatPeriod(startDate, endDate) : "—";
+  const period = startDate && endDate ? formatPeriod(startDate, endDate) : "—";
 
   function create() {
     startTransition(async () => {
       const result = await createFirstFiscalYearAction({
         endDate,
+        carryOver: moving ? { no: Number(no), startDate } : undefined,
         consumptionTax,
         accountingMethod: method,
       });
@@ -58,11 +68,66 @@ export function FiscalYearStep({
 
   return (
     <div className="flex flex-col gap-5">
-      <dl className="grid gap-4 md:grid-cols-2">
-        <div>
-          <dt className="text-[12px] font-bold text-muted">開始日（設立日）</dt>
-          <dd className="num mt-1 text-[16px] font-bold">{formatDate(startDate)}</dd>
-        </div>
+      <fieldset className="grid gap-2 md:grid-cols-2">
+        <legend className="sr-only">帳簿の始め方</legend>
+        {["設立した期から始める", "ほかの会計ソフトから移る"].map((label, i) => (
+          <label
+            key={label}
+            className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3"
+          >
+            <input
+              type="radio"
+              name="startMode"
+              checked={moving === (i === 1)}
+              onChange={() => {
+                setMoving(i === 1);
+                setError(null);
+              }}
+              className="mt-1 accent-[var(--primary)]"
+            />
+            <span className="font-bold">
+              {label}
+              <span className="block text-xs font-normal text-muted">
+                {i === 0
+                  ? "設立日から第 1 期を始めます"
+                  : "使い始める期と、期首の残高を引き継ぎます"}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {moving && (
+        <p className="text-sm text-muted">旧ソフトで開いている期と同じ番号・期間にします</p>
+      )}
+      <dl className={moving ? "grid gap-4 md:grid-cols-3" : "grid gap-4 md:grid-cols-2"}>
+        {moving ? (
+          <>
+            <FormField label="期の番号" htmlFor={id + "-no"}>
+              <Input
+                id={id + "-no"}
+                type="number"
+                min={2}
+                max={200}
+                value={no}
+                onChange={(e) => setNo(e.currentTarget.value)}
+              />
+            </FormField>
+            <FormField label="開始日" htmlFor={id + "-start"}>
+              <Input
+                id={id + "-start"}
+                type="date"
+                value={startDate}
+                min={foundedOn}
+                onChange={(e) => setCarriedStart(e.currentTarget.value)}
+              />
+            </FormField>
+          </>
+        ) : (
+          <div>
+            <dt className="text-[12px] font-bold text-muted">開始日（設立日）</dt>
+            <dd className="num mt-1 text-[16px] font-bold">{formatDate(startDate)}</dd>
+          </div>
+        )}
         <FormField
           label="終了日"
           htmlFor={`${id}-end`}
@@ -144,14 +209,27 @@ export function FiscalYearStep({
       ) : null}
 
       <div className="flex justify-end">
-        <Button variant="primary" onClick={() => setConfirming(true)} disabled={!endDate}>
+        <Button
+          variant="primary"
+          onClick={() => setConfirming(true)}
+          disabled={
+            !endDate ||
+            !startDate ||
+            endDate < startDate ||
+            (moving &&
+              (!Number.isInteger(Number(no)) ||
+                Number(no) < 2 ||
+                Number(no) > 200 ||
+                startDate <= foundedOn))
+          }
+        >
           次へ
         </Button>
       </div>
 
       <ConfirmDialog
         open={confirming}
-        title="第 1 期を作ります"
+        title={`第 ${moving ? no : 1} 期を作ります`}
         confirmLabel="作成"
         pending={pending}
         error={error?.error ?? null}

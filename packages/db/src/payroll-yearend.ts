@@ -12,7 +12,11 @@
  *   a bonus's 社会保険料) are derived into the same deadlines as the monthly runs
  *   (`listPayrollSchedule` adds them; a refund larger than its deadline carries over, §11.4).
  */
-import { getPayrollSettings } from "./payroll-settings";
+import {
+  getPayrollSettings,
+  requireInsuranceSettings,
+  checkPreviewInsurance,
+} from "./payroll-settings";
 import {
   dateParts,
   formatYen,
@@ -348,7 +352,12 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
       { field: "paymentDate" },
     );
   }
-  const [bonusRuns, monthlyRuns] = await Promise.all([loadBonusRuns(db), loadRuns(db)]);
+  const [bonusRuns, monthlyRuns, settings] = await Promise.all([
+    loadBonusRuns(db),
+    loadRuns(db),
+    getPayrollSettings(db),
+  ]);
+  const insurance = requireInsuranceSettings(settings);
   if (bonusRuns.some((run) => run.payMonth === data.payMonth)) {
     throw new SettingsError(
       `${yearMonthLabel(data.payMonth)}の賞与は確定済みです。賞与は 1 か月に 1 回です。確定した賞与は変えられないので、確定した内容を確認してください`,
@@ -389,6 +398,7 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
   }
 
   const tables = requestedBonusTables(data.tableIds, data.paymentDate);
+  checkPreviewInsurance(tables, insurance);
   const prior = priorHealthStandardBonuses(bonusRuns, data.payMonth, data.paymentDate);
   const run = { paymentDate: data.paymentDate, calcPeriodOver6Months: data.calcPeriodOver6Months };
   const items: PayrollBonusItem[] = [];
@@ -432,7 +442,10 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
         name: employee.name,
         kind: employee.kind,
         input,
-        result: calculateBonus(bonusInputOf(run, { kind: employee.kind, input }, tables)),
+        result: calculateBonus(
+          bonusInputOf(run, { kind: employee.kind, input }, tables),
+          insurance,
+        ),
       });
     } catch (error) {
       if (error instanceof PayrollInputError) throw itemInputError(error, index, employee.name);

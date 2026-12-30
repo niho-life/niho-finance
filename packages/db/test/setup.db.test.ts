@@ -6,11 +6,29 @@ import {
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
 } from "@niho-finance/ledger";
+import { buildTrialBalance } from "@niho-finance/reports";
 import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   bootstrapStandardData,
+  createWallet,
+  postJournalEntryInTransaction,
+  postOpeningBalance,
+  voidJournalEntryInTransaction,
+  correctOpeningBalance,
+  loadOpeningBalance,
+  loadFirstMonthGuide,
+  loadReportSource,
+  closeFiscalYearThrough,
+  startYearEnd,
+  closeYear,
+  correctJournalEntry,
+  correctJournalEntries,
+  voidJournalEntryWithOpenDate,
+  postVoucherEntry,
+  loadStoredEntry,
+  type OpeningBalanceLine,
   createCompany,
   createEmployee,
   createFirstFiscalYear,
@@ -18,6 +36,7 @@ import {
   createWallets,
   ensureDefaultWallets,
   fromDbDate,
+  toDbDate,
   getCompany,
   getSettingsSummary,
   getSetupProgress,
@@ -81,6 +100,266 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
   async function auditCount(action: string): Promise<number> {
     return prisma.auditLog.count({ where: { action } });
   }
+
+  it("starts in year 8, corrects the opening on its first day and carries the close forward", async () => {
+    const rollback = new Error("rollback carried opening");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const company = { ...COMPANY, foundedOn: "2019-11-02" };
+          await createCompany(tx, company, { actor });
+          const input = {
+            carryOver: { no: 8, startDate: "2026-04-01" },
+            endDate: "2027-03-31",
+            consumptionTax: "exempt",
+          };
+          for (const startDate of ["2019-11-01", "2019-11-02", "2025-04-01"]) {
+            await expect(
+              createFirstFiscalYear(tx, { ...input, carryOver: { no: 8, startDate } }, { actor }),
+            ).rejects.toThrow();
+          }
+          for (const no of [1, 201, 2.5]) {
+            await expect(
+              createFirstFiscalYear(
+                tx,
+                { ...input, carryOver: { ...input.carryOver, no } },
+                { actor },
+              ),
+            ).rejects.toThrow();
+          }
+          await expect(
+            createFirstFiscalYear(tx, { ...input, endDate: "2027-02-28" }, { actor }),
+          ).rejects.toThrow();
+          const year = await createFirstFiscalYear(tx, input, { actor });
+          expect(year).toMatchObject({ no: 8, startDate: "2026-04-01" });
+          expect((await getSetupProgress(tx)).done.fiscal_year).toBe(true);
+          await updateFiscalYearPeriod(
+            tx,
+            { id: year.id, no: 7, startDate: "2026-05-01", endDate: year.endDate },
+            { actor },
+          );
+          await updateFiscalYearPeriod(
+            tx,
+            { id: year.id, ...input.carryOver, endDate: year.endDate },
+            { actor },
+          );
+          expect((await getCompany(tx))?.foundedOn).toBe(company.foundedOn);
+          await updateCompany(tx, { ...company, foundedOn: "2019-10-01" }, { actor });
+          await expect(
+            updateCompany(tx, { ...company, foundedOn: year.startDate }, { actor }),
+          ).rejects.toThrow();
+          await bootstrapStandardData(tx, { actor });
+          const wallet = await createWallet(
+            tx,
+            { kind: "bank", name: "架空銀行 普通", openingBalance: "1200000" },
+            { actor },
+          );
+          expect(wallet.openingBalanceDate).toBe(year.startDate);
+          await skipSetupStep(tx, "opening", { actor });
+          const guide = await loadFirstMonthGuide(tx, year.startDate);
+          expect(guide?.visible).toBe(true);
+          expect(guide?.steps.map((step) => step.key)).not.toContain("filings");
+          // Registered in December: what was due before then was filed elsewhere.
+          await tx.company.updateMany({ data: { createdAt: new Date("2026-12-10T03:00:00Z") } });
+          await syncCalendarItems(tx, { actor });
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.interim-return" } })).toBe(
+            0,
+          );
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.tax-return" } })).toBe(1);
+          await tx.company.updateMany({ data: { createdAt: new Date("2026-04-10T03:00:00Z") } });
+          await syncCalendarItems(tx, { actor });
+          expect(
+            await tx.calendarItem.count({ where: { ruleKey: { startsWith: "founding." } } }),
+          ).toBe(0);
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.interim-return" } })).toBe(
+            1,
+          );
+          await expect(
+            postOpeningEntries(
+              tx,
+              {
+                capital: { date: year.startDate, amount: "50000", walletId: wallet.id },
+                formationCosts: [],
+                startupCosts: [],
+              },
+              { actor },
+            ),
+          ).rejects.toThrow("開始残高");
+          const accounts = await tx.account.findMany();
+          const id = (code: string) => accounts.find((a) => a.code === code)!.id;
+          const rows: OpeningBalanceLine[] = [
+            {
+              accountId: id("1100"),
+              subAccountId: wallet.subAccountId,
+              side: "debit",
+              amount: 1200000n,
+            },
+            { accountId: id("1200"), side: "debit", amount: 340000n },
+            { accountId: id("2000"), side: "credit", amount: 210000n },
+            { accountId: id("2600"), side: "credit", amount: 800000n },
+            { accountId: id("3000"), side: "credit", amount: 500000n },
+            { accountId: id("3200"), side: "credit", amount: 30000n },
+          ];
+          const register = { actor, ...input.carryOver };
+          await expect(
+            postOpeningBalance(tx, rows, { ...register, startDate: "2026-05-01" }),
+          ).rejects.toThrow("期の番号か開始日が変わりました");
+          await expect(postOpeningBalance(tx, rows.slice(1), register)).rejects.toThrow(
+            "合計が 1,200,000 円違います",
+          );
+          await expect(postOpeningBalance(tx, [...rows, rows[0]!], register)).rejects.toThrow(
+            "重なっています",
+          );
+          await expect(
+            postOpeningBalance(
+              tx,
+              [...rows, { accountId: id("4090"), side: "credit", amount: 1n }],
+              register,
+            ),
+          ).rejects.toThrow("損益の科目");
+          await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2026-04-30" }, { actor });
+          await expect(postOpeningBalance(tx, rows, register)).rejects.toThrow(
+            "2026/04/30 まで締めている",
+          );
+          await closeFiscalYearThrough(
+            tx,
+            year.id,
+            { lockedThrough: null, reason: "開始残高を登録" },
+            { actor },
+          );
+          const opening = await postOpeningBalance(tx, rows, register);
+          expect(opening).toMatchObject({
+            entryDate: year.startDate,
+            description: "開始残高",
+            kind: "opening",
+            sourceKind: "system",
+          });
+          expect(
+            opening.lines.every(
+              (line) =>
+                line.taxAmount === 0n &&
+                line.taxCategoryCode === "na" &&
+                line.segmentId === opening.lines[0]?.segmentId,
+            ),
+          ).toBe(true);
+          await expect(postOpeningBalance(tx, rows, register)).rejects.toThrow("すでに");
+          await expect(
+            updateFiscalYearPeriod(tx, { id: year.id, no: 9, endDate: year.endDate }, { actor }),
+          ).rejects.toThrow("仕訳");
+          const voucher = {
+            kind: "normal",
+            entryDate: year.startDate,
+            description: "入金",
+            lines: [
+              {
+                accountId: id("1100"),
+                subAccountId: wallet.subAccountId,
+                side: "debit",
+                amount: "50000",
+                taxCategoryCode: "na",
+              },
+              {
+                accountId: id("4090"),
+                side: "credit",
+                amount: "50000",
+                taxCategoryCode: "sales_10",
+                segmentId: opening.lines[0]!.segmentId,
+              },
+            ],
+          };
+          const reason = "残高訂正";
+          const blocked = "引き継いだ開始残高の仕訳です";
+          await expect(
+            postJournalEntryInTransaction(
+              tx,
+              {
+                entryDate: year.startDate,
+                kind: "opening",
+                sourceKind: "system",
+                description: "開始残高",
+                lines: opening.lines,
+              },
+              { actor },
+            ),
+          ).rejects.toThrow(blocked);
+          await expect(
+            voidJournalEntryInTransaction(tx, opening.id, { actor, reason, date: "2026-05-01" }),
+          ).rejects.toThrow(blocked);
+          await expect(
+            voidJournalEntryWithOpenDate(tx, opening.id, { reason }, { actor }),
+          ).rejects.toThrow(blocked);
+          await expect(
+            correctJournalEntry(tx, opening.id, { replacement: voucher, reason }, { actor }),
+          ).rejects.toThrow(blocked);
+          await expect(
+            correctJournalEntries(
+              tx,
+              {
+                ids: [opening.id],
+                change: { kind: "account", from: id("1200"), to: id("1250") },
+                reason,
+              },
+              { actor },
+            ),
+          ).rejects.toThrow(blocked);
+          await expect(
+            postVoucherEntry(tx, voucher, { actor, copyFrom: opening.id }),
+          ).rejects.toThrow(blocked);
+          await postVoucherEntry(tx, voucher, { actor });
+          const options = { actor, entryId: opening.id, reason };
+          await expect(correctOpeningBalance(tx, [...rows].reverse(), options)).rejects.toThrow(
+            "変更がありません",
+          );
+          const nextRows = rows.map((row) =>
+            row.accountId === id("1100") || row.accountId === id("3200")
+              ? { ...row, amount: row.amount + 50000n }
+              : row,
+          );
+          await expect(
+            correctOpeningBalance(tx, nextRows, { ...options, reason: " " }),
+          ).rejects.toThrow("理由");
+          const corrected = await correctOpeningBalance(tx, nextRows, options);
+          expect((await loadStoredEntry(tx, opening.id)).replacedById).toBe(corrected.id);
+          expect(
+            await tx.journalEntry.findFirst({ where: { reversalOfId: opening.id } }),
+          ).toMatchObject({ entryDate: toDbDate(year.startDate), kind: "reversal" });
+          expect(
+            await tx.auditLog.findFirst({
+              where: { action: "journal_entry.correct", entityId: opening.id },
+            }),
+          ).toMatchObject({ reason });
+          expect((await loadOpeningBalance(tx)).entryId).toBe(corrected.id);
+          await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2026-04-30" }, { actor });
+          await expect(
+            correctOpeningBalance(tx, rows, { ...options, entryId: corrected.id }),
+          ).rejects.toThrow("2026/04/30 まで締めている");
+          await startYearEnd(tx, year.id, {}, { actor, today: "2027-04-01" });
+          await closeYear(tx, year.id, {}, { actor });
+          const next = await createNextFiscalYear(tx, { consumptionTax: "exempt" }, { actor });
+          expect(next.no).toBe(9);
+          const source = await loadReportSource(tx);
+          const following = source.fiscalYears.find((y) => y.id === next.id)!;
+          const tb = buildTrialBalance(source, {
+            fiscalYear: following,
+            from: following.startDate,
+            to: following.endDate,
+            preset: "year",
+            segmentId: null,
+          });
+          expect(tb.balanceSheet.rows.find((row) => row.code === "1100")?.value).toMatchObject({
+            opening: 1300000n,
+            debit: 0n,
+            credit: 0n,
+          });
+          expect(tb.balanceSheet.rows.find((row) => row.code === "3200")?.value.opening).toBe(
+            130000n,
+          );
+          throw rollback;
+        },
+        { timeout: 30000 },
+      ),
+    ).rejects.toBe(rollback);
+  }, 35000);
 
   it("starts at the company step", async () => {
     const progress = await getSetupProgress(prisma);
@@ -201,6 +480,9 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       accountingMethod: "tax_inclusive",
       entryCount: 0,
     });
+    await expect(
+      postOpeningBalance(prisma, [], { actor, no: 1, startDate: year.startDate }),
+    ).rejects.toThrow("設立の期");
     expect((await getSetupProgress(prisma)).current).toBe("accounts");
     await expect(
       createFirstFiscalYear(prisma, { endDate: "2027-03-31", consumptionTax: "exempt" }, { actor }),

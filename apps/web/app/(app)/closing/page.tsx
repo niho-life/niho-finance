@@ -432,6 +432,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                     fiscalYearId={year.id}
                     endDate={endDate}
                     estimate={formatYenDisplay(corporate.estimate.total)}
+                    missingBefore={corporate.missingBefore}
                     booked={formatYenDisplay(corporate.booked)}
                     suggested={
                       corporate.suggested === 0n ? "" : formatYenInput(corporate.suggested)

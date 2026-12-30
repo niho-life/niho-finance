@@ -6,6 +6,7 @@ import {
   dateParts,
   deriveFirstFiscalYear,
   deriveNextFiscalYear,
+  proposeFiscalYear,
   fiscalYearEndMonthFromStartMonth,
   fiscalYearStartMonthFromEndMonth,
   isLastDayOfMonth,
@@ -153,5 +154,28 @@ describe("checkFiscalYearPeriod", () => {
     expect(checkFiscalYearPeriod({ startDate: "2026-02-30", endDate: "2027-03-31" })).toMatchObject(
       { ok: false, code: "INVALID_DATE" },
     );
+  });
+});
+
+it("proposes the period containing today, including a February leap-year close", () => {
+  expect(proposeFiscalYear("2017-11-02", 2, "2017-11-02")).toEqual({
+    no: 1,
+    startDate: "2017-11-02",
+    endDate: "2018-02-28",
+  });
+  expect(proposeFiscalYear("2017-11-02", 2, "2018-03-01")).toEqual({
+    no: 2,
+    startDate: "2018-03-01",
+    endDate: "2019-02-28",
+  });
+  expect(proposeFiscalYear("2017-11-02", 2, "2024-02-29")).toEqual({
+    no: 7,
+    startDate: "2023-03-01",
+    endDate: "2024-02-29",
+  });
+  expect(proposeFiscalYear("2017-11-02", 2, "2024-03-01")).toEqual({
+    no: 8,
+    startDate: "2024-03-01",
+    endDate: "2025-02-28",
   });
 });

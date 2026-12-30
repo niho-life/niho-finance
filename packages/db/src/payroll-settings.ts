@@ -1,4 +1,11 @@
-import { PRORATION_MODES, type ProrationMode } from "@niho-finance/payroll";
+import {
+  EMPLOYMENT_INSURANCE_BUSINESSES,
+  KENPO_BRANCHES,
+  INSURANCE_SETTINGS_REQUIRED,
+  type InsuranceSettings,
+  PRORATION_MODES,
+  type ProrationMode,
+} from "@niho-finance/payroll";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
@@ -8,6 +15,8 @@ import { idField, nonNegativeYen, requiredText } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
 
 interface PayrollSettingsValues {
+  kenpoPrefecture: string | null;
+  employmentInsuranceBusiness: InsuranceSettings["employmentInsuranceBusiness"] | null;
   proration: ProrationMode;
   weekdays: number[];
   retiredPaperOnly: boolean;
@@ -16,6 +25,8 @@ interface PayrollSettingsValues {
 }
 
 const INITIAL_SETTINGS: PayrollSettingsValues = {
+  kenpoPrefecture: null,
+  employmentInsuranceBusiness: null,
   proration: "calendar",
   weekdays: [1, 2, 3, 4, 5],
   retiredPaperOnly: false,
@@ -27,6 +38,8 @@ export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues>
   const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
   return row
     ? {
+        kenpoPrefecture: row.kenpoPrefecture,
+        employmentInsuranceBusiness: row.employmentInsuranceBusiness,
         proration: row.proration,
         weekdays: row.weekdays,
         retiredPaperOnly: row.retiredPaperOnly,
@@ -34,6 +47,25 @@ export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues>
         withholdingSpecialDue: row.withholdingSpecialDue,
       }
     : INITIAL_SETTINGS;
+}
+
+export function requireInsuranceSettings(settings: PayrollSettingsValues): InsuranceSettings {
+  const { kenpoPrefecture, employmentInsuranceBusiness } = settings;
+  if (!kenpoPrefecture || !employmentInsuranceBusiness)
+    throw new SettingsError(INSURANCE_SETTINGS_REQUIRED);
+  return { kenpoPrefecture, employmentInsuranceBusiness };
+}
+
+export function checkPreviewInsurance(
+  tables: { kenpo?: { prefecture: string }; employment?: { businessType: string } } | undefined,
+  insurance: InsuranceSettings,
+) {
+  if (
+    (tables?.kenpo && tables.kenpo.prefecture !== insurance.kenpoPrefecture) ||
+    (tables?.employment && tables.employment.businessType !== insurance.employmentInsuranceBusiness)
+  ) {
+    throw new SettingsError("保険料率の設定が変わりました。もう一度計算してから確定してください");
+  }
 }
 
 export async function listPayrollAllowances(db: Db, includeInactive = false) {
@@ -45,6 +77,14 @@ export async function listPayrollAllowances(db: Db, includeInactive = false) {
 }
 
 const settingsSchema = z.object({
+  kenpoPrefecture: z
+    .string()
+    .refine(
+      (code) => KENPO_BRANCHES.some((branch) => branch.prefecture === code),
+      "健康保険の支部を選んでください",
+    )
+    .nullish(),
+  employmentInsuranceBusiness: z.enum(EMPLOYMENT_INSURANCE_BUSINESSES).nullish(),
   proration: z.enum(PRORATION_MODES),
   retiredPaperOnly: z.boolean().optional(),
   residentTaxSpecialDue: z.boolean().optional(),
@@ -58,7 +98,7 @@ export async function savePayrollSettings(db: Db, input: unknown, { actor }: Act
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const before = await getPayrollSettings(tx);
-    await tx.payrollSettings.upsert({
+    const saved = await tx.payrollSettings.upsert({
       where: { id: 1 },
       create: { id: 1, ...data },
       update: data,
@@ -69,7 +109,7 @@ export async function savePayrollSettings(db: Db, input: unknown, { actor }: Act
       entity: "payroll_settings",
       entityId: "1",
       before,
-      after: data,
+      after: saved,
     });
   });
 }

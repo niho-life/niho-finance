@@ -53,6 +53,9 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   const prisma = createPrismaClient({ databaseUrl: database.testUrl });
   try {
     await seedDatabase(prisma);
+    await prisma.payrollSettings.create({
+      data: { id: 1, kenpoPrefecture: "14", employmentInsuranceBusiness: "general" },
+    });
   } finally {
     await prisma.$disconnect();
   }
