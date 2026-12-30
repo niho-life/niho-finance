@@ -29,6 +29,9 @@ vi.mock("@niho-finance/db", async (actual) => ({
   loadAgingReport: vi.fn().mockResolvedValue({ oldest: 0n }),
 }));
 vi.mock("@/lib/data", () => ({ db: vi.fn().mockResolvedValue({}) }));
+vi.mock("@/lib/authz", () => ({
+  payrollVisibility: vi.fn().mockResolvedValue({ payrollDetail: true }),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
   usePathname: () => "/closing",
