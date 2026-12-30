@@ -341,6 +341,7 @@ model Company {
   expenseRequestsEnabled        Boolean   @default(true) @map("expense_requests_enabled")
   attendanceEnabled             Boolean   @default(false) @map("attendance_enabled")
   payrollEnabled                Boolean   @default(true) @map("payroll_enabled")
+  monthlyAdjustmentsEnabled     Boolean   @default(false) @map("monthly_adjustments_enabled")
   planningEnabled               Boolean   @default(true) @map("planning_enabled")
   preapprovalEnabled            Boolean   @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?   @map("preapproval_threshold")

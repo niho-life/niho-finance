@@ -4,6 +4,8 @@ import {
   bookOnlyPurchase,
   bookOnlyPurchaseProblem,
   buildReversal,
+  isMonthlyInventorySource,
+  DEPRECIATION_EXPENSE_CODE,
   displayDate,
   getTaxCategory,
   isFoundingYear,
@@ -48,6 +50,7 @@ export interface CarriedOpeningOptions {
 
 export interface VoidJournalEntryOptions extends ActorOptions, CarriedOpeningOptions {
   reason: string;
+  monthlyAdjustment?: true;
   /** Date of the reversal. Defaults to the original date; pass the first open date when its month is closed. */
   date?: CalendarDate;
 }
@@ -174,6 +177,19 @@ export async function voidJournalEntry(
   );
 }
 
+export async function isMonthlyDepreciationEntry(
+  db: Tx,
+  entry: Pick<StoredJournalEntry, "id" | "sourceKind" | "kind">,
+) {
+  return (
+    entry.sourceKind === "fixed_asset" &&
+    entry.kind === "normal" &&
+    (await db.journalLine.count({
+      where: { journalEntryId: entry.id, account: { code: DEPRECIATION_EXPENSE_CODE } },
+    })) > 0
+  );
+}
+
 /** `voidJournalEntry` inside a transaction the caller already holds. */
 export async function voidJournalEntryInTransaction(
   tx: Tx,
@@ -212,6 +228,14 @@ export async function voidJournalEntryInTransaction(
   }
 
   const original = await loadStoredEntry(tx, entryId);
+  if (
+    !options.monthlyAdjustment &&
+    original.kind === "normal" &&
+    (isMonthlyInventorySource(original.sourceId) ||
+      (await isMonthlyDepreciationEntry(tx, original)))
+  ) {
+    throw new SettingsError("月次確認で取り消してください");
+  }
   if (!options.carriedOpening && (await isCarriedOpening(tx, original, original.entryDate)))
     throw new SettingsError(CARRIED_OPENING_CORRECTION);
   const reason = options.reason.trim();

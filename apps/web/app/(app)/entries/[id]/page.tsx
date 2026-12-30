@@ -9,6 +9,7 @@ import {
   listBookComments,
   type JournalEntryDetail,
   isInventoryEntry,
+  isMonthlyDepreciationDetail,
 } from "@niho-finance/db";
 import {
   displayDate,
@@ -234,7 +235,9 @@ export default async function EntryDetailPage({
                   {sale.currentReceiptId ? "領収書を開く" : "領収書を作る"}
                 </ButtonLink>
               ) : null}
-              {canCopyEntry(detail.kind) && !isInventoryEntry(detail) ? (
+              {canCopyEntry(detail.kind) &&
+              !isInventoryEntry(detail) &&
+              !isMonthlyDepreciationDetail(detail) ? (
                 <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
                   コピーして記録
                 </ButtonLink>

@@ -142,7 +142,7 @@ export interface YearPostings {
   /** Σ(debit − credit) on 減価償却費 over the asset's entries of the year (reversals included). */
   net: Money;
   /** The depreciation entries in force (posted, not voided). */
-  live: EntryRef[];
+  live: (EntryRef & { amount?: Money })[];
 }
 
 /** assetId → fiscalYearId → postings. */
@@ -193,11 +193,16 @@ export async function loadDepreciationPostings(
     const year = byYear.get(entry.fiscalYearId) ?? { net: 0n, live: [] };
     year.net += line.side === "debit" ? line.amount : -line.amount;
     if (
-      entry.kind === "adjusting" &&
+      (entry.kind === "adjusting" || entry.kind === "normal") &&
       entry.status === "posted" &&
       !year.live.some((ref) => ref.id === entry.id)
     ) {
-      year.live.push({ id: entry.id, no: entry.no, entryDate: fromDbDate(entry.entryDate) });
+      year.live.push({
+        id: entry.id,
+        no: entry.no,
+        entryDate: fromDbDate(entry.entryDate),
+        amount: line.amount,
+      });
     }
     byYear.set(entry.fiscalYearId, year);
     result.set(entry.sourceId, byYear);
@@ -213,7 +218,8 @@ export interface FixedAssetScheduleRow extends DepreciationRow {
   fiscalYearNo: number | null;
   fiscalYearStatus: FiscalYearStatus | null;
   /** The depreciation entries in force of the year. */
-  entries: EntryRef[];
+  entries: YearPostings["live"];
+  remaining: Money;
   /** 計上済み / 未計上 / なし (0, or a closed year without an entry) / 予定 (projected). */
   state: ScheduleRowState;
 }
@@ -245,9 +251,7 @@ export interface SchedulableAsset extends Partial<CarryFields> {
 }
 
 /**
- * The schedule of an asset over the fiscal years: the amount of each year from what was actually
- * posted (a closed year without an entry counts as 0; a year in progress without an entry is planned)
- * and, with `project`, 12-month years until the book value reaches its floor.
+ * Partial postings must not reduce the opening value used for the next year's plan.
  */
 export function assetSchedule(
   asset: SchedulableAsset,
@@ -280,7 +284,10 @@ export function assetSchedule(
   const periods: DepreciationPeriodInput[] = chain.map((year) => {
     const posted = byYear.get(year.id);
     const actual =
-      posted && (posted.live.length > 0 || year.status === "closed")
+      posted &&
+      (year.status === "closed" ||
+        posted.live.some((entry) => entry.entryDate === year.endDate) ||
+        (asset.method !== "lump_sum_3y" && asset.disposedOn && asset.disposedOn <= year.endDate))
         ? posted.net
         : year.status === "closed"
           ? 0n
@@ -304,14 +311,20 @@ export function assetSchedule(
       ? undefined
       : chain.find((candidate) => candidate.startDate === row.startDate);
     const entries = year ? (byYear.get(year.id)?.live ?? []) : [];
+    const actual = year ? byYear.get(year.id)?.net : undefined;
+    const posted = row.posted ?? (entries.length ? (actual ?? null) : null);
+    const amount = row.posted ?? row.amount;
+    const remaining = amount - (posted ?? 0n);
     let state: ScheduleRowState;
     if (row.projected) state = "projected";
-    else if (entries.length > 0) state = "posted";
+    else if (entries.length > 0 && remaining === 0n) state = "posted";
     else if (row.amount === 0n || year?.status === "closed") state = "none";
     else state = "unposted";
     return {
       ...row,
-      ...(asset.method === "manual_annual" && row.posted !== null ? { amount: row.posted } : {}),
+      amount,
+      posted,
+      remaining,
       fiscalYearId: year?.id ?? null,
       fiscalYearNo: year?.no ?? null,
       fiscalYearStatus: year?.status ?? null,
@@ -1083,7 +1096,12 @@ async function lockAsset(tx: Tx, id: string): Promise<FixedAsset> {
 /** Depreciation entries in force of an asset. */
 async function countLiveDepreciation(db: Db, assetId: string): Promise<number> {
   return db.journalEntry.count({
-    where: { sourceKind: "fixed_asset", sourceId: assetId, kind: "adjusting", status: "posted" },
+    where: {
+      sourceKind: "fixed_asset",
+      sourceId: assetId,
+      status: "posted",
+      lines: { some: { account: { code: DEPRECIATION_EXPENSE_CODE } } },
+    },
   });
 }
 
@@ -1641,7 +1659,7 @@ export interface DisposedFixedAsset {
 }
 
 /**
- * 除却・売却 (§5.3): no depreciation for the year of the disposal; the book value (cost − the
+ * 除却・売却 (§5.3): the book value (cost − the
  * depreciation posted) becomes a 除却損 or the cost of the sale (`buildDisposalEntry`). The proceeds
  * are split like a 収入 (`sales_10`). The date must be open (a year in progress, after the monthly
  * close). Audit: `fixed_asset.dispose`.
@@ -1687,6 +1705,13 @@ export async function disposeFixedAsset(
     }
 
     const postings = await loadDepreciationPostings(tx, [id]);
+    if (
+      [...(postings.get(id)?.values() ?? [])].some((period) =>
+        period.live.some((entry) => entry.entryDate > data.date),
+      )
+    ) {
+      throw new SettingsError("除却・売却日より後の償却を先に取り消してください");
+    }
     const accumulated = [...(postings.get(id)?.values() ?? [])].reduce(
       (sum, item) => sum + item.net,
       current.carriedAccumulated ?? 0n,
@@ -1826,7 +1851,7 @@ export interface FixedAssetLedgerRow {
   increase: Money;
   /** 当期減少: the book value removed by a disposal in the year. */
   decrease: Money;
-  /** 当期償却額: the depreciation posted in the year. */
+  /** 当期償却額: the full plan during monthly posting, actual after finalization. */
   depreciation: Money;
   /** The year's amount of the schedule (posted or not). */
   plannedDepreciation: Money;
@@ -1859,6 +1884,7 @@ export interface FixedAssetLedger {
 export async function loadFixedAssetLedger(
   db: Db,
   fiscalYearId: string,
+  options: { actual?: boolean } = {},
 ): Promise<FixedAssetLedger> {
   const years = await loadScheduleYears(db);
   const year = years.find((candidate) => candidate.id === fiscalYearId);
@@ -1872,6 +1898,14 @@ export async function loadFixedAssetLedger(
     db,
     assets.map((asset) => asset.id),
   );
+  const usePlan =
+    !options.actual &&
+    year.status !== "closed" &&
+    ([...postings.values()].some((byYear) =>
+      byYear.get(year.id)?.live.some((entry) => entry.entryDate !== year.endDate),
+    ) ||
+      (await db.company.findFirst({ select: { monthlyAdjustmentsEnabled: true } }))
+        ?.monthlyAdjustmentsEnabled);
   const startOf = new Map(years.map((candidate) => [candidate.id, candidate.startDate]));
   const rows: FixedAssetLedgerRow[] = [];
   for (const asset of assets) {
@@ -1891,9 +1925,12 @@ export async function loadFixedAssetLedger(
     const openingBookValue = acquiredInYear ? 0n : asset.cost - before;
     const increase = acquiredInYear ? asset.cost : 0n;
     const removed = removes && disposedOn !== null && disposedOn <= year.endDate;
-    const decrease = removed ? openingBookValue + increase - depreciation : 0n;
+
     const schedule = assetSchedule(schedulable(asset, disposedOn), years, postings);
-    const planned = schedule.find((row) => row.fiscalYearId === year.id)?.amount ?? 0n;
+    const period = schedule.find((row) => row.fiscalYearId === year.id);
+    const planned = period?.amount ?? 0n;
+    if (usePlan && period) depreciation = planned;
+    const decrease = removed ? openingBookValue + increase - depreciation : 0n;
     const row: FixedAssetLedgerRow = {
       assetId: asset.id,
       name: asset.name,

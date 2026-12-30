@@ -8,12 +8,18 @@ import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { useFormSubmit } from "@/components/settings/inline";
 import { FormError } from "@/components/settings/row-parts";
-import { postInventoryAction, voidZeroInventoryAction } from "../actions";
+import {
+  postMonthlyInventoryAction,
+  voidMonthlyAdjustmentAction,
+  postInventoryAction,
+  voidZeroInventoryAction,
+} from "../actions";
 import { ReasonAction } from "./reason-action";
 import { VoidYearEndEntryButton } from "./void-year-end-entry-button";
 
 export function InventorySheet({
   fiscalYearId,
+  month,
   canPost,
   posted,
   zero,
@@ -22,6 +28,7 @@ export function InventorySheet({
   endDate,
 }: {
   fiscalYearId: string;
+  month?: string;
   /** 期首の商品, formatted. */
   opening: string;
   /** Formatted. */
@@ -36,7 +43,9 @@ export function InventorySheet({
   const toast = useToast();
   const { onSubmit, pending, error } = useFormSubmit(
     (form) =>
-      postInventoryAction(fiscalYearId, { ending: form.get("ending"), memo: form.get("memo") }),
+      month
+        ? postMonthlyInventoryAction(month, form.get("ending"))
+        : postInventoryAction(fiscalYearId, { ending: form.get("ending"), memo: form.get("memo") }),
     {
       onSuccess: () => {
         setOpen(false);
@@ -45,6 +54,18 @@ export function InventorySheet({
     },
   );
   if (posted) {
+    if (month)
+      return canPost ? (
+        <ReasonAction
+          label="取り消す"
+          title="月末の棚卸を取り消します"
+          confirmLabel="取り消す"
+          reasonRequired
+          variant="danger"
+          run={(reason) => voidMonthlyAdjustmentAction(month, "inventory", reason)}
+          doneMessage={() => "棚卸を取り消しました"}
+        />
+      ) : null;
     if (zero && canPost)
       return (
         <ReasonAction
@@ -70,7 +91,7 @@ export function InventorySheet({
         <Sheet
           open
           title="棚卸"
-          description={`期末日 ${endDate} 付の決算整理仕訳`}
+          description={month ? endDate : `期末日 ${endDate} 付の決算整理仕訳`}
           onClose={() => setOpen(false)}
           footer={
             <>
@@ -88,12 +109,18 @@ export function InventorySheet({
               <dt className="text-muted">期首の商品（円）</dt>
               <dd className="num text-right">{opening}</dd>
             </dl>
-            <FormField label="期末の商品（円）" htmlFor={id} required>
+            <FormField
+              label={month ? "月末の商品（円）" : "期末の商品（円）"}
+              htmlFor={id}
+              required
+            >
               <MoneyInput id={id} name="ending" required />
             </FormField>
-            <FormField label="棚卸表の保管場所" htmlFor={`${id}-memo`}>
-              <Input id={`${id}-memo`} name="memo" maxLength={160} />
-            </FormField>
+            {!month && (
+              <FormField label="棚卸表の保管場所" htmlFor={`${id}-memo`}>
+                <Input id={`${id}-memo`} name="memo" maxLength={160} />
+              </FormField>
+            )}
             <FormError error={error} />
           </form>
         </Sheet>

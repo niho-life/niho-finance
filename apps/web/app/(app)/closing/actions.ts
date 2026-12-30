@@ -12,6 +12,9 @@ import {
   SettingsError,
   postAccrual,
   postInventory,
+  postMonthlyDepreciation,
+  postMonthlyInventory,
+  voidMonthlyAdjustment,
   voidZeroInventory,
   type InventoryEntryInput,
   postConsumptionTaxSettlement,
@@ -103,7 +106,8 @@ export async function previewMonthlyCloseAction(
       review.originals +
       review.balances.length +
       review.deadlines +
-      bookChecks.count;
+      bookChecks.count +
+      (review.adjustments?.pending ?? 0);
     return { ...preview, pendingChecks };
   });
 }
@@ -287,6 +291,52 @@ export async function postDeferredAmortizationAction(
 }
 
 /** 前払・未払・前受・貯蔵品, with the reversal on the next year's first day when chosen. */
+export async function postMonthlyDepreciationAction(
+  month: string,
+  confirmed: { assetId: string; amount: bigint }[],
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const rows = z.array(z.object({ assetId: z.string(), amount: z.bigint() })).parse(confirmed);
+      return postMonthlyDepreciation(prisma(), monthSchema.parse(month), await by(), rows);
+    },
+    () => null,
+  );
+}
+
+export async function postMonthlyInventoryAction(
+  month: string,
+  ending: unknown,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      postMonthlyInventory(
+        prisma(),
+        monthSchema.parse(month),
+        { ending: z.string().parse(ending) },
+        await by(),
+      ),
+    () => null,
+  );
+}
+
+export async function voidMonthlyAdjustmentAction(
+  month: string,
+  kind: "depreciation" | "inventory",
+  reason: string,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => voidMonthlyAdjustment(prisma(), monthSchema.parse(month), kind, reason, await by()),
+    () => null,
+  );
+}
+
 export async function postInventoryAction(
   fiscalYearId: string,
   input: InventoryEntryInput,

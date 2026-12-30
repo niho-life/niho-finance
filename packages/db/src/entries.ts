@@ -34,6 +34,8 @@ import {
   resolveTaxRule,
   parseYenInput,
   parseYearEndSourceId,
+  isMonthlyInventorySource,
+  DEPRECIATION_EXPENSE_CODE,
   splitTaxInclusive,
   isLocked,
   LedgerValidationError,
@@ -80,6 +82,7 @@ import { applyNewEntrySegment, newEntrySegmentOverride, usesSegments } from "./c
 import { newId } from "./ids";
 import {
   CARRIED_OPENING_CORRECTION,
+  isMonthlyDepreciationEntry,
   loadValidationContext,
   loadBookOnlyContext,
   assertBookOnlyPurchases,
@@ -681,9 +684,19 @@ async function postVoucherInTransaction(
   );
 }
 
+const MONTHLY_CORRECTION = "月次確認で取り消してください";
 const INVENTORY_CORRECTION = "棚卸の仕訳は 決算 で取り消してください";
 
-/** 棚卸 is registered and voided as a pair in 決算: its entries are not copied or voided alone. */
+export function isMonthlyDepreciationDetail(
+  entry: Pick<JournalEntryDetail, "kind" | "sourceKind" | "lines">,
+) {
+  return (
+    entry.sourceKind === "fixed_asset" &&
+    entry.kind === "normal" &&
+    entry.lines.some((line) => line.accountCode === DEPRECIATION_EXPENSE_CODE)
+  );
+}
+
 export function isInventoryEntry(entry: {
   sourceKind: SourceKind;
   sourceId: string | null;
@@ -708,6 +721,11 @@ export async function postVoucherEntry(
       const original = await loadStoredEntry(tx, options.copyFrom);
       if (await isCarriedOpening(tx, original, original.entryDate))
         throw new SettingsError(CARRIED_OPENING_CORRECTION);
+      if (
+        isMonthlyInventorySource(original.sourceId) ||
+        (await isMonthlyDepreciationEntry(tx, original))
+      )
+        throw new SettingsError(MONTHLY_CORRECTION);
       if (
         original.kind === "reversal" ||
         original.kind === "opening" ||
@@ -840,7 +858,10 @@ async function ownedEntryProblem(
     }
   }
   if (owner !== "year_end" && isInventoryEntry(entry)) {
-    return INVENTORY_CORRECTION;
+    return isMonthlyInventorySource(entry.sourceId) ? MONTHLY_CORRECTION : INVENTORY_CORRECTION;
+  }
+  if (await isMonthlyDepreciationEntry(db, entry)) {
+    return MONTHLY_CORRECTION;
   }
   if (!OWNED_SOURCE_KINDS.has(entry.sourceKind) || entry.sourceKind === owner) return null;
   if (entry.sourceKind === "expense") {
@@ -1679,7 +1700,7 @@ const listInclude = {
       side: true,
       accountId: true,
       amount: true,
-      account: { select: { name: true, kind: true } },
+      account: { select: { name: true, kind: true, code: true } },
       subAccount: { select: { name: true } },
       segment: { select: { name: true } },
     },
@@ -1715,8 +1736,9 @@ function segmentSummary(lines: ListLine[]): JournalEntryListRow["segment"] {
 }
 
 function bulkBlockedReason(
-  row: Pick<ListRow, "status" | "kind" | "fiscalYear" | "sourceKind"> &
-    Prisma.JournalEntryGetPayload<{ include: typeof bulkEligibilityInclude }>,
+  row: Pick<ListRow, "status" | "kind" | "fiscalYear" | "sourceKind"> & {
+    lines: { account: { code: string } }[];
+  } & Prisma.JournalEntryGetPayload<{ include: typeof bulkEligibilityInclude }>,
   date: CalendarDate,
 ): string | null {
   if (isLocked(date, toFiscalYearContext(row.fiscalYear))) return "締めた期間";
@@ -1725,7 +1747,14 @@ function bulkBlockedReason(
   if (row.acquiredAssets.length > 0) return FIXED_ASSET_CORRECTION;
   if (row.manualOpenTrade || row.manualTradeSettlement) return OPEN_TRADE_CORRECTION;
   if (row.sourceKind === "expense") return EXPENSE_CLAIM_CORRECTION;
-  if (isInventoryEntry(row)) return INVENTORY_CORRECTION;
+  if (
+    row.sourceKind === "fixed_asset" &&
+    row.kind === "normal" &&
+    row.lines.some((line) => line.account.code === DEPRECIATION_EXPENSE_CODE)
+  )
+    return MONTHLY_CORRECTION;
+  if (isInventoryEntry(row))
+    return isMonthlyInventorySource(row.sourceId) ? MONTHLY_CORRECTION : INVENTORY_CORRECTION;
   return row.sourceKind === "invoice" ? invoiceEntryMessage(null) : null;
 }
 

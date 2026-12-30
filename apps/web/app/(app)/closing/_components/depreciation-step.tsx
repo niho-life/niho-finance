@@ -38,6 +38,7 @@ export interface DepreciationAssetView {
   /** The year's amount, formatted. */
   amount: string;
   entries: EntryView[];
+  monthly: { posted: string; remaining: string; complete: boolean } | null;
 }
 
 export interface DeferredView {
@@ -138,11 +139,20 @@ export function DepreciationTables({
                 {asset.amount}
               </Td>
               <Td sm="full">
+                {asset.monthly && (
+                  <span className="block text-[13px] break-words">
+                    月次で登録済み {asset.monthly.posted} 円 ・ 残り {asset.monthly.remaining} 円
+                  </span>
+                )}
                 {asset.entries.length > 0 ? (
                   <PostedState entries={asset.entries} mode={mode} />
                 ) : (
                   <span className="text-[13px] text-muted">
-                    {mode === "closed" ? "計上なし" : "未計上"}
+                    {asset.monthly?.complete
+                      ? "計上済み"
+                      : mode === "closed"
+                        ? "計上なし"
+                        : "未計上"}
                   </span>
                 )}
               </Td>

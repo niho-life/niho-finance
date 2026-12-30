@@ -184,6 +184,35 @@ export function countMonths(from: CalendarDate, to: CalendarDate): number {
   return monthPeriodEnd(from, full) < to ? full + 1 : full;
 }
 
+export function monthlyDepreciation(
+  period: Pick<DepreciationRow, "startDate" | "endDate" | "amount" | "months">,
+  asset: {
+    method: DepreciationMethod;
+    inServiceDate: CalendarDate;
+    disposedOn: CalendarDate | null;
+  },
+  monthEnd: CalendarDate,
+  posted: Money,
+  lastPosted: CalendarDate | null,
+) {
+  const usedFrom = asset.inServiceDate > period.startDate ? asset.inServiceDate : period.startDate;
+  if (
+    monthEnd < usedFrom ||
+    monthEnd.slice(0, 7) >= period.endDate.slice(0, 7) ||
+    (asset.disposedOn && asset.disposedOn.slice(0, 7) < monthEnd.slice(0, 7))
+  ) {
+    return { amount: 0n, cumulative: posted, months: 0 };
+  }
+  const from = asset.method === "lump_sum_3y" ? period.startDate : usedFrom;
+  const elapsed = countMonths(from, monthEnd);
+  const cumulative =
+    asset.method === "immediate"
+      ? period.amount
+      : (period.amount * BigInt(elapsed)) / BigInt(period.months);
+  const previous = lastPosted ? countMonths(from, lastPosted) : 0;
+  return { amount: maxMoney(0n, cumulative - posted), cumulative, months: elapsed - previous };
+}
+
 /**
  * Months as 均等割 counts them (地方税法52条③・312条④): whole months by 民法143条, the remainder is
  * dropped, and a period shorter than a month counts as 1. `2026-11-02`〜`2027-03-31` → 4.

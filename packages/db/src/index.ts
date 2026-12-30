@@ -203,6 +203,7 @@ export {
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
   isInventoryEntry,
+  isMonthlyDepreciationDetail,
   listJournalEntries,
   loadEntryCandidates,
   loadEntryFormOptions,
@@ -738,6 +739,7 @@ export * from "./fiscal-year-period";
 export * from "./partner-directory";
 export * from "./partner-csv";
 export * from "./monthly-review";
+export * from "./monthly-adjustments";
 export {
   getSetupProgress,
   SETUP_STEPS,
