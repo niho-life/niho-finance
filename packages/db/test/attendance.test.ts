@@ -218,6 +218,13 @@ it("時給と日給で所定日数の空欄を補い、対象の変更を再確�
     { choices },
   );
   expect(blank.rows[0]?.notices).toEqual([expect.stringContaining("有休の日が入っていないか")]);
+  const hours = await previewAttendance(
+    fixture(null, 9600, "daily").db,
+    month,
+    encode("氏名,出勤日数,有休時間\n架空 花子,20,2:00"),
+    { choices },
+  );
+  expect(hours.rows[0]?.notices).toEqual([expect.stringContaining("休んだ時間が遅刻早退に")]);
   const raised = fixture(null, 9600, "hourly", 1500n);
   await expect(
     saveAttendance(raised.db, month, bytes, { choices, confirmed: hourly.version }, { actor }),

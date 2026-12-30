@@ -166,7 +166,10 @@ function mappingFor(
   return { mapping, template };
 }
 
-/** 有休 and 法定休日 are paid apart from 日給: a day also counted in 出勤日数 is paid twice. */
+/**
+ * 有休 and 法定休日 are paid apart from 日給: a day also counted in 出勤日数 is paid twice. The day of an
+ * hourly 有休 does count, so its hours must come off as 遅刻早退.
+ */
 function dailyNotices(payType: string, attendance: AttendanceInput, scheduled: boolean) {
   if (payType !== "daily") return [];
   const { attendedDays, absentDays, paidLeaveDays, scheduledDays, holidayMinutes } = attendance;
@@ -180,6 +183,11 @@ function dailyNotices(payType: string, attendance: AttendanceInput, scheduled: b
       : []),
     ...(apart
       ? [`${apart}の分は日給と別に払います。出勤日数に${apart}の日が入っていないか確かめてください`]
+      : []),
+    ...(attendance.paidLeaveMinutes > 0
+      ? [
+          "時間単位の有休は日給と別に払います。休んだ時間が遅刻早退に入っていないと二重に払うので、確かめてください",
+        ]
       : []),
   ];
 }
