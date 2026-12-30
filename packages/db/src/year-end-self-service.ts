@@ -1,10 +1,9 @@
 import { SELF_SERVICE_FILE_MAX_BYTES } from "@niho-finance/ledger";
 import { addDays, isCalendarDate } from "@niho-finance/ledger";
-import {
-  emptyYearEndDeclaration,
-  findYearEndTable,
-  type YearEndDependent,
-} from "@niho-finance/payroll";
+import { emptyYearEndDeclaration, findYearEndTable } from "@niho-finance/payroll";
+import { cipherKey, decryptDeclaration } from "./year-end-submission-data";
+import { dependentFromBirthDate } from "./payroll-dependents";
+export { dependentFromBirthDate } from "./payroll-dependents";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
@@ -29,17 +28,6 @@ const yearInput = z.number().int().min(2000).max(2100);
 const stepInput = z.number().int().min(0).max(6);
 const writable = ["requested", "draft", "returned"];
 const reviewable = ["submitted", "accepted", "returned"];
-
-function cipherKey(id: string) {
-  return { field: "year_end_submission" as const, id };
-}
-
-function decryptDeclaration(row: YearEndSubmission) {
-  if (!row.encrypted) return null;
-  return yearEndDeclarationSchema.parse(
-    JSON.parse(personalDataCipher().decrypt(row.encrypted, cipherKey(row.id))),
-  );
-}
 
 function viewSubmission(row: YearEndSubmission) {
   return {
@@ -115,23 +103,6 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
       );
     return count;
   });
-}
-
-export function dependentFromBirthDate(year: number, birthDate: string): YearEndDependent {
-  const { birthDates } = findYearEndTable(year);
-  const category =
-    birthDate > birthDates.age16To
-      ? "minor"
-      : birthDate <= birthDates.elderlyTo
-        ? "elderly"
-        : birthDate >= birthDates.specificFrom && birthDate <= birthDates.specificTo
-          ? "specific"
-          : "general";
-  return {
-    category,
-    disability: "none" as const,
-    under23: category === "general" && birthDate >= birthDates.under23From,
-  };
 }
 
 async function prepareDeclaration(db: Db, year: number, employeeId: string) {

@@ -7,6 +7,7 @@ import {
   type PayrollEntryPreview,
   type PayrollPaymentInput,
   type PayrollRunInput,
+  type PayrollRowIssue,
   type PayrollScheduleRow,
   type PrismaClient,
 } from "@niho-finance/db";
@@ -247,7 +248,16 @@ export interface RunTotalsView {
 }
 
 /** 支給の計算 (§6.3): everything below the inputs, and what 確定 sends back. */
-export interface RunPreviewView {
+export type RunPreviewView =
+  | CompleteRunPreviewView
+  | {
+      kind: "partial";
+      items: RunItemResultView[];
+      issues: PayrollRowIssue[];
+    };
+
+interface CompleteRunPreviewView {
+  kind: "complete";
   /** 「2026 年 11 月分」 */
   premiumMonthLabel: string;
   items: RunItemResultView[];
@@ -392,7 +402,21 @@ export async function loadRunPreview(
 ): Promise<RunPreviewView> {
   const preview = await previewPayrollRun(db, input);
   const employees = new Map((await listEmployees(db)).map((employee) => [employee.id, employee]));
+  const items = preview.items.map((item) =>
+    toItemResultView(
+      item,
+      coverageNotes(
+        item.input.coverage,
+        item.kind,
+        preview.premiumMonth,
+        employees.get(item.employeeId) ?? null,
+        item.input.extraPremium?.premiumMonth ?? null,
+      ),
+    ),
+  );
+  if (preview.kind === "partial") return { kind: "partial", items, issues: preview.issues };
   return {
+    kind: "complete",
     premiumMonthLabel: `${yearMonthLabel(preview.premiumMonth)}分`,
     differences: runDifferences(preview.items, preview.previous),
     digest: preview.digest,
@@ -402,18 +426,7 @@ export async function loadRunPreview(
       id: employeeId,
       name,
     })),
-    items: preview.items.map((item) =>
-      toItemResultView(
-        item,
-        coverageNotes(
-          item.input.coverage,
-          item.kind,
-          preview.premiumMonth,
-          employees.get(item.employeeId) ?? null,
-          item.input.extraPremium?.premiumMonth ?? null,
-        ),
-      ),
-    ),
+    items,
     tableTitles: tableTitles(preview.tables),
     totals: {
       headcount: preview.totals.headcount,

@@ -21,6 +21,12 @@ const employee = {
 describe("employee withholding dependents", () => {
   it("requires an explicit count when creating or updating an employee", () => {
     expect(employeeCreateSchema.safeParse(employee).success).toBe(false);
+    for (const dependents of ["", "  ", null]) {
+      expect(employeeCreateSchema.safeParse({ ...employee, dependents }).success).toBe(false);
+      expect(
+        employeeUpdateSchema.safeParse({ ...employee, id: "employee-1", dependents }).success,
+      ).toBe(false);
+    }
     expect(employeeUpdateSchema.safeParse({ ...employee, id: "employee-1" }).success).toBe(false);
   });
 

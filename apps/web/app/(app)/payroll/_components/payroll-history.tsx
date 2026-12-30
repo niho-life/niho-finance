@@ -7,7 +7,7 @@ import {
 import { displayDate } from "@niho-finance/ledger";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Section } from "./section";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay, walletLabel } from "@/lib/format";
@@ -18,15 +18,6 @@ const HISTORY_COLUMNS = {
   columns: "minmax(0,1.1fr) 96px 56px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr)",
   mobileColumns: "minmax(0,1fr) auto",
 };
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section id={id} className="flex scroll-mt-20 flex-col gap-3">
-      <h2 className="text-[15px] font-extrabold">{title}</h2>
-      {children}
-    </section>
-  );
-}
 
 export async function PayrollHistory({
   runs,

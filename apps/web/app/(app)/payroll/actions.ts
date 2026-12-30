@@ -96,6 +96,7 @@ export async function saveAllowanceAction(values: unknown): Promise<ActionResult
 // 従業員 (§6.2) ----------------------------------------------------------------
 
 export interface SavedEmployee {
+  id: string;
   name: string;
   /** Shown after saving (保存は止めない). */
   warnings: string[];
@@ -132,6 +133,7 @@ export async function saveEmployeeAction(
       });
     },
     ({ employee, warnings, leaveFilings }) => ({
+      id: employee.id,
       name: employee.name,
       warnings: warnings.map((warning) => warning.message),
       leaveFilings: leaveFilings.map((filing) => ({

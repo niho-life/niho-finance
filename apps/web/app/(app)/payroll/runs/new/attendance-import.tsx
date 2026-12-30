@@ -97,6 +97,7 @@ export function AttendanceImport({
   }
 
   function calculate(upload: File, next: Partial<typeof options>) {
+    if (pending) return;
     start(async () => {
       const result = await previewAttendanceAction(month, formOf(upload), next);
       setError(result.ok ? null : result.error);
@@ -114,6 +115,7 @@ export function AttendanceImport({
   }
 
   function download() {
+    if (pending) return;
     start(async () => {
       const result = await attendanceTemplateAction(month);
       if (!result.ok) {
@@ -130,7 +132,7 @@ export function AttendanceImport({
   }
 
   function save() {
-    if (!file || !preview) return;
+    if (pending || !file || !preview) return;
     start(async () => {
       const result = await saveAttendanceAction(month, formOf(file), {
         ...options,
@@ -148,8 +150,8 @@ export function AttendanceImport({
 
   return (
     <>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-        勤怠の集計
+      <Button className="min-h-11" onClick={() => setOpen(true)}>
+        勤怠を取り込む
       </Button>
       <Sheet
         wide
@@ -168,7 +170,8 @@ export function AttendanceImport({
               ) : null}
               <Button
                 variant="primary"
-                disabled={pending || undecided > 0}
+                aria-disabled={pending}
+                disabled={undecided > 0}
                 onClick={() => calculate(file, { ...options, mapping })}
               >
                 この対応で確認する
@@ -177,8 +180,9 @@ export function AttendanceImport({
           ) : preview && file ? (
             <>
               <Button
-                disabled={pending}
+                aria-disabled={pending}
                 onClick={() => {
+                  if (pending) return;
                   setChoices({});
                   setMapping(preview.mapping);
                   setError(null);
@@ -187,15 +191,14 @@ export function AttendanceImport({
                 列の対応を直す
               </Button>
               {!checked && ready ? (
-                <Button disabled={pending} onClick={() => calculate(file, options)}>
+                <Button aria-disabled={pending} onClick={() => calculate(file, options)}>
                   内容を確認し直す
                 </Button>
               ) : null}
               <Button
                 variant="primary"
-                disabled={
-                  pending || !ready || !checked || preview.rows.some((row) => row.errors.length > 0)
-                }
+                disabled={!ready || !checked || preview.rows.some((row) => row.errors.length > 0)}
+                aria-disabled={pending}
                 onClick={save}
               >
                 {preview.rows.length} 人分を取り込む
@@ -204,8 +207,8 @@ export function AttendanceImport({
           ) : null
         }
       >
-        <fieldset className="min-w-0 space-y-4" disabled={pending}>
-          <Button size="sm" onClick={download}>
+        <fieldset className="min-w-0 space-y-4">
+          <Button className="min-h-11" aria-disabled={pending} onClick={download}>
             ひな形を書き出す
           </Button>
           <FormField label="勤怠集計の CSV" htmlFor={id}>

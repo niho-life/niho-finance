@@ -61,6 +61,7 @@ function AllowanceForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     const values = {
       id: entry?.id,
@@ -196,7 +197,12 @@ function AllowanceForm({
             label="給与の計算で使う"
             defaultChecked={entry?.isActive ?? true}
           />
-          <Button type="submit" variant="primary" disabled={pending} className="self-start">
+          <Button
+            type="submit"
+            variant="primary"
+            aria-disabled={pending}
+            className="self-start min-h-11"
+          >
             保存
           </Button>
         </form>
@@ -273,6 +279,7 @@ export function PayrollSettingsForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     start(async () => {
       const averageWorkMinutes = average.trim() ? attendanceMinutes(average) : null;
       if (average.trim() && (!/^\d+:[0-5]\d$/.test(average.trim()) || !averageWorkMinutes)) {
@@ -397,7 +404,12 @@ export function PayrollSettingsForm({
           checked={special}
           onChange={(event) => setSpecial(event.currentTarget.checked)}
         />
-        <Button type="submit" disabled={pending || weekdays.length === 0} className="self-start">
+        <Button
+          type="submit"
+          aria-disabled={pending}
+          disabled={weekdays.length === 0}
+          className="self-start min-h-11"
+        >
           給与の設定を保存
         </Button>
       </form>
