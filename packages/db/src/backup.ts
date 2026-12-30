@@ -473,6 +473,7 @@ function readSnapshotTables(
         if (spec.table === "chat_settings") {
           data.candidate = null;
           data.candidateCategories = [];
+          data.candidateAttempts = 0;
           data.testResult = null;
           if (data.destination) data.stoppedAt = new Date();
         }

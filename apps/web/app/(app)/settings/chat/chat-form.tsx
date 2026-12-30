@@ -134,7 +134,7 @@ export function ChatForm({ settings }: { settings: Awaited<ReturnType<typeof get
         >
           公式の手順
         </a>
-        <fieldset className="grid min-w-0 grid-cols-2 gap-2">
+        <fieldset key={testResult} className="grid min-w-0 grid-cols-2 gap-2">
           <legend className="text-xs font-bold text-muted">通知の種類</legend>
           {Object.entries(labels).map(([key, label]) => (
             <Checkbox

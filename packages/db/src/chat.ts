@@ -20,7 +20,8 @@ type Kind = Exclude<Category, "deadline"> | "today" | "overdue";
 
 const day = 24 * 60 * 60 * 1000;
 const pending = { status: "pending" };
-const cleared = { candidate: null, candidateCategories: [] };
+const cleared = { candidate: null, candidateCategories: [], candidateAttempts: 0 };
+const MAX_ATTEMPTS = 5;
 
 function categories(value: unknown) {
   return CHAT_CATEGORIES.filter((key) => Array.isArray(value) && value.includes(key));
@@ -42,7 +43,11 @@ export async function getChatSettings(db: Db) {
   return {
     enabled: row?.chatNotificationsEnabled ?? false,
     destination,
-    categories: settings?.destination ? categories(settings.categories) : [...CHAT_CATEGORIES],
+    categories: settings?.candidate
+      ? categories(settings.candidateCategories)
+      : settings?.destination
+        ? categories(settings.categories)
+        : [...CHAT_CATEGORIES],
     stopped: Boolean(settings?.stoppedAt || (settings?.destination && !destination)),
     testResult: settings?.testResult,
     lastSentAt: settings?.lastSentAt ?? null,
@@ -67,7 +72,7 @@ export function requestChatTest(db: Db, form: FormData, actor: string) {
     const candidateCategories = categories(form.getAll("category"));
     if (!candidateCategories.length) throw new SettingsError("通知の種類を選んでください");
     const candidate = sealChatDestination(row.id, form, row.chatSettings?.destination);
-    const data = { candidate, candidateCategories, testResult: "pending" };
+    const data = { candidate, candidateCategories, candidateAttempts: 0, testResult: "pending" };
     await tx.chatSettings.upsert({
       where: { companyId: row.id },
       create: { companyId: row.id, ...data },
@@ -116,20 +121,34 @@ function eventKey(kind: Kind, source: string) {
     .digest("hex");
 }
 
-export async function queueChatEvent(db: Db, kind: Exclude<Category, "deadline">, source: string) {
-  // Recheck the switch under a shared row lock so a concurrent stop cannot miss the event.
-  const key = eventKey(kind, source);
-  await db.$executeRaw`
-    INSERT INTO chat_event (key, company_id, kind)
-    SELECT ${key}, s.company_id, ${kind}
-    FROM chat_settings s
-    JOIN company c ON c.id = s.company_id
-    WHERE c.chat_notifications_enabled
-      AND s.destination IS NOT NULL
-      AND s.categories ? ${kind}
-    FOR SHARE OF s
-    ON CONFLICT (key) DO NOTHING
-  `;
+/**
+ * Queues an event with the caller's write. A failure here is undone alone: a chat problem never
+ * rolls back a payment, an application or a sync.
+ */
+export function queueChatEvent(db: Db, kind: Exclude<Category, "deadline">, source: string) {
+  return runInTransaction(db, async (tx) => {
+    await tx.$executeRaw`SAVEPOINT chat_event`;
+    try {
+      // Turning the feature off updates this row first. The insert is a statement of its own so
+      // that, after waiting for it, it reads the switch as it is now.
+      const [settings] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT company_id AS id FROM chat_settings
+        WHERE destination IS NOT NULL AND categories ? ${kind}
+        FOR SHARE`;
+      if (settings) {
+        await tx.$executeRaw`
+          INSERT INTO chat_event (key, company_id, kind)
+          SELECT ${eventKey(kind, source)}, id, ${kind} FROM company
+          WHERE id = ${settings.id} AND chat_notifications_enabled
+          ON CONFLICT (key) DO NOTHING`;
+      }
+    } catch (error) {
+      await tx.$executeRaw`ROLLBACK TO SAVEPOINT chat_event`;
+      const reason = error instanceof Error ? error.name : "unknown";
+      console.error(`[niho-finance] A chat notification (${kind}) was not queued: ${reason}`);
+    }
+    await tx.$executeRaw`RELEASE SAVEPOINT chat_event`;
+  });
 }
 
 /** For a `catch` block: keeps the original error when the failure cannot be queued either. */
@@ -251,7 +270,10 @@ async function deliver(tx: Tx, appUrl: string, fetcher: ChatFetch, kind?: Catego
     if (!candidate) return;
     const result = await send(candidate, "チャットへの通知の確認", "/settings/chat");
     if (result === "limited") return;
-    if (result === "sent") {
+    const candidateAttempts = settings.candidateAttempts + 1;
+    if (result === "retry" && candidateAttempts < MAX_ATTEMPTS) {
+      await tx.chatSettings.update({ where: { companyId }, data: { candidateAttempts } });
+    } else if (result === "sent") {
       await activate(
         tx,
         companyId,
@@ -293,7 +315,7 @@ async function deliver(tx: Tx, appUrl: string, fetcher: ChatFetch, kind?: Catego
     return;
   }
   const attempts = rows.reduce((max, item) => Math.max(max, item.attempts), 0) + 1;
-  const retry = result === "retry" && attempts < 5;
+  const retry = result === "retry" && attempts < MAX_ATTEMPTS;
   await tx.chatEvent.updateMany({
     where: { key: { in: rows.map((item) => item.key) } },
     data: {

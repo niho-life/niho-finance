@@ -146,6 +146,102 @@ describe.skipIf(!hasTestDatabase)("chat notifications", () => {
     ).rejects.toBe(rollback);
   });
 
+  it("tries the test message again after a temporary failure, up to five times", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response("ok"))
+      .mockImplementation(() => Promise.resolve(new Response(null, { status: 503 })));
+    await expect(
+      testPrisma().$transaction(async (tx) => {
+        await setCompanyFeature(tx, "chatNotifications", true, { actor });
+        await requestChatTest(tx, form("deposit"), actor);
+        await deliverChatNotifications(tx, app, fetcher);
+        expect(await getChatSettings(tx)).toMatchObject({
+          testResult: "pending",
+          destination: null,
+          categories: ["deposit"],
+        });
+        await deliverChatNotifications(tx, app, fetcher);
+        expect((await getChatSettings(tx)).testResult).toBe("sent");
+
+        await requestChatTest(tx, form("approval", "deposit"), actor);
+        for (let attempt = 1; attempt <= 6; attempt++) {
+          await deliverChatNotifications(tx, app, fetcher);
+        }
+        expect(fetcher).toHaveBeenCalledTimes(7);
+        // The saved destination and its kinds stay in use.
+        expect(await getChatSettings(tx)).toMatchObject({
+          testResult: "failed",
+          destination: { suffix: "test" },
+          categories: ["deposit"],
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("keeps the caller's write when the event cannot be queued", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(() => Promise.resolve(new Response("ok")));
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await expect(
+      testPrisma().$transaction(async (tx) => {
+        await setCompanyFeature(tx, "chatNotifications", true, { actor });
+        await requestChatTest(tx, form("approval"), actor);
+        await deliverChatNotifications(tx, app, fetcher);
+        await tx.$executeRaw`ALTER TABLE chat_event ADD CONSTRAINT chat_down CHECK (kind = 'none')`;
+        const recipient = await tx.user.findFirstOrThrow({ where: { role: "owner" } });
+        const before = await tx.notification.count();
+        await queueNotification(tx, {
+          kind: "approval_requested",
+          recipientId: recipient.id,
+          eventKey: "fictional-request",
+          detail: "架空の申請",
+        });
+        expect(await tx.notification.count()).toBe(before + 1);
+        expect(await tx.chatEvent.count()).toBe(0);
+        expect(log).toHaveBeenCalledTimes(1);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+    log.mockRestore();
+  });
+
+  it("queues nothing for an event that waits while the feature is turned off", async () => {
+    const prisma = testPrisma();
+    const { id: companyId } = await prisma.company.findFirstOrThrow({ select: { id: true } });
+    const feature = (chatNotificationsEnabled: boolean) =>
+      prisma.company.update({ where: { id: companyId }, data: { chatNotificationsEnabled } });
+    await feature(true);
+    await prisma.chatSettings.create({
+      data: { companyId, destination: "fictional", categories: ["deposit"] },
+    });
+    try {
+      let waiting: Promise<unknown> = Promise.resolve();
+      await prisma.$transaction(async (tx) => {
+        await setCompanyFeature(tx, "chatNotifications", false, { actor });
+        waiting = queueChatEvent(prisma, "deposit", "late");
+        await vi.waitFor(
+          async () => {
+            const [{ blocked }] = await prisma.$queryRaw<[{ blocked: bigint }]>`
+              SELECT count(*) AS blocked FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+            expect(blocked).toBeGreaterThan(0n);
+          },
+          { timeout: 4000 },
+        );
+      });
+      await waiting;
+      expect(await prisma.chatEvent.count()).toBe(0);
+    } finally {
+      await prisma.chatEvent.deleteMany();
+      await prisma.chatSettings.deleteMany();
+      await feature(false);
+    }
+  });
+
   it("shares the room and account limits with test messages", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

@@ -6,6 +6,7 @@ CREATE TABLE "chat_settings" (
     "categories" JSONB NOT NULL DEFAULT '[]',
     "candidate" TEXT,
     "candidate_categories" JSONB NOT NULL DEFAULT '[]',
+    "candidate_attempts" INTEGER NOT NULL DEFAULT 0,
     "test_result" TEXT,
     "stopped_at" TIMESTAMPTZ(6),
     "last_sent_at" TIMESTAMPTZ(6),
