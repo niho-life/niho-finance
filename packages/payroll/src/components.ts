@@ -5,6 +5,7 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
+import type { AttendanceInput } from "./attendance";
 import { yearMonthParts, type YearMonth } from "./month";
 
 export const PRORATION_MODES = ["calendar", "workdays", "none"] as const;
@@ -79,6 +80,7 @@ export interface PayrollBreakdown {
   proration: Proration;
   allowances: AllowanceAmount[];
   attendanceNotes?: string[];
+  attendance?: AttendanceInput;
 }
 
 export function payrollBreakdown(

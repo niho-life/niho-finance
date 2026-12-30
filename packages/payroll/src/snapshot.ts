@@ -21,6 +21,13 @@ export function toSnapshotJson(value: unknown, path: string): SnapshotJson {
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "string" || typeof value === "boolean" || value === null) return value;
   if (typeof value === "number") {
+    if (
+      /\.breakdown\.attendance\.(scheduled|attended|absent|paidLeave)Days$/.test(path) &&
+      value >= 0 &&
+      value <= 31 &&
+      Number.isInteger(value * 2)
+    )
+      return value;
     if (!Number.isSafeInteger(value)) throw new PayrollSnapshotError(path, "is not a whole number");
     return value;
   }

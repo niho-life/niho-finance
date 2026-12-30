@@ -1,3 +1,4 @@
+import { attendanceInput } from "./attendance";
 import { addDays, daysBetween, type CalendarDate } from "@niho-finance/ledger";
 import {
   addMonthsClamped,
@@ -200,7 +201,7 @@ async function wageRows(db: Db, employeeId: string, from: YearMonth, to: YearMon
     db.attendanceSummary.findMany({ where: { employeeId, payMonth: range } }),
   ]);
   const periodByMonth = new Map(periods.map((row) => [row.payMonth, row]));
-  const attendanceByMonth = new Map(attendance.map((row) => [row.payMonth, row]));
+  const attendanceByMonth = new Map(attendance.map((row) => [row.payMonth, attendanceInput(row)]));
   return runs.flatMap((row) => {
     const run = toStoredRun(row);
     const item = run.items.find(
@@ -208,7 +209,7 @@ async function wageRows(db: Db, employeeId: string, from: YearMonth, to: YearMon
     );
     if (!item) return [];
     const period = periodByMonth.get(row.payMonth);
-    const detail = attendanceByMonth.get(row.payMonth);
+    const detail = item.input.breakdown?.attendance ?? attendanceByMonth.get(row.payMonth);
     return [{ run, item, period, detail }];
   });
 }
@@ -261,7 +262,8 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         basisMinutes: period?.basisMinutes ?? null,
         workDays: detail?.attendedDays ?? null,
         workMinutes: period?.workMinutes ?? null,
-        overtime: detail?.overtimeMinutes ?? null,
+        suggestedWorkMinutes: detail?.workedMinutes ?? null,
+        overtime: detail ? detail.overtimeMinutes + detail.withinMinutes : null,
         holiday: detail?.holidayMinutes ?? null,
         night: detail?.nightMinutes ?? null,
         base: item.input.breakdown?.basePay ?? item.input.taxablePay,
@@ -310,6 +312,7 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         basisMinutes: null,
         workDays: null,
         workMinutes: null,
+        suggestedWorkMinutes: null,
         overtime: null,
         holiday: null,
         night: null,

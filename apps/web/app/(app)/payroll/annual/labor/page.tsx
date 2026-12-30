@@ -235,9 +235,12 @@ export default async function LaborRegistersPage({
                                 },
                                 {
                                   name: "workMinutes",
-                                  label: "労働時間（分）",
+                                  label:
+                                    row.workMinutes === null && row.suggestedWorkMinutes !== null
+                                      ? "労働時間（分・取込値）"
+                                      : "労働時間（分）",
                                   type: "number",
-                                  value: String(row.workMinutes ?? ""),
+                                  value: String(row.workMinutes ?? row.suggestedWorkMinutes ?? ""),
                                 },
                               ]}
                             />

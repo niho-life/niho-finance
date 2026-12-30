@@ -19,6 +19,7 @@ import {
   residentTaxSlot,
   runPaymentSlots,
   scheduleAmount,
+  payrollBreakdown,
   serializePayrollRunItems,
   serializePayrollTableIds,
   shiftYearMonth,
@@ -516,6 +517,33 @@ describe("run snapshot", () => {
     expect(json[0]?.result.netPay).toBe("250895");
     expect(json[0]?.result.socialInsurance.health.full).toEqual({ num: "30450", den: "1" });
     expect(parsePayrollRunItems(json)).toEqual(items);
+  });
+
+  it("round trips half days and rejects invalid attendance without relaxing other numbers", () => {
+    const breakdown = payrollBreakdown(250000n, 10000n, [], { mode: "none", days: 1, total: 1 });
+    breakdown.attendance = {
+      scheduledDays: 20,
+      attendedDays: 19.5,
+      absentDays: 0,
+      paidLeaveDays: 0.5,
+      paidLeaveMinutes: 0,
+      workedMinutes: null,
+      withinMinutes: 30,
+      overtimeMinutes: 60,
+      over60Minutes: 0,
+      holidayMinutes: 0,
+      nightMinutes: 0,
+      averageWorkMinutes: 9600,
+      latenessMinutes: 0,
+    };
+    const row = employee({ breakdown });
+    const json = serializePayrollRunItems([row]);
+    expect(parsePayrollRunItems(json)).toEqual([row]);
+    const bad = structuredClone(json) as {
+      input: { breakdown: { attendance: { attendedDays: number } } };
+    }[];
+    bad[0]!.input.breakdown.attendance.attendedDays = 19.1;
+    expect(() => parsePayrollRunItems(bad)).toThrow(PayrollSnapshotError);
   });
 
   it("recalculates identically with the stored table ids", () => {

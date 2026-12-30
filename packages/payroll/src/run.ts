@@ -1,3 +1,5 @@
+import { attendanceProblems, type AttendanceInput } from "./attendance";
+import { fields } from "./attendance-mapping";
 import { PRORATION_MODES, type PayrollBreakdown } from "./components";
 import {
   dateParts,
@@ -1054,6 +1056,21 @@ function yearMonthText(value: unknown, path: string): YearMonth {
   }
 }
 
+function attendanceOf(value: unknown, path: string): AttendanceInput {
+  const data = record(
+    value,
+    path,
+    fields.filter((key) => key !== "employee"),
+  );
+  for (const [key, amount] of Object.entries(data)) {
+    if (typeof amount !== "number" && !(key === "workedMinutes" && amount === null))
+      fail(child(path, key), "is not a valid attendance value");
+  }
+  const attendance = data as unknown as AttendanceInput;
+  if (attendanceProblems(attendance).length) fail(path, "is not valid attendance");
+  return attendance;
+}
+
 function breakdownOf(value: unknown, path: string): PayrollBreakdown {
   const amounts = [
     "basePay",
@@ -1065,7 +1082,12 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     "socialRemuneration",
     "fixedRemuneration",
   ] as const;
-  const data = record(value, path, [...amounts, "proration", "allowances"], ["attendanceNotes"]);
+  const data = record(
+    value,
+    path,
+    [...amounts, "proration", "allowances"],
+    ["attendanceNotes", "attendance"],
+  );
   const prorationPath = child(path, "proration");
   const proration = record(data.proration, prorationPath, ["mode", "days", "total"]);
   const mode = PRORATION_MODES.find((entry) => entry === proration.mode);
@@ -1126,6 +1148,9 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     fixedRemuneration: read("fixedRemuneration"),
     proration: { mode, days, total },
     allowances,
+    ...(data.attendance === undefined
+      ? {}
+      : { attendance: attendanceOf(data.attendance, child(path, "attendance")) }),
     ...(attendanceNotes
       ? {
           attendanceNotes: attendanceNotes.map((value, index) =>
