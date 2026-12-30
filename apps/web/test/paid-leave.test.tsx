@@ -27,6 +27,7 @@ const person: Pick<Person, "name" | "grants" | "history"> = {
   ...leaveBalance(
     (["2025-04-01", "2026-04-01"] as const).map((baseOn) => ({
       id: baseOn,
+      dayMinutes: null,
       baseOn,
       expiresOn: leaveExpiry(baseOn),
       days: 10,

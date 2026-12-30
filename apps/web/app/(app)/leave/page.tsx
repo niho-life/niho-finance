@@ -3,12 +3,13 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { PayrollHeader } from "../payroll/_components/payroll-header";
+import { leaveAmount } from "@niho-finance/payroll";
 import { leaveData } from "./data";
 import { Batch } from "./batch";
 import { Opening } from "./opening";
 import { ExportButton } from "./export-button";
 import { LeaveSettings } from "./settings";
-import { progress, nextGrant } from "./summary";
+import { balanceMetrics, progress, nextGrant } from "./summary";
 
 export const metadata = { title: "有給休暇" };
 const columns = {
@@ -26,7 +27,9 @@ export default async function LeavePage({
   const waiting = active.filter((row) => row.due);
   const opening = active.filter((row) => !row.grants.length);
   const empty = !data.rows.some((row) => row.grants.length);
-  const rows = data.rows.filter((row) => row.active || row.grants.length || row.history.length);
+  const rows = data.rows.filter(
+    (row) => row.active || row.grants.length || row.history.length || row.otherLeaves?.length,
+  );
   return (
     <>
       <PayrollHeader
@@ -62,7 +65,9 @@ export default async function LeavePage({
             <Th>次の付与</Th>
           </TableHead>
           {rows.map((row) => {
+            const metrics = new Map(balanceMetrics(row));
             const shortage = row.shortages.reduce((sum, s) => sum + s.days, 0);
+            const minutes = row.shortages.reduce((sum, s) => sum + (s.minutes ?? 0), 0);
             return (
               <TableRow
                 key={row.id}
@@ -78,17 +83,23 @@ export default async function LeavePage({
                     {row.name}
                   </Link>
                   {!row.active && <span className="block text-xs text-muted">退職</span>}
-                  {shortage > 0 && (
-                    <span className="block text-sm text-danger">前借り {shortage} 日</span>
+                  {(shortage > 0 || minutes > 0) && (
+                    <span className="block text-sm text-danger">
+                      前借り {leaveAmount(shortage, minutes)}
+                    </span>
                   )}
                 </Td>
-                <Td align="right">{row.remaining} 日</Td>
+                <Td align="right">{metrics.get("残日数")}</Td>
                 <Td
                   align="right"
-                  className={row.expiring ? "max-md:col-span-2 max-md:text-left" : "max-md:hidden"}
+                  className={
+                    metrics.has("90 日以内に期限")
+                      ? "max-md:col-span-2 max-md:text-left"
+                      : "max-md:hidden"
+                  }
                   label="90 日以内に期限"
                 >
-                  {row.expiring ? row.expiring + " 日" : "—"}
+                  {metrics.get("90 日以内に期限") ?? "—"}
                 </Td>
                 <Td label="年 5 日" className="max-md:col-span-2">
                   <span

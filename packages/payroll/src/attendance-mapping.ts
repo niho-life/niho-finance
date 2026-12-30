@@ -23,7 +23,8 @@ export const attendanceFields = {
   scheduledDays: "所定労働日数",
   averageWorkMinutes: "月平均所定労働時間",
 } satisfies Record<
-  Exclude<keyof AttendanceInput, "workedDays" | "scheduledOvertimeMinutes"> | "employee",
+  | Exclude<keyof AttendanceInput, "workedDays" | "scheduledOvertimeMinutes" | "workedLeaveMinutes">
+  | "employee",
   string
 >;
 export type Field = keyof typeof attendanceFields;

@@ -5,10 +5,30 @@ import { shortDate } from "@/components/attendance/time";
 import { formatPeriod } from "@/lib/format";
 
 type Row = Awaited<ReturnType<typeof listPendingLeaveRequests>>[number];
-export function period(row: Pick<Row, "startsOn" | "endsOn">) {
+export function period(row: Pick<Row, "startsOn" | "endsOn" | "workOn" | "dates">) {
+  const { workOn } = row;
+  if (workOn)
+    return row.dates
+      .map((d) => shortDate(fromDbDate(d), true) + (+d === +workOn ? " 勤務" : " 休み"))
+      .join("\n");
   const from = fromDbDate(row.startsOn),
     to = fromDbDate(row.endsOn);
   return from === to ? shortDate(from, true) : formatPeriod(from, to);
+}
+export function description(
+  row: Pick<Row, "kind" | "specialLeaveType" | "unit" | "dates" | "minutes">,
+) {
+  if (row.kind === "swap") return "振替";
+  if (row.kind === "compensatory") return "代休・1 日";
+  const type = row.specialLeaveType;
+  const name = type ? type.name + (type.paid ? "" : "（無給）") : "有給休暇";
+  return (
+    name +
+    "・" +
+    (row.minutes
+      ? row.minutes / 60 + " 時間"
+      : row.dates.length * (row.unit === "half" ? 0.5 : 1) + " 日")
+  );
 }
 export const status = {
   pending: "承認待ち",
@@ -46,15 +66,17 @@ export function Requests({
             <Td>
               <Link
                 href={"/me/leave/" + row.id}
-                className="block break-words font-bold after:absolute after:inset-0"
+                className="block whitespace-pre-line break-words font-bold after:absolute after:inset-0"
               >
                 {!own && "employee" in row ? row.employee.name : period(row)}
               </Link>
-              {!own && <span className="text-xs text-muted">{period(row)}</span>}
+              {!own && (
+                <span className="whitespace-pre-line text-xs text-muted">{period(row)}</span>
+              )}
             </Td>
-            <Td className="max-md:col-span-2 max-md:row-start-2">
-              {row.cancelOf ? "取消申請" : "有給休暇"}・
-              {row.dates.length * (row.unit === "half" ? 0.5 : 1)} 日
+            <Td className="break-all max-md:col-span-2 max-md:row-start-2">
+              {row.cancelOf && "取消申請・"}
+              {description(row)}
             </Td>
             <Td>{status[row.status]}</Td>
           </TableRow>

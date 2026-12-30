@@ -43,7 +43,7 @@ export function DayEditor({
   const prefix = useId();
   const { save, pending, error } = useSave();
   const [leave, setLeave] = useState(row.day.leave ?? "");
-  const [noWork, setNoWork] = useState(!!row.source && !row.day.start);
+  const [noWork, setNoWork] = useState(!!row.source && !row.day.start && !row.day.leaveMinutes);
   const [start, setStart] = useState(
     row.day.start ? localTime(row.day.start) : inputTime(terms.startMinutes),
   );
@@ -82,33 +82,43 @@ export function DayEditor({
           className="min-h-11"
           checked={noWork}
           onChange={(event) => setNoWork(event.target.checked)}
-          disabled={pending}
+          disabled={pending || !!row.day.leaveMinutes}
         />
-        <FormField
-          label={noWork ? "休暇・欠勤" : "半日休暇"}
-          htmlFor={prefix + "leave"}
-          required={noWork}
-        >
-          <Select
-            key={String(noWork)}
-            name="leave"
-            id={prefix + "leave"}
-            className="min-h-11"
-            disabled={pending}
+        {row.day.leaveMinutes ? (
+          <span>有給休暇・{row.day.leaveMinutes / 60} 時間</span>
+        ) : (
+          <FormField
+            label={noWork ? "休暇・欠勤" : "半日休暇"}
+            htmlFor={prefix + "leave"}
             required={noWork}
-            defaultValue={row.day.leave ?? ""}
-            onChange={(e) => setLeave(e.currentTarget.value)}
           >
-            <option value="">{noWork ? "選択" : "なし"}</option>
-            {Object.entries(leaveLabels)
-              .filter(([key]) => noWork || key === "half_paid_leave")
-              .map(([key, label]) => (
-                <option value={key} key={key}>
-                  {label}
-                </option>
-              ))}
-          </Select>
-        </FormField>
+            <Select
+              key={String(noWork)}
+              name="leave"
+              id={prefix + "leave"}
+              className="min-h-11"
+              disabled={pending}
+              required={noWork}
+              defaultValue={row.day.leave ?? ""}
+              onChange={(e) => setLeave(e.currentTarget.value)}
+            >
+              <option value="">{noWork ? "選択" : "なし"}</option>
+              {Object.entries(leaveLabels)
+                .filter(
+                  ([key]) =>
+                    !paidLeave ||
+                    (key !== "special_leave" && key !== "compensatory_leave") ||
+                    key === row.day.leave,
+                )
+                .filter(([key]) => noWork || key === "half_paid_leave")
+                .map(([key, label]) => (
+                  <option value={key} key={key}>
+                    {label}
+                  </option>
+                ))}
+            </Select>
+          </FormField>
+        )}
         {paidLeave && employeeId && noWork && leave === "absence" && (
           <FormField label="出勤率の算定" htmlFor={prefix + "credit"}>
             <Select id={prefix + "credit"} name="credit" defaultValue={row.attendanceCredit ?? ""}>

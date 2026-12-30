@@ -2,6 +2,7 @@ import { attendanceLines } from "../_components/attendance-summary";
 import type { BonusPayslip, Payslip } from "@niho-finance/db";
 import { displayDate, formatYen, type Money } from "@niho-finance/ledger";
 import {
+  leaveAmount,
   BONUS_WITHHOLDING_METHOD_LABELS,
   yearMonthLabel,
   yearMonthParts,
@@ -41,7 +42,15 @@ export function payslipData(payslip: Payslip): PayslipData {
             ...attendanceLines(breakdown?.attendance, breakdown?.wage),
             ...(payslip.leaveRemaining === undefined
               ? []
-              : [{ label: "有休残日数", value: payslip.leaveRemaining + " 日" }]),
+              : [
+                  {
+                    label: "有休残日数",
+                    value:
+                      typeof payslip.leaveRemaining === "number"
+                        ? leaveAmount(payslip.leaveRemaining)
+                        : leaveAmount(payslip.leaveRemaining.days, payslip.leaveRemaining.minutes),
+                  },
+                ]),
           ],
         }
       : {}),

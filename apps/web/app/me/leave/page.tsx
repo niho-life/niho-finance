@@ -24,10 +24,21 @@ export default async function LeavePage() {
     <div className="max-w-2xl">
       <SelfServiceHeader
         title="休暇"
-        actions={own && <LeaveForm key={own.requests.length} limit={own.limit} />}
+        actions={
+          own && (
+            <LeaveForm
+              key={own.requests.length}
+              limit={own.limit}
+              hourly={own.hourlyLeaveEnabled}
+              attendance={own.attendanceEnabled}
+              types={own.specialTypes}
+              holidays={own.holidays}
+            />
+          )
+        }
       />
       <div className="grid min-w-0 gap-5">
-        {own && <Metrics values={balanceMetrics(own)} />}
+        {own && <Metrics wide values={balanceMetrics(own)} />}
         <Requests rows={waiting} />
         {own && (
           <>
@@ -50,7 +61,9 @@ export default async function LeavePage() {
                         <Td>
                           {u.date.slice(0, 4)}年 {shortDate(u.date, true)}
                         </Td>
-                        <Td>{u.days === 1 ? "1 日" : "半日"}</Td>
+                        <Td>
+                          {u.minutes ? u.minutes / 60 + " 時間" : u.days === 1 ? "1 日" : "半日"}
+                        </Td>
                       </TableRow>
                     ))}
                   </Table>

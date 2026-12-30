@@ -1,6 +1,7 @@
 import { daysBetween, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import {
   fiveDayPeriods,
+  leaveDayMinutes,
   leaveAttendance,
   increasedLeaveShortage,
   leaveExpiry,
@@ -16,6 +17,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import type { ExpenseReportActor as Actor } from "./expense-reports";
+import { holidayWorkdays } from "./leave-requests";
 import { newId } from "./ids";
 import { absencesByEmployee } from "./payroll-absences";
 import {
@@ -79,9 +81,9 @@ async function overview(
         (!leftOn || fromDbDate(leftOn) >= today) &&
         (!hiredOn || fromDbDate(hiredOn) <= today);
       const { grants, uses } = records.get(id)!;
-      const balance = reservedBalance(records.get(id)!, today);
       const periods = fiveDayPeriods(grants, uses, today);
       const terms = effectiveTerms(settings, employee.workTerms);
+      const balance = reservedBalance(records.get(id)!, today, leaveDayMinutes(terms));
       const proposal =
         active && hiredOn
           ? proposeLeave({
@@ -104,6 +106,10 @@ async function overview(
         );
       return {
         id,
+        holidays:
+          employeeId && includeAttendance && employee.workTerms?.recordsAttendance !== false
+            ? await holidayWorkdays(db, employee, terms)
+            : [],
         name,
         terms,
         individual: individualHours(employee.workTerms),
@@ -161,6 +167,7 @@ async function attendanceRate(
         date: CalendarDate;
         type: string;
         workedMinutes: number;
+        leaveMinutes?: number;
         leave: AttendanceLeave | null;
       }[]
     ).map((d) => {
@@ -171,8 +178,14 @@ async function attendanceRate(
       return {
         date: d.date,
         workday: d.type === "workday",
-        present: d.workedMinutes > 0 || paidDays(d.leave) > 0 || absence || credit === "injury",
-        excluded: credit === "shutdown",
+        present:
+          d.workedMinutes > 0 ||
+          (d.leaveMinutes ?? 0) > 0 ||
+          paidDays(d.leave) > 0 ||
+          absence ||
+          credit === "injury",
+        excluded:
+          credit === "shutdown" || d.leave === "special_leave" || d.leave === "compensatory_leave",
       };
     }),
   );
@@ -189,23 +202,47 @@ export async function loadPaidLeave(db: Db, actor: Actor, employeeId?: string) {
     employeeId,
     company.attendanceEnabled,
   );
-  const approved = employeeId
-    ? await db.leaveRequest.findMany({
-        where: { status: "approved", cancelOf: null, employeeId },
-        select: { id: true, employeeId: true, dates: true },
-      })
-    : [];
+  const approved = await db.leaveRequest.findMany({
+    where: {
+      status: "approved",
+      cancelOf: null,
+      employeeId,
+      ...(employeeId ? {} : { kind: { not: "paid" } }),
+    },
+    select: {
+      id: true,
+      employeeId: true,
+      dates: true,
+      kind: true,
+      workOn: true,
+      specialLeaveType: { select: { name: true } },
+    },
+    orderBy: { startsOn: "desc" },
+  });
   const pending = await db.leaveRequest.count({ where: { status: "pending" } });
   return {
     ...data,
     rows: data.rows.map((row) => ({
       ...row,
       approved: approved
-        .filter((r) => r.employeeId === row.id)
+        .filter((r) => r.employeeId === row.id && r.kind === "paid")
         .map((r) => ({ id: r.id, dates: r.dates.map(fromDbDate) })),
+      otherLeaves: approved
+        .filter((r) => r.employeeId === row.id && r.kind !== "paid")
+        .map((r) => ({
+          id: r.id,
+          dates: r.dates.map(fromDbDate),
+          workOn: r.workOn && fromDbDate(r.workOn),
+          name: r.specialLeaveType?.name ?? (r.kind === "swap" ? "振替" : "代休"),
+        })),
     })),
     pending,
     attendanceEnabled: company.attendanceEnabled,
+    hourlyLeaveEnabled: company.hourlyLeaveEnabled,
+    specialTypes: await db.specialLeaveType.findMany({
+      where: { companyId: company.id },
+      orderBy: { name: "asc" },
+    }),
   };
 }
 
@@ -223,6 +260,8 @@ export function saveLeaveMonthDay(
   actor: Actor,
   monthDay: string | null,
   hours?: Pick<WorkSettings, "workStartMinutes" | "workEndMinutes" | "breakMinutes" | "weekdays">,
+  hourlyLeaveEnabled?: boolean,
+  types: unknown[] = [],
 ) {
   return runInTransaction(db, async (tx) => {
     const company = await writeAccess(tx, actor);
@@ -238,14 +277,89 @@ export function saveLeaveMonthDay(
         actor,
       );
     }
-    await tx.company.update({ where: { id: company.id }, data: { paidLeaveMonthDay: monthDay } });
+    const enabled = z.boolean().parse(hourlyLeaveEnabled ?? company.hourlyLeaveEnabled);
+    if (
+      !enabled &&
+      (await tx.leaveRequest.findFirst({
+        where: { unit: "hour", status: "pending", cancelOf: null },
+      }))
+    )
+      throw new SettingsError("時間単位の申請を確認してください");
+    if (enabled && !company.hourlyLeaveEnabled) {
+      const settings = await settingsOf(tx);
+      const employees = await tx.employee.findMany({
+        where: { kind: "employee" },
+        select: employeeSelect,
+      });
+      for (const employee of employees) {
+        await tx.leaveGrant.updateMany({
+          where: { employeeId: employee.id, dayMinutes: null },
+          data: { dayMinutes: leaveDayMinutes(effectiveTerms(settings, employee.workTerms)) },
+        });
+      }
+    }
+    for (const input of types) {
+      const { id, ...data } = z
+        .object({
+          id: z.string().min(1).optional(),
+          name: requiredText("名称", 40),
+          paid: z.boolean(),
+          annualLimit: z.number().int().min(1).max(366).nullable(),
+          active: z.boolean().default(true),
+        })
+        .parse(input);
+      const before = id
+        ? await tx.specialLeaveType.findFirstOrThrow({ where: { id, companyId: company.id } })
+        : null;
+      if (
+        before &&
+        before.paid === data.paid &&
+        before.annualLimit === data.annualLimit &&
+        before.active === data.active &&
+        before.name === data.name
+      )
+        continue;
+      if (
+        before &&
+        before.paid !== data.paid &&
+        (await tx.specialLeaveType.findFirst({
+          where: {
+            id,
+            OR: [{ days: { some: {} } }, { requests: { some: { status: "pending" } } }],
+          },
+        }))
+      )
+        throw new SettingsError(
+          before.name + " は取得か申請があるため、有給・無給を変更できません",
+        );
+      const after = before
+        ? await tx.specialLeaveType.update({ where: { id: before.id }, data })
+        : await tx.specialLeaveType.create({
+            data: { ...data, id: newId(), companyId: company.id },
+          });
+      await appendAuditLog(tx, {
+        actor: actor.email,
+        entity: "special_leave_type",
+        entityId: after.id,
+        action: "special_leave_type.save",
+        before,
+        after,
+      });
+    }
+    await tx.company.update({
+      where: { id: company.id },
+      data: { paidLeaveMonthDay: monthDay, hourlyLeaveEnabled: enabled },
+    });
     await appendAuditLog(tx, {
       actor: actor.email,
       entity: "company",
       entityId: company.id,
       action: "company.paid_leave",
-      before: { monthDay: company.paidLeaveMonthDay },
-      after: { monthDay },
+      before: {
+        monthDay: company.paidLeaveMonthDay,
+        hourlyLeaveEnabled: company.hourlyLeaveEnabled,
+      },
+      after: { monthDay, hourlyLeaveEnabled: enabled },
     });
   });
 }
@@ -338,6 +452,7 @@ export function registerLeaveGrants(db: Db, actor: Actor, input: unknown) {
             id: newId(),
             employeeId,
             baseOn: toDbDate(baseOn),
+            dayMinutes: leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms)),
             expiresOn: toDbDate(expiresOn),
             days,
             source,
@@ -367,15 +482,16 @@ export function cancelLeaveGrant(db: Db, actor: Actor, id: string, reason: strin
       where: { id },
       select: { employeeId: true },
     });
-    await lockEmployee(tx, employeeId);
+    const employee = await lockEmployee(tx, employeeId);
     const records = await leaveRecords(tx, employeeId);
     const { grants } = records;
     const before = grants.find((g) => g.id === id);
     if (!before) throw new SettingsError("付与は取消済みです");
     const today = todayInJapan();
+    const dayMinutes = leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms));
     assertNoNewShortage(
-      reservedBalance(records, today),
-      reservedBalance({ ...records, grants: grants.filter((g) => g.id !== id) }, today),
+      reservedBalance(records, today, dayMinutes),
+      reservedBalance({ ...records, grants: grants.filter((g) => g.id !== id) }, today, dayMinutes),
     );
     const after = await tx.leaveGrant.update({
       where: { id },
@@ -414,6 +530,7 @@ export function registerLeaveUse(
     const current = await getDay(tx, employeeId, workDate);
     if (
       current?.leave ||
+      current?.leaveMinutes ||
       current?.attendanceCredit ||
       (current?.startAt && (!company.attendanceEnabled || leave === "paid_leave"))
     )
@@ -421,18 +538,25 @@ export function registerLeaveUse(
     const today = todayInJapan();
     await assertMonthOpen(tx, employeeId, workDate);
     const records = await leaveRecords(tx, employeeId);
-    if (records.pending.some((p) => p.date === workDate))
+    if (
+      await tx.leaveRequest.findFirst({
+        where: { employeeId, dates: { has: toDbDate(workDate) }, status: "pending" },
+      })
+    )
       throw new SettingsError("この日は休暇を申請中です");
-    const before = reservedBalance(records, today);
+    const terms = effectiveTerms(await settingsOf(tx), employee.workTerms);
+    const dayMinutes = leaveDayMinutes(terms);
+    const before = reservedBalance(records, today, dayMinutes);
     const after = reservedBalance(
       { ...records, uses: [...records.uses, { date: workDate, days: paidDays(leave) }] },
       today,
+      dayMinutes,
     );
     const shortage = increasedLeaveShortage(before, after);
     if (shortage) {
       const { next, limit } = leaveLimit(
         employee,
-        effectiveTerms(await settingsOf(tx), employee.workTerms),
+        terms,
         company.paidLeaveMonthDay,
         records.grants,
         today,

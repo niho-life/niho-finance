@@ -21,7 +21,11 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/app/(app)/leave/data", () => ({ leaveData: mocks.data }));
 vi.mock("@/app/me/leave/actions", () => ({ previewLeave: mocks.preview, submitLeave: mocks.save }));
-vi.mock("@/app/(app)/leave/actions", () => ({ saveLeave: mocks.save }));
+vi.mock("@/app/(app)/leave/actions", () => ({
+  saveLeave: mocks.save,
+  previewCompanyLeave: mocks.preview,
+  registerCompanyLeave: vi.fn(),
+}));
 vi.mock("@/app/(app)/attendance/actions", () => ({ saveTermsAction: vi.fn() }));
 vi.mock("@/lib/authz", () => ({ payrollVisibility: mocks.visibility }));
 vi.mock("@/lib/data", () => ({ loadCompanyFeatures: mocks.features }));
@@ -54,8 +58,13 @@ const person: Person = {
   urgent: false,
   periods: [],
   approved: [],
+  holidays: [],
+  otherLeaves: [],
   pending: [],
   available: 0,
+  availableMinutes: 0,
+  plannedMinutes: 0,
+  requestedMinutes: 0,
   planned: 0,
   requested: 0,
   next: null,
@@ -92,6 +101,7 @@ const existing: Person = {
     [
       {
         id: "grant",
+        dayMinutes: null,
         baseOn: "2026-01-01",
         expiresOn: "2027-12-31",
         source: "manual" as const,
@@ -138,6 +148,8 @@ async function list(rows: Person[], grant?: string) {
     pending: 0,
     settings: work,
     attendanceEnabled: false,
+    hourlyLeaveEnabled: false,
+    specialTypes: [],
   };
   mocks.data.mockReturnValue(data);
   const page = await LeavePage({ searchParams: Promise.resolve({ grant }) });
@@ -231,11 +243,14 @@ it("詳細で前借りを表示し、半日に変えたら通常の登録に戻�
   const page = await LeaveDetail({ params: Promise.resolve({ employeeId: existing.id }) });
   await render(page);
   expect(button("残日数を登録")).toBeUndefined();
-  await click(button("取得を登録")!);
+  await click(button("休暇を登録")!);
   expect(host.textContent).toContain("0.5 日の前借りになります");
   expect(button("前借りで登録する")).toBeDefined();
-  await act(() => userEvent.selectOptions(host.querySelector("select[name=leave]")!, "half"));
-  expect(button("登録する")).toBeDefined();
+  await act(() => userEvent.selectOptions(host.querySelector("select[name=unit]")!, "half"));
+  await click(button("登録する")!);
+  const [kind, form] = mocks.save.mock.calls[0] as [string, FormData];
+  expect(kind).toBe("use");
+  expect([form.get("date"), form.get("leave"), form.get("advance")]).toEqual([today, "half", null]);
 });
 
 it("権限と機能に応じて勤怠、休暇、給与の順に並べる", async () => {
@@ -284,6 +299,20 @@ it("勤怠オフの休暇設定で 2 月 29 日と所定労働を選べる", asy
   expect(dialog.querySelectorAll("input[name=weekday]")).toHaveLength(7);
 });
 
+it("特別休暇を続けて足し、閉じたら空の欄を残さない", async () => {
+  await list([person]);
+  await click(button("休暇の設定")!);
+  const names = () => host.querySelectorAll("dialog[open] input[name=special]").length;
+  await click(button("特別休暇を追加")!);
+  await click(button("特別休暇を追加")!);
+  expect(names()).toBe(2);
+  await click(button("追加を取り消す")!);
+  expect(names()).toBe(1);
+  await click(host.querySelector<HTMLElement>("dialog[open] button[aria-label=閉じる]")!);
+  await click(button("休暇の設定")!);
+  expect(names()).toBe(0);
+});
+
 it("予定か申請中があるときだけ申請可能の日数を並べる", () => {
   const row = { remaining: 10, available: 10, planned: 0, requested: 0, expiring: 0 };
   expect(balanceMetrics(row)).toEqual([["残日数", "10 日"]]);
@@ -293,4 +322,78 @@ it("予定か申請中があるときだけ申請可能の日数を並べる", (
     ["申請中", "0.5 日"],
     ["申請可能", "7.5 日"],
   ]);
+});
+
+it("時間の残りと予定・申請中を同じ指標で表示する", () => {
+  expect(
+    balanceMetrics({
+      remaining: 3,
+      remainingMinutes: 240,
+      planned: 0,
+      plannedMinutes: 60,
+      requested: 0,
+      requestedMinutes: 120,
+      available: 3,
+      availableMinutes: 60,
+      expiring: 0,
+      expiringMinutes: 120,
+    }),
+  ).toEqual([
+    ["残日数", "3 日と 4 時間"],
+    ["予定", "1 時間"],
+    ["申請中", "2 時間"],
+    ["申請可能", "3 日と 1 時間"],
+    ["90 日以内に期限", "2 時間"],
+  ]);
+});
+
+it("振替は日付だけを選び、別の週だけ注意を表示する", async () => {
+  mocks.preview.mockResolvedValue({
+    ok: true,
+    data: { calendarDays: 1, dates: [today, "2027-01-01"], error: null },
+  });
+  act(() =>
+    root.render(
+      <LeaveForm
+        limit="2027-12-31"
+        attendance
+        hourly
+        types={[{ id: "example", name: "慶弔休暇", paid: false }]}
+      />,
+    ),
+  );
+  await click(button("休暇を申請する")!);
+  const select = host.querySelector("select")!;
+  expect(select.textContent).toContain("慶弔休暇（無給）");
+  expect(select.textContent).not.toContain("代休");
+  await act(() => userEvent.selectOptions(select, "swap"));
+  expect(host.querySelectorAll("input[type=date]")).toHaveLength(2);
+  expect(host.querySelector("select[name=unit]")).toBeNull();
+  expect(host.querySelector("textarea")).toBeNull();
+  const work = host.querySelector<HTMLInputElement>("input[name=workOn]")!;
+  const rest = host.querySelector<HTMLInputElement>("input[name=startsOn]")!;
+  expect(work.value).toBe("");
+  expect(rest.value).toBe("");
+  await act(() => userEvent.type(work, today));
+  await act(() => userEvent.type(rest, "2027-01-01"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  });
+  expect(button("申請する")?.disabled).toBe(false);
+  expect(host.textContent).not.toContain("時間外");
+  mocks.preview.mockResolvedValue({
+    ok: true,
+    data: {
+      calendarDays: 1,
+      dates: [today, "2027-01-10"],
+      error: null,
+      warning: "週の上限を超えた分は時間外になります",
+    },
+  });
+  await act(() => userEvent.clear(rest));
+  await act(() => userEvent.type(rest, "2027-01-10"));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  });
+  expect(host.textContent).toContain("時間外");
 });

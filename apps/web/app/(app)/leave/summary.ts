@@ -1,3 +1,10 @@
+import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
+import {
+  increasedLeaveShortage,
+  leaveAmount,
+  leaveBalance,
+  leaveDayMinutes,
+} from "@niho-finance/payroll";
 import { shortDate } from "@/components/attendance/time";
 import { formatDate } from "@/lib/format";
 import type { Person } from "./data";
@@ -26,11 +33,47 @@ export function balanceMetrics(row: {
   planned: number;
   requested: number;
   expiring: number;
+  remainingMinutes?: number;
+  plannedMinutes?: number;
+  requestedMinutes?: number;
+  availableMinutes?: number;
+  expiringMinutes?: number;
 }) {
-  const values: [string, string][] = [["残日数", row.remaining + " 日"]];
-  if (row.planned) values.push(["予定", row.planned + " 日"]);
-  if (row.requested) values.push(["申請中", row.requested + " 日"]);
-  if (row.planned || row.requested) values.push(["申請可能", row.available + " 日"]);
-  if (row.expiring) values.push(["90 日以内に期限", row.expiring + " 日"]);
+  const values: [string, string][] = [["残日数", leaveAmount(row.remaining, row.remainingMinutes)]];
+  if (row.planned || row.plannedMinutes)
+    values.push(["予定", leaveAmount(row.planned, row.plannedMinutes)]);
+  if (row.requested || row.requestedMinutes)
+    values.push(["申請中", leaveAmount(row.requested, row.requestedMinutes)]);
+  if (values.length > 1)
+    values.push(["申請可能", leaveAmount(row.available, row.availableMinutes)]);
+  if (row.expiring || row.expiringMinutes)
+    values.push(["90 日以内に期限", leaveAmount(row.expiring, row.expiringMinutes)]);
   return values;
+}
+
+/** 会社が 1 日・半日を登録するときの不足。`blocked` なら前借りにもできない。 */
+export function advance(person: Person, today: CalendarDate, date: string, half: boolean) {
+  if (!isCalendarDate(date)) return {};
+  const uses = [...person.history, ...person.pending].filter((h) => h.date !== date);
+  const shortage = increasedLeaveShortage(
+    person,
+    leaveBalance(
+      person.grants,
+      [...uses, { date, days: half ? 0.5 : 1 }],
+      today,
+      [date, ...uses.map((u) => u.date)].sort().at(-1),
+      leaveDayMinutes(person.terms),
+    ),
+  );
+  if (!shortage) return {};
+  if (person.next && date >= person.next) return { blocked: "次の付与の後に登録してください" };
+  if (person.pending.some((p) => p.date === shortage.date))
+    return { blocked: formatDate(shortage.date) + " の有給休暇が不足します" };
+  return {
+    shortage:
+      formatDate(shortage.date) +
+      "・" +
+      leaveAmount(shortage.days, shortage.minutes) +
+      "の前借りになります",
+  };
 }

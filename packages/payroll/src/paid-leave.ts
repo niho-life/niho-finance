@@ -111,8 +111,27 @@ export interface PaidGrant {
   openingUsed: number;
   source: "statutory" | "manual" | "opening";
   advance?: boolean;
+  dayMinutes?: number | null;
 }
+export function leaveDayMinutes(terms: {
+  startMinutes: number;
+  endMinutes: number;
+  breakMinutes: number;
+}) {
+  return Math.trunc((terms.endMinutes - terms.startMinutes - terms.breakMinutes + 59) / 60) * 60;
+}
+
+export function leaveAmount(days: number, minutes = 0) {
+  const hours = Math.trunc(minutes / 60);
+  const time = [hours ? hours + " 時間" : "", minutes % 60 ? (minutes % 60) + " 分" : ""]
+    .filter(Boolean)
+    .join(" ");
+  return [days || !minutes ? days + " 日" : "", time].filter(Boolean).join("と ");
+}
+
 export interface PaidUse {
+  minutes?: number;
+  dayMinutes?: number | null;
   date: CalendarDate;
   days: number;
 }
@@ -123,9 +142,50 @@ export function increasedLeaveShortage(
   before: { shortages: PaidUse[] },
   after: { shortages: PaidUse[] },
 ) {
-  return after.shortages.find(
-    (s) => s.days > (before.shortages.find((b) => b.date === s.date)?.days ?? 0),
-  );
+  return after.shortages.find((s) => {
+    const previous = before.shortages.find((b) => b.date === s.date);
+    const size = s.dayMinutes ?? previous?.dayMinutes ?? 480;
+    return (
+      s.days * size + (s.minutes ?? 0) > (previous?.days ?? 0) * size + (previous?.minutes ?? 0)
+    );
+  });
+}
+
+function convert(minutes: number, from: number, to: number) {
+  return Math.trunc((minutes * to + from * 60 - 1) / (from * 60)) * 60;
+}
+
+export function hourlyLimitExceeded(
+  grants: readonly PaidGrant[],
+  uses: readonly PaidUse[],
+  dayMinutes: number,
+) {
+  const ordered = [...uses].filter((u) => u.minutes).sort((a, b) => a.date.localeCompare(b.date));
+  let start: CalendarDate | undefined;
+  let remaining = 0;
+  let size = dayMinutes;
+  for (const use of ordered) {
+    const base =
+      grants
+        .filter((g) => g.days && g.baseOn <= use.date)
+        .map((g) => g.baseOn)
+        .sort()
+        .at(-1) ?? use.date;
+    let year = dateParts(use.date).year - dateParts(base).year;
+    if (addMonthsClamped(base, year * 12) > use.date) year--;
+    const anniversary = addMonthsClamped(base, year * 12);
+    const next = use.dayMinutes ?? dayMinutes;
+    if (start !== anniversary) {
+      start = anniversary;
+      remaining = 5 * next;
+    } else if (size !== next) {
+      remaining = Math.trunc(remaining / size) * next + convert(remaining % size, size, next);
+    }
+    size = next;
+    remaining -= use.minutes!;
+    if (remaining < 0) return true;
+  }
+  return false;
 }
 
 export function leaveBalance<T extends PaidGrant>(
@@ -133,42 +193,86 @@ export function leaveBalance<T extends PaidGrant>(
   uses: readonly PaidUse[],
   today: CalendarDate,
   through: CalendarDate = today,
+  dayMinutes = grants.at(-1)?.dayMinutes ?? 480,
 ) {
   const rows = grants
     .filter((g) => g.baseOn <= today)
     .sort((a, b) => a.baseOn.localeCompare(b.baseOn))
-    .map((g) => ({ ...g, remaining: g.days - g.openingUsed }));
+    .map((g) => ({
+      ...g,
+      remaining: g.days - g.openingUsed,
+      remainingMinutes: 0,
+      size: g.dayMinutes ?? dayMinutes,
+    }));
+  function resize(row: (typeof rows)[number], size: number) {
+    if (row.size === size) return;
+    row.remainingMinutes = convert(row.remainingMinutes, row.size, size);
+    row.remaining += Math.trunc(row.remainingMinutes / size);
+    row.remainingMinutes %= size;
+    row.size = size;
+  }
   const history = uses
     .filter((u) => u.date <= through)
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((use) => {
-      let shortage = use.days;
+      const size = use.dayMinutes ?? dayMinutes;
+      let need = use.days * size + (use.minutes ?? 0);
       const allocations = [];
       for (const grant of rows) {
-        if (!shortage || grant.baseOn > use.date) break;
-        if (grant.expiresOn < use.date || !grant.remaining) continue;
-        const days = Math.min(shortage, grant.remaining);
-        grant.remaining -= days;
-        shortage -= days;
-        allocations.push({ baseOn: grant.baseOn, days });
+        if (!need || grant.baseOn > use.date) break;
+        if (grant.expiresOn < use.date || (!grant.remaining && !grant.remainingMinutes)) continue;
+        resize(grant, size);
+        const available = grant.remaining * size + grant.remainingMinutes;
+        const taken = Math.min(need, available);
+        need -= taken;
+        const rest = available - taken;
+        // Keep half days intact when a whole day can cover the hours.
+        const keepHalf = grant.remaining % 1 !== 0 && rest >= size / 2 && !!use.minutes;
+        const half = (!use.minutes && rest % (size / 2) === 0) || rest % 60 !== 0;
+        grant.remaining = keepHalf
+          ? Math.trunc((rest - size / 2) / size) + 0.5
+          : half
+            ? Math.trunc((rest * 2) / size) / 2
+            : Math.trunc(rest / size);
+        grant.remainingMinutes = rest - grant.remaining * size;
+        const days = use.minutes && taken % 60 === 0 ? 0 : Math.trunc((taken * 2) / size) / 2;
+        const minutes = taken - days * size;
+        allocations.push({ baseOn: grant.baseOn, days, ...(minutes ? { minutes } : {}) });
       }
-      return { ...use, allocations, shortage };
+      const shortage = use.minutes ? 0 : Math.trunc((need * 2) / size) / 2;
+      return { ...use, allocations, shortage, shortageMinutes: need - shortage * size };
     });
   let remaining = 0,
-    expiring = 0;
+    remainingMinutes = 0,
+    expiring = 0,
+    expiringMinutes = 0;
   for (const row of rows) {
-    if (row.expiresOn < today) row.remaining = 0;
+    if (row.expiresOn < today) {
+      row.remaining = 0;
+      row.remainingMinutes = 0;
+    }
+    resize(row, dayMinutes);
     remaining += row.remaining;
-    if (daysBetween(today, row.expiresOn) <= 90) expiring += row.remaining;
+    remainingMinutes += row.remainingMinutes;
+    if (daysBetween(today, row.expiresOn) <= 90) {
+      expiring += row.remaining;
+      expiringMinutes += row.remainingMinutes;
+    }
   }
   return {
-    remaining,
-    expiring,
+    remaining: remaining + Math.trunc(remainingMinutes / dayMinutes),
+    remainingMinutes: remainingMinutes % dayMinutes,
+    expiring: expiring + Math.trunc(expiringMinutes / dayMinutes),
+    expiringMinutes: expiringMinutes % dayMinutes,
     grants: rows,
     history,
     shortages: history
-      .filter((h) => h.shortage > 0)
-      .map(({ date, shortage }) => ({ date, days: shortage })),
+      .filter((h) => h.shortage || h.shortageMinutes)
+      .map(({ date, shortage, shortageMinutes, dayMinutes: size }) => ({
+        date,
+        days: shortage,
+        ...(shortageMinutes ? { minutes: shortageMinutes, dayMinutes: size ?? dayMinutes } : {}),
+      })),
   };
 }
 

@@ -1,3 +1,4 @@
+import { leaveAmount } from "@niho-finance/payroll";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Metrics } from "@/components/attendance/summary";
@@ -91,7 +92,7 @@ function Grants({ person }: { person: Person }) {
                 {g.memo && <span className="block break-all text-xs text-muted">{g.memo}</span>}
               </Td>
               <Td label="付与">{g.days ? g.days + " 日" : "付与なし"}</Td>
-              <Td label="残り">{g.days ? g.remaining + " 日" : "—"}</Td>
+              <Td label="残り">{g.days ? leaveAmount(g.remaining, g.remainingMinutes) : "—"}</Td>
               <Td label="期限" className="max-md:col-span-2">
                 {g.days ? formatDate(g.expiresOn) : "—"}
               </Td>
@@ -130,15 +131,17 @@ function Uses({ person, today }: { person: Person; today: string }) {
                 {h.date > today && <span className="ml-1 text-xs text-muted">予定</span>}
                 <span className="ml-1 text-xs text-muted">{h.date.slice(0, 4)}年</span>
               </Td>
-              <Td>{h.days === 1 ? "1 日" : "半日"}</Td>
+              <Td>{h.days === 0.5 ? "半日" : leaveAmount(h.days, h.minutes)}</Td>
               <Td className="max-md:col-span-2" label="引いた付与">
                 {h.allocations.map((a) => (
                   <span className="block" key={a.baseOn}>
-                    {formatDate(a.baseOn)}・{a.days} 日
+                    {formatDate(a.baseOn)}・{leaveAmount(a.days, a.minutes)}
                   </span>
                 ))}
-                {h.shortage > 0 && (
-                  <span className="block text-danger">前借り {h.shortage} 日</span>
+                {(h.shortage > 0 || h.shortageMinutes > 0) && (
+                  <span className="block text-danger">
+                    前借り {leaveAmount(h.shortage, h.shortageMinutes)}
+                  </span>
                 )}
               </Td>
               <Td className="text-right">
@@ -163,9 +166,49 @@ function Uses({ person, today }: { person: Person; today: string }) {
   );
 }
 
+function OtherLeaves({ rows }: { rows: Person["otherLeaves"] }) {
+  if (!rows.length) return null;
+  const columns = { columns: "minmax(0,1fr) minmax(0,2fr)" };
+  const title = "特別休暇・振替・代休";
+  return (
+    <section className="grid min-w-0 gap-2">
+      <h2 className="font-bold">{title}</h2>
+      <Table label={title}>
+        <TableHead {...columns}>
+          <Th>種類</Th>
+          <Th>日付</Th>
+        </TableHead>
+        {rows.map(({ id, name, dates, workOn }) => (
+          <TableRow key={id} {...columns} className="relative min-h-11 hover:bg-surface-2">
+            <Td>
+              <Link
+                href={"/me/leave/" + id}
+                className="block break-all font-bold after:absolute after:inset-0"
+              >
+                {name}
+              </Link>
+            </Td>
+            <Td>
+              {dates.length > 1 && !workOn
+                ? formatPeriod(dates[0]!, dates.at(-1)!) + "・" + dates.length + " 日"
+                : dates.map((d) => (
+                    <span key={d} className="block">
+                      {formatDate(d)}
+                      {workOn && (d === workOn ? " 勤務" : " 休み")}
+                    </span>
+                  ))}
+            </Td>
+          </TableRow>
+        ))}
+      </Table>
+    </section>
+  );
+}
+
 export default async function LeaveDetail({ params }: { params: Promise<{ employeeId: string }> }) {
   const { employeeId } = await params;
-  const { rows, today, attendanceEnabled } = await leaveData(employeeId);
+  const { rows, today, attendanceEnabled, hourlyLeaveEnabled, specialTypes } =
+    await leaveData(employeeId);
   const person = rows[0];
   if (!person) notFound();
   return (
@@ -175,7 +218,15 @@ export default async function LeaveDetail({ params }: { params: Promise<{ employ
         section="leave"
         meta={<span className="break-all">{person.name}</span>}
         back={{ href: "/leave", label: "有給休暇" }}
-        actions={<PersonActions person={person} today={today} />}
+        actions={
+          <PersonActions
+            person={person}
+            today={today}
+            hourly={person.active && hourlyLeaveEnabled}
+            attendance={person.active && attendanceEnabled && person.recordsAttendance}
+            types={person.active ? specialTypes?.filter((t) => t.active) : []}
+          />
+        }
       />
       <div className="grid min-w-0 gap-5 break-words">
         <Metrics wide values={[...balanceMetrics(person), ["次の付与", nextGrant(person)]]} />
@@ -191,6 +242,7 @@ export default async function LeaveDetail({ params }: { params: Promise<{ employ
             />
           </section>
         )}
+        <OtherLeaves rows={person.otherLeaves ?? []} />
         <Periods person={person} />
         <Grants person={person} />
         <Uses person={person} today={today} />

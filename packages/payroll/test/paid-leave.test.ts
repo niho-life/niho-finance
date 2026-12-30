@@ -4,6 +4,8 @@ import {
   openingStatutoryDays,
   leaveExpiry,
   leaveBalance,
+  leaveDayMinutes,
+  hourlyLimitExceeded,
   proposeLeave,
   fiveDayPeriods,
   leaveAttendance,
@@ -181,5 +183,70 @@ describe("有給休暇", () => {
       rate: 80,
     });
     expect(leaveAttendance("2026-01-01", "2026-01-08", days).complete).toBe(false);
+  });
+});
+
+it("所定の端数を切り上げ、時間の残りだけを新しい所定に換算する", () => {
+  expect(leaveDayMinutes({ startMinutes: 540, endMinutes: 1051, breakMinutes: 60 })).toBe(480);
+  const grants = [grant("2026-04-01", 4, { dayMinutes: 480 })];
+  const uses = [{ date: "2026-06-01" as const, days: 0, minutes: 240, dayMinutes: 480 }];
+  expect(leaveBalance(grants, uses, today)).toMatchObject({ remaining: 3, remainingMinutes: 240 });
+  expect(leaveBalance(grants, uses, today, today, 420)).toMatchObject({
+    remaining: 3,
+    remainingMinutes: 240,
+  });
+  expect(leaveBalance(grants, uses, today, today, 360)).toMatchObject({
+    remaining: 3,
+    remainingMinutes: 180,
+  });
+  expect(leaveBalance(grants, [...uses, { date: "2026-07-01", days: 0.5 }], today)).toMatchObject({
+    remaining: 3,
+    remainingMinutes: 0,
+  });
+  expect(fiveDayPeriods([grant("2026-04-01")], uses, today)[0]?.taken).toBe(0);
+});
+
+it("繰越分を含めて年 5 日まで、応当日から再び数える", () => {
+  const grants = [grant("2025-04-01"), grant("2026-04-01")];
+  const uses = Array.from({ length: 5 }, (_, i) => ({
+    date: ("2026-04-0" + (i + 1)) as CalendarDate,
+    days: 0,
+    minutes: 480,
+  }));
+  expect(hourlyLimitExceeded(grants, uses, 480)).toBe(false);
+  expect(
+    hourlyLimitExceeded(grants, [...uses, { date: "2027-03-31", days: 0, minutes: 60 }], 480),
+  ).toBe(true);
+  expect(
+    hourlyLimitExceeded(grants, [...uses, { date: "2027-04-01", days: 0, minutes: 60 }], 480),
+  ).toBe(false);
+});
+
+it("時間単位も古い付与から使い、期限を過ぎた分は不足にする", () => {
+  const grants = [grant("2024-01-01", 1), grant("2025-01-01", 1)];
+  const uses = [
+    { date: "2025-12-30" as const, days: 0, minutes: 360 },
+    { date: "2025-12-31" as const, days: 0, minutes: 240 },
+    { date: today, days: 1 },
+  ];
+  const result = leaveBalance(grants, uses, today);
+  expect(result.history[1]?.allocations).toEqual([
+    { baseOn: "2024-01-01", days: 0, minutes: 120 },
+    { baseOn: "2025-01-01", days: 0, minutes: 120 },
+  ]);
+  expect(result.shortages).toMatchObject([{ date: today, days: 0, minutes: 120 }]);
+  expect(result.remainingMinutes).toBe(0);
+});
+
+it("半日と時間の併用で半日分は所定変更の換算から外す", () => {
+  const grants = [grant("2026-04-01", 3.5, { dayMinutes: 420 })];
+  const uses = [{ date: today, days: 0, minutes: 120, dayMinutes: 420 }];
+  expect(leaveBalance(grants, uses, today)).toMatchObject({
+    remaining: 2.5,
+    remainingMinutes: 300,
+  });
+  expect(leaveBalance(grants, uses, today, today, 360)).toMatchObject({
+    remaining: 2.5,
+    remainingMinutes: 300,
   });
 });

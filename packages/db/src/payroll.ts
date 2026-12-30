@@ -53,6 +53,7 @@ import {
   isTableEffective,
   leaveFilingSlots,
   leaveBalance,
+  leaveDayMinutes,
   parseBonusRunItems,
   parsePayrollRunItems,
   parsePayrollTableIds,
@@ -175,6 +176,7 @@ import {
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { setUserEmployeeLink } from "./users";
+import { effectiveTerms, settingsOf } from "./workdays";
 
 export interface PayrollWriteOptions extends ActorOptions {
   standardRemunerationMonth?: string;
@@ -552,7 +554,14 @@ export async function updateEmployee(
           where: {
             employeeId: id,
             workDate: { gt: last },
-            leave: { in: ["paid_leave", "half_paid_leave"] },
+            OR: [
+              {
+                leave: {
+                  in: ["paid_leave", "half_paid_leave", "special_leave", "compensatory_leave"],
+                },
+              },
+              { leaveMinutes: { gt: 0 } },
+            ],
           },
         }),
       ]);
@@ -2113,15 +2122,32 @@ export async function confirmPayrollRun(
 
     const cutoff = data.wageCutoffDate ?? data.paymentDate;
     const company = await tx.company.findFirst({ select: { paidLeaveEnabled: true } });
-    const leaveBalances: Record<string, number> = {};
+    const leaveBalances: Record<string, number | { days: number; minutes: number }> = {};
     if (company?.paidLeaveEnabled) {
       const ids = plan.items
         .filter((item) => item.kind === "employee")
         .map((item) => item.employeeId)
         .sort();
       for (const id of ids) await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
-      for (const [id, { grants, uses }] of await leaveRecordsByEmployee(tx, ids))
-        leaveBalances[id] = leaveBalance(grants, uses, cutoff).remaining;
+      const settings = await settingsOf(tx);
+      const employees = await tx.employee.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, workTerms: true },
+      });
+      const records = await leaveRecordsByEmployee(tx, ids);
+      for (const { id, workTerms } of employees) {
+        const { grants, uses } = records.get(id)!;
+        const { remaining, remainingMinutes } = leaveBalance(
+          grants,
+          uses,
+          cutoff,
+          cutoff,
+          leaveDayMinutes(effectiveTerms(settings, workTerms)),
+        );
+        leaveBalances[id] = remainingMinutes
+          ? { days: remaining, minutes: remainingMinutes }
+          : remaining;
+      }
     }
     await tx.payrollRun
       .create({
@@ -2476,7 +2502,7 @@ export async function getPayrollRun(db: Db, id: string): Promise<PayrollRunDetai
 
 /** 給与明細 (§6.5): A4 一枚の項目. */
 export interface Payslip {
-  leaveRemaining?: number;
+  leaveRemaining?: number | { days: number; minutes: number };
   runId: string;
   companyName: string;
   payMonth: YearMonth;
@@ -2525,7 +2551,9 @@ export async function loadPayslip(
   const company = await db.company.findFirst({ select: { name: true } });
   const { input, result } = item;
   const delta = await postedYearEndDelta(db, "monthly", runId, employeeId);
-  const leaveRemaining = (row.leaveBalances as Record<string, number> | null)?.[employeeId];
+  const leaveRemaining = (
+    row.leaveBalances as Record<string, number | { days: number; minutes: number }> | null
+  )?.[employeeId];
   return {
     runId: row.id,
     companyName: company?.name ?? "",

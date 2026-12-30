@@ -7,7 +7,7 @@ import { shortDate } from "@/components/attendance/time";
 import { SelfServiceHeader } from "../../header";
 import { Controls } from "../../attendance/corrections/[id]/controls";
 import { reviewLeave } from "../actions";
-import { period, status } from "../requests";
+import { description, period, status } from "../requests";
 import { Cancel } from "./cancel";
 
 export const metadata = { title: "休暇申請" };
@@ -41,18 +41,37 @@ export default async function LeaveRequestPage({ params }: { params: Promise<{ i
         </div>
         <div>
           <dt className="text-muted">種類</dt>
-          <dd>有給休暇{row.unit === "half" && "・半日"}</dd>
+          <dd>{description(row)}</dd>
         </div>
-        <div className="col-span-2">
-          <dt className="text-muted">期間</dt>
-          <dd>
-            {period(row)}・{days.length * (row.unit === "half" ? 0.5 : 1)} 日
-          </dd>
-        </div>
-        <div className="col-span-2">
-          <dt className="text-muted">対象日</dt>
-          <dd>{days.map((d) => shortDate(d, true)).join("、")}</dd>
-        </div>
+        {row.workOn ? (
+          <>
+            <div>
+              <dt className="text-muted">{row.kind === "swap" ? "働く日" : "休日出勤日"}</dt>
+              <dd>{shortDate(fromDbDate(row.workOn), true)}</dd>
+            </div>
+            <div>
+              <dt className="text-muted">休む日</dt>
+              <dd>
+                {shortDate(
+                  days.find((d) => d !== fromDbDate(row.workOn!))!,
+                  true,
+                )}
+              </dd>
+            </div>
+            {row.warning && <p className="col-span-2 text-danger">{row.warning}</p>}
+          </>
+        ) : (
+          <>
+            <div className="col-span-2">
+              <dt className="text-muted">期間</dt>
+              <dd>{period(row)}</dd>
+            </div>
+            <div className="col-span-2">
+              <dt className="text-muted">対象日</dt>
+              <dd>{days.map((d) => shortDate(d, true)).join("、")}</dd>
+            </div>
+          </>
+        )}
         {row.reason && (
           <div className="col-span-2">
             <dt className="text-muted">理由</dt>
@@ -74,9 +93,10 @@ export default async function LeaveRequestPage({ params }: { params: Promise<{ i
         <Cancel
           id={id}
           revision={row.revision}
-          own={own && !row.cancellations.length && days[0]! > todayInJapan()}
+          own={own && !row.cancellations.length && row.changesFrom > todayInJapan()}
           company={company}
-          period={period(row)}
+          period={description(row) + "・" + period(row)}
+          label={row.kind === "swap" ? "振替を取り消す" : "取得を取り消す"}
         />
       )}
       <section className="mt-5 text-sm">

@@ -72,6 +72,7 @@ export function attendanceInput(row: AttendanceSummary): AttendanceInput {
   } = row;
   return {
     workedDays: row.workedDays,
+    ...(row.workedLeaveMinutes ? { workedLeaveMinutes: row.workedLeaveMinutes } : {}),
     scheduledOvertimeMinutes: row.scheduledOvertimeMinutes ?? 0,
     scheduledDays: Number(scheduledDays),
     attendedDays: Number(attendedDays),
@@ -207,6 +208,7 @@ function readRow(
   needs: Set<Field>,
   payType: "monthly" | "hourly" | "daily" = "monthly",
   registered = 0,
+  registeredMinutes = 0,
 ) {
   const errors: string[] = [];
   const empty = (key: Field) => cells(key).every((value) => !value.trim());
@@ -235,11 +237,14 @@ function readRow(
     paidLeaveDays: input.usePaidLeave && registered ? registered : sum("paidLeaveDays"),
     scheduledDays: 0,
     averageWorkMinutes: defaulted("averageWorkMinutes"),
-    paidLeaveMinutes: sum("paidLeaveMinutes"),
+    paidLeaveMinutes:
+      input.usePaidLeave && registeredMinutes ? registeredMinutes : sum("paidLeaveMinutes"),
     latenessMinutes: sum("latenessMinutes"),
     workedMinutes: empty("workedMinutes") ? null : sum("workedMinutes"),
     withinMinutes: sum("withinMinutes"),
     scheduledOvertimeMinutes: 0,
+    workedLeaveMinutes:
+      input.usePaidLeave && registeredMinutes && payType === "daily" ? registeredMinutes : 0,
     overtimeMinutes,
     over60Minutes: cells("over60Minutes").length
       ? sum("over60Minutes")
@@ -316,7 +321,8 @@ export async function previewAttendance(
     settings?.attendanceMapping,
   );
   const registered = new Map<string, number>();
-  if (!mapping.fields.paidLeaveDays.length) {
+  const registeredMinutes = new Map<string, number>();
+  if (!mapping.fields.paidLeaveDays.length || !mapping.fields.paidLeaveMinutes.length) {
     const company = await db.company.findFirst({
       select: { paidLeaveEnabled: true, attendanceEnabled: true },
     });
@@ -331,12 +337,25 @@ export async function previewAttendance(
             gte: toDbDate(period.start),
             lte: toDbDate(period.end > today ? today : period.end),
           },
-          leave: { in: ["paid_leave", "half_paid_leave"] },
+          OR: [
+            { leave: { in: ["paid_leave", "half_paid_leave"] } },
+            { leaveMinutes: { gt: 0 } },
+            { leave: "special_leave", specialLeavePaid: true },
+          ],
         },
-        select: { employeeId: true, leave: true },
+        select: { employeeId: true, leave: true, leaveMinutes: true },
       });
-      for (const day of days)
-        registered.set(day.employeeId, (registered.get(day.employeeId) ?? 0) + paidDays(day.leave));
+      for (const day of days) {
+        if (!mapping.fields.paidLeaveDays.length) {
+          const amount = day.leave === "special_leave" ? 1 : paidDays(day.leave);
+          registered.set(day.employeeId, (registered.get(day.employeeId) ?? 0) + amount);
+        }
+        if (!mapping.fields.paidLeaveMinutes.length)
+          registeredMinutes.set(
+            day.employeeId,
+            (registeredMinutes.get(day.employeeId) ?? 0) + (day.leaveMinutes ?? 0),
+          );
+      }
     }
   }
   const indices = new Map(headers.map((name, i) => [name, i]));
@@ -401,6 +420,7 @@ export async function previewAttendance(
             needs,
             employee?.payType,
             registered.get(employee?.id ?? ""),
+            registeredMinutes.get(employee?.id ?? ""),
           );
           if (!name) result.errors.unshift("従業員の名前が空です");
           else if (!employee) result.errors.unshift("台帳の従業員を選んでください");
@@ -409,6 +429,7 @@ export async function previewAttendance(
             i,
             name,
             registeredLeave: registered.get(employee?.id ?? "") ?? 0,
+            registeredMinutes: registeredMinutes.get(employee?.id ?? "") ?? 0,
             employeeId: employee?.id ?? null,
             employeeName: employee?.name ?? null,
             ...result,
@@ -429,10 +450,14 @@ export async function previewAttendance(
     mapping,
     step,
     open,
-    zeroFields:
-      options.usePaidLeave && rows.some((r) => r.registeredLeave)
-        ? zeroFields.filter((f) => f !== attendanceFields.paidLeaveDays)
-        : zeroFields,
+    zeroFields: zeroFields.filter(
+      (f) =>
+        !options.usePaidLeave ||
+        !(
+          (f === attendanceFields.paidLeaveDays && rows.some((r) => r.registeredLeave)) ||
+          (f === attendanceFields.paidLeaveMinutes && rows.some((r) => r.registeredMinutes))
+        ),
+    ),
     warnings,
     rows,
     skipped: data.length - active.length,
@@ -448,14 +473,17 @@ export async function previewAttendance(
         JSON.stringify([
           month,
           options.usePaidLeave ?? false,
-          rows.map(({ name, employeeId, attendance, target, registeredLeave }) => [
-            registeredLeave,
-            target,
-            wageKey(employees.find(({ id }) => id === employeeId)),
-            name,
-            employeeId,
-            fields.map((key) => (key === "employee" ? null : attendance[key])),
-          ]),
+          rows.map(
+            ({ name, employeeId, attendance, target, registeredLeave, registeredMinutes }) => [
+              registeredMinutes,
+              registeredLeave,
+              target,
+              wageKey(employees.find(({ id }) => id === employeeId)),
+              name,
+              employeeId,
+              fields.map((key) => (key === "employee" ? null : attendance[key])),
+            ],
+          ),
         ]),
       )
       .digest("hex"),
@@ -631,7 +659,7 @@ export function attendanceAdjustments(
   const detail = [
     ...(wage && calculation
       ? [
-          `${wage.payType === "hourly" ? "時給" : "日給"} ${yen(wage.unitPay)} × 基本給の対象 ${calculation.target.targetMinutes === null ? calculation.target.targetDays + " 日" : hours(calculation.target.targetMinutes)} = ${yen(calculation.basePay)}`,
+          `${wage.payType === "hourly" ? "時給" : "日給"} ${yen(wage.unitPay)} × 基本給の対象 ${calculation.target.targetMinutes === null ? calculation.target.targetDays + " 日" + (attendance.workedLeaveMinutes ? " − " + hours(attendance.workedLeaveMinutes) : "") : hours(calculation.target.targetMinutes)} = ${yen(calculation.basePay)}`,
           ...(calculation.paidLeave
             ? [
                 `有給休暇 ${[

@@ -1,5 +1,6 @@
 import {
   leaveBalance,
+  leaveAmount,
   increasedLeaveShortage,
   paidDays,
   proposeLeave,
@@ -16,7 +17,13 @@ import { SettingsError } from "./errors";
 export async function leaveCompany(db: Db) {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { id: true, paidLeaveEnabled: true, paidLeaveMonthDay: true, attendanceEnabled: true },
+    select: {
+      id: true,
+      paidLeaveEnabled: true,
+      hourlyLeaveEnabled: true,
+      paidLeaveMonthDay: true,
+      attendanceEnabled: true,
+    },
   });
   if (!company?.paidLeaveEnabled) throw new SettingsError("有給休暇を有効にしてください");
   return company;
@@ -30,6 +37,7 @@ function grantValue(g: LeaveGrant) {
     baseOn: fromDbDate(g.baseOn),
     expiresOn: fromDbDate(g.expiresOn),
     days: g.days,
+    dayMinutes: g.dayMinutes,
     statutoryDays: g.statutoryDays,
     source: leaveSource.parse(g.source),
     openingUsed: g.openingUsed,
@@ -46,12 +54,28 @@ export async function leaveRecordsByEmployee(db: Db, ids: string[]) {
       orderBy: { baseOn: "asc" },
     }),
     db.leaveRequest.findMany({
-      where: { employeeId, status: "pending", cancelOf: null },
-      select: { id: true, employeeId: true, dates: true, unit: true },
+      where: { employeeId, status: "pending", cancelOf: null, kind: "paid" },
+      select: {
+        id: true,
+        employeeId: true,
+        dates: true,
+        unit: true,
+        minutes: true,
+        dayMinutes: true,
+      },
     }),
     db.attendanceDay.findMany({
-      where: { employeeId, leave: { in: ["paid_leave", "half_paid_leave"] } },
-      select: { employeeId: true, workDate: true, leave: true },
+      where: {
+        employeeId,
+        OR: [{ leave: { in: ["paid_leave", "half_paid_leave"] } }, { leaveMinutes: { gt: 0 } }],
+      },
+      select: {
+        employeeId: true,
+        workDate: true,
+        leave: true,
+        leaveMinutes: true,
+        leaveDayMinutes: true,
+      },
     }),
   ]);
   const records = new Map(
@@ -66,15 +90,18 @@ export async function leaveRecordsByEmployee(db: Db, ids: string[]) {
   );
   for (const row of rows) records.get(row.employeeId)!.grants.push(grantValue(row));
   for (const day of days)
-    records
-      .get(day.employeeId)!
-      .uses.push({ date: fromDbDate(day.workDate), days: paidDays(day.leave) });
+    records.get(day.employeeId)!.uses.push({
+      date: fromDbDate(day.workDate),
+      days: paidDays(day.leave),
+      ...(day.leaveMinutes ? { minutes: day.leaveMinutes, dayMinutes: day.leaveDayMinutes } : {}),
+    });
   for (const request of requests)
     for (const date of request.dates)
       records.get(request.employeeId)!.pending.push({
         id: request.id,
         date: fromDbDate(date),
-        days: request.unit === "half" ? 0.5 : 1,
+        days: request.unit === "hour" ? 0 : request.unit === "half" ? 0.5 : 1,
+        ...(request.minutes ? { minutes: request.minutes, dayMinutes: request.dayMinutes } : {}),
       });
   return records;
 }
@@ -85,8 +112,12 @@ export async function leaveRecords(db: Db, employeeId: string) {
 
 type Records = Awaited<ReturnType<typeof leaveRecords>>;
 /** `remaining` is today's balance; `available` also takes off the planned and requested days. */
-export function reservedBalance({ grants, uses, pending }: Records, today: CalendarDate) {
-  const current = leaveBalance(grants, uses, today);
+export function reservedBalance(
+  { grants, uses, pending }: Records,
+  today: CalendarDate,
+  dayMinutes?: number,
+) {
+  const current = leaveBalance(grants, uses, today, today, dayMinutes);
   const all = [...uses, ...pending];
   const balance = leaveBalance(
     grants,
@@ -96,12 +127,19 @@ export function reservedBalance({ grants, uses, pending }: Records, today: Calen
       .map((u) => u.date)
       .sort()
       .at(-1) ?? today,
+    dayMinutes,
   );
   return {
     ...balance,
     grants: current.grants,
     remaining: current.remaining,
+    remainingMinutes: current.remainingMinutes,
     available: balance.remaining,
+    availableMinutes: balance.remainingMinutes,
+    plannedMinutes: uses
+      .filter((u) => u.date > today)
+      .reduce((sum, u) => sum + (u.minutes ?? 0), 0),
+    requestedMinutes: pending.reduce((sum, u) => sum + (u.minutes ?? 0), 0),
     pending,
     planned: uses.filter((u) => u.date > today).reduce((n, u) => n + u.days, 0),
     requested: pending.reduce((n, u) => n + u.days, 0),
@@ -149,19 +187,25 @@ export function leaveLimit(
   };
 }
 
-export async function assertLeaveAvailable(db: Db, employeeId: string, use: PaidUse) {
+export async function assertLeaveAvailable(
+  db: Db,
+  employeeId: string,
+  use: PaidUse,
+  dayMinutes: number,
+) {
   const records = await leaveRecords(db, employeeId);
   const today = todayInJapan();
-  const before = reservedBalance(records, today);
+  const before = reservedBalance(records, today, dayMinutes);
   const after = reservedBalance(
     { ...records, uses: [...records.uses.filter((u) => u.date !== use.date), use] },
     today,
+    dayMinutes,
   );
   assertNoNewShortage(before, after);
 }
 
-export function shortageMessage({ date, days }: PaidUse) {
-  return displayDate(date) + " の有給休暇が " + days + " 日不足します";
+export function shortageMessage({ date, days, minutes }: PaidUse) {
+  return displayDate(date) + " の有給休暇が " + leaveAmount(days, minutes) + "不足します";
 }
 
 export function assertNoNewShortage(

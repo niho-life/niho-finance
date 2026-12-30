@@ -137,3 +137,8 @@ it.each([
   const bytes = await renderPdf(<PayslipDocument payslip={data} />);
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
 });
+
+it("時間が残る人の控えを日と時間で表示する", () => {
+  const data = payslipData({ ...slip, leaveRemaining: { days: 3, minutes: 240 } });
+  expect(data.attendance).toEqual([{ label: "有休残日数", value: "3 日と 4 時間" }]);
+});

@@ -18,12 +18,20 @@ async function applicant() {
   return { actor, employeeId: actor.employeeId };
 }
 
-export async function previewLeave(input: { startsOn: string; endsOn: string; unit: string }) {
+export async function previewLeave(input: {
+  startsOn: string;
+  endsOn?: string;
+  unit: string;
+  kind: string;
+  workOn?: string;
+  minutes?: number;
+  specialLeaveTypeId?: string;
+}) {
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
     const { actor, employeeId } = await applicant();
-    return previewLeaveRequest(getPrismaClient(), actor, employeeId, { ...input, kind: "paid" });
+    return previewLeaveRequest(getPrismaClient(), actor, employeeId, input);
   });
 }
 

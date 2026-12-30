@@ -44,7 +44,15 @@ export function monthSummary(
         day.workDate < today ||
         (problem !== "missing_clock_out" && problem !== "missing_break_end"),
     );
-    if (checking || (!carry && day.source && !day.day.start && !day.day.leave && day.scheduled))
+    if (
+      checking ||
+      (!carry &&
+        day.source &&
+        !day.day.start &&
+        !day.day.leave &&
+        !day.day.leaveMinutes &&
+        day.scheduled)
+    )
       summary.check++;
     if (day.corrections.some((item) => item.status === "pending")) summary.pending++;
   }

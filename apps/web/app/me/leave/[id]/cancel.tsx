@@ -12,12 +12,14 @@ export function Cancel({
   own,
   company,
   period,
+  label,
 }: {
   id: string;
   revision: number;
   own: boolean;
   company: boolean;
   period: string;
+  label: string;
 }) {
   const reason = useId();
   const { pending, save, error } = useSave();
@@ -34,7 +36,7 @@ export function Cancel({
       )}
       {company && (
         <Editor
-          label="取得を取り消す"
+          label={label}
           submit="取り消す"
           description={period}
           onSave={(form) => cancelLeave(id, revision, form)}

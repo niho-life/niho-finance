@@ -12,6 +12,7 @@ import {
 } from "./attendance-actions";
 
 import {
+  leaveAmount,
   attendanceDays,
   attendanceMinutes,
   openItems,
@@ -239,25 +240,27 @@ export function AttendanceImport({
               <AttendanceColumns preview={preview} mapping={mapping} onChange={setMapping} />
             ) : (
               <>
-                {preview.rows.some((r) => r.registeredLeave > 0) && (
+                {preview.rows.some((r) => r.registeredLeave > 0 || r.registeredMinutes > 0) && (
                   <section className="grid gap-2">
                     <h3 className="font-bold">有給休暇</h3>
                     <ul className="divide-y divide-border rounded-card border border-border">
                       {preview.rows
-                        .filter((r) => r.registeredLeave > 0)
+                        .filter((r) => r.registeredLeave > 0 || r.registeredMinutes > 0)
                         .map((r) => (
                           <li
                             key={r.i}
                             className="flex flex-wrap justify-between gap-x-3 p-3 text-sm"
                           >
                             <span className="break-all font-bold">{r.employeeName}</span>
-                            <span className="num">{r.registeredLeave} 日</span>
+                            <span className="num">
+                              {leaveAmount(r.registeredLeave, r.registeredMinutes)}
+                            </span>
                           </li>
                         ))}
                     </ul>
                     <Checkbox
                       className="min-h-11"
-                      label="登録済みの有休日数を使う"
+                      label="登録済みの有休を使う"
                       checked={usePaidLeave}
                       onChange={(e) => {
                         const next = e.currentTarget.checked;

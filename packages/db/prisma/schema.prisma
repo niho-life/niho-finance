@@ -340,6 +340,8 @@ model Company {
   payablesEnabled               Boolean   @default(true) @map("payables_enabled")
   expenseRequestsEnabled        Boolean   @default(true) @map("expense_requests_enabled")
   paidLeaveEnabled Boolean @default(false) @map("paid_leave_enabled")
+  hourlyLeaveEnabled Boolean @default(false) @map("hourly_leave_enabled")
+  specialLeaveTypes SpecialLeaveType[]
   paidLeaveMonthDay String? @map("paid_leave_month_day")
   attendanceEnabled             Boolean   @default(false) @map("attendance_enabled")
   payrollEnabled                Boolean   @default(true) @map("payroll_enabled")
@@ -2591,6 +2593,7 @@ model AttendanceSummary {
   source                   AttendanceSummarySource @default(csv)
   workedDays               Int?                    @map("worked_days")
   paidLeaveDays            Decimal                 @default(0) @map("paid_leave_days") @db.Decimal(4, 1)
+  workedLeaveMinutes       Int                     @default(0) @map("worked_leave_minutes")
   paidLeaveMinutes         Int                     @default(0) @map("paid_leave_minutes")
   withinMinutes            Int                     @default(0) @map("within_minutes")
   workedMinutes            Int?                    @map("worked_minutes")
@@ -3500,7 +3503,22 @@ model AttendanceClosing {
   @@map("attendance_closing")
 }
 
+model SpecialLeaveType {
+  id String @id
+  companyId String @map("company_id")
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name String
+  paid Boolean
+  annualLimit Int? @map("annual_limit")
+  active Boolean @default(true)
+  days AttendanceDay[]
+  requests LeaveRequest[]
+  @@unique([companyId, name])
+  @@map("special_leave_type")
+}
+
 model LeaveGrant {
+  dayMinutes Int? @map("day_minutes")
   id String @id
   employeeId String @map("employee_id")
   baseOn DateTime @map("base_on") @db.Date
@@ -3525,6 +3543,11 @@ model LeaveGrant {
 }
 
 model AttendanceDay {
+  leaveMinutes Int @default(0) @map("leave_minutes")
+  leaveDayMinutes Int? @map("leave_day_minutes")
+  specialLeaveTypeId String? @map("special_leave_type_id")
+  specialLeaveType SpecialLeaveType? @relation(fields: [specialLeaveTypeId], references: [id], onDelete: Restrict)
+  specialLeavePaid Boolean? @map("special_leave_paid")
   attendanceCredit String? @map("attendance_credit")
   leave      AttendanceLeave?
   employeeId String              @map("employee_id")
@@ -3564,6 +3587,14 @@ enum LeaveRequestStatus {
 }
 
 model LeaveRequest {
+  minutes Int @default(0)
+  dayMinutes Int? @map("day_minutes")
+  specialLeaveTypeId String? @map("special_leave_type_id")
+  specialLeaveType SpecialLeaveType? @relation(fields: [specialLeaveTypeId], references: [id], onDelete: Restrict)
+  workOn DateTime? @map("work_on") @db.Date
+  priorWorkType AttendanceDayType? @map("prior_work_type")
+  priorRestType AttendanceDayType? @map("prior_rest_type")
+  holidayType AttendanceDayType? @map("holiday_type")
   id               String              @id
   employeeId       String              @map("employee_id")
   kind             String

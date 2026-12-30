@@ -1,6 +1,8 @@
 "use server";
 import {
   getPrismaClient,
+  requestLeave,
+  previewLeaveRequest,
   registerLeaveGrants,
   registerLeaveUse,
   cancelLeaveGrant,
@@ -10,7 +12,7 @@ import {
 } from "@niho-finance/db";
 import { isCalendarDate } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
-import { attempt, parseId } from "@/lib/action-result";
+import { attempt, parseId, formValues } from "@/lib/action-result";
 import { readHours } from "@/components/attendance/time";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 
@@ -47,6 +49,17 @@ export async function saveLeave(
                 weekdays: hours.weekdays,
               }
             : undefined,
+          form.has("hourly"),
+          form.getAll("special").map((key) => {
+            if (typeof key !== "string") throw new SettingsError("特別休暇を確認してください");
+            return {
+              id: get(key + "id") ? parseId(get(key + "id")) : undefined,
+              name: get(key + "name"),
+              paid: get(key + "paid") === "paid",
+              annualLimit: get(key + "limit") ? number(key + "limit") : null,
+              active: form.has(key + "active"),
+            };
+          }),
         );
         break;
       }
@@ -112,5 +125,35 @@ export async function saveLeave(
     }
     revalidatePath("/", "layout");
     return "保存しました";
+  });
+}
+
+export async function previewCompanyLeave(employeeId: string, input: unknown) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () =>
+    previewLeaveRequest(
+      getPrismaClient(),
+      await selfServiceIdentity(),
+      parseId(employeeId),
+      input,
+      true,
+    ),
+  );
+}
+
+export async function registerCompanyLeave(employeeId: string, form: FormData) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    await requestLeave(
+      getPrismaClient(),
+      await selfServiceIdentity(),
+      parseId(employeeId),
+      formValues(form),
+      true,
+    );
+    revalidatePath("/", "layout");
+    return "登録しました";
   });
 }

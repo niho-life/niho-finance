@@ -1,6 +1,7 @@
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import {
   paidDays,
+  leaveDayMinutes,
   applyPunch,
   attendanceLeaves,
   attendanceDayTypes,
@@ -189,65 +190,92 @@ export function setDayTypes(
 ) {
   return runInTransaction(db, async (tx) => {
     await authorize(tx, actor, "company");
-    const { employeeId } = input;
-    const employee = await lockEmployee(tx, employeeId);
-    const days = z
-      .array(
-        z.object({
-          workDate: z.iso.date().transform((date) => date as CalendarDate),
-          type: z.enum(attendanceDayTypes).nullable(),
-        }),
-      )
-      .min(1)
-      .parse(input.days);
-    if (new Set(days.map((row) => row.workDate)).size !== days.length)
-      throw new SettingsError("同じ日付の区分が重複しています");
-    const before = await tx.attendanceDayOverride.findMany({
-      where: { employeeId, workDate: { in: days.map((row) => toDbDate(row.workDate)) } },
-      select: { workDate: true, type: true },
+    await applyDayTypes(tx, input, actor);
+  });
+}
+
+export async function applyDayTypes(
+  tx: Tx,
+  input: Parameters<typeof setDayTypes>[1],
+  actor: Actor,
+  swapId?: string,
+) {
+  const { employeeId } = input;
+  const employee = await lockEmployee(tx, employeeId);
+  const days = z
+    .array(
+      z.object({
+        workDate: z.iso.date().transform((date) => date as CalendarDate),
+        type: z.enum(attendanceDayTypes).nullable(),
+      }),
+    )
+    .min(1)
+    .parse(input.days);
+  if (new Set(days.map((row) => row.workDate)).size !== days.length)
+    throw new SettingsError("同じ日付の区分が重複しています");
+  const before = await tx.attendanceDayOverride.findMany({
+    where: { employeeId, workDate: { in: days.map((row) => toDbDate(row.workDate)) } },
+    select: { workDate: true, type: true },
+  });
+  // Saving the hours of a day sends its type along, changed or not.
+  const changed = days.filter(
+    ({ workDate, type }) =>
+      (before.find((row) => fromDbDate(row.workDate) === workDate)?.type ?? null) !== type,
+  );
+  if (!changed.length) return;
+  const boundaries = await tx.attendanceClosing.findMany({
+    where: {
+      employeeId,
+      reopenedAt: null,
+      nextDayType: { not: null },
+      endsOn: { in: changed.map(({ workDate }) => toDbDate(addDays(workDate, -1))) },
+    },
+    select: { endsOn: true, nextDayType: true },
+  });
+  for (const { workDate, type } of changed) {
+    const prior = boundaries.find((c) => addDays(fromDbDate(c.endsOn), 1) === workDate);
+    if (prior && prior.nextDayType !== type)
+      throw new SettingsError(
+        "前の月の締めに、この日へ続く勤務があります。締めを解除してから変更してください",
+      );
+    await assertMonthOpen(tx, employeeId, workDate);
+    if (
+      await tx.leaveRequest.findFirst({
+        where: {
+          employeeId,
+          dates: { has: toDbDate(workDate) },
+          cancelOf: null,
+          status: { in: ["pending", "approved"] },
+          ...(swapId ? { id: { not: swapId } } : {}),
+        },
+      })
+    )
+      throw new SettingsError("休暇申請を確認してください");
+    const day = await getDay(tx, employeeId, workDate);
+    if (
+      paidDays(day?.leave ?? null) ||
+      day?.leaveMinutes ||
+      day?.specialLeaveTypeId ||
+      day?.leave === "compensatory_leave"
+    )
+      await checkPaidDay(tx, employee, workDate, type);
+  }
+  for (const { workDate, type } of changed) {
+    const key = { employeeId, workDate: toDbDate(workDate) };
+    const data = { type, updatedBy: actor.id };
+    await tx.attendanceDayOverride.upsert({
+      where: { employeeId_workDate: key },
+      create: { ...key, ...data },
+      update: data,
     });
-    // Saving the hours of a day sends its type along, changed or not.
-    const changed = days.filter(
-      ({ workDate, type }) =>
-        (before.find((row) => fromDbDate(row.workDate) === workDate)?.type ?? null) !== type,
-    );
-    if (!changed.length) return;
-    const boundaries = await tx.attendanceClosing.findMany({
-      where: {
-        employeeId,
-        reopenedAt: null,
-        nextDayType: { not: null },
-        endsOn: { in: changed.map(({ workDate }) => toDbDate(addDays(workDate, -1))) },
-      },
-      select: { endsOn: true, nextDayType: true },
-    });
-    for (const { workDate, type } of changed) {
-      const prior = boundaries.find((c) => addDays(fromDbDate(c.endsOn), 1) === workDate);
-      if (prior && prior.nextDayType !== type)
-        throw new SettingsError(
-          "前の月の締めに、この日へ続く勤務があります。締めを解除してから変更してください",
-        );
-      await assertMonthOpen(tx, employeeId, workDate);
-      if (paidDays((await getDay(tx, employeeId, workDate))?.leave ?? null))
-        await checkPaidDay(tx, employee, workDate, type);
-    }
-    for (const { workDate, type } of changed) {
-      const key = { employeeId, workDate: toDbDate(workDate) };
-      const data = { type, updatedBy: actor.id };
-      await tx.attendanceDayOverride.upsert({
-        where: { employeeId_workDate: key },
-        create: { ...key, ...data },
-        update: data,
-      });
-    }
-    await appendAuditLog(tx, {
-      actor: actor.email,
-      entity: "attendance_day_override",
-      entityId: employeeId,
-      action: "attendance_day_override.update",
-      before,
-      after: changed,
-    });
+  }
+  await appendAuditLog(tx, {
+    actor: actor.email,
+    entity: "attendance_day_override",
+    entityId: employeeId,
+    action: "attendance_day_override.update",
+    before,
+    after: changed,
   });
 }
 
@@ -489,6 +517,10 @@ const timestamp = z.iso
   .datetime({ offset: true })
   .transform((time) => new Date(time).toISOString());
 const workdaySchema = z.object({
+  leaveMinutes: z.number().int().positive().multipleOf(60).optional(),
+  leaveDayMinutes: z.number().int().positive().multipleOf(60).optional(),
+  specialLeavePaid: z.boolean().optional(),
+  specialLeaveTypeId: z.string().optional(),
   leave: z.enum(attendanceLeaves).nullable().optional(),
   start: timestamp.nullable(),
   end: timestamp.nullable(),
@@ -497,6 +529,12 @@ const workdaySchema = z.object({
 
 export function valueOf(row: AttendanceDay | null): Workday {
   return {
+    ...(row?.leaveMinutes
+      ? { leaveMinutes: row.leaveMinutes, leaveDayMinutes: row.leaveDayMinutes! }
+      : {}),
+    ...(row?.specialLeaveTypeId
+      ? { specialLeaveTypeId: row.specialLeaveTypeId, specialLeavePaid: row.specialLeavePaid! }
+      : {}),
     ...(row?.leave ? { leave: row.leave } : {}),
     start: row?.startAt?.toISOString() ?? null,
     end: row?.endAt?.toISOString() ?? null,
@@ -521,6 +559,10 @@ export async function writeDay(
   const key = { employeeId, workDate: toDbDate(workDate) };
   const data = {
     leave: day.leave ?? null,
+    leaveMinutes: day.leaveMinutes ?? 0,
+    leaveDayMinutes: day.leaveDayMinutes ?? null,
+    specialLeavePaid: day.specialLeavePaid ?? null,
+    specialLeaveTypeId: day.specialLeaveTypeId ?? null,
     ...(day.leave !== "absence" ? { attendanceCredit: null } : {}),
     startAt: day.start ? new Date(day.start) : null,
     endAt: day.end ? new Date(day.end) : null,
@@ -550,7 +592,15 @@ export async function validateDay(
   if (working && !day.end) allowed.push("missing_clock_out", "missing_break_end");
   if (
     (workDate > todayInJapan(now) &&
-      (!paidDays(day.leave ?? null) || day.start || day.end || day.breaks.length)) ||
+      (!(
+        paidDays(day.leave ?? null) ||
+        day.leaveMinutes ||
+        day.specialLeaveTypeId ||
+        day.leave === "compensatory_leave"
+      ) ||
+        day.start ||
+        day.end ||
+        day.breaks.length)) ||
     (day.start && todayInJapan(new Date(day.start)) !== workDate) ||
     dayProblems(day, { now }).some((problem) => !allowed.includes(problem))
   )
@@ -694,7 +744,18 @@ async function assertLeaveChange(
   current: AttendanceDay | null,
   after: Workday,
 ) {
-  if ((current?.leave ?? null) === (after.leave ?? null)) return;
+  const sameHours =
+    (current?.leaveMinutes ?? 0) === (after.leaveMinutes ?? 0) &&
+    (current?.leaveDayMinutes ?? null) === (after.leaveDayMinutes ?? null);
+  if (
+    !sameHours ||
+    after.specialLeaveTypeId !== undefined ||
+    after.specialLeavePaid !== undefined ||
+    (after.leaveMinutes && after.leave)
+  )
+    throw new SettingsError("休暇申請を確認してください");
+  const sameLeave = (current?.leave ?? null) === (after.leave ?? null);
+  if (sameLeave && !current?.specialLeaveTypeId && (!current?.endAt || after.end)) return;
   if (
     await tx.leaveRequest.findFirst({
       where: {
@@ -702,10 +763,17 @@ async function assertLeaveChange(
         dates: { has: toDbDate(workDate) },
         cancelOf: null,
         status: { in: ["pending", "approved"] },
+        ...(sameLeave && !current?.specialLeaveTypeId
+          ? { kind: "compensatory", workOn: toDbDate(workDate) }
+          : {}),
       },
     })
   )
     throw new SettingsError("休暇申請を確認してください");
+  if (after.leave === "special_leave" || after.leave === "compensatory_leave") {
+    if ((await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled)
+      throw new SettingsError("休暇申請から登録してください");
+  }
 }
 
 async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self") {
@@ -725,6 +793,16 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
   const current = await getDay(tx, employeeId, workDate);
   const dayRevision = current?.revision ?? 0;
   if (dayRevision !== input.expectedRevision) throw stale();
+  if (current?.leaveMinutes && !input.after.leave) {
+    input = {
+      ...input,
+      after: {
+        ...input.after,
+        leaveMinutes: current.leaveMinutes,
+        leaveDayMinutes: current.leaveDayMinutes!,
+      },
+    };
+  }
   await assertLeaveChange(tx, employeeId, workDate, current, input.after);
   if (onlyLeave && current?.startAt && !records(employee))
     throw new SettingsError("勤務の記録があります");
@@ -750,10 +828,15 @@ async function prepareChange(tx: Tx, input: DayInput, scope: "company" | "self")
     }
     if (scope === "self" || company?.attendanceEnabled) await checkPaidDay(tx, employee, workDate);
     if (scope === "self" && company?.paidLeaveEnabled)
-      await assertLeaveAvailable(tx, employeeId, {
-        date: workDate,
-        days: paidDays(after.leave ?? null),
-      });
+      await assertLeaveAvailable(
+        tx,
+        employeeId,
+        {
+          date: workDate,
+          days: paidDays(after.leave ?? null),
+        },
+        leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms)),
+      );
   }
   return {
     before: valueOf(current),
@@ -844,10 +927,15 @@ async function finishCorrection(
           if (
             (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
           )
-            await assertLeaveAvailable(tx, employeeId, {
-              date: workDate,
-              days: paidDays(after.leave ?? null),
-            });
+            await assertLeaveAvailable(
+              tx,
+              employeeId,
+              {
+                date: workDate,
+                days: paidDays(after.leave ?? null),
+              },
+              leaveDayMinutes(effectiveTerms(await settingsOf(tx), employee.workTerms)),
+            );
         }
         await writeDay(tx, employeeId, workDate, after, "correction", actor);
       },

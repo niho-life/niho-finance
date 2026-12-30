@@ -53,6 +53,7 @@ function fixture(
 }
 
 it("有休列がないときに登録日数を選び、CSV の有休列を優先する", async () => {
+  const findMany = vi.fn().mockResolvedValue([{ employeeId: "worker", leave: "half_paid_leave" }]);
   const db = {
     ...fixture().db,
     company: {
@@ -67,7 +68,7 @@ it("有休列がないときに登録日数を選び、CSV の有休列を優先
       }),
     },
     attendanceDay: {
-      findMany: vi.fn().mockResolvedValue([{ employeeId: "worker", leave: "half_paid_leave" }]),
+      findMany,
     },
   } as unknown as Db;
   const options = { choices, scheduledDays: 20 };
@@ -84,6 +85,12 @@ it("有休列がないときに登録日数を選び、CSV の有休列を優先
     { ...options, usePaidLeave: true },
   );
   expect(mapped.rows[0]?.attendance.paidLeaveDays).toBe(1);
+  findMany.mockResolvedValueOnce([
+    { employeeId: "worker", leave: null, leaveMinutes: 120 },
+    { employeeId: "worker", leave: "special_leave", specialLeavePaid: true },
+  ]);
+  const hours = await previewAttendance(db, month, csv, { ...options, usePaidLeave: true });
+  expect(hours.rows[0]?.attendance).toMatchObject({ paidLeaveDays: 1, paidLeaveMinutes: 120 });
 });
 
 it("新しい深夜列を聞き、使う列と使わない列を記憶する", async () => {

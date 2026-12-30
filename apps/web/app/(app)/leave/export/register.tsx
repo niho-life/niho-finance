@@ -1,4 +1,5 @@
 import { toCsv } from "@niho-finance/ledger";
+import { leaveAmount } from "@niho-finance/payroll";
 import { ReportDocument } from "@/lib/pdf/document";
 import { PdfTable, PdfCell, PdfRow } from "@/lib/pdf/table";
 import type { Person } from "../data";
@@ -18,12 +19,19 @@ export function registerRows(people: Pick<Person, "name" | "grants" | "history">
     );
     if (!bases.length && !uses.length) return [];
     const total = uses.reduce((sum, u) => sum + u.days, opening);
+    const minutes = uses.reduce((sum, u) => sum + (u.minutes ?? 0), 0);
     return [
       [
         person.name.trimStart(),
         bases.join("・"),
-        String(total),
-        uses.map((u) => u.date + (u.days === 0.5 ? "（半日）" : "")).join("、"),
+        minutes ? leaveAmount(total, minutes) : String(total),
+        uses
+          .map(
+            (u) =>
+              u.date +
+              (u.minutes ? "（" + u.minutes / 60 + "時間）" : u.days === 0.5 ? "（半日）" : ""),
+          )
+          .join("、"),
         opening ? String(opening) : "",
       ],
     ];
