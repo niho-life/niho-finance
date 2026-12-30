@@ -22,7 +22,7 @@ export default async function PreBookPage() {
   ]);
   const first = years[0];
   if (!company || !first || isFoundingYear(first, company.foundedOn))
-    redirect("/settings/fiscal-years");
+    redirect("/settings/handover");
   // The two years before the book, a year each and not before the founding date.
   const proposals: ({ no: number } & FiscalYearPeriod)[] = [];
   let next: { no: number; startDate: FiscalYearPeriod["startDate"] } = first;
@@ -42,7 +42,7 @@ export default async function PreBookPage() {
   }
   return (
     <>
-      <PageHeader title="導入前の期" back={{ href: "/settings/fiscal-years", label: "会計期間" }} />
+      <PageHeader title="導入前の期" back={{ href: "/settings/handover", label: "引き継ぎ" }} />
       <PreBookForm
         proposals={proposals}
         initial={company.preBookTax}

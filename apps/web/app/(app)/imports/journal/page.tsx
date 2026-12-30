@@ -10,7 +10,7 @@ export default async function JournalImportPage() {
   const first = await prisma.fiscalYear.findFirst({ orderBy: { no: "asc" } });
   return (
     <>
-      <PageHeader title="仕訳の引き継ぎ" back={{ href: "/imports", label: "明細の取込" }} />
+      <PageHeader title="仕訳の引き継ぎ" back={{ href: "/settings/handover", label: "引き継ぎ" }} />
       {current ? (
         <Result entry={current} />
       ) : first ? (

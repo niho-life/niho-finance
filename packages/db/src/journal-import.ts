@@ -754,6 +754,14 @@ async function plan(
   };
 }
 
+/** The last day of the entries in the file, offered as 切替日; `null` when it cannot be read. */
+export function journalFileLastDate(bytes: JournalImportFile["bytes"]): CalendarDate | null {
+  return parseJournalFile(bytes).entries.reduce<CalendarDate | null>(
+    (last, entry) => (last === null || entry.date > last ? entry.date : last),
+    null,
+  );
+}
+
 async function firstYear(db: Db) {
   const year = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
   if (!year) throw new SettingsError("最初の期がまだありません。初期設定から作ってください");

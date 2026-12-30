@@ -121,7 +121,13 @@ function ActionButton({
 // Rows
 // ---------------------------------------------------------------------------
 
-const PRIMARY_STEP_KEYS = new Set(["account", "default-wallets", "evidence", "first-expense"]);
+const PRIMARY_STEP_KEYS = new Set([
+  "handover",
+  "account",
+  "default-wallets",
+  "evidence",
+  "first-expense",
+]);
 
 function OpenStep({ step, primary = false }: { step: GuideStepView; primary?: boolean }) {
   return (
