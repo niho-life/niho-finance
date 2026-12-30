@@ -11,7 +11,12 @@ import {
   saveAttendanceAction,
 } from "./attendance-actions";
 
-import { attendanceDays, attendanceMinutes, type AttendanceMapping } from "@niho-finance/payroll";
+import {
+  attendanceDays,
+  attendanceMinutes,
+  openItems,
+  type AttendanceMapping,
+} from "@niho-finance/payroll";
 import { AttendanceColumns } from "./attendance-columns";
 import { AttendanceReview } from "./attendance-review";
 
@@ -50,6 +55,21 @@ export function AttendanceImport({
     (!preview.needs.scheduledDays || scheduledDays !== null) &&
     (!preview.needs.averageWorkMinutes || !!averageWorkMinutes);
   const [checked, setChecked] = useState(false);
+  const unsettled =
+    preview && mapping
+      ? openItems(
+          mapping,
+          preview.columns.map(({ name }) => name),
+          preview.decisions,
+          new Set(preview.columns.filter(({ numeric }) => numeric).map(({ name }) => name)),
+        )
+      : null;
+  const undecided = unsettled
+    ? unsettled.required.length +
+      unsettled.missing.length +
+      unsettled.ambiguous.length +
+      (unsettled.timeFormat ? 1 : 0)
+    : 0;
 
   function reset() {
     setFile(null);
@@ -108,9 +128,13 @@ export function AttendanceImport({
   function save() {
     if (!file) return;
     start(async () => {
-      const result = await saveAttendanceAction(month, formOf(file), options);
+      const result = await saveAttendanceAction(month, formOf(file), {
+        ...options,
+        confirmed: preview?.version,
+      });
       if (!result.ok) {
         setError(result.error);
+        setChecked(false);
         return;
       }
       await onImported(result.data.ids);
@@ -132,13 +156,20 @@ export function AttendanceImport({
         title="勤怠の集計を取り込む"
         footer={
           mapping && file ? (
-            <Button
-              variant="primary"
-              disabled={pending}
-              onClick={() => calculate(file, { ...options, mapping })}
-            >
-              この対応で確認する
-            </Button>
+            <>
+              {undecided > 0 ? (
+                <span role="status" className="self-center text-sm">
+                  決めていない項目 {undecided} 件
+                </span>
+              ) : null}
+              <Button
+                variant="primary"
+                disabled={pending || undecided > 0}
+                onClick={() => calculate(file, { ...options, mapping })}
+              >
+                この対応で確認する
+              </Button>
+            </>
           ) : preview && file ? (
             <>
               <Button
@@ -153,7 +184,7 @@ export function AttendanceImport({
               </Button>
               {!checked && ready ? (
                 <Button disabled={pending} onClick={() => calculate(file, options)}>
-                  入力を反映する
+                  内容を確認し直す
                 </Button>
               ) : null}
               <Button

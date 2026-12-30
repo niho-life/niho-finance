@@ -1,7 +1,36 @@
 import { useId } from "react";
 import { FormField, Input, Select } from "@/components/ui/form";
-import { attendanceLines } from "../../_components/attendance-summary";
+import { attendanceClock, type AttendanceInput } from "@niho-finance/payroll";
 import type { Preview } from "./attendance-import";
+
+/** Every value that decides the pay, so that the columns can be checked against the source. */
+function reviewLines(value: AttendanceInput) {
+  const days = (n: number) => (n < 0 ? "要確認" : `${n} 日`);
+  const time = attendanceClock;
+  return [
+    { label: "所定", value: value.scheduledDays ? days(value.scheduledDays) : "—" },
+    { label: "出勤", value: days(value.attendedDays) },
+    { label: "欠勤", value: days(value.absentDays) },
+    { label: "有休", value: days(value.paidLeaveDays) },
+    ...(value.paidLeaveMinutes
+      ? [{ label: "有休（時間）", value: time(value.paidLeaveMinutes) }]
+      : []),
+    {
+      label: "総労働時間",
+      value: value.workedMinutes === null ? "—" : time(value.workedMinutes),
+    },
+    { label: "法定内残業", value: time(value.withinMinutes) },
+    { label: "法定外残業", value: time(value.overtimeMinutes) },
+    ...(value.over60Minutes ? [{ label: "うち 60 時間超", value: time(value.over60Minutes) }] : []),
+    { label: "法定休日", value: time(value.holidayMinutes) },
+    { label: "深夜", value: time(value.nightMinutes) },
+    { label: "遅刻早退", value: time(value.latenessMinutes) },
+    {
+      label: "月平均所定",
+      value: value.averageWorkMinutes ? time(value.averageWorkMinutes) : "—",
+    },
+  ];
+}
 
 export function AttendanceReview({
   preview,
@@ -67,11 +96,11 @@ export function AttendanceReview({
         {preview.rows.map(({ i, name, employeeId, employeeName, attendance, errors, notices }) => (
           <li key={i} className="space-y-2 p-3 text-sm">
             <p className="break-all font-bold">
-              {name}
+              {name || `見出しの下 ${i + 1} 行目`}
               {employeeName && employeeName !== name ? ` → ${employeeName}` : ""}
             </p>
             <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-              {attendanceLines(attendance).map(({ label, value }) => (
+              {reviewLines(attendance).map(({ label, value }) => (
                 <div className="flex flex-wrap justify-between gap-x-1" key={label}>
                   <dt className="text-muted">{label}</dt>
                   <dd className="num">{value}</dd>
@@ -86,7 +115,7 @@ export function AttendanceReview({
             {notices.map((notice) => (
               <p key={notice}>{notice}</p>
             ))}
-            {(!employeeId || Object.hasOwn(choices, i)) && (
+            {name && (!employeeId || Object.hasOwn(choices, i)) && (
               <FormField label="台帳の従業員" htmlFor={`${id}-${i}`}>
                 <Select
                   id={`${id}-${i}`}

@@ -83,7 +83,7 @@ const dictionary: Record<Field, string[]> = {
     "有給取得日数",
   ],
   paidLeaveMinutes: ["有休時間", "有給時間", "時間有休", "時間有給", "時間単位有休"],
-  latenessMinutes: ["遅刻早退", "遅刻早退時間"],
+  latenessMinutes: ["遅刻早退", "遅刻早退時間", "遅刻早退（時間）"],
   withinMinutes: ["法定内残業", "法定内残業時間", "法定内時間外労働時間"],
   overtimeMinutes: [
     "法定外残業",
@@ -108,6 +108,26 @@ const known = new Set(
     "姓",
     "名",
     ...ATTENDANCE_COLUMNS,
+  ].map(columnKey),
+);
+
+/** Columns of these fields change the pay: one with data is never left out without asking. */
+const paidColumns = new Set(
+  [
+    ...(
+      [
+        "absentDays",
+        "paidLeaveDays",
+        "paidLeaveMinutes",
+        "latenessMinutes",
+        "withinMinutes",
+        "overtimeMinutes",
+        "over60Minutes",
+        "holidayMinutes",
+        "nightMinutes",
+      ] satisfies Field[]
+    ).flatMap((key) => dictionary[key]),
+    ...splitLate,
   ].map(columnKey),
 );
 
@@ -163,11 +183,12 @@ export function templateMapping(headers: string[]): AttendanceMapping | null {
   return { ...selected, timeFormat: "decimal" };
 }
 
-export function ambiguousHeaders(headers: string[], rows: string[][]): string[] {
+/** The columns with data that must be used or left out on purpose. */
+export function decisionHeaders(headers: string[], rows: string[][]): string[] {
   return headers.filter(
     (name, i) =>
-      !known.has(name) &&
-      /残業|時間外|休日|深夜|早出|超過/.test(name) &&
+      (paidColumns.has(name) ||
+        (!known.has(name) && /残業|時間外|休日|深夜|早出|超過/.test(name))) &&
       rows.some((row) => {
         const value = attendanceNumber(row[i] ?? "");
         return /[1-9]/.test(value);
@@ -178,6 +199,30 @@ export function ambiguousHeaders(headers: string[], rows: string[][]): string[] 
 export function needsTimeFormat(value: string) {
   const number = attendanceNumber(value);
   return /^\d+(?:\.\d+)?$/.test(number) && /[1-9]/.test(number);
+}
+
+/** What is left to decide before the rows can be read; the screen and the server share it. */
+export function openItems(
+  mapping: AttendanceMapping,
+  headers: readonly string[],
+  decisions: readonly string[],
+  numeric: ReadonlySet<string>,
+) {
+  const used = Object.values(mapping.fields).flat();
+  return {
+    required: requiredFields.filter((key) => !mapping.fields[key].length),
+    missing: fields.filter((key) => mapping.fields[key].some((name) => !headers.includes(name))),
+    ambiguous: decisions.filter((name) => !used.includes(name) && !mapping.ignored.includes(name)),
+    timeFormat:
+      mapping.timeFormat === null &&
+      timeFields.some((key) => mapping.fields[key].some((name) => numeric.has(name))),
+  };
+}
+
+export function sameMapping(a: AttendanceMapping | undefined, b: AttendanceMapping) {
+  const parts = ({ fields: chosen, ignored, timeFormat }: AttendanceMapping) =>
+    JSON.stringify([fields.map((key) => chosen[key]), [...ignored].sort(), timeFormat]);
+  return a !== undefined && parts(a) === parts(b);
 }
 
 export function doubleCountWarnings(

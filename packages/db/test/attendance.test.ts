@@ -39,7 +39,7 @@ function fixture(attendanceMapping: unknown = null) {
 it("新しい深夜列を聞き、使う列と使わない列を記憶する", async () => {
   const mapping = suggestMapping(["氏名", "労働日数", "深夜勤務時間"]);
   const bytes = encode(
-    "月の集計\n氏名,労働日数,深夜勤務時間,深夜残業時間,休日残業\n架空花子,19.5,1:00,0:20,0\n合計,19.5,1:00,0:20,0\n,0,0,0,0",
+    "月の集計\n氏名,労働日数,深夜勤務時間,深夜残業時間,休日残業\n架空花子,19.5,1:00,0:20,0\n合計（1 名）,19.5,1:00,0:20,0\n,0,0:00,-,0",
   );
   const { db, upsert } = fixture(mapping);
   const first = await previewAttendance(db, month, bytes, { choices });
@@ -83,7 +83,11 @@ it("不足する共通値・空の出勤日数・重複する従業員を拒否�
 it("ひな形で既定の対応を上書きせず、人数と変更の有無を監査する", async () => {
   const { db, upsert, audit } = fixture(suggestMapping(["氏名", "実働日数"]));
   const bytes = encode(ATTENDANCE_COLUMNS.join(",") + "\n架空 花子,20,19.5,0.5,0,1.5,0,0,0,160");
-  await saveAttendance(db, month, bytes, { choices }, { actor });
+  const { version } = await previewAttendance(db, month, bytes, { choices });
+  await expect(saveAttendance(db, month, bytes, { choices }, { actor })).rejects.toThrow(
+    "もう一度確認",
+  );
+  await saveAttendance(db, month, bytes, { choices, confirmed: version }, { actor });
   expect(upsert).toHaveBeenCalledTimes(1);
   expect(upsert.mock.calls[0]?.[0] as unknown).toMatchObject({ update: { overtimeMinutes: 90 } });
   expect(audit.mock.calls[0]?.[0] as unknown).toMatchObject({
@@ -99,4 +103,69 @@ it("見出しの差し替えは該当項目だけ再確認し、未知の列を�
   expect(result.open.missing).toEqual(["workedMinutes"]);
   expect(result.mapping.fields.overtimeMinutes).toEqual(["法定外残業"]);
   await expect(previewAttendance(db, month, bytes, { choices, mapping })).rejects.toThrow();
+});
+
+it("名前が空でも実績がある行は、読み飛ばさずに誤りにする", async () => {
+  const { db, upsert } = fixture();
+  const bytes = encode(
+    "氏名,出勤日数,法定外残業,部署\n架空 花子,20,1:00,営業\n,19,3:00,営業\n,39,4:00,合計",
+  );
+  const input = { choices, scheduledDays: 20 };
+  const result = await previewAttendance(db, month, bytes, input);
+  expect(result.skipped).toBe(1);
+  expect(result.rows.map(({ errors }) => errors)).toEqual([[], ["従業員の名前が空です"]]);
+  await expect(
+    saveAttendance(db, month, bytes, { ...input, confirmed: result.version }, { actor }),
+  ).rejects.toThrow("行の誤り");
+  expect(upsert).not.toHaveBeenCalled();
+});
+
+it("保存した対応に無い残業の列が増えたら、0 分にせず使い方を聞く", async () => {
+  const mapping = suggestMapping(["氏名", "出勤日数", "法定外残業"]);
+  const bytes = encode("氏名,出勤日数,法定外残業,法定内残業\n架空 花子,20,1:00,2:00");
+  const result = await previewAttendance(fixture(mapping).db, month, bytes, { choices });
+  expect(result).toMatchObject({ step: "mapping", open: { ambiguous: ["法定内残業"] } });
+  const template = encode(
+    ATTENDANCE_COLUMNS.join(",") + ",有休日数\n架空 花子,20,19,0,0,0,0,0,0,160,1",
+  );
+  const added = await previewAttendance(fixture(mapping).db, month, template, { choices });
+  expect(added).toMatchObject({
+    step: "mapping",
+    template: false,
+    open: { ambiguous: ["有休日数"], missing: [], timeFormat: false },
+  });
+});
+
+it("足し合わせた列の片方が無くなったら、残りの列を保って確かめる", async () => {
+  const mapping = suggestMapping(["氏名", "出勤日数", "遅刻時間", "早退時間"]);
+  const bytes = encode("氏名,出勤日数,遅刻時間,早退分\n架空 花子,20,0:30,0:15");
+  const { db } = fixture(mapping);
+  const result = await previewAttendance(db, month, bytes, { choices });
+  expect(result.step).toBe("mapping");
+  expect(result.mapping.fields.latenessMinutes).toEqual(["遅刻時間", "早退時間"]);
+  const next = await previewAttendance(db, month, bytes, {
+    choices,
+    scheduledDays: 20,
+    mapping: {
+      ...result.mapping,
+      fields: { ...result.mapping.fields, latenessMinutes: ["遅刻時間", "早退分"] },
+    },
+  });
+  expect(next.rows[0]?.attendance.latenessMinutes).toBe(45);
+});
+
+it("確認した後に給与の設定が変わったら保存しない", async () => {
+  const { db, upsert } = fixture();
+  const bytes = encode("氏名,出勤日数,法定外残業,総労働時間\n架空 花子,20,2:00,");
+  const input = { choices, scheduledDays: 20 };
+  const { version, rows } = await previewAttendance(db, month, bytes, input);
+  expect(rows[0]?.attendance).toMatchObject({ averageWorkMinutes: 9600, workedMinutes: null });
+  vi.mocked(db.payrollSettings.findUnique).mockResolvedValue({
+    weekdays: [1, 2, 3, 4, 5],
+    averageWorkMinutes: 10_800,
+  } as never);
+  await expect(
+    saveAttendance(db, month, bytes, { ...input, confirmed: version }, { actor }),
+  ).rejects.toThrow("もう一度確認");
+  expect(upsert).not.toHaveBeenCalled();
 });

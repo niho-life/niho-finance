@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { decodeCsvBytes, parseCsvTable } from "@niho-finance/importers";
 import {
   ATTENDANCE_COLUMNS,
@@ -5,12 +6,14 @@ import {
   attendanceNotices,
   attendanceFields,
   attendanceHeaders,
-  ambiguousHeaders,
+  decisionHeaders,
   doubleCountWarnings,
   fields,
   headerRow,
   needsTimeFormat,
+  openItems,
   requiredFields,
+  sameMapping,
   suggestMapping,
   templateMapping,
   timeFields,
@@ -90,6 +93,8 @@ const inputSchema = z.strictObject({
   mapping: mappingSchema.optional(),
   scheduledDays: z.number().min(0).max(31).multipleOf(0.5).optional(),
   averageWorkMinutes: z.number().int().min(1).max(MINUTES_PER_MONTH).optional(),
+  /** `version` of the preview the user confirmed. */
+  confirmed: z.string().max(64).optional(),
 });
 
 async function employeesOf(db: Db, month: YearMonth) {
@@ -105,31 +110,38 @@ async function employeesOf(db: Db, month: YearMonth) {
 }
 
 const nameKey = (name: string) => name.normalize("NFKC").trim().replace(/\s+/g, " ");
-function mappingFor(headers: string[], explicit: AttendanceMapping | undefined, stored: unknown) {
-  const template = templateMapping(headers);
-  const previous = mappingSchema.safeParse(stored).data;
-  const mapping = explicit ?? template ?? previous ?? suggestMapping(headers);
-  const missing: Field[] = [];
-  if (
-    explicit &&
-    [...Object.values(explicit.fields).flat(), ...explicit.ignored].some(
-      (name) => !headers.includes(name),
-    )
-  )
+const TOTAL_ROW = /^(?:総?合計|総計|小計|平均|計$)/;
+/** A row without a name is a gap only when it has no data, or is labelled as a total. */
+const isGap = (row: string[]) =>
+  row.some((value) => TOTAL_ROW.test(nameKey(value))) ||
+  row.every((value) => /^[\s0:.,\-ー—日時間分h]*$/i.test(value.normalize("NFKC")));
+
+function mappingFor(
+  headers: string[],
+  decisions: string[],
+  explicit: AttendanceMapping | undefined,
+  stored: unknown,
+) {
+  const inFile = (name: string) => headers.includes(name);
+  const usedOf = (mapping: AttendanceMapping) => Object.values(mapping.fields).flat();
+  if (explicit && ![...usedOf(explicit), ...explicit.ignored].every(inFile))
     throw new SettingsError("CSV にある列を選んでください");
-  if (mapping === previous && previous) {
-    for (const key of fields) {
-      if (previous.fields[key].some((name) => !headers.includes(name))) {
-        previous.fields[key] = [];
-        missing.push(key);
-      }
-    }
-    previous.ignored = previous.ignored.filter((name) => headers.includes(name));
-  }
-  const used = Object.values(mapping.fields).flat();
+  const standard = templateMapping(headers);
+  // A template with columns added is mapped like any other file, so the added ones are asked for.
+  const template = !!standard && decisions.every((name) => usedOf(standard).includes(name));
+  const previous = mappingSchema.safeParse(stored).data;
+  if (previous) previous.ignored = previous.ignored.filter(inFile);
+  // A stored column that is gone stays in the mapping until the user replaces or removes it.
+  const mapping =
+    explicit ??
+    (template ? standard : null) ??
+    (previous && (!standard || usedOf(previous).every(inFile)) ? previous : null) ??
+    standard ??
+    suggestMapping(headers);
+  const used = usedOf(mapping);
   if (mapping.ignored.some((name) => used.includes(name)))
     throw new SettingsError("使う列と使わない列を確かめてください");
-  return { mapping, missing, template: !!template, used };
+  return { mapping, template };
 }
 
 type ImportInput = z.infer<typeof inputSchema>;
@@ -168,7 +180,7 @@ function readRow(
     averageWorkMinutes: defaulted("averageWorkMinutes"),
     paidLeaveMinutes: sum("paidLeaveMinutes"),
     latenessMinutes: sum("latenessMinutes"),
-    workedMinutes: cells("workedMinutes").length ? sum("workedMinutes") : null,
+    workedMinutes: empty("workedMinutes") ? null : sum("workedMinutes"),
     withinMinutes: sum("withinMinutes"),
     overtimeMinutes,
     over60Minutes: cells("over60Minutes").length
@@ -227,24 +239,19 @@ export async function previewAttendance(
     db.attendanceAlias.findMany(),
     db.payrollSettings.findUnique({ where: { id: 1 } }),
   ]);
-  const { mapping, missing, template, used } = mappingFor(
+  const decisions = decisionHeaders(headers, data);
+  const { mapping, template } = mappingFor(
     headers,
+    decisions,
     options.mapping,
     settings?.attendanceMapping,
   );
-
-  const ambiguousColumns = ambiguousHeaders(headers, data);
-  const ambiguous = ambiguousColumns.filter(
-    (name) => !used.includes(name) && !mapping.ignored.includes(name),
-  );
-  const required = requiredFields.filter((key) => !mapping.fields[key].length);
   const indices = new Map(headers.map((name, i) => [name, i]));
   const cells = (row: string[], key: Field) =>
     mapping.fields[key].map((name) => row[indices.get(name)!] ?? "");
-  const names = data.map((row) => nameKey(cells(row, "employee").join(" ")));
   const active = data.flatMap((row, i) => {
-    const name = names[i];
-    return name && !["合計", "総計", "平均", "計"].includes(name) ? [{ row, i, name }] : [];
+    const name = nameKey(cells(row, "employee").join(" "));
+    return (name ? TOTAL_ROW.test(name) : isGap(row)) ? [] : [{ row, i, name }];
   });
   const columns = headers.map((name, i) => ({
     name,
@@ -252,14 +259,14 @@ export async function previewAttendance(
     first: active[0]?.row[i]?.slice(0, 40) ?? "",
     numeric: active.some(({ row }) => needsTimeFormat(row[i] ?? "")),
   }));
-  const timeFormat =
-    mapping.timeFormat === null &&
-    timeFields.some((key) =>
-      mapping.fields[key].some((name) => columns[indices.get(name)!]?.numeric),
-    );
-  const open = { required, missing, ambiguous, timeFormat };
+  const open = openItems(
+    mapping,
+    headers,
+    decisions,
+    new Set(columns.filter(({ numeric }) => numeric).map(({ name }) => name)),
+  );
   const step =
-    required.length || missing.length || ambiguous.length || timeFormat
+    open.required.length || open.missing.length || open.ambiguous.length || open.timeFormat
       ? ("mapping" as const)
       : ("review" as const);
   const zeroFields = fields
@@ -300,7 +307,8 @@ export async function previewAttendance(
             { ...options, averageWorkMinutes },
             needs,
           );
-          if (!employee) result.errors.unshift("台帳の従業員を選んでください");
+          if (!name) result.errors.unshift("従業員の名前が空です");
+          else if (!employee) result.errors.unshift("台帳の従業員を選んでください");
           if (name.length > 200) result.errors.push("従業員の名前を 200 字以内にしてください");
           return {
             i,
@@ -333,8 +341,21 @@ export async function previewAttendance(
       scheduledDays: needs.has("scheduledDays"),
       averageWorkMinutes: needs.has("averageWorkMinutes") && !settings?.averageWorkMinutes,
     },
-    ambiguousHeaders: ambiguousColumns,
+    decisions,
     template,
+    // What the user confirms: saving stops when the settings or an alias changed it meanwhile.
+    version: createHash("sha256")
+      .update(
+        JSON.stringify([
+          month,
+          rows.map(({ name, employeeId, attendance }) => [
+            name,
+            employeeId,
+            fields.map((key) => (key === "employee" ? null : attendance[key])),
+          ]),
+        ]),
+      )
+      .digest("hex"),
     workdays: {
       previous: month === "0001-01" ? null : workdays(shiftYearMonth(month, -1), weekdays),
       current: workdays(month, weekdays),
@@ -353,7 +374,7 @@ export async function saveAttendance(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const options = inputSchema.parse(input);
-    const { month, rows, step, needs, mapping, template } = await previewAttendance(
+    const { month, rows, step, needs, mapping, template, version } = await previewAttendance(
       tx,
       monthInput,
       bytes,
@@ -371,6 +392,11 @@ export async function saveAttendance(
     if (rows.some(({ errors, employeeId }) => errors.length || !employeeId)) {
       throw new SettingsError("勤怠の行の誤りを直してから取り込んでください");
     }
+    if (options.confirmed !== version) {
+      throw new SettingsError(
+        "確認した後に、給与の設定か従業員の対応が変わりました。内容をもう一度確認してください",
+      );
+    }
     for (const { name, employeeId, employeeName, attendance } of rows) {
       if (!employeeId) continue;
       await tx.attendanceSummary.upsert({
@@ -387,7 +413,7 @@ export async function saveAttendance(
     }
     const settings = await tx.payrollSettings.findUnique({ where: { id: 1 } });
     const previous = mappingSchema.safeParse(settings?.attendanceMapping).data;
-    const mappingChanged = !template && JSON.stringify(previous) !== JSON.stringify(mapping);
+    const mappingChanged = !template && !sameMapping(previous, mapping);
     const update = {
       ...(mappingChanged ? { attendanceMapping: { ...mapping } } : {}),
       ...(needs.averageWorkMinutes && !settings?.averageWorkMinutes

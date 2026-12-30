@@ -46,7 +46,8 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
     step: "mapping",
     columns: names.map((name) => ({ name, values: ["1.30"], first: "1.30", numeric: true })),
     open: { ambiguous: ["残業時間", "深夜残業時間"], timeFormat: true, missing: [] },
-    ambiguousHeaders: ["残業時間", "深夜残業時間"],
+    decisions: ["残業時間", "深夜残業時間"],
+    version: "confirmed",
     needs: { scheduledDays: false, averageWorkMinutes: false },
     workdays: {},
     zeroFields: [],
@@ -78,6 +79,11 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
               overtimeMinutes: 90,
               nightMinutes: 0,
               holidayMinutes: 0,
+              latenessMinutes: 0,
+              over60Minutes: 0,
+              paidLeaveMinutes: 0,
+              scheduledDays: 20,
+              averageWorkMinutes: 9600,
             },
             errors: [],
             notices: [],
@@ -97,6 +103,7 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
         new File(["csv"], "test.csv", { type: "text/csv" }),
       ),
     );
+    expect(host.textContent).toContain("決めていない項目 3 件");
     await select("残業時間", "overtimeMinutes");
     await select("深夜残業時間", "ignore");
     await select("時間の読み方", "clock");
@@ -111,7 +118,9 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
     await act(() => user.click(host.querySelector('[aria-label="法定外残業から残業時間を外す"]')!));
     await select("法定外残業", "残業時間");
     await click("この対応で確認する");
+    expect(host.textContent).toContain("法定外残業1:30");
     await click("1 人分を取り込む");
+    expect(save.mock.lastCall?.[2] as unknown).toMatchObject({ confirmed: "confirmed" });
     expect(imported).toHaveBeenCalledWith(["worker"]);
   } finally {
     act(() => root.unmount());

@@ -964,6 +964,16 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     await expect(result).rejects.toBe(rollback);
   });
 
+  async function importAttendance(
+    db: Parameters<typeof previewAttendance>[0],
+    month: string,
+    bytes: Uint8Array,
+    input: object,
+  ) {
+    const { version } = await previewAttendance(db, month, bytes, input);
+    return saveAttendance(db, month, bytes, { ...input, confirmed: version }, { actor });
+  }
+
   it("imports three monthly layouts, remembers the mapping and rolls back failures", async () => {
     const rollback = new Error("ROLLBACK_ATTENDANCE");
     const encode = (text: string) => new TextEncoder().encode(text);
@@ -1015,7 +1025,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
             Object.assign(mapping, fresh.mapping);
           }
           mapping.timeFormat = format;
-          await saveAttendance(tx, month, bytes, { ...options, mapping }, { actor });
+          await importAttendance(tx, month, bytes, { ...options, mapping });
           const saved = attendanceInput(
             await tx.attendanceSummary.findUniqueOrThrow({
               where: { payMonth_employeeId: { payMonth: month, employeeId } },
@@ -1050,7 +1060,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         const before = await tx.payrollSettings.findUniqueOrThrow({ where: { id: 1 } });
         expect(before.averageWorkMinutes).toBe(9600);
         const template = encode(ATTENDANCE_COLUMNS.join(",") + "\nA7,20,20,0,0,1,0,0,0,160");
-        await saveAttendance(tx, "2027-04", template, { choices: {} }, { actor });
+        await importAttendance(tx, "2027-04", template, { choices: {} });
         expect(await tx.payrollSettings.findUniqueOrThrow({ where: { id: 1 } })).toEqual(before);
         const bad = encode(
           ATTENDANCE_COLUMNS.join(",") +
@@ -1072,7 +1082,7 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
     expect(
       (await previewAttendance(prisma, month, csv, { choices: {} })).rows[0]?.errors,
     ).toContain("台帳の従業員を選んでください");
-    await saveAttendance(prisma, month, csv, { choices: { "0": employeeId } }, { actor });
+    await importAttendance(prisma, month, csv, { choices: { "0": employeeId } });
     expect((await previewAttendance(prisma, month, csv, { choices: {} })).rows[0]).toMatchObject({
       employeeId,
       attendance: { overtimeMinutes: 390 },

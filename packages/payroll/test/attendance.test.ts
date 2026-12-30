@@ -6,8 +6,10 @@ import {
   attendanceNotices,
   attendanceDays,
   attendanceHeaders,
+  openItems,
+  sameMapping,
   suggestMapping,
-  ambiguousHeaders,
+  decisionHeaders,
   headerRow,
   doubleCountWarnings,
   type TimeFormat,
@@ -212,11 +214,41 @@ describe("列の対応", () => {
       over60Minutes: ["60時間超(時間)"],
     });
     expect(
-      ambiguousHeaders(headers, [
+      decisionHeaders(headers, [
         ["", "", "", "", "0", "0:00", "", "0:05", ""],
         ["", "", "", "", "1", "", "", "0", "0"],
       ]),
     ).toEqual(["残業時間", "深夜残業時間"]);
+  });
+  it("前回の列が無いまま、または新しい列を決めないまま進めない", () => {
+    const mapping = suggestMapping(["氏名", "出勤日数", "遅刻時間", "早退時間"]);
+    const headers = ["氏名", "出勤日数", "遅刻時間", "法定内残業"];
+    expect(openItems(mapping, headers, ["遅刻時間", "法定内残業"], new Set(["遅刻時間"]))).toEqual({
+      required: [],
+      missing: ["latenessMinutes"],
+      ambiguous: ["法定内残業"],
+      timeFormat: true,
+    });
+    mapping.fields.latenessMinutes = ["遅刻時間"];
+    mapping.fields.withinMinutes = ["法定内残業"];
+    mapping.timeFormat = "decimal";
+    expect(openItems(mapping, headers, ["遅刻時間", "法定内残業"], new Set())).toEqual({
+      required: [],
+      missing: [],
+      ambiguous: [],
+      timeFormat: false,
+    });
+  });
+  it("対応は、項目と使わない列の並び順によらず比べる", () => {
+    const mapping = { ...suggestMapping(["氏名", "出勤日数"]), ignored: ["残業", "早出"] };
+    const stored = {
+      timeFormat: null,
+      ignored: ["早出", "残業"],
+      fields: Object.fromEntries(Object.entries(mapping.fields).reverse()) as typeof mapping.fields,
+    };
+    expect(sameMapping(stored, mapping)).toBe(true);
+    expect(sameMapping({ ...stored, timeFormat: "clock" }, mapping)).toBe(false);
+    expect(sameMapping(undefined, mapping)).toBe(false);
   });
   it("括弧書きと全行の合計を警告する", () => {
     const headers = attendanceHeaders(["残業", "残業（深夜）", "早出"]);

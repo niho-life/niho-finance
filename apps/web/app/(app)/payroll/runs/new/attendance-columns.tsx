@@ -6,6 +6,7 @@ import {
   timeFields,
   needsTimeFormat,
   requiredFields,
+  suggestMapping,
   type Field,
   type AttendanceMapping,
   type TimeFormat,
@@ -43,7 +44,9 @@ export function AttendanceColumns({
       ...mapping,
       fields: { ...mapping.fields, [key]: mapping.fields[key].filter((value) => value !== name) },
     });
-  const unresolved = preview.ambiguousHeaders.filter((name) => !selected.includes(name));
+  const names = preview.columns.map(({ name }) => name);
+  const gone = selected.some((name) => !names.includes(name));
+  const unresolved = preview.decisions.filter((name) => !selected.includes(name));
   const timeColumns = timeFields
     .flatMap((key) => mapping.fields[key])
     .map((name) => preview.columns.find((column) => column.name === name));
@@ -52,6 +55,14 @@ export function AttendanceColumns({
   return (
     <div className="space-y-4">
       <h3 className="font-bold">列の対応</h3>
+      {gone && (
+        <div className="space-y-2 text-sm">
+          <p>前回の列の一部が、この CSV にありません。代わりの列を足し、無い列を外してください</p>
+          <Button size="sm" onClick={() => onChange(suggestMapping(names))}>
+            この CSV の見出しから選び直す
+          </Button>
+        </div>
+      )}
       <div className="divide-y divide-border">
         {fields.map((key) => (
           <div
@@ -63,9 +74,6 @@ export function AttendanceColumns({
               {requiredFields.includes(key) && (
                 <span className="ml-1 text-xs font-normal text-muted">必須</span>
               )}
-              {preview.open.missing.includes(key) && (
-                <span className="block text-xs text-muted">列が変わりました</span>
-              )}
             </label>
             <div className="min-w-0 space-y-1">
               {mapping.fields[key].map((name) => (
@@ -73,7 +81,12 @@ export function AttendanceColumns({
                   key={name}
                   className="flex items-center justify-between gap-1 rounded-lg border border-border px-2"
                 >
-                  <span className="break-all">{name}</span>
+                  <span className="break-all">
+                    {name}
+                    {names.includes(name) ? null : (
+                      <span className="ml-1 text-xs text-danger">この CSV にありません</span>
+                    )}
+                  </span>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -108,7 +121,7 @@ export function AttendanceColumns({
         <section className="space-y-2">
           <h3 className="font-bold">使い方を決める列</h3>
           <p className="text-sm">
-            残業や深夜の数え方はサービスで違います。給与規程に合う項目を選んでください
+            残業や深夜の数え方はサービスで違います。給与規程に合う項目を選んでください。
           </p>
           {unresolved.map((name, i) => (
             <FormField
