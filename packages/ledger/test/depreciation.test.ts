@@ -20,7 +20,10 @@ import {
   MAX_DEPRECIATION_ROWS,
   monthPeriodEnd,
   planDeferredAmortization,
+  carriedRevisedBase,
+  planCarriedDeferredAmortization,
   planDepreciation,
+  previewCarriedDepreciation,
   specialSmallAssetCap,
   specialSmallAssetLimit,
   suggestDepreciationMethod,
@@ -540,6 +543,8 @@ describe("償却方法の提案と検査 (§5.1, §5.4)", () => {
     [400_000n, "2026-12-10", "1510", "declining_balance"],
     [400_000n, "2026-12-10", "1520", "straight_line"],
     [400_000n, "2026-12-10", "1500", "straight_line"],
+    [400_000n, "2016-04-01", "1500", "straight_line"],
+    [400_000n, "2016-03-31", "1500", "declining_balance"],
     [299_999n, "2026-03-31", "1510", "immediate"],
     [300_000n, "2026-03-31", "1510", "declining_balance"],
     [250_000n, "2029-04-01", "1510", "declining_balance"],
@@ -731,5 +736,171 @@ describe("繰延資産 (§6)", () => {
         "five_years",
       ),
     ).toBe(46_750n);
+  });
+});
+
+it("創立費の支出から20か月で引き継ぎ、帳簿内の支出と別に償却する", () => {
+  const carried = { cost: 600000n, amortizedBefore: 200000n, startDate: "2024-08-01" } as const;
+  const book = [{ amount: 60000n, date: "2026-10-01" }] as const;
+  const first = { endDate: "2027-03-31" } as const;
+  expect(planCarriedDeferredAmortization(carried, book, [], first)).toEqual({
+    fiveYears: 126000n,
+    full: 460000n,
+  });
+  expect(
+    planCarriedDeferredAmortization(carried, book, [{ ...first, amount: 126000n }], {
+      endDate: "2028-03-31",
+    }),
+  ).toEqual({ fiveYears: 132000n, full: 334000n });
+  expect(
+    planCarriedDeferredAmortization(carried, book, [{ ...first, amount: 460000n }], {
+      endDate: "2028-03-31",
+    }),
+  ).toEqual({ fiveYears: 0n, full: 0n });
+});
+
+it("翌期の支出は、前期の全額償却の割り振りを変えない", () => {
+  const carried = { cost: 600000n, amortizedBefore: 240000n, startDate: "2024-04-01" } as const;
+  const book = [
+    { amount: 60000n, date: "2026-04-01" },
+    { amount: 1500000n, date: "2027-04-01" },
+  ] as const;
+  expect(
+    planCarriedDeferredAmortization(carried, book, [{ endDate: "2027-03-31", amount: 420000n }], {
+      endDate: "2028-03-31",
+    }),
+  ).toEqual({ fiveYears: 564000n, full: 1500000n });
+});
+
+describe("期首からの償却", () => {
+  const years = marchYears(2022, 8);
+  const tool = {
+    method: "declining_balance",
+    cost: 600000n,
+    acquisitionDate: "2022-04-01",
+    usefulLifeYears: 4,
+  } as const;
+  it.each([
+    ["declining_balance", 4, 2],
+    ["declining_balance", 4, 3],
+    ["declining_balance", 4, 4],
+    ["straight_line", 5, 2],
+  ] as const)("%s %i 年の %i 期後からの全行が一致する", (method, usefulLifeYears, offset) => {
+    const asset = { ...tool, method, usefulLifeYears };
+    const before = years[offset]!.startDate;
+    const full = planDepreciation(asset, years);
+    const preview = previewCarriedDepreciation(asset, before);
+    expect(
+      planDepreciation(asset, years.slice(offset), { carried: { before, ...preview } }),
+    ).toEqual(full.slice(offset));
+    expect(full.at(-1)?.closing).toBe(1n);
+  });
+  it("短い期、償却不足と備忘価額", () => {
+    const before = "2026-11-02";
+    const asset = { ...tool, method: "straight_line" as const, usefulLifeYears: 5 };
+    const plan = (accumulated: bigint) =>
+      planDepreciation(asset, [FIRST_YEAR], { carried: { before, accumulated }, project: true });
+    expect(plan(100000n)[0]).toMatchObject({ opening: 500000n, amount: 50000n });
+    expect(plan(100000n).at(-1)?.closing).toBe(1n);
+    expect(plan(599999n)[0]?.amount).toBe(0n);
+    expect(plan(599998n)[0]?.amount).toBe(1n);
+    expect(() => plan(600000n)).toThrow();
+  });
+  it("改定後の期首簿価と改定取得価額を区別する", () => {
+    const asset = { ...tool, usefulLifeYears: 5 };
+    const before = "2026-04-01";
+    const preview = previewCarriedDepreciation(asset, before);
+    expect(preview.revisedBase).toBe(129600n);
+    expect(
+      planDepreciation(asset, years.slice(4), { carried: { before, ...preview } })[0],
+    ).toMatchObject({ opening: 64800n, amount: 64799n, revised: true });
+  });
+  it("改定取得価額は、償却の累計が計算と合うときだけ推定する", () => {
+    const asset = { ...tool, usefulLifeYears: 5 };
+    const before = "2026-04-01";
+    const revised = (accumulated: bigint) => carriedRevisedBase(asset, before, accumulated);
+    expect(revised(535200n)).toEqual({ base: 129600n, unclear: false });
+    // 償却不足: 簿価 300,000 円 × 40% は保証額 64,800 円以上なので、まだ切り替わらない。
+    expect(revised(300000n)).toEqual({ base: null, unclear: false });
+    const plan = (accumulated: bigint, revisedBase?: bigint) =>
+      planDepreciation(asset, years.slice(4), { carried: { before, accumulated, revisedBase } })[0];
+    expect(plan(300000n)).toMatchObject({ amount: 120000n, revised: false });
+    expect(revised(500000n)).toEqual({ base: null, unclear: true });
+    expect(() => plan(535200n, 30000n)).toThrow();
+  });
+  it.each([1, 2])("一括の %i 期後", (offset) => {
+    const asset = {
+      ...tool,
+      method: "lump_sum_3y" as const,
+      cost: 180001n,
+      acquisitionDate: "2022-10-01" as const,
+    };
+    const before = years[offset]!.startDate;
+    const full = planDepreciation(asset, years);
+    const accumulated = asset.cost - full[offset]!.opening;
+    expect(
+      planDepreciation(asset, years.slice(offset), { carried: { before, accumulated } }),
+    ).toEqual(full.slice(offset));
+    expect(
+      planDepreciation(asset, years.slice(offset), {
+        carried: { before, accumulated, monthsBefore: offset * 12 },
+      }),
+    ).toEqual(full.slice(offset));
+  });
+  it("即時は全額償却済みだけ、年額は月割りで切り捨てる", () => {
+    const before = FIRST_YEAR.startDate;
+    const immediate = { ...tool, method: "immediate" as const, cost: 50000n };
+    expect(() =>
+      planDepreciation(immediate, [FIRST_YEAR], { carried: { before, accumulated: 0n } }),
+    ).toThrow();
+    expect(
+      planDepreciation(immediate, [FIRST_YEAR], { carried: { before, accumulated: 50000n } })[0]
+        ?.amount,
+    ).toBe(0n);
+    const manual = {
+      ...tool,
+      method: "manual_annual" as const,
+      annualAmount: 100001n,
+      acquisitionDate: "2007-03-31" as const,
+    };
+    expect(
+      planDepreciation(manual, [FIRST_YEAR], { carried: { before, accumulated: 300000n } })[0]
+        ?.amount,
+    ).toBe(41667n);
+  });
+  it("取得日と標準科目の制約", () => {
+    const choice = {
+      ...tool,
+      accountCode: "1490",
+      standardChart: true,
+      acquisitionDate: "2012-03-31" as const,
+    };
+    expect(allowedDepreciationMethods(choice)).toContain("manual_annual");
+    expect(
+      checkDepreciationChoice({ ...choice, method: "manual_annual", annualAmount: 10000n }),
+    ).toEqual([]);
+    expect(checkDepreciationChoice(choice)[0]?.message).toContain("2012 年");
+    expect(
+      checkDepreciationChoice({
+        ...choice,
+        method: "straight_line",
+        acquisitionDate: "2007-03-31",
+      })[0]?.message,
+    ).toContain("2007 年");
+    expect(
+      checkDepreciationChoice({
+        ...choice,
+        method: "straight_line",
+        acquisitionDate: "2007-04-01",
+      }),
+    ).toEqual([]);
+    expect(
+      checkDepreciationChoice({
+        ...choice,
+        method: "manual_annual",
+        annualAmount: 10000n,
+        acquisitionDate: "2012-04-01",
+      }),
+    ).not.toEqual([]);
   });
 });

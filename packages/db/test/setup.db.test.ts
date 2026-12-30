@@ -18,6 +18,21 @@ import {
   loadEntryFormOptions,
   loadConsumptionTaxAssessments,
   bootstrapStandardData,
+  registerFixedAsset,
+  voidFixedAsset,
+  listAcquisitionCandidates,
+  loadFixedAssetLedger,
+  loadAssetReconciliation,
+  importFixedAssets,
+  previewFixedAssetImport,
+  fixedAssetImportHeader,
+  disposeFixedAsset,
+  updateFixedAsset,
+  registerCarriedDeferredAsset,
+  loadYearEndChecklist,
+  postDeferredAmortization,
+  postDepreciation,
+  postSimpleEntry,
   loadInvoiceFormOptions,
   createWallet,
   postJournalEntryInTransaction,
@@ -107,6 +122,216 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
   async function auditCount(action: string): Promise<number> {
     return prisma.auditLog.count({ where: { action } });
   }
+
+  it("引き継ぎの資産を登録し、開始残高と照合して売却・除却・償却する", async () => {
+    const rollback = new Error("rollback carried assets");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          await createCompany(tx, { ...COMPANY, foundedOn: "2019-11-02" }, { actor });
+          const period = { no: 8, startDate: "2026-04-01" };
+          const year = await createFirstFiscalYear(
+            tx,
+            { carryOver: period, endDate: "2027-03-31", consumptionTax: "exempt" },
+            { actor },
+          );
+          await bootstrapStandardData(tx, { actor });
+          const wallet = await createWallet(tx, { kind: "bank", name: "架空の口座" }, { actor });
+          const accounts = await tx.account.findMany();
+          const id = (code: string) => accounts.find((a) => a.code === code)!.id;
+          const tool = {
+            source: "carried",
+            name: "架空の工具",
+            accountId: id("1510"),
+            cost: "600000",
+            acquisitionDate: "2024-04-01",
+            method: "declining_balance",
+            usefulLifeYears: "4",
+            carriedAccumulated: "450000",
+          } as const;
+          const register = (input: Record<string, unknown>) =>
+            registerFixedAsset(tx, { ...tool, ...input }, { actor });
+          for (const input of [
+            { carriedAccumulated: "" },
+            { carriedAccumulated: "600001" },
+            { inServiceDate: "2026-04-01" },
+            { acquisitionDate: "2012-03-31" },
+            { acquisitionDate: "2007-03-31", method: "straight_line" },
+            { method: "manual_annual", annualAmount: "100000" },
+            { method: "immediate", cost: "90000", carriedAccumulated: "1" },
+          ])
+            await expect(register(input)).rejects.toThrow();
+          const a = await register(tool);
+          expect(a.acquisitionEntry).toBeNull();
+          await expect(
+            updateFiscalYearPeriod(tx, { id: year.id, no: 7, endDate: year.endDate }, { actor }),
+          ).rejects.toThrow("固定資産");
+          const b = await register({
+            name: "架空の備品",
+            method: "straight_line",
+            usefulLifeYears: "5",
+            carriedAccumulated: "240000",
+          });
+          await register({
+            name: "架空のソフト",
+            accountId: id("1520"),
+            method: "straight_line",
+            cost: "500000",
+            carriedAccumulated: "200000",
+          });
+          await postOpeningBalance(
+            tx,
+            [
+              { accountId: id("1510"), side: "debit", amount: 1200000n },
+              { accountId: id("1520"), side: "debit", amount: 300000n },
+              { accountId: id("1590"), side: "credit", amount: 690000n },
+              { accountId: id("1700"), side: "debit", amount: 400000n },
+              { accountId: id("3000"), side: "credit", amount: 1210000n },
+            ],
+            { actor, ...period },
+          );
+          // 開始残高の仕訳からは登録できない（引き継ぎと二重になる）。
+          const opening = await tx.journalEntry.findFirstOrThrow({ where: { kind: "opening" } });
+          expect(await listAcquisitionCandidates(tx)).toEqual([]);
+          const { carriedAccumulated: _, acquisitionDate: __, ...fromEntry } = tool;
+          await expect(
+            registerFixedAsset(
+              tx,
+              { ...fromEntry, source: "entry", entryId: opening.id },
+              { actor },
+            ),
+          ).rejects.toThrow("引き継ぎ");
+          // 締めた期の期首は変えられない。
+          const setStatus = (status: "open" | "closed") =>
+            tx.fiscalYear.update({ where: { id: year.id }, data: { status } });
+          await setStatus("closed");
+          await expect(register(tool)).rejects.toThrow("締め済み");
+          await expect(
+            updateFixedAsset(tx, a.id, { carriedAccumulated: "440000" }, { actor }),
+          ).rejects.toThrow("締め済み");
+          await expect(
+            voidFixedAsset(tx, a.id, { reason: "架空の理由" }, { actor }),
+          ).rejects.toThrow("締め済み");
+          await setStatus("open");
+          const reconciliation = await loadAssetReconciliation(tx);
+          expect(reconciliation?.matched).toBe(true);
+          expect(reconciliation?.rows.find((row) => row.code === "1520")?.ledger).toBe(300000n);
+          await updateFixedAsset(tx, a.id, { carriedAccumulated: "440000" }, { actor });
+          const mismatch = await loadAssetReconciliation(tx);
+          expect(mismatch?.matched).toBe(false);
+          expect(mismatch?.rows.find((row) => row.code === "1590")?.difference).toBe(10000n);
+          await updateFixedAsset(tx, a.id, { carriedAccumulated: "450000" }, { actor });
+          const ledger = await loadFixedAssetLedger(tx, year.id);
+          expect(ledger.rows.find((row) => row.assetId === a.id)).toMatchObject({
+            openingBookValue: 150000n,
+            accumulated: 450000n,
+            plannedDepreciation: 75000n,
+          });
+          const scrap = await disposeFixedAsset(
+            tx,
+            a.id,
+            { date: "2026-06-01", proceeds: "" },
+            { actor },
+          );
+          const sale = await disposeFixedAsset(
+            tx,
+            b.id,
+            { date: "2026-06-02", proceeds: "400000", walletId: wallet.id },
+            { actor },
+          );
+          expect(scrap.bookValue).toBe(150000n);
+          expect(sale.bookValue).toBe(360000n);
+          const lines = async (entryId: string) =>
+            (await loadStoredEntry(tx, entryId)).lines.map((l) => [l.side, l.accountId, l.amount]);
+          expect(await lines(scrap.entry!.id)).toEqual([
+            ["debit", id("1590"), 450000n],
+            ["debit", id("5600"), 150000n],
+            ["credit", id("1510"), 600000n],
+          ]);
+          expect(await lines(sale.entry!.id)).toEqual(
+            expect.arrayContaining([
+              ["debit", id("1590"), 240000n],
+              ["credit", id("1510"), 600000n],
+              ["debit", id("4510"), 360000n],
+              ["credit", id("4510"), 400000n],
+            ]),
+          );
+          const deferred = {
+            accountId: id("1700"),
+            paidOn: "2024-08-01",
+            cost: "600000",
+            amortized: "200000",
+          };
+          await expect(
+            registerCarriedDeferredAsset(tx, { ...deferred, amortized: "100000" }, { actor }),
+          ).rejects.toThrow("開始残高");
+          const check = async () =>
+            (await loadYearEndChecklist(tx, year.id, { today: "2027-04-01" })).deferred.find(
+              (r) => r.accountCode === "1700",
+            );
+          expect(await check()).toMatchObject({ needsPaidOn: true });
+          await registerCarriedDeferredAsset(tx, deferred, { actor });
+          expect(await check()).toMatchObject({
+            fiveYears: 120000n,
+            full: 400000n,
+            needsPaidOn: false,
+          });
+          // 開始残高を直して合わなくなった登録は使わず、入力し直してもらう。
+          const stored = { where: { accountId: id("1700") } };
+          await tx.carriedDeferredAsset.update({ ...stored, data: { amortized: 100000n } });
+          expect(await check()).toMatchObject({ cost: 400000n, needsPaidOn: true });
+          await tx.carriedDeferredAsset.update({ ...stored, data: { amortized: 200000n } });
+          await postSimpleEntry(
+            tx,
+            {
+              type: "expense",
+              entryDate: "2026-10-01",
+              description: "架空の支出",
+              counterpart: "account:" + id("2100"),
+              accountId: id("1700"),
+              amount: "60000",
+              taxCategoryCode: "na",
+              segmentId: "",
+              partnerId: "",
+              memoTagIds: [],
+            },
+            { actor },
+          );
+          expect(await check()).toMatchObject({ fiveYears: 126000n, full: 460000n });
+          await startYearEnd(tx, year.id, {}, { actor, today: "2027-04-01" });
+          await postDeferredAmortization(
+            tx,
+            year.id,
+            { accountId: id("1700"), mode: "full" },
+            { actor },
+          );
+          expect(await check()).toMatchObject({ balance: 0n });
+          expect(await postDepreciation(tx, year.id, {}, { actor })).toMatchObject([
+            { amount: 125000n },
+          ]);
+          const table = [
+            fixedAssetImportHeader.join("\t"),
+            ...Array.from(
+              { length: 200 },
+              (_, i) => `架空の工具${i}\t1510\t2024/4/1\t\t600000\t定率法\t4\t450000\t\t\t\t対象`,
+            ),
+          ].join("\n");
+          const invalid = table.replace("450000", "600001");
+          expect(
+            (await previewFixedAssetImport(tx, invalid)).rows.filter((row) => row.error),
+          ).toHaveLength(1);
+          await expect(importFixedAssets(tx, invalid, { actor })).rejects.toThrow("1 行");
+          expect(await tx.fixedAsset.count()).toBe(3);
+          expect(await importFixedAssets(tx, table, { actor })).toBe(200);
+          expect(await tx.auditLog.count({ where: { action: "fixed_asset.create" } })).toBe(203);
+          const again = await previewFixedAssetImport(tx, table);
+          expect(again.rows.every((row) => row.duplicate)).toBe(true);
+          throw rollback;
+        },
+        { timeout: 60000 },
+      ),
+    ).rejects.toBe(rollback);
+  }, 90000);
 
   it("導入前の売上と欠損金を保存し、帳簿の損益と合わせる", async () => {
     const rollback = new Error("rollback tax settings");

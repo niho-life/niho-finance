@@ -20,7 +20,7 @@ import {
   CONSUMPTION_TAX_METHODS,
   corporateNumberProblem,
   DEFERRED_AMORTIZATION_MODES,
-  DEPRECIATION_METHODS,
+  ALL_DEPRECIATION_METHODS,
   defaultAccountingMethod,
   DOCUMENT_KINDS,
   DOCUMENT_GALLERY_STATUSES,
@@ -2526,10 +2526,17 @@ export type CorporateTaxEntryInput = z.input<typeof corporateTaxEntrySchema>;
 export const yearEndVoidSchema = z.object({ reason: requiredText("理由", 500) });
 export type YearEndVoidInput = z.input<typeof yearEndVoidSchema>;
 
+const carriedAssetFields = {
+  carriedAccumulated: optionalNonNegativeYen("期首の償却累計額"),
+  carriedRevisedBase: optionalPositiveYen("改定取得価額"),
+  monthsBefore: optionalIntegerInRange("経過月数", 0, 120000),
+  annualAmount: optionalNonNegativeYen("年額"),
+};
 const fixedAssetFields = {
+  ...carriedAssetFields,
   name: requiredText("名称", 100),
   inServiceDate: optionalDate("使い始めた日"),
-  method: enumField("償却方法", DEPRECIATION_METHODS),
+  method: enumField("償却方法", ALL_DEPRECIATION_METHODS),
   /** Checked against the method by `checkDepreciationChoice` (2–50 for 定額・定率). */
   usefulLifeYears: optionalIntegerInRange("耐用年数", 0, 999),
   segmentId: optionalIdField("セグメント"),
@@ -2583,9 +2590,26 @@ export const fixedAssetPurchaseSchema = z.object({
   ...fixedAssetFields,
 });
 
+export const carriedFixedAssetSchema = z.object({
+  source: z.literal("carried"),
+  acquisitionDate: requiredDate("取得日"),
+  accountId: idField("科目"),
+  cost: positiveYen("取得価額"),
+  isDepreciableAssetTaxed: z.boolean().optional(),
+  ...fixedAssetFields,
+});
+
+export const carriedDeferredAssetSchema = z.object({
+  accountId: idField("科目"),
+  paidOn: requiredDate("支出した日"),
+  cost: positiveYen("元の額"),
+  amortized: nonNegativeYen("期首までの償却額"),
+});
+export type CarriedDeferredAssetInput = z.input<typeof carriedDeferredAssetSchema>;
+
 export const fixedAssetRegisterSchema = z.discriminatedUnion(
   "source",
-  [fixedAssetFromEntrySchema, fixedAssetPurchaseSchema],
+  [fixedAssetFromEntrySchema, fixedAssetPurchaseSchema, carriedFixedAssetSchema],
   { error: "登録の方法が正しくありません。画面を読み込み直してください" },
 );
 export type FixedAssetRegisterInput = z.input<typeof fixedAssetRegisterSchema>;
@@ -2596,6 +2620,10 @@ export type ParsedFixedAssetRegister = z.output<typeof fixedAssetRegisterSchema>
  * while the asset has no depreciation or disposal entry (checked by `updateFixedAsset`).
  */
 export const fixedAssetUpdateSchema = z.object({
+  carriedAccumulated: carriedAssetFields.carriedAccumulated.optional(),
+  carriedRevisedBase: carriedAssetFields.carriedRevisedBase.optional(),
+  monthsBefore: carriedAssetFields.monthsBefore.optional(),
+  annualAmount: carriedAssetFields.annualAmount.optional(),
   name: fixedAssetFields.name.optional(),
   segmentId: fixedAssetFields.segmentId.optional(),
   note: fixedAssetFields.note.optional(),

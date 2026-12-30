@@ -183,6 +183,34 @@ describe("法人税・地方税の転記", () => {
   });
 });
 
+it("別表十六の資料に期首の累計額を含め、当期の償却額だけを損金とする", () => {
+  const { source, statements } = fromLedger(1_200_000n, 100_000n);
+  const filing = buildCorporateFiling(
+    source,
+    statements,
+    [
+      {
+        ...assets[0]!,
+        method: "declining_balance",
+        isSpecialSmallAsset: false,
+        acquisitionDate: "2023-04-01",
+        cost: 600000n,
+        carriedAccumulated: 300000n,
+        accumulatedBefore: 450000n,
+        depreciation: 75000n,
+        plannedDepreciation: 75000n,
+      },
+    ],
+    changes,
+    null,
+    [],
+  )!;
+  const rows = filing.sections.find((section) => section.id === "schedule-16-2")!.rows;
+  expect(rows.map((row) => row.value)).toContain(450000n);
+  expect(rows.map((row) => row.value)).toContain(150000n);
+  expect(filing.figures.depreciation).toBe(75000n);
+});
+
 it("uses the configured authorities independently of the address and combines Tokyo wards", () => {
   const { source, statements } = fromLedger(1_050_000n, 50_000n);
   const filing = (localTax?: typeof DEFAULT_LOCAL_TAX) =>

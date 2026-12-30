@@ -96,7 +96,7 @@ export const CARRIED_OPENING_CORRECTION =
   "引き継いだ開始残高の仕訳です。設定 › 会計期間 の開始残高で直してください";
 
 /** The first fiscal year of a book that was started after the company's founding year. */
-async function carriedOpeningYear(tx: Tx) {
+export async function carriedOpeningYear(tx: Tx) {
   const first = await tx.fiscalYear.findFirst({ orderBy: { no: "asc" } });
   if (!first) return null;
   const year = { id: first.id, no: first.no, startDate: fromDbDate(first.startDate) };

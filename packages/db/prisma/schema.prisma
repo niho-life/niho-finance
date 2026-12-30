@@ -243,6 +243,7 @@ enum DepreciationMethod {
   declining_balance
   immediate
   lump_sum_3y
+  manual_annual
 
   @@map("depreciation_method")
 }
@@ -529,18 +530,19 @@ model Account {
   createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  defaultTaxCategory TaxCategory?       @relation(fields: [defaultTaxCategoryCode], references: [code])
-  defaultSegment     Segment?           @relation(fields: [defaultSegmentId], references: [id])
-  subAccounts        SubAccount[]
-  manualOpenTrades ManualOpenTrade[]
-  journalLines       JournalLine[]
-  wallets            Wallet[]
-  partnerDefaults    Partner[]
-  fixedAssets        FixedAsset[]
-  recurringItems     RecurringItem[]
-  invoices           Invoice[]
-  recurringInvoices  RecurringInvoice[]
-  expenseClaims      ExpenseClaim[]
+  defaultTaxCategory   TaxCategory?          @relation(fields: [defaultTaxCategoryCode], references: [code])
+  defaultSegment       Segment?              @relation(fields: [defaultSegmentId], references: [id])
+  subAccounts          SubAccount[]
+  journalLines         JournalLine[]
+  wallets              Wallet[]
+  partnerDefaults      Partner[]
+  fixedAssets          FixedAsset[]
+  carriedDeferredAsset CarriedDeferredAsset?
+  manualOpenTrades     ManualOpenTrade[]
+  recurringItems       RecurringItem[]
+  invoices             Invoice[]
+  recurringInvoices    RecurringInvoice[]
+  expenseClaims        ExpenseClaim[]
 
   expenseItems ExpenseItem[]
 
@@ -1320,14 +1322,14 @@ enum ManualOpenTradeDirection {
 model ManualOpenTrade {
   id                      String                   @id
   direction               ManualOpenTradeDirection
-  journalEntryId          String?                   @unique @map("journal_entry_id")
-  accountId String? @map("account_id")
-  occurredOn DateTime? @map("occurred_on") @db.Date
-  title String?
-  sourceNumber String? @map("source_number")
-  importedAt DateTime? @map("imported_at") @db.Timestamptz(6)
-  voidedAt DateTime? @map("voided_at") @db.Timestamptz(6)
-  voidReason String? @map("void_reason")
+  journalEntryId          String?                  @unique @map("journal_entry_id")
+  accountId               String?                  @map("account_id")
+  occurredOn              DateTime?                @map("occurred_on") @db.Date
+  title                   String?
+  sourceNumber            String?                  @map("source_number")
+  importedAt              DateTime?                @map("imported_at") @db.Timestamptz(6)
+  voidedAt                DateTime?                @map("voided_at") @db.Timestamptz(6)
+  voidReason              String?                  @map("void_reason")
   partnerId               String                   @map("partner_id")
   dueDate                 DateTime                 @map("due_date") @db.Date
   amount                  BigInt
@@ -1336,8 +1338,8 @@ model ManualOpenTrade {
   purchaseOrderRequestKey String?                  @unique @map("purchase_order_request_key")
   cancelEntryId           String?                  @unique @map("cancel_entry_id")
 
-  account Account? @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  journalEntry  JournalEntry?                @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account       Account?                    @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry  JournalEntry?               @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   partner       Partner                     @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   cancelEntry   JournalEntry?               @relation("ManualOpenTradeCancel", fields: [cancelEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   purchaseOrder Invoice?                    @relation("PurchaseOrderPayments", fields: [purchaseOrderId], references: [id], onDelete: Restrict)
@@ -1898,7 +1900,21 @@ model ReceiptDelivery {
   @@map("receipt_delivery")
 }
 
+model CarriedDeferredAsset {
+  accountId String   @id @map("account_id")
+  paidOn    DateTime @map("paid_on") @db.Date
+  cost      BigInt
+  amortized BigInt
+  account   Account  @relation(fields: [accountId], references: [id])
+
+  @@map("carried_deferred_asset")
+}
+
 model FixedAsset {
+  carriedAccumulated        BigInt?            @map("carried_accumulated")
+  carriedRevisedBase        BigInt?            @map("carried_revised_base")
+  monthsBefore              Int?               @map("months_before")
+  annualAmount              BigInt?            @map("annual_amount")
   id                        String             @id
   name                      String
   accountId                 String             @map("account_id")

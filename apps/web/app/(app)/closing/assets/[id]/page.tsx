@@ -276,7 +276,10 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
     const current = options.accounts.find((account) => account.id === detail.accountId);
     if (current) accounts.unshift(current);
   }
-  const posted = detail.schedule.reduce((sum, row) => sum + (row.posted ?? 0n), 0n);
+  const posted = detail.schedule.reduce(
+    (sum, row) => sum + (row.posted ?? 0n),
+    detail.carriedAccumulated ?? 0n,
+  );
   const bookValue = detail.method === "lump_sum_3y" ? 0n : detail.cost - posted;
   const meta = [
     detail.accountName,
@@ -284,6 +287,9 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
     ...(detail.inServiceDate ? [`使い始めた日 ${formatDate(detail.inServiceDate)}`] : []),
     `取得価額 ${formatYenDisplay(detail.cost)} 円`,
     methodText(detail),
+    ...(detail.carriedAccumulated !== null
+      ? [`期首の償却累計額 ${formatYenDisplay(detail.carriedAccumulated)} 円`]
+      : []),
   ].join(" · ");
 
   return (
@@ -298,6 +304,13 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
               <EditAssetSheet
                 asset={{
                   id: detail.id,
+                  before: detail.before,
+                  inServiceDate: detail.inServiceDate,
+                  carriedAccumulated: detail.carriedAccumulated?.toString() ?? "",
+                  carriedRevisedBase: detail.carriedRevisedBase?.toString() ?? "",
+                  monthsBefore: detail.monthsBefore?.toString() ?? "",
+                  annualAmount: detail.annualAmount?.toString() ?? "",
+                  canEditAnnualAmount: detail.canEditAnnualAmount,
                   name: detail.name,
                   segmentId: detail.segmentId ?? "",
                   note: detail.note ?? "",

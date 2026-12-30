@@ -69,6 +69,13 @@ async function inspectFiscalYearPeriod(
     if (await db.journalEntry.count({ where: { fiscalYearId: id } }))
       throw new SettingsError("仕訳があるため開始日と期の番号は変更できません");
   }
+  if (
+    first?.id === id &&
+    (startDate !== currentStartDate || no !== year.no) &&
+    (await db.fixedAsset.count({ where: { voidedAt: null } }))
+  ) {
+    throw new SettingsError("固定資産があるため開始日と期の番号は変更できません");
+  }
   const currentEndDate = fromDbDate(year.endDate);
   const endMonth = dateParts(endDate).month;
   const currentEndMonth = fiscalYearEndMonthFromStartMonth(company.fiscalYearStartMonth);
