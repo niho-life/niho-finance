@@ -1598,8 +1598,11 @@ export type ParsedCsvImportInput = z.output<typeof csvImportInputSchema>;
 export const STATEMENT_STATUS_FILTERS = ["pending", "registered", "transfer", "ignored"] as const;
 export type StatementStatusFilter = (typeof STATEMENT_STATUS_FILTERS)[number];
 
-/** `/statements?wallet&status&q&by&page` (15 §3). */
+/** `/statements?from&to&batch&wallet&status&q&by&page` (15 §3). */
 export const statementsFilterSchema = z.object({
+  from: filterDate,
+  to: filterDate,
+  batch: filterId,
   wallet: filterId,
   item: filterId,
   status: lenient<StatementStatusFilter>(z.enum(STATEMENT_STATUS_FILTERS), "pending"),
@@ -1613,6 +1616,7 @@ export type StatementsFilter = z.output<typeof statementsFilterSchema>;
 
 /** A line of 登録 (one, or several for 分割, 15 §9). The amount is tax-inclusive. */
 export const statementLineSchema = z.object({
+  subAccountId: optionalIdField("補助科目"),
   accountId: idField("科目"),
   /** Empty → the whole amount of the statement line (only with one line). */
   amount: optionalPositiveYen("金額"),

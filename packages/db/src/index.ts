@@ -868,6 +868,7 @@ export {
   type AfterImportHook,
   type CsvImportPreview,
   type ImportableWallet,
+  cancelImportBatch,
   type ImportBatchDetail,
   type ImportBatchRef,
   type ImportBatchSummary,

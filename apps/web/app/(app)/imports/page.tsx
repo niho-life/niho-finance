@@ -169,6 +169,7 @@ function batchSubject(batch: ImportBatchSummary): string {
 }
 
 function BatchStatus({ batch }: { batch: ImportBatchSummary }) {
+  if (batch.cancelledAt) return <span className="text-muted">取消済み</span>;
   if (!batch.error) return <span className="text-muted">完了</span>;
   const reason = firstLine(batch.error);
   return (

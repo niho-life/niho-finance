@@ -313,7 +313,7 @@ export async function checkRecordedEvidence(
         document: { status: { not: "voided" } },
       },
     }),
-    db.walletTransaction.count({ where: { journalEntryId: entryId } }),
+    db.walletTransaction.count({ where: { cancelledAt: null, journalEntryId: entryId } }),
     db.receipt.findFirst({
       where: { journalEntryId: entryId, voidedAt: null },
       select: { number: true },

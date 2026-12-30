@@ -90,7 +90,7 @@ async function appliedSales(db: Db, lastId: string | null) {
   let id = lastId;
   while (id) {
     const row = await db.walletTransaction.findUniqueOrThrow({
-      where: { id },
+      where: { cancelledAt: null, id },
       include: { journalEntry: { select: { status: true } } },
     });
     const snapshot = nihoAppSalesSnapshot(row);
@@ -240,6 +240,7 @@ export async function loadNihoAppSalesHandover(
 ) {
   const rows = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       category: NIHO_APP_SALES_CATEGORY,
       OR: [
         { journalEntry: { fiscalYearId } },

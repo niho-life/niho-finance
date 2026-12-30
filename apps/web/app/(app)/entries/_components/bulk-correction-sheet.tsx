@@ -20,10 +20,18 @@ export interface BulkOptions {
   account: BulkOption[];
   segment: BulkOption[];
   tag: BulkOption[];
+  partner: BulkOption[];
+  tax: BulkOption[];
 }
 
 const FIELD = "w-full rounded-lg border border-border bg-surface px-3 py-2";
-const LABELS = { account: "科目", segment: "セグメント", tag: "タグ" };
+const LABELS = {
+  partner: "取引先",
+  tax: "税区分",
+  account: "科目",
+  segment: "セグメント",
+  tag: "タグ",
+};
 type Kind = keyof BulkOptions;
 
 export function SelectionActions({
@@ -145,12 +153,14 @@ function BulkCorrectionSheet({
           >
             {options.segment.length ? <option value="segment">セグメント</option> : null}
             <option value="account">科目</option>
+            <option value="partner">取引先</option>
+            <option value="tax">税区分</option>
             <option value="tag">タグ</option>
           </select>
         </label>
-        {kind === "account" ? (
+        {kind === "account" || kind === "tax" ? (
           <label className="block space-y-1">
-            <span className="block font-semibold">変更元の科目</span>
+            <span className="block font-semibold">変更元の{LABELS[kind]}</span>
             <select
               className={FIELD}
               value={from}
@@ -158,7 +168,7 @@ function BulkCorrectionSheet({
               required
             >
               <option value="">選択してください</option>
-              {options.account.map((option) => (
+              {options[kind].map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
                 </option>
@@ -208,14 +218,19 @@ function BulkCorrectionSheet({
         title={preview ? `${preview.count} 件を「${preview.destination}」で訂正` : ""}
         confirmLabel={`${preview?.count ?? ids.length} 件を訂正`}
         pending={pending}
+        confirmDisabled={preview?.count === 0}
         error={confirmError}
         onConfirm={correct}
         onCancel={() => setPreview(null)}
       >
         {preview ? (
           <>
-            <p>訂正前後の合計は {formatYenDisplay(preview.amount)} 円です。</p>
-            <p>各取引に反対仕訳と新しい仕訳を登録します。</p>
+            <p>合計 {formatYenDisplay(preview.amount)} 円</p>
+            {preview.excluded.map(({ reason, count }) => (
+              <p key={reason}>
+                除外・{reason} {count} 件
+              </p>
+            ))}
             {preview.taxChanges.length > 0 ? (
               <div className="mt-2">
                 <p className="font-semibold">税区分</p>

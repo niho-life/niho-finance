@@ -5,6 +5,8 @@ import { z } from "zod";
 import type { Db } from "./audit";
 import {
   getStatementDeposit,
+  listStatementDeposits,
+  type StatementDeposit,
   lockStatementDeposit,
   matchesDepositPartner,
   recordDepositAllocations,
@@ -52,23 +54,20 @@ const reconciliationInput = z.object({
     .max(20),
 });
 
-export async function loadDepositReview(db: Db, statementId: string, today: CalendarDate) {
-  const view = await getStatementDeposit(db, statementId);
-  if (!view) return null;
-  const { deposit, problem } = view;
-  const [invoices, manual, cutoff] = problem
-    ? [[], [], null]
-    : await Promise.all([
-        listReceivableInvoiceTargets(db, deposit.date, today),
-        listManualOpenTrades(db, "receivable"),
-        carriedTradeCutoff(db),
-      ]);
-  const choices = [
-    ...invoices.map((item) => ({
-      ...item,
-      title: item.title ?? item.number,
-      kind: "invoice" as const,
-    })),
+async function depositChoices(db: Db, through: CalendarDate, today: CalendarDate) {
+  const [invoices, manual, cutoff] = await Promise.all([
+    listReceivableInvoiceTargets(db, through, today),
+    listManualOpenTrades(db, "receivable"),
+    carriedTradeCutoff(db),
+  ]);
+  return (deposit: StatementDeposit) => [
+    ...invoices
+      .filter((invoice) => invoice.issueDate <= deposit.date)
+      .map((item) => ({
+        ...item,
+        title: item.title ?? item.number,
+        kind: "invoice" as const,
+      })),
     ...manual
       .filter((item) => {
         const origin = tradeOrigin(item);
@@ -89,14 +88,38 @@ export async function loadDepositReview(db: Db, statementId: string, today: Cale
         kind: "trade" as const,
       })),
   ];
+}
+
+function matchesChoice(
+  deposit: StatementDeposit,
+  choice: { partnerName: string; partnerKana: string | null },
+) {
+  return [choice.partnerName, choice.partnerKana].some(
+    (name) => name !== null && matchesDepositPartner(deposit, name),
+  );
+}
+
+export async function loadIncomingMatchIds(db: Db, ids: string[], today: CalendarDate) {
+  const deposits = await listStatementDeposits(db, { ids });
+  const latest = deposits[0];
+  if (!latest) return [];
+  const choices = await depositChoices(db, latest.date, today);
+  return deposits
+    .filter((deposit) => choices(deposit).some((choice) => matchesChoice(deposit, choice)))
+    .map((deposit) => deposit.id);
+}
+
+export async function loadDepositReview(db: Db, statementId: string, today: CalendarDate) {
+  const view = await getStatementDeposit(db, statementId);
+  if (!view) return null;
+  const { deposit, problem } = view;
+  const choices = problem ? [] : (await depositChoices(db, deposit.date, today))(deposit);
   return {
     deposit,
     problem,
     choices: choices.map((row) => ({
       ...row,
-      matchesPartner: [row.partnerName, row.partnerKana].some(
-        (name) => name !== null && matchesDepositPartner(deposit, name),
-      ),
+      matchesPartner: matchesChoice(deposit, row),
     })),
   };
 }

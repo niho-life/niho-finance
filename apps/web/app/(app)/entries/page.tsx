@@ -6,7 +6,8 @@ import {
   loadEntryFormOptions,
   todayInJapan,
 } from "@niho-finance/db";
-import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
+import type { CalendarDate } from "@niho-finance/ledger";
+import { periodPresets } from "@/lib/period-presets";
 import type { Metadata } from "next";
 import { BOOKS } from "@/components/app-shell/nav-items";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
@@ -16,17 +17,11 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { EntriesFilter, type PeriodPresets } from "./_components/entries-filter";
+import { EntriesFilter } from "./_components/entries-filter";
 import { EntriesTable } from "./_components/entries-table";
 import { entriesQuery } from "./_components/list-query";
 
 export const metadata: Metadata = { title: BOOKS.label };
-
-function monthOf(date: CalendarDate): { from: CalendarDate; to: CalendarDate } {
-  const { year, month } = dateParts(date);
-  const to = lastDayOfMonth(year, month);
-  return { from: `${to.slice(0, 8)}01` as CalendarDate, to };
-}
 
 /** 取引 (11 §3): the journal of the period, narrowed by the URL's parameters, 50 per page. */
 export default async function EntriesPage({ searchParams }: PageProps<"/entries">) {
@@ -34,13 +29,8 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
   const prisma = await db();
   const today = todayInJapan();
   const fiscalYear = await loadCurrentFiscalYear(prisma, today);
-  const thisMonth = monthOf(today);
-  const thisYear = fiscalYear ? { from: fiscalYear.startDate, to: fiscalYear.endDate } : null;
-  const presets: PeriodPresets = {
-    this_month: thisMonth,
-    last_month: monthOf(addDays(thisMonth.from, -1)),
-    this_year: thisYear,
-  };
+  const presets = periodPresets(today, fiscalYear);
+  const thisYear = presets.this_year;
   // Without dates the list shows 今期 (the fiscal year of today).
   const noDates = filters.from === null && filters.to === null;
   const period: { from: CalendarDate | null; to: CalendarDate | null } = noDates
@@ -88,6 +78,16 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
           })),
           segment: (options.showSegments ? options.segments : []).map(({ id, name, isActive }) => ({
             id,
+            label: name,
+            isActive,
+          })),
+          partner: options.partners.map(({ id, name, isActive }) => ({
+            id,
+            label: name,
+            isActive,
+          })),
+          tax: options.taxCategories.map(({ code, name, isActive }) => ({
+            id: code,
             label: name,
             isActive,
           })),

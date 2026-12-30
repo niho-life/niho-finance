@@ -935,7 +935,7 @@ async function syncPeriodOf(
     from = addDays(syncedThrough, -OVERLAP_DAYS);
   } else {
     const latest = await db.walletTransaction.findFirst({
-      where: { walletId: wallet.id },
+      where: { cancelledAt: null, walletId: wallet.id },
       orderBy: [{ txnDate: "desc" }, { id: "desc" }],
       select: { txnDate: true },
     });
@@ -1116,7 +1116,11 @@ export async function syncBankWallet(
       ? []
       : (
           await db.walletTransaction.findMany({
-            where: { walletId: wallet.id, externalId: { in: [...firsts.keys()] } },
+            where: {
+              cancelledAt: null,
+              walletId: wallet.id,
+              externalId: { in: [...firsts.keys()] },
+            },
             select: { externalId: true },
           })
         ).map((row) => row.externalId),
@@ -1127,6 +1131,7 @@ export async function syncBankWallet(
       ? []
       : await db.walletTransaction.findMany({
           where: {
+            cancelledAt: null,
             walletId: wallet.id,
             txnDate: { in: [...new Set(unseen.map((line) => line.txnDate))].map(toDbDate) },
             OR: [{ importBatchId: null }, { importBatch: { source: { not: "api" } } }],

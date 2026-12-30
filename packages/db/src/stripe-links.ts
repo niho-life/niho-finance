@@ -434,7 +434,11 @@ export async function syncStripeWallet(
       ? []
       : (
           await db.walletTransaction.findMany({
-            where: { walletId: wallet.id, externalId: { in: rows.map((row) => row.externalId) } },
+            where: {
+              cancelledAt: null,
+              walletId: wallet.id,
+              externalId: { in: rows.map((row) => row.externalId) },
+            },
             select: { externalId: true },
           })
         ).map((row) => row.externalId),

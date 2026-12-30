@@ -1737,6 +1737,7 @@ export async function loadPaymentCandidates(
   const remaining = payable.remaining - tax;
   const rows = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       status: "pending",
       amount: { lt: 0n },
       txnDate: { gte: toDbDate(payable.invoiceDate) },
@@ -1788,7 +1789,7 @@ export async function loadPayableCandidates(
   options: { today: CalendarDate },
 ): Promise<PaymentForPayables | null> {
   const row = await db.walletTransaction.findUnique({
-    where: { id: walletTransactionId },
+    where: { cancelledAt: null, id: walletTransactionId },
     include: { wallet: { select: { name: true, isActive: true } } },
   });
   if (!row) return null;
@@ -1888,7 +1889,7 @@ async function lockStatementLine(tx: Tx, id: string) {
     SELECT "id" FROM "wallet_transaction" WHERE "id" = ${id} FOR UPDATE`;
   if (locked.length === 0) return null;
   return tx.walletTransaction.findUnique({
-    where: { id },
+    where: { cancelledAt: null, id },
     include: { wallet: { select: { name: true, isActive: true } } },
   });
 }
@@ -2558,7 +2559,7 @@ export async function cancelPayablePayment(
     const line =
       payment.sourceKind === "wallet_txn" && payment.sourceId
         ? await tx.walletTransaction.findUnique({
-            where: { id: payment.sourceId },
+            where: { cancelledAt: null, id: payment.sourceId },
             select: { id: true, journalEntryId: true },
           })
         : null;

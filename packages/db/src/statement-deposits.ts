@@ -57,7 +57,10 @@ function depositProblem(row: DepositRow, deposit: StatementDeposit) {
 }
 
 export async function getStatementDeposit(db: Db, id: string) {
-  const row = await db.walletTransaction.findUnique({ where: { id }, select: depositSelect });
+  const row = await db.walletTransaction.findUnique({
+    where: { cancelledAt: null, id },
+    select: depositSelect,
+  });
   if (!row) return null;
   const deposit = toDeposit(row);
   return { deposit, problem: depositProblem(row, deposit) };
@@ -81,6 +84,7 @@ export async function listStatementDeposits(
     partnerNames?: readonly string[] | undefined;
     from?: CalendarDate | undefined;
     partialOnly?: boolean | undefined;
+    ids?: string[];
   },
 ) {
   const previous = {
@@ -88,6 +92,8 @@ export async function listStatementDeposits(
     depositAllocations: { some: activeAllocations },
   } as const;
   const where: Prisma.WalletTransactionWhereInput = {
+    cancelledAt: null,
+    ...(options.ids ? { id: { in: options.ids } } : {}),
     amount: { gt: 0n },
     wallet: { isActive: true, account: { kind: "asset" } },
     OR: options.partialOnly ? [previous] : [{ status: "pending" }, previous],
@@ -139,7 +145,7 @@ export async function recordDepositAllocations(
     data: posted.map((row) => ({ ...row, statementId, groupId })),
   });
   const line = await tx.walletTransaction.findUniqueOrThrow({
-    where: { id: statementId },
+    where: { cancelledAt: null, id: statementId },
     select: { status: true, amount: true },
   });
   if (line.status === "pending") {
@@ -173,7 +179,7 @@ export async function cancelDepositAllocation(
     select: { journalEntryId: true },
   });
   const line = await tx.walletTransaction.findUniqueOrThrow({
-    where: { id: statementId },
+    where: { cancelledAt: null, id: statementId },
     select: { status: true, journalEntryId: true },
   });
   await tx.walletTransaction.update({

@@ -592,7 +592,7 @@ async function lockWalletTransaction(tx: Tx, id: string) {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "wallet_transaction" WHERE "id" = ${id} FOR UPDATE`;
   if (locked.length === 0) return null;
-  return tx.walletTransaction.findUnique({ where: { id } });
+  return tx.walletTransaction.findUnique({ where: { cancelledAt: null, id } });
 }
 
 /** The next number of the type in the fiscal year (issued and void numbers count: no gaps). */
@@ -1978,6 +1978,7 @@ export async function loadDepositCandidates(
   if (balance <= 0n) return [];
   const rows = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       status: "pending",
       amount: { gt: 0n },
       txnDate: { gte: invoice.issueDate },
@@ -2034,6 +2035,7 @@ export async function listReceivableInvoiceTargets(
       id: true,
       docType: true,
       number: true,
+      issueDate: true,
       total: true,
       payments: true,
       title: true,
@@ -2049,6 +2051,7 @@ export async function listReceivableInvoiceTargets(
           {
             id: row.id,
             number: row.number,
+            issueDate: fromDbDate(row.issueDate),
             partnerId: row.partnerId,
             partnerName: row.partner.name,
             partnerKana: row.partner.nameKana,
@@ -2089,7 +2092,7 @@ export async function loadInvoicesForDeposit(
   options: { today: CalendarDate },
 ): Promise<DepositForInvoices | null> {
   const row = await db.walletTransaction.findUnique({
-    where: { id: walletTransactionId },
+    where: { cancelledAt: null, id: walletTransactionId },
     include: {
       wallet: { select: { name: true, isActive: true, account: { select: { kind: true } } } },
     },

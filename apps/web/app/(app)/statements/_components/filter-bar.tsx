@@ -1,3 +1,4 @@
+import { PeriodFields, type PeriodPresets } from "../../entries/_components/entries-filter";
 import type { StatementPage, StatementsFilter, StatementStatusFilter } from "@niho-finance/db";
 import Form from "next/form";
 import Link from "next/link";
@@ -20,10 +21,12 @@ const STATUS_TABS: readonly { value: StatementStatusFilter; label: string }[] = 
  */
 export function FilterBar({
   filters,
+  presets,
   page,
   narrowed,
 }: {
   filters: StatementsFilter;
+  presets: PeriodPresets;
   page: Pick<StatementPage, "pendingTotal" | "wallets">;
   narrowed: boolean;
 }) {
@@ -93,8 +96,17 @@ export function FilterBar({
           action={settledTab ? "/statements" : "/actions/statements"}
           role="search"
           aria-label="明細の検索"
-          className="mb-2 flex w-full min-w-0 items-center gap-2 md:ml-auto md:w-auto"
+          className="mb-2 flex w-full min-w-0 flex-wrap items-end gap-2"
         >
+          <div className="grid w-full min-w-0 grid-cols-2 gap-2 sm:w-auto sm:grid-cols-3">
+            <PeriodFields
+              key={`${filters.from}-${filters.to}`}
+              all
+              presets={presets}
+              values={{ from: filters.from ?? "", to: filters.to ?? "" }}
+            />
+          </div>
+          {filters.batch ? <input type="hidden" name="batch" value={filters.batch} /> : null}
           {filters.wallet ? <input type="hidden" name="wallet" value={filters.wallet} /> : null}
           {settledTab ? <input type="hidden" name="status" value={filters.status} /> : null}
           {settledTab && filters.by ? <input type="hidden" name="by" value="rule" /> : null}
@@ -105,6 +117,7 @@ export function FilterBar({
             id={SEARCH_INPUT_ID}
             name="q"
             type="search"
+            key={filters.q ?? ""}
             defaultValue={filters.q ?? ""}
             placeholder="摘要・振込人・金額"
             enterKeyHint="search"
@@ -112,7 +125,7 @@ export function FilterBar({
             className="control min-h-9! min-w-0 flex-1 py-1! text-[14px]! md:w-60"
           />
           <Button type="submit" size="sm" variant="secondary">
-            検索
+            絞り込む
           </Button>
         </Form>
       </div>

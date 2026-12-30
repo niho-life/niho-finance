@@ -81,6 +81,7 @@ const settled = (result: StatementSettleResult): SettledStatement => ({
 export async function registerStatementAction(
   id: string,
   values: unknown,
+  bulkDirection?: "in" | "out",
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -90,7 +91,7 @@ export async function registerStatementAction(
         prisma(),
         parseId(id),
         valuesSchema.parse(values) as RegisterStatementInput,
-        await by(),
+        { ...(await by()), bulkDirection: z.enum(["in", "out"]).optional().parse(bulkDirection) },
       ),
     settled,
   );

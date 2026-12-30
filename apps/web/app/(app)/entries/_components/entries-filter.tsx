@@ -32,12 +32,72 @@ const STATUS_CHOICES: readonly { value: EntryStatusFilter; label: string }[] = [
   { value: "all", label: "すべて" },
 ];
 
-function presetOf(values: FilterValues, presets: PeriodPresets): string {
+function presetOf(values: Pick<FilterValues, "from" | "to">, presets: PeriodPresets): string {
   for (const key of ["this_month", "last_month", "this_year"] as const) {
     const preset = presets[key];
     if (preset && preset.from === values.from && preset.to === values.to) return key;
   }
   return "custom";
+}
+
+export function PeriodFields({
+  values,
+  presets,
+  all = false,
+}: {
+  values: Pick<FilterValues, "from" | "to">;
+  presets: PeriodPresets;
+  all?: boolean;
+}) {
+  const id = useId();
+  function choosePeriod(event: ChangeEvent<HTMLSelectElement>) {
+    const form = event.currentTarget.form;
+    const key = event.currentTarget.value as keyof PeriodPresets | "custom" | "all";
+    if (!form || key === "custom") {
+      document.getElementById(`${id}-from`)?.focus();
+      return;
+    }
+    const preset = key === "all" ? { from: "", to: "" } : presets[key];
+    if (!preset) return;
+    const from = form.elements.namedItem("from");
+    const to = form.elements.namedItem("to");
+    if (from instanceof HTMLInputElement) from.value = preset.from;
+    if (to instanceof HTMLInputElement) to.value = preset.to;
+    form.requestSubmit();
+  }
+
+  return (
+    <>
+      <label className="flex min-w-0 flex-col gap-1">
+        <span className="text-[12px] font-bold text-muted">期間</span>
+        <select
+          defaultValue={all && !values.from && !values.to ? "all" : presetOf(values, presets)}
+          onChange={choosePeriod}
+          className="control"
+        >
+          <option value="this_month">今月</option>
+          <option value="last_month">{all ? "先月" : "前月"}</option>
+          {presets.this_year ? <option value="this_year">今期</option> : null}
+          {all ? <option value="all">すべて</option> : null}
+          <option value="custom">任意</option>
+        </select>
+      </label>
+      <label className="flex min-w-0 flex-col gap-1">
+        <span className="text-[12px] font-bold text-muted">開始</span>
+        <input
+          id={`${id}-from`}
+          name="from"
+          type="date"
+          defaultValue={values.from}
+          className="control"
+        />
+      </label>
+      <label className="flex min-w-0 flex-col gap-1">
+        <span className="text-[12px] font-bold text-muted">終了</span>
+        <input name="to" type="date" defaultValue={values.to} className="control" />
+      </label>
+    </>
+  );
 }
 
 /** Submits the GET form when a select changes (11 §3); without JS, 「絞り込む」 sends it. */
@@ -67,24 +127,6 @@ export function EntriesFilter({
   /** Something other than the default is chosen: offer to clear it. */
   filtered: boolean;
 }) {
-  const id = useId();
-
-  function choosePeriod(event: ChangeEvent<HTMLSelectElement>) {
-    const form = event.currentTarget.form;
-    const key = event.currentTarget.value as keyof PeriodPresets | "custom";
-    if (!form || key === "custom") {
-      document.getElementById(`${id}-from`)?.focus();
-      return;
-    }
-    const preset = presets[key];
-    if (!preset) return;
-    const from = form.elements.namedItem("from");
-    const to = form.elements.namedItem("to");
-    if (from instanceof HTMLInputElement) from.value = preset.from;
-    if (to instanceof HTMLInputElement) to.value = preset.to;
-    form.requestSubmit();
-  }
-
   const select = (
     name: keyof FilterValues,
     label: string,
@@ -107,33 +149,7 @@ export function EntriesFilter({
   return (
     <Form action="/entries" role="search" aria-label="取引の絞り込み" className="mb-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-[140px_150px_150px_repeat(2,minmax(0,1fr))]">
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-[12px] font-bold text-muted">期間</span>
-          <select
-            defaultValue={presetOf(values, presets)}
-            onChange={choosePeriod}
-            className="control"
-          >
-            <option value="this_month">今月</option>
-            <option value="last_month">前月</option>
-            {presets.this_year ? <option value="this_year">今期</option> : null}
-            <option value="custom">任意</option>
-          </select>
-        </label>
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-[12px] font-bold text-muted">開始</span>
-          <input
-            id={`${id}-from`}
-            name="from"
-            type="date"
-            defaultValue={values.from}
-            className="control"
-          />
-        </label>
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-[12px] font-bold text-muted">終了</span>
-          <input name="to" type="date" defaultValue={values.to} className="control" />
-        </label>
+        <PeriodFields values={values} presets={presets} />
         {select("account", "科目", accounts, "すべての科目")}
         {select("partner", "取引先", partners, "すべての取引先")}
         {segments.length ? (

@@ -62,7 +62,7 @@ export function UndoBar({
             onClick={() => onUndo(undo)}
             className="inline-flex min-h-7 shrink-0 items-center rounded-lg px-2 font-bold text-accent hover:bg-white/10"
           >
-            取消
+            取り消す
             <span className="ml-1 hidden text-[11px] font-normal text-white/60 md:inline">Z</span>
           </button>
         </div>

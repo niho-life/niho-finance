@@ -61,7 +61,11 @@ async function findRecords(db: Db, rows: readonly MatchRow[]) {
         {
           OR: [
             { walletTransactionId: null },
-            { walletTransaction: { is: { status: "ignored", journalEntryId: null } } },
+            {
+              walletTransaction: {
+                is: { cancelledAt: null, status: "ignored", journalEntryId: null },
+              },
+            },
           ],
         },
       ],
@@ -119,7 +123,10 @@ export async function setNihoAppBankMatch(
     ].sort();
     for (const rowId of ids)
       await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${rowId} FOR UPDATE`;
-    const row = await tx.walletTransaction.findUnique({ where: { id }, include: { wallet: true } });
+    const row = await tx.walletTransaction.findUnique({
+      where: { cancelledAt: null, id },
+      include: { wallet: true },
+    });
     if (!row || !canMatchNihoApp(row)) throw new SettingsError(CHANGED);
     const next =
       key === null
@@ -178,7 +185,9 @@ export async function setNihoAppBankMatch(
         if (!link?.wallet.isActive)
           throw new SettingsError("NIHO アプリの取込口座を接続してください");
         const previous = walletTransactionId
-          ? await tx.walletTransaction.findUnique({ where: { id: walletTransactionId } })
+          ? await tx.walletTransaction.findUnique({
+              where: { cancelledAt: null, id: walletTransactionId },
+            })
           : null;
         if (period) salesGroup = await ensureNihoAppSalesGroup(tx, period, link.walletId);
         else if (movement)
