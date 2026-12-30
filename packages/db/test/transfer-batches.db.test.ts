@@ -28,7 +28,7 @@ import {
 import { withdrawalFixture } from "./support/withdrawal";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
-import { seededRefs } from "./support/refs";
+import { createFiscalYear, seededRefs } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("bank transfer batches", () => {
   it("restores a manual trade and a payable together, including concurrent cancellation", async () => {
@@ -39,7 +39,9 @@ describe.skipIf(!hasTestDatabase)("bank transfer batches", () => {
     try {
       const db = testPrisma();
       const actor = "fictional-transfer@example.com";
-      const date = "2026-12-20";
+      // The race needs committed rows: a fiscal year of its own keeps the seeded one as it is.
+      const date = "2072-12-20";
+      await createFiscalYear(db, { no: 72, startDate: "2072-04-01", endDate: "2073-03-31" });
       const { line, choice, documentId, firstId } = await db.$transaction(
         (tx) => withdrawalFixture(tx, actor, date, "manual", 19979n),
         { timeout: 15000 },
