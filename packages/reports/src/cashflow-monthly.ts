@@ -1,5 +1,6 @@
 import {
   addDays,
+  firstFiscalYear,
   daysBetween,
   monthPeriodEnd,
   type CalendarDate,
@@ -126,7 +127,8 @@ export function buildMonthlyCashflow(
   let first = firstDayOfMonth(start);
   for (let month = 0; month < 2; month += 1) first = firstDayOfMonth(addDays(first, -1));
   first = options.actualFrom ?? first;
-  if (first < source.company.foundedOn) first = source.company.foundedOn;
+  const booksStart = firstFiscalYear(source.fiscalYears)?.startDate ?? source.company.foundedOn;
+  if (first < booksStart) first = booksStart;
 
   const plannedThrough = addDays(start, monthlyCashflowDays(start));
   const to = forecast.end < plannedThrough ? forecast.end : plannedThrough;
@@ -138,7 +140,11 @@ export function buildMonthlyCashflow(
     })),
   ];
   let running = index.entries
-    .filter((entry) => entry.entryDate < first)
+    .filter(
+      (entry) =>
+        entry.entryDate < first ||
+        (entry.entryDate === first && index.carriedOpeningIds.has(entry.id)),
+    )
     .reduce((net, entry) => net + cashChangeOfEntry(entry, index), 0n);
   const columns = timeline.map((month): CashflowMonth => {
     const planned = month.kind === "planned";
@@ -173,7 +179,12 @@ export function buildMonthlyCashflow(
           return [{ line, amount: event.amount }];
         })
       : index.entries
-          .filter((entry) => entry.entryDate >= month.from && entry.entryDate <= month.to)
+          .filter(
+            (entry) =>
+              !index.carriedOpeningIds.has(entry.id) &&
+              entry.entryDate >= month.from &&
+              entry.entryDate <= month.to,
+          )
           .flatMap((entry) => entryMovements(entry, index));
     const opening = running;
     running += movements.reduce((sum, movement) => sum + movement.amount, 0n);

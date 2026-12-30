@@ -6,6 +6,7 @@
  */
 import {
   checkFiscalYearPeriod,
+  isFoundingYear,
   dateParts,
   fiscalYearEndMonthFromStartMonth,
   fiscalYearStartMonthFromEndMonth,
@@ -25,6 +26,8 @@ import { requireCompanyRow, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export interface FiscalYearPeriodPreview {
+  currentNo?: number;
+  no?: number;
   currentStartDate: CalendarDate;
   startDate: CalendarDate;
   currentEndDate: CalendarDate;
@@ -37,7 +40,7 @@ export interface FiscalYearPeriodPreview {
 
 async function inspectFiscalYearPeriod(
   db: Db,
-  { id, foundedOn, endDate }: FiscalYearPeriodUpdate,
+  { id, foundedOn, endDate, startDate: requestedStart, no: requestedNo }: FiscalYearPeriodUpdate,
 ): Promise<FiscalYearPeriodPreview> {
   const [year, company] = await Promise.all([
     db.fiscalYear.findUnique({ where: { id } }),
@@ -45,9 +48,23 @@ async function inspectFiscalYearPeriod(
   ]);
   if (!year) throw new SettingsError("会計期間が見つかりません。画面を読み込み直してください");
   const currentStartDate = fromDbDate(year.startDate);
-  const startDate = foundedOn ?? currentStartDate;
-  if (startDate !== currentStartDate && year.no !== 1) {
-    throw new SettingsError("開始日を変えられるのは第 1 期だけです", { field: "foundedOn" });
+  const founded = fromDbDate(company.foundedOn);
+  const founding = isFoundingYear({ ...year, startDate: currentStartDate }, founded);
+  const first = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+  const no = requestedNo ?? year.no;
+  const startDate = foundedOn ?? requestedStart ?? currentStartDate;
+  if (!founding && foundedOn)
+    throw new SettingsError("設立日を期の開始日と一緒に変えられるのは第 1 期だけです", {
+      field: "foundedOn",
+    });
+  if (founding && (requestedStart || requestedNo !== undefined))
+    throw new SettingsError("開始日の変更方法を確認してください");
+  if (!founding && (startDate !== currentStartDate || no !== year.no)) {
+    if (first?.id !== id)
+      throw new SettingsError("開始日と期の番号を変えられるのは最初の期だけです");
+    if (startDate <= founded) throw new SettingsError("開始日は設立日より後にしてください");
+    if (await db.journalEntry.count({ where: { fiscalYearId: id } }))
+      throw new SettingsError("仕訳があるため開始日と期の番号は変更できません");
   }
   const currentEndDate = fromDbDate(year.endDate);
   const endMonth = dateParts(endDate).month;
@@ -92,6 +109,7 @@ async function inspectFiscalYearPeriod(
               ? "変更範囲に仕訳があります。仕訳を別の期へ移す変更はできません"
               : null;
   return {
+    ...(no !== year.no ? { currentNo: year.no, no } : {}),
     currentStartDate,
     startDate,
     currentEndDate,
@@ -129,20 +147,32 @@ export async function updateFiscalYearPeriod(
     const { currentStartDate, startDate, currentEndDate, endDate, currentEndMonth, endMonth } =
       preview;
     const startChanged = startDate !== currentStartDate;
+    const foundingChanged = startChanged && data.foundedOn !== undefined;
     const endMonthChanged = endMonth !== currentEndMonth;
-    if (!startChanged && !endMonthChanged && endDate === currentEndDate) return;
+    if (
+      preview.no === preview.currentNo &&
+      !startChanged &&
+      !endMonthChanged &&
+      endDate === currentEndDate
+    )
+      return;
 
     await tx.fiscalYear.update({
       where: { id: data.id },
-      data: { startDate: toDbDate(startDate), endDate: toDbDate(endDate) },
+      data: { no: preview.no, startDate: toDbDate(startDate), endDate: toDbDate(endDate) },
     });
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "fiscal_year.period_update",
       entity: "fiscal_year",
       entityId: data.id,
-      before: { startDate: currentStartDate, endDate: currentEndDate, endMonth: currentEndMonth },
-      after: { startDate, endDate, endMonth },
+      before: {
+        ...(preview.currentNo ? { no: preview.currentNo } : {}),
+        startDate: currentStartDate,
+        endDate: currentEndDate,
+        endMonth: currentEndMonth,
+      },
+      after: { ...(preview.no ? { no: preview.no } : {}), startDate, endDate, endMonth },
     });
     const company = await requireCompanyRow(tx);
     if (endMonthChanged) {
@@ -159,7 +189,7 @@ export async function updateFiscalYearPeriod(
         after: { endMonth },
       });
     }
-    if (startChanged) {
+    if (foundingChanged) {
       await tx.company.update({
         where: { id: company.id },
         data: { foundedOn: toDbDate(startDate) },
@@ -175,7 +205,7 @@ export async function updateFiscalYearPeriod(
     }
 
     await syncCalendarItems(tx, options);
-    if (startChanged) {
+    if (foundingChanged) {
       await syncOfficerDeadlinesOnFounding(
         tx,
         { from: currentStartDate, to: startDate },

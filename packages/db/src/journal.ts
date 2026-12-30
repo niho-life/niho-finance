@@ -6,6 +6,7 @@ import {
   buildReversal,
   displayDate,
   getTaxCategory,
+  isFoundingYear,
   resolveTaxRule,
   type LedgerError,
   LedgerValidationError,
@@ -22,7 +23,7 @@ import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { toFiscalYearContext } from "./queries";
-import { listFiscalYears } from "./settings";
+import { listFiscalYears, requireCompanyRow } from "./settings";
 import { loadTaxRules } from "./tax-rules";
 
 type Tx = Prisma.TransactionClient;
@@ -40,7 +41,12 @@ export interface ActorOptions {
   actor: string;
 }
 
-export interface VoidJournalEntryOptions extends ActorOptions {
+/** Set only by 開始残高 (opening-balance.ts), which keeps one balanced, open, balance-sheet entry. */
+export interface CarriedOpeningOptions {
+  carriedOpening?: true;
+}
+
+export interface VoidJournalEntryOptions extends ActorOptions, CarriedOpeningOptions {
   reason: string;
   /** Date of the reversal. Defaults to the original date; pass the first open date when its month is closed. */
   date?: CalendarDate;
@@ -86,6 +92,35 @@ export class JournalEntryNotFoundError extends Error {
   }
 }
 
+export const CARRIED_OPENING_CORRECTION =
+  "引き継いだ開始残高の仕訳です。設定 › 会計期間 の開始残高で直してください";
+
+/** The first fiscal year of a book that was started after the company's founding year. */
+async function carriedOpeningYear(tx: Tx) {
+  const first = await tx.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+  if (!first) return null;
+  const year = { id: first.id, no: first.no, startDate: fromDbDate(first.startDate) };
+  return isFoundingYear(year, fromDbDate((await requireCompanyRow(tx)).foundedOn)) ? null : year;
+}
+
+/** The carried opening balance of that year, or the entry that reversed one on the same day. */
+export async function isCarriedOpening(
+  tx: Tx,
+  entry: Pick<StoredJournalEntry, "kind" | "fiscalYearId" | "reversalOfId">,
+  date: CalendarDate,
+): Promise<boolean> {
+  if (entry.kind !== "opening" && entry.kind !== "reversal") return false;
+  const year = await carriedOpeningYear(tx);
+  if (!year || year.id !== entry.fiscalYearId || year.startDate !== date) return false;
+  if (entry.kind === "opening") return true;
+  if (!entry.reversalOfId) return false;
+  const original = await tx.journalEntry.findUnique({
+    where: { id: entry.reversalOfId },
+    select: { kind: true, entryDate: true },
+  });
+  return original?.kind === "opening" && fromDbDate(original.entryDate) === date;
+}
+
 /**
  * Posts an entry atomically: lock the fiscal year → validate with the ledger rules →
  * take the next number → insert the entry and its lines → append the audit log.
@@ -105,12 +140,14 @@ export async function postJournalEntry(
 export async function postJournalEntryInTransaction(
   tx: Tx,
   input: PostJournalEntryInput,
-  options: ActorOptions,
+  options: ActorOptions & CarriedOpeningOptions,
 ): Promise<StoredJournalEntry> {
   const fiscalYear = await lockFiscalYear(tx, {
     fiscalYearId: input.fiscalYearId,
     date: input.entryDate,
   });
+  if (input.kind === "opening" && !options.carriedOpening && (await carriedOpeningYear(tx)))
+    throw new SettingsError(CARRIED_OPENING_CORRECTION);
   const entry = await insertEntry(tx, fiscalYear, input, options.actor);
   await appendAuditLog(tx, {
     actor: options.actor,
@@ -168,6 +205,8 @@ export async function voidJournalEntryInTransaction(
   }
 
   const original = await loadStoredEntry(tx, entryId);
+  if (!options.carriedOpening && (await isCarriedOpening(tx, original, original.entryDate)))
+    throw new SettingsError(CARRIED_OPENING_CORRECTION);
   const reason = options.reason.trim();
   const reversalInput = buildReversal(original, {
     date: options.date ?? original.entryDate,

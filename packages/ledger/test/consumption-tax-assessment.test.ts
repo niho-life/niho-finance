@@ -107,3 +107,18 @@ describe("assessment of consumption tax liability", () => {
     });
   });
 });
+
+it("does not infer zero sales before a book starting in year 8", () => {
+  const eighth = { ...second, no: 8 };
+  const ninth = { ...third, no: 9 };
+  const tenth = { id: "tenth", no: 10, startDate: "2029-04-01", endDate: "2030-03-31" } as const;
+  const years = [ninth, eighth, tenth];
+  for (const target of [eighth, ninth]) {
+    expect(
+      assessConsumptionTax(consumptionTaxPeriods(target, years), false, () => 0n),
+    ).toMatchObject({ taxable: null, missingBefore: 8 });
+  }
+  expect(
+    assessConsumptionTax(consumptionTaxPeriods(tenth, years), false, () => 11_000_000n),
+  ).toMatchObject({ taxable: true, basis: { sales: 11_000_000n } });
+});

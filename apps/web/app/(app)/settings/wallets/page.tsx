@@ -1,5 +1,6 @@
 import {
   getCompany,
+  listFiscalYears,
   getStripeAccountLink,
   listAccountOptions,
   listBankLinkStatuses,
@@ -9,6 +10,7 @@ import {
   type PrismaClient,
   type WalletSettings,
 } from "@niho-finance/db";
+import { isFoundingYear } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { DefaultWalletsPrompt } from "@/components/wallets/default-wallets-prompt";
 import {
@@ -69,6 +71,7 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
   const segments = await listSegmentOptions(prisma);
   const { segments: showSegments } = await loadCompanyFeatures();
   const company = await getCompany(prisma);
+  const first = (await listFiscalYears(prisma))[0];
   const importers = await importerLabels(prisma, wallets);
   // 銀行 API の接続 of bank wallets (19-bank-api §1.2): shown instead of the CSV format.
   const bankLinks = new Map(
@@ -98,7 +101,8 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
         accounts={accounts}
         segments={segments}
         showSegments={showSegments}
-        foundedOn={company?.foundedOn ?? null}
+        foundedOn={first?.startDate ?? company?.foundedOn ?? null}
+        carried={!!first && !!company && !isFoundingYear(first, company.foundedOn)}
         fromImports={fromImports}
       />
     </>

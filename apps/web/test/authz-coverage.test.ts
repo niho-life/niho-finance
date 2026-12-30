@@ -21,6 +21,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
+    "saveOpeningBalanceAction",
     "saveElectronicBooksNoticeAction",
     "updateFiscalYearAction",
     "saveFiscalYearInvoiceRegistrationAction",

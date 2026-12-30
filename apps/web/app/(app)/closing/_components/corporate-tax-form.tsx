@@ -19,6 +19,7 @@ export function CorporateTaxForm({
   fiscalYearId,
   endDate,
   estimate,
+  missingBefore,
   booked,
   suggested,
 }: {
@@ -27,6 +28,7 @@ export function CorporateTaxForm({
   endDate: string;
   /** 年税額の概算 and 計上済み, formatted. */
   estimate: string;
+  missingBefore: number | null;
   booked: string;
   /** The default as the input shows it ("" when nothing is left to book). */
   suggested: string;
@@ -96,6 +98,11 @@ export function CorporateTaxForm({
             <dt className="text-muted">計上済み（円）</dt>
             <dd className="num text-right">{booked}</dd>
           </dl>
+          {missingBefore && (
+            <p className="text-sm text-muted">
+              第 {missingBefore} 期より前の繰越欠損金は含めていません
+            </p>
+          )}
           <FormField
             label="計上額（円）"
             htmlFor={`${id}-amount`}

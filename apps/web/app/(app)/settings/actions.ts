@@ -2,6 +2,9 @@
 
 import {
   closeFiscalYearThrough,
+  postOpeningBalance,
+  correctOpeningBalance,
+  type OpeningBalanceLine,
   createAccount,
   createMemoTag,
   createNextFiscalYear,
@@ -139,13 +142,17 @@ export async function updateFiscalYearAction(
   );
 }
 
-/** `foundedOn` is sent for 第 1 期 only, which starts on the founding date. */
-type FiscalYearPeriodValues = { foundedOn?: string; endDate: string };
+/** The founding date and a carried start date are edited through separate fields. */
+type FiscalYearPeriodValues = {
+  foundedOn?: string;
+  no?: number;
+  startDate?: string;
+  endDate: string;
+};
 
-const periodInput = (id: string, { foundedOn, endDate }: FiscalYearPeriodValues) => ({
+const periodInput = (id: string, values: FiscalYearPeriodValues) => ({
   id: parseId(id),
-  foundedOn,
-  endDate,
+  ...values,
 });
 
 export async function previewFiscalYearPeriodAction(
@@ -550,4 +557,26 @@ export async function setMemoTagActiveAction(id: string, isActive: boolean): Pro
       setMemoTagActive(prisma(), { id: parseId(id), isActive: parseBoolean(isActive) }, await by()),
     nothing,
   );
+}
+
+export async function saveOpeningBalanceAction(
+  rows: OpeningBalanceLine[],
+  target: { no: number; startDate: string } | { entryId: string; reason: string },
+): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write(async () => {
+    const options = await by();
+    return "entryId" in target
+      ? correctOpeningBalance(prisma(), rows, {
+          ...options,
+          entryId: parseId(target.entryId),
+          reason: target.reason,
+        })
+      : postOpeningBalance(prisma(), rows, {
+          ...options,
+          no: target.no,
+          startDate: target.startDate,
+        });
+  }, nothing);
 }
