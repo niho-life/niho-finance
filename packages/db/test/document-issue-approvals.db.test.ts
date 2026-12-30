@@ -166,6 +166,26 @@ describe.skipIf(!hasTestDatabase)("document issue approvals", () => {
       ).toBe(1);
     }));
 
+  it("issues the amounts the approver saw after the rounding of the partner changes", () =>
+    withFixtures(async () => {
+      await setDocumentApprovalTypes(db, ["invoice"], actor);
+      await db.partner.update({ where: { id: partnerId }, data: { invoiceRounding: "truncate" } });
+      const [line] = values().lines;
+      const request = await createDocumentIssueRequest(
+        db,
+        { type: "invoice", values: { ...values(), lines: [{ ...line, unitPrice: "15" }] } },
+        applicant,
+      );
+      await submitDocumentIssueRequest(db, request.id, applicant);
+      await db.partner.update({ where: { id: partnerId }, data: { invoiceRounding: "half_up" } });
+      const seen = await getDocumentIssueApproval(db, request.id, manager.id);
+      expect(seen?.document?.total).toBe(16n);
+      await decideDocumentIssueRequest(db, request.id, { approve: true }, manager);
+      const issued = await getDocumentIssueApproval(db, request.id, manager.id);
+      expect(issued?.document).toMatchObject({ status: "issued", invoiceRounding: "truncate" });
+      expect(issued?.document?.total).toBe(16n);
+    }));
+
   it("returns an application dated in a closed month, then issues after the author edits and resubmits", () =>
     withFixtures(async () => {
       await setDocumentApprovalTypes(db, ["quote"], actor);

@@ -3044,8 +3044,10 @@ export async function issueInvoice(
       include: { mergedInto: true },
     });
     const partner = selected.mergedInto ?? selected;
-    const invoiceRounding =
-      partner.invoiceRounding ?? (await loadBillingSettings(tx)).invoiceRounding;
+    // An approved draft keeps the amounts its approver saw, whatever the settings are by now.
+    const invoiceRounding = options.approvalId
+      ? current.invoiceRounding
+      : (partner.invoiceRounding ?? (await loadBillingSettings(tx)).invoiceRounding);
     const totals = computeInvoiceTotals(amountInputs(amountLines), {
       revenueDate,
       rounding: invoiceRounding,

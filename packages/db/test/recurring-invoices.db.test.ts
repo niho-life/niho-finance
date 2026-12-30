@@ -28,6 +28,7 @@ import {
   loadRecurringInvoiceHistory,
   newId,
   pauseRecurringInvoice,
+  recordInvoicePayment,
   resumeRecurringInvoice,
   SettingsError,
   updateRecurringInvoice,
@@ -768,6 +769,28 @@ describe.skipIf(!hasTestDatabase)("recurring invoices (定期請求)", () => {
             row.key === `invoice:${unknownRun.invoiceId}`,
         ),
       ).toMatchObject([{ status: "自動の請求を確認", detail: unknownRun.reason }]);
+      // Paid in full, the mail's result is still to be confirmed.
+      const wallet = await prisma.wallet.findFirstOrThrow({
+        where: { kind: "bank", isActive: true },
+      });
+      await recordInvoicePayment(
+        prisma,
+        unknownRun.invoiceId!,
+        {
+          paidOn: today,
+          walletId: wallet.id,
+          amount: unknownRun.invoice!.total.toString(),
+          fee: "0",
+          walletTransactionId: "",
+        },
+        options,
+      );
+      expect((await runOf(unknown.id)).invoice).toMatchObject({ status: "paid" });
+      expect(
+        (await loadActionCenter(prisma, today)).items.filter((row) =>
+          row.key.endsWith(unknownRun.id),
+        ),
+      ).toMatchObject([{ status: "自動の請求を確認", detail: unknownRun.reason }]);
       await setDocumentApprovalTypes(prisma, ["invoice"], actor);
       const approval = await createRecurringInvoice(
         prisma,
@@ -856,19 +879,116 @@ describe.skipIf(!hasTestDatabase)("recurring invoices (定期請求)", () => {
     await setCompanyFeature(prisma, "invoicing", false, options);
     try {
       await runRecurringInvoiceAutomation(prisma, today, deliver);
+      expect(await due(waiting.id, today)).toMatchObject([{ date: today, reason: null }]);
     } finally {
       await setCompanyFeature(prisma, "invoicing", true, options);
     }
     expect(await made(waiting.id)).toBe(0);
     expect(await due(waiting.id, today)).toEqual([]);
 
-    // A week later the job leaves the date to a person.
-    await runRecurringInvoiceAutomation(prisma, "2067-03-17", deliver);
+    // Later than 7 days the job leaves the date to a person.
+    await runRecurringInvoiceAutomation(prisma, "2067-03-18", deliver);
     expect([await made(stopped.id), await made(waiting.id)]).toEqual([0, 0]);
-    expect(await due(waiting.id, "2067-03-17")).toMatchObject([{ date: today, reason: null }]);
+    expect(await due(waiting.id, "2067-03-18")).toMatchObject([{ date: today, reason: null }]);
     expect(await due(stopped.id, today)).toMatchObject([{ date: today, reason: null }]);
 
-    await runRecurringInvoiceAutomation(prisma, "2067-03-16", deliver);
+    await runRecurringInvoiceAutomation(prisma, "2067-03-17", deliver);
     expect([await made(stopped.id), await made(waiting.id)]).toEqual([0, 1]);
+  });
+
+  it("途中で落ちた自動処理は、設定を確かめてから続け、二重に送らない", async () => {
+    const email = "interrupted@example.com";
+    const today: CalendarDate = "2067-02-10";
+    const settings = { actor, today, senderReady: true, confirmedEmail: email } as const;
+    const companyTypes = await getDocumentApprovalTypes(prisma);
+    await prisma.user.upsert({
+      where: { email: actor },
+      create: { id: newId(), email: actor, role: "accountant" },
+      update: { isActive: true },
+    });
+    const customer = await prisma.partner.create({
+      data: { id: newId(), name: "架空の中断先", kind: "customer", email },
+    });
+    const schedule = (name: string) =>
+      input({
+        name,
+        partnerId: customer.id,
+        automation: "send",
+        issueDay: "10",
+        startDate: "2067-02-01",
+        endDate: "2067-02-28",
+      });
+    const create = (name: string) => createRecurringInvoice(prisma, schedule(name), settings);
+    const runOf = (recurringInvoiceId: string) =>
+      prisma.recurringInvoiceRun.findFirstOrThrow({ where: { recurringInvoiceId } });
+    /** As the job left it when it stopped at `stage`, `minutes` ago. */
+    const interrupt = async (id: string, stage: "issued" | "sending", minutes = 0) =>
+      prisma.recurringInvoiceRun.update({
+        where: { id: (await runOf(id)).id },
+        data: { stage, updatedAt: new Date(Date.now() - minutes * 60_000) },
+      });
+    const sent: string[] = [];
+    const deliver = (invoiceId: string, _key: string, send: boolean) => {
+      if (send) sent.push(invoiceId);
+      return Promise.resolve(null);
+    };
+    try {
+      await setDocumentApprovalTypes(prisma, [], actor);
+      const resumed = await create("架空の再開");
+      const paused = await create("架空の停止後");
+      const late = await create("架空の期限後");
+      const unknown = await create("架空の送付中");
+      await runRecurringInvoiceAutomation(prisma, today, deliver);
+      expect(sent).toHaveLength(4);
+      sent.length = 0;
+
+      await interrupt(resumed.id, "issued");
+      await interrupt(paused.id, "issued");
+      await interrupt(unknown.id, "sending", 30);
+      await pauseRecurringInvoice(prisma, paused.id, options);
+      await runRecurringInvoiceAutomation(prisma, today, deliver);
+      expect(sent).toEqual([(await runOf(resumed.id)).invoiceId]);
+      expect(await runOf(resumed.id)).toMatchObject({ stage: "sent", reason: null });
+      const stopped = await runOf(paused.id);
+      expect(stopped).toMatchObject({ stage: "issued" });
+      expect(stopped.reason).toContain("自動では送付していません");
+      expect(await runOf(unknown.id)).toMatchObject({
+        stage: "issued",
+        reason: "メールの送付結果を確認してください",
+      });
+
+      await interrupt(late.id, "issued");
+      await runRecurringInvoiceAutomation(prisma, "2067-02-18", deliver);
+      expect((await runOf(late.id)).reason).toContain("自動では送付していません");
+      expect(sent).toHaveLength(1);
+
+      // Turned off while the job is on its way: the rest waits.
+      const first = await create("架空のオフ前");
+      const second = await create("架空のオフ後");
+      sent.length = 0;
+      try {
+        await runRecurringInvoiceAutomation(prisma, today, async (invoiceId, _key, send) => {
+          if (!send) return null;
+          sent.push(invoiceId);
+          await setCompanyFeature(prisma, "invoicing", false, options);
+          return null;
+        });
+        expect(sent).toHaveLength(1);
+        expect(
+          await prisma.invoice.count({
+            where: { recurringInvoiceId: { in: [first.id, second.id] } },
+          }),
+        ).toBe(1);
+      } finally {
+        await setCompanyFeature(prisma, "invoicing", true, options);
+      }
+    } finally {
+      await setDocumentApprovalTypes(prisma, companyTypes, actor);
+      await prisma.recurringInvoice.updateMany({
+        where: { partnerId: customer.id },
+        data: { isActive: false },
+      });
+      await prisma.user.updateMany({ where: { email: actor }, data: { isActive: false } });
+    }
   });
 });

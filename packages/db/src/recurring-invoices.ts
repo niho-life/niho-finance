@@ -48,7 +48,6 @@ import {
 import type { Prisma, RecurringInvoice, RecurringInvoiceRun, InvoiceAutomation } from "./prisma";
 import { ZodError } from "zod";
 import { appendAuditLog, type Db } from "./audit";
-import { getCompanyFeatures } from "./company-features";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./entries";
 import { isUniqueViolation, SettingsError } from "./errors";
@@ -238,8 +237,17 @@ function automaticOn(row: RecurringInvoice, date: CalendarDate, today: CalendarD
   return (
     row.automationFrom !== null &&
     date >= fromDbDate(row.automationFrom) &&
-    date > addDays(today, -AUTOMATION_DAYS)
+    date >= addDays(today, -AUTOMATION_DAYS)
   );
+}
+
+/** 使う機能 › 請求書・見積書: while it is off, 自動処理 stops and every due date is left to a person. */
+async function invoicingOn(db: Db): Promise<boolean> {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { invoicingEnabled: true },
+  });
+  return company?.invoicingEnabled ?? true;
 }
 
 /** The due dates in the window `today − 92 < d ≤ today` (21 §10.2's window, 18 §14.2). */
@@ -282,7 +290,8 @@ async function dueWithoutInvoice<T extends RecurringInvoice>(
 ): Promise<{ row: T; date: CalendarDate; month: RecurringMonth; reason: string | null }[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [made, refused] = await Promise.all([
+  const [automatic, made, refused] = await Promise.all([
+    invoicingOn(db),
     madeInvoicesOf(db, ids),
     db.recurringInvoiceRun.findMany({
       where: { recurringInvoiceId: { in: ids }, stage: "pending", reason: { not: null } },
@@ -303,7 +312,7 @@ async function dueWithoutInvoice<T extends RecurringInvoice>(
       .filter(
         (item) =>
           !made.get(row.id)?.has(item.month) &&
-          (item.reason !== null || !automaticOn(row, item.date, today)),
+          (item.reason !== null || !automatic || !automaticOn(row, item.date, today)),
       ),
   );
 }
@@ -1266,6 +1275,8 @@ function automationSettings(automation: InvoiceAutomation, options: AutomationOp
 }
 
 const system = { actor: "system" };
+/** Issued, then stopped or left for a week before the mail went out. */
+const NOT_SENT = "自動では送付していません。請求書からメールで送ってください";
 
 /** The record of a due date: one row, whatever number of times the job runs. */
 async function ensureRun(tx: Tx, row: RecurringInvoice, date: CalendarDate) {
@@ -1316,13 +1327,25 @@ async function advanceRun(
 async function withRun(
   db: Db,
   run: RecurringInvoiceRun,
-  work: (tx: Tx, row: RecurringInvoice) => Promise<RecurringInvoiceRun>,
+  work: (tx: Tx, row: RecurringInvoice) => Promise<RecurringInvoiceRun | null>,
 ) {
   return runInTransaction(db, async (tx) => {
     const row = await lockRecurringInvoice(tx, run.recurringInvoiceId);
     const current = await tx.recurringInvoiceRun.findUniqueOrThrow({ where: { id: run.id } });
     if (current.stage !== run.stage || current.reason) return null;
     return work(tx, row);
+  });
+}
+
+/** `withRun` for a step that makes or sends something: it waits while 請求書・見積書 is off. */
+function startStep(
+  db: Db,
+  run: RecurringInvoiceRun,
+  work: (tx: Tx, row: RecurringInvoice) => Promise<RecurringInvoiceRun>,
+) {
+  return withRun(db, run, async (tx, row) => {
+    await lockSettings(tx, "company");
+    return (await invoicingOn(tx)) ? work(tx, row) : null;
   });
 }
 
@@ -1360,7 +1383,6 @@ async function issueAutomatically(tx: Tx, run: RecurringInvoiceRun) {
   if (!applicant?.isActive || !["owner", "accountant"].includes(applicant.role))
     throw new SettingsError("自動処理を設定した利用者の権限を確認してください");
   const invoiceId = run.invoiceId!;
-  await lockSettings(tx, "company");
   const draft = await lockInvoice(tx, invoiceId);
   if (
     draft.status !== "draft" ||
@@ -1402,7 +1424,7 @@ async function processRun(
   let run = initial;
   try {
     if (run.stage === "pending") {
-      const draft = await withRun(db, run, async (tx, row) => {
+      const draft = await startStep(db, run, async (tx, row) => {
         if (!row.isActive || !automaticOn(row, fromDbDate(run.date), today))
           return advanceRun(tx, run, { stage: "skipped" });
         return createAutomaticDraft(tx, run, row, today);
@@ -1411,7 +1433,7 @@ async function processRun(
       run = draft;
     }
     if (run.stage === "draft" && run.automation !== "draft") {
-      const issued = await withRun(db, run, (tx, row) => {
+      const issued = await startStep(db, run, (tx, row) => {
         if (
           !row.isActive ||
           !automaticOn(row, fromDbDate(run.date), today) ||
@@ -1424,8 +1446,17 @@ async function processRun(
       run = issued;
     }
     if (run.stage === "issued") {
-      const delivery = await withRun(db, run, (tx) => advanceRun(tx, run, { stage: "sending" }));
-      if (!delivery) return null;
+      const delivery = await startStep(db, run, (tx, row) =>
+        run.automation === "send" &&
+        !(
+          row.isActive &&
+          row.automation === "send" &&
+          automaticOn(row, fromDbDate(run.date), today)
+        )
+          ? advanceRun(tx, run, { reason: NOT_SENT })
+          : advanceRun(tx, run, { stage: "sending" }),
+      );
+      if (!delivery || delivery.reason) return delivery;
       run = delivery;
       const reason = await deliver(run.invoiceId!, run.id, run.automation === "send");
       return withRun(db, run, (tx) =>
@@ -1479,7 +1510,7 @@ export async function runRecurringInvoiceAutomation(
   today: CalendarDate,
   deliver: AutomaticDelivery,
 ): Promise<{ failed: number }> {
-  if (!(await getCompanyFeatures(db)).invoicing) return { failed: 0 };
+  if (!(await invoicingOn(db))) return { failed: 0 };
   const rows = await db.recurringInvoice.findMany({
     where: { isActive: true, automation: { not: "none" } },
   });

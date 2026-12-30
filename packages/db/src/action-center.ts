@@ -1308,11 +1308,18 @@ export async function loadActionCenter(
     },
     include: {
       recurringInvoice: { select: { name: true } },
-      invoice: { select: { status: true, sentAt: true, pdfDocumentId: true } },
+      invoice: {
+        select: { status: true, sentAt: true, pdfDocumentId: true, mailAttemptStatus: true },
+      },
     },
   });
   for (const run of automationProblems) {
-    if (!run.invoice || ["void", "paid"].includes(run.invoice.status) || run.invoice.sentAt)
+    if (!run.invoice || run.invoice.status === "void" || run.invoice.sentAt) continue;
+    // A payment settles the invoice, not a mail whose result is unknown.
+    if (
+      run.invoice.status === "paid" &&
+      !["processing", "uncertain"].includes(run.invoice.mailAttemptStatus ?? "")
+    )
       continue;
     if (run.stage === "draft" && run.invoice.status !== "draft") continue;
     if (run.stage === "issued" && run.automation === "issue" && run.invoice.pdfDocumentId) continue;
