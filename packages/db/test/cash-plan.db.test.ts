@@ -168,7 +168,8 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             counterparty: null,
             insured: true,
           } as const;
-          const hireLine = await saveCashPlanLine(tx, null, hire, options);
+          const payroll = { ...options, payrollDetail: true };
+          const hireLine = await saveCashPlanLine(tx, null, hire, payroll);
           const before = await loadCashPlan(tx, "2026-12-31", undefined, 12, {
             payrollDetail: true,
           });
@@ -183,7 +184,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
           expect(typeof plannedClosing).toBe("bigint");
           vi.setSystemTime(new Date("2026-12-31T14:55:00Z"));
           expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:55:00Z"))).toBe(true);
-          await saveCashPlanLine(tx, hireLine, { ...hire, amount: "300000" }, options);
+          await saveCashPlanLine(tx, hireLine, { ...hire, amount: "300000" }, payroll);
           expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:59:00Z"))).toBe(false);
           const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
           vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));

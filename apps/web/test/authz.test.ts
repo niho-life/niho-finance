@@ -174,7 +174,16 @@ describe("proxyDecision", () => {
 });
 
 it("restricts payroll pages and actions to authorized accountants and owners", () => {
-  for (const path of ["/payroll", "/payroll/runs/new", "/payroll/runs/run/csv"]) {
+  // The file of a 総振 batch stays open to every 経理: its route checks the kind of the batch.
+  expect(
+    proxyDecision(page("/expenses/payables/transfers/batch/file"), user("accountant")),
+  ).toEqual({ kind: "next" });
+  for (const path of [
+    "/payroll",
+    "/payroll/runs/new",
+    "/payroll/runs/run/csv",
+    "/expenses/payables/transfers",
+  ]) {
     expect(proxyDecision(page(path), user("accountant"))).toEqual({
       kind: "forbidden_page",
       reason: "payroll",

@@ -305,7 +305,16 @@ function ImportSheet({ close }: { close: () => void }) {
   );
 }
 
-export function CashPlanAdd({ month, choices }: { month: string; choices: CashPlanChoices }) {
+export function CashPlanAdd({
+  month,
+  choices,
+  hires,
+}: {
+  month: string;
+  choices: CashPlanChoices;
+  /** 予定の採用 needs 給与を扱う. */
+  hires: boolean;
+}) {
   const [open, setOpen] = useState<CashPlanKind | "import" | null>(null);
   const close = () => setOpen(null);
   return (
@@ -314,7 +323,7 @@ export function CashPlanAdd({ month, choices }: { month: string; choices: CashPl
         行を足す
       </summary>
       <div className="absolute right-0 z-20 mt-1 grid w-max rounded-card border border-border bg-surface p-2 shadow-md">
-        {CASH_PLAN_KINDS.map((kind) => (
+        {CASH_PLAN_KINDS.filter((kind) => hires || kind !== "hire").map((kind) => (
           <button
             key={kind}
             type="button"

@@ -121,7 +121,14 @@ function viewerMayRead(pattern: string) {
 
 function shouldRefuse(role: Role, pattern: string) {
   if (role === "viewer") return !viewerMayRead(pattern);
-  if (role === "accountant") return pattern === "/settings/audit-log";
+  // The fixture's 経理 is new, so 給与を扱う is off: the owner opens the payroll screens.
+  if (role === "accountant")
+    return (
+      pattern === "/settings/audit-log" ||
+      pattern === "/payables/transfers" ||
+      pattern === "/payroll" ||
+      pattern.startsWith("/payroll/")
+    );
   return (
     role === "employee" &&
     pattern !== "/" &&

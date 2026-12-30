@@ -64,7 +64,11 @@ export async function CashPlanPage({
       headerActions={
         editable ? (
           <>
-            <CashPlanAdd choices={choices} month={today.slice(0, 7)} />
+            <CashPlanAdd
+              choices={choices}
+              month={today.slice(0, 7)}
+              hires={Boolean(visibility.payrollDetail)}
+            />
             {mode === "profit" ? (
               <FreezeBudget
                 current={period.fiscalYear.no}
