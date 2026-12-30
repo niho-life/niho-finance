@@ -103,7 +103,7 @@ const saleSelect = {
     select: { id: true },
   },
   mailAttemptStatus: true,
-  journalEntry: { select: { status: true } },
+  journalEntry: { select: { status: true, entryDate: true } },
   convertedTo: {
     where: { status: { not: "void" }, docType: { in: ["invoice", "delivery"] } },
     select: { docType: true },
@@ -238,6 +238,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
     const balance = balanceOf(invoice);
     if (
       invoice.journalEntry?.status === "posted" &&
+      fromDbDate(invoice.journalEntry.entryDate) <= today &&
       (invoice.status === "issued" || invoice.status === "sent") &&
       balance !== null &&
       balance > 0n

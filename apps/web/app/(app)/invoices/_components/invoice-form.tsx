@@ -14,7 +14,7 @@ import {
   invoiceChecklist,
   isCalendarDate,
   parseQuantity,
-  parseYenInput,
+  parseUnitPrice,
   RECIPIENT_CONTACT_NAME_MAX,
   type CalendarDate,
   type InvoiceDocType,
@@ -27,7 +27,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describedBy, FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
-import { formatYenDisplay } from "@/lib/format";
+import { formatDate, formatYenDisplay } from "@/lib/format";
 import { recipientAddressee } from "@/lib/recipient-addressee";
 import { draftDocument, type DraftDocumentInput } from "../_lib/draft-document";
 import { defaultRevenueAccountId, defaultSegmentId, draftLineTotals } from "../_lib/line-totals";
@@ -61,6 +61,7 @@ interface FormDraft {
   recipientHonorific: "company" | "individual" | "none";
   title: string;
   issueDate: string;
+  revenueDate: string;
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
@@ -84,6 +85,7 @@ const HEADER_FIELDS = new Set([
   "lines",
   "title",
   "issueDate",
+  "revenueDate",
   "dueDate",
   "pricesIncludeTax",
   "note",
@@ -100,10 +102,6 @@ const LINE_FIELD = /^lines\.(\d+)\.(kind|date|name|quantity|unit|unitPrice|taxCa
 
 function blankLine(key: string): LineDraft {
   return { ...blankEditorLine(key), kind: "amount", date: "" };
-}
-
-function dueDateFor(docType: InvoiceDocType, issueDate: string): string {
-  return isCalendarDate(issueDate) ? (defaultDueDate(docType, issueDate) ?? "") : "";
 }
 
 /**
@@ -160,6 +158,20 @@ export function InvoiceForm({
 
   const partnerOptions = [...options.partners, ...newPartners];
   const partners = new Map(partnerOptions.map((partner) => [partner.id, partner]));
+  function dueDateFor(partnerId: string, issueDate: string, revenueDate: string) {
+    const date = isInvoice && revenueDate ? revenueDate : issueDate;
+    const company = options.billing;
+    const terms =
+      partners.get(partnerId)?.billingTerms ??
+      (company
+        ? {
+            closingDay: company.billingClosingDay,
+            dueMonths: company.billingDueMonths,
+            dueDay: company.billingDueDay,
+          }
+        : null);
+    return isCalendarDate(date) ? (defaultDueDate(docType, date, terms) ?? "") : "";
+  }
   const defaultAccount = (partnerId: string) => defaultRevenueAccountId(options, partnerId);
   const defaultSegment = (accountId: string, partnerId: string) =>
     defaultSegmentId(options, accountId, partnerId);
@@ -172,7 +184,11 @@ export function InvoiceForm({
       recipientHonorific: initial.recipientHonorific,
       title: initial.title,
       issueDate: initial.issueDate,
-      dueDate: initial.dueDate,
+      revenueDate: initial.revenueDate ?? "",
+      dueDate:
+        isInvoice && mode.kind !== "edit"
+          ? dueDateFor(initial.partnerId, initial.issueDate, initial.revenueDate ?? "")
+          : initial.dueDate,
       pricesIncludeTax: initial.pricesIncludeTax,
       note: initial.note,
       paymentMethod: initial.paymentMethod,
@@ -192,7 +208,11 @@ export function InvoiceForm({
             }))
           : [blankLine("line-0")],
       edited: {
-        dueDate: initial.dueDate !== dueDateFor(docType, initial.issueDate),
+        dueDate:
+          mode.kind === "edit" &&
+          (initial.recurring === true ||
+            initial.dueDate !==
+              dueDateFor(initial.partnerId, initial.issueDate, initial.revenueDate ?? "")),
         revenueAccountId: initial.revenueAccountId !== "",
         segmentId: initial.segmentId !== "",
       },
@@ -212,6 +232,9 @@ export function InvoiceForm({
       : defaultAccount(partnerId);
     change({
       partnerId,
+      dueDate: draft.edited.dueDate
+        ? draft.dueDate
+        : dueDateFor(partnerId, draft.issueDate, draft.revenueDate),
       recipientContactName:
         selected?.contactName ?? (draft.partnerId ? "" : draft.recipientContactName),
       recipientHonorific: selected?.recipientHonorific ?? "company",
@@ -222,10 +245,13 @@ export function InvoiceForm({
     });
   }
 
-  function changeIssueDate(issueDate: string) {
+  function changeDates(issueDate: string, revenueDate: string) {
     change({
       issueDate,
-      dueDate: draft.edited.dueDate ? draft.dueDate : dueDateFor(docType, issueDate),
+      revenueDate,
+      dueDate: draft.edited.dueDate
+        ? draft.dueDate
+        : dueDateFor(draft.partnerId, issueDate, revenueDate),
     });
   }
 
@@ -242,12 +268,16 @@ export function InvoiceForm({
 
   // The amounts as the server computes them: lines with a quantity and a unit price.
   const issueDate = isCalendarDate(draft.issueDate) ? draft.issueDate : null;
+  const date = draft.revenueDate || draft.issueDate;
+  const revenueDate = isCalendarDate(date) ? date : null;
+  const partner = partners.get(draft.partnerId);
+  const rounding = partner?.invoiceRounding ?? options.billing?.invoiceRounding;
   const { parsed, totals, ruleProblems } = draftLineTotals(draft.lines, {
     pricesIncludeTax: draft.pricesIncludeTax,
-    date: issueDate,
+    date: revenueDate,
+    rounding,
     taxRules: options.taxRules,
   });
-  const partner = partners.get(draft.partnerId);
   const addressee = recipientAddressee(
     partner?.legalName ?? partner?.name ?? "",
     draft.recipientContactName,
@@ -269,23 +299,24 @@ export function InvoiceForm({
       })
     : null;
 
-  const fiscalYear = issueDate
-    ? options.fiscalYears.find((year) => year.startDate <= issueDate && year.endDate >= issueDate)
-    : undefined;
-  let issueDateHelp: string | null = null;
-  if (issueDate && !fiscalYear) {
-    issueDateHelp = `${displayDate(issueDate)} を含む会計期間がありません。保存はできますが、発行には会計期間が要ります`;
-  } else if (isInvoice && fiscalYear?.status === "closed") {
-    issueDateHelp = "決算を確定した会計期間には発行できません";
-  } else if (isInvoice && fiscalYear?.status === "closing") {
-    issueDateHelp = "決算整理中の会計期間には発行できません。発行日を変えてください";
-  } else if (
-    isInvoice &&
+  const fiscalYear = options.fiscalYears.find(
+    (year) => revenueDate && year.startDate <= revenueDate && year.endDate >= revenueDate,
+  );
+  const issueDateHelp =
+    (!isInvoice || draft.revenueDate) &&
     issueDate &&
-    fiscalYear?.lockedThrough &&
-    issueDate <= fiscalYear.lockedThrough
-  ) {
-    issueDateHelp = `${displayDate(fiscalYear.lockedThrough)} までは締めています。この発行日では発行できません`;
+    !options.fiscalYears.some((year) => year.startDate <= issueDate && year.endDate >= issueDate)
+      ? `${formatDate(issueDate)} を含む会計期間がありません`
+      : null;
+  let revenueDateHelp: string | null = null;
+  if (isInvoice && revenueDate) {
+    if (!fiscalYear) revenueDateHelp = `${formatDate(revenueDate)} を含む会計期間がありません`;
+    else if (fiscalYear.status === "closed")
+      revenueDateHelp = "決算を確定した会計期間には発行できません";
+    else if (fiscalYear.status === "closing")
+      revenueDateHelp = "決算整理中の会計期間には発行できません";
+    else if (fiscalYear.lockedThrough && revenueDate <= fiscalYear.lockedThrough)
+      revenueDateHelp = `${formatDate(fiscalYear.lockedThrough)} までは締めています。設定 › 会計期間 で締めを戻してください`;
   }
 
   const values: InvoiceDraftFormValues = {
@@ -295,6 +326,7 @@ export function InvoiceForm({
     recipientHonorific: draft.recipientHonorific,
     title: draft.title,
     issueDate: draft.issueDate,
+    revenueDate: isInvoice ? draft.revenueDate : "",
     dueDate: docType === "delivery" ? "" : draft.dueDate,
     pricesIncludeTax: draft.pricesIncludeTax,
     note: draft.note,
@@ -347,6 +379,8 @@ export function InvoiceForm({
   if (!partner?.isActive) reviewErrors.partnerId = "有効な取引先を選んでください";
   if (!issueDate || issueDateHelp)
     reviewErrors.issueDate = issueDateHelp ?? "発行日を入力してください";
+  if (isInvoice && (!revenueDate || revenueDateHelp))
+    reviewErrors.revenueDate = revenueDateHelp ?? "売上の計上日を入力してください";
   if (docType !== "payment_notice" && draft.dueDate && issueDate && draft.dueDate < issueDate) {
     reviewErrors.dueDate = "期限は発行日以後にしてください";
   }
@@ -356,8 +390,8 @@ export function InvoiceForm({
     if (line.kind === "text") return;
     if (parseQuantity(line.quantity) === null)
       reviewErrors[`${key}.quantity`] = "数量を確認してください（0 より大きく、小数 2 桁まで）";
-    if (parseYenInput(line.unitPrice, { allowNegative: true }) === null)
-      reviewErrors[`${key}.unitPrice`] = "単価を円の整数で入力してください";
+    if (parseUnitPrice(line.unitPrice) === null)
+      reviewErrors[`${key}.unitPrice`] = "単価は小数 2 桁までで入力してください";
   });
   if (isInvoice && !draft.lines.some((line) => line.kind === "amount")) {
     reviewErrors.lines = "請求書の発行には金額のある行を 1 行以上入れてください";
@@ -428,10 +462,19 @@ export function InvoiceForm({
     save(false);
   }
 
-  const fieldError = (name: string) =>
-    error?.fieldErrors[name] ?? (checking ? reviewErrors[name] : undefined);
+  const fieldError = (name: string) => {
+    if (name === "issueDate" && isInvoice && !draft.revenueDate && issueDate) return undefined;
+    const errorField =
+      isInvoice && !draft.revenueDate && name === "revenueDate" ? "issueDate" : name;
+    return (
+      error?.fieldErrors[name] ??
+      error?.fieldErrors[errorField] ??
+      (checking ? reviewErrors[name] : undefined)
+    );
+  };
   const shows = (field: string) => {
     if (HEADER_FIELDS.has(field)) {
+      if (field === "revenueDate") return isInvoice;
       if (field === "dueDate") return dueLabel !== null;
       if (field === "paymentMethod") return docType !== "delivery";
       if (field === "revenueAccountId" || field === "segmentId") return isInvoice;
@@ -584,9 +627,33 @@ export function InvoiceForm({
                 type="date"
                 value={draft.issueDate}
                 aria-invalid={fieldError("issueDate") ? true : undefined}
-                onChange={(event) => changeIssueDate(event.currentTarget.value)}
+                onChange={(event) => changeDates(event.currentTarget.value, draft.revenueDate)}
               />
             </FormField>
+            {isInvoice ? (
+              <FormField
+                label="売上の計上日"
+                htmlFor={field("revenue-date")}
+                className={draft.revenueDate ? "min-w-0" : "min-w-0 text-muted"}
+                error={fieldError("revenueDate") ?? revenueDateHelp ?? undefined}
+              >
+                <Input
+                  id={field("revenue-date")}
+                  type="date"
+                  className={draft.revenueDate ? "min-w-0" : "min-w-0 text-muted"}
+                  value={draft.revenueDate || draft.issueDate}
+                  aria-invalid={Boolean(fieldError("revenueDate") || revenueDateHelp)}
+                  onChange={(event) =>
+                    changeDates(
+                      draft.issueDate,
+                      event.currentTarget.value === draft.issueDate
+                        ? ""
+                        : event.currentTarget.value,
+                    )
+                  }
+                />
+              </FormField>
+            ) : null}
             {dueLabel ? (
               <FormField label={dueLabel} htmlFor={field("due-date")} error={fieldError("dueDate")}>
                 <Input
@@ -633,6 +700,7 @@ export function InvoiceForm({
             lines={draft.lines}
             onLinesChange={changeLines}
             parsed={parsed}
+            rounding={rounding}
             taxCategories={options.taxCategories}
             pricesIncludeTax={draft.pricesIncludeTax}
             withDate
@@ -775,9 +843,9 @@ export function InvoiceForm({
           <dt className="text-muted">番号</dt>
           <dd>発行時に確定します</dd>
         </dl>
-        {isInvoice && totals && issueDate ? (
+        {isInvoice && totals && revenueDate ? (
           <p className="mt-3">
-            {displayDate(issueDate)} 付で売掛金 {formatYenDisplay(totals.total)}{" "}
+            {formatDate(revenueDate)} 付で売掛金 {formatYenDisplay(totals.total)}{" "}
             円と売上を計上します。
           </p>
         ) : null}

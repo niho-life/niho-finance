@@ -1,4 +1,4 @@
-import { dateParts, defaultDueDate, type CalendarDate } from "@niho-finance/ledger";
+import { dateParts, type CalendarDate } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
@@ -91,7 +91,7 @@ export async function createConsolidatedInvoice(
         partnerId: first.partnerId,
         title: `${year}年${month}月分`,
         issueDate: today,
-        dueDate: defaultDueDate("invoice", today) ?? "",
+        dueDate: "",
         pricesIncludeTax: hasPartial || first.pricesIncludeTax,
         note: "",
         revenueAccountId: "",

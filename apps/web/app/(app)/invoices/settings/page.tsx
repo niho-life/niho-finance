@@ -2,6 +2,7 @@ import {
   getDefaultExpenseApprover,
   getDocumentApprovalTypes,
   getInvoiceSettings,
+  loadBillingSettings,
   listDocumentPresets,
 } from "@niho-finance/db";
 import type { Metadata } from "next";
@@ -10,6 +11,7 @@ import type { ReactNode } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
+import { BillingSettingsForm } from "./billing-settings-form";
 import { BankAccountForm } from "../_components/bank-account-form";
 import { InvoiceSealForm } from "../_components/invoice-seal-form";
 
@@ -32,11 +34,12 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
  */
 export default async function InvoiceSettingsPage() {
   const prisma = await db();
-  const [settings, presets, approvalTypes, defaultApprover] = await Promise.all([
+  const [settings, presets, approvalTypes, defaultApprover, billing] = await Promise.all([
     getInvoiceSettings(prisma),
     listDocumentPresets(prisma),
     getDocumentApprovalTypes(prisma),
     getDefaultExpenseApprover(prisma),
+    loadBillingSettings(prisma),
   ]);
   const issuer = settings.issuer;
   return (
@@ -89,6 +92,7 @@ export default async function InvoiceSettingsPage() {
             </div>
           </section>
         ) : null}
+        <BillingSettingsForm initial={billing} />
         <section
           aria-labelledby="bank-account"
           className="rounded-card border border-border bg-surface p-4"

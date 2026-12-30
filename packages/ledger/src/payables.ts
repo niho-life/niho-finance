@@ -1,6 +1,6 @@
 import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
-import { SUGGESTED_FEE_LIMIT } from "./invoice-math";
+import { SUGGESTED_FEE_LIMIT } from "./simple-entry";
 import { formatYen, type Money } from "./money";
 import {
   INPUT_TAX_ACCOUNT_CODE,

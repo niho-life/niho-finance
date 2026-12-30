@@ -166,7 +166,7 @@ export function RecordPaymentButton({
   );
   const paidOnProblem =
     isCalendarDate(draft.paidOn) && draft.paidOn < model.issueDate
-      ? `発行日 ${displayDate(model.issueDate)} 以後にしてください`
+      ? `売上の計上日 ${displayDate(model.issueDate)} 以後にしてください`
       : null;
 
   return (

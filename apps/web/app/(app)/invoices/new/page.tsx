@@ -143,6 +143,10 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       ...source.values,
       docType: to,
       issueDate: today,
+      revenueDate:
+        to === "invoice" && source.docType === "delivery"
+          ? source.values.deliveryDate || source.values.issueDate
+          : "",
       dueDate: defaultDueDate(to, today) ?? "",
       sourceInvoiceId: source.id,
       ...(partial ? { lines: partial, pricesIncludeTax: true } : {}),
@@ -159,6 +163,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     initial = {
       ...source.values,
       issueDate: today,
+      revenueDate: reissue ? source.values.revenueDate : "",
       dueDate: defaultDueDate(source.docType, today) ?? "",
       sourceInvoiceId: "",
       note,

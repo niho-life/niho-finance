@@ -1,3 +1,8 @@
+import {
+  buildMonthlyTrend,
+  buildConsumptionTaxSummary,
+  resolveReportPeriod,
+} from "@niho-finance/reports";
 import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import type { Company, FiscalYear, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -43,6 +48,10 @@ import {
   resolveInvoiceMailAttempt,
   issueReceipt,
   loadDepositCandidates,
+  loadReportSource,
+  loadFinancialStatementsSource,
+  loadAgingReport,
+  exportInvoiceCsv,
   loadInvoiceDraftInput,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
@@ -2702,5 +2711,147 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(await getInvoiceDetail(prisma, invoice.id, { today: "2051-06-01" })).toMatchObject({
       status: "issued",
     });
+  });
+  it("計上日の期で売上・税・年齢表を集計し、発行日の期で採番する", async () => {
+    const partner = await prisma.partner.create({
+      data: {
+        id: newId(),
+        name: "架空の請求先",
+        kind: "customer",
+        billingClosingDay: 20,
+        billingDueMonths: 1,
+        billingDueDay: 31,
+        invoiceRounding: "half_up",
+      },
+    });
+    const source = await createInvoiceDraft(
+      prisma,
+      draftInput({
+        docType: "delivery",
+        partnerId: partner.id,
+        issueDate: "2052-03-28",
+        deliveryDate: "2052-04-05",
+        lines: [fixtureLine(0, { quantity: "1.25", unitPrice: "12.34" })],
+      }),
+      options,
+    );
+    await issueInvoice(prisma, source.id, options);
+    const converted = await createInvoiceDraft(
+      prisma,
+      draftInput({
+        partnerId: partner.id,
+        issueDate: "2052-03-30",
+        sourceInvoiceId: source.id,
+        lines: [fixtureLine(0, { quantity: "1.25", unitPrice: "12.34" })],
+      }),
+      options,
+    );
+    expect(converted.dueDate).toBe("2052-05-31");
+    const beforeReport = await loadReportSource(prisma);
+    const period = resolveReportPeriod({ fy: 52 }, beforeReport.fiscalYears, "2052-04-05")!;
+    const beforeMonthly = buildMonthlyTrend(beforeReport, period);
+    const beforeTax = buildConsumptionTaxSummary(
+      await loadFinancialStatementsSource(prisma),
+      exclusiveYear.id,
+    );
+    const invoice = await issueInvoice(prisma, converted.id, options);
+    expect(invoice.number).toMatch(/^INV-2051-/);
+    expect(invoice.total).toBe(17n);
+    const entry = await prisma.journalEntry.findUniqueOrThrow({
+      where: { id: invoice.journalEntryId! },
+    });
+    expect(entry.fiscalYearId).toBe(exclusiveYear.id);
+    expect(fromDbDate(entry.entryDate)).toBe("2052-04-05");
+    await prisma.partner.update({ where: { id: partner.id }, data: { invoiceRounding: "up" } });
+    const detail = await getInvoiceDetail(prisma, invoice.id, { today: "2052-04-06" });
+    expect(detail).toMatchObject({
+      invoiceRounding: "half_up",
+      total: 17n,
+      revenueDate: "2052-04-05",
+    });
+    const csv = await exportInvoiceCsv(prisma, { fiscalYearId: exclusiveYear.id });
+    expect(new TextDecoder().decode(csv.content)).toContain("12.34");
+    const report = await loadReportSource(prisma);
+    const before = await loadAgingReport(prisma, report, "receivable", "2052-04-04");
+    const after = await loadAgingReport(prisma, report, "receivable", "2052-04-05");
+    expect(before.rows.find((row) => row.id === partner.id)).toBeUndefined();
+    expect(after.rows.find((row) => row.id === partner.id)?.total).toBe(17n);
+    const monthly = buildMonthlyTrend(report, period);
+    const accountId = (await prisma.invoice.findUniqueOrThrow({ where: { id: invoice.id } }))
+      .revenueAccountId;
+    const sales = (trend: typeof monthly) =>
+      trend.rows.find((row) => row.accountId === accountId)?.value[0] ?? 0n;
+    expect(monthly.columns[0]?.key).toBe("2052-04");
+    expect(sales(monthly) - sales(beforeMonthly)).toBe(15n);
+    const tax = buildConsumptionTaxSummary(
+      await loadFinancialStatementsSource(prisma),
+      exclusiveYear.id,
+    );
+    expect(tax.sales.taxAmount - beforeTax.sales.taxAmount).toBe(2n);
+    await expect(
+      recordInvoicePayment(
+        prisma,
+        invoice.id,
+        payment({ paidOn: "2052-04-04", amount: "17" }),
+        options,
+      ),
+    ).rejects.toThrow("売上の計上日");
+    await recordInvoicePayment(
+      prisma,
+      invoice.id,
+      payment({ paidOn: "2052-04-05", amount: "17" }),
+      options,
+    );
+    expect((await getInvoiceDetail(prisma, invoice.id, { today: "2052-04-05" }))?.balance).toBe(0n);
+  });
+
+  it("合算と再発行で小数の単価を引き継ぐ", async () => {
+    const lines = [fixtureLine(0, { quantity: "1.25", unitPrice: "12.34" })];
+    const first = await issued({ docType: "delivery", issueDate: "2052-09-01", lines });
+    const second = await issued({ docType: "delivery", issueDate: "2052-09-02", lines });
+    const { draft: combined } = await createConsolidatedInvoice(prisma, [first.id, second.id], {
+      ...options,
+      today: "2052-10-01",
+    });
+    const input = await loadInvoiceDraftInput(prisma, combined.id);
+    expect(
+      input?.values.lines.filter((line) => line.kind === "amount").map((line) => line.unitPrice),
+    ).toEqual(["12.34", "12.34"]);
+    const invoice = await issueInvoice(prisma, combined.id, options);
+    expect(invoice.total).toBe(33n);
+    await voidInvoice(prisma, invoice.id, { reason: "架空の再発行" }, options);
+    const copy = await createInvoiceDraft(
+      prisma,
+      { ...input!.values, issueDate: "2052-10-02", revenueDate: "2052-09-30" },
+      options,
+    );
+    const replacement = await issueInvoice(prisma, copy.id, options);
+    expect(replacement.total).toBe(33n);
+    expect(replacement.revenueDate).toBe("2052-09-30");
+  });
+
+  it("発行日の前月に計上し、無効で反対仕訳を作る", async () => {
+    const invoice = await issued({ issueDate: "2052-07-01", revenueDate: "2052-06-30" });
+    const entry = await prisma.journalEntry.findUniqueOrThrow({
+      where: { id: invoice.journalEntryId! },
+    });
+    expect(fromDbDate(entry.entryDate)).toBe("2052-06-30");
+    await voidInvoice(prisma, invoice.id, { reason: "架空の再発行" }, options);
+    const original = await prisma.journalEntry.findUniqueOrThrow({
+      where: { id: entry.id },
+      include: { reversal: true },
+    });
+    expect(original.reversal?.kind).toBe("reversal");
+  });
+
+  it.each(["2053-06-15", "2099-01-01"])("計上日 %s を拒否する", async (revenueDate) => {
+    const draft = await createInvoiceDraft(
+      prisma,
+      draftInput({ issueDate: "2053-07-15", revenueDate }),
+      options,
+    );
+    expect(ledgerErrors(await rejectionOf(issueInvoice(prisma, draft.id, options)))[0]?.field).toBe(
+      "revenueDate",
+    );
   });
 });

@@ -27,6 +27,8 @@ import {
   overdueDays,
   parseInvoiceSequence,
   parseQuantity,
+  parseUnitPrice,
+  formatUnitPrice,
   RECEIPT_PROVISO_MAX,
   RECEIPT_STAMP_NOTE,
   receiptDateProblem,
@@ -772,4 +774,78 @@ it("prefers the existing contract defaults independently of the new sales and co
       [common, { ...segment, isActive: false }],
     ),
   ).toEqual({ account: undefined, segment: undefined });
+});
+
+describe("請求条件と計上日", () => {
+  it("締め日と支払日を月末に収める", () => {
+    const terms = { closingDay: 20, dueMonths: 1, dueDay: 31 };
+    expect(defaultDueDate("invoice", "2028-01-20", terms)).toBe("2028-02-29");
+    expect(defaultDueDate("invoice", "2028-01-21", terms)).toBe("2028-03-31");
+    expect(defaultDueDate("invoice", "2027-01-20", terms)).toBe("2027-02-28");
+    expect(
+      defaultDueDate("invoice", "2027-11-30", { closingDay: 31, dueMonths: 2, dueDay: 10 }),
+    ).toBe("2028-01-10");
+  });
+
+  it("単価の小数を整数の円と区別して保持する", () => {
+    expect(parseUnitPrice("０．０１")).toBe("0.01");
+    expect(parseUnitPrice("1,200.00")).toBe(1200n);
+    expect(formatUnitPrice(1200n)).toBe("1,200");
+    expect(formatUnitPrice("-1200.5")).toBe("-1,200.5");
+    expect(parseUnitPrice("0.001")).toBeNull();
+    expect(lineAmount(125n, "12.34")).toBe(15n);
+    expect(lineAmount(125n, "-12.34", "up")).toBe(-16n);
+    expect(lineAmount(100n, "-0.5", "half_up")).toBe(-1n);
+    expect(lineAmount(100n, "0.01", "up")).toBe(1n);
+  });
+
+  it.each([
+    ["truncate", false, 15n, -1n, 1n],
+    ["half_up", false, 15n, -1n, 1n],
+    ["up", false, 16n, -2n, 2n],
+    ["truncate", true, 15n, -1n, 1n],
+    ["half_up", true, 15n, -1n, 1n],
+    ["up", true, 16n, -2n, 2n],
+  ] as const)("端数 %s 税込 %s", (rounding, pricesIncludeTax, positive, discount, tax) => {
+    const totals = computeInvoiceTotals(
+      [
+        { quantity: 125n, unitPrice: "12.34", taxCategoryCode: "sales_10" },
+        { quantity: 100n, unitPrice: "-1.25", taxCategoryCode: "sales_10" },
+      ],
+      { rounding, pricesIncludeTax, issueDate: ISSUE_DATE, taxRules: STANDARD_TAX_RATE_RULES },
+    );
+    expect(totals.lineAmounts).toEqual([positive, discount]);
+    expect(totals.taxTotal).toBe(tax);
+    expect(totals.total).toBe(pricesIncludeTax ? 14n : 14n + tax);
+  });
+
+  it("計上日に有効な税率で一度だけ丸め、仕訳へ写す", () => {
+    const rules = STANDARD_TAX_RATE_RULES.filter((rule) => rule.taxCategoryCode === "sales_10");
+    const rule = rules.find((rule) => rule.enabled)!;
+    const revenueDate = "2026-11-30";
+    const totals = computeInvoiceTotals(
+      [
+        { quantity: 100n, unitPrice: 7n, taxCategoryCode: "sales_10" },
+        { quantity: 100n, unitPrice: 8n, taxCategoryCode: "sales_10" },
+      ],
+      {
+        issueDate: ISSUE_DATE,
+        revenueDate,
+        pricesIncludeTax: false,
+        rounding: "half_up",
+        taxRules: [
+          { ...rule, effectiveFrom: "2026-01-01", effectiveTo: revenueDate, ratePercent: 10 },
+          { ...rule, effectiveFrom: ISSUE_DATE, effectiveTo: null, ratePercent: 8 },
+        ],
+      },
+    );
+    expect(totals.taxTotal).toBe(2n);
+    const entry = buildInvoiceIssueEntry(
+      { ...issueInput(totals), revenueDate },
+      postingContext("tax_exclusive"),
+    );
+    expect(entry.entryDate).toBe(revenueDate);
+    expect(side(entry, "acc_contract")[0]?.tax).toBe(2n);
+    expect(side(entry, "acc_output_tax")[0]?.amount).toBe(2n);
+  });
 });

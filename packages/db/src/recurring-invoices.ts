@@ -27,6 +27,9 @@ import {
   lineAmount,
   nextRecurringInvoiceDates,
   parseQuantity,
+  parseUnitPrice,
+  type UnitPrice,
+  type InvoiceRounding,
   recurringInvoiceDateInMonth,
   recurringInvoiceDates,
   recurringInvoiceDueDate,
@@ -54,6 +57,7 @@ import {
   insertInvoiceDraft,
   json,
   loadInvoiceFormOptions,
+  loadBillingSettings,
   requireInvoicePartner,
   resolveRevenueAccount,
   resolveSegment,
@@ -124,15 +128,16 @@ function totalsOn(
   row: Pick<RecurringInvoice, "lines" | "pricesIncludeTax">,
   date: CalendarDate,
   rules: readonly TaxRateRule[],
+  rounding: InvoiceRounding,
 ): InvoiceTotals | null {
   try {
     return computeInvoiceTotals(
       readLines(row.lines).map((line) => ({
         quantity: quantityOf(line),
-        unitPrice: BigInt(line.unitPrice),
+        unitPrice: parseUnitPrice(line.unitPrice)!,
         taxCategoryCode: line.taxCategoryCode,
       })),
-      { pricesIncludeTax: row.pricesIncludeTax, issueDate: date, taxRules: rules },
+      { pricesIncludeTax: row.pricesIncludeTax, issueDate: date, taxRules: rules, rounding },
     );
   } catch (error) {
     if (error instanceof LedgerValidationError) return null;
@@ -244,7 +249,7 @@ export interface RecurringInvoiceDueRow {
   total: Money | null;
 }
 
-const dueInclude = { partner: { select: { name: true } } } as const;
+const dueInclude = { partner: { select: { name: true, invoiceRounding: true } } } as const;
 
 /** The due dates of the rows whose month has no invoice yet, in the order of the rows. */
 async function dueWithoutInvoice<T extends RecurringInvoice>(
@@ -271,7 +276,7 @@ async function loadDue(db: Db, today: CalendarDate): Promise<RecurringInvoiceDue
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
   if (rows.length === 0) return [];
-  const rules = await loadTaxRules(db);
+  const [rules, billing] = await Promise.all([loadTaxRules(db), loadBillingSettings(db)]);
   const due = (await dueWithoutInvoice(db, rows, today)).map(
     ({ row, date, month }): RecurringInvoiceDueRow => ({
       key: `${row.id}:${month}`,
@@ -282,7 +287,9 @@ async function loadDue(db: Db, today: CalendarDate): Promise<RecurringInvoiceDue
       date,
       month,
       title: row.title === null ? null : expandTargetMonth(row.title, date, row.targetMonthOffset),
-      total: totalsOn(row, date, rules)?.total ?? null,
+      total:
+        totalsOn(row, date, rules, row.partner.invoiceRounding ?? billing.invoiceRounding)?.total ??
+        null,
     }),
   );
   due.sort(
@@ -357,12 +364,12 @@ export async function listRecurringInvoices(
 ): Promise<RecurringInvoiceList> {
   const { today } = options;
   const rows = await db.recurringInvoice.findMany({
-    include: { partner: { select: { name: true, isActive: true } } },
+    include: { partner: { select: { name: true, isActive: true, invoiceRounding: true } } },
     orderBy: [{ isActive: "desc" }, { name: "asc" }, { id: "asc" }],
   });
   const active = rows.filter((row) => row.isActive);
   const due = await dueWithoutInvoice(db, active, today);
-  const rules = await loadTaxRules(db);
+  const [rules, billing] = await Promise.all([loadTaxRules(db), loadBillingSettings(db)]);
   let next: RecurringInvoiceList["next"] = null;
   const listed = rows.map((row): RecurringInvoiceListRow => {
     const nextDate = nextDateOf(row, today);
@@ -379,7 +386,13 @@ export async function listRecurringInvoices(
       partnerIsActive: row.partner.isActive,
       frequency: row.frequency,
       scheduleLabel: describeRecurringInvoiceSchedule(recurringInvoiceScheduleOf(row)),
-      total: totalsOn(row, nextDate ?? today, rules)?.total ?? null,
+      total:
+        totalsOn(
+          row,
+          nextDate ?? today,
+          rules,
+          row.partner.invoiceRounding ?? billing.invoiceRounding,
+        )?.total ?? null,
       nextDate,
       dueCount: due.filter((item) => item.row.id === row.id).length,
       isActive: row.isActive,
@@ -394,7 +407,7 @@ export interface RecurringInvoiceLineView {
   /** As text (`"1.5"`). */
   quantity: string;
   unit: string | null;
-  unitPrice: Money;
+  unitPrice: UnitPrice;
   taxCategoryCode: string;
   /** 軽減税率 (※). */
   reduced: boolean;
@@ -460,7 +473,9 @@ export async function getRecurringInvoiceDetail(
   const row = await db.recurringInvoice.findUnique({
     where: { id },
     include: {
-      partner: { select: { id: true, name: true, address: true, isActive: true } },
+      partner: {
+        select: { id: true, name: true, address: true, isActive: true, invoiceRounding: true },
+      },
       revenueAccount: { select: { id: true, code: true, name: true } },
       segment: { select: { id: true, code: true, name: true } },
       invoices: {
@@ -484,10 +499,11 @@ export async function getRecurringInvoiceDetail(
     count: RECURRING_INVOICE_NEXT_DATES,
   });
   const totalsDate = nextDates[0] ?? today;
-  const totals = totalsOn(row, totalsDate, await loadTaxRules(db));
+  const rounding = row.partner.invoiceRounding ?? (await loadBillingSettings(db)).invoiceRounding;
+  const totals = totalsOn(row, totalsDate, await loadTaxRules(db), rounding);
   const lines = readLines(row.lines).map((line, index): RecurringInvoiceLineView => {
     const quantity = quantityOf(line);
-    const unitPrice = BigInt(line.unitPrice);
+    const unitPrice = parseUnitPrice(line.unitPrice)!;
     return {
       name: line.name,
       quantity: line.quantity,
@@ -495,7 +511,7 @@ export async function getRecurringInvoiceDetail(
       unitPrice,
       taxCategoryCode: line.taxCategoryCode,
       reduced: (REDUCED_TAX_CATEGORY_CODES as readonly string[]).includes(line.taxCategoryCode),
-      amount: totals?.lineAmounts[index] ?? lineAmount(quantity, unitPrice),
+      amount: totals?.lineAmounts[index] ?? lineAmount(quantity, unitPrice, rounding),
     };
   });
   const madeMonths = new Set(row.invoices.map((invoice) => invoice.recurringMonth));
@@ -791,7 +807,7 @@ function toRecord(row: RecurringInvoice): RecurringInvoiceRecord {
  * on the first due date (or the start date).
  */
 async function templateColumns(tx: Tx, data: ParsedRecurringInvoice) {
-  await requireInvoicePartner(tx, data.partnerId);
+  const partner = await requireInvoicePartner(tx, data.partnerId);
   if (data.revenueAccountId) await resolveRevenueAccount(tx, data.revenueAccountId, null);
   if (data.segmentId) await resolveSegment(tx, data.segmentId, []);
   const schedule: RecurringInvoiceSchedule = {
@@ -813,6 +829,7 @@ async function templateColumns(tx: Tx, data: ParsedRecurringInvoice) {
     {
       pricesIncludeTax: data.pricesIncludeTax,
       issueDate: firstDate,
+      rounding: partner.invoiceRounding ?? (await loadBillingSettings(tx)).invoiceRounding,
       taxRules: await loadTaxRules(tx),
     },
   );
@@ -1058,7 +1075,7 @@ export async function createRecurringInvoiceDraft(
       name: expand(line.name),
       quantity: quantityOf(line),
       unit: line.unit,
-      unitPrice: BigInt(line.unitPrice),
+      unitPrice: parseUnitPrice(line.unitPrice)!,
       taxCategoryCode: line.taxCategoryCode as SalesTaxCategoryCode,
     }));
     const title = row.title === null ? null : expand(row.title);

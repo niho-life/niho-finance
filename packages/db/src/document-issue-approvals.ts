@@ -9,6 +9,8 @@ import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approv
 import { newId } from "./ids";
 import {
   createInvoiceDraft,
+  loadBillingSettings,
+  billingTerms,
   getInvoiceDetail,
   issueInvoice,
   loadInvoiceDraftInput,
@@ -186,10 +188,20 @@ export async function approvalCreationChoices(
       mergedIntoId: null,
       kind: isSupplierDocument(type) ? { in: ["vendor", "both"] } : { not: "vendor" },
     },
-    select: { id: true, name: true },
+    select: {
+      id: true,
+      name: true,
+      billingClosingDay: true,
+      billingDueMonths: true,
+      billingDueDay: true,
+    },
     orderBy: { name: "asc" },
   });
-  return { partners, sources: [] };
+  const billing = await loadBillingSettings(db);
+  return {
+    partners: partners.map((partner) => ({ ...partner, terms: billingTerms(partner, billing) })),
+    sources: [],
+  };
 }
 
 const approvalInfo = {

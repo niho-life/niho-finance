@@ -311,6 +311,10 @@ model Company {
   fiscalYearStartMonth          Int       @map("fiscal_year_start_month")
   /// Bank account printed on invoices (v2)
   bankAccountForInvoice         Json?     @map("bank_account_for_invoice")
+  billingClosingDay             Int       @default(31) @map("billing_closing_day")
+  billingDueMonths              Int       @default(1) @map("billing_due_months")
+  billingDueDay                 Int       @default(31) @map("billing_due_day")
+  invoiceRounding               InvoiceRounding @default(truncate) @map("invoice_rounding")
   /// Optional line below the issuer's address on invoices, quotes and delivery notes.
   invoiceBuildingName           String?   @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
@@ -696,6 +700,10 @@ model Partner {
   withholdingKind              String?                   @map("withholding_kind")
   mergedIntoId                 String?                   @map("merged_into_id")
   dismissedDuplicateIds        String[]                  @default([]) @map("dismissed_duplicate_ids")
+  billingClosingDay            Int?                      @map("billing_closing_day")
+  billingDueMonths             Int?                      @map("billing_due_months")
+  billingDueDay                Int?                      @map("billing_due_day")
+  invoiceRounding              InvoiceRounding?          @map("invoice_rounding")
   /// 支払条件 (25-payables §3): 締め日 1–31 (31 = 末日), 何か月後 0–3, 支払日 1–31; all three or none
   paymentClosingDay            Int?                      @map("payment_closing_day")
   paymentDueMonths             Int?                      @map("payment_due_months")
@@ -1734,6 +1742,14 @@ enum InvoiceMailAttemptError {
   @@map("invoice_mail_attempt_error")
 }
 
+enum InvoiceRounding {
+  truncate
+  half_up
+  up
+
+  @@map("invoice_rounding")
+}
+
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
@@ -1745,6 +1761,8 @@ model Invoice {
   recipientContactName String?                   @map("recipient_contact_name")
   recipientHonorific   String                    @default("company") @map("recipient_honorific")
   issueDate            DateTime                  @map("issue_date") @db.Date
+  revenueDate          DateTime?                 @map("revenue_date") @db.Date
+  invoiceRounding      InvoiceRounding           @default(truncate) @map("invoice_rounding")
   dueDate              DateTime?                 @map("due_date") @db.Date
   title                String?
   /// Items: name, quantity, unit price, rate, tax category

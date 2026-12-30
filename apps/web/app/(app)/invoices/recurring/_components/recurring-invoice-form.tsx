@@ -172,9 +172,13 @@ export function RecurringInvoiceForm({
       })
     : [];
   const totalsDate = nextDates[0] ?? pastDates.at(-1) ?? null;
+  const rounding =
+    options.partners.find((p) => p.id === draft.partnerId)?.invoiceRounding ??
+    options.billing?.invoiceRounding;
   const { parsed, totals, ruleProblems } = draftLineTotals(draft.lines, {
     pricesIncludeTax: draft.pricesIncludeTax,
     date: totalsDate,
+    rounding,
     taxRules: options.taxRules,
   });
 
@@ -479,6 +483,7 @@ export function RecurringInvoiceForm({
         lines={draft.lines}
         onLinesChange={changeLines}
         parsed={parsed}
+        rounding={rounding}
         taxCategories={options.taxCategories}
         pricesIncludeTax={draft.pricesIncludeTax}
         withDate={false}

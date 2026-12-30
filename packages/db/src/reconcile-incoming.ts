@@ -65,7 +65,7 @@ async function depositChoices(db: Db, through: CalendarDate, today: CalendarDate
   return (deposit: StatementDeposit) =>
     [
       ...invoices
-        .filter((invoice) => invoice.issueDate <= deposit.date)
+        .filter((invoice) => invoice.revenueDate <= deposit.date)
         .map((item) => ({
           ...item,
           title: item.title ?? item.number,

@@ -25,19 +25,19 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
           where: { id: target },
           select: {
             title: true,
-            issueDate: true,
+            journalEntry: { select: { entryDate: true } },
             partner: { select: { name: true, nameKana: true, id: true } },
           },
         }),
         getManualOpenTrade(prisma, target),
       ])
     : [null, null];
-  const item = invoice
+  const item = invoice?.journalEntry
     ? {
         partnerId: invoice.partner.id,
         name: invoice.partner.name,
         kana: invoice.partner.nameKana,
-        date: fromDbDate(invoice.issueDate),
+        date: fromDbDate(invoice.journalEntry.entryDate),
         title: invoice.title,
       }
     : trade && tradeOrigin(trade).active

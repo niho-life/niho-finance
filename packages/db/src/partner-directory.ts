@@ -8,7 +8,11 @@ import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { mergePayerNames } from "./partner-payer-names";
 import { SettingsError } from "./errors";
-import { partnerPaymentTermsSchema } from "./schemas";
+import {
+  partnerPaymentTermsSchema,
+  billingSettingsSchema,
+  type BillingSettingsInput,
+} from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const optional = (label: string, max: number) =>
@@ -184,6 +188,10 @@ export async function getPartnerDirectory(db: Db, id: string) {
       isIndividual: true,
       withholdingKind: true,
       mergedIntoId: true,
+      billingClosingDay: true,
+      billingDueMonths: true,
+      billingDueDay: true,
+      invoiceRounding: true,
       paymentClosingDay: true,
       paymentDueMonths: true,
       paymentDueDay: true,
@@ -245,6 +253,7 @@ export async function savePartnerPaymentSettings(
   db: Db,
   input: {
     partnerId: string;
+    billing?: BillingSettingsInput;
     closingDay: string;
     dueMonths: string;
     dueDay: string;
@@ -255,6 +264,7 @@ export async function savePartnerPaymentSettings(
   actor: string,
 ) {
   const { partnerId: id, terms } = partnerPaymentTermsSchema.parse(input);
+  const billing = input.billing ? billingSettingsSchema.parse(input.billing) : undefined;
   const requestedWithholding = partnerWithholdingSchema.parse(input.withholdingKind);
   const bank = input.bankChange === "replace" ? partnerBankAccountSchema.parse(input.bank) : null;
   await runInTransaction(db, async (tx) => {
@@ -263,6 +273,7 @@ export async function savePartnerPaymentSettings(
     if (!row || row.mergedIntoId)
       throw new SettingsError("変更する取引先を一覧から選び直してください");
     const patch = {
+      ...billing,
       paymentClosingDay: terms?.closingDay ?? null,
       paymentDueMonths: terms?.dueMonths ?? null,
       paymentDueDay: terms?.dueDay ?? null,

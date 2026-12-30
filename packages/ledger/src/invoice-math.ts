@@ -1,11 +1,4 @@
-import {
-  addDays,
-  dateParts,
-  daysBetween,
-  displayDate,
-  lastDayOfMonth,
-  type CalendarDate,
-} from "./date";
+import { addDays, dateParts, daysBetween, displayDate, type CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
 import { CORPORATE_SEGMENT_CODE } from "./master-data";
 import { formatYen, type Money } from "./money";
@@ -17,7 +10,16 @@ import {
   type EntryAccount,
   type SimpleEntryContext,
 } from "./simple-entry";
-import { exclusiveTaxAmount, inclusiveTaxAmount, resolveTaxRule, type TaxRateRule } from "./tax";
+import { defaultPayableDueDate, type PaymentTerms } from "./payables";
+import { parseYenInput } from "./yen-input";
+import {
+  roundInvoiceAmount,
+  type InvoiceRounding,
+  exclusiveTaxAmount,
+  inclusiveTaxAmount,
+  resolveTaxRule,
+  type TaxRateRule,
+} from "./tax";
 import { getTaxCategory } from "./tax-categories";
 import type { JournalEntryInput, JournalLineInput } from "./types";
 
@@ -158,7 +160,7 @@ export function invoiceDefaults<
 /** 支払手数料: the transfer fee a customer deducted from a payment (02 §4.4). */
 export const PAYMENT_FEE_ACCOUNT_CODE = TRANSFER_FEE_ACCOUNT_CODE;
 /** A shortfall up to this is offered as the transfer fee by default (18 §9.4). */
-export const SUGGESTED_FEE_LIMIT: Money = 1_100n;
+export { SUGGESTED_FEE_LIMIT } from "./simple-entry";
 
 export const BANK_ACCOUNT_TYPES = ["ordinary", "checking", "savings"] as const;
 export type BankAccountType = (typeof BANK_ACCOUNT_TYPES)[number];
@@ -207,9 +209,42 @@ export function formatQuantity(hundredths: bigint): string {
   return negative ? `-${text}` : text;
 }
 
-/** 数量 × 単価, fractions of a yen truncated toward 0 (a negative unit price is a discount). */
-export function lineAmount(quantityHundredths: bigint, unitPrice: Money): Money {
-  return (quantityHundredths * unitPrice) / QUANTITY_SCALE;
+export type UnitPrice = Money | string;
+
+function priceHundredths(text: string): bigint | null {
+  const normalized = text
+    .normalize("NFKC")
+    .trim()
+    .replace(/^¥\s*/, "")
+    .replace(/\s*円$/, "");
+  const match = /^([-−]?)\s*([\d,]+)(?:\.(\d{1,2}))?$/.exec(normalized);
+  if (!match?.[2]) return null;
+  const whole = parseYenInput(match[2]);
+  if (whole === null) return null;
+  const value = whole * QUANTITY_SCALE + BigInt((match[3] ?? "").padEnd(2, "0"));
+  return match[1] ? -value : value;
+}
+
+export function parseUnitPrice(text: string): UnitPrice | null {
+  const scaled = priceHundredths(text);
+  if (scaled === null) return null;
+  return scaled % QUANTITY_SCALE === 0n ? scaled / QUANTITY_SCALE : formatQuantity(scaled);
+}
+
+export function formatUnitPrice(price: UnitPrice): string {
+  if (typeof price === "bigint") return formatYen(price);
+  return price.replace(/\B(?=(\d{3})+\.)/g, ",");
+}
+
+export function lineAmount(
+  quantityHundredths: bigint,
+  unitPrice: UnitPrice,
+  rounding?: InvoiceRounding,
+): Money {
+  const scaled =
+    typeof unitPrice === "bigint" ? unitPrice * QUANTITY_SCALE : priceHundredths(unitPrice);
+  if (scaled === null) throw new RangeError("Invalid unit price");
+  return roundInvoiceAmount(quantityHundredths * scaled, QUANTITY_SCALE * QUANTITY_SCALE, rounding);
 }
 
 // ---------------------------------------------------------------------------
@@ -219,13 +254,13 @@ export function lineAmount(quantityHundredths: bigint, unitPrice: Money): Money 
 export interface InvoiceLineAmountInput {
   /** Hundredths (`parseQuantity`). */
   quantity: bigint;
-  unitPrice: Money;
+  unitPrice: UnitPrice;
   taxCategoryCode: string;
 }
 
 export interface InvoiceRateTotal {
   taxCategoryCode: SalesTaxCategoryCode;
-  /** The rate on the issue date (0 for the categories outside the tax). */
+  /** The rate on the recognition date (0 for the categories outside the tax). */
   ratePercent: number;
   /** 軽減税率 (marked ※). */
   reduced: boolean;
@@ -257,8 +292,10 @@ export interface InvoiceTotals {
 export interface InvoiceTotalsOptions {
   /** Unit prices include the tax (税込) instead of excluding it (税抜, the default). */
   pricesIncludeTax: boolean;
-  /** The rates are the ones in force on the issue date. */
+  /** The rates are the ones in force on the recognition date. */
   issueDate: CalendarDate;
+  revenueDate?: CalendarDate | null;
+  rounding?: InvoiceRounding;
   taxRules: Iterable<TaxRateRule>;
 }
 
@@ -272,19 +309,20 @@ export function invoiceRateLabel(
 
 /**
  * The totals of a document (18 §3.2, 03 §2.3): the line amounts are summed per tax category and the
- * tax is computed once on each sum (truncated), so that the tax of the document is never the sum of
+ * tax is computed once on each sum, so that the tax of the document is never the sum of
  * per-line taxes. Throws `LedgerValidationError` naming the line (`lines.<n>.taxCategoryCode`) for a
- * category that is not a sales category or a taxable one without a rule on the issue date.
+ * category that is not a sales category or a taxable one without a rule on the recognition date.
  */
 export function computeInvoiceTotals(
   lines: readonly InvoiceLineAmountInput[],
   options: InvoiceTotalsOptions,
 ): InvoiceTotals {
   const rules = [...options.taxRules];
+  const date = options.revenueDate ?? options.issueDate;
   const errors: LedgerError[] = [];
   const sums = new Map<SalesTaxCategoryCode, { amount: Money; lineCount: number; rate: number }>();
   const lineAmounts = lines.map((line, index) => {
-    const amount = lineAmount(line.quantity, line.unitPrice);
+    const amount = lineAmount(line.quantity, line.unitPrice, options.rounding);
     const field = `lines.${index}.taxCategoryCode`;
     const code = line.taxCategoryCode;
     if (!isSalesTaxCategoryCode(code)) {
@@ -299,11 +337,11 @@ export function computeInvoiceTotals(
     const category = getTaxCategory(code);
     let rate = 0;
     if (category?.kind === "taxable") {
-      const rule = resolveTaxRule(code, options.issueDate, rules);
+      const rule = resolveTaxRule(code, date, rules);
       if (!rule) {
         errors.push({
           code: "TAX_RULE_MISSING",
-          message: `税区分「${category.name}」の税率が ${displayDate(options.issueDate)} に設定されていません。設定 › 税区分 で足してください`,
+          message: `税区分「${category.name}」の税率が ${displayDate(date)} に設定されていません。設定 › 税区分 で足してください`,
           field,
           lineIndex: index,
         });
@@ -325,8 +363,8 @@ export function computeInvoiceTotals(
     if (!sum) continue;
     const taxable = getTaxCategory(code)?.kind === "taxable";
     const taxAmount = options.pricesIncludeTax
-      ? inclusiveTaxAmount(sum.amount, sum.rate)
-      : exclusiveTaxAmount(sum.amount, sum.rate);
+      ? inclusiveTaxAmount(sum.amount, sum.rate, options.rounding)
+      : exclusiveTaxAmount(sum.amount, sum.rate, options.rounding);
     const amountExclusive = options.pricesIncludeTax ? sum.amount - taxAmount : sum.amount;
     rates.push({
       taxCategoryCode: code,
@@ -618,12 +656,11 @@ export function invoiceNumberLabel(number: string): string {
 export function defaultDueDate(
   docType: InvoiceDocType,
   issueDate: CalendarDate,
+  terms: PaymentTerms | null = null,
 ): CalendarDate | null {
   switch (docType) {
-    case "invoice": {
-      const { year, month } = dateParts(issueDate);
-      return month === 12 ? lastDayOfMonth(year + 1, 1) : lastDayOfMonth(year, month + 1);
-    }
+    case "invoice":
+      return defaultPayableDueDate(issueDate, terms);
     case "quote":
       return addDays(issueDate, 30);
     case "delivery":
@@ -758,6 +795,7 @@ function standardAccount(
 }
 
 export interface InvoiceIssueEntryInput {
+  revenueDate?: CalendarDate | null;
   invoiceId: string;
   /** The number given on issue (`INV-2026-0001`). */
   number: string;
@@ -845,7 +883,7 @@ export function buildInvoiceIssueEntry(
     });
   }
   return {
-    entryDate: input.issueDate,
+    entryDate: input.revenueDate ?? input.issueDate,
     description: `${INVOICE_DOC_TYPE_LABELS.invoice} ${input.number} ${input.partnerName}`,
     kind: "normal",
     sourceKind: "invoice",

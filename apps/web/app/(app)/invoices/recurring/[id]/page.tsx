@@ -8,6 +8,7 @@ import {
   INVOICE_STATUS_LABELS,
   invoiceNumberLabel,
   recurringInvoiceDueDate,
+  formatUnitPrice,
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -184,14 +185,14 @@ export default async function RecurringInvoiceDetailPage({
                     </span>
                     <span className="block text-[12px] text-muted md:hidden">
                       {line.unit ? `${line.quantity} ${line.unit}` : line.quantity} ×{" "}
-                      {formatYenDisplay(line.unitPrice)} 円
+                      {formatUnitPrice(line.unitPrice)} 円
                     </span>
                   </Td>
                   <Td sm="hide" align="right" className="num">
                     {line.unit ? `${line.quantity} ${line.unit}` : line.quantity}
                   </Td>
                   <Td sm="hide" align="right">
-                    {formatYenDisplay(line.unitPrice)}
+                    {formatUnitPrice(line.unitPrice)}
                   </Td>
                   <Td sm="hide" className="text-[13px]">
                     {detail.totals?.rates.find(

@@ -11,6 +11,8 @@ describe("customer invoice document boundary", () => {
       status: "issued",
       title: "架空の作業",
       issueDate: "2026-12-15",
+      revenueDate: "2026-11-30",
+      invoiceRounding: "up",
       dueDate: "2027-01-31",
       pricesIncludeTax: false,
       note: null,
@@ -28,6 +30,8 @@ describe("customer invoice document boundary", () => {
 
     const pdfData = toInvoicePdfData(detail);
     expect(pdfData).not.toHaveProperty("internalMemo");
+    expect(pdfData).not.toHaveProperty("revenueDate");
+    expect(pdfData).not.toHaveProperty("invoiceRounding");
     expect(pdfData).toMatchObject({
       paymentMethod: "bank_transfer",
       recipient: { honorific: "company" },

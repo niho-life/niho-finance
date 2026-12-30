@@ -45,6 +45,11 @@ import {
   overdueDays,
   partnerHonorific,
   parseQuantity,
+  parseUnitPrice,
+  defaultDueDate,
+  type UnitPrice,
+  type InvoiceRounding,
+  type PaymentTerms,
   REDUCED_TAX_CATEGORY_CODES,
   SALES_TAX_CATEGORY_CODES,
   type AccountingMethod,
@@ -105,6 +110,8 @@ import {
   invoicePaymentSchema,
   invoiceSendSchema,
   invoiceSettingsSchema,
+  billingSettingsSchema,
+  type BillingSettingsInput,
   invoiceVoidSchema,
   type CancelInvoicePaymentInput,
   type InvoiceBankAccount,
@@ -290,7 +297,7 @@ export function stableJson(value: unknown): string {
   return JSON.stringify(sort(value) ?? null);
 }
 
-function readLines(value: Prisma.JsonValue): StoredInvoiceLine[] {
+export function readLines(value: Prisma.JsonValue): StoredInvoiceLine[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item): StoredInvoiceLine[] => {
     if (!isRecord(item) || typeof item.name !== "string") return [];
@@ -428,7 +435,7 @@ interface DraftLine {
   name: string;
   quantity: bigint;
   unit: string | null;
-  unitPrice: Money;
+  unitPrice: UnitPrice;
   taxCategoryCode: string;
 }
 
@@ -447,7 +454,7 @@ function fromStoredLine(line: StoredInvoiceAmountLine): DraftLine {
     name: line.name,
     quantity: parseQuantity(line.quantity) ?? 0n,
     unit: line.unit,
-    unitPrice: BigInt(line.unitPrice),
+    unitPrice: parseUnitPrice(line.unitPrice)!,
     taxCategoryCode: line.taxCategoryCode,
   };
 }
@@ -517,6 +524,8 @@ export interface InvoiceRef {
 
 /** What the writes return. */
 export interface InvoiceRecord extends InvoiceRef {
+  revenueDate: CalendarDate | null;
+  invoiceRounding: InvoiceRounding;
   remembered?: string | null;
   partnerId: string;
   issueDate: CalendarDate;
@@ -538,6 +547,8 @@ function toRecord(row: Invoice): InvoiceRecord {
     number: row.number,
     status: row.status,
     partnerId: row.partnerId,
+    revenueDate: fromDbDateOrNull(row.revenueDate),
+    invoiceRounding: row.invoiceRounding,
     issueDate: fromDbDate(row.issueDate),
     dueDate: fromDbDateOrNull(row.dueDate),
     total: row.total,
@@ -654,6 +665,88 @@ async function lockFiscalYearFor(tx: Tx, date: CalendarDate, field: string): Pro
     if (error instanceof LedgerValidationError) throw withLedgerFields(error, () => field);
     throw error;
   }
+}
+
+export interface BillingSettings {
+  billingClosingDay: number;
+  billingDueMonths: number;
+  billingDueDay: number;
+  invoiceRounding: InvoiceRounding;
+}
+const billingSelect = {
+  billingClosingDay: true,
+  billingDueMonths: true,
+  billingDueDay: true,
+  invoiceRounding: true,
+} as const;
+export async function loadBillingSettings(db: Db): Promise<BillingSettings> {
+  return (
+    (await db.company.findFirst({ orderBy: { createdAt: "asc" }, select: billingSelect })) ?? {
+      billingClosingDay: 31,
+      billingDueMonths: 1,
+      billingDueDay: 31,
+      invoiceRounding: "truncate",
+    }
+  );
+}
+
+export function billingTerms(
+  partner: Pick<Partner, "billingClosingDay" | "billingDueMonths" | "billingDueDay">,
+  company?: BillingSettings,
+): PaymentTerms | null {
+  const values = partner.billingClosingDay === null ? company : partner;
+  if (
+    !values ||
+    values.billingClosingDay === null ||
+    values.billingDueMonths === null ||
+    values.billingDueDay === null
+  )
+    return null;
+  return {
+    closingDay: values.billingClosingDay,
+    dueMonths: values.billingDueMonths,
+    dueDay: values.billingDueDay,
+  };
+}
+
+export async function updateBillingSettings(
+  db: Db,
+  input: BillingSettingsInput,
+  options: ActorOptions,
+) {
+  const data = billingSettingsSchema.parse(input);
+  if (
+    data.billingClosingDay === null ||
+    data.billingDueMonths === null ||
+    data.billingDueDay === null ||
+    data.invoiceRounding === null
+  ) {
+    throw new SettingsError("請求の支払条件と端数処理を入力してください");
+  }
+  const settings: BillingSettings = {
+    billingClosingDay: data.billingClosingDay,
+    billingDueMonths: data.billingDueMonths,
+    billingDueDay: data.billingDueDay,
+    invoiceRounding: data.invoiceRounding,
+  };
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    const company = await requireCompanyRow(tx);
+    const before = await loadBillingSettings(tx);
+    if (stableJson(before) === stableJson(data)) return;
+    await tx.company.update({
+      where: { id: company.id },
+      data: settings,
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "company.update",
+      entity: "company",
+      entityId: company.id,
+      before,
+      after: data,
+    });
+  });
 }
 
 interface CompanyIssuer extends InvoiceIssuerInfo {
@@ -887,7 +980,7 @@ function receivableInvoiceWhere(
   return {
     docType: "invoice",
     status: status === "paid" ? "paid" : { in: ["issued", "sent"] },
-    journalEntry: { is: { status: "posted" } },
+    journalEntry: { is: { status: "posted", entryDate: { lte: toDbDate(today) } } },
     ...(status === "late" ? { dueDate: { lt: toDbDate(today) } } : {}),
   };
 }
@@ -986,7 +1079,7 @@ export interface InvoiceAmountDocLine {
   /** The quantity as text (`"1.5"`). */
   quantity: string;
   unit: string | null;
-  unitPrice: Money;
+  unitPrice: UnitPrice;
   taxCategoryCode: string;
   /** 軽減税率: marked ※ on the document. */
   reduced: boolean;
@@ -1127,6 +1220,8 @@ export interface InvoiceDetail {
   status: InvoiceStatus;
   partnerId: string;
   title: string | null;
+  revenueDate?: CalendarDate | null;
+  invoiceRounding?: InvoiceRounding;
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
@@ -1203,7 +1298,13 @@ function draftReviewToken(
     total,
     subtotalByRate,
     taxByRate,
-  }: { total: bigint; subtotalByRate: unknown; taxByRate: unknown },
+    invoiceRounding,
+  }: {
+    total: bigint;
+    subtotalByRate: unknown;
+    taxByRate: unknown;
+    invoiceRounding: InvoiceRounding;
+  },
 ): string {
   const { name, address, contactName, honorific, email, partnerIsActive } = recipient;
   return createHash("sha256")
@@ -1216,6 +1317,7 @@ function draftReviewToken(
         total,
         subtotalByRate,
         taxByRate,
+        invoiceRounding,
       ]),
     )
     .digest("hex");
@@ -1258,7 +1360,13 @@ const detailInclude = {
     select: { invoice: { select: refSelect } },
   },
   journalEntry: {
-    select: { id: true, no: true, status: true, reversal: { select: { id: true, no: true } } },
+    select: {
+      id: true,
+      no: true,
+      status: true,
+      entryDate: true,
+      reversal: { select: { id: true, no: true } },
+    },
   },
   recurringInvoice: { select: { id: true, name: true } },
   receipts: receiptInForce,
@@ -1282,14 +1390,14 @@ function issueDateProblem(
   if (!fiscalYear) return noFiscalYearMessage(issueDate);
   if (docType !== "invoice") return null;
   if (fiscalYear.status === "closed") {
-    return `第 ${fiscalYear.no} 期は決算済みのため、この発行日では発行できません。発行日を変えてください`;
+    return `第 ${fiscalYear.no} 期は決算済みのため、この売上の計上日では発行できません。売上の計上日を変えてください`;
   }
   if (fiscalYear.status === "closing") {
-    return `第 ${fiscalYear.no} 期は決算整理中のため、この発行日では発行できません。発行日を変えてください`;
+    return `第 ${fiscalYear.no} 期は決算整理中のため、この売上の計上日では発行できません。売上の計上日を変えてください`;
   }
   const lockedThrough = fromDbDateOrNull(fiscalYear.lockedThrough);
   if (isLocked(issueDate, { lockedThrough })) {
-    return `${displayDate(lockedThrough ?? issueDate)} までは締めています。発行日を変えるか、設定 › 会計期間 で締めを戻してください`;
+    return `${displayDate(lockedThrough ?? issueDate)} までは締めています。売上の計上日を変えるか、設定 › 会計期間 で締めを戻してください`;
   }
   return null;
 }
@@ -1381,6 +1489,7 @@ export async function getInvoiceDetail(
   const row = await db.invoice.findUnique({ where: { id }, include: detailInclude });
   if (!row) return null;
   const issueDate = fromDbDate(row.issueDate);
+  const revenueDate = fromDbDateOrNull(row.journalEntry?.entryDate ?? row.revenueDate);
   const draft = row.status === "draft";
   const revisionSource = row.docType === "quote" ? row.sourceInvoice : null;
 
@@ -1437,7 +1546,7 @@ export async function getInvoiceDetail(
           name: line.name,
           quantity: line.quantity,
           unit: line.unit,
-          unitPrice: BigInt(line.unitPrice),
+          unitPrice: parseUnitPrice(line.unitPrice)!,
           taxCategoryCode: line.taxCategoryCode,
           reduced: (REDUCED_TAX_CATEGORY_CODES as readonly string[]).includes(line.taxCategoryCode),
           amount: BigInt(line.amount),
@@ -1513,7 +1622,13 @@ export async function getInvoiceDetail(
     const fiscalYear = await fiscalYearOn(db, issueDate);
     if (fiscalYear) plannedNumber = await nextNumber(db, row.docType, fiscalYear);
     issueProblem = checklist.ready
-      ? issueDateProblem(row.docType, issueDate, fiscalYear)
+      ? !fiscalYear
+        ? noFiscalYearMessage(issueDate)
+        : issueDateProblem(
+            row.docType,
+            revenueDate ?? issueDate,
+            revenueDate ? await fiscalYearOn(db, revenueDate) : fiscalYear,
+          )
       : checklist.items
           .filter((item) => item.state === "error")
           .map((item) => item.detail)
@@ -1552,6 +1667,8 @@ export async function getInvoiceDetail(
     partnerId: row.partnerId,
     title: row.title,
     issueDate,
+    revenueDate,
+    invoiceRounding: row.invoiceRounding,
     dueDate: fromDbDateOrNull(row.dueDate),
     pricesIncludeTax: row.pricesIncludeTax,
     note: row.note,
@@ -1633,8 +1750,11 @@ export interface InvoiceIssuerInfo {
 }
 
 export interface InvoiceFormOptions {
+  billing?: BillingSettings;
   /** 顧客・両方・その他 (vendors left out unless named in `includeIds`). */
   partners: {
+    billingTerms?: PaymentTerms | null;
+    invoiceRounding?: InvoiceRounding | null;
     id: string;
     name: string;
     kind: PartnerKind;
@@ -1723,6 +1843,7 @@ export async function loadInvoiceFormOptions(
       contactName: true,
       recipientHonorific: true,
       isIndividual: true,
+      ...billingSelect,
       defaultAccountId: true,
       defaultSegmentId: true,
       isActive: true,
@@ -1775,7 +1896,9 @@ export async function loadInvoiceFormOptions(
     await db.segment.findMany({ select: { id: true, code: true, isActive: true } }),
   );
   return {
+    billing: await loadBillingSettings(db),
     partners: partners.map(({ isIndividual, ...partner }) => ({
+      billingTerms: billingTerms(partner),
       ...partner,
       recipientHonorific: partnerHonorific(
         partner.recipientHonorific,
@@ -1846,6 +1969,8 @@ export interface InvoiceDraftFormValues {
   recipientHonorific: "company" | "individual" | "none";
   title: string;
   issueDate: string;
+  revenueDate?: string;
+  recurring?: boolean;
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
@@ -1908,6 +2033,8 @@ export async function loadInvoiceDraftInput(
           : "company",
       title: row.title ?? "",
       issueDate: fromDbDate(row.issueDate),
+      revenueDate: fromDbDateOrNull(row.revenueDate) ?? "",
+      recurring: !!row.recurringInvoiceId,
       dueDate: dueDate ?? "",
       pricesIncludeTax: row.pricesIncludeTax,
       note: row.note ?? "",
@@ -1973,17 +2100,20 @@ export async function loadDepositCandidates(
   db: Db,
   invoiceId: string,
 ): Promise<DepositCandidate[]> {
-  const invoice = await db.invoice.findUnique({ where: { id: invoiceId } });
+  const invoice = await db.invoice.findUnique({
+    where: { id: invoiceId },
+    include: { journalEntry: { select: { entryDate: true } } },
+  });
   if (!invoice || invoice.docType !== "invoice") return [];
   if (invoice.status !== "issued" && invoice.status !== "sent") return [];
   const balance = balanceOf(invoice) ?? 0n;
-  if (balance <= 0n) return [];
+  if (balance <= 0n || !invoice.journalEntry) return [];
   const rows = await db.walletTransaction.findMany({
     where: {
       cancelledAt: null,
       status: "pending",
       amount: { gt: 0n },
-      txnDate: { gte: invoice.issueDate },
+      txnDate: { gte: invoice.journalEntry.entryDate },
       wallet: { isActive: true, account: { kind: "asset" } },
     },
     orderBy: [{ txnDate: "desc" }, { id: "desc" }],
@@ -2031,13 +2161,16 @@ export async function listReceivableInvoiceTargets(
   today: CalendarDate,
 ) {
   const rows = await db.invoice.findMany({
-    where: { ...receivableInvoiceWhere(today, "open"), issueDate: { lte: toDbDate(depositDate) } },
+    where: {
+      ...receivableInvoiceWhere(today, "open"),
+      journalEntry: { status: "posted", entryDate: { lte: toDbDate(depositDate) } },
+    },
     orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
     select: {
       id: true,
       docType: true,
       number: true,
-      issueDate: true,
+      journalEntry: { select: { entryDate: true } },
       total: true,
       payments: true,
       title: true,
@@ -2053,7 +2186,7 @@ export async function listReceivableInvoiceTargets(
           {
             id: row.id,
             number: row.number,
-            issueDate: fromDbDate(row.issueDate),
+            revenueDate: fromDbDate(row.journalEntry!.entryDate),
             partnerId: row.partnerId,
             partnerName: row.partner.name,
             partnerKana: row.partner.nameKana,
@@ -2123,9 +2256,9 @@ export async function loadInvoicesForDeposit(
     where: {
       docType: "invoice",
       status: { in: ["issued", "sent"] },
-      issueDate: { lte: row.txnDate },
+      journalEntry: { status: "posted", entryDate: { lte: row.txnDate } },
     },
-    orderBy: [{ issueDate: "asc" }, { id: "asc" }],
+    orderBy: [{ journalEntry: { entryDate: "asc" } }, { id: "asc" }],
     take: INVOICE_LIST_LIMIT,
     include: {
       partner: { select: { name: true } },
@@ -2223,6 +2356,7 @@ export async function getInvoiceSettings(db: Db): Promise<InvoiceSettings> {
 // ---------------------------------------------------------------------------
 
 interface DraftFields {
+  revenueDate?: CalendarDate | null;
   deliveryDate?: CalendarDate | null;
   deliveryDeadline?: CalendarDate | null;
   deliveryPlace?: string | null;
@@ -2484,7 +2618,14 @@ async function draftBody(
       : { ...line, kind: "amount" },
   );
   const amountLines = lines.filter((line): line is DraftLine => line.kind === "amount");
+  if (docType !== "invoice" && data.revenueDate)
+    throw new SettingsError("売上の計上日は請求書に指定してください", { field: "revenueDate" });
+  const revenueDate = data.revenueDate === data.issueDate ? null : (data.revenueDate ?? null);
+  const invoiceRounding =
+    partner.invoiceRounding ?? (await loadBillingSettings(tx)).invoiceRounding;
   const totals = computeInvoiceTotals(amountInputs(amountLines), {
+    rounding: invoiceRounding,
+    revenueDate,
     pricesIncludeTax: data.pricesIncludeTax,
     issueDate: data.issueDate,
     taxRules: await loadTaxRules(tx),
@@ -2510,6 +2651,8 @@ async function draftBody(
       ),
     title: data.title,
     issueDate: toDbDate(data.issueDate),
+    revenueDate: revenueDate ? toDbDate(revenueDate) : null,
+    invoiceRounding,
     dueDate: docType === "delivery" || data.dueDate === null ? null : toDbDate(data.dueDate),
     pricesIncludeTax: data.pricesIncludeTax,
     note: data.note,
@@ -2587,7 +2730,24 @@ export async function insertInvoiceDraft(
   recurring: { recurringInvoiceId: string; recurringMonth: RecurringMonth } | null = null,
   supplierNotice?: Extract<SupplierDetails, { kind: "notice" }>,
 ): Promise<InvoiceRecord> {
-  const body = await draftBody(tx, data.docType, data);
+  let revenueDate = data.revenueDate;
+  let dueDate = data.dueDate;
+  if (data.docType === "invoice") {
+    if (data.sourceInvoiceId && revenueDate === undefined) {
+      const source = await tx.invoice.findUnique({ where: { id: data.sourceInvoiceId } });
+      if (source?.docType === "delivery")
+        revenueDate = fromDbDate(source.deliveryDate ?? source.issueDate);
+    }
+    if (dueDate === null && !recurring) {
+      const partner = await requireInvoicePartner(tx, data.partnerId);
+      dueDate = defaultDueDate(
+        "invoice",
+        revenueDate ?? data.issueDate,
+        billingTerms(partner, await loadBillingSettings(tx)),
+      );
+    }
+  }
+  const body = await draftBody(tx, data.docType, { ...data, revenueDate, dueDate });
   if (data.docType === "invoice" && data.sourceInvoiceId) {
     const [source] = await lockInvoiceSources(tx, [data.sourceInvoiceId]);
     if (source)
@@ -2627,6 +2787,8 @@ const BODY_KEYS = [
   "recipientHonorific",
   "title",
   "issueDate",
+  "revenueDate",
+  "invoiceRounding",
   "dueDate",
   "deliveryDate",
   "deliveryDeadline",
@@ -2679,6 +2841,8 @@ export async function updateInvoiceDraft(
       current.docType,
       {
         ...data,
+        revenueDate:
+          data.revenueDate === undefined ? fromDbDateOrNull(current.revenueDate) : data.revenueDate,
         deliveryDate:
           data.deliveryDate === undefined
             ? fromDbDateOrNull(current.deliveryDate)
@@ -2760,9 +2924,14 @@ export async function discardInvoiceDraft(
 // ---------------------------------------------------------------------------
 
 /** A ledger error of the issue → the form field: the issue date, the segment, the account. */
-function issueField(entry: JournalEntryInput | undefined, revenueAccountId: string | null) {
+function issueField(
+  entry: JournalEntryInput | undefined,
+  revenueAccountId: string | null,
+  issueDate: CalendarDate,
+) {
   return (item: LedgerError): string | undefined => {
-    if (DATE_CODES.has(item.code)) return "issueDate";
+    if (DATE_CODES.has(item.code))
+      return entry?.entryDate === issueDate ? "issueDate" : "revenueDate";
     if (item.code === "SEGMENT_REQUIRED") return "segmentId";
     if (ACCOUNT_CODES.has(item.code)) {
       const line = item.lineIndex === undefined ? undefined : entry?.lines[item.lineIndex];
@@ -2808,9 +2977,28 @@ export async function issueInvoice(
     }
     const issueDate = fromDbDate(current.issueDate);
     await lockNumbering(tx, docType);
-    const fiscalYear = await lockFiscalYearFor(tx, issueDate, "issueDate");
-
-    assertApprovalIssuePeriod(fiscalYear, current.issueDate, options.approvalId);
+    const revenueDate = fromDbDateOrNull(current.revenueDate);
+    const postingDate = revenueDate ?? issueDate;
+    const postingFirst = postingDate < issueDate;
+    // Lock both years in calendar order when the dates straddle a year end.
+    const firstYear = await lockFiscalYearFor(
+      tx,
+      postingFirst ? postingDate : issueDate,
+      postingFirst ? "revenueDate" : "issueDate",
+    );
+    const lastDate = postingFirst ? issueDate : postingDate;
+    const lastYear =
+      lastDate > fromDbDate(firstYear.endDate)
+        ? await lockFiscalYearFor(tx, lastDate, postingFirst ? "issueDate" : "revenueDate")
+        : firstYear;
+    const numberYear = postingFirst ? lastYear : firstYear;
+    const fiscalYear = postingFirst ? firstYear : lastYear;
+    assertApprovalIssuePeriod(
+      fiscalYear,
+      current.revenueDate ?? current.issueDate,
+      options.approvalId,
+      docType === "invoice",
+    );
 
     const storedLines = readLines(current.lines);
     const lines: DraftDocumentLine[] = storedLines.map((line) =>
@@ -2824,7 +3012,17 @@ export async function issueInvoice(
         field: "lines",
       });
     }
+    const company = await loadIssuer(tx);
+    const selected = await tx.partner.findUniqueOrThrow({
+      where: { id: current.partnerId },
+      include: { mergedInto: true },
+    });
+    const partner = selected.mergedInto ?? selected;
+    const invoiceRounding =
+      partner.invoiceRounding ?? (await loadBillingSettings(tx)).invoiceRounding;
     const totals = computeInvoiceTotals(amountInputs(amountLines), {
+      revenueDate,
+      rounding: invoiceRounding,
       pricesIncludeTax: current.pricesIncludeTax,
       issueDate,
       taxRules: await loadTaxRules(tx),
@@ -2839,12 +3037,6 @@ export async function issueInvoice(
         throw new SettingsError("改訂した見積額が請求済みの額を下回っています", { field: "lines" });
       }
     }
-    const company = await loadIssuer(tx);
-    const selected = await tx.partner.findUniqueOrThrow({
-      where: { id: current.partnerId },
-      include: { mergedInto: true },
-    });
-    const partner = selected.mergedInto ?? selected;
     const checklist = invoiceChecklist({
       issuer: company,
       issueDate,
@@ -2898,7 +3090,7 @@ export async function issueInvoice(
           current,
           issuerSnapshot,
           { ...recipientSnapshot, email: partner.email, partnerIsActive: partner.isActive },
-          calculated,
+          { ...calculated, invoiceRounding },
         )
     ) {
       throw new SettingsError(
@@ -2906,7 +3098,7 @@ export async function issueInvoice(
       );
     }
 
-    const number = await nextNumber(tx, docType, fiscalYear);
+    const number = await nextNumber(tx, docType, numberYear);
     let journalEntryId: string | null = null;
     let revenueAccountId = current.revenueAccountId;
     if (docType === "invoice") {
@@ -2918,6 +3110,7 @@ export async function issueInvoice(
             invoiceId: id,
             number,
             issueDate,
+            revenueDate,
             partnerId: partner.id,
             partnerName: partner.name,
             title: current.title,
@@ -2935,7 +3128,7 @@ export async function issueInvoice(
         journalEntryId = posted.id;
       } catch (error) {
         if (error instanceof LedgerValidationError) {
-          throw withLedgerFields(error, issueField(entry, revenueAccountId));
+          throw withLedgerFields(error, issueField(entry, revenueAccountId, issueDate));
         }
         throw error;
       }
@@ -2957,6 +3150,7 @@ export async function issueInvoice(
           recipientSnapshot: json(recipientSnapshot),
           journalEntryId,
           revenueAccountId,
+          invoiceRounding,
           ...calculated,
         },
       });
@@ -2978,6 +3172,7 @@ export async function issueInvoice(
         docType,
         partnerId: current.partnerId,
         issueDate,
+        revenueDate,
         dueDate: fromDbDateOrNull(current.dueDate),
         title: current.title,
         total: current.total,
@@ -2987,6 +3182,8 @@ export async function issueInvoice(
         status: row.status,
         issuedAt: row.issuedAt,
         journalEntryId,
+        revenueDate,
+        invoiceRounding,
         total: row.total,
         issuerSnapshot: issuerAuditSnapshot(issuerSnapshot),
         recipientSnapshot,
@@ -3335,8 +3532,18 @@ export async function postInvoicePaymentInTransaction(
 ) {
   const id = current.id;
   const { paidOn, walletId, amount, fee, statementLineId } = data;
-  if (paidOn < fromDbDate(current.issueDate)) {
-    throw new SettingsError("入金日は発行日以後にしてください", { field: "paidOn" });
+  if (!current.journalEntryId) throw new SettingsError("売掛金の仕訳が見つかりません");
+  const receivable = await tx.journalEntry.findUniqueOrThrow({
+    where: { id: current.journalEntryId },
+    select: { entryDate: true },
+  });
+  if (paidOn < fromDbDate(receivable.entryDate)) {
+    throw new SettingsError(
+      current.revenueDate
+        ? "入金日は売上の計上日以後にしてください"
+        : "入金日は発行日以後にしてください",
+      { field: "paidOn" },
+    );
   }
   const payments = readPayments(current.payments);
   const balance = invoiceBalance(current.total, payments.map(paymentAmounts));
