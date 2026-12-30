@@ -39,11 +39,12 @@ describe.skipIf(!hasTestDatabase)("bank transfer batches", () => {
     try {
       const db = testPrisma();
       const actor = "fictional-transfer@example.com";
-      // The race needs committed rows: a fiscal year of its own keeps the seeded one as it is.
-      const date = "2072-12-20";
-      await createFiscalYear(db, { no: 72, startDate: "2072-04-01", endDate: "2073-03-31" });
+      // The race needs committed rows: they stay in a fiscal year far from the other tests, and
+      // without the withholding whose deadline would stay in the calendar.
+      const date = "2440-12-20";
+      await createFiscalYear(db, { no: 540, startDate: "2440-04-01", endDate: "2441-03-31" });
       const { line, choice, documentId, firstId } = await db.$transaction(
-        (tx) => withdrawalFixture(tx, actor, date, "manual", 19979n),
+        (tx) => withdrawalFixture(tx, actor, date, "manual", 21000n, false),
         { timeout: 15000 },
       );
       const groups = async () =>
