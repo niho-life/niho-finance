@@ -182,7 +182,13 @@ export async function recordHandoverRequest(
 /** `ready`: the job stored the zip under `key`. */
 export async function recordHandoverReady(
   db: Db,
-  input: { requestId: string; key: string; fileCount: number; bytes: number },
+  input: {
+    requestId: string;
+    key: string;
+    fileCount: number;
+    bytes: number;
+    payrollDetail: boolean;
+  },
   options: { actor: string },
 ): Promise<void> {
   await appendAuditLog(db, {
@@ -196,6 +202,7 @@ export async function recordHandoverReady(
       key: input.key,
       fileCount: input.fileCount,
       bytes: input.bytes,
+      payrollDetail: input.payrollDetail,
     },
   });
 }
@@ -300,7 +307,10 @@ function resolveRequest(
     from,
     to,
     includeDocuments: after.includeDocuments === true,
-    payrollDetail: after.payrollDetail !== false,
+    // A package counts as free of the details only when its maker says so too: a job of an older
+    // release ignores the request's flag.
+    payrollDetail:
+      after.payrollDetail !== false || (!!ready && finishedAfter.payrollDetail !== false),
     estimateBytes: count(after.estimateBytes) ?? 0,
     state: ready ? "ready" : failed ? "failed" : stale ? "stale" : "pending",
     key: ready ? text(finishedAfter.key) : null,

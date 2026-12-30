@@ -1,4 +1,4 @@
-import { payrollEntrySelect, payrollRedactions } from "./payroll-privacy";
+import { payrollEntrySelect, payrollRedactions, type PayrollVisibility } from "./payroll-privacy";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { issuerFromName } from "./external-document-numbers";
 /**
@@ -662,20 +662,48 @@ function toDocumentDetail(row: DetailRow, history: DocumentHistoryEntry[]): Docu
   };
 }
 
-async function loadHistory(db: Db, id: string): Promise<DocumentHistoryEntry[]> {
+/** The entry a history value names (`document.link` / `document.unlink`), `null` for others. */
+function entryIdOf(value: Prisma.JsonValue): string | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value.kind === "journal_entry" && typeof value.id === "string" ? value.id : null;
+}
+
+async function loadHistory(
+  db: Db,
+  id: string,
+  options: PayrollVisibility,
+): Promise<DocumentHistoryEntry[]> {
   const rows = await db.auditLog.findMany({
     where: { entity: "document", entityId: id },
     // Rows of one transaction share `at`; the ULID keeps their order.
     orderBy: [{ at: "asc" }, { id: "asc" }],
   });
+  // Links made before the names were left out kept them in the log, removed links included.
+  const entryIds = rows
+    .flatMap((row) => [entryIdOf(row.before), entryIdOf(row.after)])
+    .filter((entryId) => entryId !== null);
+  const labels = await payrollRedactions(
+    db,
+    entryIds.length
+      ? await db.journalEntry.findMany({
+          where: { id: { in: entryIds } },
+          select: payrollEntrySelect,
+        })
+      : [],
+    options,
+  );
+  const shown = (value: Prisma.JsonValue): Prisma.JsonValue => {
+    const label = labels.get(entryIdOf(value) ?? "");
+    return label ? { ...(value as Prisma.JsonObject), description: label } : value;
+  };
   return rows.map((row) => ({
     id: row.id,
     at: row.at,
     actor: row.actor,
     action: row.action,
     reason: row.reason,
-    before: row.before,
-    after: row.after,
+    before: shown(row.before),
+    after: shown(row.after),
   }));
 }
 
@@ -683,15 +711,19 @@ async function loadHistory(db: Db, id: string): Promise<DocumentHistoryEntry[]> 
  * One document with its links, the replacement chain and its audit log; `null` when missing or
  * cancelled before use (13 §4.2).
  */
-export async function getDocumentDetail(db: Db, id: string): Promise<DocumentDetail | null> {
+export async function getDocumentDetail(
+  db: Db,
+  id: string,
+  options: PayrollVisibility = {},
+): Promise<DocumentDetail | null> {
   const row = await db.document.findUnique({ where: { id }, include: detailInclude });
   if (row) {
     const entries = row.links.flatMap((link) => (link.journalEntry ? [link.journalEntry] : []));
-    const labels = await payrollRedactions(db, entries, {});
+    const labels = await payrollRedactions(db, entries, options);
     for (const entry of entries) entry.description = labels.get(entry.id) ?? entry.description;
   }
   if (!row || row.discardedAt) return null;
-  return toDocumentDetail(row, await loadHistory(db, id));
+  return toDocumentDetail(row, await loadHistory(db, id, options));
 }
 
 async function requireDocumentDetail(db: Db, id: string): Promise<DocumentDetail> {
@@ -1672,6 +1704,7 @@ function toLineCandidate({
 export async function findLinkCandidates(
   db: Db,
   input: { documentId: string; suggestedDate?: CalendarDate; suggestedAmount?: Money },
+  options: PayrollVisibility = {},
 ): Promise<DocumentLinkCandidates> {
   const document = await db.document.findUnique({
     where: { id: input.documentId },
@@ -1757,7 +1790,7 @@ export async function findLinkCandidates(
           where: { id: { in: entryIds } },
           select: candidateEntrySelect,
         });
-  const labels = await payrollRedactions(db, entries, {});
+  const labels = await payrollRedactions(db, entries, options);
   const journalEntries = entries
     .map((entry) => {
       const date = fromDbDate(entry.entryDate);

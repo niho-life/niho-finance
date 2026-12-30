@@ -49,6 +49,10 @@ import {
   createTransferBatch,
   recordHandoverRequest,
   findHandoverRequest,
+  recordHandoverReady,
+  findLinkCandidates,
+  getDocumentDetail,
+  HANDOVER_PACKAGE_AUDIT_ACTION,
   downloadTransferBatch,
   toDbDate,
   type Tx,
@@ -314,7 +318,76 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
               { actor },
             );
             expect((await findHandoverRequest(tx, requestId))?.payrollDetail).toBe(payrollDetail);
+            const made = { requestId, key: "packages/a.zip", fileCount: 1, bytes: 1 };
+            await recordHandoverReady(tx, { ...made, payrollDetail }, { actor });
+            expect((await findHandoverRequest(tx, requestId))?.payrollDetail).toBe(payrollDetail);
           }
+          // A job of an older release does not say what it left out: ask for the permission.
+          const oldJob = await recordHandoverRequest(
+            tx,
+            {
+              fiscalYearId: year.id,
+              fiscalYearNo: year.no,
+              from: year.startDate,
+              to: year.endDate,
+              includeDocuments: false,
+              estimateBytes: 100,
+              payrollDetail: false,
+            },
+            { actor },
+          );
+          await tx.auditLog.create({
+            data: {
+              id: newId(),
+              actor,
+              action: HANDOVER_PACKAGE_AUDIT_ACTION,
+              entity: "export",
+              entityId: oldJob,
+              after: { phase: "ready", requestId: oldJob, key: "packages/b.zip" },
+            },
+          });
+          expect(await findHandoverRequest(tx, oldJob)).toMatchObject({
+            state: "ready",
+            payrollDetail: true,
+          });
+
+          // Links made by an older release kept the name in the log, removed links included.
+          const documentId = newId();
+          await tx.document.create({
+            data: {
+              id: documentId,
+              kind: "other",
+              storageKey: documentId,
+              sha256: documentId,
+              txnDate: toDbDate(today),
+              amount: 43_167n,
+              uploadedBy: actor,
+              mime: "application/pdf",
+              byteSize: 1,
+              source: "upload",
+            },
+          });
+          const target = { kind: "journal_entry", id: ids[4], description: name, amount: "43167" };
+          for (const [action, change] of [
+            ["document.link", { after: target }],
+            ["document.unlink", { before: target }],
+          ] as const)
+            await tx.auditLog.create({
+              data: {
+                id: newId(),
+                actor,
+                action,
+                entity: "document",
+                entityId: documentId,
+                ...change,
+              },
+            });
+          expect(json(await getDocumentDetail(tx, documentId))).not.toContain(name);
+          expect(json(await getDocumentDetail(tx, documentId, { payrollDetail: true }))).toContain(
+            name,
+          );
+          expect(json(await findLinkCandidates(tx, { documentId }))).not.toContain(name);
+
           expect(json(full)).toContain(name);
           for (const role of ["accountant", "viewer"] as const) {
             const options = { payrollDetail: canHandlePayroll({ role, payrollAccess: false }) };

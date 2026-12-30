@@ -2831,7 +2831,7 @@ export async function cancelPayrollPayment(db: Db, id: string, options: ActorOpt
           tx,
           statement.id,
           { reason: "給与の納付登録を取り消す" },
-          options,
+          { ...options, payrollDetail: true },
         );
       }
     }

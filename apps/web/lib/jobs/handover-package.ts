@@ -97,7 +97,13 @@ export async function makeStoredHandoverPackage(
     writer = null;
     await recordHandoverReady(
       prisma,
-      { requestId: body.requestId, key, fileCount: result.fileCount, bytes: result.bytes },
+      {
+        requestId: body.requestId,
+        key,
+        fileCount: result.fileCount,
+        bytes: result.bytes,
+        payrollDetail: request.payrollDetail,
+      },
       { actor: JOB_ACTOR },
     );
     return {

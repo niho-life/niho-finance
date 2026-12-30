@@ -1121,18 +1121,21 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
 
       // Reopening both links cancels the payout records and their settlement entries. Re-matching
       // the salary after the refund was confirmed includes the refund exactly once in that transfer.
+      await expect(
+        reopenWalletTransaction(tx, refundLineId, { reason: "権限の確認" }, { actor }),
+      ).rejects.toThrow("給与を扱う権限");
       const refundReopened = await reopenWalletTransaction(
         tx,
         refundLineId,
         { reason: "振込先を確認し直す" },
-        { actor },
+        { actor, payrollDetail: true },
       );
       expect(refundReopened.reversal).not.toBeNull();
       const salaryReopened = await reopenWalletTransaction(
         tx,
         originalLineId,
         { reason: "給与振込を照合し直す" },
-        { actor },
+        { actor, payrollDetail: true },
       );
       expect(salaryReopened.reversal).not.toBeNull();
       const adjustedPayout = (await loadPayrollPayoutCandidates(tx)).find(

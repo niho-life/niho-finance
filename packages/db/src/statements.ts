@@ -1253,7 +1253,7 @@ export async function reopenWalletTransaction(
   db: Db,
   id: string,
   input: ReopenStatementInput,
-  options: ActorOptions,
+  options: ActorOptions & { payrollDetail?: boolean },
 ): Promise<ReopenResult> {
   const data = reopenStatementSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -1349,6 +1349,8 @@ export async function reopenWalletTransaction(
       where: { statementLineId: row.id },
     });
     if (payrollPayout && payrollPayout.voidedAt === null) {
+      if (!options.payrollDetail)
+        throw new SettingsError("給与を扱う権限がありません。管理者に確認してください");
       let reversal: ReopenResult["reversal"] = null;
       if (
         entry.sourceKind === "payroll" &&
