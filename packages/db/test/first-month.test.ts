@@ -14,6 +14,7 @@ const today: CalendarDate = "2026-11-20";
 /** A book just out of the setup wizard: nothing of the guide is done yet. */
 const NEW_BOOK: FirstMonthFacts = {
   startsAtFounding: true,
+  handoverLeft: 0,
   hasBankOrCardWallet: false,
   hasDefaultWallets: false,
   hasEvidence: false,
@@ -34,6 +35,7 @@ const EMPTY: SetupGuideState = { checked: {}, shownAt: null };
 
 const ALL_DONE: FirstMonthFacts = {
   startsAtFounding: true,
+  handoverLeft: 0,
   hasBankOrCardWallet: true,
   hasDefaultWallets: true,
   hasEvidence: true,
@@ -75,7 +77,7 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
   it("leaves 給与の設定 out for a person who may not open 給与", () => {
     const guide = buildFirstMonthGuide({ ...NEW_BOOK, canHandlePayroll: false }, EMPTY, today);
     expect(guide.steps.map((item) => item.key)).toEqual(
-      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "payroll-settings"),
+      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "handover" && key !== "payroll-settings"),
     );
   });
 
@@ -86,6 +88,7 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
     );
     expect(guide.total).toBe(FIRST_MONTH_STEP_KEYS.length - 1);
     expect(guide.visible).toBe(true);
+    expect(guide.steps[0]).toMatchObject({ key: "handover", href: "/settings/handover" });
   });
 
   it("has a step only for the features in use, and points 役員報酬 to one place (10 §4.9)", () => {
@@ -106,7 +109,9 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
 
   it("lists the steps of a new book, none done, and shows the card", () => {
     const guide = buildFirstMonthGuide(NEW_BOOK, EMPTY, today);
-    expect(guide.steps.map((item) => item.key)).toEqual([...FIRST_MONTH_STEP_KEYS]);
+    expect(guide.steps.map((item) => item.key)).toEqual(
+      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "handover"),
+    );
     expect(guide.steps.map((item) => item.title)).toEqual([
       "口座をつなぐ",
       "現金・役員立替を確かめる",

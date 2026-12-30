@@ -7,6 +7,7 @@ import {
   getPreapprovalSettings,
   getRecordsPolicy,
   getSettingsSummary,
+  loadHandover,
   todayInJapan,
 } from "@niho-finance/db";
 import { CONSUMPTION_TAX_METHOD_LABELS } from "@niho-finance/ledger";
@@ -26,6 +27,13 @@ interface Section {
   summary: string;
 }
 
+/** A company that starts at its founding may have nothing to bring over: no count for it. */
+function handoverSummary(handover: Awaited<ReturnType<typeof loadHandover>>): string {
+  if (!handover) return "";
+  if (handover.left === 0) return "済み";
+  return handover.facts.founding ? "" : `残り ${handover.left} 件`;
+}
+
 /** The index of the settings: one row per section with its summary (10 §4). */
 export default async function SettingsPage() {
   const prisma = await db();
@@ -39,6 +47,7 @@ export default async function SettingsPage() {
     approver,
     features,
     preapproval,
+    handover,
   ] = await Promise.all([
     getSettingsSummary(prisma, { today: todayInJapan() }),
     countActiveRules(prisma),
@@ -49,6 +58,7 @@ export default async function SettingsPage() {
     getDefaultExpenseApprover(prisma),
     loadCompanyFeatures(),
     getPreapprovalSettings(prisma),
+    loadHandover(prisma),
   ]);
   const { counts, fiscalYear } = summary;
   const off = COMPANY_FEATURES.filter(({ key }) => !features[key]);
@@ -116,6 +126,11 @@ export default async function SettingsPage() {
       href: "/settings/users",
       summary: `${users.active} 人 · 既定の承認者 ${approver?.name ?? "未設定"}`,
     },
+    {
+      label: "ほかの会計ソフトからの引き継ぎ",
+      href: "/settings/handover",
+      summary: handoverSummary(handover),
+    },
     { label: "書き出しとバックアップ", href: "/settings/export", summary: "freee・弥生" },
   ];
 
@@ -128,7 +143,14 @@ export default async function SettingsPage() {
     { label: "人と権限", sections: ["利用者"] },
     {
       label: "記録と連携",
-      sections: ["監査ログ", "タグ", "ルール", "証憑の規程", "書き出しとバックアップ"],
+      sections: [
+        "監査ログ",
+        "タグ",
+        "ルール",
+        "証憑の規程",
+        "ほかの会計ソフトからの引き継ぎ",
+        "書き出しとバックアップ",
+      ],
     },
   ];
 

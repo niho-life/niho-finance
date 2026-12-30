@@ -13,6 +13,14 @@ import { calendarItemStatus, listCalendarItems } from "./calendar";
 import { getCompanyFeatures } from "./company-features";
 import { getRecordsPolicy } from "./documents";
 import { SettingsError } from "./errors";
+import {
+  buildHandover,
+  HANDOVER_STEP_KEYS,
+  isHandoverStepKey,
+  loadHandoverFacts,
+  type Handover,
+  type HandoverStepKey,
+} from "./handover";
 import { listImportableWallets } from "./imports";
 import { readBankAccount } from "./invoices";
 import { countActiveRecurringItems } from "./recurring";
@@ -25,6 +33,7 @@ import { lockSettings, runInTransaction } from "./transaction";
 
 /** In the order of the card: the first actions, then legal deadlines and 07 §1's remaining order. */
 export const FIRST_MONTH_STEP_KEYS = [
+  "handover",
   "account",
   "default-wallets",
   "evidence",
@@ -60,8 +69,12 @@ export interface FirstMonthCheck {
   by: string;
 }
 
+const STORED_STEP_KEYS = [...FIRST_MONTH_STEP_KEYS, ...HANDOVER_STEP_KEYS] as const;
+type StoredStepKey = (typeof STORED_STEP_KEYS)[number];
+
 export interface SetupGuideState {
-  checked: Partial<Record<FirstMonthStepKey, FirstMonthCheck>>;
+  /** With 「不要」 of 引き継ぎ (10 §3.2). */
+  checked: Partial<Record<StoredStepKey, FirstMonthCheck>>;
   /** 「ホームに表示する」 (10 §4.1): set = the card shows even when every step is done. */
   shownAt: string | null;
 }
@@ -85,7 +98,7 @@ export function readSetupGuideState(value: unknown): SetupGuideState {
   const parsed = storedStateSchema.safeParse(value);
   if (!parsed.success) return emptyState();
   const checked: SetupGuideState["checked"] = {};
-  for (const key of FIRST_MONTH_STEP_KEYS) {
+  for (const key of STORED_STEP_KEYS) {
     const entry = checkSchema.safeParse(parsed.data.checked?.[key]);
     if (entry.success) checked[key] = { at: entry.data.at, by: entry.data.by };
   }
@@ -94,7 +107,7 @@ export function readSetupGuideState(value: unknown): SetupGuideState {
 
 function toStoredState(state: SetupGuideState): Prisma.InputJsonObject {
   const checked: Record<string, Prisma.InputJsonObject> = {};
-  for (const key of FIRST_MONTH_STEP_KEYS) {
+  for (const key of STORED_STEP_KEYS) {
     const entry = state.checked[key];
     if (entry) checked[key] = { at: entry.at, by: entry.by };
   }
@@ -109,6 +122,8 @@ function toStoredState(state: SetupGuideState): Prisma.InputJsonObject {
 export interface FirstMonthFacts {
   /** The books start in the founding year. A company moving from other software has filed already. */
   startsAtFounding: boolean;
+  /** Steps of 引き継ぎ (10 §3.2) still to do; 0 for a company that starts at its founding. */
+  handoverLeft: number;
   /** An active bank or card wallet is available. */
   hasBankOrCardWallet: boolean;
   /** Both of the standard cash and owner wallets are active. */
@@ -196,6 +211,13 @@ interface StepText {
 
 function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
   switch (key) {
+    case "handover":
+      return {
+        title: "ほかの会計ソフトから引き継ぐ",
+        description: "仕訳・開始残高・売掛金と買掛金・固定資産を順に引き継ぎます",
+        href: "/settings/handover",
+        cta: "引き継ぐ",
+      };
     case "account":
       return {
         title: "口座をつなぐ",
@@ -296,6 +318,8 @@ function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
 /** 10 §3.1's table: when the book itself shows the step is done. */
 function doneAutomatically(key: FirstMonthStepKey, facts: FirstMonthFacts): boolean {
   switch (key) {
+    case "handover":
+      return facts.handoverLeft === 0;
     case "account":
       return facts.hasBankOrCardWallet;
     case "default-wallets":
@@ -329,6 +353,7 @@ function doneAutomatically(key: FirstMonthStepKey, facts: FirstMonthFacts): bool
 /** A step that is not for every company. */
 function hasStep(key: FirstMonthStepKey, facts: FirstMonthFacts): boolean {
   if (key === "filings") return facts.startsAtFounding;
+  if (key === "handover") return !facts.startsAtFounding;
   if (key === "invoice-account") return facts.features.invoicing;
   if (key === "payroll-settings") return facts.features.payroll && facts.canHandlePayroll;
   return true;
@@ -469,17 +494,14 @@ export async function loadFirstMonthFacts(
   const foundingIds = new Set(foundingRows.map((row) => row.id));
   const company = await requireCompanyRow(db);
   const foundedOn = fromDbDate(company.foundedOn);
-  const first = await db.fiscalYear.findFirst({
-    orderBy: { no: "asc" },
-    select: { no: true, startDate: true },
-  });
+  const handover = await loadHandover(db);
   const foundingYear = calendar.find(
     (group) => group.fiscalYear && isFoundingYear(group.fiscalYear, foundedOn),
   );
   const foundingItems = foundingYear ? [...foundingYear.open, ...foundingYear.completed] : [];
   return {
-    startsAtFounding:
-      !first || isFoundingYear({ no: first.no, startDate: fromDbDate(first.startDate) }, foundedOn),
+    startsAtFounding: handover?.facts.founding ?? true,
+    handoverLeft: handover && !handover.facts.founding ? handover.left : 0,
     hasBankOrCardWallet: activeWalletKinds.has("bank") || activeWalletKinds.has("card"),
     hasDefaultWallets: activeWalletKinds.has("cash") && activeWalletKinds.has("owner"),
     hasEvidence: activeDocuments > 0,
@@ -505,6 +527,12 @@ export async function loadFirstMonthFacts(
         completed: item.completedAt !== null,
       })),
   };
+}
+
+/** 引き継ぎ (10 §3.2), or `null` before the first fiscal year. */
+export async function loadHandover(db: Db): Promise<Handover | null> {
+  const [company, facts] = await Promise.all([requireCompanyRow(db), loadHandoverFacts(db)]);
+  return facts && buildHandover(facts, readSetupGuideState(company.setupGuide).checked);
 }
 
 /** The guide on `today`, or `null` before the company is registered. */
@@ -533,6 +561,11 @@ const UNKNOWN_STEP = "この手順は見つかりません。画面を読み込�
 
 function requireStepKey(key: unknown): FirstMonthStepKey {
   if (!isFirstMonthStepKey(key)) throw new SettingsError(UNKNOWN_STEP);
+  return key;
+}
+
+function requireHandoverKey(key: unknown): HandoverStepKey {
+  if (!isHandoverStepKey(key)) throw new SettingsError(UNKNOWN_STEP);
   return key;
 }
 
@@ -572,10 +605,22 @@ export async function checkFirstMonthStep(
   input: { key: string },
   options: WriteOptions,
 ): Promise<SetupGuideState> {
-  const key = requireStepKey(input.key);
+  return checkStep(db, "setup.guide_check", requireStepKey(input.key), options);
+}
+
+/** 引き継ぎの「不要にする」 (audit `setup.handover_skip`). */
+export async function skipHandoverStep(
+  db: Db,
+  input: { key: string },
+  options: WriteOptions,
+): Promise<SetupGuideState> {
+  return checkStep(db, "setup.handover_skip", requireHandoverKey(input.key), options);
+}
+
+function checkStep(db: Db, action: string, key: StoredStepKey, options: WriteOptions) {
   return changeSetupGuide(
     db,
-    "setup.guide_check",
+    action,
     (state) =>
       state.checked[key]
         ? null
@@ -596,10 +641,22 @@ export async function uncheckFirstMonthStep(
   input: { key: string },
   options: WriteOptions,
 ): Promise<SetupGuideState> {
-  const key = requireStepKey(input.key);
+  return uncheckStep(db, "setup.guide_uncheck", requireStepKey(input.key), options);
+}
+
+/** 引き継ぎの「不要」を戻す (audit `setup.handover_unskip`). */
+export async function unskipHandoverStep(
+  db: Db,
+  input: { key: string },
+  options: WriteOptions,
+): Promise<SetupGuideState> {
+  return uncheckStep(db, "setup.handover_unskip", requireHandoverKey(input.key), options);
+}
+
+function uncheckStep(db: Db, action: string, key: StoredStepKey, options: WriteOptions) {
   return changeSetupGuide(
     db,
-    "setup.guide_uncheck",
+    action,
     (state) => {
       if (!state.checked[key]) return null;
       const { [key]: _removed, ...checked } = state.checked;
