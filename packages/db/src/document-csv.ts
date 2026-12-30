@@ -335,6 +335,10 @@ export async function importDocumentCsv(
   });
 }
 
+/** Keeps a spreadsheet from reading a text that someone typed as a formula. */
+export const safe = <T extends string | null | undefined>(value: T) =>
+  value && /^[\s\uFEFF]*[=+@-]/u.test(value) ? "'" + value : value;
+
 export async function exportInvoiceCsv(db: Db, scope: { fiscalYearId: string }) {
   const documents = await db.invoice.findMany({
     where: { docType: "invoice", journalEntry: { fiscalYearId: scope.fiscalYearId } },
@@ -344,8 +348,6 @@ export async function exportInvoiceCsv(db: Db, scope: { fiscalYearId: string }) 
     },
     orderBy: [{ journalEntry: { entryDate: "asc" } }, { id: "asc" }],
   });
-  const safe = (value: string | null) =>
-    value && /^[\s\uFEFF]*[=+@-]/u.test(value) ? "'" + value : value;
   const records = documents.flatMap((row) => {
     const recipient = readRecipientSnapshot(row.recipientSnapshot);
     const rates = storedRates(row);

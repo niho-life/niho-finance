@@ -1209,6 +1209,8 @@ export {
   listOpenExpenseReports,
   queueOverdueExpenseApprovals,
   expenseReportLines,
+  expenseLineDetails,
+  expensePostingTaxes,
   getExpenseReport,
   listExpenseReports,
   recentExpenseTransport,
@@ -1231,9 +1233,14 @@ export {
   loadTransferOptions,
   type TransferBatchInput,
 } from "./transfer-batches";
-export { type ExpenseTransport, transportAmount } from "./expense-transport";
+export { type ExpenseDistance, type ExpenseTransport, transportAmount } from "./expense-transport";
 
-export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";
+export {
+  expenseSettlementCsv,
+  exportExpenseReportCsv,
+  loadExpenseSettlement,
+  type ExpenseSettlement,
+} from "./expense-settlement";
 export {
   loadConsumptionTaxAssessments,
   saveFiscalYearInvoiceRegistration,

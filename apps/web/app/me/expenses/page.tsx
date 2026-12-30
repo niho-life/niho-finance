@@ -30,6 +30,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   const prisma = await db();
   const query = await searchParams;
   const reportId = typeof query.report === "string" && query.new !== "1" ? query.report : null;
+  const copyId = typeof query.copy === "string" && query.new === "1" ? query.copy : null;
   const origin = typeof query.preapproval === "string" ? query.preapproval : null;
   const [
     { own, approvals },
@@ -39,6 +40,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
     features,
     source,
     issueRequests,
+    copy,
     linkedEmployee,
   ] = await Promise.all([
     listExpenseReports(prisma, user),
@@ -55,6 +57,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
         )
       : null,
     hasIssueRequestEntry(user.id),
+    copyId ? getExpenseReport(prisma, copyId, user) : null,
     user.employeeId
       ? prisma.employee.findUnique({
           where: { id: user.employeeId },
@@ -204,7 +207,13 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           ) : null}
         </tbody>
       </table>
-      {query.new === "1" ? <NewExpenseReportForm sheet source={source} /> : null}
+      {query.new === "1" ? (
+        <NewExpenseReportForm
+          copy={copy?.claimantId === user.id ? copy : null}
+          sheet
+          source={source}
+        />
+      ) : null}
       {query.request === "new" ? (
         <PaymentRequestSheet>
           {source ? <PreapprovalSummary source={source} /> : null}

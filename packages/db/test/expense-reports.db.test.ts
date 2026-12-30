@@ -6,6 +6,12 @@ import {
   countActionEvidence,
   createUser,
   expenseReportHistory,
+  expensePostingTaxes,
+  expenseReportLines,
+  loadExpenseOverview,
+  expenseSettlementCsv,
+  exportExpenseReportCsv,
+  saveExpenseItem,
   getExpenseReport,
   listExpenseItems,
   loadExpenseSettlement,
@@ -25,6 +31,284 @@ import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
 
 describe.skipIf(!hasTestDatabase)("employee expense reports", () => {
+  it("keeps tax, distance and the submitted price through correction, payment and export", async () => {
+    const rollback = new Error("roll back expense item fixtures");
+    await expect(
+      testPrisma().$transaction(
+        async (tx) => {
+          const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+          const approver = { id: owner.id, email: owner.email, role: "owner" as const };
+          const employee = await tx.employee.create({
+            data: {
+              id: newId(),
+              name: "架空 申請者",
+              kind: "employee",
+              birthDate: new Date("1998-01-01"),
+              basePay: 0n,
+              employmentInsured: false,
+              socialInsured: false,
+              taxColumn: "kou",
+            },
+          });
+          const member = await createUser(
+            tx,
+            {
+              email: "distance@example.com",
+              role: "employee",
+              employeeId: employee.id,
+              managerId: owner.id,
+            },
+            { actor: owner.email },
+          );
+          const actor = { id: member.id, email: member.email, role: "employee" as const };
+          const year = await createFiscalYear(tx, {
+            no: 523,
+            startDate: "2180-04-01",
+            endDate: "2181-03-31",
+            lockedThrough: "2180-04-30",
+            tax: { consumptionTax: "general", accountingMethod: "tax_inclusive" },
+          });
+          const item = (await listExpenseItems(tx)).find((row) => row.transportDefault)!;
+          const car = await saveExpenseItem(
+            tx,
+            {
+              name: "架空の距離精算",
+              isActive: true,
+              transportDefault: false,
+              accountId: item.accountId,
+              taxCategoryCode: "purchase_10",
+              unitPriceTenths: 105,
+            },
+            owner.email,
+          );
+          const travel = {
+            itemId: car.id,
+            description: "架空の移動",
+            spentOn: "2180-05-01" as const,
+            amount: "9999",
+            taxRate: "10",
+            registration: "none",
+            distance: {
+              departure: "架空駅",
+              arrival: "架空港",
+              direction: "round_trip",
+              distanceTenths: "15",
+              unitPriceTenths: 999,
+            },
+          };
+          const receipt = await tx.document.create({
+            data: {
+              id: newId(),
+              storageKey: "documents/" + newId() + ".pdf",
+              sha256: randomBytes(32).toString("hex"),
+              mime: "application/pdf",
+              byteSize: 100,
+              kind: "receipt",
+              source: "upload",
+              uploadedBy: actor.email,
+              amount: 200n,
+            },
+          });
+          const split = {
+            spentOn: travel.spentOn,
+            itemId: item.id,
+            description: "架空の購入",
+            amount: "100",
+            documentId: receipt.id,
+            registration: "registered",
+          };
+          const input = {
+            title: "架空の精算",
+            lines: [travel, { ...split, taxRate: "10" }, { ...split, taxRate: "8" }],
+          };
+          const report = await saveExpenseReport(tx, input, actor);
+          const read = async () =>
+            expenseReportLines((await getExpenseReport(tx, report, actor))!.lines);
+          expect((await read())[0]).toMatchObject({
+            amount: "31",
+            distance: { unitPriceTenths: 105 },
+          });
+          await expect(
+            saveExpenseReport(
+              tx,
+              { ...input, lines: [{ ...split, documentId: receipt.id }] },
+              { ...actor, email: "other@example.com" },
+            ),
+          ).rejects.toThrow("証憑");
+          await expect(
+            transitionExpenseReport(tx, report, "submit", "", { ...actor, id: owner.id }),
+          ).rejects.toThrow();
+          await transitionExpenseReport(tx, report, "submit", "", actor);
+          await transitionExpenseReport(tx, report, "return", "架空の訂正", approver);
+          await saveExpenseItem(tx, { ...car, unitPriceTenths: 155 }, owner.email);
+          await transitionExpenseReport(tx, report, "submit", "", actor);
+          const submitted = await read();
+          const bus = {
+            ...submitted[1]!,
+            registration: "none" as const,
+            transport: {
+              departure: "架空駅",
+              arrival: "架空港",
+              purpose: "架空の移動",
+              direction: "round_trip" as const,
+              oneWayFare: "14999",
+            },
+          };
+          const taxes = await expensePostingTaxes(tx, [
+            { ...bus, amount: "29998" },
+            { ...bus, amount: "30000" },
+            submitted[0]!,
+          ]);
+          expect(taxes.map((tax) => tax.selected?.code)).toEqual([
+            "purchase_10_books_public_transport",
+            "purchase_10_ni",
+            "purchase_10_ni",
+          ]);
+          expect(submitted[0]).toMatchObject({ amount: "46", distance: { unitPriceTenths: 155 } });
+          const vending = await saveExpenseItem(
+            tx,
+            {
+              name: "架空の特例",
+              isActive: true,
+              transportDefault: false,
+              accountId: item.accountId,
+              taxCategoryCode: "purchase_10",
+              bookOnlyReason: "vending",
+            },
+            owner.email,
+          );
+          const small = { ...split, itemId: vending.id, amount: "29999", taxRate: "10" as const };
+          const over = { ...small, amount: "30000" };
+          expect(
+            (
+              await expensePostingTaxes(
+                tx,
+                expenseReportLines([
+                  { ...small, registration: "none" },
+                  { ...over, registration: "none" },
+                  { ...over, registration: "registered" },
+                ]),
+              )
+            ).map((tax) => tax.selected?.code),
+          ).toEqual(["purchase_10_books_vending", "purchase_10_ni", "purchase_10"]);
+          // Neither the price nor the calculation of a requested line follows a later setting.
+          await saveExpenseItem(tx, { ...car, unitPriceTenths: null }, owner.email);
+          await saveExpenseReport(
+            tx,
+            {
+              id: report,
+              title: input.title,
+              lines: submitted.map((row) =>
+                row.taxRate === "8" ? { ...row, registration: "none" } : row,
+              ),
+            },
+            approver,
+          );
+          expect((await read())[0]).toMatchObject({
+            amount: "46",
+            distance: { unitPriceTenths: 155 },
+          });
+          expect(
+            expenseReportHistory((await getExpenseReport(tx, report, actor))!.history).at(-1)
+              ?.reason,
+          ).toContain("登録番号 なし");
+          await transitionExpenseReport(tx, report, "approve", "", approver);
+          const claims = await tx.expenseClaim.findMany({ where: { reportId: report } });
+          expect(claims.map((row) => row.taxCategoryCode).sort()).toEqual([
+            "purchase_10",
+            "purchase_10_ni",
+            "purchase_8r_ni",
+          ]);
+          const card = await tx.wallet.findFirstOrThrow({
+            where: { kind: "card", isActive: true },
+          });
+          const segment = await tx.segment.findFirstOrThrow({ where: { code: "corporate" } });
+          await postSimpleEntry(
+            tx,
+            {
+              type: "expense",
+              entryDate: travel.spentOn,
+              amount: "900",
+              description: "架空のカード払い",
+              accountId: item.accountId,
+              taxCategoryCode: "purchase_10",
+              segmentId: segment.id,
+              partnerId: "",
+              counterpart: "wallet:" + card.id,
+              memoTagIds: [],
+            },
+            { actor: owner.email },
+          );
+          expect(await tx.expenseClaim.count({ where: { claimantId: actor.id } })).toBe(3);
+          expect(
+            (await loadExpenseOverview(tx)).unpaid.groups.find(
+              (group) => group.claimant.id === actor.id,
+            )?.total,
+          ).toBe(246n);
+          const wallet = await tx.wallet.findFirstOrThrow({
+            where: { kind: "bank", isActive: true },
+          });
+          const paid = await payExpenseClaims(
+            tx,
+            {
+              claimantId: actor.id,
+              claimIds: claims.map((row) => row.id),
+              walletId: wallet.id,
+              paidOn: "2180-05-02",
+            },
+            { actor: owner.email },
+          );
+          expect(paid.payment.amount).toBe(246n);
+          const settlement = await loadExpenseSettlement(tx, paid.payment.id, actor);
+          expect(settlement?.lines.map((row) => row.detail?.taxRate).sort()).toEqual([
+            "10",
+            "10",
+            "8",
+          ]);
+          expect(new TextDecoder().decode(expenseSettlementCsv(settlement!).content)).toContain(
+            "1.5,15.5",
+          );
+          expect((await exportExpenseReportCsv(tx, year.id)).rows).toBe(3);
+          await saveExpenseItem(tx, { ...car, unitPriceTenths: 500 }, owner.email);
+          const closed = await saveExpenseReport(
+            tx,
+            { title: "架空の締め", lines: [{ ...travel, spentOn: "2180-04-02" }] },
+            actor,
+          );
+          await transitionExpenseReport(tx, closed, "submit", "", actor);
+          await expect(
+            transitionExpenseReport(tx, closed, "approve", "", approver),
+          ).rejects.toThrow("締め");
+          const draft = await saveExpenseReport(
+            tx,
+            { title: "架空の申請", lines: [travel] },
+            actor,
+          );
+          await tx.employee.update({
+            where: { id: employee.id },
+            data: { leftOn: new Date("2026-01-01") },
+          });
+          await expect(transitionExpenseReport(tx, draft, "submit", "", actor)).rejects.toThrow(
+            "立替えた人",
+          );
+          await expect(
+            saveExpenseReport(
+              tx,
+              {
+                title: "架空の退職後の精算",
+                claimantId: actor.id,
+                lines: [{ ...split, documentId: null, taxRate: "10" }],
+              },
+              approver,
+            ),
+          ).resolves.toBeTruthy();
+          throw rollback;
+        },
+        { timeout: 30000 },
+      ),
+    ).rejects.toBe(rollback);
+  });
+
   it("rejects saving or submitting a report after its claimant is linked to an officer", async () => {
     const db = testPrisma();
     const rollback = new Error("roll back officer report fixtures");

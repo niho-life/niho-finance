@@ -173,6 +173,20 @@ describe("proxyDecision", () => {
   });
 });
 
+it("blocks employee reading jobs and retired employees at expense entry points", () => {
+  const employee = user("employee");
+  expect(proxyDecision(page("/api/documents/readings"), employee)).toMatchObject({ status: 403 });
+  expect(proxyDecision(action("/me/expenses"), { ...employee, payrollOnly: true })).toMatchObject({
+    status: 403,
+  });
+  expect(
+    proxyDecision(page("/me/expenses/fictional/receipt/fictional"), {
+      ...employee,
+      payrollOnly: true,
+    }),
+  ).toMatchObject({ status: 403 });
+});
+
 it("restricts payroll pages and actions to authorized accountants and owners", () => {
   // The file of a 総振 batch stays open to every 経理: its route checks the kind of the batch.
   expect(

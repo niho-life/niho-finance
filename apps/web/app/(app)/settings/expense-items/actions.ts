@@ -1,6 +1,7 @@
 "use server";
 
 import { getPrismaClient, moveExpenseItem, saveExpenseItem } from "@niho-finance/db";
+import { parseTenths } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
@@ -17,6 +18,11 @@ export async function saveExpenseItemAction(form: FormData) {
       {
         ...values,
         id: values.id || undefined,
+        bookOnlyReason: values.bookOnlyReason || null,
+        unitPriceTenths:
+          values.calculation === "distance"
+            ? Number(parseTenths(z.string().parse(values.unitPrice)))
+            : null,
         isActive: values.isActive === "on",
         transportDefault: values.transportDefault === "on",
       },

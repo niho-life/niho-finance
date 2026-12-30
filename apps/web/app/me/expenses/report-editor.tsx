@@ -10,7 +10,16 @@ import {
   type FormEvent,
 } from "react";
 import { useRouter } from "next/navigation";
-import type { ExpenseReportLine, ExpenseTransport } from "@niho-finance/db";
+import {
+  distanceAmount,
+  expenseNeedsRegistration,
+  parseTenths,
+  tenthsText,
+  expenseLineDetails,
+  invoiceRegistrationNumberProblem,
+  normalizeInvoiceRegistrationNumber,
+} from "@niho-finance/ledger";
+import type { ExpenseDistance, ExpenseReportLine, ExpenseTransport } from "@niho-finance/db";
 import { InfoButton } from "@/components/ui/info-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { preparePhoto } from "@/lib/documents/prepare-photo";
@@ -38,9 +47,9 @@ type EditorLine = Omit<ExpenseReportLine, "spentOn"> & {
 };
 
 export function missingExpenseEvidenceCount(
-  lines: readonly { documentId?: string | null; receipt?: File }[],
+  lines: readonly { documentId?: string | null; receipt?: File; distance?: unknown }[],
 ) {
-  return lines.filter((item) => !item.documentId && !item.receipt).length;
+  return lines.filter((item) => !item.documentId && !item.receipt && !item.distance).length;
 }
 
 interface Kind {
@@ -49,6 +58,20 @@ interface Kind {
   description: string | null;
   available: boolean;
   transportDefault?: boolean;
+  unitPriceTenths: number | null;
+  taxRate: NonNullable<ExpenseReportLine["taxRate"]>;
+  exception?: string | null;
+}
+
+function needsRegistration(type: Kind, line: Pick<EditorLine, "transport" | "amount" | "taxRate">) {
+  return (
+    !type.unitPriceTenths &&
+    expenseNeedsRegistration({
+      taxRate: line.taxRate ?? type.taxRate,
+      exception: line.transport ? "public_transport" : type.exception,
+      amount: /^\d+$/.test(line.amount) ? BigInt(line.amount) : 0n,
+    })
+  );
 }
 
 const EMPTY_TRANSPORT: ExpenseTransport = {
@@ -72,6 +95,8 @@ export function ReportEditor({
   today,
   types,
   report,
+  copy,
+  postingTaxes = [],
   claimants,
   claimantId,
   recent = [],
@@ -86,6 +111,11 @@ export function ReportEditor({
 }: {
   today: string;
   types: Kind[];
+  copy?: { title: string; lines: ExpenseReportLine[] } | null;
+  postingTaxes?: {
+    selected?: { name: string } | undefined;
+    options: { code: string; name: string }[];
+  }[];
   report?: { id: string; title: string; comment: string | null; lines: ExpenseReportLine[] };
   claimants?: { id: string; name: string }[];
   claimantId?: string;
@@ -102,17 +132,23 @@ export function ReportEditor({
   const router = useRouter();
   const toast = useToast();
   const prefix = useId();
-  const seq = useRef(report?.lines.length ?? 0);
+  const seq = useRef((report ?? copy)?.lines.length ?? 0);
   const [savedId, setSavedId] = useState(report?.id);
   const [lines, setLines] = useState<EditorLine[]>(() =>
-    (report?.lines ?? []).map((line, key) => ({ ...line, key })),
+    ((report ?? copy)?.lines ?? []).map((line, key) => {
+      const price = types.find((type) => type.id === line.itemId)?.unitPriceTenths;
+      if (!allowSubmit || !line.distance || !price) return { ...line, key };
+      // Saving a draft uses the current price, so show the amount it will become.
+      const distance = { ...line.distance, unitPriceTenths: price };
+      return { ...line, key, distance, amount: distanceAmount(distance).toString() };
+    }),
   );
   const firstKind =
     types.find((type) => type.available && type.id === preferredItemId) ??
     types.find((type) => type.available && !type.transportDefault) ??
     types.find((type) => type.available);
   const [line, setLine] = useState<EditorLine | null>(() =>
-    !report && firstKind ? newLine(seq.current, firstKind, source) : null,
+    !report && !copy && firstKind ? newLine(seq.current, firstKind, source) : null,
   );
   const [dirty, setDirty] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
@@ -137,7 +173,8 @@ export function ReportEditor({
   ];
   const total = lines.reduce((sum, row) => sum + BigInt(row.amount), 0n);
   const closeGuard = useContext(ApplicationCloseGuard);
-  const hasLineInput = line && (line.description || line.amount || line.receipt || line.documentId);
+  const hasLineInput =
+    line && (lineChanged || line.description || line.amount || line.receipt || line.documentId);
   const visibleLines = line && hasLineInput ? withLine(line) : lines;
   const visibleAmount = visibleLines.reduce(
     (sum, item) => sum + (/^\d+$/.test(item.amount) ? BigInt(item.amount) : 0n),
@@ -150,14 +187,41 @@ export function ReportEditor({
     return () => closeGuard?.({ summary: null, saving: false });
   }, [closeGuard, dirty, saving, summary]);
 
+  function openLine(item: EditorLine) {
+    const type = types.find((row) => row.id === item.itemId);
+    if (!allowSubmit || !type || !!type.unitPriceTenths === !!item.distance) return item;
+    // The company changed how this kind is calculated after the line was written.
+    const { distance } = newLine(item.key, type, null);
+    return { ...item, distance, amount: "" };
+  }
+
   function newLine(key: number, type: Kind, suggested: PreapprovalReference | null): EditorLine {
+    const transport = type.transportDefault ? EMPTY_TRANSPORT : undefined;
     return {
       key,
+      taxRate: type.taxRate,
+      ...(needsRegistration(type, { transport, amount: "" })
+        ? { registration: "unknown" as const }
+        : {}),
+      ...(type.unitPriceTenths
+        ? {
+            distance: {
+              departure: "",
+              arrival: "",
+              direction: "one_way",
+              distanceTenths: "",
+              unitPriceTenths: type.unitPriceTenths,
+            },
+          }
+        : {}),
       itemId: type.id,
       spentOn: today,
       description: suggested?.title ?? "",
-      amount: suggested && !type.transportDefault ? String(suggested.estimatedAmount) : "",
-      ...(type.transportDefault ? { transport: EMPTY_TRANSPORT } : {}),
+      amount:
+        suggested && !type.transportDefault && !type.unitPriceTenths
+          ? String(suggested.estimatedAmount)
+          : "",
+      ...(transport ? { transport } : {}),
     };
   }
 
@@ -166,6 +230,7 @@ export function ReportEditor({
     if (!type) return;
     seq.current += 1;
     setLineError(null);
+    setLineChanged(false);
     setLine(newLine(seq.current, type, null));
   }
 
@@ -181,7 +246,13 @@ export function ReportEditor({
         ? "利用区間、目的、運賃を確認してください"
         : "利用日、内容、金額を確認してください";
     }
-    if (item.transport && (!item.transport.departure.trim() || !item.transport.arrival.trim())) {
+    if (item.registrationNumber?.trim()) {
+      const number = normalizeInvoiceRegistrationNumber(item.registrationNumber);
+      const problem = number && invoiceRegistrationNumberProblem(number);
+      if (problem) return problem;
+    }
+    const route = item.transport ?? item.distance;
+    if (route && (!route.departure.trim() || !route.arrival.trim())) {
       return "利用区間を確認してください";
     }
     return null;
@@ -201,6 +272,21 @@ export function ReportEditor({
 
   function updateTransport(transport: ExpenseTransport) {
     update({ transport, amount: fareText(transport), description: transport.purpose });
+  }
+
+  function updateDistance(distance: ExpenseDistance) {
+    const amount = distance.distanceTenths ? distanceAmount(distance).toString() : "";
+    update({ distance, amount });
+  }
+
+  function splitRate() {
+    if (!line || withLine(line).length >= 30) return;
+    setLines(withLine(line));
+    seq.current += 1;
+    setLine({ ...line, key: seq.current, amount: "", taxRate: "8", taxOverride: undefined });
+    setLineChanged(true);
+    setDirty(true);
+    setLineError(null);
   }
 
   function addLine(event: FormEvent<HTMLFormElement>) {
@@ -373,7 +459,7 @@ export function ReportEditor({
                   size="sm"
                   className="h-auto min-h-6 max-w-full justify-start whitespace-normal px-0 text-left"
                   onClick={() => {
-                    setLine(item);
+                    setLine(openLine(item));
                     setLineError(null);
                   }}
                   disabled={line !== null || saving}
@@ -387,6 +473,7 @@ export function ReportEditor({
                     ? `${item.transport.departure} → ${item.transport.arrival} · ${item.transport.purpose}`
                     : item.description}
                 </p>
+                <p className="break-words text-xs text-muted">{expenseLineDetails(item)}</p>
                 {item.receipt || item.documentId ? (
                   <p className="text-xs text-muted">証憑あり</p>
                 ) : null}
@@ -456,13 +543,24 @@ export function ReportEditor({
               value={line.itemId}
               onChange={(e) => {
                 const next = types.find((type) => type.id === e.target.value);
-                const transport = next?.transportDefault
+                if (!next) return;
+                const initial = newLine(line.key, next, null);
+                const transport = next.transportDefault
                   ? (line.transport ?? EMPTY_TRANSPORT)
                   : undefined;
                 update({
                   itemId: e.target.value,
+                  distance: initial.distance,
+                  taxRate: next.taxRate,
+                  registration: initial.registration && (line.registration ?? "unknown"),
+                  registrationNumber: initial.registration && line.registrationNumber,
+                  taxOverride: undefined,
                   transport,
-                  amount: transport ? fareText(transport) : line.amount,
+                  amount: transport
+                    ? fareText(transport)
+                    : initial.distance || line.distance
+                      ? ""
+                      : line.amount,
                   ...(transport ? { description: transport.purpose } : {}),
                 });
               }}
@@ -481,7 +579,7 @@ export function ReportEditor({
               id={`${prefix}-date`}
               type="date"
               value={line.spentOn}
-              onChange={(e) => update({ spentOn: e.target.value })}
+              onChange={(e) => update({ spentOn: e.target.value, taxOverride: undefined })}
               required
             />
           </FormField>
@@ -504,19 +602,105 @@ export function ReportEditor({
                   required
                 />
               </FormField>
-              <FormField label="金額（円）" htmlFor={`${prefix}-amount`} required>
-                <Input
-                  id={`${prefix}-amount`}
-                  inputMode="numeric"
-                  pattern="[1-9][0-9]*"
-                  maxLength={9}
-                  value={line.amount}
-                  onChange={(e) => update({ amount: e.target.value })}
-                  required
+              {line.distance ? (
+                <TransportFields
+                  field={prefix}
+                  line={line.distance}
+                  amount={line.amount}
+                  recent={[]}
+                  change={updateDistance}
                 />
-              </FormField>
+              ) : (
+                <FormField label="金額（円）" htmlFor={`${prefix}-amount`} required>
+                  <Input
+                    id={`${prefix}-amount`}
+                    inputMode="numeric"
+                    pattern="[1-9][0-9]*"
+                    maxLength={9}
+                    value={line.amount}
+                    onChange={(e) => update({ amount: e.target.value })}
+                    required
+                  />
+                </FormField>
+              )}
             </>
           )}
+          {kind?.taxRate !== "none" && !line.transport && !line.distance ? (
+            <FormField label="税率" htmlFor={prefix + "-rate"}>
+              <Select
+                id={prefix + "-rate"}
+                value={line.taxRate ?? kind?.taxRate}
+                onChange={(event) =>
+                  update({
+                    taxRate: event.target.value === "8" ? "8" : "10",
+                    taxOverride: undefined,
+                  })
+                }
+              >
+                <option value="10">10%</option>
+                <option value="8">8%（軽減）</option>
+              </Select>
+            </FormField>
+          ) : null}
+          {kind && needsRegistration(kind, line) ? (
+            <FormField label="登録番号" htmlFor={prefix + "-registration"}>
+              <Select
+                id={prefix + "-registration"}
+                value={line.registration ?? "unknown"}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  update({
+                    registration:
+                      value === "registered" ? "registered" : value === "none" ? "none" : "unknown",
+                    registrationNumber: null,
+                    taxOverride: undefined,
+                  });
+                }}
+              >
+                <option value="unknown">不明</option>
+                <option value="registered">あり</option>
+                <option value="none">なし</option>
+              </Select>
+            </FormField>
+          ) : null}
+          {kind && needsRegistration(kind, line) && line.registration === "registered" ? (
+            <FormField label="登録番号（任意）" htmlFor={prefix + "-number"}>
+              <Input
+                id={prefix + "-number"}
+                value={line.registrationNumber ?? ""}
+                maxLength={24}
+                onChange={(event) => update({ registrationNumber: event.target.value })}
+              />
+            </FormField>
+          ) : null}
+          {line.taxRate === "10" &&
+          !line.transport &&
+          !line.distance &&
+          (line.receipt || line.documentId) ? (
+            <Button
+              type="button"
+              disabled={!!lineErrorFor(line) || withLine(line).length >= 30}
+              onClick={splitRate}
+            >
+              8% の金額を分ける
+            </Button>
+          ) : null}
+          {postingTaxes[line.key] ? (
+            <FormField label="税区分" htmlFor={prefix + "-tax"}>
+              <Select
+                id={prefix + "-tax"}
+                value={line.taxOverride ?? ""}
+                onChange={(event) => update({ taxOverride: event.target.value || undefined })}
+              >
+                <option value="">{postingTaxes[line.key]?.selected ? "自動" : "選択"}</option>
+                {postingTaxes[line.key]?.options.map((option) => (
+                  <option value={option.code} key={option.code}>
+                    {option.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          ) : null}
           {!line.transport && showAccountingFields ? (
             <details>
               <summary className="cursor-pointer text-sm font-medium">先方番号</summary>
@@ -597,7 +781,7 @@ export function ReportEditor({
               id={`${prefix}-title`}
               name="title"
               form={prefix}
-              defaultValue={report?.title ?? source?.title}
+              defaultValue={report?.title ?? copy?.title ?? source?.title}
               maxLength={80}
             />
           </FormField>
@@ -651,20 +835,20 @@ export function ReportEditor({
   );
 }
 
-function TransportFields({
+function TransportFields<T extends ExpenseTransport | ExpenseDistance>({
   line,
   field,
   amount,
   recent,
   change,
 }: {
-  line: ExpenseTransport;
+  line: T;
   field: string;
   amount: string;
   recent: ExpenseTransport[];
-  change: (transport: ExpenseTransport) => void;
+  change: (transport: T) => void;
 }) {
-  const patch = (data: Partial<ExpenseTransport>) => change({ ...line, ...data });
+  const patch = (data: Partial<ExpenseTransport & ExpenseDistance>) => change({ ...line, ...data });
   return (
     <>
       {recent.length ? (
@@ -676,7 +860,7 @@ function TransportFields({
                 size="sm"
                 key={JSON.stringify([route.departure, route.arrival])}
                 className="max-w-full whitespace-normal break-words"
-                onClick={() => change(route)}
+                onClick={() => patch(route)}
               >
                 {route.departure} → {route.arrival}（
                 {route.direction === "round_trip" ? "往復" : "片道"}）
@@ -710,34 +894,52 @@ function TransportFields({
         checked={line.direction === "round_trip"}
         onChange={(e) => patch({ direction: e.target.checked ? "round_trip" : "one_way" })}
       />
-      <FormField label="目的" htmlFor={`${field}-purpose`} required>
-        <Input
-          id={`${field}-purpose`}
-          value={line.purpose}
-          maxLength={60}
-          required
-          onChange={(e) => patch({ purpose: e.target.value })}
-        />
-      </FormField>
-      <FormField label="片道の運賃（円）" htmlFor={`${field}-fare`} required>
-        <Input
-          id={`${field}-fare`}
-          inputMode="numeric"
-          pattern="[1-9][0-9]*"
-          maxLength={9}
-          value={line.oneWayFare}
-          required
-          onChange={(e) => patch({ oneWayFare: e.target.value })}
-        />
-      </FormField>
+      {"distanceTenths" in line ? (
+        <FormField label="片道の距離（km）" htmlFor={field + "-km"} required>
+          <Input
+            id={field + "-km"}
+            inputMode="decimal"
+            pattern="[0-9]+([.][0-9])?"
+            required
+            defaultValue={line.distanceTenths ? tenthsText(line.distanceTenths) : ""}
+            onChange={(event) => patch({ distanceTenths: parseTenths(event.target.value) })}
+          />
+          <span className="text-sm">単価 {tenthsText(line.unitPriceTenths)} 円/km</span>
+        </FormField>
+      ) : (
+        <>
+          <FormField label="目的" htmlFor={`${field}-purpose`} required>
+            <Input
+              id={`${field}-purpose`}
+              value={line.purpose}
+              maxLength={60}
+              required
+              onChange={(e) => patch({ purpose: e.target.value })}
+            />
+          </FormField>
+          <FormField label="片道の運賃（円）" htmlFor={`${field}-fare`} required>
+            <Input
+              id={`${field}-fare`}
+              inputMode="numeric"
+              pattern="[1-9][0-9]*"
+              maxLength={9}
+              value={line.oneWayFare}
+              required
+              onChange={(e) => patch({ oneWayFare: e.target.value })}
+            />
+          </FormField>
+        </>
+      )}
       <p className="text-sm font-semibold" aria-live="polite">
         金額 {amount ? `${yen(BigInt(amount))} 円` : "—"}
       </p>
-      <p className="text-xs text-muted">
-        {amount && BigInt(amount) >= 30_000n
-          ? "証憑必須 · 3 万円以上"
-          : "証憑任意 · 3 万円未満の電車・バス"}
-      </p>
+      {"oneWayFare" in line ? (
+        <p className="text-xs text-muted">
+          {amount && BigInt(amount) >= 30_000n
+            ? "証憑必須 · 3 万円以上"
+            : "証憑任意 · 3 万円未満の電車・バス"}
+        </p>
+      ) : null}
     </>
   );
 }
