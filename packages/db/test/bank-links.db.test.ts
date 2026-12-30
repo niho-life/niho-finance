@@ -1392,7 +1392,7 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
       (token) => token === "fake-access-first",
     );
     const options = { config: OAUTH_CONFIG, key: KEY, fetch: bank.fetch };
-    expect(await listLinkableBankAccounts(prisma, { walletId }, options)).toEqual([
+    expect(await listLinkableBankAccounts(prisma, { walletId }, { ...options, now: NOW })).toEqual([
       { accountId: ACCOUNT_ID, label: ACCOUNT_LABEL, linkedWalletName: null },
     ]);
     const outcome = await connectBankAccount(
