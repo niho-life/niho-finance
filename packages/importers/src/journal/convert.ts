@@ -9,6 +9,7 @@ import {
   validateEntry,
   type JournalEntryInput,
   type JournalLineInput,
+  type Money,
   type Side,
   type TaxRateRule,
   type ValidationContext,
@@ -16,7 +17,13 @@ import {
 import type { RowFailure } from "../types";
 import { accountKey, type JournalMapping } from "./mapping";
 import type { SourceEntry, SourceLine } from "./parse";
-import { parseSourceTaxName, sourceDeductiblePercent, sourceTaxInput, type TaxInput } from "./tax";
+import {
+  parseSourceTaxName,
+  sourceDeductiblePercent,
+  sourceTaxInput,
+  wholeTaxAmount,
+  type TaxInput,
+} from "./tax";
 
 export interface JournalContext extends ValidationContext {
   taxRules: Iterable<TaxRateRule>;
@@ -42,8 +49,8 @@ interface Body {
   rate: number;
   /** The creditable share of the tax (経過措置), 100 otherwise. */
   percent: number;
-  /** The source wrote this line's tax: it is kept as it is. */
-  recorded: boolean;
+  /** The tax the source wrote on this line, if any. */
+  written: Money | null;
 }
 interface Allocation {
   bodies: Body[];
@@ -59,13 +66,13 @@ interface Allocation {
 function allocate({ bodies, tax }: Allocation) {
   if (!bodies.length) return;
   let largest: JournalLineInput | undefined;
-  for (const { line, rate, percent, recorded } of bodies) {
-    if (recorded) continue;
-    line.taxAmount =
+  for (const { line, rate, percent, written } of bodies) {
+    const expected =
       percent === 100
         ? exclusiveTaxAmount(line.amount, rate)
         : (line.amount * BigInt(rate) * 100n) / BigInt(10_000 + rate * (100 - percent));
-    if (percent === 100 && (!largest || line.amount > largest.amount)) largest = line;
+    line.taxAmount = written ? wholeTaxAmount(written, expected, percent) : expected;
+    if (!written && percent === 100 && (!largest || line.amount > largest.amount)) largest = line;
   }
   const creditable = bodies.map(({ line, percent }) => (line.taxAmount * BigInt(percent)) / 100n);
   const difference = tax - sum(creditable);
@@ -125,11 +132,11 @@ function convert(
     const stated = sourceDeductiblePercent(original.taxName);
     if (stated !== null && stated !== rule.deductiblePercent)
       throw new Error("控除割合が取引日の規則と一致しません");
+    const percent = rule.deductiblePercent ?? 100;
+    const contained = inclusiveTaxAmount(line.amount, rule.ratePercent);
     if (inclusive) {
-      if (original.taxAmount === null) {
-        line.taxAmount = inclusiveTaxAmount(line.amount, rule.ratePercent);
-        filledTaxCount++;
-      }
+      if (original.taxAmount === null) filledTaxCount++;
+      line.taxAmount = wholeTaxAmount(original.taxAmount ?? contained, contained, percent);
       continue;
     }
     const purchase = category.direction === "purchase";
@@ -138,20 +145,21 @@ function convert(
       group(accountId, line.side).bodies.push({
         line,
         rate: rule.ratePercent,
-        percent: rule.deductiblePercent ?? 100,
+        percent,
         // 弥生 writes 0 when the tax is on its own line.
-        recorded: original.taxAmount !== null && original.taxAmount !== 0n,
+        written: original.taxAmount || null,
       });
       continue;
     }
-    if (original.taxAmount === null) throw new Error("税込の行に税額がありません");
+    if (original.taxAmount === null && contained) throw new Error("税込の行に税額がありません");
     const split = splitRecordedTax(
       line.amount,
-      original.taxAmount,
+      wholeTaxAmount(original.taxAmount ?? 0n, contained, percent),
       "tax_exclusive",
-      rule.deductiblePercent,
+      percent,
     );
     line.amount = split.amount;
+    line.taxAmount = split.taxAmount;
     if (split.taxLineAmount > 0n) {
       lines.push({
         accountId,

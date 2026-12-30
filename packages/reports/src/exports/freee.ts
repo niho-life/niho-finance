@@ -52,7 +52,7 @@ export interface JournalExportRange {
 function sideCells(
   line: ReportLine | null,
   index: SourceIndex,
-  names: ReadonlyMap<ReportLine, string>,
+  taxes: ReadonlyMap<ReportLine, readonly [name: string, amount: string]>,
 ): string[] {
   if (!line) return Array.from({ length: 14 }, () => "");
   const account = index.accountsById.get(line.accountId);
@@ -76,8 +76,7 @@ function sideCells(
     "",
     "",
     line.amount.toString(),
-    names.get(line)!,
-    line.taxAmount.toString(),
+    ...taxes.get(line)!,
   ];
 }
 
@@ -95,11 +94,13 @@ export function buildFreeeJournalExport(
     const taxDate =
       (entry.reversalOfId && index.entriesById.get(entry.reversalOfId)?.entryDate) ||
       entry.entryDate;
-    const names = new Map<ReportLine, string>();
+    const taxes = new Map<ReportLine, readonly [name: string, amount: string]>();
     for (const line of entry.lines) {
-      const result = freeeTaxName(line.taxCategoryCode, taxDate);
-      if ("name" in result) {
-        names.set(line, result.name);
+      const { name, deductiblePercent } = freeeTaxName(line.taxCategoryCode, taxDate);
+      if (name !== undefined) {
+        // freee keeps the creditable share as the tax of a purchase under 経過措置.
+        const tax = (line.taxAmount * BigInt(deductiblePercent ?? 100)) / 100n;
+        taxes.set(line, [name, tax.toString()]);
       } else {
         warnings.push([
           String(entry.no),
@@ -107,14 +108,14 @@ export function buildFreeeJournalExport(
           String(line.lineNo),
           line.side === "debit" ? "借方" : "貸方",
           index.accountsById.get(line.accountId)?.name ?? "",
-          result.deductiblePercent === null ? "" : `${result.deductiblePercent}%`,
-          result.deductiblePercent === null
+          deductiblePercent === null ? "" : `${deductiblePercent}%`,
+          deductiblePercent === null
             ? "取引日に適用できる経過措置がありません"
             : "この税率と控除割合に当たる freee の税区分を確認できていません",
         ]);
       }
     }
-    if (names.size !== entry.lines.length) continue;
+    if (taxes.size !== entry.lines.length) continue;
     const adjusting = entry.kind === "adjusting" || entry.kind === "closing" ? "1" : "";
     for (const row of pairLines(entry)) {
       rows.push([
@@ -122,8 +123,8 @@ export function buildFreeeJournalExport(
         slashDate(entry.entryDate),
         String(entry.no),
         adjusting,
-        ...sideCells(row.debit, index, names),
-        ...sideCells(row.credit, index, names),
+        ...sideCells(row.debit, index, taxes),
+        ...sideCells(row.credit, index, taxes),
         [exportDescription(entry), ...exportBookOnlyNotes(row)].filter(Boolean).join(" "),
       ]);
     }

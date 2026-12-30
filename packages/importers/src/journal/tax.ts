@@ -1,4 +1,10 @@
-import { TAX_CATEGORIES, type Side, type TaxCategoryCode } from "@niho-finance/ledger";
+import {
+  abs,
+  TAX_CATEGORIES,
+  type Money,
+  type Side,
+  type TaxCategoryCode,
+} from "@niho-finance/ledger";
 import { FREEE_TAX_NAMES, YAYOI_TAX_NAMES } from "@niho-finance/reports";
 import { headerKey } from "../csv/cells";
 
@@ -23,12 +29,30 @@ names.set("対外仕入", "purchase_out");
 
 /** 返 is a return of the same sale or purchase: it stands on the opposite side. */
 const taxable =
-  /^(課税売上|課税売返|課対仕入|課対仕返|課税仕入)(\(控(?:80|70|50|30|除(?:80|70|50|30)%)\))?([内込外別]?)(軽減)?(10|8)%(\(軽(?:減)?\))?(適格|区分(?:80|70|50|30)%)?$/;
+  /^(課税売上|課税売返|課対仕入|課対仕返|課税仕入)(\(控(?:80|70|50|30|除(?:80|70|50|30)%)\))?([内込外別]?)(軽減|\(軽\))?(10|8)%(\(軽(?:減)?\))?(適格|区分(?:80|70|50|30)%|(?:80|70|50|30)%控除|控除なし)?$/;
 
-/** The creditable share a name of 経過措置 states: 「区分80%」 (弥生), 「（控80）」 (freee). */
+/**
+ * The creditable share a name of 経過措置 states: 「区分80%」 (弥生), 「（控80）」 (freee), 「80%控除」 and
+ * 「控除なし」 (マネーフォワード).
+ */
 export function sourceDeductiblePercent(name: string): number | null {
-  const ratio = /(?:区分|控除?)(80|70|50|30)(?=[%)])/.exec(headerKey(name));
-  return ratio ? Number(ratio[1]) : null;
+  const key = headerKey(name);
+  if (key.endsWith("控除なし")) return 0;
+  const ratio = /(?:区分|控除?)(80|70|50|30)(?=[%)])|(80|70|50|30)%控除$/.exec(key);
+  return ratio ? Number(ratio[1] ?? ratio[2]) : null;
+}
+
+/**
+ * The whole tax of a line, which is what the ledger keeps (02-accounting-rules §3). Under 経過措置
+ * freee writes only the creditable share (控70: 140 of 200), other files the whole: the one the
+ * written tax is nearer to tells which. `expected` is the whole tax worked out from the amount.
+ */
+export function wholeTaxAmount(written: Money, expected: Money, percent: number): Money {
+  const creditable = (expected * BigInt(percent)) / 100n;
+  if (percent === 100 || abs(written - expected) < abs(written - creditable)) return written;
+  if (written === creditable || percent === 0) return expected;
+  // The smallest whole tax whose creditable share is the written one.
+  return (written * 100n + BigInt(percent - 1)) / BigInt(percent);
 }
 
 export function sourceTaxInput(name: string): TaxInput {
@@ -53,7 +77,7 @@ export function parseSourceTaxName(name: string, _side: Side): SourceTax {
     if (share || (invoice && invoice !== "適格")) return { unknown: name };
     return { code: reduced ? "sales_8r" : "sales_10", input };
   }
-  const transitional = Boolean(share) || invoice?.startsWith("区分");
+  const transitional = Boolean(share) || (invoice !== undefined && invoice !== "適格");
   return {
     code: reduced
       ? transitional

@@ -18,6 +18,7 @@ import { isBlankRow } from "../csv/table";
 import { sha256Hex } from "../hash";
 import { readFile } from "./file";
 import { SUSPENSE_ACCOUNTS } from "./mapping";
+import { sourceDeductiblePercent } from "./tax";
 
 export interface SourceLine {
   row: number;
@@ -55,6 +56,7 @@ const labels = {
   debitDepartment: ["借方部門"],
   debitPartner: ["借方取引先"],
   debitTaxName: ["借方税区分"],
+  debitInvoice: ["借方インボイス"],
   debitAmount: ["借方金額"],
   debitTaxAmount: ["借方税額", "借方消費税額", "借方税金額"],
   creditAccount: ["貸方勘定科目"],
@@ -62,6 +64,7 @@ const labels = {
   creditDepartment: ["貸方部門"],
   creditPartner: ["貸方取引先"],
   creditTaxName: ["貸方税区分"],
+  creditInvoice: ["貸方インボイス"],
   creditAmount: ["貸方金額"],
   creditTaxAmount: ["貸方税額", "貸方消費税額", "貸方税金額"],
 };
@@ -171,14 +174,20 @@ function fingerprint(entry: SourceEntry) {
   );
 }
 
-function addLine(entry: SourceEntry, row: number, side: Side, cell: (key: Field) => string) {
+function addLine(
+  entry: SourceEntry,
+  row: number,
+  side: Side,
+  cell: (key: Field) => string,
+  zeroTaxIsBlank: boolean,
+) {
   const account = cell(`${side}Account`);
   const amount = readAmountCell(cell(`${side}Amount`));
   const tax = readAmountCell(cell(`${side}TaxAmount`));
   if (amount.kind === "invalid" || tax.kind === "invalid")
     return "金額または税額が正しくありません";
   const value = amount.kind === "amount" ? amount.value : null;
-  const taxAmount = tax.kind === "amount" ? abs(tax.value) : null;
+  const taxAmount = tax.kind === "amount" && (tax.value || !zeroTaxIsBlank) ? abs(tax.value) : null;
   if (value !== null && tax.kind === "amount" && value * tax.value < 0n)
     return "金額と税額の符号が異なります";
   if (!account) return (value ?? 0n) !== 0n || (taxAmount ?? 0n) !== 0n ? "科目がありません" : null;
@@ -189,13 +198,16 @@ function addLine(entry: SourceEntry, row: number, side: Side, cell: (key: Field)
     (value < 0n ? oppositeSide(side) : side) === "debit" ? entry.debits : entry.credits;
   const note = cell(`${side}Note`) || cell("description");
   const details = [note !== entry.description && note, cell(`${side}Item`), cell(`${side}Memo`)];
+  // マネーフォワード states 経過措置 beside the 税区分; an empty cell is 適格.
+  const invoice = cell(`${side}Invoice`);
+  const taxName = [cell(`${side}TaxName`), sourceDeductiblePercent(invoice) !== null && invoice];
   target.push({
     row,
     account,
     subAccount: cell(`${side}SubAccount`) || null,
     department: cell(`${side}Department`) || null,
     partner: cell(`${side}Partner`) || null,
-    taxName: cell(`${side}TaxName`),
+    taxName: taxName.filter(Boolean).join(" "),
     amount: abs(value),
     taxAmount,
     description: details.filter(Boolean).join(" ") || null,
@@ -247,7 +259,7 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     guessedColumns,
     columns,
     missingColumns,
-    /** The file cannot tell a purchase without a qualified invoice from an ordinary one. */
+    /** The file may not tell a purchase without a qualified invoice from an ordinary one. */
     lacksTransitionalTax: !yayoi && isFreeeNewCsv(header.map(headerKey)),
   };
   if (failures.length) return result;
@@ -264,6 +276,10 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
   const grouped: SourceEntry[] = [];
   const invalid = new Set<SourceEntry>();
   const numbered = new Map<string, SourceEntry>();
+  // The マネーフォワード guide asks for 0 or nothing as the tax.
+  const zeroTaxIsBlank = !yayoi && columns.debitInvoice !== undefined;
+  // Under this very name (freee, マネーフォワード) any text but freee's 0 marks 決算整理.
+  const anyTextAdjusts = headerKey(cellAt(header, columns.adjusting ?? -1)) === "決算整理仕訳";
   let open: SourceEntry | undefined;
   const fail = (row: number, reason: string) =>
     failures.push(rowFailure(row, reason, table[row - 1]!));
@@ -304,17 +320,12 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
       (sourceNo || entryId) && date ? JSON.stringify([sourceNo, entryId, date]) : null;
     const previous = yayoi ? open : numberKey ? numbered.get(numberKey) : undefined;
     const closing = headerKey(cell("adjusting"));
-    const adjusting = [
-      "中決",
-      "本決",
-      "決算",
-      "決算整理仕訳",
-      "1",
-      "true",
-      "○",
-      "〇",
-      "はい",
-    ].includes(closing);
+    const adjusting =
+      !yayoi && anyTextAdjusts
+        ? !["", "0"].includes(closing)
+        : ["中決", "本決", "決算", "決算整理仕訳", "1", "true", "○", "〇", "はい"].includes(
+            closing,
+          );
     if (!date || (previous && date !== previous.date)) {
       if (previous) invalid.add(previous);
       fail(row, "日付が正しくないか、同じ伝票の中で異なります");
@@ -348,7 +359,7 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     if (!yayoi) entry.adjusting ||= adjusting;
     entry.description ||= cell("debitNote") || cell("creditNote") || cell("description");
     for (const side of ["debit", "credit"] as const) {
-      const reason = addLine(entry, row, side, cell);
+      const reason = addLine(entry, row, side, cell, zeroTaxIsBlank);
       if (reason) {
         fail(row, reason);
         invalid.add(entry);
@@ -382,5 +393,9 @@ export function parseJournalFile(file: string | Uint8Array, options: JournalFile
     entries.push({ ...entry, fingerprint: key, occurrence });
   }
   if (!grouped.length && !failures.length) fail(first + 1, "仕訳がありません");
+  // freee says 「（新）CSV」 leaves 経過措置 out, but real files have it: one such line settles it.
+  result.lacksTransitionalTax &&= !entries.some(({ debits, credits }) =>
+    [...debits, ...credits].some(({ taxName }) => sourceDeductiblePercent(taxName) !== null),
+  );
   return result;
 }

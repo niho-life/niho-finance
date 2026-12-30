@@ -128,6 +128,11 @@ describe("buildFreeeJournalExport", () => {
     expect(exported.rows.slice(1).map((row) => row[16])).toEqual(
       [80, 70, 50, 30].map((percent) => `課対仕入（控${percent}）${rate}`),
     );
+    // freee writes the creditable share as the tax.
+    const tax = Number(lines.find((line) => line.side === "debit")!.taxAmount);
+    expect(exported.rows.slice(1).map((row) => row[17])).toEqual(
+      [80, 70, 50, 30].map((percent) => String(Math.floor((tax * percent) / 100))),
+    );
     expect(exported.warnings.slice(1).map((row) => row.slice(0, 6))).toEqual([
       ["44", "2031/10/01", "1", "借方", "通信費", "0%"],
     ]);
