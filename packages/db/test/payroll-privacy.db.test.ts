@@ -358,7 +358,8 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
                   entry.content,
                 ),
               ),
-              search: await searchAll(tx, name, options),
+              // The query echoes the searched name; only the hits must stay clean.
+              search: (await searchAll(tx, name, options)).groups,
               searchList: await listJournalEntries(tx, { q: name, status: "all" }, 1, options),
               searchByNumber: await searchKind(tx, String(number), "entry", options),
               actions: await loadActionCenter(tx, today, { ...options, commentRole: role }),
@@ -377,7 +378,7 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
               expect(json(value), role + " " + surface).not.toContain(name);
             }
             expect(json(checks.plan)).not.toContain("324159");
-            expect(checks.search.groups.some((group) => group.kind === "entry")).toBe(false);
+            expect(checks.search.some((group) => group.kind === "entry")).toBe(false);
             expect(checks.searchList.rows.every((row) => !ids.includes(row.id))).toBe(true);
             expect(checks.searchByNumber.group.hits).toContainEqual(
               expect.objectContaining({ description: "給与の支払" }),

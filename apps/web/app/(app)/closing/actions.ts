@@ -52,7 +52,7 @@ import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
-import { authorizeAction } from "@/lib/authz";
+import { authorizeAction, payrollVisibility } from "@/lib/authz";
 import { formatYenDisplay } from "@/lib/format";
 
 /*
@@ -87,7 +87,13 @@ export async function previewMonthlyCloseAction(
     const preview = await previewMonthlyPeriod(database, selectedMonth);
     const today = todayInJapan();
     const [review, bookChecks] = await Promise.all([
-      loadMonthlyReview(database, preview.range.from, preview.range.to, today),
+      loadMonthlyReview(
+        database,
+        preview.range.from,
+        preview.range.to,
+        today,
+        await payrollVisibility(),
+      ),
       summarizeOpenBookChecks(database, preview.range.from, preview.range.to),
     ]);
     const pendingChecks =
