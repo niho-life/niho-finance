@@ -1,4 +1,4 @@
-import type { EntryFormOptions, StatementRow } from "@niho-finance/db";
+import type { EntryFormOptions, StatementRow, UsableEntryTemplate } from "@niho-finance/db";
 import {
   addDays,
   allowedStatementAccount,
@@ -7,11 +7,13 @@ import {
   displayDate,
   firstOpenDate,
   formatYen,
+  parseYenInput,
   getTaxCategory,
   statementDirection,
   walletAccountIdsOf,
   type AccountKind,
   type CalendarDate,
+  type Side,
   type StatementDirection,
   type TransferCandidate,
 } from "@niho-finance/ledger";
@@ -41,7 +43,7 @@ export type StatementOptions = Pick<
   | "showSegments"
   | "wallets"
   | "fiscalYears"
->;
+> & { entryTemplates?: UsableEntryTemplate[] };
 
 export type Account = StatementOptions["accounts"][number];
 
@@ -222,6 +224,7 @@ export function buildLookups(options: StatementOptions): Lookups {
 /** What Enter does on a pending row (15 §5). */
 export type PrimaryPlan =
   | { kind: "register" }
+  | { kind: "split" }
   | { kind: "edit" }
   | { kind: "transfer"; counterpart: string }
   | { kind: "transferDialog" }
@@ -240,6 +243,7 @@ export function primaryPlan(row: ClientStatementRow, draft: RowDraft): PrimaryPl
     }
     return { kind: "transferDialog" };
   }
+  if (!draft.edited && row.suggestion?.splitTemplate) return { kind: "split" };
   return draft.accountId ? { kind: "register" } : { kind: "edit" };
 }
 
@@ -372,4 +376,42 @@ export function bulkTargets(
   // One account fits one direction only: start with the one that has more lines.
   const chosen = direction || (counts.in > counts.out ? "in" : "out");
   return { targets: eligible[chosen], excluded, counts, direction: chosen };
+}
+
+type SplitAmount = {
+  amount: string;
+  automatic?: boolean;
+  side?: Side;
+};
+
+export function splitTotals(lines: readonly SplitAmount[], amount: bigint) {
+  const side = amount < 0n ? "debit" : "credit";
+  const values = lines.map((line) => parseYenInput(line.amount));
+  const total = values.reduce<bigint>(
+    (sum, value, index) =>
+      sum + (lines[index]?.side && lines[index]?.side !== side ? -(value ?? 0n) : (value ?? 0n)),
+    0n,
+  );
+  return {
+    total,
+    difference: (amount < 0n ? -amount : amount) - total,
+    complete: values.every((value) => value !== null && value > 0n),
+  };
+}
+
+export function fillSplitRemainder<T extends SplitAmount>(lines: T[], amount: bigint): T[] {
+  lines = lines.map((line) => (line.automatic ? { ...line, amount: "", automatic: false } : line));
+  const blanks = lines.filter((line) => !line.amount.trim());
+  if (blanks.length !== 1) return lines;
+  const blank = blanks[0]!;
+  const { difference, complete } = splitTotals(
+    lines.filter((line) => line !== blank),
+    amount,
+  );
+  const remainder =
+    blank.side && blank.side !== (amount < 0n ? "debit" : "credit") ? -difference : difference;
+  if (!complete || remainder <= 0n) return lines;
+  return lines.map((line) =>
+    line === blank ? { ...line, amount: formatYen(remainder), automatic: true } : line,
+  );
 }

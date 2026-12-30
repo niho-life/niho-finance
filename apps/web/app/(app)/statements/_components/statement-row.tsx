@@ -152,6 +152,17 @@ function PendingChips({
         {draft.ignoredReason ? `無視（${draft.ignoredReason}）` : "無視"}
       </span>,
     );
+  } else if (!draft.edited && suggestion?.splitTemplate) {
+    chips.push(
+      <button
+        type="button"
+        key="split"
+        className={`${chipClass("rule", false)} max-w-full wrap-anywhere`}
+        onClick={() => handlers.onPrimary(row)}
+      >
+        分割: {suggestion.splitTemplate.name}
+      </button>,
+    );
   } else {
     const same = (key: "accountId" | "taxCategoryCode" | "partnerId" | "segmentId") =>
       (suggestion?.[key] ?? "") === draft[key];

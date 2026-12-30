@@ -2095,6 +2095,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
       proposed && feeAccount
         ? {
             ...proposed,
+            splitTemplate: undefined,
             mode: "register" as const,
             accountId: feeAccount.id,
             accountEvidence: undefined,
@@ -2458,6 +2459,7 @@ export async function settlePendingLines(
     }
     const wins =
       suggestion.source === "rule" &&
+      !suggestion.splitTemplate &&
       (options.ruleId ? suggestion.ruleId === options.ruleId : suggestion.autoPost);
     if (!wins) continue;
     try {

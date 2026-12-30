@@ -312,6 +312,9 @@ export function StatementsList({
     const draft = draftOf(row);
     const plan = primaryPlan(row, draft);
     switch (plan.kind) {
+      case "split":
+        setDialog({ kind: "split", rowId: row.id, draft });
+        return;
       case "register":
         register(row, draft);
         return;
@@ -356,7 +359,8 @@ export function StatementsList({
         descriptionContains: row.nihoAppHint?.categoryKey ? "" : ruleKeyText(row.descriptionRaw),
         nihoAppCategory: row.nihoAppHint?.categoryKey ?? "",
         sign: amountOf(row) < 0n ? "out" : "in",
-        mode: draft.mode,
+        mode: !draft.edited && row.suggestion?.splitTemplate ? "suggest" : draft.mode,
+        splitTemplateId: !draft.edited ? (row.suggestion?.splitTemplate?.id ?? "") : "",
         accountId: draft.mode === "register" ? draft.accountId : "",
         taxCategoryCode: draft.mode === "register" ? draft.taxCategoryCode : "",
         partnerId: draft.mode === "register" ? draft.partnerId : "",

@@ -1352,3 +1352,5 @@ export {
 } from "./carried-trades";
 
 export * from "./workdays";
+
+export * from "./entry-templates";

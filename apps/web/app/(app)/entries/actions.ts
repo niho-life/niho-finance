@@ -9,6 +9,7 @@ import {
   type BulkCorrectionPreview,
   getPrismaClient,
   getJournalEntryDetail,
+  saveEntryTemplate,
   previewVoucherCopyTax,
   SettingsError,
   postSimpleEntry,
@@ -228,5 +229,18 @@ export async function correctEntriesAction(
   return write(
     async () => correctJournalEntries(prisma(), values, { ...(await by()), expected }),
     (result) => result.length,
+  );
+}
+
+export async function saveEntryTemplateAction(
+  entryId: string,
+  values: unknown,
+): Promise<ActionResult<string>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      saveEntryTemplate(prisma(), parseId(entryId), values, await by(), await payrollVisibility()),
+    (id) => id,
   );
 }

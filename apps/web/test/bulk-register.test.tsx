@@ -11,13 +11,20 @@ import {
   buildLookups,
   bulkTargets,
   initialDraft,
+  fillSplitRemainder,
+  primaryPlan,
   type ClientStatementRow,
   type StatementOptions,
 } from "../app/(app)/statements/_components/model";
+import { templateVoucherDraft } from "../app/(app)/entries/_components/voucher-draft";
+import { VoucherForm } from "../app/(app)/entries/_components/voucher-form";
+import { RuleSheet } from "../app/(app)/settings/rules/rule-sheet";
+import { emptyRuleValues } from "../app/(app)/settings/rules/rule-values";
 import { BulkRegisterSheet } from "../app/(app)/statements/_components/bulk-register-sheet";
 import { StatementsList } from "../app/(app)/statements/_components/statements-list";
 import { periodPresets } from "@/lib/period-presets";
 
+vi.mock("../app/(app)/entries/actions", () => ({}));
 vi.mock("../app/(app)/statements/actions", () => ({}));
 vi.mock("../app/(app)/settings/rules/actions", () => ({}));
 vi.mock("../app/(app)/documents/actions", () => ({}));
@@ -267,4 +274,204 @@ it("科目の根拠をチップと登録の内容に表示し、科目を変え�
   }
   const legacy = { ...suggestion, accountEvidence: undefined };
   expect(accountReason({ suggestion: legacy }, draft)).toBeUndefined();
+});
+
+it("正の残額が一つだけのときに埋め、差引の手数料も扱う", () => {
+  const blank = { amount: "" };
+  const first = { amount: "1,200" };
+  expect(fillSplitRemainder([blank, blank], -1500n)).toEqual([blank, blank]);
+  expect(fillSplitRemainder([first, blank], -1500n)[1]?.amount).toBe("300");
+  expect(fillSplitRemainder([first, blank], -1000n)[1]?.amount).toBe("");
+  expect(fillSplitRemainder([first, { amount: "", side: "debit" }], 1000n)[1]?.amount).toBe("200");
+  expect(fillSplitRemainder([first, { amount: "90" }], -1500n)[1]?.amount).toBe("90");
+});
+
+const templateLine = {
+  unavailable: [],
+  side: "debit" as const,
+  accountId: "supplies",
+  subAccountId: "sub",
+  taxCategoryCode: "purchase_10",
+  partnerId: null,
+  segmentId: null,
+  description: "架空の支払",
+  amount: "100",
+};
+const template = {
+  id: "split",
+  name: "架空の返済",
+  body: {
+    description: "返済",
+    lines: [
+      templateLine,
+      { ...templateLine, amount: null },
+      {
+        ...templateLine,
+        side: "credit" as const,
+        accountId: "bank-account",
+        taxCategoryCode: "na",
+        subAccountId: null,
+        amount: null,
+      },
+    ],
+  },
+};
+
+it("伝票に今日と保存金額を入れて最初の空欄へ移る", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    const initial = templateVoucherDraft(template.body, "2026-05-06");
+    act(() =>
+      root.render(
+        <VoucherForm
+          options={{ ...options, memoTags: [], taxRules: [] }}
+          initial={initial}
+          today="2026-05-06"
+          kinds={["normal"]}
+          mode={{ kind: "new" }}
+          focusAmount
+        />,
+      ),
+    );
+    expect(container.querySelector<HTMLInputElement>("input[id$='-date']")?.value).toBe(
+      "2026-05-06",
+    );
+    const amounts = container.querySelectorAll<HTMLInputElement>("input[id$='-amount']");
+    expect([...amounts].map((input) => input.value)).toEqual(["100", "", ""]);
+    expect(document.activeElement).toBe(amounts[1]);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("分割の候補は科目の代わりに表示し、Enter から金額を入力して残額を修正できる", async () => {
+  const wallet = {
+    id: "bank",
+    name: "架空銀行",
+    kind: "bank" as const,
+    accountId: "bank-account",
+    accountCode: "1100",
+    accountName: "普通預金",
+    accountKind: "asset" as const,
+    subAccountId: null,
+    subAccountName: null,
+    defaultSegmentId: null,
+    isActive: true,
+  };
+  const choices = { ...options, wallets: [wallet], entryTemplates: [template] };
+  const suggestion = suggest(
+    {
+      id: "one",
+      walletId: "bank",
+      amount: -1100n,
+      txnDate: "2026-05-01",
+      descriptionRaw: "返済",
+      counterpartyRaw: null,
+    },
+    {
+      ...buildLookups(choices),
+      partners: [],
+      history: new Map(),
+      candidates: [],
+      rules: [
+        {
+          id: "rule",
+          walletId: "bank",
+          match: {
+            descriptionContains: "返済",
+            descriptionRegex: null,
+            counterpartyContains: null,
+            sign: "out",
+            amountMin: null,
+            amountMax: null,
+          },
+          priority: 0,
+          autoPost: true,
+          action: {
+            mode: "suggest",
+            splitTemplateId: template.id,
+            accountId: null,
+            partnerId: null,
+            segmentId: null,
+            taxCategoryCode: null,
+            descriptionTemplate: null,
+            transferToWalletId: null,
+            ignoredReason: null,
+          },
+          splitTemplate: { name: template.name, lines: template.body.lines },
+        },
+      ],
+    },
+  );
+  expect(suggestion.autoPost).toBe(false);
+  const item = row("one", { suggestion });
+  expect(primaryPlan(item, initialDraft(item))).toEqual({ kind: "split" });
+  expect(primaryPlan(item, { ...initialDraft(item), edited: true })).toEqual({ kind: "edit" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const user = userEvent.setup();
+  try {
+    act(() =>
+      root.render(
+        <StatementsList
+          rows={[item]}
+          status="pending"
+          options={choices}
+          thisYear={2026}
+          empty={null}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain("分割: 架空の返済");
+    expect(container.textContent).not.toContain("科目を選ぶ");
+    const target = container.querySelector<HTMLElement>("[tabindex='0']")!;
+    act(() => target.focus());
+    await act(async () => user.keyboard("{Enter}"));
+    const fields = container.querySelectorAll<HTMLInputElement>("dialog input[aria-label*='金額']");
+    expect([...fields].map((input) => input.value)).toEqual(["", ""]);
+    await act(async () => user.type(fields[0]!, "250"));
+    expect(fields[1]?.value).toBe("850");
+    await act(async () => user.clear(fields[1]!));
+    await act(async () => user.type(fields[1]!, "800"));
+    expect(container.querySelector<HTMLButtonElement>("dialog button[type=submit]")?.disabled).toBe(
+      true,
+    );
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("候補の分割テンプレートと科目を切り替え、自動登録は表示しない", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const user = userEvent.setup();
+  try {
+    act(() =>
+      root.render(
+        <RuleSheet
+          rule={null}
+          initial={{ ...emptyRuleValues(), mode: "suggest", accountId: "supplies" }}
+          options={{ ...options, entryTemplates: [template] }}
+          showSegments={false}
+          onClose={vi.fn()}
+        />,
+      ),
+    );
+    const select = container.querySelector<HTMLSelectElement>("select[id$='-split']")!;
+    expect(container.querySelector("select[id$='-accountId']")).not.toBeNull();
+    await act(async () => user.selectOptions(select, template.id));
+    expect(container.querySelector("select[id$='-accountId']")).toBeNull();
+    expect(container.querySelector("[role='switch']")).toBeNull();
+    await act(async () => user.selectOptions(select, ""));
+    expect(container.querySelector<HTMLSelectElement>("select[id$='-accountId']")?.value).toBe("");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
 });

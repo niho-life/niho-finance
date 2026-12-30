@@ -1,6 +1,7 @@
 import {
   ACTION_CATEGORY_LABELS,
   loadEntryFormOptions,
+  loadEntryTemplates,
   loadPendingStatementDetails,
   loadRuleSuggestions,
   type ActionItem,
@@ -214,7 +215,9 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
         key={actionHref({ ...query, page })}
         rows={rows}
         statements={statements}
-        options={options}
+        options={
+          options ? { ...options, entryTemplates: await loadEntryTemplates(prisma, options) } : null
+        }
         today={today}
         thisYear={dateLabel}
         initialItem={filtered[selectedIndex]?.key ?? ""}

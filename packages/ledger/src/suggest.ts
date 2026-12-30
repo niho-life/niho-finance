@@ -1,10 +1,10 @@
 import { addDays, daysBetween, type CalendarDate } from "./date";
 import { abs, formatYen, type Money } from "./money";
 import { recurringMonth, recurringOccurrences, type RecurringSchedule } from "./recurring";
-import { isReservedAccount, walletAccountIdsOf } from "./simple-entry";
+import { isReservedAccount, TAX_LINE_ACCOUNT_CODES, walletAccountIdsOf } from "./simple-entry";
 import { getTaxCategory } from "./tax-categories";
 import { dictionaryAccount, isCashWithdrawal } from "./statement-dictionary";
-import type { AccountGroup, AccountKind, SourceKind } from "./types";
+import type { AccountGroup, AccountKind, SourceKind, Side } from "./types";
 
 /**
  * 明細の推定とルール (15-statements §4, §10). Pure: the repository loads the rules, the history of
@@ -57,7 +57,27 @@ export interface RuleMatch {
   sign: RuleSign | null;
 }
 
+/** The lines other than the wallet's. A split computes the tax lines itself, so stored ones go. */
+export function splitTemplateLines<T extends { accountId: string; side: Side }>(
+  lines: readonly T[],
+  walletAccountId: string,
+  amount: Money,
+  accounts: ReadonlyMap<string, { code: string }>,
+): T[] | null {
+  if (!amount || !walletAccountId) return null;
+  const wallet = lines.filter((line) => line.accountId === walletAccountId);
+  const side = amount > 0n ? "debit" : "credit";
+  if (wallet.length !== 1 || wallet[0]?.side !== side) return null;
+  const rest = lines.filter(
+    (line) =>
+      line.accountId !== walletAccountId &&
+      !TAX_LINE_ACCOUNT_CODES.includes(accounts.get(line.accountId)?.code ?? ""),
+  );
+  return rest.some((line) => line.side !== side) ? rest : null;
+}
+
 export interface RuleAction {
+  splitTemplateId?: string;
   mode: RuleMode;
   accountId: string | null;
   taxCategoryCode: string | null;
@@ -70,6 +90,7 @@ export interface RuleAction {
 }
 
 export interface SuggestRule {
+  splitTemplate?: { name: string; lines: readonly { accountId: string; side: Side }[] };
   name?: string | null;
   id: string;
   /** `null` = every wallet. */
@@ -432,6 +453,7 @@ export type SuggestionSource =
   "rule" | "candidate" | "recurring" | "history" | "book" | "partner" | "general" | "default";
 
 export interface Suggestion {
+  splitTemplate?: { id: string; name: string };
   accountEvidence?:
     | { source: "rule" | "recurring" | "general"; label: string }
     | { source: "history"; date: CalendarDate }
@@ -760,11 +782,24 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
   const direction = statementDirection(line.amount);
   const book = context.book?.[direction];
   const key = descriptionKey(line.descriptionRaw);
-  const rule = [...context.rules].sort(compareRules).find((item) => matchesRule(item, line));
+  const wallet = context.wallets.get(line.walletId);
+  const rule = [...context.rules].sort(compareRules).find((item) => {
+    if (!matchesRule(item, line)) return false;
+    if (!item.action.splitTemplateId) return true;
+    return (
+      item.splitTemplate &&
+      wallet?.isActive &&
+      splitTemplateLines(item.splitTemplate.lines, wallet.accountId, line.amount, context.accounts)
+    );
+  });
   const candidate = rule ? null : bestTransferCandidate(context.candidates, line.txnDate);
   const recurring = rule || candidate ? null : matchRecurring(line, context, walletAccountIds);
   if (rule) {
     applyRule(suggestion, rule, line, context, walletAccountIds);
+    if (rule.action.splitTemplateId && rule.splitTemplate) {
+      suggestion.splitTemplate = { id: rule.action.splitTemplateId, name: rule.splitTemplate.name };
+      return suggestion;
+    }
   } else if (candidate) {
     suggestion.mode = "transfer";
     suggestion.source = "candidate";
@@ -892,7 +927,6 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
   // 8. 科目の既定, then the wallet's segment.
   const before = hasAnyField(suggestion);
   const account = suggestion.accountId ? context.accounts.get(suggestion.accountId) : undefined;
-  const wallet = context.wallets.get(line.walletId);
   fill(
     suggestion,
     {
@@ -914,6 +948,7 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
 
 /** Names of the rows a rule refers to (id → name). Unknown ids are shown as 「不明」. */
 export interface RuleNames {
+  splitTemplates?: ReadonlyMap<string, string>;
   accounts: ReadonlyMap<string, string>;
   partners: ReadonlyMap<string, string>;
   segments: ReadonlyMap<string, string>;
@@ -938,6 +973,10 @@ export function describeRuleMatch(match: RuleMatch): string {
 /** 「登録: 地代家賃 / 課税仕入 10% / 架空不動産 / 鎌倉」「振替 → 現金」「無視」「候補: 通信費」. */
 export function describeRuleAction(action: RuleAction, names: RuleNames): string {
   const name = (map: ReadonlyMap<string, string>, id: string) => map.get(id) ?? "不明";
+  if (action.splitTemplateId) {
+    const template = names.splitTemplates?.get(action.splitTemplateId);
+    return template ? `分割: ${template}` : "テンプレートが使えません";
+  }
   switch (action.mode) {
     case "register":
     case "suggest": {

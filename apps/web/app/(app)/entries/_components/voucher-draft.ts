@@ -1,4 +1,4 @@
-import type { JournalEntryDetail } from "@niho-finance/db";
+import type { UsableEntryTemplate, JournalEntryDetail } from "@niho-finance/db";
 import {
   formatYen,
   type CalendarDate,
@@ -59,4 +59,27 @@ export function voucherDraft(
     })),
   };
   return { initial, original, includeIds };
+}
+
+export function templateVoucherDraft(
+  body: UsableEntryTemplate["body"],
+  today: CalendarDate,
+): VoucherDraft {
+  return {
+    kind: "normal",
+    entryDate: today,
+    description: body.description,
+    partnerId: "",
+    memoTagIds: [],
+    lines: body.lines.map((line, index) => ({
+      ...line,
+      key: `line-${index + 1}`,
+      amount: line.amount === null ? "" : formatYen(BigInt(line.amount)),
+      subAccountId: line.subAccountId ?? "",
+      segmentId: line.segmentId ?? "",
+      partnerId: line.partnerId ?? "",
+      description: line.description ?? "",
+      edited: { taxCategoryCode: true, segmentId: true },
+    })),
+  };
 }

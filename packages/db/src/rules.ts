@@ -27,6 +27,7 @@ import {
   type RuleNames,
   type StatementDirection,
 } from "@niho-finance/ledger";
+import { listEntryTemplates } from "./entry-templates";
 import type { Rule } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
@@ -109,6 +110,7 @@ async function loadRuleNames(db: Db): Promise<RuleNames> {
     partners: pairs(await db.partner.findMany({ select })),
     segments: pairs(await db.segment.findMany({ select })),
     wallets: pairs(await db.wallet.findMany({ select })),
+    splitTemplates: pairs((await listEntryTemplates(db)).filter((item) => item.body)),
   };
 }
 
@@ -191,6 +193,12 @@ async function assertRuleReferences(tx: Tx, rule: RuleValues): Promise<void> {
     }
   }
   const { action } = rule;
+  if (
+    action.splitTemplateId &&
+    !(await listEntryTemplates(tx)).some((item) => item.id === action.splitTemplateId && item.body)
+  ) {
+    throw new SettingsError("テンプレートが使えません", { field: "action.splitTemplateId" });
+  }
   if (action.accountId) {
     const field = "action.accountId";
     const account = await tx.account.findUnique({ where: { id: action.accountId } });

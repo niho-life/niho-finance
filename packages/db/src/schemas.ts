@@ -1616,6 +1616,7 @@ export type StatementsFilter = z.output<typeof statementsFilterSchema>;
 
 /** A line of 登録 (one, or several for 分割, 15 §9). The amount is tax-inclusive. */
 export const statementLineSchema = z.object({
+  side: z.enum(["debit", "credit"]).optional(),
   subAccountId: optionalIdField("補助科目"),
   accountId: idField("科目"),
   /** Empty → the whole amount of the statement line (only with one line). */
@@ -1756,6 +1757,7 @@ export type RuleMatchInput = z.input<typeof ruleMatchSchema>;
 export const ruleActionSchema = z
   .object({
     mode: enumField("動作", RULE_MODES),
+    splitTemplateId: optionalIdField("分割のテンプレート"),
     accountId: optionalIdField("科目"),
     taxCategoryCode: optionalTaxCategoryCodeField(),
     partnerId: optionalIdField("取引先"),
@@ -1767,6 +1769,21 @@ export const ruleActionSchema = z
   .superRefine((action, ctx) => {
     const issue = (path: string, message: string) =>
       ctx.addIssue({ code: "custom", path: [path], message });
+    if (action.splitTemplateId) {
+      if (
+        action.mode !== "suggest" ||
+        action.accountId ||
+        action.taxCategoryCode ||
+        action.partnerId ||
+        action.segmentId ||
+        action.descriptionTemplate ||
+        action.transferToWalletId ||
+        action.ignoredReason
+      ) {
+        issue("splitTemplateId", "分割のテンプレートと他の動作は同時に指定できません");
+      }
+      return;
+    }
     switch (action.mode) {
       case "register":
         if (!action.accountId) issue("accountId", "科目を選んでください");
@@ -1793,6 +1810,7 @@ export const ruleActionSchema = z
     const fields = action.mode === "register" || action.mode === "suggest";
     return {
       mode: action.mode,
+      ...(action.splitTemplateId ? { splitTemplateId: action.splitTemplateId } : {}),
       accountId: fields ? action.accountId : null,
       taxCategoryCode: fields ? action.taxCategoryCode : null,
       partnerId: fields ? action.partnerId : null,

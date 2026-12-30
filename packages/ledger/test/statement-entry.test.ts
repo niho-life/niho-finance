@@ -9,6 +9,7 @@ import {
   LedgerValidationError,
   STANDARD_TAX_RATE_RULES,
   statementEntryInputLine,
+  splitTemplateLines,
   validateEntry,
   type AccountingMethod,
   type AccountRef,
@@ -165,7 +166,70 @@ function errorsOf(run: () => unknown) {
   throw new Error("expected the builder to fail");
 }
 
+it("口座の科目がちょうど一つで入出金の向きが合う型を選ぶ", () => {
+  const bank = { accountId: "bank", side: "credit" as const };
+  const cost = { accountId: "cost", side: "debit" as const };
+  const tax = { accountId: "tax", side: "debit" as const };
+  const accounts = new Map([
+    ["bank", { code: "1100" }],
+    ["cost", { code: "5290" }],
+    ["tax", { code: "1400" }],
+  ]);
+  expect(splitTemplateLines([bank, cost], "bank", -100n, accounts)).toEqual([cost]);
+  expect(splitTemplateLines([bank, cost, tax], "bank", -100n, accounts)).toEqual([cost]);
+  expect(splitTemplateLines([bank, cost], "cost", 100n, accounts)).toEqual([bank]);
+  expect(splitTemplateLines([bank, cost], "bank", 100n, accounts)).toBeNull();
+  expect(splitTemplateLines([bank, cost], "bank", 0n, accounts)).toBeNull();
+  expect(splitTemplateLines([bank, cost], "other", -100n, accounts)).toBeNull();
+  expect(splitTemplateLines([bank, cost, bank], "bank", -100n, accounts)).toBeNull();
+  expect(
+    splitTemplateLines([bank, cost, { ...bank, side: "debit" }], "bank", -100n, accounts),
+  ).toBeNull();
+});
+
 describe("buildStatementEntry", () => {
+  it.each(["tax_inclusive", "tax_exclusive"] as const)(
+    "手数料を差し引く入金で貸借を合わせる %s",
+    (method) => {
+      const input = payment({
+        walletId: "w_bank",
+        amount: 9900n,
+        lines: [
+          accountLine({
+            side: "credit",
+            accountId: "acc_sales",
+            taxCategoryCode: "sales_10",
+            amount: 11000n,
+          }),
+          accountLine({ side: "debit", accountId: "acc_fee", amount: 1100n }),
+        ],
+      });
+      const entry = buildStatementEntry(input, context(method));
+      const result = rows(entry);
+      expect(result).toContainEqual(["debit", "acc_bank", 9900n, "na", 0n]);
+      expect(result).toContainEqual([
+        "credit",
+        "acc_sales",
+        method === "tax_exclusive" ? 10000n : 11000n,
+        "sales_10",
+        1000n,
+      ]);
+      expect(result).toContainEqual([
+        "debit",
+        "acc_fee",
+        method === "tax_exclusive" ? 1000n : 1100n,
+        "purchase_10",
+        100n,
+      ]);
+      if (method === "tax_exclusive") {
+        expect(result).toContainEqual(["debit", "acc_input_tax", 100n, "na", 0n]);
+        expect(result).toContainEqual(["credit", "acc_output_tax", 1000n, "na", 0n]);
+      }
+      expect(
+        errorsOf(() => buildStatementEntry({ ...input, amount: 9901n }, context(method))),
+      ).toContainEqual({ code: "UNBALANCED", field: "lines" });
+    },
+  );
   it("is balanced and accepted by the ledger for any split of the line", () => {
     const methods = fc.constantFrom<AccountingMethod>("tax_inclusive", "tax_exclusive");
     const outTaxes = fc.constantFrom(

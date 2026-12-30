@@ -52,6 +52,7 @@ import {
 
 export interface VoucherLineDraft {
   key: string;
+  unavailable?: string[];
   side: Side;
   accountId: string;
   subAccountId: string;
@@ -210,6 +211,7 @@ export function VoucherForm({
   today,
   entryDate,
   initial,
+  focusAmount,
   kinds,
   mode,
   reportReturn,
@@ -222,6 +224,7 @@ export function VoucherForm({
   entryDate?: CalendarDate;
   /** The rows to start from (訂正); a blank 借方 / 貸方 pair otherwise. */
   initial?: VoucherDraft;
+  focusAmount?: boolean;
   kinds: readonly EntryKind[];
   mode: VoucherMode;
   reportReturn?: string | undefined;
@@ -230,6 +233,11 @@ export function VoucherForm({
   const router = useRouter();
   const toast = useToast();
   const nextKey = useRef(0);
+  useEffect(() => {
+    if (!focusAmount) return;
+    const first = initial?.lines.find((line) => !line.amount);
+    if (first) document.getElementById(`${id}-line-${first.key}-amount`)?.focus();
+  }, [focusAmount, id, initial]);
   /** The row whose first field takes the focus once drawn (Tab on the last row, 11 §4.4). */
   const focusLine = useRef<string | null>(null);
   const blankLines = () => {
@@ -346,6 +354,7 @@ export function VoucherForm({
       lines: draft.lines.map((line) => {
         if (line.key !== key) return line;
         const next = { ...line, ...patch, edited: { ...line.edited, ...patch.edited } };
+        next.unavailable = line.unavailable?.filter((field) => !(field in patch));
         if (patch.accountId !== undefined && patch.accountId !== line.accountId) {
           // A new account: its sub-accounts differ, and its defaults fill what was not chosen.
           const account = accounts.get(patch.accountId);
@@ -651,7 +660,9 @@ export function VoucherForm({
             } catch {
               tax = "規則なし";
             }
-            const lineError = (field: string) => fieldError(`lines.${index}.${field}`);
+            const lineError = (field: string) =>
+              fieldError(`lines.${index}.${field}`) ??
+              (line.unavailable?.includes(field) ? "選び直してください" : undefined);
             const label = (text: string, htmlFor: string) => (
               <label htmlFor={htmlFor} className="text-[11px] font-bold text-muted lg:sr-only">
                 {row} 行目の{text}
@@ -702,7 +713,7 @@ export function VoucherForm({
                   {errorText("accountId")}
                 </div>
                 <div style={{ gridArea: "sub" }} className="flex min-w-0 flex-col gap-1">
-                  {subAccounts.length > 0 ? (
+                  {subAccounts.length > 0 || line.unavailable?.includes("subAccountId") ? (
                     <>
                       {label("補助科目", `${at}-sub`)}
                       <select
@@ -756,6 +767,7 @@ export function VoucherForm({
                       })
                     }
                   >
+                    {!line.taxCategoryCode && <option value="">税区分を選ぶ</option>}
                     <TaxCategoryOptions
                       categories={options.taxCategories}
                       bookOnly={{
@@ -788,7 +800,7 @@ export function VoucherForm({
                     ×
                   </button>
                 </div>
-                {options.showSegments ? (
+                {options.showSegments || line.unavailable?.includes("segmentId") ? (
                   <div style={{ gridArea: "segment" }} className="flex min-w-0 flex-col gap-1">
                     {label("セグメント", `${at}-segment`)}
                     <select
@@ -818,6 +830,7 @@ export function VoucherForm({
                   <select
                     id={`${at}-partner`}
                     className="control"
+                    aria-invalid={lineError("partnerId") ? true : undefined}
                     value={line.partnerId}
                     onChange={(event) =>
                       changeLine(line.key, { partnerId: event.currentTarget.value })
@@ -826,6 +839,7 @@ export function VoucherForm({
                     <option value="">取引先は仕訳のもの</option>
                     <ChoiceOptions choices={partnerChoiceList} recent={recentPartners} />
                   </select>
+                  {errorText("partnerId")}
                 </div>
                 <div style={{ gridArea: "desc" }} className="flex min-w-0 flex-col gap-1">
                   {label("摘要", `${at}-description`)}

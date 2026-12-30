@@ -32,6 +32,7 @@ import { EntryDocuments } from "../../documents/_components/entry-documents";
 import { entryCorrectionHref, reportReturnHref } from "../../reports/_lib/links";
 import { newSaleReceiptHref, receiptDetailHref } from "../../sales/receipt-links";
 import { EntryHistory } from "../_components/entry-history";
+import { SaveTemplateMenu } from "../_components/save-template-menu";
 import { EntryLinesTable } from "../_components/entry-lines-table";
 import { listHref } from "../_components/list-query";
 import { canCopyEntry, recordCopyHref } from "../_components/record-copy";
@@ -235,9 +236,18 @@ export default async function EntryDetailPage({
                 </ButtonLink>
               ) : null}
               {canCopyEntry(detail.kind) && !isInventoryEntry(detail) ? (
-                <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
-                  コピーして記録
-                </ButtonLink>
+                <>
+                  <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
+                    コピーして記録
+                  </ButtonLink>
+                  <SaveTemplateMenu
+                    entryId={detail.id}
+                    lines={detail.lines.map((line) => ({
+                      label: `${line.side === "debit" ? "借方" : "貸方"} ${line.accountName}`,
+                      amount: line.amount.toString(),
+                    }))}
+                  />
+                </>
               ) : null}
               {canChange && detail.reversalDate ? (
                 <>

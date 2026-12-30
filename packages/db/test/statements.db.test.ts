@@ -13,6 +13,14 @@ import {
   getImportBatch,
   createPartner,
   createRule,
+  saveEntryTemplate,
+  updateEntryTemplate,
+  listEntryTemplates,
+  loadEntryTemplates,
+  loadEntryFormOptions,
+  setAccountActive,
+  getRule,
+  applyRuleToPending,
   createWallet,
   describeAuditTargets,
   findTransferCandidates,
@@ -232,6 +240,90 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
       accountId: refs.account("5310"),
       source: "general",
     });
+  });
+
+  it("分割の型を保存し、候補のルールで自動登録せず、使用停止で候補を外す", async () => {
+    const source = await addLine(bank, "2061-06-01", -3300n, "架空の分割元");
+    const lines = [
+      { ...oneLine().lines[0]!, amount: "2200" },
+      { ...oneLine().lines[0]!, accountId: refs.account("5420"), amount: "1100" },
+    ];
+    const posted = await registerWalletTransaction(prisma, source, { lines }, { actor });
+    const input = { name: "架空の分割", amounts: [false, true, false] };
+    const id = await saveEntryTemplate(prisma, posted.entry.id, input, { actor });
+    const saved = (await listEntryTemplates(prisma)).find((item) => item.id === id);
+    expect(saved?.body?.lines.map((line) => line.amount)).toEqual([null, "1100", null]);
+    await expect(saveEntryTemplate(prisma, posted.entry.id, input, { actor })).rejects.toThrow(
+      SettingsError,
+    );
+    await updateEntryTemplate(prisma, id, { name: "架空の分割変更" }, { actor });
+    const rule = await createRule(
+      prisma,
+      {
+        walletId: bank.id,
+        match: { descriptionContains: "架空の分割候補", sign: "out" },
+        action: { mode: "suggest", splitTemplateId: id },
+        autoPost: true,
+      },
+      { actor },
+    );
+    expect(rule.autoPost).toBe(false);
+    const pending = await addLine(bank, "2062-06-01", -3300n, "架空の分割候補");
+    await settleImportedWalletTransactions(prisma, [pending], { actor });
+    await applyRuleToPending(prisma, rule.id, { actor });
+    const result = await getWalletTransaction(prisma, pending);
+    expect(result).toMatchObject({
+      status: "pending",
+      autoPosted: false,
+      entry: null,
+      suggestion: {
+        accountId: null,
+        autoPost: false,
+        splitTemplate: { id, name: "架空の分割変更" },
+      },
+    });
+    const accountId = refs.account("5420");
+    await setAccountActive(prisma, { id: accountId, isActive: false }, { actor });
+    try {
+      const templates = await loadEntryTemplates(prisma, await loadEntryFormOptions(prisma));
+      expect(templates.find((item) => item.id === id)?.body.lines[1]?.accountId).toBe("");
+    } finally {
+      await setAccountActive(prisma, { id: accountId, isActive: true }, { actor });
+    }
+    const exclusive = await registerWalletTransaction(
+      prisma,
+      pending,
+      { lines, ruleId: rule.id },
+      { actor },
+    );
+    for (const entry of [posted.entry, exclusive.entry]) {
+      const rows = await linesOf(entry.id);
+      const total = rows.reduce(
+        (sum, [side, , amount]) =>
+          sum + (side === "debit" ? (amount as bigint) : -(amount as bigint)),
+        0n,
+      );
+      expect(total).toBe(0n);
+    }
+    expect(await linesOf(exclusive.entry.id)).toContainEqual(["debit", "1400", 300n, "na", 0n]);
+    await updateEntryTemplate(prisma, id, { isActive: false }, { actor });
+    expect((await getRule(prisma, rule.id))?.actionSummary).toBe("テンプレートが使えません");
+    const next = await addLine(bank, "2062-06-02", -3300n, "架空の分割候補");
+    expect((await getWalletTransaction(prisma, next))?.suggestion?.splitTemplate).toBeUndefined();
+    expect((await listEntryTemplates(prisma)).some((item) => item.id === id)).toBe(false);
+    const audit = await auditOf(id);
+    expect(audit.map((item) => item.action)).toEqual([
+      "entry_template.create",
+      "entry_template.rename",
+      "entry_template.deactivate",
+    ]);
+    const reused = await saveEntryTemplate(
+      prisma,
+      posted.entry.id,
+      { ...input, name: "架空の分割変更" },
+      { actor },
+    );
+    await updateEntryTemplate(prisma, reused, { isActive: false }, { actor });
   });
 
   it("科目を付けて登録する行は税込・税抜を個別に処理し、締め済みと二重登録を拒否する", async () => {

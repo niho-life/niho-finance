@@ -1157,6 +1157,17 @@ model ImportBatch {
   @@map("import_batch")
 }
 
+model EntryTemplate {
+  id        String   @id
+  name      String   @db.VarChar(60)
+  body      Json
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("entry_template")
+}
+
 model Rule {
   id        String    @id
   name      String?
