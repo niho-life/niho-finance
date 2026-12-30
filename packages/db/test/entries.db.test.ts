@@ -1,4 +1,4 @@
-import { assertSequence, LedgerValidationError } from "@niho-finance/ledger";
+import { assertSequence, LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
@@ -22,6 +22,7 @@ import {
   type StoredJournalEntry,
   type VoucherEntryFormInput,
   type VoucherLineFormInput,
+  saveEntryTemplate,
 } from "../src";
 import { postJournalEntryInTransaction } from "../src/journal";
 import { hasTestDatabase } from "./support/database";
@@ -855,6 +856,27 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
           80n,
           1100n,
         ]);
+        const templateId = await saveEntryTemplate(
+          tx,
+          source.id,
+          { name: "架空の経過措置", amounts: [true, true, true] },
+          { actor },
+        );
+        const posted = async (entryDate: CalendarDate, amounts: string[]) =>
+          (
+            await postVoucherEntry(
+              tx,
+              voucher({
+                entryDate,
+                lines: source.lines.map((line, index) => ({ ...line, amount: amounts[index]! })),
+              }),
+              { actor, templateId },
+            )
+          ).lines.map((row) => row.taxAmount);
+        // The saved tax (100, not 1,020 × 10%) goes with the saved amounts and the same rates only.
+        expect(await posted(source.entryDate, ["1020", "80", "1100"])).toEqual([100n, 0n, 0n]);
+        expect(await posted(source.entryDate, ["2040", "160", "2200"])).toEqual([204n, 0n, 0n]);
+        expect(await posted(date, ["1020", "80", "1100"])).toEqual([102n, 0n, 0n]);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

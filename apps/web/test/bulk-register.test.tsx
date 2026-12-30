@@ -296,6 +296,7 @@ const templateLine = {
   segmentId: null,
   description: "架空の支払",
   amount: "100",
+  taxAmount: "9",
 };
 const template = {
   id: "split",
@@ -306,7 +307,7 @@ const template = {
     entryDate: "2026-05-01" as const,
     lines: [
       templateLine,
-      { ...templateLine, amount: null },
+      { ...templateLine, amount: null, taxAmount: null },
       {
         ...templateLine,
         side: "credit" as const,
@@ -314,6 +315,7 @@ const template = {
         taxCategoryCode: "na",
         subAccountId: null,
         amount: null,
+        taxAmount: null,
       },
     ],
   },
@@ -324,12 +326,28 @@ it("伝票に今日と保存金額を入れて最初の空欄へ移る", () => {
   document.body.append(container);
   const root = createRoot(container);
   try {
-    const initial = templateVoucherDraft(template.body, "2026-05-06");
+    const voucherOptions = {
+      ...options,
+      fiscalYears: [
+        ...options.fiscalYears,
+        {
+          ...options.fiscalYears[0]!,
+          id: "next",
+          startDate: "2027-04-01" as const,
+          endDate: "2028-03-31" as const,
+          accountingMethod: "tax_exclusive" as const,
+        },
+      ],
+      memoTags: [],
+      taxRules: [],
+    };
+    const initial = templateVoucherDraft(template.body, voucherOptions, "2026-05-06");
     act(() =>
       root.render(
         <VoucherForm
-          options={{ ...options, memoTags: [], taxRules: [] }}
+          options={voucherOptions}
           initial={initial}
+          template={template}
           today="2026-05-06"
           kinds={["normal"]}
           mode={{ kind: "new" }}
@@ -343,6 +361,34 @@ it("伝票に今日と保存金額を入れて最初の空欄へ移る", () => {
     const amounts = container.querySelectorAll<HTMLInputElement>("input[id$='-amount']");
     expect([...amounts].map((input) => input.value)).toEqual(["100", "", ""]);
     expect(document.activeElement).toBe(amounts[1]);
+
+    const type = (input: HTMLInputElement, value: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          input,
+          value,
+        );
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const date = container.querySelector<HTMLInputElement>("input[id$='-date']")!;
+    const values = () =>
+      [...container.querySelectorAll<HTMLInputElement>("input[id$='-amount']")].map(
+        (input) => input.value,
+      );
+    // 税抜経理の期では、税込の保存金額を使わない。
+    type(date, "2027-05-06");
+    expect(values()).toEqual(["", "", ""]);
+    type(date, "2026-05-07");
+    expect(values()).toEqual(["100", "", ""]);
+    type(container.querySelectorAll<HTMLInputElement>("input[id$='-amount']")[2]!, "200");
+    type(date, "2026-05-08");
+    expect(values()).toEqual(["100", "", "200"]);
+    type(date, "2027-05-06");
+    expect(values()).toEqual(["", "", ""]);
+    // 日付の入力の途中で別の期や期間の外を通っても、入力した金額は戻る。
+    type(date, "0002-05-06");
+    type(date, "2026-05-09");
+    expect(values()).toEqual(["100", "", "200"]);
   } finally {
     act(() => root.unmount());
     container.remove();

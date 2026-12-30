@@ -1,14 +1,8 @@
-import {
-  isCalendarDate,
-  isTaxCategoryCode,
-  resolveTaxRule,
-  SIDES,
-  TAX_LINE_ACCOUNT_CODES,
-  type CalendarDate,
-} from "@niho-finance/ledger";
+import { resolveEntryTemplate } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { getJournalEntryDetail, isInventoryEntry, type EntryFormOptions } from "./entries";
+import { entryTemplateBodySchema, parseEntryTemplateBody } from "./entry-template-body";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
@@ -16,44 +10,7 @@ import type { PayrollVisibility } from "./payroll-privacy";
 import { requiredText } from "./schema-fields";
 import { runInTransaction, type Tx } from "./transaction";
 
-const id = z.string().trim().min(1).max(64);
-const maxYen = ((1n << 63n) - 1n).toString();
 const name = requiredText("名前", 60);
-const bothSides = (lines: readonly { side: string }[]) =>
-  lines.some((line) => line.side === "debit") && lines.some((line) => line.side === "credit");
-const bodySchema = z
-  .strictObject({
-    description: z.string().trim().min(1).max(200),
-    /** The entry's method and date: they tell whether the saved amounts can be used as they are. */
-    accountingMethod: z.enum(["tax_inclusive", "tax_exclusive"]),
-    entryDate: z.custom<CalendarDate>((value) => isCalendarDate(value)),
-    lines: z
-      .array(
-        z.strictObject({
-          side: z.enum(SIDES),
-          accountId: id,
-          subAccountId: id.nullable(),
-          taxCategoryCode: z.string().refine(isTaxCategoryCode),
-          partnerId: id.nullable(),
-          segmentId: id.nullable(),
-          description: z.string().max(200).nullable(),
-          amount: z
-            .string()
-            .regex(/^[1-9][0-9]{0,18}$/)
-            .refine((value) => value.length < maxYen.length || value <= maxYen)
-            .nullable(),
-        }),
-      )
-      .min(2)
-      .max(20),
-  })
-  .refine((body) => bothSides(body.lines));
-
-export type EntryTemplateBody = z.infer<typeof bodySchema>;
-export function parseEntryTemplateBody(json: unknown): EntryTemplateBody | null {
-  const result = bodySchema.safeParse(json);
-  return result.success ? result.data : null;
-}
 
 export async function listEntryTemplates(db: Db) {
   const rows = await db.entryTemplate.findMany({
@@ -66,89 +23,6 @@ export async function listEntryTemplates(db: Db) {
 
 export async function countActiveEntryTemplates(db: Db) {
   return db.entryTemplate.count({ where: { isActive: true } });
-}
-
-type TemplateOptions = {
-  [K in "accounts" | "partners" | "segments"]: Pick<
-    EntryFormOptions[K][number],
-    "id" | "isActive"
-  >[];
-} & {
-  subAccounts: Pick<EntryFormOptions["subAccounts"][number], "id" | "accountId" | "isActive">[];
-  taxCategories: Pick<EntryFormOptions["taxCategories"][number], "code" | "isActive">[];
-};
-
-export function resolveEntryTemplate(body: EntryTemplateBody, options: TemplateOptions) {
-  return {
-    ...body,
-    lines: body.lines.map((line) => {
-      const accountId = options.accounts.some((item) => item.id === line.accountId && item.isActive)
-        ? line.accountId
-        : "";
-      const resolved = {
-        ...line,
-        accountId,
-        subAccountId: options.subAccounts.some(
-          (item) => item.id === line.subAccountId && item.accountId === accountId && item.isActive,
-        )
-          ? line.subAccountId
-          : null,
-        partnerId: options.partners.some((item) => item.id === line.partnerId && item.isActive)
-          ? line.partnerId
-          : null,
-        segmentId: options.segments.some((item) => item.id === line.segmentId && item.isActive)
-          ? line.segmentId
-          : null,
-        taxCategoryCode: options.taxCategories.some(
-          (item) => item.code === line.taxCategoryCode && item.isActive,
-        )
-          ? line.taxCategoryCode
-          : "",
-      };
-      const unavailable = (
-        ["accountId", "subAccountId", "partnerId", "segmentId", "taxCategoryCode"] as const
-      ).filter((field) => line[field] && !resolved[field]);
-      return { ...resolved, unavailable };
-    }),
-  };
-}
-
-/**
- * The template for a 伝票 on `date`. Amounts saved in a tax-exclusive year are net and come with the
- * tax lines, so they are kept only while the method and the rates of the lines are the same.
- */
-export function entryTemplateOn(
-  body: EntryTemplateBody,
-  options: {
-    fiscalYears: Pick<
-      EntryFormOptions["fiscalYears"][number],
-      "startDate" | "endDate" | "accountingMethod"
-    >[];
-    accounts: Pick<EntryFormOptions["accounts"][number], "id" | "code">[];
-    taxRules: EntryFormOptions["taxRules"];
-  },
-  date: CalendarDate,
-): EntryTemplateBody {
-  const method =
-    options.fiscalYears.find((year) => year.startDate <= date && date <= year.endDate)
-      ?.accountingMethod ?? "tax_inclusive";
-  const sameRates = body.lines.every((line) => {
-    const before = resolveTaxRule(line.taxCategoryCode, body.entryDate, options.taxRules);
-    const after = resolveTaxRule(line.taxCategoryCode, date, options.taxRules);
-    return (
-      before?.ratePercent === after?.ratePercent &&
-      before?.deductiblePercent === after?.deductiblePercent
-    );
-  });
-  if (method === body.accountingMethod && (method === "tax_inclusive" || sameRates)) return body;
-  const taxAccounts = new Set(
-    options.accounts
-      .filter((account) => TAX_LINE_ACCOUNT_CODES.includes(account.code))
-      .map((account) => account.id),
-  );
-  const rest = body.lines.filter((line) => !taxAccounts.has(line.accountId));
-  const lines = method === "tax_inclusive" && bothSides(rest) ? rest : body.lines;
-  return { ...body, lines: lines.map((line) => ({ ...line, amount: null })) };
 }
 
 export async function loadEntryTemplates(db: Db, options: EntryFormOptions) {
@@ -188,7 +62,7 @@ export async function saveEntryTemplate(
     ) {
       throw new SettingsError("この取引はテンプレートに保存できません");
     }
-    const body = bodySchema.parse({
+    const body = entryTemplateBodySchema.parse({
       description: entry.description,
       accountingMethod: entry.fiscalYear.accountingMethod,
       entryDate: entry.entryDate,
@@ -201,6 +75,7 @@ export async function saveEntryTemplate(
         segmentId: line.segmentId,
         description: line.description,
         amount: data.amounts[index] ? line.amount.toString() : null,
+        taxAmount: data.amounts[index] ? line.taxAmount.toString() : null,
       })),
     });
     const row = await tx.entryTemplate.create({ data: { id: newId(), name: data.name, body } });

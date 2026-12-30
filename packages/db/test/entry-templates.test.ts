@@ -1,10 +1,6 @@
 import { expect, it } from "vitest";
-import {
-  entryTemplateOn,
-  parseEntryTemplateBody,
-  resolveEntryTemplate,
-  ruleActionSchema,
-} from "../src";
+import { entryTemplateOn, moveTemplateRows, resolveEntryTemplate } from "@niho-finance/ledger";
+import { parseEntryTemplateBody, ruleActionSchema } from "../src";
 import { parseRuleAction, ruleActionToJson } from "../src/rule-json";
 
 const line = {
@@ -16,25 +12,30 @@ const line = {
   segmentId: "office",
   description: null,
   amount: null,
+  taxAmount: null,
 };
 const body = {
   description: "架空の返済",
   accountingMethod: "tax_inclusive",
   entryDate: "2026-05-01",
-  lines: [line, { ...line, side: "credit", accountId: "bank", amount: "500" }],
+  lines: [line, { ...line, side: "credit", accountId: "bank", amount: "500", taxAmount: "0" }],
 };
 
 it("JSON の金額を文字列の整数か null に限定する", () => {
   expect(parseEntryTemplateBody(body)).toEqual(body);
   for (const amount of [undefined, 123, "1.5", "0", "-9", "broken", ""]) {
     expect(
-      parseEntryTemplateBody({ ...body, lines: [{ ...line, amount }, body.lines[1]] }),
+      parseEntryTemplateBody({
+        ...body,
+        lines: [{ ...line, amount, taxAmount: "0" }, body.lines[1]],
+      }),
     ).toBeNull();
   }
   for (const invalid of [
     null,
     { ...body, date: "2026-05-01" },
     { ...body, lines: [line] },
+    { ...body, lines: [{ ...line, amount: "500" }, body.lines[1]] },
     { ...body, lines: Array(21).fill(line) },
   ]) {
     expect(parseEntryTemplateBody(invalid)).toBeNull();
@@ -46,9 +47,16 @@ it("税抜経理の金額は、経理方式と税率が同じ日付でだけ使�
     ...body,
     accountingMethod: "tax_exclusive",
     lines: [
-      { ...line, taxCategoryCode: "purchase_10_ni", amount: "10300" },
-      { ...line, accountId: "input-tax", taxCategoryCode: "na", amount: "700" },
-      { ...line, side: "credit", accountId: "bank", taxCategoryCode: "na", amount: "11000" },
+      { ...line, taxCategoryCode: "purchase_10_ni", amount: "3090", taxAmount: "300" },
+      { ...line, accountId: "input-tax", taxCategoryCode: "na", amount: "210", taxAmount: "0" },
+      {
+        ...line,
+        side: "credit",
+        accountId: "bank",
+        taxCategoryCode: "na",
+        amount: "3300",
+        taxAmount: "0",
+      },
     ],
   })!;
   const rate = { taxCategoryCode: "purchase_10_ni", ratePercent: 10, enabled: true };
@@ -86,6 +94,24 @@ it("税抜経理の金額は、経理方式と税率が同じ日付でだけ使�
   const inclusive = entryTemplateOn(saved, options("tax_inclusive"), "2026-06-01");
   expect(inclusive.lines.map((item) => item.accountId)).toEqual(["cost", "bank"]);
   expect(amounts(inclusive)).toEqual([null, null]);
+  expect(inclusive.lines.every((item) => item.taxAmount === null)).toBe(true);
+
+  const gross = {
+    ...saved,
+    accountingMethod: "tax_inclusive" as const,
+    lines: [{ ...saved.lines[0]!, amount: "3300" }, saved.lines[2]!],
+  };
+  const later = entryTemplateOn(gross, options("tax_inclusive"), "2026-11-01");
+  expect(later.lines.map((item) => [item.amount, item.taxAmount])).toEqual([
+    ["3300", null],
+    ["3300", null],
+  ]);
+
+  const rows = saved.lines.map((item) => ({ ...item, amount: item.amount ?? "" }));
+  const move = (date: "2026-06-01" | "2026-11-01") =>
+    moveTemplateRows(rows, saved, date, options("tax_exclusive"));
+  expect(move("2026-06-01")).toEqual(rows);
+  expect(move("2026-11-01").map((item) => item.amount)).toEqual(["", "", ""]);
 });
 
 it("停止した参照だけを空にする", () => {
