@@ -31,6 +31,7 @@ function CodeSearch({
   const [pending, start] = useTransition();
 
   function search() {
+    if (pending) return;
     setError(null);
     start(async () => {
       const result = await searchBank(query, bankCode);
@@ -41,7 +42,7 @@ function CodeSearch({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <FormField label={label} htmlFor={id}>
           <Input
             id={id}
@@ -60,7 +61,14 @@ function CodeSearch({
             }}
           />
         </FormField>
-        <Button type="button" variant="secondary" size="sm" onClick={search} disabled={pending}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={search}
+          aria-disabled={pending}
+          className="min-h-11"
+        >
           検索
         </Button>
       </div>
@@ -122,6 +130,7 @@ export function ProfileChangeFields({
     <>
       <Button
         size="sm"
+        className="min-h-11"
         onClick={() => {
           setError("");
           setKind("bank");
@@ -144,6 +153,7 @@ export function ProfileChangeFields({
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
+            if (pending) return;
             const data = new FormData(event.currentTarget);
             start(async () => {
               const result = await save(data);
@@ -245,7 +255,7 @@ export function ProfileChangeFields({
               {error}
             </p>
           ) : null}
-          <Button type="submit" disabled={pending} variant="primary">
+          <Button type="submit" aria-disabled={pending} variant="primary">
             {pending ? "保存中…" : employee ? "経理に届ける" : "変更を保存する"}
           </Button>
         </form>

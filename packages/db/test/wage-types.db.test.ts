@@ -1,6 +1,6 @@
 import { payRevisionCandidate } from "@niho-finance/payroll";
 import { Prisma } from "../src/prisma";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import {
   createEmployee,
   closeAttendance,
@@ -14,6 +14,7 @@ import {
   loadPayrollDraft,
   listEmployees,
   savePayrollSettings,
+  savePayrollAllowance,
   previewAttendance,
   saveAttendance,
   confirmPayrollRun,
@@ -240,6 +241,20 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
         basePay: 250000n,
       });
       const m = (await createEmployee(tx, { ...common, name: "架空 月給" }, { actor })).employee;
+      await savePayrollAllowance(
+        tx,
+        {
+          name: "架空控除",
+          kind: "deduction",
+          fixed: false,
+          taxable: false,
+          socialInsurance: false,
+          employmentInsurance: false,
+          isActive: true,
+          employeeAllowances: [],
+        },
+        { actor },
+      );
       const draft = {
         ...(await loadPayrollDraft(tx, month)).input,
         withholdingSpecialDue: false,
@@ -261,28 +276,103 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
         (await previewPayrollRun(tx, manual)).items.find((row) => row.employeeId === h.id)?.input
           .breakdown?.basePay,
       ).toBe(0n);
-      await expect(
-        previewPayrollRun(tx, {
-          ...manual,
-          items: manual.items.map((row) =>
-            row.employeeId === h.id ? { ...row, commuteAllowance: null } : row,
-          ),
-        }),
-      ).rejects.toThrow("当月の通勤手当を入力してください");
-      const csv = new TextEncoder().encode(
-        [
-          "氏名,出勤日数,総労働時間,有休日数,法定外残業,法定内残業,遅刻早退",
-          "架空 時給,9.5,82:00,1,2:00,1:00,0:30",
-          "架空 日給,8.5,,1,1:00,0:30,0:15",
-          "架空 月給,20,160:00,0,0:00,0:00,0:00",
-        ].join("\n"),
-      );
+      const missingCommute = await previewPayrollRun(tx, {
+        ...manual,
+        items: manual.items.map((row) =>
+          row.employeeId === h.id ? { ...row, commuteAllowance: null } : row,
+        ),
+      });
+      assert(missingCommute.kind === "partial");
+      expect(missingCommute.issues[0]?.message).toContain("当月の通勤手当を入力してください");
+      const csvRows = [
+        "氏名,出勤日数,総労働時間,有休日数,法定外残業,法定内残業,遅刻早退",
+        "架空 時給,9.5,82:00,1,2:00,1:00,0:30",
+        "架空 日給,8.5,,1,1:00,0:30,0:15",
+        "架空 月給,20,160:00,0,0:00,0:00,0:00",
+      ];
+      const csv = new TextEncoder().encode(csvRows.join("\n"));
       const options = { choices: {}, scheduledDays: 20 };
+      const twoPeople = new TextEncoder().encode(
+        csvRows.filter((line) => !line.startsWith(h.name)).join("\n"),
+      );
+      const attendance = await previewAttendance(tx, month, twoPeople, options);
+      await saveAttendance(
+        tx,
+        month,
+        twoPeople,
+        { ...options, confirmed: attendance.version },
+        { actor },
+      );
+      const before = await tx.journalEntry.count();
+      const partial = await previewPayrollRun(tx, draft);
+      await expect(confirmPayrollRun(tx, draft, { actor })).rejects.toThrow(
+        "勤怠を取り込むか、基本給を入力してください",
+      );
+      expect(await tx.journalEntry.count()).toBe(before);
+      expect(await tx.payrollRun.count({ where: { payMonth: month } })).toBe(0);
+      assert(partial.kind === "partial");
+      expect(partial.items).toHaveLength(2);
+      expect(partial.issues).toEqual([
+        {
+          employeeId: h.id,
+          name: h.name,
+          field: `items.${draft.items.findIndex((item) => item.employeeId === h.id)}.taxablePay`,
+          message: "勤怠を取り込むか、基本給を入力してください",
+        },
+      ]);
+      for (const key of [
+        "totals",
+        "entries",
+        "schedule",
+        "previous",
+        "digest",
+        "expected",
+        "tableIds",
+      ]) {
+        expect(partial).not.toHaveProperty(key);
+      }
+      await expect(
+        previewPayrollRun(tx, { ...draft, payFromWalletId: "missing-wallet" }),
+      ).rejects.toMatchObject({ field: "payFromWalletId" });
       const preview = await previewAttendance(tx, month, csv, options);
       expect(preview.rows.map((row) => row.errors)).toEqual([[], [], []]);
       await saveAttendance(tx, month, csv, { ...options, confirmed: preview.version }, { actor });
-      await expect(previewPayrollRun(tx, manual)).rejects.toThrow("基本給は勤怠から計算しています");
-      const run = await confirmPayrollRun(tx, draft, { actor });
+      const manualPreview = await previewPayrollRun(tx, manual);
+      assert(manualPreview.kind === "partial");
+      expect(manualPreview.issues[0]?.message).toContain("基本給は勤怠から計算しています");
+      const complete = await previewPayrollRun(tx, draft);
+      assert(complete.kind === "complete");
+      const index = draft.items.findIndex((item) => item.employeeId === m.id);
+      const monthly = draft.items[index]!;
+      for (const change of [
+        { taxablePay: "" },
+        { taxablePay: "不正" },
+        { allowances: [{ id: monthly.allowances![0]!.id, amount: "900000" }] },
+      ]) {
+        const input = {
+          ...draft,
+          items: draft.items.map((row, i) => (i === index ? { ...row, ...change } : row)),
+        };
+        const result = await previewPayrollRun(tx, input);
+        assert(result.kind === "partial");
+        expect(result.items).toEqual(complete.items.filter((item) => item.employeeId !== m.id));
+        expect(result.issues[0]).toMatchObject({
+          employeeId: m.id,
+          field: "allowances" in change ? `items.${index}` : `items.${index}.taxablePay`,
+        });
+        await expect(confirmPayrollRun(tx, input, { actor })).rejects.toThrow();
+      }
+      expect(await tx.journalEntry.count()).toBe(before);
+      expect(await tx.payrollRun.count({ where: { payMonth: month } })).toBe(0);
+      const restored = await previewPayrollRun(tx, draft);
+      assert(restored.kind === "complete");
+      expect(restored.digest).toBe(complete.digest);
+      const run = await confirmPayrollRun(
+        tx,
+        { ...draft, expectedDigest: complete.digest },
+        { actor },
+      );
+      expect(partial.items).toEqual(run.items.filter((item) => item.employeeId !== h.id));
       const breakdown = (id: string) =>
         run.items.find((row) => row.employeeId === id)!.input.breakdown!;
       // 1200 × 80、500 × 10、1200 × 8、有休と残業を別に支給。

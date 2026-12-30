@@ -506,6 +506,95 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
     });
   });
 
+  it("会社は今日の勤務中の出勤と休憩を直せて、本人は続けて打刻できる", async () => {
+    await withFixture(async (tx, { employeeId, actor, owner }) => {
+      const input = { employeeId, actor };
+      const clocked = await punch(tx, { ...input, kind: "clock_in", now: new Date() });
+      const today = clocked.workDate;
+      const midnight = new Date(`${today}T00:00:00+09:00`).toISOString();
+      const change = {
+        employeeId,
+        actor: owner,
+        workDate: today,
+        expectedRevision: clocked.revision,
+        reason: "出勤の訂正",
+        after: { start: midnight, end: null, breaks: [{ start: midnight, end: null }] },
+      };
+      await expect(requestCorrection(tx, { ...change, actor })).rejects.toThrow("退勤してから");
+      const saved = await enterWorkday(tx, change);
+      expect(saved.day).toEqual(change.after);
+      expect(await loadPunchClock(tx, { ...input, now: new Date() })).toMatchObject({
+        state: "on_break",
+        next: ["break_end"],
+      });
+      await punch(tx, { ...input, kind: "break_end", now: new Date() });
+      const done = await punch(tx, { ...input, kind: "clock_out", now: new Date() });
+      expect(done.day.start).toBe(midnight);
+      // 退勤した日と過去の日は、退勤を空にできない。
+      await expect(
+        enterWorkday(tx, { ...change, expectedRevision: done.revision }),
+      ).rejects.toThrow("時刻を確認");
+      await expect(
+        enterWorkday(tx, {
+          ...change,
+          workDate,
+          expectedRevision: 0,
+          after: { start, end: null, breaks: [] },
+        }),
+      ).rejects.toThrow("時刻を確認");
+    });
+  });
+
+  it("従業員の台帳に退職日がある経理も、会社の勤怠を扱える", async () => {
+    await withFixture(async (tx, { employeeId, actor }) => {
+      const left = await tx.employee.create({
+        data: {
+          id: newId(),
+          name: "架空の退職者",
+          kind: "employee",
+          birthDate: new Date("1980-01-01"),
+          basePay: 300_000n,
+          socialInsured: false,
+          employmentInsured: false,
+          taxColumn: "kou",
+          leftOn: new Date("2026-11-30"),
+        },
+      });
+      const accountant = await tx.user.update({
+        where: { id: actor.id },
+        data: { role: "accountant", employeeId: left.id },
+      });
+      const all = await listAttendanceMonth(tx, { actor: accountant, month: "2026-12" });
+      expect(all.some((row) => row.employeeId === employeeId)).toBe(true);
+      await expect(
+        enterWorkday(tx, {
+          employeeId,
+          workDate,
+          actor: accountant,
+          after,
+          reason: "記録漏れ",
+          expectedRevision: 0,
+        }),
+      ).resolves.toMatchObject({ source: "entry" });
+      // 本人としての打刻は、在籍していないためできない。
+      await expect(
+        punch(tx, {
+          employeeId: left.id,
+          actor: accountant,
+          kind: "clock_in",
+          now: new Date(start),
+        }),
+      ).rejects.toThrow("対象外");
+      const former = await tx.user.update({
+        where: { id: actor.id },
+        data: { role: "employee" },
+      });
+      await expect(
+        loadPunchClock(tx, { employeeId: left.id, actor: former, now: new Date(start) }),
+      ).rejects.toThrow("権限");
+    });
+  });
+
   it("日付をまたぐ打刻、再送、退職後の拒否と追記専用の制約", async () => {
     await withFixture(async (tx, { employeeId, actor, other }) => {
       const input = {

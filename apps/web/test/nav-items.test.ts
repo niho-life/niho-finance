@@ -139,6 +139,8 @@ describe("navigation", () => {
     expect(actions).toBeDefined();
     expect(isActiveItem("/books/transactions/entry-1", books!)).toBe(true);
     expect(isActiveItem("/actions", actions!)).toBe(true);
+    const payroll = NAV_ITEMS.find((item) => item.label === "給与");
+    expect(isActiveItem("/payroll/employees/person", payroll!)).toBe(true);
     expect(isActivePath("/", "/")).toBe(true);
     expect(isActivePath("/entries-old", "/entries")).toBe(false);
   });

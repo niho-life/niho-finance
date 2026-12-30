@@ -12,6 +12,9 @@
  *   a bonus's 社会保険料) are derived into the same deadlines as the monthly runs
  *   (`listPayrollSchedule` adds them; a refund larger than its deadline carries over, §11.4).
  */
+import { auditPersonalDataAccess } from "./crypto";
+import { cipherKey, decryptDeclaration } from "./year-end-submission-data";
+import { withholdingDependentCount } from "./payroll-dependents";
 import {
   getPayrollSettings,
   requireInsuranceSettings,
@@ -1675,6 +1678,8 @@ export interface YearEndListRow {
   employee: Pick<EmployeeRecord, "id" | "name" | "kind" | "isActive" | "taxColumn">;
   /** The saved declaration's time, `null` = 未入力. */
   declaration: { updatedAt: Date; updatedBy: string } | null;
+  ledgerDependents: number;
+  declaredDependents: number | null;
   inDecemberRun: boolean;
   /** The confirmed result, or the preview's (概算) when not confirmed. */
   result: YearEndResult;
@@ -1701,13 +1706,24 @@ export interface YearEndOverview {
  * state, the estimated (or confirmed) 過不足, and what still blocks 確定. Throws
  * `PayrollTableMissingError` for a year without data.
  */
-export async function loadYearEnd(db: Db, year: number): Promise<YearEndOverview> {
+export async function loadYearEnd(
+  db: Db,
+  year: number,
+  reviewer?: string,
+): Promise<YearEndOverview> {
   const context = await loadYearEndContext(db, year);
-  const [employees, declarations, confirmedRows] = await Promise.all([
+  const [employees, declarations, confirmedRows, submissions] = await Promise.all([
     db.employee.findMany(),
     db.payrollYearEndDeclaration.findMany({ where: { year } }),
     db.payrollYearEnd.findMany({ where: { year } }),
+    reviewer
+      ? db.yearEndSubmission.findMany({
+          where: { year, status: "submitted" },
+          select: { id: true, employeeId: true, encrypted: true },
+        })
+      : [],
   ]);
+  const submitted = new Map(submissions.map((row) => [row.employeeId, row]));
   const confirmed = await readYearEnds(db, confirmedRows, context.runs);
   const declared = new Map(declarations.map((row) => [row.employeeId, toDeclarationRecord(row)]));
   const paid = new Set<string>();
@@ -1720,7 +1736,11 @@ export async function loadYearEnd(db: Db, year: number): Promise<YearEndOverview
   const listed = employees
     .filter(
       (row: Employee) =>
-        row.isActive || paid.has(row.id) || declared.has(row.id) || confirmed.has(row.id),
+        row.isActive ||
+        paid.has(row.id) ||
+        declared.has(row.id) ||
+        confirmed.has(row.id) ||
+        submitted.has(row.id),
     )
     .sort(employeeOrder)
     .map(toEmployeeRecord);
@@ -1728,6 +1748,12 @@ export async function loadYearEnd(db: Db, year: number): Promise<YearEndOverview
     const declaration = declared.get(employee.id) ?? null;
     const record = confirmed.get(employee.id) ?? null;
     const plan = planFor(context, employee, declaration, null);
+    const submission = submitted.get(employee.id);
+    const review = submission ? decryptDeclaration(submission) : null;
+    const comparison = review ?? (declaration?.declared ? declaration.declaration : null);
+    const income = review
+      ? calculateYearEnd({ ...plan.input, declaration: review }).totalIncome
+      : plan.result.totalIncome;
     return {
       employee: {
         id: employee.id,
@@ -1736,6 +1762,12 @@ export async function loadYearEnd(db: Db, year: number): Promise<YearEndOverview
         isActive: employee.isActive,
         taxColumn: plan.input.taxColumn,
       },
+      ledgerDependents: employee.dependents,
+      // 乙欄の人数は従たる給与の申告によるため、年末調整の申告とは比べない。
+      declaredDependents:
+        comparison && employee.taxColumn === "kou"
+          ? withholdingDependentCount(comparison, context.table, income)
+          : null,
       declaration: declaration?.declared
         ? { updatedAt: declaration.updatedAt, updatedBy: declaration.updatedBy }
         : null,
@@ -1752,6 +1784,11 @@ export async function loadYearEnd(db: Db, year: number): Promise<YearEndOverview
         : null,
     };
   });
+  if (reviewer) {
+    for (const { id } of submissions) {
+      await auditPersonalDataAccess(db, reviewer, "view", cipherKey(id));
+    }
+  }
   return {
     year,
     table: tableRef(context.table),

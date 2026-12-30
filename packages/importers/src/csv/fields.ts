@@ -68,8 +68,7 @@ export function parseZenginDate(text: string): CalendarDate | null {
  * A statement date in any notation of 12-imports §3.2: `2026/11/02`, `2026-11-02`, `2026.11.02`,
  * `2026年11月2日`, `20261102`, `R8.11.2`, `令和8年11月2日` (also 元年), `H31.4.30`. Full-width digits
  * and one-digit months and days are accepted; `null` when the text is none of these or not a real
- * date. A bare `YYMMDD` is not read here (a Western `261102` would pass as 令和 26): only the 全銀
- * format reads it, with `parseZenginDate`.
+ * date.
  */
 export function parseStatementDate(text: string): CalendarDate | null {
   const value = toHalfWidth(text).trim();
@@ -81,6 +80,16 @@ export function parseStatementDate(text: string): CalendarDate | null {
   const written = KANJI_DATE.exec(value) ?? COMPACT_DATE.exec(value);
   if (written) return calendarDate(Number(written[1]), Number(written[2]), Number(written[3]));
 
+  // Imports start in 2019, so Reiwa 1–18 and 20YY do not overlap through 2036.
+  const short = /^(\d{2})([/.-])(\d{2})\2(\d{2})$/.exec(value);
+  const compact = ZENGIN_DATE.exec(value);
+  const parts = short ? [short[1], short[3], short[4]] : compact?.slice(1);
+  if (parts) {
+    const [year, month, day] = parts;
+    return Number(year) >= 19
+      ? calendarDate(2000 + Number(year), Number(month), Number(day))
+      : eraDate("R", year, month, day);
+  }
   const era = ERA_SEPARATED_DATE.exec(value);
   if (era) return eraDate(era[1], era[2], era[4], era[5]);
   const eraWritten = ERA_KANJI_DATE.exec(value);

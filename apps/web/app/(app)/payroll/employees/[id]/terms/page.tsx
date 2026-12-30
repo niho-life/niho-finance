@@ -38,7 +38,7 @@ export default async function TermsPage({ params }: PageProps<"/payroll/employee
         section="employees"
         title="労働条件通知書"
         meta={employee.name}
-        back={{ href: "/payroll/employees", label: "従業員" }}
+        back={{ href: `/payroll/employees/${id}`, label: employee.name }}
         actions={
           <NoticeEditor
             id={id}

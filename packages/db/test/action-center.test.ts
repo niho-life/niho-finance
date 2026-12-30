@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { payrollUnconfirmedActions } from "../src/payroll-edit-draft";
+import type { Db } from "../src/audit";
 import { isLikelyWalletTransfer, matchActionEvidence } from "../src/action-center";
 import { expenseEvidenceDetails } from "../src/document-expenses";
 import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
@@ -127,6 +129,27 @@ describe("要対応の明細と証憑の組み合わせ", () => {
       partner: { kind: "candidate", name: "確定先" },
     });
   });
+});
+
+it("在職中の未確定月のうち支払日まで7日以内の給与を要対応に出す", async () => {
+  const db = {
+    payrollRun: {
+      findMany: () =>
+        Promise.resolve([{ payMonth: "2026-10", paymentDate: new Date("2026-10-25") }]),
+    },
+    employee: {
+      findMany: () => Promise.resolve([{ hiredOn: new Date("2026-10-01"), leftOn: null }]),
+    },
+    payrollEditDraft: { findMany: () => Promise.resolve([]) },
+    fiscalYear: { findFirst: () => Promise.resolve({ startDate: new Date("2026-01-01") }) },
+  } as unknown as Db;
+  expect(await payrollUnconfirmedActions(db, "2026-12-17")).toMatchObject([
+    { key: "unconfirmed-payroll:2026-11", status: "未確定" },
+  ]);
+  expect(await payrollUnconfirmedActions(db, "2026-12-18")).toMatchObject([
+    { key: "unconfirmed-payroll:2026-12", dueDate: "2026-12-25" },
+    { key: "unconfirmed-payroll:2026-11", dueDate: "2026-11-25" },
+  ]);
 });
 
 describe("明細の振替候補", () => {

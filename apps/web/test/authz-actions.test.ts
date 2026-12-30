@@ -315,6 +315,10 @@ it("denies payroll and backup before reading input for an accountant without acc
   const { createTransferBatchAction } = await import("../app/(app)/payables/transfers/actions");
   const error = "給与を扱う権限がありません。管理者に確認してください";
   await expect(history()).rejects.toThrow("reason=payroll");
+  const { default: employee } = await import("../app/(app)/payroll/employees/[id]/page");
+  await expect(employee({ params: Promise.resolve({ id: "person" }) })).rejects.toThrow(
+    "reason=payroll",
+  );
   expect(await previewAttendanceAction("", new FormData(), null)).toMatchObject({
     ok: false,
     error,

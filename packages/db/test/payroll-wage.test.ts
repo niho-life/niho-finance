@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { payForRow } from "../src/payroll-wage";
 import type { EmployeeRecord } from "../src/payroll";
-import { payrollRunItemSchema } from "../src/schemas";
+import { payrollRunItemSchema, payrollRunPreviewSchema, payrollRunSchema } from "../src/schemas";
 
 const employee: EmployeeRecord = {
   id: "worker",
@@ -50,6 +50,30 @@ const row = payrollRunItemSchema.parse({
   socialInsuranceAdjustment: 0n,
   adjustmentNote: null,
 });
+it("確認では金額の不備を個別に返し、確定では全体を拒む", () => {
+  const input = {
+    payMonth: "2026-12",
+    paymentDate: "2026-12-25",
+    premiumTiming: "next_month",
+    payFromWalletId: null,
+    withholdingSpecialDue: false,
+    residentTaxSpecialDue: false,
+    items: [
+      { ...row, taxablePay: "" },
+      { ...row, employeeId: "second", taxablePay: "不正" },
+      { ...row, employeeId: "third", taxablePay: "250,000" },
+    ],
+  };
+  const preview = payrollRunPreviewSchema.parse(input);
+  expect(preview.items).toMatchObject([
+    { employeeId: "worker", issues: [{ path: ["taxablePay"] }] },
+    { employeeId: "second", issues: [{ path: ["taxablePay"] }] },
+    { employeeId: "third", taxablePay: 250000n },
+  ]);
+  expect(payrollRunSchema.safeParse(input).success).toBe(false);
+  expect(payrollRunPreviewSchema.safeParse({ ...input, paymentDate: "" }).success).toBe(false);
+});
+
 const pay = (
   summary: typeof input | undefined,
   taxablePay: bigint | null,
