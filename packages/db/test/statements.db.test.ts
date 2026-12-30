@@ -1,11 +1,17 @@
 import { createHash } from "node:crypto";
-import { assertSequence, LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
+import {
+  assertSequence,
+  LedgerValidationError,
+  type CalendarDate,
+  type JournalLineInput,
+} from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   countPendingWalletTransactions,
   cancelImportBatch,
   getImportBatch,
+  createPartner,
   createRule,
   createWallet,
   describeAuditTargets,
@@ -18,6 +24,7 @@ import {
   loadActionCenter,
   loadStatementDocuments,
   registerDocument,
+  postJournalEntry,
   postStatementWithDocument,
   newId,
   registerWalletTransaction,
@@ -29,6 +36,7 @@ import {
   toDbDate,
   transferWalletTransaction,
   updateWalletTransactionNote,
+  voidJournalEntry,
   voidJournalEntryWithOpenDate,
   type RegisterStatementInput,
   type RuleCreateInput,
@@ -131,6 +139,99 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
         ...overrides,
       },
     ],
+  });
+
+  it("帳簿と取引先の前回の仕訳を参照し、取込時には登録しない", async () => {
+    const partner = await createPartner(
+      prisma,
+      { name: "架空山間工房", kind: "vendor" },
+      { actor },
+    );
+    const expense = {
+      side: "debit" as const,
+      accountId: refs.account("5330"),
+      amount: 1000n,
+      taxCategoryCode: "purchase_10",
+      taxAmount: 90n,
+      segmentId: refs.segment("corporate"),
+    };
+    const payment = {
+      side: "credit" as const,
+      accountId: bank.accountId,
+      subAccountId: bank.subAccountId,
+      amount: 1000n,
+      taxCategoryCode: "na",
+      taxAmount: 0n,
+    };
+    const post = (
+      entryDate: CalendarDate,
+      description: string,
+      sourceKind: "import" | "manual",
+      lines: JournalLineInput[] = [expense, payment],
+    ) =>
+      postJournalEntry(
+        prisma,
+        { entryDate, description, sourceKind, kind: "normal", lines },
+        { actor },
+      );
+    await post("2063-05-01", "架空光熱費 04", "import");
+    await post("2063-05-01", "架空作業費", "manual", [
+      { ...expense, partnerId: partner.id },
+      payment,
+    ]);
+    await post("2063-05-02", "架空作業費", "manual", [
+      { ...expense, accountId: refs.account("5320"), partnerId: partner.id },
+      payment,
+    ]);
+    const cancelled = await post("2063-05-03", "架空取消分", "manual");
+    await voidJournalEntry(prisma, cancelled.id, { actor, reason: "重複" });
+    await post("2063-05-04", "架空複合分", "manual", [
+      expense,
+      { ...expense, accountId: refs.account("5420") },
+      { ...payment, amount: 2000n },
+    ]);
+    const descriptions = [
+      "架空光熱費 05",
+      "架空作業費",
+      "架空山間工房 電気",
+      "架空取消分",
+      "架空複合分",
+      "電気料金",
+    ];
+    const ids = [];
+    for (const description of descriptions) {
+      ids.push(await addLine(bank, "2063-06-01", -1000n, description));
+    }
+    const incoming = await addLine(bank, "2063-06-02", 1000n, "架空光熱費");
+    await settleImportedWalletTransactions(prisma, [...ids, incoming], { actor });
+    const rows = await prisma.walletTransaction.findMany({
+      where: { id: { in: [...ids, incoming] } },
+      orderBy: { id: "asc" },
+    });
+    expect(rows).toHaveLength(7);
+    for (const row of rows)
+      expect(row).toMatchObject({ status: "pending", autoPosted: false, journalEntryId: null });
+    expect(rows[0]?.suggestion).toMatchObject({
+      accountId: expense.accountId,
+      accountEvidence: { source: "book", sourceKind: "import", date: "2063-05-01" },
+    });
+    expect(rows[1]?.suggestion).toMatchObject({
+      accountId: refs.account("5320"),
+      accountEvidence: { source: "book", sourceKind: "manual", date: "2063-05-02" },
+    });
+    expect(rows[2]?.suggestion).toMatchObject({
+      accountId: refs.account("5320"),
+      partnerId: partner.id,
+      segmentId: expense.segmentId,
+      taxCategoryCode: "purchase_10",
+      accountEvidence: { source: "partner", date: "2063-05-02" },
+    });
+    for (const index of [3, 4, 6])
+      expect(rows[index]?.suggestion).toMatchObject({ accountId: null });
+    expect(rows[5]?.suggestion).toMatchObject({
+      accountId: refs.account("5310"),
+      source: "general",
+    });
   });
 
   it("科目を付けて登録する行は税込・税抜を個別に処理し、締め済みと二重登録を拒否する", async () => {

@@ -1,17 +1,44 @@
 // @vitest-environment jsdom
+import { suggest } from "@niho-finance/ledger";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { statementsFilterSchema } from "@niho-finance/db";
 import { statementsHref, statementsQuery } from "../app/(app)/statements/_components/list-query";
 import {
+  accountReason,
+  buildLookups,
   bulkTargets,
+  initialDraft,
   type ClientStatementRow,
   type StatementOptions,
 } from "../app/(app)/statements/_components/model";
 import { BulkRegisterSheet } from "../app/(app)/statements/_components/bulk-register-sheet";
+import { StatementsList } from "../app/(app)/statements/_components/statements-list";
 import { periodPresets } from "@/lib/period-presets";
+
+vi.mock("../app/(app)/statements/actions", () => ({}));
+vi.mock("../app/(app)/settings/rules/actions", () => ({}));
+vi.mock("../app/(app)/documents/actions", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => vi.fn() }));
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+  vi.unstubAllGlobals();
+});
 
 const options: StatementOptions = {
   fiscalYears: [
@@ -126,10 +153,6 @@ it("入出金が混ざる選択は、件数の多い方から始めて切り替�
 });
 
 it("シートに対象・除外件数を表示し、科目の既定税区分と補助科目で登録する", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const submit = vi.fn();
@@ -170,7 +193,78 @@ it("シートに対象・除外件数を表示し、科目の既定税区分と�
   } finally {
     act(() => root.unmount());
     host.remove();
-    Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
-    vi.unstubAllGlobals();
   }
+});
+
+it("科目の根拠をチップと登録の内容に表示し、科目を変えると消す", async () => {
+  const lookups = buildLookups(options);
+  const suggestion = suggest(
+    {
+      id: "line",
+      walletId: "bank",
+      txnDate: "2026-05-01",
+      amount: -1100n,
+      descriptionRaw: "文具",
+      counterpartyRaw: null,
+    },
+    {
+      accounts: lookups.accounts,
+      partners: [],
+      wallets: new Map(),
+      candidates: [],
+      history: new Map(),
+      rules: [],
+    },
+  );
+  const item = row("line", { suggestion, descriptionRaw: "文具" });
+  const draft = initialDraft(item);
+  const reason = "一般的な摘要「文具」";
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const user = userEvent.setup();
+  try {
+    act(() =>
+      root.render(
+        <StatementsList
+          rows={[item, row("other", { suggestion }), row("empty")]}
+          status="pending"
+          options={options}
+          thisYear={2026}
+          empty={null}
+        />,
+      ),
+    );
+    const chip = container.querySelector<HTMLButtonElement>(`button[title="${reason}"]`);
+    expect(chip?.getAttribute("aria-label")).toContain(reason);
+    expect(chip?.className).toContain("border-dashed");
+    expect(container.textContent).not.toContain(reason);
+    await act(async () => user.click(chip!));
+    const select = container.querySelector<HTMLSelectElement>("select[id$='-account']")!;
+    expect(document.getElementById(select.getAttribute("aria-describedby")!)?.textContent).toBe(
+      reason,
+    );
+    await act(async () => user.selectOptions(select, ""));
+    expect(container.textContent).not.toContain(reason);
+    expect(select.hasAttribute("aria-describedby")).toBe(false);
+    const click = async (selector: string, text: string) => {
+      const button = [...container.querySelectorAll<HTMLButtonElement>(selector)].find(
+        (element) => element.textContent === text,
+      )!;
+      await act(async () => user.click(button));
+    };
+    await click("dialog button", "キャンセル");
+    await act(async () =>
+      user.click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!),
+    );
+    await click('[role="region"] button', "登録");
+    expect(container.querySelector("dialog[open]")?.textContent).toContain(
+      "うち 2 件は一般的な摘要からの候補です",
+    );
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+  const legacy = { ...suggestion, accountEvidence: undefined };
+  expect(accountReason({ suggestion: legacy }, draft)).toBeUndefined();
 });

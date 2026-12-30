@@ -19,6 +19,7 @@ import {
   type SettledStatement,
 } from "../statements/actions";
 import {
+  accountReason,
   buildLookups,
   initialDraft,
   primaryPlan,
@@ -583,6 +584,7 @@ export function ActionList({
                         {
                           name: lookups.accounts.get(draft.accountId)?.name,
                           source: row.suggestion?.sources.account,
+                          reason: accountReason(row, draft),
                         },
                         {
                           name: lookups.partners.get(draft.partnerId),
@@ -601,17 +603,19 @@ export function ActionList({
                               : null,
                           source: row.suggestion?.sources.transfer,
                         },
-                      ].map(({ name, source }, index) =>
+                      ].map(({ name, source, reason }, index) =>
                         name ? (
                           <button
                             key={index}
                             type="button"
+                            aria-label={reason ? `${name} ${reason}` : undefined}
                             title={
-                              source === "rule" && !draft.edited
+                              reason ??
+                              (source === "rule" && !draft.edited
                                 ? "ルール"
                                 : draft.edited
                                   ? "編集済み"
-                                  : "推定"
+                                  : "推定")
                             }
                             onClick={() => setDialog({ kind: "edit", item, row })}
                             className={`${TAG} border-border-2 text-muted hover:text-text ${source === "rule" || draft.edited ? "" : "border-dashed"}`}

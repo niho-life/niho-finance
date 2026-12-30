@@ -11,6 +11,7 @@ import { entryNo } from "@/lib/format";
 import { applyNihoAppCorrectionAction } from "../actions";
 import { RowMenu, type MenuItem } from "./row-menu";
 import {
+  accountReason,
   amountOf,
   CHIP_ERROR_FIELDS,
   PRIMARY_LABELS,
@@ -54,6 +55,7 @@ function Chip({
   name,
   value,
   emptyLabel,
+  reason,
   tone,
   invalid,
   onClick,
@@ -62,6 +64,7 @@ function Chip({
   name: string;
   value: string | null;
   emptyLabel: string;
+  reason?: string;
   tone: ChipTone;
   invalid: boolean;
   onClick: () => void;
@@ -70,7 +73,8 @@ function Chip({
     <button
       type="button"
       onClick={onClick}
-      aria-label={value ? `${name}: ${value}（変更）` : emptyLabel}
+      title={reason}
+      aria-label={value ? `${name}: ${value}（変更）${reason ? ` ${reason}` : ""}` : emptyLabel}
       aria-invalid={invalid || undefined}
       className={`${chipClass(value ? tone : "empty", invalid)} hover:bg-surface-2`}
     >
@@ -156,6 +160,7 @@ function PendingChips({
       <Chip
         key="account"
         name="科目"
+        reason={accountReason(row, draft)}
         value={account ? account.name : null}
         emptyLabel="科目を選ぶ"
         tone={toneOf(sources?.account, draft.edited, same("accountId"))}

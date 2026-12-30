@@ -4,6 +4,7 @@ import {
   allowedStatementAccount,
   dateParts,
   descriptionKey,
+  displayDate,
   firstOpenDate,
   formatYen,
   getTaxCategory,
@@ -93,6 +94,33 @@ export function shortDate(date: CalendarDate, thisYear: number): string {
   const { year, month, day } = dateParts(date);
   const md = `${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
   return year === thisYear ? md : `${year}/${md}`;
+}
+
+export function accountReason(
+  row: Pick<ClientStatementRow, "suggestion">,
+  draft: Pick<RowDraft, "accountId">,
+): string | undefined {
+  const suggestion = row.suggestion;
+  if (!suggestion || !draft.accountId || draft.accountId !== suggestion.accountId) return;
+  const evidence = suggestion.accountEvidence;
+  switch (evidence?.source) {
+    case "rule":
+      return `ルール「${evidence.label}」`;
+    case "recurring":
+      return `定期取引「${evidence.label}」`;
+    case "history":
+      return `同じ摘要の明細 ${displayDate(evidence.date)}`;
+    case "book":
+      return `${evidence.sourceKind === "import" ? "引き継いだ仕訳" : "登録した取引"} ${displayDate(evidence.date)}`;
+    case "partner":
+      return `取引先の前回の仕訳 ${displayDate(evidence.date)}`;
+    case "general":
+      return `一般的な摘要「${evidence.label}」`;
+    case undefined:
+      if (suggestion.sources.account === "partner") return "取引先の既定";
+      if (suggestion.sources.account === "rule") return "ルール";
+      return;
+  }
 }
 
 export function initialDraft(row: ClientStatementRow): RowDraft {

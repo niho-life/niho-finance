@@ -501,6 +501,12 @@ export function StatementsList({
       item.plan.kind === "register" || item.plan.kind === "transfer" || item.plan.kind === "ignore",
   );
   const skipped = bulk.length - runnable.length;
+  const generalCount = runnable.filter(
+    ({ row, plan }) =>
+      plan.kind === "register" &&
+      row.suggestion?.sources.account === "general" &&
+      !draftOf(row).edited,
+  ).length;
   const totalOf = (items: readonly { row: ClientStatementRow }[], sign: 1 | -1) =>
     items.reduce((sum, { row }) => {
       const amount = amountOf(row);
@@ -1103,6 +1109,11 @@ export function StatementsList({
         <p className="mt-2 text-[13px] text-muted">
           それぞれの行のチップの内容で、1 件ずつ順に登録します（振替・無視の推定の行はその操作）。
         </p>
+        {generalCount > 0 ? (
+          <p className="mt-2 text-[13px] text-muted">
+            うち {generalCount} 件は一般的な摘要からの候補です
+          </p>
+        ) : null}
         {skipped > 0 ? (
           <p className="mt-2 text-[13px] text-muted">
             科目のない {skipped} 件は登録しません。行のチップで科目を選んでから登録します。

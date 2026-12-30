@@ -121,6 +121,6 @@ export async function loadActiveRules(db: Db): Promise<SuggestRule[]> {
   });
   return rows.flatMap((row) => {
     const rule = toSuggestRule(row);
-    return rule ? [rule] : [];
+    return rule ? [{ ...rule, name: row.name }] : [];
   });
 }
