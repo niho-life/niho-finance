@@ -164,6 +164,35 @@ describe.skipIf(!hasTestDatabase)("statements (明細)", () => {
     expect(await linesOf(result.entry.id)).toContainEqual(["debit", "1400", 100n, "na", 0n]);
   });
 
+  it("登録し直した明細は古い仕訳 ID で取り消せない", async () => {
+    const id = await addLine(bank, "2061-05-02", -1100n, "再登録");
+    const post = () =>
+      registerWalletTransaction(prisma, id, oneLine(), { actor, bulkDirection: "out" });
+    const first = await post();
+    await reopenWalletTransaction(prisma, id, { reason: "明細の再確認" }, { actor });
+    const second = await post();
+    const undo = (expectedJournalEntryId: string) =>
+      reopenWalletTransaction(
+        prisma,
+        id,
+        { reason: "登録直後の取消", expectedJournalEntryId },
+        { actor },
+      );
+    expect(await undo(first.entry.id)).toEqual({
+      reopenedIds: [],
+      reversal: null,
+      skippedCount: 1,
+    });
+    expect(await lineState(id)).toMatchObject({
+      status: "registered",
+      journalEntryId: second.entry.id,
+    });
+    expect(
+      await prisma.journalEntry.findUniqueOrThrow({ where: { id: second.entry.id } }),
+    ).toMatchObject({ status: "posted" });
+    expect((await undo(second.entry.id)).reopenedIds).toEqual([id]);
+  });
+
   it("取込の登録済み明細が1件でも残ると全体の取消を拒否する", async () => {
     const batch = await prisma.importBatch.create({
       data: { id: newId(), walletId: bank.id, source: "csv", executedBy: actor },

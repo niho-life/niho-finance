@@ -1678,7 +1678,10 @@ export const ignoreStatementSchema = z.object({
 export type IgnoreStatementInput = z.input<typeof ignoreStatementSchema>;
 
 /** 未処理に戻す: the reason is required when an entry is voided (checked by the repository). */
-export const reopenStatementSchema = z.object({ reason: optionalText("理由", 500) });
+export const reopenStatementSchema = z.object({
+  reason: optionalText("理由", 500),
+  expectedJournalEntryId: idField("仕訳").nullable().optional(),
+});
 export type ReopenStatementInput = z.input<typeof reopenStatementSchema>;
 
 /** メモ of a statement line (any state; never written to the entry). */

@@ -555,7 +555,7 @@ function readCsvFile(wallet: Wallet, input: ParsedCsvImportInput): CsvReading {
 }
 
 /** The external IDs among `externalIds` that the wallet already has. */
-async function storedExternalIds(
+export async function storedExternalIds(
   db: Db,
   walletId: string,
   externalIds: readonly string[],
@@ -746,6 +746,7 @@ export async function importCsv(
 ): Promise<ImportOutcome> {
   const data = csvImportInputSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "shared");
     const wallet = await loadCsvWallet(tx, data.walletId);
     const { fileSha256, format, config, statement, unmappedDirection } = readCsvFile(wallet, data);
     if (unmappedDirection || statement?.directionError) {
@@ -869,8 +870,8 @@ function toTransactionRow(
 }
 
 /**
- * Writers of statement lines share this lock and the journal import takes it alone, both before the
- * fiscal year: a line saved while the entries are registered cannot slip into the carried period.
+ * Imports and syncs take this lock before checking duplicates or locking a wallet or fiscal year.
+ * Journal imports and cancellations take it exclusively so writers see the committed state.
  */
 export async function lockCarriedPeriod(tx: Tx, mode: "shared" | "exclusive") {
   await (mode === "shared"
@@ -1002,7 +1003,7 @@ async function cancellationBlockers(db: Db, id: string) {
 export async function cancelImportBatch(db: Db, id: string, reason: string, options: WriteOptions) {
   const note = z.string().trim().max(500).parse(reason);
   return runInTransaction(db, async (tx) => {
-    await lockCarriedPeriod(tx, "shared");
+    await lockCarriedPeriod(tx, "exclusive");
     await tx.$queryRaw`SELECT id FROM import_batch WHERE id = ${id} FOR UPDATE`;
     const batch = await tx.importBatch.findUnique({
       where: { id },

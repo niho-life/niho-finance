@@ -2,7 +2,17 @@
 
 import Link from "next/link";
 import { useEffect, useEffectEvent } from "react";
+import type { SettledStatement } from "../actions";
 import { ruleSuggestionHref } from "../../settings/rules/rule-values";
+
+export function undoGroup({ entry, transactionIds }: SettledStatement) {
+  const [id] = transactionIds;
+  return id ? { id, ids: transactionIds, journalEntryId: entry?.id ?? null } : null;
+}
+
+export function skippedUndoMessage(count: number) {
+  return `${count} 件は登録が変わったため取り消していません`;
+}
 
 const DURATION_MS = 5_000;
 
@@ -12,7 +22,7 @@ export interface UndoState {
   message: string;
   ruleSuggestionId?: string;
   /** One group per settle: the line acted on (reopened with 「登録直後の取消」) and every line settled. */
-  groups: { id: string; ids: string[] }[];
+  groups: { id: string; ids: string[]; journalEntryId: string | null }[];
 }
 
 /**

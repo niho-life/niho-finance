@@ -51,7 +51,7 @@ import { SplitDialog } from "./split-dialog";
 import { NihoAppSalesDialog } from "./niho-app-sales-dialog";
 import { StatementDocumentsSheet } from "./statement-documents";
 import { StatementRowView, type RowHandlers } from "./statement-row";
-import { UndoBar, type UndoState } from "./undo-bar";
+import { UndoBar, undoGroup, skippedUndoMessage, type UndoState } from "./undo-bar";
 
 type DialogState =
   | { kind: "edit"; rowId: string; focus: ChipField }
@@ -248,14 +248,8 @@ export function StatementsList({
         return;
       }
       hide(result.data.transactionIds);
-      const [first] = result.data.transactionIds;
-      if (first) {
-        showUndo(
-          message(result.data),
-          [{ id: first, ids: result.data.transactionIds }],
-          result.data.ruleSuggestionId,
-        );
-      }
+      const group = undoGroup(result.data);
+      if (group) showUndo(message(result.data), [group], result.data.ruleSuggestionId);
       router.refresh();
     });
   }
@@ -447,10 +441,15 @@ export function StatementsList({
     enqueue(async () => {
       const reversals: number[] = [];
       const reopened: string[] = [];
+      let skippedCount = 0;
       let failure: string | null = null;
       for (const group of state.groups) {
-        const result = await reopenStatementAction(group.id, { reason: UNDO_REASON });
+        const result = await reopenStatementAction(group.id, {
+          reason: UNDO_REASON,
+          expectedJournalEntryId: group.journalEntryId,
+        });
         if (result.ok) {
+          skippedCount += result.data.skippedCount;
           reopened.push(...result.data.reopenedIds);
           if (result.data.reversal) reversals.push(result.data.reversal.no);
         } else {
@@ -458,10 +457,14 @@ export function StatementsList({
         }
       }
       unhide(state.groups.flatMap((group) => group.ids));
-      if (failure) toast(failure, { tone: "error" });
-      else if (reversals.length > 0) {
-        toast(`取り消しました（反対仕訳 ${reversals.map(entryNo).join("・")}）`);
-      } else toast("取り消しました");
+      const messages: string[] = [];
+      if (reopened.length > 0) {
+        const detail = reversals.length ? `（反対仕訳 ${reversals.map(entryNo).join("・")}）` : "";
+        messages.push(`取り消しました${detail}`);
+      }
+      if (skippedCount > 0) messages.push(skippedUndoMessage(skippedCount));
+      if (failure) messages.push(failure);
+      toast(messages.join("。"), { tone: failure ? "error" : "default" });
       const [first] = reopened;
       if (first) focusRow(first);
       router.refresh();
@@ -572,8 +575,8 @@ export function StatementsList({
           if (result.ok) {
             ruleSuggestionId = result.data.ruleSuggestionId ?? ruleSuggestionId;
             for (const id of result.data.transactionIds) done.add(id);
-            const [first] = result.data.transactionIds;
-            if (first) groups.push({ id: first, ids: result.data.transactionIds });
+            const group = undoGroup(result.data);
+            if (group) groups.push(group);
             hide(result.data.transactionIds);
           } else {
             failures.set(row.id, result);
@@ -941,13 +944,8 @@ export function StatementsList({
               setErrors((current) => without(current, [dialogRow.id]));
               hide(ids);
               focusRow(next);
-              const [first] = ids;
-              if (first)
-                showUndo(
-                  registered(result.data),
-                  [{ id: first, ids }],
-                  result.data.ruleSuggestionId,
-                );
+              const group = undoGroup(result.data);
+              if (group) showUndo(registered(result.data), [group], result.data.ruleSuggestionId);
               router.refresh();
             }
             return result;

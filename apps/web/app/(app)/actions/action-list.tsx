@@ -42,7 +42,12 @@ import { SplitDialog } from "../statements/_components/split-dialog";
 import { RuleSheet } from "../settings/rules/rule-sheet";
 import { emptyRuleValues } from "../settings/rules/rule-values";
 import { StatementDocumentsSheet } from "../statements/_components/statement-documents";
-import { UndoBar, type UndoState } from "../statements/_components/undo-bar";
+import {
+  UndoBar,
+  undoGroup,
+  skippedUndoMessage,
+  type UndoState,
+} from "../statements/_components/undo-bar";
 import { EvidenceReview } from "./evidence-review";
 
 const KIND_LABELS: Record<ActionItem["kind"], [string, NavIconName]> = {
@@ -263,7 +268,6 @@ export function ActionList({
 
   function settle(
     item: ActionItem,
-    row: ClientStatementRow,
     operation: () => Promise<ActionResult<SettledStatement>>,
     message: string,
   ) {
@@ -271,11 +275,13 @@ export function ActionList({
     focus(item.key);
     void perform(item, operation, (data) => {
       remove(item, data.transactionIds);
+      const group = undoGroup(data);
+      if (!group) return;
       setUndo({
         key: ++undoKey.current,
         message,
         ...(data.ruleSuggestionId ? { ruleSuggestionId: data.ruleSuggestionId } : {}),
-        groups: [{ id: row.id, ids: data.transactionIds }],
+        groups: [group],
       });
     });
   }
@@ -283,19 +289,13 @@ export function ActionList({
   function register(item: ActionItem, row: ClientStatementRow, draft: RowDraft) {
     settle(
       item,
-      row,
       () => registerStatementAction(row.id, registerInput(row, draft)),
       "明細を登録しました",
     );
   }
 
   function ignore(item: ActionItem, row: ClientStatementRow, reason = "", ruleId = "") {
-    settle(
-      item,
-      row,
-      () => ignoreStatementAction(row.id, { reason, ruleId }),
-      "明細を無視しました",
-    );
+    settle(item, () => ignoreStatementAction(row.id, { reason, ruleId }), "明細を無視しました");
   }
 
   function transfer(
@@ -307,7 +307,6 @@ export function ActionList({
   ) {
     settle(
       item,
-      row,
       () => transferStatementAction(row.id, transferInput(row, draft, counterpart, fee)),
       "振替を登録しました",
     );
@@ -408,11 +407,17 @@ export function ActionList({
     writing.current = true;
     setBusy(true);
     try {
-      const result = await reopenStatementAction(group.id, { reason: "登録直後の取消" }).catch(
-        () => null,
-      );
+      const result = await reopenStatementAction(group.id, {
+        reason: "登録直後の取消",
+        expectedJournalEntryId: group.journalEntryId,
+      }).catch(() => null);
       if (!result?.ok) {
         toast(result?.error ?? UNCERTAIN, { tone: "error" });
+        return;
+      }
+      if (result.data.skippedCount) {
+        toast(skippedUndoMessage(result.data.skippedCount));
+        router.refresh();
         return;
       }
       const ids = new Set(result.data.reopenedIds.map((id) => `statement:${id}`));
@@ -793,11 +798,13 @@ export function ActionList({
               const ids = result.data.transactionIds;
               closeDialog();
               remove(dialog.item, ids);
-              setUndo({
-                key: ++undoKey.current,
-                message: "明細を分割して記録しました",
-                groups: [{ id: dialog.row.id, ids }],
-              });
+              const group = undoGroup(result.data);
+              if (group)
+                setUndo({
+                  key: ++undoKey.current,
+                  message: "明細を分割して記録しました",
+                  groups: [group],
+                });
               router.refresh();
             }
             return result;

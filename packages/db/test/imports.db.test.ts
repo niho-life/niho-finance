@@ -106,6 +106,60 @@ describe.skipIf(!hasTestDatabase)("imports repository", () => {
     stripeId = idOf("Stripe platform");
   });
 
+  it("取消中の再取込は確定まで待ち、同じ明細 ID を一度だけ登録する", async () => {
+    const wallet = await createWallet(
+      prisma,
+      { name: "取消と再取込の銀行", kind: "bank" },
+      { actor },
+    );
+    const input = {
+      walletId: wallet.id,
+      fileName: "a.csv",
+      format: "docomo_smtb" as const,
+      rememberFormat: false,
+    };
+    const shared = '"2026/11/29","取消と再取込","100","","900",""';
+    const first = await importCsv(prisma, { ...input, bytes: smtbFile(shared) }, { actor });
+    const original = await prisma.walletTransaction.findFirstOrThrow({
+      where: { importBatchId: first.batchId },
+    });
+    const second = {
+      ...input,
+      fileName: "b.csv",
+      bytes: smtbFile('"2026/11/30","追加","100","","800",""', shared),
+    };
+    let importing!: ReturnType<typeof importCsv>;
+    await prisma.$transaction(
+      async (tx) => {
+        await cancelImportBatch(tx, first.batchId!, "", { actor });
+        importing = importCsv(prisma, second, { actor });
+        importing.catch(() => undefined);
+        await expect
+          .poll(
+            async () => {
+              const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+          SELECT EXISTS (
+            SELECT 1 FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+          ) AS waiting`;
+              return row?.waiting;
+            },
+            { timeout: 5000 },
+          )
+          .toBe(true);
+      },
+      { timeout: 10000 },
+    );
+    const result = await importing;
+    expect(result).toMatchObject({ importedCount: 2, duplicateCount: 0 });
+    const active = await prisma.walletTransaction.findMany({
+      where: { walletId: wallet.id, externalId: original.externalId, cancelledAt: null },
+      select: { importBatchId: true },
+    });
+    expect(active).toEqual([{ importBatchId: result.batchId }]);
+  });
+
   it("取消は未処理・無視を履歴に残し、件数・残高・要対応・学習・重複判定から外す", async () => {
     const wallet = await createWallet(prisma, { name: "取消テスト銀行", kind: "bank" }, { actor });
     const input = {

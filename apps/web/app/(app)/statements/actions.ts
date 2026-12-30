@@ -155,6 +155,7 @@ export async function ignoreStatementAction(
 
 export interface ReopenedStatement {
   reopenedIds: string[];
+  skippedCount: number;
   /** The reversal that cancelled the entry; `null` when nothing was voided (無視・照合). */
   reversal: { no: number; entryDate: CalendarDate } | null;
 }
@@ -176,6 +177,7 @@ export async function reopenStatementAction(
       ),
     (result) => ({
       reopenedIds: result.reopenedIds,
+      skippedCount: result.skippedCount ?? 0,
       reversal: result.reversal
         ? { no: result.reversal.no, entryDate: result.reversal.entryDate }
         : null,

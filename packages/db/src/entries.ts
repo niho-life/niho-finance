@@ -43,6 +43,7 @@ import {
   type AccountKind,
   type CalendarDate,
   type ConsumptionTaxMethod,
+  type EntryAccount,
   type EntryKind,
   type EntryStatus,
   type FiscalYearStatus,
@@ -1275,6 +1276,22 @@ export function inclusiveCorrectionTax(
   return { amount, taxAmount };
 }
 
+export function bulkTaxFitsAccount(
+  account: Omit<EntryAccount, "name">,
+  direction: TaxDirection,
+  walletAccountIds: ReadonlySet<string>,
+): boolean {
+  if (direction === "none") return true;
+  if (direction === "sales") return allowedSimpleEntryAccount(account, "income", walletAccountIds);
+  if (!allowedSimpleEntryAccount(account, "expense", walletAccountIds)) return false;
+  // 支出には返済も含む。仕入の対象は費用と、仕入を既定に持つ資産だけ。
+  return (
+    account.kind === "expense" ||
+    (account.kind === "asset" &&
+      getTaxCategory(account.defaultTaxCategoryCode ?? "na")?.direction === "purchase")
+  );
+}
+
 async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionSchema>) {
   if (new Set(input.ids).size !== input.ids.length) {
     throw new SettingsError("同じ取引が複数選ばれています。選択をやり直してください");
@@ -1288,7 +1305,15 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
       lines: {
         orderBy: { lineNo: "asc" },
         include: {
-          account: { select: { code: true, kind: true } },
+          account: {
+            select: {
+              id: true,
+              code: true,
+              kind: true,
+              isCashLike: true,
+              defaultTaxCategoryCode: true,
+            },
+          },
           taxCategory: { select: { name: true, direction: true } },
           memoTags: { select: { memoTagId: true } },
         },
@@ -1302,7 +1327,7 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
   }
   const { change } = input;
   const changesTax = change.kind === "tax" || change.kind === "account";
-  const [destination, taxRules, taxAccounts] = await Promise.all([
+  const [destination, taxRules, taxAccounts, wallets] = await Promise.all([
     change.kind === "account"
       ? db.account.findFirst({
           where: { id: change.to, isActive: true },
@@ -1325,7 +1350,11 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
           select: { code: true, id: true },
         })
       : [],
+    change.kind === "tax"
+      ? db.wallet.findMany({ select: { accountId: true, isActive: true } })
+      : [],
   ]);
+  const walletAccountIds = walletAccountIdsOf(wallets);
   const taxAccountsByCode = new Map(taxAccounts.map(({ code, id }) => [code, id]));
   if (!destination) throw new SettingsError("変更先を選び直してください");
   const account = "defaultTaxCategory" in destination ? destination : null;
@@ -1388,15 +1417,7 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
         if (!taxCategory) throw new SettingsError("対象外の税区分が設定されていません");
         if (
           change.kind === "tax" &&
-          taxCategory.direction !== "none" &&
-          line.taxCategory.direction !== "none" &&
-          line.taxCategory.direction !== taxCategory.direction
-        )
-          throw new SettingsError("売上・仕入の区分不一致");
-        if (
-          change.kind === "tax" &&
-          line.taxCategoryCode === "na" &&
-          !PROFIT_AND_LOSS.has(line.account.kind)
+          !bulkTaxFitsAccount(line.account, taxCategory.direction, walletAccountIds)
         )
           return entryLine;
         const split =

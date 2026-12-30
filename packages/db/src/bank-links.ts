@@ -49,6 +49,8 @@ import {
   finishImportBatch,
   getImportBatch,
   insertWalletTransactions,
+  lockCarriedPeriod,
+  storedExternalIds,
   type ImportBatchSummary,
   type ImportOptions,
   type ImportOutcome,
@@ -1108,42 +1110,6 @@ export async function syncBankWallet(
   const rowCount = drafts.length + failures.length;
   const warnings = checkBalanceContinuity(drafts, null);
 
-  // Stored before (by itemKey), then tied to the lines from elsewhere of the same day and amount.
-  const firsts = new Map<string, WalletTransactionDraft>();
-  for (const line of drafts) if (!firsts.has(line.externalId)) firsts.set(line.externalId, line);
-  const stored = new Set(
-    firsts.size === 0
-      ? []
-      : (
-          await db.walletTransaction.findMany({
-            where: {
-              cancelledAt: null,
-              walletId: wallet.id,
-              externalId: { in: [...firsts.keys()] },
-            },
-            select: { externalId: true },
-          })
-        ).map((row) => row.externalId),
-  );
-  const unseen = [...firsts.values()].filter((line) => !stored.has(line.externalId));
-  const existing =
-    unseen.length === 0
-      ? []
-      : await db.walletTransaction.findMany({
-          where: {
-            cancelledAt: null,
-            walletId: wallet.id,
-            txnDate: { in: [...new Set(unseen.map((line) => line.txnDate))].map(toDbDate) },
-            OR: [{ importBatchId: null }, { importBatch: { source: { not: "api" } } }],
-          },
-          select: { txnDate: true, amount: true },
-        });
-  const { insert, matched } = matchExistingLines(
-    unseen,
-    existing.map((row) => ({ txnDate: fromDbDate(row.txnDate), amount: row.amount })),
-  );
-  const knownDuplicates = drafts.length - unseen.length + matched.length;
-
   let balance: { amount: Money; date: CalendarDate } | null = null;
   try {
     balance = readBalance(await connection.api.getBalance(accountId));
@@ -1155,6 +1121,7 @@ export async function syncBankWallet(
   const baseDate = isCalendarDate(fetched.baseDate) ? fetched.baseDate : period.to;
   const nextThrough = syncedThrough !== null && syncedThrough > baseDate ? syncedThrough : baseDate;
   return runInTransaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "shared");
     // The lines were fetched for `accountId`. A connect or a disconnect (another tab, the job) may
     // have changed the wallet's link while the bank answered: under the same lock as those, store
     // nothing unless the wallet is still connected to that account, so another account's lines
@@ -1182,6 +1149,29 @@ export async function syncBankWallet(
         error: LINK_CHANGED,
       } satisfies ImportOutcome;
     }
+    // Stored before (by itemKey), then tied to the lines from elsewhere of the same day and amount.
+    const firsts = new Map<string, WalletTransactionDraft>();
+    for (const line of drafts) if (!firsts.has(line.externalId)) firsts.set(line.externalId, line);
+    const stored = await storedExternalIds(tx, wallet.id, [...firsts.keys()]);
+    const unseen = [...firsts.values()].filter((line) => !stored.has(line.externalId));
+    const existing =
+      unseen.length === 0
+        ? []
+        : await tx.walletTransaction.findMany({
+            where: {
+              cancelledAt: null,
+              walletId: wallet.id,
+              txnDate: { in: [...new Set(unseen.map((line) => line.txnDate))].map(toDbDate) },
+              OR: [{ importBatchId: null }, { importBatch: { source: { not: "api" } } }],
+            },
+            select: { txnDate: true, amount: true },
+          });
+    const { insert, matched } = matchExistingLines(
+      unseen,
+      existing.map((row) => ({ txnDate: fromDbDate(row.txnDate), amount: row.amount })),
+    );
+    const knownDuplicates = drafts.length - unseen.length + matched.length;
+
     let batchId: string | null = null;
     let created: string[] = [];
     let carriedCount = 0;

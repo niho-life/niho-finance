@@ -25,6 +25,8 @@ import { newId } from "./ids";
 import {
   finishImportBatch,
   insertWalletTransactions,
+  lockCarriedPeriod,
+  storedExternalIds,
   latestImportBatch,
   type ImportBatchSummary,
   type ImportOptions,
@@ -427,25 +429,17 @@ export async function syncStripeWallet(
     rows.push(...converted.rows);
   }
   const syncCursor = laterCursor(cursor, fetched.newest);
-  // The overlap re-reads lines the wallet has: a batch is recorded only when something is new
-  // (a line or a failure), so the daily sync does not fill the history with 「新規 0」.
-  const stored = new Set(
-    rows.length === 0
-      ? []
-      : (
-          await db.walletTransaction.findMany({
-            where: {
-              cancelledAt: null,
-              walletId: wallet.id,
-              externalId: { in: rows.map((row) => row.externalId) },
-            },
-            select: { externalId: true },
-          })
-        ).map((row) => row.externalId),
-  );
-  const hasNewLines = rows.some((row) => !stored.has(row.externalId));
-
   return runInTransaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "shared");
+    // The overlap re-reads lines the wallet has: a batch is recorded only when something is new
+    // (a line or a failure), so the daily sync does not fill the history with 「新規 0」.
+    const stored = await storedExternalIds(
+      tx,
+      wallet.id,
+      rows.map((row) => row.externalId),
+    );
+    const hasNewLines = rows.some((row) => !stored.has(row.externalId));
+
     let batchId: string | null = null;
     let created: string[] = [];
     let carriedCount = 0;

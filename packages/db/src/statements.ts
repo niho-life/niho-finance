@@ -1268,6 +1268,8 @@ export async function ignoreWalletTransaction(
 }
 
 export interface ReopenResult {
+  /** A stale undo leaves the current settlement in place. */
+  skippedCount?: number;
   /** The lines back to pending (both lines of a transfer pair). */
   reopenedIds: string[];
   /** The reversal that cancelled the entry; `null` when nothing was voided. */
@@ -1304,6 +1306,12 @@ export async function reopenWalletTransaction(
       : [];
     const rows = await lockRows(tx, [id, ...siblings.map((sibling) => sibling.id)]);
     const row = requireRow(rows, id);
+    if (
+      data.expectedJournalEntryId !== undefined &&
+      row.journalEntryId !== data.expectedJournalEntryId
+    ) {
+      return { reopenedIds: [], reversal: null, skippedCount: 1 };
+    }
     if (row.category === NIHO_APP_SALES_CATEGORY) {
       throw new SettingsError("売上集計の訂正は、NIHO アプリの元の記録を修正して同期してください");
     }
