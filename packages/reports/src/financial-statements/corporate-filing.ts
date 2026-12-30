@@ -1,9 +1,10 @@
 import {
   corporateTaxRates,
+  isTokyoWard,
+  type LocalTaxSetting,
   countMonths,
   estimateCorporateTax,
-  LOSS_CARRYFORWARD_YEARS,
-  yearsBefore,
+  isLossUsable,
   type CalendarDate,
   type CorporateTaxEstimate,
 } from "@niho-finance/ledger";
@@ -90,11 +91,12 @@ function filingLosses(
   isFounding: boolean,
 ) {
   const available = inputs.priorLosses ?? previous?.carriedLosses ?? (isFounding ? [] : null);
-  const cutoff = yearsBefore(period.startDate, LOSS_CARRYFORWARD_YEARS);
   let room = beforeLoss === null ? null : positive(beforeLoss);
   const losses =
     available
-      ?.filter((item) => item.startDate >= cutoff && item.endDate < period.startDate)
+      ?.filter(
+        (item) => isLossUsable(item.startDate, period.startDate) && item.endDate < period.startDate,
+      )
       .sort((a, b) => a.startDate.localeCompare(b.startDate)) ?? [];
   const used = losses.map((loss) => {
     const remaining = BigInt(loss.remaining);
@@ -226,8 +228,10 @@ function previousTaxSections(
   period: FinancialStatementsReport["fiscalYear"],
   previous: FinancialStatementsReport["previousFiscalYear"],
   prior: CorporateFilingInputs | null,
-  localScope: boolean,
+  local: LocalTaxSetting | undefined,
 ) {
+  const localScope = !!local?.prefecture.name && !!local.municipality.name;
+  const tokyo = local && isTokyoWard(local);
   const months = previous ? BigInt(countMonths(previous.startDate, previous.endDate)) : null;
   const calc = (key: FilingTaxKey) => {
     const amount = readFilingAmount(prior?.finalTaxes?.[key]);
@@ -246,6 +250,10 @@ function previousTaxSections(
   const due = (key: FilingTaxKey) =>
     missing ? "資料なし" : required ? calc(key) : required === null ? null : 0n;
   const localDue = (key: FilingTaxKey) => (localScope ? due(key) : null);
+  const flat = (key: "prefecture" | "municipality") =>
+    localScope && required
+      ? floor100(local[key].perCapitaAnnual / 2n)
+      : localDue(key === "prefecture" ? "prefectureFlat" : "municipalityFlat");
   const prev = (key: FilingTaxKey) =>
     missing ? "資料なし" : readFilingAmount(prior?.finalTaxes?.[key]);
   return [
@@ -264,34 +272,33 @@ function previousTaxSections(
     ]),
     form(
       "interim-prefecture",
-      "第六号の三様式 道府県の予定申告",
+      tokyo ? "第六号の三様式 都の予定申告" : "第六号の三様式 道府県の予定申告",
       [
-        filingRow("④", "道府県民税 法人税割", localDue("prefecture"), CALC),
         filingRow(
-          "⑥",
-          "道府県民税 均等割",
-          localScope && required ? 10_000n : localDue("prefectureFlat"),
+          "④",
+          tokyo ? "都民税 法人税割" : "道府県民税 法人税割",
+          localDue("prefecture"),
           CALC,
         ),
+        filingRow("⑥", tokyo ? "都民税 均等割" : "道府県民税 均等割", flat("prefecture"), CALC),
         filingRow("⑳", "事業税 所得割", localDue("enterprise"), CALC),
         filingRow("㉕", "特別法人事業税", localDue("specialEnterprise"), CALC),
       ],
       PREFECTURE_FORMS_URL,
     ),
-    form(
-      "interim-municipality",
-      "第二十号の三様式 市町村の予定申告",
-      [
-        filingRow("④", "市町村民税 法人税割", localDue("municipality"), CALC),
-        filingRow(
-          "⑥",
-          "市町村民税 均等割",
-          localScope && required ? 25_000n : localDue("municipalityFlat"),
-          CALC,
-        ),
-      ],
-      MUNICIPAL_FORMS_URL,
-    ),
+    ...(tokyo
+      ? []
+      : [
+          form(
+            "interim-municipality",
+            "第二十号の三様式 市町村の予定申告",
+            [
+              filingRow("④", "市町村民税 法人税割", localDue("municipality"), CALC),
+              filingRow("⑥", "市町村民税 均等割", flat("municipality"), CALC),
+            ],
+            MUNICIPAL_FORMS_URL,
+          ),
+        ]),
   ];
 }
 
@@ -384,6 +391,7 @@ export function buildCorporateFiling(
           period,
           pretaxIncome: beforeLoss,
           lossCarryforward: loss.deduction,
+          local: source.company.localTax,
         });
   const moneyLine = (key: CorporateTaxEstimate["lines"][number]["key"]) =>
     estimate?.lines.find((line) => line.key === key);
@@ -597,60 +605,76 @@ export function buildCorporateFiling(
 
   const localTax = (key: CorporateTaxEstimate["lines"][number]["key"], scope: boolean) =>
     scope ? (moneyLine(key)?.amount ?? null) : null;
-  const localScope = /鎌倉市/.test(source.company.address ?? "");
+  const settings = source.company.localTax;
+  const localScope = !!settings?.prefecture.name && !!settings.municipality.name;
+  const tokyo = settings && isTokyoWard(settings);
   const prefecture = localTax("prefecture_tax", localScope);
   const municipality = localTax("municipal_tax", localScope);
   const local = [
     form(
       "prefecture",
-      "第六号様式 道府県民税・事業税",
+      tokyo ? "第六号様式 都民税・事業税" : "第六号様式 道府県民税・事業税",
       [
         filingRow(
           "⑤",
-          "県民税 法人税割の課税標準",
+          tokyo ? "都民税 法人税割の課税標準" : "県民税 法人税割の課税標準",
           localScope ? (moneyLine("prefecture_tax")?.base ?? null) : null,
           "別表一・地方税の端数処理",
         ),
-        filingRow("⑬", "道府県民税 法人税割", prefecture, CALC),
+        filingRow("⑬", tokyo ? "都民税 法人税割" : "道府県民税 法人税割", prefecture, CALC),
         filingRow(
           "⑰",
           "均等割の対象月数",
           localScope && estimate ? String(estimate.localMonths) : null,
           "会計期間",
         ),
-        filingRow("⑱", "道府県民税 均等割", localTax("prefecture_per_capita", localScope), CALC),
+        filingRow(
+          "⑱",
+          tokyo ? "都民税 均等割" : "道府県民税 均等割",
+          localTax("prefecture_per_capita", localScope),
+          CALC,
+        ),
         filingRow("㉜", "事業税 所得割", localTax("enterprise_tax", localScope), CALC),
         filingRow("55", "特別法人事業税", localTax("special_enterprise_tax", localScope), CALC),
       ],
       PREFECTURE_FORMS_URL,
     ),
-    form(
-      "municipality",
-      "第二十号様式 市町村民税",
-      [
-        filingRow(
-          "⑤（課税標準）",
-          "市民税 法人税割の課税標準",
-          localScope ? (moneyLine("municipal_tax")?.base ?? null) : null,
-          "別表一・地方税の端数処理",
-        ),
-        filingRow("⑫", "市町村民税 法人税割", municipality, CALC),
-        filingRow(
-          "⑯",
-          "均等割の対象月数",
-          localScope && estimate ? String(estimate.localMonths) : null,
-          "会計期間",
-        ),
-        filingRow("⑰", "市町村民税 均等割", localTax("municipal_per_capita", localScope), CALC),
-      ],
-      MUNICIPAL_FORMS_URL,
-    ),
+    ...(tokyo
+      ? []
+      : [
+          form(
+            "municipality",
+            "第二十号様式 市町村民税",
+            [
+              filingRow(
+                "⑤（課税標準）",
+                "市民税 法人税割の課税標準",
+                localScope ? (moneyLine("municipal_tax")?.base ?? null) : null,
+                "別表一・地方税の端数処理",
+              ),
+              filingRow("⑫", "市町村民税 法人税割", municipality, CALC),
+              filingRow(
+                "⑯",
+                "均等割の対象月数",
+                localScope && estimate ? String(estimate.localMonths) : null,
+                "会計期間",
+              ),
+              filingRow(
+                "⑰",
+                "市町村民税 均等割",
+                localTax("municipal_per_capita", localScope),
+                CALC,
+              ),
+            ],
+            MUNICIPAL_FORMS_URL,
+          ),
+        ]),
   ];
   return {
     sections: [...national, ...adjustments, ...local],
     adjustments,
     local,
-    intermediate: previousTaxSections(period, statements.previousFiscalYear, previous, localScope),
+    intermediate: previousTaxSections(period, statements.previousFiscalYear, previous, settings),
     mealEntries: entries
       .filter(
         ({ entry, entertainment }) =>

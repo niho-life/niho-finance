@@ -441,6 +441,7 @@ function assertBookOnlyPurchases(
       gross: grossByPurchase.get(purchaseKey(line)) ?? line.amount,
       taxable,
       smallEligible,
+      missingBefore: !!assessment?.missingBefore,
     });
     if (message) errors.push({ code: "BOOK_ONLY_PURCHASE_INELIGIBLE", message, lineIndex });
   }

@@ -155,6 +155,9 @@ describe("book-only purchase exceptions", () => {
 
   it("enforces the gross limits and last day of the small purchase rule", () => {
     expect(bookOnlyPurchaseProblem(small, input)).toBeNull();
+    expect(
+      bookOnlyPurchaseProblem(small, { ...input, smallEligible: false, missingBefore: true }),
+    ).toBe("少額特例の対象か判定できません。設定 › 会計期間 の導入前の期を入力してください");
     expect(bookOnlyPurchaseProblem(small, { ...input, gross: 10_000n })).toContain("10,000円未満");
     expect(bookOnlyPurchaseProblem(small, { ...input, date: "2029-10-01" })).not.toBeNull();
     expect(bookOnlyPurchaseProblem(small, { ...input, taxable: false })).not.toBeNull();

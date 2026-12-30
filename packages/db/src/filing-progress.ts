@@ -8,6 +8,8 @@ import {
   FILING_RECEIPTS,
   FILING_TASK_GROUPS,
   filingCsv,
+  filingReceipts,
+  filingTaskGroups,
   type FilingReceiptKey,
   type FilingTaskKey,
 } from "@niho-finance/reports";
@@ -121,9 +123,11 @@ export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
     .digest("hex");
   const progress = stateSchema.parse(year.filingProgress ?? {});
   const preparation = await filingPreparation(db);
-  const scopes = FILING_RECEIPTS.filter(
-    (receipt) => receipt.key !== "consumption" || consumption !== null,
-  );
+  const filingScope = {
+    municipality: data.filing.sections.some((section) => section.id === "municipality"),
+    consumption: consumption !== null,
+  };
+  const scopes = filingReceipts(filingScope);
   const documents = await db.document.findMany({
     where: {
       id: { in: Object.values(progress.receipts).map((record) => record.documentId) },
@@ -143,6 +147,7 @@ export async function loadFilingWorkflow(db: Db, fiscalYearId: string) {
     closed: year.status === "closed",
     preparation,
     progress,
+    groups: filingTaskGroups(filingScope),
     receipts,
     consumption,
     overview,
@@ -218,11 +223,10 @@ export async function saveFilingWorkflow(
         next.method = change.method;
         break;
       case "task": {
-        const group = FILING_TASK_GROUPS.find((section) =>
+        const group = workflow.groups.find((section) =>
           section.tasks.some((task) => task.key === change.key),
         );
-        if (!group || (group.key === "consumption" && !workflow.hasConsumption))
-          throw new SettingsError("この期に該当する手順を選んでください");
+        if (!group) throw new SettingsError("この期に該当する手順を選んでください");
         if (change.checked && change.key.endsWith("-send") && !workflow.approvalDate) {
           throw new SettingsError(
             "計算書類の承認日を決算書の設定に記録してから署名・送信してください",
@@ -249,7 +253,7 @@ export async function saveFilingWorkflow(
           );
         }
         const scope = workflow.receipts.find((item) => item.key === change.key);
-        const group = FILING_TASK_GROUPS.find((item) => item.key === scope?.group);
+        const group = workflow.groups.find((item) => item.key === scope?.group);
         const last = group?.tasks.at(-1);
         if (!scope || !last || !stillCurrent(progress, last.key, revision)) {
           throw new SettingsError("署名・送信を済ませてから、受信通知を保存してください");

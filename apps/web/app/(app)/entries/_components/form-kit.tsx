@@ -2,6 +2,7 @@
 
 import type { EntryFormAccount, EntryFormFiscalYear, EntryFormOptions } from "@niho-finance/db";
 import {
+  SMALL_PURCHASE_MISSING_BEFORE,
   bookOnlyPurchase,
   bookOnlyPurchaseProblem,
   CHART_TEMPLATE,
@@ -150,7 +151,10 @@ export function TaxCategoryOptions({
   });
 
   function disabled(code: string): boolean {
-    if (!bookOnlyPurchase(code) || !bookOnly || code === bookOnly.selected) return false;
+    if (!bookOnlyPurchase(code) || !bookOnly) return false;
+    if (bookOnly.year?.bookOnlyMissingBefore && bookOnlyPurchase(code)?.reason.key === "small")
+      return true;
+    if (code === bookOnly.selected) return false;
     const { date, year, gross } = bookOnly;
     if (!year || !isCalendarDate(date)) return true;
     return (
@@ -172,6 +176,9 @@ export function TaxCategoryOptions({
         if (inGroup.length === 0) return null;
         return (
           <optgroup key={direction} label={TAX_DIRECTION_LABELS[direction]}>
+            {direction === "purchase" && bookOnly?.year?.bookOnlyMissingBefore && (
+              <option disabled>{SMALL_PURCHASE_MISSING_BEFORE}</option>
+            )}
             {inGroup.map((category) => (
               <option key={category.code} value={category.code} disabled={disabled(category.code)}>
                 {category.isActive ? category.name : `${category.name}（無効）`}

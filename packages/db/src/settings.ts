@@ -4,6 +4,11 @@
  * one transaction and appends to the audit log. Nothing is deleted: rows are deactivated instead.
  */
 import {
+  STANDARD_LOCAL_TAX,
+  firstFiscalYear,
+  isTokyoWard,
+  addDays,
+  type LocalTaxSetting,
   bookOnlyPurchase,
   CHART_TEMPLATE,
   isAddedStandardAccount,
@@ -51,10 +56,10 @@ import type {
   Company,
   MemoTag,
   Partner,
-  Prisma,
   Segment,
   TaxRateRule as TaxRateRuleRow,
 } from "./prisma";
+import { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { isUniqueViolation, SettingsError } from "./errors";
@@ -64,6 +69,9 @@ import {
   accountCreateSchema,
   accountUpdateSchema,
   activeToggleSchema,
+  preBookTaxSchema,
+  localTaxSchema,
+  type PreBookTax,
   companyInputSchema,
   firstFiscalYearSchema,
   fiscalYearUpdateSchema,
@@ -117,6 +125,22 @@ function hasChanges(row: object, patch: object): boolean {
   });
 }
 
+/** The periods of `preBookTax` agree with each other and with the founding date. */
+function assertPreBookPeriods({ years, losses }: PreBookTax, founded: CalendarDate): void {
+  const periods: FiscalYearPeriod[] = [...years, ...losses];
+  if (periods.some((period) => period.startDate < founded))
+    throw new SettingsError("導入前の期の開始日を設立日以後にしてください");
+  if (years.some((year) => year.no === 1 && year.startDate !== founded))
+    throw new SettingsError("第 1 期の開始日は設立日にしてください");
+  for (const loss of losses) {
+    const year = years.find(
+      (value) => value.startDate <= loss.endDate && loss.startDate <= value.endDate,
+    );
+    if (year && (year.startDate !== loss.startDate || year.endDate !== loss.endDate))
+      throw new SettingsError(`繰越欠損金の事業年度を第 ${year.no} 期の期間とそろえてください`);
+  }
+}
+
 async function audit(
   tx: Tx,
   options: WriteOptions,
@@ -135,7 +159,22 @@ function rethrowUnique(error: unknown, message: string, field: string): never {
 // Company (事業所)
 // ---------------------------------------------------------------------------
 
+export function readLocalTax(value: Company["localTax"]): LocalTaxSetting {
+  if (value === null) return STANDARD_LOCAL_TAX;
+  const { prefecture, municipality } = localTaxSchema.parse(value);
+  return {
+    prefecture: { ...prefecture, perCapitaAnnual: BigInt(prefecture.perCapitaAnnual) },
+    municipality: { ...municipality, perCapitaAnnual: BigInt(municipality.perCapitaAnnual) },
+  };
+}
+
+export function readPreBookTax(value: Company["preBookTax"]): PreBookTax {
+  return value === null ? { years: [], losses: [] } : preBookTaxSchema.parse(value);
+}
+
 export interface CompanySettings {
+  localTax: LocalTaxSetting;
+  preBookTax: PreBookTax;
   id: string;
   name: string;
   nameKana: string | null;
@@ -155,6 +194,8 @@ export interface CompanySettings {
 function toCompanySettings(row: Company): CompanySettings {
   return {
     id: row.id,
+    localTax: readLocalTax(row.localTax),
+    preBookTax: readPreBookTax(row.preBookTax),
     name: row.name,
     nameKana: row.nameKana,
     representative: row.representative,
@@ -263,6 +304,8 @@ export async function updateCompany(
         field: "foundedOn",
       });
     }
+    if (foundingChanged && current.preBookTax)
+      assertPreBookPeriods(readPreBookTax(current.preBookTax), fromDbDate(data.foundedOn));
     if (!hasChanges(current, data)) return toCompanySettings(current);
     const row = await tx.company.update({ where: { id: current.id }, data });
     await audit(tx, options, {
@@ -273,6 +316,77 @@ export async function updateCompany(
       after: companyAuditSnapshot(row),
     });
     return toCompanySettings(row);
+  });
+}
+
+export async function saveLocalTax(db: Db, input: unknown, options: WriteOptions) {
+  const value = localTaxSchema.parse(input);
+  const localTax = value.prefecture.name ? value : null;
+  if (localTax && isTokyoWard(localTax)) {
+    localTax.municipality = {
+      name: localTax.municipality.name,
+      perCapitaAnnual: "0",
+      corporateTaxRateBp: 0,
+    };
+  }
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    const company = await requireCompanyRow(tx);
+    const current = company.localTax && localTaxSchema.parse(company.localTax);
+    if (JSON.stringify(current) === JSON.stringify(localTax)) return;
+    await tx.company.update({
+      where: { id: company.id },
+      data: { localTax: localTax ?? Prisma.DbNull },
+    });
+    await audit(tx, options, {
+      action: "company.local_tax",
+      entity: "company",
+      entityId: company.id,
+      before: { localTax: company.localTax },
+      after: { localTax },
+    });
+  });
+}
+
+export async function savePreBookTax(db: Db, input: unknown, options: WriteOptions) {
+  const preBookTax = preBookTaxSchema.parse(input);
+  await runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    await lockSettings(tx, "fiscalYears");
+    const company = await requireCompanyRow(tx);
+    const first = firstFiscalYear(await listFiscalYears(tx));
+    const founded = fromDbDate(company.foundedOn);
+    if (!first || isFoundingYear(first, founded))
+      throw new SettingsError("導入前の期を登録できません");
+    const { years, losses } = preBookTax;
+    for (const period of [...years, ...losses]) {
+      if (
+        period.startDate < founded ||
+        period.endDate >= first.startDate ||
+        !checkFiscalYearPeriod(period).ok
+      )
+        throw new SettingsError("設立日から帳簿の最初の期の前日までの期間を確認してください");
+    }
+    years.sort((a, b) => b.no - a.no);
+    let next: { no: number; startDate: CalendarDate } = first;
+    for (const year of years) {
+      if (year.no !== next.no - 1 || addDays(year.endDate, 1) !== next.startDate)
+        throw new SettingsError("導入前の期は帳簿の最初の期から続く期間を入力してください");
+      next = year;
+    }
+    losses.sort((a, b) => a.startDate.localeCompare(b.startDate));
+    if (losses.some((loss, i) => i > 0 && losses[i - 1]!.endDate >= loss.startDate))
+      throw new SettingsError("繰越欠損金の事業年度が重なっています");
+    assertPreBookPeriods(preBookTax, founded);
+    if (JSON.stringify(readPreBookTax(company.preBookTax)) === JSON.stringify(preBookTax)) return;
+    await tx.company.update({ where: { id: company.id }, data: { preBookTax } });
+    await audit(tx, options, {
+      action: "company.pre_book_tax",
+      entity: "company",
+      entityId: company.id,
+      before: { preBookTax: company.preBookTax },
+      after: { preBookTax },
+    });
   });
 }
 

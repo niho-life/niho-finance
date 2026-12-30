@@ -3,6 +3,7 @@
 import type { ClosePreview, FiscalYearSettings } from "@niho-finance/db";
 import {
   ACCOUNTING_METHOD_LABELS,
+  TAXABLE_SALES_LIMIT,
   ACCOUNTING_METHODS,
   CONSUMPTION_TAX_METHOD_LABELS,
   CONSUMPTION_TAX_METHODS,
@@ -278,13 +279,30 @@ function TaxAssessmentDetails({
   return (
     <section className="grid gap-2 border-t border-border py-3 text-sm">
       <h3 className="font-semibold">第 {year.no} 期</h3>
-      {assessment.taxable === null ? (
-        <p>{missingAssessment(assessment.missingBefore)}</p>
+      {assessment.taxable === null && <p>{missingAssessment(assessment)}</p>}
+      {assessment.capital !== undefined && (
+        <p>期首の資本金 · {amount(assessment.capital)} · 帳簿</p>
+      )}
+      {assessment.capital !== undefined && assessment.capital >= TAXABLE_SALES_LIMIT && (
+        <p>期首の資本金が 1,000 万円以上のため、課税事業者です</p>
+      )}
+      {assessment.missingBasis ? (
+        assessment.taxable === null ? null : (
+          <p>
+            基準期間の売上が未入力です{" "}
+            <Link className="underline" href="/settings/fiscal-years/pre-book">
+              導入前の期を入力
+            </Link>
+          </p>
+        )
       ) : assessment.basis ? (
         <div>
           <p>基準期間 · {amount(assessment.basis.sales)}</p>
           {assessment.basis.ranges.map((range) => (
-            <p key={range.yearId}>{formatPeriod(range.startDate, range.endDate)}</p>
+            <p key={range.yearId}>
+              {formatPeriod(range.startDate, range.endDate)} ·{" "}
+              {range.preBookSales === undefined ? "帳簿" : "導入前の期の入力"}
+            </p>
           ))}
           {assessment.basis.months !== 12 ? (
             <p>
@@ -295,9 +313,15 @@ function TaxAssessmentDetails({
       ) : (
         <p>基準期間なし</p>
       )}
-      {assessment.taxable === null ? null : assessment.specific ? (
+      {assessment.missingSpecific ? null : assessment.specific ? (
         <div>
-          <p>特定期間 · {amount(assessment.specific.sales)}</p>
+          <p>
+            特定期間 · {amount(assessment.specific.sales)} ·{" "}
+            {assessment.specific.range.preBookSales === undefined ? "帳簿" : "導入前の期の入力"}
+          </p>
+          {assessment.specific.payroll !== null && assessment.specific.payroll !== undefined && (
+            <p>給与支払額 · {amount(assessment.specific.payroll)}</p>
+          )}
           <p>
             {formatPeriod(assessment.specific.range.startDate, assessment.specific.range.endDate)}
           </p>
@@ -330,8 +354,23 @@ function TaxAssessmentDetails({
   );
 }
 
-function missingAssessment(no: number) {
-  return `第 ${no} 期より前の売上が帳簿に無いため、判定できません。前の期の申告書で確かめてください`;
+function missingAssessment(assessment: ConsumptionTaxAssessment) {
+  return assessment.missingCapital ? (
+    <>
+      資本金の開始仕訳がまだ無いため、判定できません{" "}
+      <Link className="underline" href="/setup?step=opening">
+        資本金の開始仕訳を登録
+      </Link>
+    </>
+  ) : (
+    <>
+      第 {assessment.missingBefore}{" "}
+      期より前の売上が帳簿に無いため、判定できません。前の期の申告書で確かめてください{" "}
+      <Link className="underline" href="/settings/fiscal-years/pre-book">
+        導入前の期を入力
+      </Link>
+    </>
+  );
 }
 
 function FiscalYearRow({
@@ -408,6 +447,14 @@ function FiscalYearRow({
             開始残高
           </Link>
         )}
+        {first && !founding && (
+          <Link
+            className="mt-2 block text-sm font-bold underline underline-offset-4"
+            href="/settings/fiscal-years/pre-book"
+          >
+            導入前の期
+          </Link>
+        )}
         {canManage ? (
           <details className="mt-2 text-sm">
             <summary className="cursor-pointer text-xs text-muted">会計期間の設定</summary>
@@ -481,7 +528,7 @@ function FiscalYearRow({
         {assessment ? (
           <span className="mt-1 block text-xs text-muted">
             {assessment.taxable === null
-              ? missingAssessment(assessment.missingBefore)
+              ? missingAssessment(assessment)
               : `判定 · ${assessment.taxable ? "課税" : "免税"}（概算）`}
           </span>
         ) : null}
@@ -664,12 +711,11 @@ function NextFiscalYearSheet({
 export function FiscalYearsTable({
   fiscalYears,
   founding,
-  nextMissing,
+  nextAssessment,
   next,
   fiscalYearEndMonth,
   closeOptions,
   assessments,
-  nextTaxable,
   today,
   canManage,
   openNext,
@@ -679,14 +725,15 @@ export function FiscalYearsTable({
   openNext: boolean;
   fiscalYears: FiscalYearSettings[];
   founding: boolean;
-  nextMissing?: number;
+  nextAssessment: ConsumptionTaxAssessment | null;
   next: FiscalYearPeriod | null;
   assessments: Readonly<Record<string, ConsumptionTaxAssessment>>;
-  nextTaxable: boolean | null;
+
   fiscalYearEndMonth: number;
   /** The month ends each year can be closed through, by fiscal year id (`listCloseOptions`). */
   closeOptions: Readonly<Record<string, readonly CalendarDate[]>>;
 }) {
+  const nextTaxable = nextAssessment?.taxable ?? null;
   const [creating, setCreating] = useState(openNext);
   const last = fiscalYears[fiscalYears.length - 1];
   const years = [...fiscalYears].reverse();
@@ -740,7 +787,6 @@ export function FiscalYearsTable({
       {assessedYears.length ? (
         <details className="mt-4 rounded-card border border-border bg-surface p-3">
           <summary className="cursor-pointer text-sm font-semibold">判定の根拠</summary>
-          <p className="my-3 text-xs text-muted">帳簿の税区分による概算</p>
           {assessedYears.map(({ year, assessment }) => (
             <TaxAssessmentDetails key={year.id} year={year} assessment={assessment} />
           ))}
@@ -749,8 +795,8 @@ export function FiscalYearsTable({
 
       {canManage && next && last ? (
         <div id="create-next-year" className="mt-4">
-          {nextMissing && (
-            <p className="mb-2 text-sm text-muted">{missingAssessment(nextMissing)}</p>
+          {nextAssessment?.taxable === null && (
+            <p className="mb-2 text-sm text-muted">{missingAssessment(nextAssessment)}</p>
           )}
           <Button onClick={() => setCreating(true)}>次の期を作る</Button>
           <NextFiscalYearSheet
