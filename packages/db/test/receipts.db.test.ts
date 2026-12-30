@@ -852,7 +852,7 @@ describe.skipIf(!hasTestDatabase)("receipts (領収書)", () => {
       include: { journalEntry: true, settlements: { include: { journalEntry: true } } },
     });
     expect(trade.balance).toBe(0n);
-    expect(trade.journalEntry.entryDate.toISOString().slice(0, 10)).toBe("2067-06-15");
+    expect(trade.journalEntry!.entryDate.toISOString().slice(0, 10)).toBe("2067-06-15");
     expect(trade.settlements[0]?.journalEntry.entryDate.toISOString().slice(0, 10)).toBe(
       "2067-06-29",
     );

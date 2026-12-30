@@ -98,9 +98,19 @@ export function DepositForm({
   }
 
   const router = useRouter();
+  const [query, setQuery] = useState("");
+  const search = query.normalize("NFKC").trim().toLowerCase();
   const matching = choices.filter((row) => row.matchesPartner || row.id === targetId);
-  const primary = matching.length ? matching : choices;
-  const others = matching.length ? choices.filter((row) => !primary.includes(row)) : [];
+  const primary = search
+    ? choices.filter((row) =>
+        [row.title, row.partnerName].some((text) =>
+          text.normalize("NFKC").toLowerCase().includes(search),
+        ),
+      )
+    : matching.length
+      ? matching
+      : choices;
+  const others = !search && matching.length ? choices.filter((row) => !primary.includes(row)) : [];
 
   function renderChoice(choice: Choice) {
     const field = `allocation-${choice.id}`;
@@ -154,6 +164,16 @@ export function DepositForm({
           <p className="mb-2 rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
             取引先と金額が一致した候補を入力しました。変更できます
           </p>
+        ) : null}
+        <Input
+          type="search"
+          aria-label="入金先の検索"
+          placeholder="取引先・内容・請求番号"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        {search && !primary.length ? (
+          <p className="py-2 text-sm">該当する取引がありません</p>
         ) : null}
         {primary.map(renderChoice)}
         {others.length ? (

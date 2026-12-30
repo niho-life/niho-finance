@@ -103,3 +103,68 @@ describe("counterparty aging", () => {
     expect(report.rows[0]?.buckets).toEqual([0n, 500n, 0n, 0n, 0n]);
   });
 });
+describe("切替時の未決済取引", () => {
+  const debt = posting("assigned", "2026-05-01", 250n, "debit");
+  const other = posting("other", "2026-05-01", 125n, "debit", "1250");
+  const common = posting("common", "2026-06-01", 800n, "debit");
+  const unassigned = {
+    ...common,
+    lines: common.lines.map((line) => ({ ...line, partnerId: null })),
+  };
+  const trade: AgingTrade = {
+    entryId: "carried",
+    title: "請求甲 制作",
+    href: "/receivables/manual/demo",
+    dueDate: "2026-06-15",
+    carried: {
+      accountId: debt.lines[0]!.accountId,
+      partnerId,
+      date: "2026-05-01",
+      cutoff: "2026-06-30",
+      amount: 600n,
+    },
+    payments: [{ entryId: "deposit", amount: 300n }],
+  };
+  const deposit = posting("deposit", "2026-07-02", 300n, "credit");
+  const source = { ...BOOK, entries: [debt, other, unassigned, deposit] };
+  it("基準日前の内訳を保ち、基準日から同じ科目の取引先別、取引先なしの順に充当する", () => {
+    const early = buildAgingReport(source, "receivable", "2026-06-29", [trade]);
+    expect(early).toEqual(buildAgingReport(source, "receivable", "2026-06-29", []));
+    const cutoff = buildAgingReport(source, "receivable", "2026-06-30", [trade]);
+    expect(cutoff).toMatchObject({ total: 1175n, unknown: 575n, overdue: 600n });
+    expect(cutoff.rows.find((row) => row.id === partnerId)).toMatchObject({
+      total: 725n,
+      unknown: 125n,
+      unresolved: [{ entryId: "other", amount: 125n }],
+    });
+    expect(cutoff.rows.find((row) => row.id === null)).toMatchObject({
+      total: 450n,
+      unknown: 450n,
+    });
+    const paid = buildAgingReport(source, "receivable", "2026-07-02", [trade]);
+    expect(paid).toMatchObject({ total: 875n, unknown: 575n, overdue: 300n });
+  });
+  it("訂正で不足した残高を取引の科目に負の差額として出す", () => {
+    const report = buildAgingReport({ ...source, entries: [debt] }, "receivable", "2026-06-30", [
+      trade,
+    ]);
+    expect(report).toMatchObject({ total: 250n, unknown: -350n, overdue: 600n });
+    expect(report.rows[0]?.unresolved).toMatchObject([
+      { accountId: debt.lines[0]!.accountId, amount: -350n, href: trade.href },
+    ]);
+  });
+  it("消込の取消で元の残高に戻る", () => {
+    const reversal = {
+      ...posting("undo", "2026-07-03", 300n, "debit"),
+      reversalOfId: deposit.id,
+      kind: "reversal" as const,
+    };
+    const report = buildAgingReport(
+      { ...source, entries: [...source.entries, reversal] },
+      "receivable",
+      "2026-07-03",
+      [trade],
+    );
+    expect(report).toMatchObject({ total: 1175n, unknown: 575n, overdue: 600n });
+  });
+});

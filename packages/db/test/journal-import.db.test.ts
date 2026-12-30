@@ -1,3 +1,28 @@
+import { buildSubsidiaryLedger } from "@niho-finance/reports";
+import type { CalendarDate } from "@niho-finance/ledger";
+import {
+  cancelCarriedTrade,
+  registerCarriedTrades,
+  previewCarriedTrades,
+  loadCarriedTrades,
+  postOpeningBalance,
+  loadOpeningBalance,
+  loadAgingReport,
+  loadReportSource,
+  loadDepositReview,
+  loadActionCenter,
+  loadCashflowInputs,
+  loadTransferOptions,
+  loadOutgoingMatches,
+  listSales,
+  listManualOpenTrades,
+  getManualOpenTrade,
+  postManualTradeSettlement,
+  reconcileIncomingDeposit,
+  cancelIncomingDeposit,
+  getSaleReceiptCandidate,
+  type CarriedTradeInput,
+} from "../src";
 import { describe, expect, it, vi } from "vitest";
 import {
   bootstrapStandardData,
@@ -514,4 +539,359 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
       }),
     120000,
   );
+});
+describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
+  const today = "2026-07-01";
+  async function account(db: PrismaClient, code: string) {
+    return (await db.account.findUniqueOrThrow({ where: { code } })).id;
+  }
+  async function setup(db: PrismaClient) {
+    const [receivable, payable, unpaid, capital, bank] = await Promise.all(
+      ["1200", "2000", "2100", "資本金", "1000"].map(async (code) =>
+        code === "資本金"
+          ? (await db.account.findFirstOrThrow({ where: { name: code } })).id
+          : account(db, code),
+      ),
+    );
+    const wallet = await db.wallet.create({
+      data: { id: "bank", kind: "bank", name: "架空口座", accountId: bank! },
+    });
+    const opening = await postOpeningBalance(
+      db,
+      [
+        { accountId: receivable!, side: "debit", amount: 10000n },
+        { accountId: payable!, side: "credit", amount: 2000n },
+        { accountId: unpaid!, side: "credit", amount: 1000n },
+        { accountId: capital!, side: "credit", amount: 7000n },
+      ],
+      { ...actor, no: 8, startDate: "2026-04-01" },
+    );
+    return { opening, wallet, receivable: receivable!, payable: payable!, unpaid: unpaid! };
+  }
+  function row(accountId: string, overrides: Partial<CarriedTradeInput> = {}): CarriedTradeInput {
+    return {
+      direction: "receivable",
+      partnerName: "架空商店",
+      accountId,
+      occurredOn: "2026-03-02",
+      dueDate: "2026-03-31",
+      title: "制作",
+      sourceNumber: "請求甲",
+      amount: 6000n,
+      ...overrides,
+    };
+  }
+  async function checkAging(db: PrismaClient, asOf: CalendarDate) {
+    const source = await loadReportSource(db);
+    const trial = await loadTrialBalance(db, "year8", { asOf });
+    const reports = await Promise.all(
+      (["receivable", "payable"] as const).map((side) => loadAgingReport(db, source, side, asOf)),
+    );
+    for (const report of reports) {
+      for (const a of report.accounts) {
+        const sum = report.rows.reduce(
+          (total, group) =>
+            total +
+            [...group.items, ...group.unresolved]
+              .filter((r) => r.accountId === a.id)
+              .reduce((s, r) => s + r.amount, 0n),
+          0n,
+        );
+        expect(sum).toBe(trial.rows.find((r) => r.code === a.code)?.balance ?? 0n);
+      }
+    }
+    return reports[0]!;
+  }
+  it.each([true, false])("取引先別の開始残高 %s と入金、補助元帳、年齢表", (splitOpening) =>
+    book(false, async (db) => {
+      const { receivable, wallet } = await setup(db);
+      const [trade] = await registerCarriedTrades(db, [row(receivable)], {
+        ...actor,
+        splitOpening,
+      });
+      expect(trade!.journalEntryId).toBeNull();
+      expect(
+        (await loadOpeningBalance(db)).lines
+          .filter((l) => l.accountId === receivable)
+          .reduce((s, l) => s + l.amount, 0n),
+      ).toBe(10000n);
+      expect((await checkAging(db, today)).unknown).toBe(4000n);
+      const before = await balances(db);
+      await db.walletTransaction.create({
+        data: {
+          id: "deposit",
+          walletId: wallet.id,
+          externalId: "deposit",
+          txnDate: toDbDate(today),
+          amount: 6000n,
+          descriptionRaw: "入金",
+        },
+      });
+      expect((await loadDepositReview(db, "deposit", today))?.choices).toContainEqual(
+        expect.objectContaining({ title: "請求甲 制作" }),
+      );
+      await reconcileIncomingDeposit(
+        db,
+        "deposit",
+        {
+          expectedRemaining: "6000",
+          fee: "0",
+          allocations: [{ kind: "trade", id: trade!.id, expectedBalance: "6000", applied: "6000" }],
+        },
+        actor,
+      );
+      expect(await balances(db)).toEqual({ ...before, "1200": 4000n, "1000": 6000n });
+      const aging = await checkAging(db, today);
+      expect(aging.total).toBe(4000n);
+      expect(aging.unknown).toBe(4000n);
+      const source = await loadReportSource(db);
+      const ledger = buildSubsidiaryLedger(
+        source,
+        {
+          fiscalYear: source.fiscalYears[0]!,
+          preset: "custom",
+          from: "2026-04-01",
+          to: today,
+          segmentId: null,
+        },
+        { accountId: receivable },
+        "partner",
+      );
+      expect(ledger.rows.find((r) => r.key === trade!.partnerId)?.closing).toBe(
+        splitOpening ? 0n : -6000n,
+      );
+      expect(
+        (await listSales(db, { type: "invoice", queue: "receivable", page: 1, today })).rows,
+      ).toHaveLength(0);
+      const detail = await getManualOpenTrade(db, trade!.id);
+      expect(
+        await getSaleReceiptCandidate(db, detail!.settlements[0]!.journalEntryId, today),
+      ).toMatchObject({ amount: 6000n });
+      expect((await loadCarriedTrades(db)).summary.find((r) => r.id === receivable)?.carried).toBe(
+        6000n,
+      );
+    }),
+  );
+  it("一部入金、手数料、複数の取引の割当と取消", () =>
+    book(false, async (db) => {
+      const { receivable, wallet } = await setup(db);
+      const [first, second] = await registerCarriedTrades(
+        db,
+        [row(receivable), row(receivable, { amount: 2000n, sourceNumber: "請求乙" })],
+        actor,
+      );
+      await postManualTradeSettlement(
+        db,
+        { tradeId: first!.id, walletId: wallet.id, paidOn: today, amount: 2000n },
+        actor,
+      );
+      expect((await checkAging(db, today)).total).toBe(8000n);
+      await db.walletTransaction.create({
+        data: {
+          id: "deposit",
+          walletId: wallet.id,
+          externalId: "deposit",
+          txnDate: toDbDate(today),
+          amount: 5900n,
+          descriptionRaw: "入金",
+        },
+      });
+      await reconcileIncomingDeposit(
+        db,
+        "deposit",
+        {
+          expectedRemaining: "5900",
+          fee: "100",
+          allocations: [
+            { kind: "trade", id: first!.id, expectedBalance: "4000", applied: "4000" },
+            { kind: "trade", id: second!.id, expectedBalance: "2000", applied: "2000" },
+          ],
+        },
+        actor,
+      );
+      expect(await listManualOpenTrades(db, "receivable")).toEqual([]);
+      expect((await checkAging(db, today)).unknown).toBe(2000n);
+      await expect(cancelCarriedTrade(db, first!.id, "訂正", actor)).rejects.toThrow(
+        "登録した入出金があります",
+      );
+      const allocations = await db.depositAllocation.findMany({
+        where: { statementId: "deposit" },
+      });
+      for (const { journalEntryId } of allocations)
+        await cancelIncomingDeposit(db, "deposit", { journalEntryId, reason: "訂正" }, actor);
+      expect((await getManualOpenTrade(db, first!.id))?.balance).toBe(4000n);
+      expect((await getManualOpenTrade(db, second!.id))?.balance).toBe(2000n);
+      expect((await checkAging(db, today)).total).toBe(8000n);
+    }));
+  it("買掛金・未払金の消込と取り消した引き継ぎの除外", () =>
+    book(false, async (db) => {
+      const { payable, unpaid, wallet } = await setup(db);
+      const [cancelled] = await registerCarriedTrades(
+        db,
+        [row(unpaid, { direction: "payable", amount: 1000n, sourceNumber: "請求丙" })],
+        actor,
+      );
+      await cancelCarriedTrade(db, cancelled!.id, "訂正", actor);
+      expect((await loadTransferOptions(db, "general")).rows).toEqual([]);
+      await db.walletTransaction.create({
+        data: {
+          id: "payment",
+          walletId: wallet.id,
+          externalId: "payment",
+          txnDate: toDbDate(today),
+          amount: -1000n,
+          descriptionRaw: "支払",
+          counterpartyRaw: "架空商店",
+        },
+      });
+      expect((await loadOutgoingMatches(db, today)).get("payment") ?? []).toEqual([]);
+      const trades = await registerCarriedTrades(
+        db,
+        [
+          row(payable, { direction: "payable", amount: 2000n }),
+          row(unpaid, { direction: "payable", amount: 1000n }),
+        ],
+        actor,
+      );
+      for (const trade of trades)
+        await postManualTradeSettlement(
+          db,
+          { tradeId: trade.id, walletId: wallet.id, paidOn: today, amount: trade.amount },
+          actor,
+        );
+      await checkAging(db, today);
+      const trial = await loadTrialBalance(db, "year8");
+      for (const code of ["2000", "2100"])
+        expect(trial.rows.find((r) => r.code === code)?.balance ?? 0n).toBe(0n);
+      const [sale] = await registerCarriedTrades(db, [row(await account(db, "1200"))], actor);
+      await cancelCarriedTrade(db, sale!.id, "訂正", actor);
+      expect(await listManualOpenTrades(db, "receivable", { status: "all" })).toEqual([]);
+      expect((await loadCashflowInputs(db, { start: today, days: 30 })).receivables).toEqual([]);
+      expect(
+        (await loadActionCenter(db, today)).items.some((i) => i.key === `trade:${sale!.id}`),
+      ).toBe(false);
+      expect((await checkAging(db, today)).rows.flatMap((r) => r.items)).toEqual([]);
+    }));
+
+  it("仕訳の引き継ぎの最終日と年齢表の境界", () =>
+    book(false, async (db) => {
+      const input = fixture(false);
+      input.file.bytes =
+        String(input.file.bytes) + "\n2026/05/12,甲,売掛金,6000,対象外,0,現金,6000,制作,";
+      input.trialBalances![0]!.bytes =
+        String(input.trialBalances![0]!.bytes).replace(
+          "現金,100000,0,43960,56040",
+          "現金,100000,0,49960,50040",
+        ) + "\n売掛金,0,6000,0,6000";
+      const imported = await registerJournalImport(db, await prepare(db, input), actor);
+      const receivable = await account(db, "1200");
+      const may = row(receivable, { occurredOn: "2026-05-12", dueDate: "2026-06-01" });
+      const wallet = await db.wallet.create({
+        data: { id: "bank", kind: "bank", name: "架空口座", accountId: await account(db, "1000") },
+      });
+      await expect(
+        registerCarriedTrades(db, [{ ...may, occurredOn: today }], actor),
+      ).rejects.toThrow("2026-06-30");
+      const preview = await previewCarriedTrades(db, [may]);
+      expect(preview.splitReason).toBe("仕訳を引き継いだ帳簿では、開始残高を分けられません");
+      const [trade] = await registerCarriedTrades(db, [may], actor);
+      expect((await checkAging(db, "2026-06-29")).unknown).toBe(6000n);
+      expect((await checkAging(db, throughDate)).unknown).toBe(0n);
+      const payment = {
+        walletId: wallet.id,
+        tradeId: trade!.id,
+        amount: 6000n,
+        paidOn: throughDate,
+      } as const;
+      await expect(postManualTradeSettlement(db, payment, actor)).rejects.toThrow("基準日より後");
+      await postManualTradeSettlement(db, { ...payment, paidOn: today }, actor);
+      expect((await checkAging(db, today)).total).toBe(0n);
+      await expect(
+        voidJournalImport(db, { id: imported.id, reason: "訂正" }, actor),
+      ).rejects.toThrow("先に取り消してください");
+    }));
+  it("開始残高、重複、日付、超過を検査して一括で拒否する", () =>
+    book(false, async (db) => {
+      const receivable = await account(db, "1200");
+      const valid = row(receivable);
+      await expect(registerCarriedTrades(db, [valid], actor)).rejects.toThrow(
+        "先に開始残高を登録してください",
+      );
+      await setup(db);
+      for (const bad of [
+        { ...valid, occurredOn: "2026-04-01" as const },
+        { ...valid, amount: 0n },
+        valid,
+        { ...valid, sourceNumber: "別", amount: 4001n },
+      ]) {
+        await expect(registerCarriedTrades(db, [valid, bad], actor)).rejects.toThrow();
+        expect(await db.manualOpenTrade.count()).toBe(0);
+      }
+      expect(await db.partner.count({ where: { name: "架空商店" } })).toBe(0);
+      await registerCarriedTrades(db, [valid], actor);
+      await expect(registerCarriedTrades(db, [valid], actor)).rejects.toThrow("同じ取引先");
+      await expect(
+        registerJournalImport(db, { ...fixture(false), basis: "未確認" }, actor),
+      ).rejects.toThrow("先に取り消してください");
+    }));
+  it("訂正後も引き継ぎを残して不足額を表示する", () =>
+    book(false, async (db) => {
+      const { receivable, opening } = await setup(db);
+      await registerCarriedTrades(db, [row(receivable)], actor);
+      const view = await loadOpeningBalance(db);
+      await correctOpeningBalance(
+        db,
+        view.lines.map((line) => ({
+          ...line,
+          amount:
+            line.accountId === receivable
+              ? 5000n
+              : line.side === "credit" && line.amount === 7000n
+                ? 2000n
+                : line.amount,
+        })),
+        { ...actor, entryId: opening.id, reason: "残高の訂正" },
+      );
+      expect(
+        (await loadCarriedTrades(db)).summary.find((r) => r.id === receivable)?.difference,
+      ).toBe(-1000n);
+      expect((await checkAging(db, today)).unknown).toBe(-1000n);
+    }));
+  it("締めた月がある場合は開始残高を分けずに登録する", () =>
+    book(false, async (db) => {
+      const { receivable } = await setup(db);
+      await db.fiscalYear.update({
+        where: { id: "year8" },
+        data: { lockedThrough: toDbDate("2026-04-30") },
+      });
+      const input = [row(receivable)];
+      expect((await previewCarriedTrades(db, input)).splitReason).toBe(
+        "締めた月があるため、開始残高を分けられません",
+      );
+      await expect(
+        registerCarriedTrades(db, input, { ...actor, splitOpening: true }),
+      ).rejects.toThrow("締めた月");
+      await registerCarriedTrades(db, input, actor);
+      expect(await db.journalEntry.count()).toBe(1);
+    }));
+  it("設立の期では拒否する", () =>
+    book(false, async (db) => {
+      await db.fiscalYear.update({ where: { id: "year8" }, data: { no: 1 } });
+      await db.company.update({
+        where: { id: "fictional" },
+        data: { foundedOn: toDbDate("2026-04-01") },
+      });
+      await expect(
+        registerCarriedTrades(db, [row(await account(db, "1200"))], actor),
+      ).rejects.toThrow("設立の期");
+    }));
+  it("並行した登録でも同じ残高を使い切れない", () =>
+    book(false, async (db, other) => {
+      const { receivable } = await setup(db);
+      const result = await Promise.allSettled([
+        registerCarriedTrades(db, [row(receivable)], actor),
+        registerCarriedTrades(other, [row(receivable, { sourceNumber: "別" })], actor),
+      ]);
+      expect(result.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    }));
 });

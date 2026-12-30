@@ -1,3 +1,5 @@
+import { journalSummary } from "./manual-trades";
+import { tradeOrigin } from "./trade-origin";
 /**
  * 監査ログ (11-transactions §8): the append-only audit log, newest first, narrowed by target and by
  * period (JST calendar days), with each row's target named as the owner knows it (「仕訳 No. 12」).
@@ -163,10 +165,12 @@ export async function describeAuditTargets(
   if (ids.has("manual_open_trade")) {
     const trades = await db.manualOpenTrade.findMany({
       where: { id: of("manual_open_trade") },
-      select: { id: true, journalEntry: { select: { no: true } } },
+      include: { journalEntry: { select: journalSummary } },
     });
-    for (const trade of trades)
-      label("manual_open_trade", trade.id, `No. ${trade.journalEntry.no}`);
+    for (const trade of trades) {
+      const origin = tradeOrigin(trade);
+      label("manual_open_trade", trade.id, origin.entry ? `No. ${origin.entry.no}` : origin.title);
+    }
   }
   if (ids.has("fiscal_year")) {
     const years = await db.fiscalYear.findMany({

@@ -191,6 +191,13 @@ export async function voidJournalEntryInTransaction(
         { journalEntryId: entryId },
         {
           journalEntry: {
+            manualTradeSettlement: {
+              trade: { settlements: { some: { journalEntryId: entryId, reversalEntryId: null } } },
+            },
+          },
+        },
+        {
+          journalEntry: {
             manualOpenTrade: {
               settlements: { some: { journalEntryId: entryId, reversalEntryId: null } },
             },

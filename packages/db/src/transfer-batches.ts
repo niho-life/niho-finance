@@ -15,6 +15,7 @@ import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { loadExpenseOverview } from "./expenses";
 import { newId } from "./ids";
+import { tradeOrigin } from "./trade-origin";
 import { listManualOpenTrades } from "./manual-trades";
 import { normalizeTransferKana, readPartnerBankAccount } from "./partner-directory";
 import { payableFeePreview } from "./payable-withholding";
@@ -318,7 +319,9 @@ async function collectTransferCandidates(
       .filter((row) => has(`manual:${row.id}`))
       .map(async (row) => ({
         ref: `manual:${row.id}`,
-        label: row.partner.name,
+        label: row.journalEntryId
+          ? row.partner.name
+          : `${row.partner.name} ${tradeOrigin(row).title}`,
         dueOn: fromDbDate(row.dueDate),
         amount: row.balance,
         recipient: await partnerAccount(db, row.partnerId),
