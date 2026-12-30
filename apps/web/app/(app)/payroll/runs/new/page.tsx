@@ -38,7 +38,7 @@ export default async function NewPayrollRunPage({
   const payMonth =
     typeof month === "string" && isYearMonth(month) ? month : yearMonthOf(todayInJapan());
   const prisma = await db();
-  const draft = await loadPayrollDraft(prisma, payMonth);
+  const draft = await loadPayrollDraft(prisma, payMonth, { payrollDetail: true });
   if (draft.confirmedRunId) redirect(`/payroll/runs/${draft.confirmedRunId}`);
   const header = (
     <>
@@ -100,14 +100,20 @@ export default async function NewPayrollRunPage({
     payFromWalletId: draft.input.payFromWalletId ?? "",
     withholdingSpecialDue: draft.input.withholdingSpecialDue,
     residentTaxSpecialDue: draft.input.residentTaxSpecialDue,
-    items: draft.input.items.map((item) => ({
+    items: draft.input.items.map((item, index) => ({
+      payType: draft.employees[index]!.employee.payType,
+      autoBase: draft.employees[index]!.calculatedBase?.toString(),
+      autoCommute: draft.employees[index]!.calculatedCommute?.toString(),
+      commuteDaily: draft.employees[index]!.employee.commuteDaily,
       employeeId: item.employeeId,
       allowances: (item.allowances ?? []).map(({ id, amount }) => ({
         id,
         amount: formatYenInput(amount),
       })),
-      taxablePay: formatYenInput(item.taxablePay),
-      commuteAllowance: formatYenInput(item.commuteAllowance),
+      taxablePay: item.taxablePay === null ? "" : formatYenInput(item.taxablePay),
+      commuteAllowance: draft.employees[index]!.employee.commuteDaily
+        ? ""
+        : formatYenInput(item.commuteAllowance),
       residentTax: formatYenInput(item.residentTax),
       salaryCorrection: "",
       incomeTaxAdjustment: "",

@@ -110,7 +110,7 @@ export async function cashPlanPayroll(
   monthCount = 12,
 ): Promise<CashPlanMovement[]> {
   const [employees, allowances, runs, users] = await Promise.all([
-    listEmployees(db),
+    listEmployees(db, { payrollDetail: true }),
 
     listPayrollAllowances(db),
     db.payrollRun.findMany({
@@ -175,7 +175,7 @@ export async function cashPlanPayroll(
       });
       const pay = payrollBreakdown(
         employee.basePay,
-        employee.commuteAllowance,
+        employee.commuteAllowance * (employee.commuteDaily ? 20n : 1n),
         components,
         proration,
       );

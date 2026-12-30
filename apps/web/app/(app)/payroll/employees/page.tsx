@@ -1,3 +1,4 @@
+import { wageDefaults } from "./wage-values";
 import {
   listEmployeeProfileSummaries,
   listEmployees,
@@ -53,7 +54,7 @@ export default async function EmployeesPage({
   const features = await loadCompanyFeatures();
   const [settings, employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
     getPayrollSettings(prisma),
-    listEmployees(prisma),
+    listEmployees(prisma, { payrollDetail: true }),
     listEmployeeProfileSummaries(prisma),
     listOnboardingRequests(prisma),
     listSegments(prisma),
@@ -82,6 +83,7 @@ export default async function EmployeesPage({
     birthDate: employee.birthDate,
     hiredOn: employee.hiredOn ?? "",
     segment: employeeSegments.get(employee.id) ?? "",
+    ...wageDefaults(employee),
     basePay: formatYenInput(employee.basePay),
     commuteAllowance: formatYenInput(employee.commuteAllowance),
     socialInsured: employee.socialInsured,

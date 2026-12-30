@@ -766,7 +766,7 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
       kind: row.workerKind,
       birthDate: profile.birthDate,
       hiredOn,
-      commuteAllowance: profile.commuteAllowance,
+      commuteAllowance: input.payroll.commuteAllowance ?? profile.commuteAllowance,
       taxColumn: profile.taxDeclaration ? "kou" : "otsu",
       leftOn: existingEmployee?.leftOn ? fromDbDate(existingEmployee.leftOn) : null,
       residentTax: existingEmployee?.residentTax ?? 0n,

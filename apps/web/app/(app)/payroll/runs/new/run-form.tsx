@@ -17,15 +17,17 @@ import { PayrollStage } from "../../_components/payroll-period-select";
 import { EntryPreview } from "../../_components/entry-preview";
 import { readAllowanceCsv } from "../../_lib/allowance-csv";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
-import { amountKey } from "../../_lib/preview-key";
+import { Result, Results } from "./run-results";
+import { CalculatedBase } from "./calculated-base";
 import type { RunItemResultView, RunPreviewView } from "../../_lib/views";
 import {
+  previewKey,
   payrollDraftDefaultDifferences,
   toInput,
   type RunDraft,
   type RunItemDraft,
 } from "./run-draft";
-import { AttendanceImport } from "./attendance-import";
+import { AttendanceImport, type Preview } from "./attendance-import";
 import {
   confirmPayrollRunAction,
   previewPayrollRunAction,
@@ -63,25 +65,6 @@ const ITEM_FIELD =
 
 const PREVIEW_DELAY_MS = 300;
 
-/** What the preview was computed for: amounts by value (the fields reformat themselves on blur). */
-function previewKey(payMonth: string, draft: RunDraft): string {
-  const input = toInput(payMonth, draft);
-  return JSON.stringify({
-    ...input,
-    items: input.items.map((item) => ({
-      ...item,
-      taxablePay: amountKey(item.taxablePay),
-      allowances: item.allowances.map(({ id, amount }) => ({ id, amount: amountKey(amount) })),
-      commuteAllowance: amountKey(item.commuteAllowance),
-      residentTax: amountKey(item.residentTax),
-      salaryCorrection: amountKey(item.salaryCorrection),
-      incomeTaxAdjustment: amountKey(item.incomeTaxAdjustment),
-      socialInsuranceAdjustment: amountKey(item.socialInsuranceAdjustment),
-      adjustmentNote: item.adjustmentNote.trim(),
-    })),
-  });
-}
-
 function isAdjusted(item: RunItemDraft): boolean {
   const nonZero = (text: string) => {
     const amount = parseYenInput(text, { allowNegative: true });
@@ -91,59 +74,6 @@ function isAdjusted(item: RunItemDraft): boolean {
     nonZero(item.salaryCorrection) ||
     nonZero(item.incomeTaxAdjustment) ||
     nonZero(item.socialInsuranceAdjustment)
-  );
-}
-
-function Result({
-  label,
-  value,
-  detail,
-  strong = false,
-}: {
-  label: string;
-  value: string | null;
-  detail?: string | null;
-  strong?: boolean;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col">
-      <dt className="text-[11px] font-bold text-muted">{label}</dt>
-      <dd className={`num text-[14px] ${strong ? "text-[16px] font-extrabold" : "font-bold"}`}>
-        {value ?? "—"}
-        {detail ? <span className="block text-[11px] font-normal text-muted">{detail}</span> : null}
-      </dd>
-    </div>
-  );
-}
-
-function Results({ result, stale }: { result: RunItemResultView | null; stale: boolean }) {
-  return (
-    <dl
-      className={`grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-surface-2 px-3 py-2.5 sm:grid-cols-4 ${
-        stale ? "opacity-60" : ""
-      }`}
-      aria-busy={stale}
-    >
-      <Result label="総支給（円）" value={result?.grossPay ?? null} />
-      <Result
-        label="社会保険（円）"
-        value={result?.socialInsurance ?? null}
-        detail={result?.socialInsuranceDetail}
-      />
-      <Result
-        label="雇用保険（円）"
-        value={result ? (result.employmentInsurance ?? "なし") : null}
-      />
-      <Result label="源泉の対象額（円）" value={result?.withholdingBase ?? null} />
-      <Result
-        label="源泉所得税（円）"
-        value={result?.incomeTax ?? null}
-        detail={result?.incomeTaxDetail}
-      />
-      <Result label="住民税（円）" value={result?.residentTax ?? null} />
-      <Result label="控除計（円）" value={result?.totalDeductions ?? null} />
-      <Result label="差引支給額（円）" value={result?.netPay ?? null} strong />
-    </dl>
   );
 }
 
@@ -252,14 +182,28 @@ export function RunForm({
   const stale = !upToDate;
   const shownError = submitted ?? (preview.result.ok ? null : preview.result);
   const fieldError = (field: string) => shownError?.fieldErrors[field];
-  const itemError = (index: number, field?: string) =>
-    shownError?.fieldErrors[field ? `items.${index}.${field}` : `items.${index}`];
+  const itemError = (index: number, field?: string) => {
+    const item = draft.items[index];
+    if (
+      field === "taxablePay" &&
+      item?.payType &&
+      item.payType !== "monthly" &&
+      item.autoBase === undefined &&
+      !item.taxablePay.trim()
+    )
+      return "勤怠を取り込むか、基本給を入力してください";
+    return shownError?.fieldErrors[field ? `items.${index}.${field}` : `items.${index}`];
+  };
   const alerts = formLevelErrors(shownError, (field) => {
     if (SETTING_FIELDS.has(field)) return true;
     const match = ITEM_FIELD.exec(field);
     return match !== null && Number(match[1]) < draft.items.length;
   });
-  const canConfirm = view !== null && upToDate && !confirming;
+  const canConfirm =
+    view !== null &&
+    upToDate &&
+    !confirming &&
+    draft.items.every((item) => item.autoBase !== undefined || item.taxablePay.trim());
   const rowResults = new Map(view?.items.map((item) => [item.employeeId, item]));
   const columns = allowances.filter(
     ({ id }) =>
@@ -413,13 +357,34 @@ export function RunForm({
     }
   }
 
-  async function refreshAttendance(ids: (string | null)[]) {
+  async function refreshAttendance(
+    ids: (string | null)[],
+    rows: Preview["rows"],
+    amounts: { id: string; base: string | undefined; commute: string | undefined }[],
+  ) {
+    const next = {
+      ...draft,
+      items: draft.items.map((item) => {
+        const imported = rows.find((row) => row.employeeId === item.employeeId);
+        if (!imported) return item;
+        const amount = amounts.find((row) => row.id === item.employeeId);
+        return {
+          ...item,
+          ...(imported.target ? { taxablePay: "", autoBase: amount?.base ?? "" } : {}),
+          ...(item.commuteDaily
+            ? { autoCommute: amount?.commute ?? "", commuteAllowance: "" }
+            : {}),
+        };
+      }),
+    };
+    setDraft(next);
+    void saveDraft(next);
     if (timer.current) clearTimeout(timer.current);
     const request = ++sequence.current;
     setSubmitted(null);
-    const result = await previewPayrollRunAction(toInput(payMonth, draft));
+    const result = await previewPayrollRunAction(toInput(payMonth, next));
     if (request !== sequence.current) return;
-    setPreview({ key, result });
+    setPreview({ key: previewKey(payMonth, next), result });
     if (!result.ok) {
       toast(`${ids.length} 人の勤怠を取り込みました。支給の入力を確認してください`);
       return;
@@ -489,31 +454,45 @@ export function RunForm({
           <FormField
             label={employee.kind === "officer" ? "役員報酬（円）" : "基本給（円）"}
             htmlFor={itemField("taxable")}
-            required
+            required={item.autoBase === undefined}
             error={itemError(index, "taxablePay")}
           >
-            <MoneyInput
-              id={itemField("taxable")}
-              value={item.taxablePay}
-              onValueChange={(taxablePay) => changeItem(index, { taxablePay })}
-              {...describedBy(itemField("taxable"), {
-                error: itemError(index, "taxablePay"),
-              })}
-            />
+            {item.autoBase !== undefined ? (
+              <CalculatedBase value={item.autoBase} result={result} />
+            ) : (
+              <MoneyInput
+                id={itemField("taxable")}
+                value={item.taxablePay}
+                onValueChange={(taxablePay) => changeItem(index, { taxablePay })}
+                {...describedBy(itemField("taxable"), {
+                  error: itemError(index, "taxablePay"),
+                })}
+              />
+            )}
           </FormField>
           <FormField
-            label="通勤手当（円）"
+            label={
+              item.commuteDaily && item.autoCommute === undefined
+                ? "当月の通勤手当合計（円）"
+                : "通勤手当（円）"
+            }
             htmlFor={itemField("commute")}
             error={itemError(index, "commuteAllowance")}
           >
-            <MoneyInput
-              id={itemField("commute")}
-              value={item.commuteAllowance}
-              onValueChange={(commuteAllowance) => changeItem(index, { commuteAllowance })}
-              {...describedBy(itemField("commute"), {
-                error: itemError(index, "commuteAllowance"),
-              })}
-            />
+            {item.autoCommute !== undefined ? (
+              <output className="num">
+                {result?.commutePay ?? formatYen(BigInt(item.autoCommute))} 円
+              </output>
+            ) : (
+              <MoneyInput
+                id={itemField("commute")}
+                value={item.commuteAllowance}
+                onValueChange={(commuteAllowance) => changeItem(index, { commuteAllowance })}
+                {...describedBy(itemField("commute"), {
+                  error: itemError(index, "commuteAllowance"),
+                })}
+              />
+            )}
           </FormField>
           <FormField
             label="住民税（円）"
@@ -969,16 +948,20 @@ export function RunForm({
                         ) : null}
                       </th>
                       <td className="min-w-24 p-2">
-                        <MoneyInput
-                          variant="cell"
-                          data-pay-column="base"
-                          aria-label={`${employee.name} 基本給・報酬（円）`}
-                          aria-invalid={Boolean(itemError(index, "taxablePay"))}
-                          className="w-full"
-                          value={item.taxablePay}
-                          onValueChange={(taxablePay) => changeItem(index, { taxablePay })}
-                        />
-                        {result?.proration ? (
+                        {item.autoBase !== undefined ? (
+                          <CalculatedBase value={item.autoBase} result={result} />
+                        ) : (
+                          <MoneyInput
+                            variant="cell"
+                            data-pay-column="base"
+                            aria-label={`${employee.name} 基本給・報酬（円）`}
+                            aria-invalid={Boolean(itemError(index, "taxablePay"))}
+                            className="w-full"
+                            value={item.taxablePay}
+                            onValueChange={(taxablePay) => changeItem(index, { taxablePay })}
+                          />
+                        )}
+                        {result?.proration && (item.payType ?? "monthly") === "monthly" ? (
                           <span className="num block text-right text-muted">{result.basePay}</span>
                         ) : null}
                         {itemError(index, "taxablePay") ? (

@@ -26,7 +26,11 @@ export function AttendanceImport({
   onImported,
 }: {
   month: string;
-  onImported: (ids: (string | null)[]) => Promise<void>;
+  onImported: (
+    ids: (string | null)[],
+    rows: Preview["rows"],
+    amounts: { id: string; base: string | undefined; commute: string | undefined }[],
+  ) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -126,7 +130,7 @@ export function AttendanceImport({
   }
 
   function save() {
-    if (!file) return;
+    if (!file || !preview) return;
     start(async () => {
       const result = await saveAttendanceAction(month, formOf(file), {
         ...options,
@@ -137,7 +141,7 @@ export function AttendanceImport({
         setChecked(false);
         return;
       }
-      await onImported(result.data.ids);
+      await onImported(result.data.ids, preview.rows, result.data.amounts);
       close();
     });
   }

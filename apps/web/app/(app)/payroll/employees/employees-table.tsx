@@ -15,6 +15,8 @@ import { useId, useState, useTransition, type FormEvent } from "react";
 import { InactiveToggle } from "@/components/settings/inline";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { describedBy, FormField, Input, Select } from "@/components/ui/form";
+import { WageFields } from "./wage-fields";
+import { wageDefaults, wageInput, type WageFieldsValue } from "./wage-values";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
@@ -34,7 +36,7 @@ type TaxColumn = keyof typeof TAX_COLUMN_LABELS;
 type LinkableUser = { id: string; label: string };
 
 /** An employee as the page passes it: amounts as the text the fields show (bigint stays on the server). */
-export interface EmployeeRow {
+export interface EmployeeRow extends WageFieldsValue {
   id: string;
   name: string;
   address: string;
@@ -43,8 +45,6 @@ export interface EmployeeRow {
   birthDate: string;
   hiredOn: CalendarDate | "";
   segment: string;
-  basePay: string;
-  commuteAllowance: string;
   socialInsured: boolean;
   /** "" when not insured. */
   insuredFrom: string;
@@ -63,13 +63,11 @@ export interface EmployeeRow {
 /** 「報酬月額から求める」: usable when this month's kenpo and pension tables are registered. */
 export type GradeTool = { available: true; basis: string } | { available: false; reason: string };
 
-interface Draft {
+interface Draft extends WageFieldsValue {
   name: string;
   kind: WorkerKind;
   birthDate: string;
   hiredOn: string;
-  basePay: string;
-  commuteAllowance: string;
   socialInsured: boolean;
   insuredFrom: string;
   healthSmr: string;
@@ -104,6 +102,10 @@ const FIELDS = new Set([
   "kind",
   "birthDate",
   "hiredOn",
+  "payType",
+  "unitPay",
+  "dailyWorkMinutes",
+  "commuteDaily",
   "basePay",
   "commuteAllowance",
   "socialInsured",
@@ -124,6 +126,10 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
       kind: employee.kind,
       birthDate: employee.birthDate,
       hiredOn: employee.hiredOn,
+      payType: employee.payType,
+      unitPay: employee.unitPay,
+      dailyWorkMinutes: employee.dailyWorkMinutes,
+      commuteDaily: employee.commuteDaily,
       basePay: employee.basePay,
       commuteAllowance: employee.commuteAllowance,
       socialInsured: employee.socialInsured,
@@ -144,6 +150,7 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
     kind,
     birthDate: "",
     hiredOn: "",
+    ...wageDefaults(),
     basePay: "",
     commuteAllowance: "",
     socialInsured: true,
@@ -162,6 +169,7 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
 function valuesOf(draft: Draft) {
   return {
     ...draft,
+    ...wageInput(draft),
     employmentInsured: draft.kind === "officer" ? false : draft.employmentInsured,
     insuredFrom: draft.socialInsured ? draft.insuredFrom : "",
     healthSmr: draft.socialInsured ? draft.healthSmr : "",
@@ -171,6 +179,7 @@ function valuesOf(draft: Draft) {
 
 /** 課税支給 + 通勤手当 (the default 報酬月額). */
 function remunerationOf(draft: Draft): string {
+  if (draft.payType !== "monthly") return "";
   const total =
     (parseYenInput(draft.basePay) ?? 0n) + (parseYenInput(draft.commuteAllowance) ?? 0n);
   return formatYenInput(total);
@@ -400,7 +409,13 @@ function EmployeeSheet({
             value={draft.kind}
             onChange={(event) => {
               const kind = event.currentTarget.value as WorkerKind;
-              change({ kind, employmentInsured: kind === "officer" ? false : true });
+              change({
+                kind,
+                employmentInsured: kind !== "officer",
+                ...(kind === "officer" && draft.payType !== "monthly"
+                  ? { ...wageDefaults(), basePay: "", commuteAllowance: "" }
+                  : {}),
+              });
             }}
             {...describedBy(field("kind"), { error: fieldError("kind") })}
           >
@@ -436,31 +451,7 @@ function EmployeeSheet({
               {...describedBy(field("hired"), { error: fieldError("hiredOn") })}
             />
           </FormField>
-          <FormField
-            label={draft.kind === "officer" ? "役員報酬（円）" : "基本給（円）"}
-            htmlFor={field("base")}
-            required
-            error={fieldError("basePay")}
-          >
-            <MoneyInput
-              id={field("base")}
-              value={draft.basePay}
-              onValueChange={(basePay) => change({ basePay })}
-              {...describedBy(field("base"), { error: fieldError("basePay") })}
-            />
-          </FormField>
-          <FormField
-            label="通勤手当（円）"
-            htmlFor={field("commute")}
-            error={fieldError("commuteAllowance")}
-          >
-            <MoneyInput
-              id={field("commute")}
-              value={draft.commuteAllowance}
-              onValueChange={(commuteAllowance) => change({ commuteAllowance })}
-              {...describedBy(field("commute"), { error: fieldError("commuteAllowance") })}
-            />
-          </FormField>
+          <WageFields value={draft} change={change} officer={officer} error={fieldError} />
         </div>
 
         <FormField
@@ -847,6 +838,11 @@ export function EmployeesTable({
                 >
                   {employee.name}
                 </Link>
+                {employee.payType !== "monthly" && (
+                  <span className="block text-xs font-normal text-muted">
+                    {employee.payType === "hourly" ? "時給" : "日給"} {employee.unitPay} 円
+                  </span>
+                )}
                 {employee.leftOn || !employee.isActive ? (
                   <span className="block text-xs font-normal text-muted">
                     {employee.leftOn

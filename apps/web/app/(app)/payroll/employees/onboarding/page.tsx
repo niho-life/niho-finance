@@ -1,3 +1,4 @@
+import { wageDefaults } from "../wage-values";
 import {
   EMPLOYEE_FILING_LABELS,
   getOnboardingReview,
@@ -40,7 +41,7 @@ export default async function OnboardingManagementPage({
   const startRequest = params.request === "1";
   const prisma = await db();
   const [employees, requests, profiles, segments, labor, features] = await Promise.all([
-    listEmployees(prisma),
+    listEmployees(prisma, { payrollDetail: true }),
     listOnboardingRequests(prisma),
     listEmployeeProfileSummaries(prisma),
     listSegments(prisma),
@@ -165,6 +166,8 @@ export default async function OnboardingManagementPage({
                     .map(({ id, name }) => ({ id, name }))}
                   showSegments={features.segments}
                   defaults={{
+                    ...wageDefaults(staff ?? undefined),
+                    commuteAllowance: form.commuteAllowance,
                     basePay: staff ? formatYenInput(staff.basePay) : "",
                     defaultSegmentId: profile?.defaultSegmentId ?? "",
                     socialInsured: staff?.socialInsured ?? false,

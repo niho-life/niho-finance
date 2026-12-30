@@ -75,3 +75,57 @@ it("経理と本人の明細で同じ勤怠を表示し、PDF は 1 ページに
   const bytes = await renderPdf(<PayslipDocument payslip={data} />);
   expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
 });
+
+it.each([
+  ["hourly", "時給", 1200n],
+  ["daily", "日給", 9600n],
+] as const)("確定時の単価と有休を明細に表示する %s", async (payType, label, unitPay) => {
+  const data = payslipData({
+    ...slip,
+    breakdown: {
+      ...breakdown,
+      wage: {
+        payType,
+        unitPay,
+        commuteDaily: true,
+        dailyWorkMinutes: 480,
+        targetDays: payType === "daily" ? 19.5 : null,
+        targetMinutes: payType === "hourly" ? 9480 : null,
+      },
+      allowances: [
+        {
+          id: "attendance-leave",
+          name: "有給休暇",
+          kind: "payment",
+          amount: 12600n,
+          fixed: false,
+          taxable: true,
+          employmentInsurance: true,
+          socialInsurance: true,
+        },
+      ],
+      attendance: {
+        attendedDays: 19.5,
+        scheduledDays: 20,
+        absentDays: 0,
+        paidLeaveDays: 0.5,
+        paidLeaveMinutes: 30,
+        workedMinutes: 9630,
+        withinMinutes: 30,
+        overtimeMinutes: 90,
+        over60Minutes: 0,
+        nightMinutes: 30,
+        holidayMinutes: 60,
+        averageWorkMinutes: 9600,
+        latenessMinutes: 0,
+      },
+    },
+  });
+  expect(data.attendance).toContainEqual({
+    label,
+    value: payType === "hourly" ? "1,200 円" : "9,600 円",
+  });
+  expect(data.pay).toContainEqual({ label: "有給休暇", amount: "12,600" });
+  const bytes = await renderPdf(<PayslipDocument payslip={data} />);
+  expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+});

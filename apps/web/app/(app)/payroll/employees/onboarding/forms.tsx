@@ -4,7 +4,8 @@ import { ONBOARDING_CHECKS, ONBOARDING_STEPS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { MoneyInput } from "@/components/ui/money-input";
+import { WageFields } from "../wage-fields";
+import { wageInput, type WageFieldsValue } from "../wage-values";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { FormField, Input, Select, Checkbox } from "@/components/ui/form";
@@ -194,8 +195,7 @@ export function RequestForm({
   );
 }
 
-export interface PayrollDefaults {
-  basePay: string;
+export interface PayrollDefaults extends WageFieldsValue {
   defaultSegmentId: string;
   insuredFrom: string;
   socialInsured: boolean;
@@ -224,6 +224,7 @@ export function ReviewActions({
   const router = useRouter();
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  const [wage, setWage] = useState(defaults);
   const [insured, setInsured] = useState(defaults.socialInsured);
 
   const toast = useToast();
@@ -237,7 +238,7 @@ export function ReviewActions({
         revision,
         defaultSegmentId: form.get("segment") || null,
         payroll: {
-          basePay: form.get("basePay"),
+          ...wageInput(wage),
           socialInsured: insured,
           insuredFrom: form.get("insuredFrom"),
           healthSmr: form.get("healthSmr"),
@@ -276,13 +277,11 @@ export function ReviewActions({
         </p>
       ) : null}
       <form onSubmit={importValues} className="flex min-w-0 flex-col gap-3">
-        <FormField
-          label={kind === "officer" ? "役員報酬（円）" : "基本給（円）"}
-          htmlFor={`${id}-base`}
-          required
-        >
-          <MoneyInput id={`${id}-base`} name="basePay" defaultValue={defaults.basePay} required />
-        </FormField>
+        <WageFields
+          value={wage}
+          change={(patch) => setWage({ ...wage, ...patch })}
+          officer={kind === "officer"}
+        />
         {showSegments ? (
           <FormField label="既定のセグメント" htmlFor={`${id}-segment`}>
             <Select id={`${id}-segment`} name="segment" defaultValue={defaults.defaultSegmentId}>

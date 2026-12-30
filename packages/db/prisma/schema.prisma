@@ -2124,6 +2124,14 @@ model User {
 // Payroll (docs/design/22-payroll.md §5)
 // ---------------------------------------------------------------------------
 
+enum PayType {
+  monthly
+  daily
+  hourly
+
+  @@map("pay_type")
+}
+
 /// 役員 (役員報酬) or 従業員 (給料手当).
 enum EmployeeKind {
   officer
@@ -2157,9 +2165,13 @@ model Employee {
   kind              EmployeeKind
   /// Only for the age rules of 介護・厚年・健保 (22-payroll §2.9)
   birthDate         DateTime          @map("birth_date") @db.Date
-  /// 毎月の課税支給額 (役員報酬・基本給): the default of a pay run
+  payType           PayType           @default(monthly) @map("pay_type")
+  unitPay           BigInt?           @map("unit_pay")
+  dailyWorkMinutes  Int?              @map("daily_work_minutes")
+  commuteDaily      Boolean           @default(false) @map("commute_daily")
+  /// 月給の基本給・役員報酬、日給・時給の月の見込み額
   basePay           BigInt            @map("base_pay")
-  /// 毎月の通勤手当 (non-taxable part): the default of a pay run
+  /// 月額または日額の通勤手当
   commuteAllowance  BigInt            @default(0) @map("commute_allowance")
   /// 健康保険・厚生年金の被保険者
   socialInsured     Boolean           @map("social_insured")

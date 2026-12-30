@@ -1,8 +1,19 @@
-import { attendanceClock, type AttendanceInput } from "@niho-finance/payroll";
+import { formatYen } from "@niho-finance/ledger";
+import { type WageSnapshot, attendanceClock, type AttendanceInput } from "@niho-finance/payroll";
 
-export function attendanceLines(value: AttendanceInput) {
+export function attendanceLines(value?: AttendanceInput, wage?: WageSnapshot) {
+  const unit = wage
+    ? [
+        {
+          label: wage.payType === "hourly" ? "時給" : "日給",
+          value: `${formatYen(wage.unitPay)} 円`,
+        },
+      ]
+    : [];
+  if (!value) return unit;
   const days = (n: number) => (n < 0 ? "要確認" : `${n} 日`);
   return [
+    ...unit,
     { label: "出勤", value: days(value.attendedDays) },
     { label: "欠勤", value: days(value.absentDays) },
     { label: "有休", value: days(value.paidLeaveDays) },

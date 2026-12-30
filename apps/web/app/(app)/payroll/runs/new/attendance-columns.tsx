@@ -154,6 +154,11 @@ export function AttendanceColumns({
           >
             <label htmlFor={`${id}-${key}`} className="pt-2 font-bold">
               {attendanceFields[key]}
+              {key === "workedMinutes" && (
+                <span className="block text-xs font-normal text-muted">
+                  残業と法定休日の労働を含む時間。分かれているときは列を足してください
+                </span>
+              )}
               {requiredFields.includes(key) && (
                 <span className="ml-1 text-xs font-normal text-muted">必須</span>
               )}

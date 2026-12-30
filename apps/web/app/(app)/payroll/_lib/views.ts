@@ -147,6 +147,7 @@ export interface RunItemResultView {
   netPay: string;
   coverageNotes: string[];
   basePay: string;
+  commutePay: string;
   proration: string | null;
   allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
   attendanceNotes: string[];
@@ -200,6 +201,7 @@ export function toItemResultView(
     netPay: formatYenDisplay(result.netPay - yearEndDelta),
     ...(yearEndDelta !== 0n ? { yearEndDelta } : {}),
     coverageNotes: notes,
+    commutePay: formatYenDisplay(breakdown?.commutePay ?? item.input.nonTaxablePay),
     basePay: formatYenDisplay(breakdown?.basePay ?? item.input.taxablePay),
     proration:
       proration && proration.days !== proration.total
@@ -312,13 +314,13 @@ export function runDifferences(current: PayrollRunItem[], previous: PayrollRunIt
           "基本給",
           item.input.breakdown?.basePay ?? item.input.taxablePay,
           old.input.breakdown?.basePay ?? old.input.taxablePay,
-          prorated ? "日割り" : "支給額の変更",
+          prorated && !item.input.breakdown?.wage ? "日割り" : "支給額の変更",
         ),
         ...difference(
           "通勤手当",
           item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
           old.input.breakdown?.commutePay ?? old.input.nonTaxablePay,
-          prorated ? "日割り" : "支給額の変更",
+          prorated && !item.input.breakdown?.wage?.commuteDaily ? "日割り" : "支給額の変更",
         ),
         ...[...items].flatMap(([id, { name, fixed }]) =>
           difference(
@@ -381,7 +383,9 @@ export async function loadRunPreview(
   input: PayrollRunInput,
 ): Promise<RunPreviewView> {
   const preview = await previewPayrollRun(db, input);
-  const employees = new Map((await listEmployees(db)).map((employee) => [employee.id, employee]));
+  const employees = new Map(
+    (await listEmployees(db, { payrollDetail: true })).map((employee) => [employee.id, employee]),
+  );
   return {
     premiumMonthLabel: `${yearMonthLabel(preview.premiumMonth)}分`,
     differences: runDifferences(preview.items, preview.previous),

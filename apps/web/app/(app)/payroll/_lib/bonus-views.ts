@@ -148,7 +148,9 @@ export async function loadBonusPreview(
   input: PayrollBonusRunInput,
 ): Promise<BonusPreviewView> {
   const preview = await previewBonusRun(db, input);
-  const employees = new Map((await listEmployees(db)).map((employee) => [employee.id, employee]));
+  const employees = new Map(
+    (await listEmployees(db, { payrollDetail: true })).map((employee) => [employee.id, employee]),
+  );
   return {
     items: preview.items.map((item) =>
       toBonusItemView(

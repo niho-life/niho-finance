@@ -70,6 +70,7 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
             name: "架空 花子",
             employeeId: "worker",
             employeeName: "架空 花子",
+            target: { targetMinutes: 9510, targetDays: null },
             attendance: {
               attendedDays: 20,
               absentDays: 0,
@@ -92,7 +93,7 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
       },
     }),
   );
-  save.mockResolvedValue({ ok: true, data: { ids: ["worker"] } });
+  save.mockResolvedValue({ ok: true, data: { ids: ["worker"], amounts: [] } });
   const imported = vi.fn();
   try {
     act(() => root.render(<AttendanceImport month="2026-12" onImported={imported} />));
@@ -119,9 +120,10 @@ it("残業列を選び、時間の形式を確認し、対応を直してから�
     await select("法定外残業", "残業時間");
     await click("この対応で確認する");
     expect(host.textContent).toContain("法定外残業1:30");
+    expect(host.textContent).toContain("基本給の対象158:30");
     await click("1 人分を取り込む");
     expect(save.mock.lastCall?.[2] as unknown).toMatchObject({ confirmed: "confirmed" });
-    expect(imported).toHaveBeenCalledWith(["worker"]);
+    expect(imported).toHaveBeenCalledWith(["worker"], expect.any(Array), []);
   } finally {
     act(() => root.unmount());
     host.remove();

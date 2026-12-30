@@ -7,14 +7,20 @@ const encode = (text: string) => new TextEncoder().encode(text);
 const month = "2026-12";
 const actor = "fixture@example.com";
 const choices = {};
-function fixture(attendanceMapping: unknown = null, averageWorkMinutes = 9600) {
+function fixture(
+  attendanceMapping: unknown = null,
+  averageWorkMinutes = 9600,
+  payType = "monthly",
+) {
   const upsert = vi.fn();
   const audit = vi.fn();
   const db = {
     employee: {
       findMany: vi
         .fn()
-        .mockResolvedValue([{ id: "worker", name: "架空 花子", hiredOn: null, leftOn: null }]),
+        .mockResolvedValue([
+          { id: "worker", name: "架空 花子", hiredOn: null, leftOn: null, payType },
+        ]),
     },
     attendanceAlias: {
       findMany: vi.fn().mockResolvedValue([{ name: "A7", employeeId: "worker" }]),
@@ -165,4 +171,34 @@ it("確認した後に給与の設定が変わったら保存しない", async (
     saveAttendance(changed.db, month, bytes, { ...input, confirmed: version }, { actor }),
   ).rejects.toThrow("もう一度確認");
   expect(changed.upsert).not.toHaveBeenCalled();
+});
+
+it("時給と日給で所定日数の空欄を補い、対象の変更を再確認する", async () => {
+  const bytes = encode(
+    "氏名,出勤日数,欠勤日数,有休日数,総労働時間,法定外残業,法定休日労働時間\n架空 花子,19.5,0.5,1,160:30,6:00,2:00",
+  );
+  const hourly = await previewAttendance(fixture(null, 9600, "hourly").db, month, bytes, {
+    choices,
+  });
+  expect(hourly.needs.scheduledDays).toBe(false);
+  expect(hourly.rows[0]).toMatchObject({
+    target: { targetMinutes: 9150 },
+    attendance: { scheduledDays: 21 },
+    notices: [],
+    errors: [],
+  });
+  const daily = fixture(null, 9600, "daily");
+  expect(
+    (await previewAttendance(daily.db, month, bytes, { choices })).rows[0]?.target?.targetDays,
+  ).toBe(19.5);
+  await expect(
+    saveAttendance(daily.db, month, bytes, { choices, confirmed: hourly.version }, { actor }),
+  ).rejects.toThrow("もう一度確認");
+  const missing = await previewAttendance(
+    fixture(null, 9600, "hourly").db,
+    month,
+    encode("氏名,出勤日数\n架空 花子,1"),
+    { choices },
+  );
+  expect(missing.rows[0]?.errors).toContain("時給の計算に、総労働時間の列が要ります");
 });

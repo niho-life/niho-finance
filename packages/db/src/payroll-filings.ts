@@ -60,7 +60,9 @@ export async function filingRemuneration(
       );
       // An attendance count alone cannot distinguish paid leave or the denominator for salary.
       const baseDays =
-        ((type === "permanent" && summary?.absentDays === 0) || kind === "officer") && !prorated
+        ((!input.breakdown?.wage && type === "permanent" && summary?.absentDays === 0) ||
+          kind === "officer") &&
+        !prorated
           ? calendarDays
           : null;
       basis.push({
