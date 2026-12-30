@@ -557,9 +557,7 @@ export async function attendanceActions(db: Db, today: CalendarDate) {
     const inMonth = rows.filter((r) => r.month === month);
     // The month before the company began to record is not waiting to be closed.
     const started =
-      counts.has(month) ||
-      inMonth.some((r) => periodDays(r).length > 0) ||
-      closings.some((c) => c.endsOn < toDbDate(period.start));
+      [...counts.keys()].some((m) => m <= month) || closings.some((c) => c.month <= month);
     const open = started ? inMonth.filter((r) => !r.closing && r.period.end < today) : [];
     const warnings = limits.get(month)!.filter((r) => r.limits.length);
     return {

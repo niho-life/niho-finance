@@ -79,6 +79,10 @@ async function isolated(fn: (tx: Tx) => Promise<void>) {
         );
         // Other files share this book: one may have paid the half-year taxes or closed a month.
         await tx.fiscalYear.updateMany({ data: { lockedThrough: null } });
+        await tx.calendarItem.updateMany({
+          where: { ruleKey: { startsWith: "payroll." } },
+          data: { completedAt: null, completedBy: null },
+        });
         await tx.payrollSettings.update({
           where: { id: 1 },
           data: { attendanceMapping: Prisma.DbNull },

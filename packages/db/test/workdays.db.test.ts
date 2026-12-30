@@ -452,10 +452,42 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
         nightMinutes: 120,
       });
       expect((await preview("2026-11")).summary).toEqual(first.summary);
-      const change = (type: "workday" | "legal_holiday") =>
+      const change = (type: "workday" | "legal_holiday" | null) =>
         setDayTypes(tx, { employeeId, days: [{ workDate: "2026-12-01", type }] }, owner);
       await expect(change("workday")).rejects.toThrow("前の月の締めに、この日へ続く勤務があります");
+      await change(null);
       await change("legal_holiday");
+    }));
+
+  it("記録を始める前の月は未締めに数えない", () =>
+    withFixture(async (tx, { owner, employeeId }) => {
+      await tx.attendanceClosing.deleteMany();
+      await tx.attendanceDay.deleteMany();
+      await saveWorkSettings(
+        tx,
+        { ...(await getWorkSettings(tx, owner)), wageClosingDay: 31 },
+        owner,
+      );
+      await tx.employee.update({
+        where: { id: employeeId },
+        data: { hiredOn: new Date("2026-09-01") },
+      });
+      const open = async () =>
+        (await attendanceActions(tx, "2026-12-10")).find((row) => row.month === "2026-11")!.open;
+      const enter = (workDate: "2026-11-30" | "2026-12-01") =>
+        enterWorkday(tx, {
+          employeeId,
+          actor: owner,
+          workDate,
+          expectedRevision: 0,
+          reason: "欠勤",
+          after: { ...noWork, leave: "absence" },
+        });
+      expect(await open()).toBe(0);
+      await enter("2026-12-01");
+      expect(await open()).toBe(0);
+      await enter("2026-11-30");
+      expect(await open()).toBeGreaterThan(0);
     }));
 
   it("締め日変更後の未締め記録から所属月を引く", () =>

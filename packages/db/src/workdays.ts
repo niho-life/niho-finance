@@ -155,16 +155,26 @@ export function setDayTypes(
       .parse(input.days);
     if (new Set(days.map((row) => row.workDate)).size !== days.length)
       throw new SettingsError("同じ日付の区分が重複しています");
+    const before = await tx.attendanceDayOverride.findMany({
+      where: { employeeId, workDate: { in: days.map((row) => toDbDate(row.workDate)) } },
+      select: { workDate: true, type: true },
+    });
+    // Saving the hours of a day sends its type along, changed or not.
+    const changed = days.filter(
+      ({ workDate, type }) =>
+        (before.find((row) => fromDbDate(row.workDate) === workDate)?.type ?? null) !== type,
+    );
+    if (!changed.length) return;
     const boundaries = await tx.attendanceClosing.findMany({
       where: {
         employeeId,
         reopenedAt: null,
         nextDayType: { not: null },
-        endsOn: { in: days.map(({ workDate }) => toDbDate(addDays(workDate, -1))) },
+        endsOn: { in: changed.map(({ workDate }) => toDbDate(addDays(workDate, -1))) },
       },
       select: { endsOn: true, nextDayType: true },
     });
-    for (const { workDate, type } of days) {
+    for (const { workDate, type } of changed) {
       const prior = boundaries.find((c) => addDays(fromDbDate(c.endsOn), 1) === workDate);
       if (prior && prior.nextDayType !== type)
         throw new SettingsError(
@@ -172,11 +182,7 @@ export function setDayTypes(
         );
       await assertMonthOpen(tx, employeeId, workDate);
     }
-    const before = await tx.attendanceDayOverride.findMany({
-      where: { employeeId, workDate: { in: days.map((row) => toDbDate(row.workDate)) } },
-      select: { workDate: true, type: true },
-    });
-    for (const { workDate, type } of days) {
+    for (const { workDate, type } of changed) {
       const key = { employeeId, workDate: toDbDate(workDate) };
       const data = { type, updatedBy: actor.id };
       await tx.attendanceDayOverride.upsert({
@@ -191,7 +197,7 @@ export function setDayTypes(
       entityId: employeeId,
       action: "attendance_day_override.update",
       before,
-      after: days,
+      after: changed,
     });
   });
 }
