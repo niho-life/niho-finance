@@ -1,11 +1,12 @@
 import { expenseReportHistory, fromDbDate, getAttendanceCorrection } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { Workday } from "@niho-finance/payroll";
-import { shortDate, timeLabel } from "@/components/attendance/time";
+import { leaveLabels, shortDate, timeLabel } from "@/components/attendance/time";
 import { SelfServiceHeader } from "../../../header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { selfServiceIdentity } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { redirect } from "next/navigation";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
 import { Controls } from "./controls";
 
@@ -39,6 +40,12 @@ function Comparison({
     ["出勤", time(before.start), time(after.start)],
     ["退勤", time(before.end), time(after.end)],
   ];
+  if (before.leave || after.leave)
+    rows.push([
+      "休暇・欠勤",
+      before.leave ? leaveLabels[before.leave] : "—",
+      after.leave ? leaveLabels[after.leave] : "—",
+    ]);
   for (let i = 0; i < Math.max(before.breaks.length, after.breaks.length); i++) {
     const rest = (day: Workday) => {
       const item = day.breaks[i];
@@ -70,6 +77,7 @@ function Comparison({
 }
 
 export default async function CorrectionPage({ params }: { params: Promise<{ id: string }> }) {
+  if (!(await loadCompanyFeatures()).attendance) redirect("/me");
   const actor = await selfServiceIdentity();
   const { id } = await params;
   const row = await getAttendanceCorrection(await db(), id, actor);

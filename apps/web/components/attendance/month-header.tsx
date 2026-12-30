@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { shiftYearMonth, yearMonthParts } from "@niho-finance/payroll";
 import { ButtonLink } from "@/components/ui/button";
 import { shortDate } from "./time";
@@ -7,12 +8,14 @@ export function MonthHeader({
   selection,
   href,
   meta,
+  actions,
 }: {
   selection: MonthSelection;
   href: string;
-  meta?: string;
+  meta?: ReactNode;
+  actions?: ReactNode;
 }) {
-  const { month, current, period, closingDay } = selection;
+  const { month, current, period } = selection;
   const parts = yearMonthParts(month);
   return (
     <div className="my-4 flex flex-wrap items-center justify-between gap-2">
@@ -49,13 +52,12 @@ export function MonthHeader({
             </span>
           )}
         </div>
-        {closingDay !== 31 && (
-          <p className="text-center text-xs text-muted">
-            {shortDate(period.start)} – {shortDate(period.end)}
-          </p>
-        )}
+        <p className="text-center text-xs text-muted">
+          {shortDate(period.start)} – {shortDate(period.end)}
+        </p>
       </div>
-      {meta && <p className="num text-sm text-muted">{meta}</p>}
+      {meta && <div className="num text-sm text-muted">{meta}</div>}
+      {actions}
     </div>
   );
 }

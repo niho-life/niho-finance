@@ -2,11 +2,11 @@
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox, FormField, Input, Textarea } from "@/components/ui/form";
+import { Checkbox, FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { saveDayAction } from "@/app/(app)/attendance/actions";
 import { requestCorrectionAction } from "@/app/me/attendance/actions";
-import { endsNextDay, inputTime, localTime, shortDate } from "./time";
+import { dayLabels, leaveLabels, endsNextDay, inputTime, localTime, shortDate } from "./time";
 import type { AttendanceDay, AttendanceMonth } from "./month";
 import { useSave } from "./use-save";
 
@@ -81,7 +81,52 @@ export function DayEditor({
           onChange={(event) => setNoWork(event.target.checked)}
           disabled={pending}
         />
-        <fieldset disabled={noWork || pending} className="grid min-w-0 gap-3 disabled:opacity-60">
+        <FormField
+          label={noWork ? "休暇・欠勤" : "半日休暇"}
+          htmlFor={prefix + "leave"}
+          required={noWork}
+        >
+          <Select
+            key={String(noWork)}
+            name="leave"
+            id={prefix + "leave"}
+            className="min-h-11"
+            disabled={pending}
+            required={noWork}
+            defaultValue={row.day.leave ?? ""}
+          >
+            <option value="">{noWork ? "選択" : "なし"}</option>
+            {Object.entries(leaveLabels)
+              .filter(([key]) => noWork || key === "half_paid_leave")
+              .map(([key, label]) => (
+                <option value={key} key={key}>
+                  {label}
+                </option>
+              ))}
+          </Select>
+        </FormField>
+        {employeeId && (
+          <FormField label="日の区分" htmlFor={prefix + "type"}>
+            <Select
+              name="dayType"
+              id={prefix + "type"}
+              className="min-h-11"
+              disabled={pending}
+              defaultValue={row.override ?? ""}
+            >
+              <option value="">所定どおり</option>
+              {Object.entries(dayLabels).map(([key, label]) => (
+                <option value={key} key={key}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        )}
+        <fieldset
+          disabled={noWork || pending}
+          className={noWork ? "hidden" : "grid min-w-0 gap-3 disabled:opacity-60"}
+        >
           <div className="grid grid-cols-2 gap-3">
             <FormField label="出勤" htmlFor={prefix + "start"} required>
               <Input
@@ -159,7 +204,7 @@ export function DayEditor({
             休憩を足す
           </Button>
         </fieldset>
-        <FormField label="理由" htmlFor={prefix + "reason"} required>
+        <FormField label="修正の理由" htmlFor={prefix + "reason"} required>
           <Textarea
             id={prefix + "reason"}
             name="reason"

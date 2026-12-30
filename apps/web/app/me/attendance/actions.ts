@@ -3,6 +3,7 @@
 import {
   decideCorrection,
   getPrismaClient,
+  getCompanyFeatures,
   punch,
   requestCorrection,
   SettingsError,
@@ -15,11 +16,17 @@ import { readChange } from "@/components/attendance/change";
 import { attempt, parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 
+async function attendanceActor() {
+  if (!(await getCompanyFeatures(getPrismaClient())).attendance)
+    throw new SettingsError("勤怠を有効にしてください");
+  return selfServiceIdentity();
+}
+
 export async function punchAction(kind: PunchKind) {
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
-    const actor = await selfServiceIdentity();
+    const actor = await attendanceActor();
     if (!actor.employeeId) throw new SettingsError("従業員の登録を確認してください");
     if (!["clock_in", "clock_out", "break_start", "break_end"].includes(kind))
       throw new SettingsError("打刻の種類を確認してください");
@@ -47,7 +54,7 @@ export async function requestCorrectionAction(
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
-    const actor = await selfServiceIdentity();
+    const actor = await attendanceActor();
     if (!actor.employeeId) throw new SettingsError("従業員の登録を確認してください");
     const row = await requestCorrection(getPrismaClient(), {
       actor,
@@ -68,7 +75,7 @@ export async function reviewCorrectionAction(
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
-    const actor = await selfServiceIdentity();
+    const actor = await attendanceActor();
     const input = { id: parseId(id), expectedRevision, actor };
     const db = getPrismaClient();
     if (decision === "withdraw") await withdrawCorrection(db, input);

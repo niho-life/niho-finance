@@ -19,6 +19,7 @@ export const ATTENDANCE_COLUMNS = [
 
 export interface AttendanceInput {
   workedMinutes: number | null;
+  workedDays?: number | null;
   paidLeaveDays: number;
   paidLeaveMinutes: number;
   withinMinutes: number;
@@ -27,6 +28,7 @@ export interface AttendanceInput {
   absentDays: number;
   latenessMinutes: number;
   overtimeMinutes: number;
+  scheduledOvertimeMinutes?: number;
   holidayMinutes: number;
   nightMinutes: number;
   over60Minutes: number;
@@ -90,7 +92,14 @@ export function attendanceNotices(input: AttendanceInput): string[] {
     : [];
 }
 
+// Moving the cutoff from the first to the last can span two months less one day.
+export const MAX_CLOSING_DAYS = 61;
+export function attendanceDayLimit(input?: AttendanceInput) {
+  return input?.workedDays === undefined || input.workedDays === null ? 31 : MAX_CLOSING_DAYS;
+}
+
 export function attendanceProblems(input: AttendanceInput): string[] {
+  const limit = attendanceDayLimit(input);
   const {
     scheduledDays,
     attendedDays,
@@ -106,32 +115,41 @@ export function attendanceProblems(input: AttendanceInput): string[] {
   const errors: string[] = [];
   if (
     [scheduledDays, attendedDays, absentDays, paidLeaveDays].some(
-      (n) => !Number.isInteger(n * 2) || n < 0 || n > 31,
+      (n) => !Number.isInteger(n * 2) || n < 0 || n > limit,
     )
   )
-    errors.push("日数は 0〜31 日の範囲で半日単位で入力してください");
+    errors.push(`日数は 0〜${limit} 日の範囲で半日単位で入力してください`);
+  if (
+    input.workedDays !== undefined &&
+    input.workedDays !== null &&
+    (!Number.isInteger(input.workedDays) || input.workedDays < 0 || input.workedDays > limit)
+  )
+    errors.push(`勤務日数は 0〜${limit} 日の整数で入力してください`);
   if (absentDays > scheduledDays) errors.push("欠勤日数を所定労働日数以下にしてください");
-  if (attendedDays + absentDays + paidLeaveDays > 31)
-    errors.push("出勤・欠勤・有休の合計を 31 日以下にしてください");
+  if (attendedDays + absentDays + paidLeaveDays > limit)
+    errors.push(`出勤・欠勤・有休の合計を ${limit} 日以下にしてください`);
   if (
     [
       workedMinutes ?? 0,
       withinMinutes,
       overtimeMinutes,
+      input.scheduledOvertimeMinutes ?? 0,
       holidayMinutes,
       nightMinutes,
       input.latenessMinutes,
       input.paidLeaveMinutes,
       input.over60Minutes,
       averageWorkMinutes,
-    ].some((n) => !Number.isInteger(n) || n < 0 || n > MINUTES_PER_MONTH)
+    ].some((n) => !Number.isInteger(n) || n < 0 || n > limit * 1440)
   )
-    errors.push("時間は 0〜744 時間の範囲で入力してください");
+    errors.push(`時間は 0〜${limit * 24} 時間の範囲で入力してください`);
   if (averageWorkMinutes === 0) errors.push("月平均所定労働時間は 0 より大きくしてください");
   if (workedMinutes !== null && workedMinutes < withinMinutes + overtimeMinutes + holidayMinutes)
     errors.push("総労働時間が、残業と法定休日の合計より短くなっています");
   if (workedMinutes !== null && nightMinutes > workedMinutes)
     errors.push("深夜の時間を総労働時間以下にしてください");
+  if ((input.scheduledOvertimeMinutes ?? 0) > overtimeMinutes)
+    errors.push("所定内の時間外を時間外の合計以下にしてください");
   if (input.over60Minutes !== Math.max(overtimeMinutes - OVERTIME_LIMIT, 0))
     errors.push("60 時間超の時間と時間外の合計を確かめてください");
   return errors;
@@ -143,6 +161,7 @@ export function calculateAttendance(
   monthlyWage: Money,
   fixedOvertime: Money,
   wage?: WageTerms,
+  deductionBasis = monthlyWage,
 ) {
   const problems = attendanceProblems(input);
   if (problems.length) throw new RangeError(problems.join("。"));
@@ -160,17 +179,19 @@ export function calculateAttendance(
     return floorToYen(add(cost, ratio(1n, 2n)));
   };
   const within = wage?.payType === "hourly" ? 0n : amount(BigInt(input.withinMinutes) * 100n);
+  const alreadyPaid = wage?.payType === "hourly" ? 0 : (input.scheduledOvertimeMinutes ?? 0);
   const overtime = amount(
     BigInt(input.overtimeMinutes - input.over60Minutes) * BigInt(rates.overtime) +
-      BigInt(input.over60Minutes) * BigInt(rates.over60),
+      BigInt(input.over60Minutes) * BigInt(rates.over60) -
+      BigInt(alreadyPaid) * 100n,
   );
   const holiday = amount(BigInt(input.holidayMinutes) * BigInt(rates.holiday));
   const night = amount(BigInt(input.nightMinutes) * BigInt(rates.night));
   const overtimeDifference = overtime > fixedOvertime ? overtime - fixedOvertime : 0n;
   const absence = input.scheduledDays
-    ? ratio(monthlyWage * BigInt(input.absentDays * 2), BigInt(input.scheduledDays * 2))
+    ? ratio(deductionBasis * BigInt(input.absentDays * 2), BigInt(input.scheduledDays * 2))
     : ratio(0n);
-  const late = ratio(monthlyWage * BigInt(input.latenessMinutes), average);
+  const late = ratio(deductionBasis * BigInt(input.latenessMinutes), average);
   return {
     rates,
     monthlyWage,

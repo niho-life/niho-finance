@@ -102,6 +102,12 @@ const pay = (
     { mode: "calendar", days: 16, total: 31 },
   );
 
+it("通勤手当は休日勤務を含む勤務日数を優先する", () => {
+  const summary = { ...input, workedDays: 12 };
+  expect(pay(summary, null).commutePay).toBe(6000n);
+  expect(pay(input, null).commutePay).toBe(5000n);
+});
+
 it("勤怠の有無で手入力を排他にし、空欄と 0 円を区別する", () => {
   expect(() => pay(undefined, null)).toThrow("勤怠を取り込むか、基本給を入力してください");
   expect(() => pay(input, 0n)).toThrow("基本給は勤怠から計算しています");

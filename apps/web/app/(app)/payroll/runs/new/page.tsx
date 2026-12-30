@@ -102,6 +102,7 @@ export default async function NewPayrollRunPage({
     residentTaxSpecialDue: draft.input.residentTaxSpecialDue,
     items: draft.input.items.map((item, index) => ({
       payType: draft.employees[index]!.employee.payType,
+      afterLeave: draft.employees[index]!.afterLeave,
       autoBase: draft.employees[index]!.calculatedBase?.toString(),
       autoCommute: draft.employees[index]!.calculatedCommute?.toString(),
       commuteDaily: draft.employees[index]!.employee.commuteDaily,
