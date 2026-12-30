@@ -157,6 +157,13 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
           { startDate: "2017-04-01", endDate: "2018-03-31", amount: "500000" },
           { startDate: "2025-04-01", endDate: "2026-03-31", amount: "300000" },
         ];
+        // 直前期だけ: 課税の判定はできなくても、少額特例の対象とは決まる。
+        await savePreBookTax(tx, { years: years.slice(0, 1), losses: [] }, options);
+        expect(await load()).toMatchObject({ taxable: null, missingBefore: 17 });
+        expect(await small()).toMatchObject({
+          bookOnlySmallEligible: true,
+          bookOnlyMissingBefore: false,
+        });
         await savePreBookTax(tx, { years, losses }, options);
         await savePreBookTax(tx, { years, losses }, options);
         await expect(
@@ -187,8 +194,11 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
           },
           options,
         );
-        for (const action of ["company.local_tax", "company.pre_book_tax"]) {
-          expect(await tx.auditLog.count({ where: { action, entityId: company.id } })).toBe(1);
+        for (const [action, saves] of [
+          ["company.local_tax", 1],
+          ["company.pre_book_tax", 2],
+        ] as const) {
+          expect(await tx.auditLog.count({ where: { action, entityId: company.id } })).toBe(saves);
         }
         await bootstrapStandardData(tx, options);
         const account = async (code: string) =>
@@ -298,6 +308,18 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
         expect(after[second.id]).toMatchObject({ taxable: false, capital: 9990000n });
         expect(after[third.id]?.taxable).toBe(false);
         expect(after[third.id]?.capital).toBeUndefined();
+        // 反対仕訳は計上した日から効く。開始日の残高は帳簿どおりに残る。
+        const opening = await tx.journalEntry.findFirstOrThrow({
+          where: { fiscalYearId: first.id, kind: "opening" },
+        });
+        await voidJournalEntryInTransaction(tx, opening.id, {
+          actor,
+          reason: "摘要の訂正",
+          date: "2026-12-01",
+        });
+        const corrected = await load();
+        expect(corrected[first.id]).toMatchObject({ taxable: false, capital: 9990000n });
+        expect(corrected[second.id]?.missingCapital).toBe(true);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

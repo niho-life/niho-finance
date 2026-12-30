@@ -58,23 +58,20 @@ export async function loadConsumptionTaxAssessments(
     ? await db.journalLine.findMany({
         where: {
           account: { code: "3000" },
-          // A corrected entry's reversal may be dated later: only what stands counts.
-          journalEntry: {
-            entryDate: { lte: toDbDate(latestStart) },
-            status: "posted",
-            reversalOfId: null,
-          },
+          // Voided entries and reversals count on their own dates, as in the balance of the book.
+          journalEntry: { entryDate: { lte: toDbDate(latestStart) } },
         },
         select: { side: true, amount: true, journalEntry: { select: { entryDate: true } } },
       })
     : [];
   function capitalOn(date: CalendarDate) {
-    let balance: bigint | null = null;
+    let balance = 0n;
     for (const line of capitalLines) {
       if (fromDbDate(line.journalEntry.entryDate) <= date)
-        balance = (balance ?? 0n) + (line.side === "credit" ? line.amount : -line.amount);
+        balance += line.side === "credit" ? line.amount : -line.amount;
     }
-    return balance;
+    // Nothing registered, or only an entry that was voided on the same day.
+    return balance === 0n ? null : balance;
   }
   const periods = targets.map((year) => ({
     year,

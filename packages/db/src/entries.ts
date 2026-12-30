@@ -1989,6 +1989,8 @@ export async function loadEntryFormFiscalYears(db: Db): Promise<EntryFormFiscalY
     : {};
   return fiscalYears.map((year) => {
     const assessment = assessments[year.id];
+    // 特定期間だけで少額特例の対象と決まれば、基準期間が分からなくても選べる (03 §2.3)。
+    const smallEligible = Boolean(assessment && allowsSmallPurchaseException(assessment));
     return {
       id: year.id,
       no: year.no,
@@ -1998,8 +2000,8 @@ export async function loadEntryFormFiscalYears(db: Db): Promise<EntryFormFiscalY
       status: year.status,
       consumptionTax: year.consumptionTax,
       accountingMethod: year.accountingMethod,
-      bookOnlyMissingBefore: !!assessment?.missingBefore,
-      bookOnlySmallEligible: Boolean(assessment && allowsSmallPurchaseException(assessment)),
+      bookOnlyMissingBefore: !!assessment?.missingBefore && !smallEligible,
+      bookOnlySmallEligible: smallEligible,
     };
   });
 }
