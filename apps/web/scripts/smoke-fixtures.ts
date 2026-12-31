@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
+  COMPANY_FEATURES,
   confirmBonusRun,
   confirmPayrollRun,
   createEmployee,
@@ -47,6 +48,12 @@ const options = { actor: actors.owner };
 const entryDate = toDbDate(date);
 
 /** The production seed supplies the chart and a booked fiscal year. Fill detail-page fixtures only. */
+/** 使う機能 all off: the records of the fixtures stay. */
+export async function turnFeaturesOff() {
+  for (const { key } of COMPANY_FEATURES)
+    await setCompanyFeature(getPrismaClient(), key, false, options);
+}
+
 export async function prepareSmokeFixtures(storage: string) {
   const db = getPrismaClient();
   try {

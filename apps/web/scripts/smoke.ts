@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { actors, prepareSmokeFixtures } from "./smoke-fixtures";
+import { actors, prepareSmokeFixtures, turnFeaturesOff } from "./smoke-fixtures";
 
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
 const database = new URL(process.env.DATABASE_URL ?? "");
@@ -184,6 +184,7 @@ async function verifyRole(
   port: number,
   routes: readonly [string, string][],
   storage: string,
+  featuresOff = false,
 ) {
   const origin = new URL(`http://127.0.0.1:${port}`);
   const child = spawn(
@@ -213,9 +214,12 @@ async function verifyRole(
     try {
       const { status, html, path } = await request(origin, url);
       const denied = status === 403 || html.includes(refusal);
+      // A screen of a feature that is off may move, or not be found: it only must not fail.
+      if (featuresOff && status === 404) return;
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
         throw new Error(`描画エラー (HTTP ${status})`);
       }
+      if (featuresOff) return;
       if (shouldRefuse(role, pattern)) {
         if (!denied) throw new Error(`権限で拒否されませんでした (HTTP ${status}, ${path})`);
         return;
@@ -240,7 +244,8 @@ async function verifyRole(
     child.kill();
     await stopped;
   }
-  console.log(`${role}: ${routes.length} 画面、${failures.length} 件の失敗`);
+  const label = featuresOff ? `${role}（機能オフ）` : role;
+  console.log(`${label}: ${routes.length} 画面、${failures.length} 件の失敗`);
   if (failures.length) console.error(failures.sort().join("\n") + "\n" + log);
   return failures.length;
 }
@@ -262,16 +267,26 @@ async function smoke() {
     console.log(
       `静的 ${patterns.length - patterns.filter((route) => route.includes("[")).length}、動的 ${patterns.filter((route) => route.includes("[")).length}、表示タブ ${canonical.length}`,
     );
+    const routesOf = (role: Role) => {
+      const example = dynamicRoutes(fixtures, role);
+      return [...patterns, ...canonical].map((route): [string, string] => {
+        const path = route.includes("[") ? example[route] : route;
+        if (!path) throw new Error(`動的ルートの架空データを追加してください: ${route}`);
+        return [route, path + (queries[route] ?? "")];
+      });
+    };
     const results = await Promise.allSettled(
-      (Object.keys(actors) as Role[]).map(async (role, index) => {
-        const example = dynamicRoutes(fixtures, role);
-        const routes: [string, string][] = [...patterns, ...canonical].map((route) => {
-          const path = route.includes("[") ? example[route] : route;
-          if (!path) throw new Error(`動的ルートの架空データを追加してください: ${route}`);
-          return [route, path + (queries[route] ?? "")];
-        });
-        return verifyRole(role, 3310 + index, routes, storage);
-      }),
+      (Object.keys(actors) as Role[]).map(async (role, index) =>
+        verifyRole(role, 3310 + index, routesOf(role), storage),
+      ),
+    );
+    await turnFeaturesOff();
+    results.push(
+      ...(await Promise.allSettled(
+        (["owner", "employee"] as const).map(async (role, index) =>
+          verifyRole(role, 3320 + index, routesOf(role), storage, true),
+        ),
+      )),
     );
     for (const result of results) {
       if (result.status === "rejected") console.error(result.reason);
