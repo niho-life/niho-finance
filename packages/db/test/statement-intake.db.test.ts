@@ -273,6 +273,26 @@ describe.skipIf(!hasTestDatabase)("statement intake", () => {
     );
   });
 
+  it("lets the owner map a table whose headings it cannot read", async () => {
+    const { id } = await wallet("card");
+    for (const text of [
+      "Posted,Memo,Value\n2026-01-01,Example,-500\n2026-01-02,Example,-600",
+      "2026/01/01,架空商店,500\n2026/01/02,架空商店,600",
+    ]) {
+      const input = file(text);
+      const inspected = await inspect(input);
+      expect(inspected).toMatchObject({ status: "wallet", recognized: false });
+      expect(inspected.candidates.map((c) => c.id)).toContain(id);
+      const chosen = await intake({ ...input, walletId: id });
+      expect(chosen).toMatchObject({
+        inspection: { status: "review", wallet: { id } },
+        outcome: null,
+      });
+      expect(await count(id)).toBe(0);
+    }
+    expect((await inspect(file("架空のお知らせ\n明細はありません"))).status).toBe("unreadable");
+  });
+
   it("still offers the wallet when its bank changes the layout of the file", async () => {
     const { id } = await wallet("card");
     await updateWalletImporter(

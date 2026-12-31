@@ -11,6 +11,7 @@ import {
   type ImportOutcome,
   cancelImportBatch,
   settleAfterImport,
+  statementMailSender,
   MAX_CSV_FILE_BYTES,
   previewCsvImport,
   removeStripeAccountLink,
@@ -184,6 +185,12 @@ export async function inspectStatementFileAction(
   );
 }
 
+/** The sender on the screen, when the file is a mailed statement (12-imports §1.7). */
+async function mailSender(formData: FormData, bytes: Uint8Array) {
+  const mailId = textValue(formData, "mailId");
+  return mailId ? statementMailSender(prisma(), mailId, bytes) : null;
+}
+
 async function keepStatement(
   outcome: ImportOutcome,
   input: { bytes: Uint8Array; fileName: string },
@@ -214,6 +221,7 @@ export async function intakeStatementFileAction(
       { ...input, section: input.section ?? 0 },
       {
         ...(await by()),
+        statementSender: await mailSender(formData, input.bytes),
         afterImport: settleAfterImport,
       },
     );
@@ -258,7 +266,11 @@ export async function importCsvAction(formData: FormData): Promise<ActionResult<
         prisma(),
         { ...input, rememberFormat: remember === "true" || remember === "on" },
         // 取込時の自動登録 (15 §11): the new lines an `autoPost` rule wins are settled in the import.
-        { ...(await by()), afterImport: settleAfterImport },
+        {
+          ...(await by()),
+          statementSender: await mailSender(formData, input.bytes),
+          afterImport: settleAfterImport,
+        },
       );
       return keepStatement(outcome, input);
     },

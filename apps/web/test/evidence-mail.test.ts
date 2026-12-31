@@ -14,6 +14,19 @@ const config = {
   manualSenders: ["accounting@example.org"],
 };
 
+it.each(["入出金明細", "口座明細", "振込入金明細"])("accepts %s on a text attachment", (word) => {
+  // A notice without the file carries nothing to keep.
+  expect(isPaymentMail({ subject: word + "の公開予定", text: "来月から公開します" })).toBe(false);
+  expect(isPaymentMail({ subject: "ご連絡", attachments: [{ filename: word + ".txt" }] })).toBe(
+    true,
+  );
+  const mail = { subject: "ご連絡", text: word };
+  expect(isPaymentMail({ ...mail, attachments: [{ mimeType: "text/plain" }] })).toBe(true);
+  expect(
+    isPaymentMail({ ...mail, attachments: [{ mimeType: "text/plain", disposition: "inline" }] }),
+  ).toBe(false);
+});
+
 it("trusts the receiving MX's first result, requiring a single aligned DMARC pass", async () => {
   const mail = await PostalMime.parse(
     "Authentication-Results: mx.cloudflare.net; dmarc=fail\r\n" +

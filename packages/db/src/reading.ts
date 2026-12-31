@@ -1320,7 +1320,9 @@ async function recordMailAttachmentReadings(
     select: {
       senderDomain: true,
       attachments: {
-        where: { document: { status: { not: "voided" } } },
+        where: {
+          document: { status: { not: "voided" }, statementSections: null },
+        },
         select: {
           documentId: true,
           disposition: true,
@@ -1581,7 +1583,12 @@ export async function recordDocumentReading(
               readAsMessage: true,
               skippedAttachments: true,
               attachments: {
-                where: { document: { status: { not: "voided" } } },
+                where: {
+                  document: {
+                    status: { not: "voided" },
+                    statementSections: null,
+                  },
+                },
                 select: { documentId: true },
               },
             },
@@ -1624,7 +1631,10 @@ export async function recordDocumentReading(
                 where: {
                   emailId: document.id,
                   disposition: { not: "other" },
-                  document: { status: { not: "voided" } },
+                  document: {
+                    status: { not: "voided" },
+                    statementSections: null,
+                  },
                 },
                 select: { documentId: true },
               }),
@@ -1746,7 +1756,11 @@ export async function performDocumentReading(
           receivedOn: true,
           attachments: {
             where: {
-              document: { status: { not: "voided" }, mime: { in: [...MAIL_READABLE_MIMES] } },
+              document: {
+                status: { not: "voided" },
+                mime: { in: [...MAIL_READABLE_MIMES] },
+                statementSections: null,
+              },
             },
             select: {
               document: {

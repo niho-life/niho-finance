@@ -105,6 +105,12 @@ export interface StatementInspectionView extends Omit<StatementInspection, "impo
   imported: { batchId: string; executedAt: string } | null;
 }
 
+/** The mail a statement came with (12-imports §1.7), as shown beside the file. */
+export interface StatementMail {
+  id: string;
+  sender: string | null;
+}
+
 export interface StatementIntakeView {
   inspection: StatementInspectionView;
   outcome: CsvImported | null;

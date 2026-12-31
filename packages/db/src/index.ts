@@ -1438,3 +1438,4 @@ export * from "./entry-templates";
 export * from "./entry-template-body";
 
 export * from "./statement-intake";
+export * from "./statement-mail";

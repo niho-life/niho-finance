@@ -1163,37 +1163,40 @@ model DepositAllocation {
 }
 
 model ImportBatch {
-  id             String       @id
-  walletId       String       @map("wallet_id")
-  source         ImportSource
-  importer       String?
+  id              String       @id
+  walletId        String       @map("wallet_id")
+  source          ImportSource
+  importer        String?
   /// Name of the imported file (CSV)
-  originalName   String?      @map("original_name")
+  originalName    String?      @map("original_name")
   /// The imported file kept as evidence
-  documentId     String?      @map("document_id")
+  documentId      String?      @map("document_id")
   /// Active batches have a partial unique index on file_sha256.
-  cancelledAt    DateTime?    @map("cancelled_at") @db.Timestamptz(6)
-  sourceKey      String?      @map("source_key")
-  fileSha256     String?      @map("file_sha256")
+  cancelledAt     DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  sourceKey       String?      @map("source_key")
+  /// The mail address shown when a person imported a mailed statement (12-imports §1.7): its next
+  /// statements for this wallet go in on their own
+  statementSender String?      @map("statement_sender")
+  fileSha256      String?      @map("file_sha256")
   /// The imported file itself, until S6 moves it to a document (`documentId`) and drops this column
-  fileBytes      Bytes?       @map("file_bytes")
+  fileBytes       Bytes?       @map("file_bytes")
   /// First and last dates of the imported lines
-  periodFrom     DateTime?    @map("period_from") @db.Date
-  periodTo       DateTime?    @map("period_to") @db.Date
-  rowCount       Int          @default(0) @map("row_count")
-  importedCount  Int          @default(0) @map("imported_count")
-  duplicateCount Int          @default(0) @map("duplicate_count")
-  failedCount    Int          @default(0) @map("failed_count")
+  periodFrom      DateTime?    @map("period_from") @db.Date
+  periodTo        DateTime?    @map("period_to") @db.Date
+  rowCount        Int          @default(0) @map("row_count")
+  importedCount   Int          @default(0) @map("imported_count")
+  duplicateCount  Int          @default(0) @map("duplicate_count")
+  failedCount     Int          @default(0) @map("failed_count")
   /// Rows that could not be read (`RowFailure[]`)
-  failures       Json?
+  failures        Json?
   /// Warnings such as a break in the statement balance (`string[]`)
-  warnings       Json?
+  warnings        Json?
   /// Why the sync itself failed (no key, a Stripe API error); null when it completed
-  error          String?
+  error           String?
   /// CSV rows that are a line of the bank API: row `externalId` → `WalletTransaction.id`
-  apiLineTies    Json?        @map("api_line_ties")
-  executedBy     String       @map("executed_by")
-  executedAt     DateTime     @default(now()) @map("executed_at") @db.Timestamptz(6)
+  apiLineTies     Json?        @map("api_line_ties")
+  executedBy      String       @map("executed_by")
+  executedAt      DateTime     @default(now()) @map("executed_at") @db.Timestamptz(6)
 
   wallet       Wallet              @relation(fields: [walletId], references: [id])
   document     Document?           @relation(fields: [documentId], references: [id])
@@ -1546,6 +1549,9 @@ model Document {
   partnerName               String?              @map("partner_name")
   invoiceRegistrationNumber String?              @map("invoice_registration_number")
   extraction                Json?
+  /// Set on a bank or card statement received by mail (12-imports §1.7): the accounts in the file
+  /// that have lines, i.e. how many imports it takes. It is imported, not read as a receipt
+  statementSections         Int?                 @map("statement_sections")
   evidenceDisposition       EvidenceDisposition? @map("evidence_disposition")
   expenseDecision           Boolean?             @map("expense_decision")
   evidenceIssuerKey         String?              @map("evidence_issuer_key")
@@ -1675,6 +1681,7 @@ model DocumentEmail {
   skippedAttachments   Int                       @default(0) @map("skipped_attachments")
   subject              String?
   sender               String?
+  channel              String?
   senderDomain         String?                   @map("sender_domain")
   sentAt               DateTime?                 @map("sent_at") @db.Timestamptz(6)
   linkDomains          String[]                  @default([]) @map("link_domains")

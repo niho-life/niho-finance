@@ -10,6 +10,8 @@ function row(
 ): StatementIntakeView {
   return {
     inspection: {
+      recognized: true,
+      empty: false,
       section: 0,
       sectionCount: 1,
       status,

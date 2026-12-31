@@ -21,6 +21,7 @@ import {
   lockCsvImport,
   readCsvFile,
   readCsvSections,
+  readGenericCsvConfig,
   storedStatementBalances,
   type ImportOptions,
   type ImportOutcome,
@@ -32,6 +33,10 @@ export type StatementIntakeStatus = "ready" | "duplicate" | "wallet" | "review" 
 type Choice = Pick<Wallet, "id" | "name">;
 
 export interface StatementInspection {
+  /** In a format of its own, or in the layout an earlier import of a wallet had. */
+  recognized: boolean;
+  /** A statement of an account with no lines in the period: nothing to import. */
+  empty: boolean;
   section: number;
   sectionCount: number;
   status: StatementIntakeStatus;
@@ -44,6 +49,12 @@ export interface StatementInspection {
   rowCount: number;
   reason: string | null;
   imported: { batchId: string; executedAt: Date } | null;
+}
+
+/** How many accounts of the file have something to import; `null` when it is not a statement. */
+export function countStatementSections(inspections: readonly StatementInspection[]): number | null {
+  if (!inspections.length || !inspections.every(({ recognized }) => recognized)) return null;
+  return inspections.filter(({ empty }) => !empty).length;
 }
 
 export interface StatementFileInput {
@@ -144,6 +155,11 @@ function reviewReason({ reading, warning, accountProblem }: Candidate): string |
   return statement.warnings[0] ?? warning ?? null;
 }
 
+/** Two lines or more with a date, a description and an amount to choose from. */
+function looksLikeTable(table: string[][]): boolean {
+  return table.filter((row) => row.filter((cell) => cell.trim()).length >= 3).length >= 2;
+}
+
 function summary(statement: ParsedStatement | null) {
   return { period: statement?.period ?? null, rowCount: statement?.rows.length ?? 0 };
 }
@@ -161,6 +177,8 @@ async function inspectSection(
   const source = format && statementSource(table, format, header);
   const parsed = detectedFormat ? parseStatement({ table, format: detectedFormat }) : null;
   const base = {
+    recognized: detectedFormat !== null && detectedFormat !== "generic",
+    empty: false,
     section,
     sectionCount,
     wallet: null,
@@ -179,18 +197,28 @@ async function inspectSection(
   if (!table.some((row) => row.some((cell) => cell.trim()))) return unreadable("ファイルが空です");
   const imported = await db.importBatch.findFirst({
     where: { cancelledAt: null, fileSha256: file.fileSha256 },
-    select: { id: true, executedAt: true, wallet: { select: { id: true, name: true } } },
+    select: {
+      id: true,
+      executedAt: true,
+      sourceKey: true,
+      wallet: { select: { id: true, name: true } },
+    },
   });
-  if (imported)
+  if (imported) {
+    const wallet = wallets.find(({ id }) => id === imported.wallet.id);
+    const saved = wallet && readGenericCsvConfig(wallet.importerConfig);
+    const key = statementSource(table, "generic", saved ?? header)?.key;
     return {
       ...base,
+      recognized: base.recognized || (imported.sourceKey !== null && imported.sourceKey === key),
       status: "duplicate",
       reason: null,
       wallet: imported.wallet,
       imported: { batchId: imported.id, executedAt: imported.executedAt },
     };
+  }
   if (detectedFormat === "gmo_aozora_zengin" && !parsed?.rows.length && !parsed?.failures.length)
-    return unreadable("この期間の明細はありません");
+    return { ...unreadable("この期間の明細はありません"), empty: true };
 
   const selected = input.walletId ? await loadCsvWallet(db, input.walletId) : null;
   const pool = selected && fits(selected, detectedFormat) ? [selected] : wallets;
@@ -223,6 +251,7 @@ async function inspectSection(
         : reading.format && statementSource(table, reading.format, reading.config ?? header)?.key;
     const previous = keys.get(wallet.id);
     const matches = !!key && !!previous?.has(key);
+    if (matches) base.recognized = true;
     if (!chosen && key && previous?.size && !matches) {
       others.push(wallet);
       continue;
@@ -235,7 +264,9 @@ async function inspectSection(
     }
     candidates.push(candidate);
   }
-  if (!selected && !format && !readable) return unreadable("明細の形式を判別できません");
+  // A table whose headings say nothing still goes on: its columns are set by hand on the review.
+  if (!selected && !format && !readable && !looksLikeTable(table))
+    return unreadable("明細の形式を判別できません");
   const decided = selected
     ? candidates.find((c) => c.wallet.id === selected.id)
     : decide(candidates);
@@ -271,6 +302,8 @@ export async function inspectStatementFile(
     }
     return [
       {
+        recognized: false,
+        empty: false,
         section: 0,
         sectionCount: 1,
         status: "unreadable",
