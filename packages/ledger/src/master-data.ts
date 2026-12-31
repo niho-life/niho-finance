@@ -284,6 +284,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "import_batch.import": "明細の取込",
   "import_batch.sync": "明細の同期",
   "wallet.update_importer": "取込形式の変更",
+  "wallet.update_statement_source": "明細の取り寄せの設定",
+  "wallet.statement_none": "取引なしの記録",
+  "wallet.clear_statement_none": "取引なしの取り消し",
   // 銀行 API (19-bank-api §6.3)
   "wallet.authorize_bank": "銀行 API の認可",
   "wallet.connect_bank": "銀行 API の接続",

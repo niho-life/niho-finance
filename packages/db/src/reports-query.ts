@@ -533,6 +533,7 @@ export async function loadBackupSource(db: Db): Promise<BackupSource> {
       wallets: wallets.map(
         ({ bankApiTokens: _tokens, bankApiAccountId: _accountId, ...wallet }) => ({
           ...dateFields(wallet),
+          statementNoneThrough: fromDbDateOrNull(wallet.statementNoneThrough),
           bankApiSyncedThrough: fromDbDateOrNull(wallet.bankApiSyncedThrough),
         }),
       ),

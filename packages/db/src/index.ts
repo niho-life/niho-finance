@@ -912,6 +912,16 @@ export {
   type PreviewRow,
 } from "./imports";
 export {
+  listStatementCoverage,
+  listStatementSources,
+  getStatementSource,
+  updateStatementSource,
+  markStatementNone,
+  clearStatementNone,
+  formatStatementGap,
+  type StatementCoverage,
+} from "./statement-gaps";
+export {
   getStripeAccountLink,
   removeStripeAccountLink,
   resolveStripeApiKey,

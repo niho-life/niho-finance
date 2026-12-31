@@ -1310,6 +1310,9 @@ function walletSnapshot(row: WalletRow) {
     defaultSegment: _segment,
     bankApiTokens: _tokens,
     bankApiAccountId: _bankAccountId,
+    statementUrl: _statementUrl,
+    statementReminder: _statementReminder,
+    statementNoneThrough: _statementNoneThrough,
     ...wallet
   } = row;
   return wallet;

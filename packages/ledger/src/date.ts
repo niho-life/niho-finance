@@ -69,6 +69,11 @@ export function dateParts(date: CalendarDate): { year: number; month: number; da
   return { year, month, day };
 }
 
+export function formatMonthDay(date: CalendarDate): string {
+  const { month, day } = dateParts(date);
+  return `${month}/${day}`;
+}
+
 /** The last day of a month, e.g. `(2028, 2)` → `"2028-02-29"`. */
 export function lastDayOfMonth(year: number, month: number): CalendarDate {
   if (!Number.isSafeInteger(year) || year < 1 || year > 9999) {
