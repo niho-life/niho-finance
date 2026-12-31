@@ -346,6 +346,7 @@ export default async function ImportsPage({ searchParams }: Partial<PageProps<"/
   const wallets = importable.filter(
     (wallet) => enabled || wallet.kind !== "cash" || wallet.nihoApp,
   );
+  const takesFiles = wallets.some((wallet) => isCsvWalletKind(wallet.kind));
   const batches = await listImportBatches(prisma, { limit: 20 });
 
   return (
@@ -363,7 +364,20 @@ export default async function ImportsPage({ searchParams }: Partial<PageProps<"/
           </Link>
         }
       />
-      {(initial || wallets.some((wallet) => isCsvWalletKind(wallet.kind))) && (
+      {/* 現金 and Stripe take no file: a company with only those still has its bank to register. */}
+      {!takesFiles && (
+        <div className="mb-8">
+          <EmptyState
+            title="銀行・カードの口座がありません"
+            action={
+              <ButtonLink href="/settings/wallets?from=imports" size="sm">
+                口座を登録
+              </ButtonLink>
+            }
+          />
+        </div>
+      )}
+      {(initial || takesFiles) && (
         <StatementIntake
           initial={
             initial?.emailAttachments[0] && {
@@ -389,23 +403,14 @@ export default async function ImportsPage({ searchParams }: Partial<PageProps<"/
             }))}
         />
       )}
-      <section aria-labelledby="imports-wallets" className="mb-8">
-        <h2 id="imports-wallets" className="mb-2 text-[15px] font-extrabold">
-          口座
-        </h2>
-        {wallets.length > 0 ? (
+      {wallets.length > 0 && (
+        <section aria-labelledby="imports-wallets" className="mb-8">
+          <h2 id="imports-wallets" className="mb-2 text-[15px] font-extrabold">
+            口座
+          </h2>
           <WalletsTable wallets={wallets} sources={sources} today={today} />
-        ) : (
-          <EmptyState
-            title="取り込める口座がありません"
-            action={
-              <ButtonLink href="/settings/wallets?from=imports" size="sm">
-                口座を登録
-              </ButtonLink>
-            }
-          />
-        )}
-      </section>
+        </section>
+      )}
       <section aria-labelledby="imports-history">
         <h2 id="imports-history" className="mb-2 text-[15px] font-extrabold">
           取込の履歴
