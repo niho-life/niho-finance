@@ -155,6 +155,11 @@ function reviewReason({ reading, warning, accountProblem }: Candidate): string |
   return statement.warnings[0] ?? warning ?? null;
 }
 
+/** Two lines or more with a date, a description and an amount to choose from. */
+function looksLikeTable(table: string[][]): boolean {
+  return table.filter((row) => row.filter((cell) => cell.trim()).length >= 3).length >= 2;
+}
+
 function summary(statement: ParsedStatement | null) {
   return { period: statement?.period ?? null, rowCount: statement?.rows.length ?? 0 };
 }
@@ -259,7 +264,9 @@ async function inspectSection(
     }
     candidates.push(candidate);
   }
-  if (!selected && !format && !readable) return unreadable("明細の形式を判別できません");
+  // A table whose headings say nothing still goes on: its columns are set by hand on the review.
+  if (!selected && !format && !readable && !looksLikeTable(table))
+    return unreadable("明細の形式を判別できません");
   const decided = selected
     ? candidates.find((c) => c.wallet.id === selected.id)
     : decide(candidates);
