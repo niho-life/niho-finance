@@ -1436,3 +1436,5 @@ export * from "./leave-requests";
 
 export * from "./entry-templates";
 export * from "./entry-template-body";
+
+export * from "./statement-intake";

@@ -99,3 +99,5 @@ export * from "./journal/mapping";
 export * from "./journal/convert";
 export * from "./journal/trial-balance";
 export * from "./journal/reconcile";
+export { readStatementTable, zenginAccountTables } from "./csv/zengin-fixed";
+export { statementSource } from "./csv/source";

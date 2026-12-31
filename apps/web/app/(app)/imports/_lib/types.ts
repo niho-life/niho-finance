@@ -1,3 +1,4 @@
+import type { StatementInspection } from "@niho-finance/db";
 import type {
   CsvEncoding,
   CsvFormatKey,
@@ -85,6 +86,8 @@ export interface CsvPreviewView {
 
 export interface CsvImported {
   batchId: string;
+  importedCount: number;
+  duplicateCount: number;
 }
 
 /** The outcome of 同期. A sync that failed is `ok: true` with `error` (it is recorded as a batch). */
@@ -96,4 +99,13 @@ export interface StripeSyncView {
   carriedMessage?: string | null;
   failedCount: number;
   error: string | null;
+}
+
+export interface StatementInspectionView extends Omit<StatementInspection, "imported"> {
+  imported: { batchId: string; executedAt: string } | null;
+}
+
+export interface StatementIntakeView {
+  inspection: StatementInspectionView;
+  outcome: CsvImported | null;
 }

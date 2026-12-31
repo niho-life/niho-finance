@@ -193,8 +193,8 @@ describe("navigation URL compatibility", () => {
     );
     expect(legacyNavigationTarget(url("/expenses/new"))?.pathname).toBe("/expenses/claims/new");
     expect(legacyNavigationTarget(url("/calendar?year=2026"))?.pathname).toBe("/closing");
-    expect(legacyNavigationTarget(url("/imports/csv"))?.pathname).toBe(
-      "/books/statements/imports/csv",
+    expect(legacyNavigationTarget(url("/imports/csv?wallet=w1"))?.toString()).toBe(
+      "https://finance.example/books?tab=statements&action=import",
     );
     expect(legacyNavigationTarget(url("/expenses"))).toBeNull();
     expect(legacyNavigationTarget(url("/expenses?queue=due&period=all"))).toBeNull();

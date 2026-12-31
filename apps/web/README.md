@@ -27,7 +27,6 @@ NIHO finance の画面（Next.js App Router・Tailwind 4）。画面の仕様は
 | `/settings/segments` | セグメント |
 | `/settings/memo-tags` | タグ |
 | `/imports` | 明細の取込（取り込める口座と取込の履歴。Stripe はその場で同期） |
-| `/imports/csv` | CSV の取込（ファイル → プレビュー → 取込）。`?wallet=` で口座を選んで開く |
 | `/imports/<batchId>` | 取込の結果（新規 / 重複 / 失敗・失敗行・警告） |
 | `/imports/wallets/<walletId>` | 取込の設定（CSV の取込形式と汎用の列対応、Stripe の接続） |
 | `/settings/export` | 書き出しとバックアップ（freee・弥生・beancount・証憑一式・バックアップ・最近の書き出し） |

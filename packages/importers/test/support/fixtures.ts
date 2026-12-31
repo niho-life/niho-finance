@@ -100,3 +100,6 @@ export const GOLDEN_CASES: readonly GoldenCase[] = [
     detected: null,
   },
 ];
+
+export const ZENGIN_HEADER =
+  "1,03,0,081201,081101,081130,9999,ﾃｽﾄｷﾞﾝｺｳ,999,ﾃｽﾄｼﾃﾝ,000,1,1234567,ｶ)ﾃｽﾄｶｲｼｬ,1,0,1000,";

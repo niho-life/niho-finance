@@ -5,12 +5,7 @@ import { normalizeText, parseStatementAmount, parseZenginDate } from "../fields"
 import { csvDraft, rowFailure, type CsvDraftFields } from "../rows";
 import { isBlankRow } from "../table";
 
-/**
- * GMO あおぞらネット銀行 全銀 CSV: the 全銀協 入出金取引明細 records, comma separated
- * (12-imports §3.1). The columns follow the 全銀協 layout and are to be confirmed with a real
- * file (04-integrations §9).
- */
-
+/** Zengin statement records (12-imports §3.1). */
 /** データ区分 of each record. */
 const RECORD = { header: "1", data: "2", trailer: "8", end: "9" } as const;
 /** 種別コード of 入出金取引明細 (header column 1). */
@@ -25,13 +20,15 @@ const OVERDRAWN = "2";
 const TRANSACTION_KINDS: Readonly<Record<string, string>> = {
   "10": "現金",
   "11": "振込",
+  "12": "他店券入金",
+  "13": "交換",
   "14": "振替",
   "18": "その他",
   "19": "訂正",
 };
 
 /** 0-based columns of each record. */
-const HEADER_COLUMNS = { periodFrom: 4, periodTo: 5, overdraft: 13, balance: 14 } as const;
+const HEADER_COLUMNS = { periodFrom: 4, periodTo: 5, overdraft: 14, balance: 16 } as const;
 const DATA_COLUMNS = {
   date: 2,
   valueDate: 3,
@@ -171,7 +168,7 @@ function parse(table: string[][]): ParsedStatement {
         cellAt(cells, HEADER_COLUMNS.balance),
         cellAt(cells, HEADER_COLUMNS.overdraft),
       );
-      if (openingBalance === null) {
+      if (openingBalance === null && cellAt(cells, HEADER_COLUMNS.balance).trim() !== "") {
         warnings.push(`${rowNumber} 行目のヘッダの取引前残高が読めません`);
       }
       balance = openingBalance;
@@ -222,7 +219,7 @@ function parse(table: string[][]): ParsedStatement {
         depositTotal === null ||
         withdrawalCount === null ||
         withdrawalTotal === null ||
-        closingBalance === null
+        (closingBalance === null && cellAt(cells, TRAILER_COLUMNS.balance).trim() !== "")
       ) {
         warnings.push(`${rowNumber} 行目のトレーラの件数・合計・取引後残高が読めません`);
       }
@@ -277,9 +274,9 @@ function parse(table: string[][]): ParsedStatement {
   };
 }
 
-export const gmoAozoraZengin: CsvFormat = {
+export const zenginStatement: CsvFormat = {
   key: "gmo_aozora_zengin",
-  label: "GMO あおぞらネット銀行 全銀 CSV",
+  label: "全銀形式（銀行の入出金明細）",
   walletKinds: ["bank"],
   detect(table) {
     const first = table.find((row) => !isBlankRow(row));

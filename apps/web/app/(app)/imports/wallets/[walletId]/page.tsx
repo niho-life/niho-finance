@@ -201,18 +201,7 @@ export default async function WalletImportSettingsPage({
     .map(({ key, label }) => ({ key, label }));
   return (
     <>
-      <PageHeader
-        title="取込の設定"
-        meta={meta}
-        back={back}
-        actions={
-          csvWallet ? (
-            <ButtonLink href={`/imports/csv?wallet=${wallet.id}`} size="sm">
-              CSV を取り込む
-            </ButtonLink>
-          ) : undefined
-        }
-      />
+      <PageHeader title="取込の設定" meta={meta} back={back} />
       {csvWallet && (
         <Section id="csv-importer" title="取込形式">
           <ImporterForm

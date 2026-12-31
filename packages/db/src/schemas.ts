@@ -1664,6 +1664,7 @@ export type StripeAccountLinkInput = z.input<typeof stripeAccountLinkInputSchema
  * has saved; `rememberFormat` (「この形式と列対応を口座に保存し、次回から使う」) only matters to the import.
  */
 export const csvImportInputSchema = z.object({
+  section: z.number().int().nonnegative().default(0),
   walletId: idField("口座"),
   fileName: requiredText("ファイル名", 255),
   /** Any `Uint8Array` (a Node `Buffer` too), whatever buffer backs it. */
