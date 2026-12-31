@@ -93,6 +93,7 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
       clear: "0 件",
       checks: [
         { key: "statements", count: review.statements },
+        { key: "statementGaps", count: review.statementGaps },
         { key: "evidence", count: review.evidence },
         { key: "waiting", count: review.waiting },
         { key: "originals", count: review.originals },
@@ -189,13 +190,21 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
                               href={
                                 item.key === "deadlines"
                                   ? `/closing?tab=deadlines&status=overdue&through=${to}`
-                                  : reviewHref(month, item.key)
+                                  : item.key === "statementGaps"
+                                    ? "/imports"
+                                    : reviewHref(month, item.key)
                               }
                               aria-current={item.key === check ? "page" : undefined}
                               className="underline underline-offset-4"
                             >
-                              {item.key === "deadlines" ? "期限超過" : LABELS[item.key]}{" "}
-                              {item.count} 件
+                              {item.key === "statementGaps" ? (
+                                `明細の取り込み ${item.count} 口座`
+                              ) : (
+                                <>
+                                  {item.key === "deadlines" ? "期限超過" : LABELS[item.key]}{" "}
+                                  {item.count} 件
+                                </>
+                              )}
                             </Link>
                           </li>
                         ))}

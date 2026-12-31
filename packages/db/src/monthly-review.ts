@@ -25,6 +25,7 @@ import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
 import { listOpenExpenseReports } from "./expense-reports";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
+import { listStatementCoverage } from "./statement-gaps";
 import { loadExpenseSchedules } from "./expense-schedules";
 import { loadMonthlyAdjustments } from "./monthly-adjustments";
 import { listWalletBalanceRows } from "./year-end";
@@ -72,6 +73,7 @@ export async function loadMonthlyReview(
     reports,
     payroll,
     adjustments,
+    coverage,
   ] = await Promise.all([
     db.walletTransaction.count({ where: scope.statements }),
     db.document.count({ where: scope.evidence }),
@@ -84,6 +86,7 @@ export async function loadMonthlyReview(
     listOpenExpenseReports(db, { from, to }),
     loadPayrollBalanceChecks(db, to),
     loadMonthlyAdjustments(db, to.slice(0, 7), today),
+    listStatementCoverage(db, today, { until: to }),
   ]);
   const manual = new Map(observed.map((row) => [row.walletId, row.amount]));
   const balanceRows = wallets
@@ -112,6 +115,7 @@ export async function loadMonthlyReview(
     .filter((item) => item.dueDate <= to && item.dueDate < today).length;
   return {
     statements,
+    statementGaps: coverage.filter(({ gap }) => gap !== null).length,
     evidence,
     waiting,
     originals,

@@ -1,5 +1,6 @@
 import type * as FinanceDb from "@niho-finance/db";
-import { companyInputSchema } from "@niho-finance/db";
+import { companyInputSchema, listImportableWallets, listStatementSources } from "@niho-finance/db";
+import type * as Navigation from "next/navigation";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { CompanyForm } from "@/components/settings/company-form";
@@ -23,8 +24,10 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof FinanceDb>()),
   loadRootEnv: vi.fn(),
   listWallets: () => [cash, linked],
-  listImportableWallets: () => [cash, linked],
+  listImportableWallets: vi.fn(() => [cash, linked]),
   listImportBatches: () => [],
+  listStatementSources: vi.fn(() => []),
+  todayInJapan: () => "2027-02-10",
   listAccountOptions: () => [],
   listSegmentOptions: () => [],
   listBankLinkStatuses: () => [],
@@ -32,6 +35,10 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   getCompany: () => null,
 }));
 vi.mock("@/lib/data", () => ({ db: () => ({}), loadCompanyFeatures: () => ({ segments: false }) }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<typeof Navigation>()),
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => vi.fn() }));
 vi.mock("@/components/app-shell/section-tabs", () => ({ SectionTabs: () => null }));
 vi.mock("@/components/wallets/default-wallets-prompt", () => ({
@@ -44,6 +51,7 @@ vi.mock("../app/(app)/settings/wallets/wallets-table", () => ({
 }));
 vi.mock("../app/(app)/settings/rules/actions", () => ({}));
 vi.mock("../app/(app)/imports/actions", () => ({}));
+vi.mock("../app/(app)/imports/statement-actions", () => ({}));
 vi.mock("../app/(app)/imports/_components/sync-button", () => ({ SyncButton: () => null }));
 vi.mock("../app/(app)/imports/wallets/[walletId]/niho-app-link-form", () => ({
   NihoAppLinkForm: () => null,
@@ -68,6 +76,40 @@ it("会社の決算月は未選択で始まり、空欄では保存できない"
   const input = { ...initial, name: "架空商会", foundedOn: "2026-04-01" };
   expect(companyInputSchema.safeParse(input).success).toBe(false);
   expect(companyInputSchema.safeParse({ ...input, fiscalYearEndMonth: "3" }).success).toBe(true);
+});
+
+it("未取込の期間と明細のページを口座の行に表示する", async () => {
+  const wallet = {
+    id: "test",
+    name: "テスト銀行",
+    kind: "bank" as const,
+    importer: null,
+    importerConfig: null,
+    stripe: null,
+    lastBatch: null,
+  };
+  const statementUrl = "https://bank.example/statements";
+  const coverage = {
+    walletId: wallet.id,
+    walletName: wallet.name,
+    kind: wallet.kind,
+    through: "2026-12-31" as const,
+    statementUrl,
+    gap: { from: "2027-01-01" as const, to: "2027-01-31" as const },
+  };
+  vi.mocked(listImportableWallets).mockResolvedValueOnce([wallet]);
+  vi.mocked(listStatementSources).mockResolvedValueOnce([
+    { walletId: wallet.id, statementUrl, coverage },
+  ]);
+  const html = renderToStaticMarkup(await ImportsPage());
+  expect(html).toContain('href="https://bank.example/statements"');
+  expect(html).toContain('target="_blank" rel="noopener noreferrer"');
+  expect(html).toContain('aria-label="テスト銀行の明細のページを開く（新しいタブ）"');
+  expect(html).toContain('aria-hidden="true">↗');
+  expect(html).toContain("1/1〜1/31が未取込");
+  expect(html).not.toContain("12/31 まで");
+  expect(html).toContain("取引なし");
+  expect(html).not.toContain("/imports/csv?wallet=test");
 });
 
 it.each([false, true])("接続設定 %s で現金口座と区分キーを表示する", async (enabled) => {
