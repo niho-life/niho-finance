@@ -1,21 +1,14 @@
 import { requirePageRole } from "@/lib/authz";
 import { loadPayrollFilings, todayInJapan } from "@niho-finance/db";
 import { formatYen } from "@niho-finance/ledger";
-import {
-  KENPO_BRANCHES,
-  EMPLOYMENT_INSURANCE_LABELS,
-  formatRational,
-  mul,
-  ratio,
-  yearMonthLabel,
-} from "@niho-finance/payroll";
+import { KENPO_BRANCHES, yearMonthLabel } from "@niho-finance/payroll";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../../_components/payroll-header";
-import { db, loadCompanyFeatures } from "@/lib/data";
+import { db } from "@/lib/data";
 import { ApplyStandard } from "./apply-standard";
 
-export const metadata = { title: "算定基礎・年度更新" };
+export const metadata = { title: "算定基礎" };
 
 const yen = (amount: bigint | null) => (amount === null || amount === 0n ? "—" : formatYen(amount));
 
@@ -30,17 +23,11 @@ export default async function FilingsPage({
     typeof query === "string" && /^[2-9]\d{3}$/.test(query)
       ? Number(query)
       : Number(todayInJapan().slice(0, 4));
-  const [{ annualLaborRenewal }, data] = await Promise.all([
-    loadCompanyFeatures(),
-    loadPayrollFilings(await db(), year),
-  ]);
+  const data = await loadPayrollFilings(await db(), year);
   const branch = KENPO_BRANCHES.find(
     (branch) => branch.prefecture === data.settings.kenpoPrefecture,
   );
-  const business = data.settings.employmentInsuranceBusiness;
-  const wages = data.labor.reduce((sum, { pay }) => sum + pay, 0n);
-  const employment = data.labor.reduce((sum, row) => sum + row.employment, 0n);
-  function download(kind: "assessment" | "labor", label: string) {
+  function download(kind: "assessment", label: string) {
     return data.juneReady ? (
       <a
         className={buttonClass({ size: "sm" })}
@@ -58,7 +45,7 @@ export default async function FilingsPage({
     <>
       <PayrollHeader
         section="annual"
-        title={annualLaborRenewal ? "算定基礎・年度更新" : "算定基礎"}
+        title="算定基礎"
         back={{ href: "/payroll/annual", label: "給与 › 年次" }}
       />
       <div className="space-y-6">
@@ -199,41 +186,6 @@ export default async function FilingsPage({
                 </li>
               ))}
             </ul>
-          </section>
-        ) : null}
-        {annualLaborRenewal ? (
-          <section id="labor" className="scroll-mt-20 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-bold">労働保険の年度更新</h2>
-              {download("labor", "年度更新の CSV を書き出す")}
-            </div>
-            <p className="text-sm text-muted">
-              {year - 1} 年 4 月〜{year} 年 3 月の確定分
-            </p>
-            <dl className="grid gap-3 rounded-card border border-border p-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt>労災の対象賃金</dt>
-                <dd className="num font-bold">{formatYen(wages)} 円</dd>
-              </div>
-              <div>
-                <dt>雇用保険の対象賃金</dt>
-                <dd>
-                  {business ? (
-                    EMPLOYMENT_INSURANCE_LABELS[business]
-                  ) : (
-                    <a className="underline" href="/payroll/settings">
-                      給与の設定を開く
-                    </a>
-                  )}
-                  {data.employmentTable
-                    ? `・${formatRational(mul(data.employmentTable.rates.total, ratio(100n)), 2)}%`
-                    : business
-                      ? "・料率未登録"
-                      : null}
-                </dd>
-                <dd className="num font-bold">{formatYen(employment)} 円</dd>
-              </div>
-            </dl>
           </section>
         ) : null}
       </div>

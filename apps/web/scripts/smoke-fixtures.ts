@@ -24,6 +24,7 @@ import {
   requestCorrection,
   requestLeave,
   saveExpenseReport,
+  saveLaborInsuranceSettings,
   savePayrollSettings,
   setCompanyFeature,
   savePreapprovalRequest,
@@ -120,6 +121,16 @@ export async function prepareSmokeFixtures(storage: string) {
         weekdays: [1, 2, 3, 4, 5],
       },
       options,
+    );
+    // The number turns 年度更新 on.
+    await saveLaborInsuranceSettings(
+      db,
+      {
+        laborInsuranceNumber: "0".repeat(14),
+        employmentOfficeNumber: "",
+        workersCompensationIndustry: "98",
+      },
+      actors.owner,
     );
     const payroll = await loadPayrollDraft(db, payMonth);
     const salary = await confirmPayrollRun(

@@ -1,10 +1,8 @@
 import { attendanceInput } from "./attendance";
 import { loadPriorPay } from "./prior-pay";
-import { dateParts, lastDayOfMonth, type Money } from "@niho-finance/ledger";
+import { dateParts, lastDayOfMonth } from "@niho-finance/ledger";
 import {
   filingGrade,
-  findEmploymentInsuranceTable,
-  PayrollTableMissingError,
   payRevisionCandidate,
   shiftYearMonth,
   yearMonthParts,
@@ -17,11 +15,10 @@ import type { Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
 import { employeeCoverage, loadRuns, toEmployeeRecord, type StoredRun } from "./payroll";
 import { getPayrollSettings } from "./payroll-settings";
-import { toStoredBonusRun } from "./payroll-yearend";
 
 type Basis = { month: YearMonth; employeeId: string; input: MonthlyRemuneration };
 
-async function activeRuns(db: Db, runs: readonly StoredRun[]) {
+export async function activeRuns(db: Db, runs: readonly StoredRun[]) {
   const entries = await db.journalEntry.findMany({
     where: { id: { in: runs.map(({ row }) => row.payEntryId) }, status: "posted" },
     select: { id: true },
@@ -231,58 +228,12 @@ export async function loadPayrollFilings(db: Db, year: number) {
       };
     }),
   }));
-  const start = `${year - 1}-04`;
-  const end = `${year}-03`;
-  const bonuses = await db.payrollBonusRun.findMany({
-    where: { payMonth: { gte: start, lte: end } },
-  });
-  const entries = await db.journalEntry.findMany({
-    where: { id: { in: bonuses.map(({ payEntryId }) => payEntryId) }, status: "posted" },
-    select: { id: true },
-  });
-  const allowed = new Set(entries.map(({ id }) => id));
-  const labor = new Map<string, { name: string; pay: Money; employment: Money }>();
-  function include(id: string, name: string, amount: Money, employment: boolean) {
-    const row = labor.get(id) ?? { name, pay: 0n, employment: 0n };
-    row.pay += amount;
-    if (employment) row.employment += amount;
-    labor.set(id, row);
-  }
-  for (const run of all.filter(({ payMonth }) => start <= payMonth && payMonth <= end)) {
-    for (const { employeeId, name, input, kind } of run.items) {
-      if (kind === "officer") continue;
-      include(
-        employeeId,
-        name,
-        input.breakdown?.employmentWages ?? input.taxablePay + input.nonTaxablePay,
-        input.coverage.employment,
-      );
-    }
-  }
-  for (const stored of bonuses.filter(({ payEntryId }) => allowed.has(payEntryId))) {
-    for (const { employeeId, name, input, kind } of toStoredBonusRun(stored).items) {
-      if (kind === "employee") include(employeeId, name, input.bonus, input.coverage.employment);
-    }
-  }
-  let employmentTable = null;
-  if (settings.employmentInsuranceBusiness) {
-    try {
-      employmentTable = findEmploymentInsuranceTable(
-        start as YearMonth,
-        settings.employmentInsuranceBusiness,
-      );
-    } catch (error) {
-      if (!(error instanceof PayrollTableMissingError)) throw error;
-    }
-  }
   return {
     settings,
-    employmentTable,
     juneReady: target.some(({ payMonth }) => payMonth === june),
     review,
     appliedById,
     revisionRows: revisionRowsWithApplied,
-    labor: [...labor.values()].sort((a, b) => a.name.localeCompare(b.name, "ja")),
   };
 }
 

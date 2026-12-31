@@ -1,12 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
   createEmployee,
+  loadLaborRenewal,
+  saveLaborRenewal,
+  previewLaborPayment,
+  postLaborPayment,
+  readLaborYear,
+  newId,
+  toDbDate,
+  createSubAccount,
+  postJournalEntryInTransaction,
   completeCalendarItem,
   loadInitialLaborFilings,
   reopenCalendarItem,
   saveLaborInsuranceSettings,
 } from "../src";
 import { LABOR_INSURANCE_FILING_PREFIX, syncInitialLaborFilings } from "../src/labor-insurance";
+import { backupTableSpecs, exportBackupSnapshot, readSnapshotTables } from "../src/backup";
 import { lockSettings } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -171,5 +181,202 @@ describe.skipIf(!hasTestDatabase)("初めて従業員を雇った場合の届出
       ),
     ).rejects.toBe(rollback);
     await expect(saving[0]).rejects.toBe(rollback);
+  });
+});
+
+describe.skipIf(!hasTestDatabase)("労働保険の年度更新", () => {
+  it("導入前の給与、改版、控え、納付の確認と訂正を同じ取引で検証する", async () => {
+    const db = testPrisma();
+    const actor = "renewal@example.com";
+    const rollback = new Error("rollback test data");
+    await expect(
+      db.$transaction(
+        async (tx) => {
+          await tx.company.updateMany({
+            data: {
+              payrollEnabled: true,
+              laborInsuranceNumber: "0".repeat(14),
+              workersCompensationIndustry: "98",
+            },
+          });
+          await tx.payrollSettings.upsert({
+            where: { id: 1 },
+            create: { id: 1, employmentInsuranceBusiness: "general" },
+            update: { employmentInsuranceBusiness: "general" },
+          });
+          const { employee } = await createEmployee(
+            tx,
+            {
+              name: "架空 更新",
+              kind: "employee",
+              birthDate: "1990-01-01",
+              hiredOn: "2025-04-01",
+              basePay: "300000",
+              commuteAllowance: "0",
+              socialInsured: false,
+              employmentInsured: true,
+              taxColumn: "kou",
+              dependents: 0,
+              residentTax: "0",
+            },
+            { actor },
+          );
+          const add = (paymentDate: "2025-06-25" | "2025-07-25", taxablePay: bigint) =>
+            tx.priorPay.create({
+              data: {
+                id: newId(),
+                employeeId: employee.id,
+                kind: "monthly",
+                paymentDate: toDbDate(paymentDate),
+                taxablePay,
+                nonTaxablePay: 0n,
+                socialInsurance: 0n,
+                employmentInsurance: 1500n,
+                withheld: 0n,
+                residentTax: 0n,
+                taxColumn: "kou",
+              },
+            });
+          await add("2025-06-25", 300000n);
+          const first = await loadLaborRenewal(tx, 2026);
+          expect(first.result?.persons.find((row) => row.employeeId === employee.id)).toMatchObject(
+            { labor: 300000n, employment: 300000n },
+          );
+          const choices = {
+            declared: 0n,
+            refund: false,
+            installments: false,
+            adjustments: [],
+            forecast: null,
+          };
+          expect(await saveLaborRenewal(tx, 2026, first.token, choices, actor)).toBe(1);
+          await add("2025-07-25", 200000n);
+          const changed = await loadLaborRenewal(tx, 2026);
+          expect(changed.delta).toEqual({ labor: 200000n, employment: 200000n });
+          await expect(saveLaborRenewal(tx, 2026, first.token, choices, actor)).rejects.toThrow(
+            "再読み込み",
+          );
+          expect(await saveLaborRenewal(tx, 2026, changed.token, choices, actor)).toBe(2);
+          const versions = await tx.laborInsuranceYear.findMany({
+            where: { year: 2026 },
+            orderBy: { version: "asc" },
+          });
+          expect(versions).toHaveLength(2);
+          expect(readLaborYear(versions[0]!).result.laborWages).toBe(first.result!.laborWages);
+          expect((await loadLaborRenewal(tx, 2027)).previous).toBe(versions[1]!.estimated);
+          const audit = await tx.auditLog.findMany({
+            where: { actor, entity: "labor_insurance_year" },
+          });
+          expect(audit.map((row) => row.after)).toEqual([
+            { year: 2026, version: 1 },
+            { year: 2026, version: 2 },
+          ]);
+          const restored = readSnapshotTables(
+            await exportBackupSnapshot(tx),
+            backupTableSpecs(),
+          ).get("labor_insurance_year");
+          expect(
+            restored
+              ?.filter((row) => row.year === 2026)
+              .sort((a, b) => Number(a.version) - Number(b.version)),
+          ).toEqual(versions);
+          const fiscal = await tx.fiscalYear.findFirstOrThrow({
+            where: {
+              startDate: { lte: toDbDate("2026-12-10") },
+              endDate: { gte: toDbDate("2026-12-10") },
+            },
+          });
+          const wallet = await tx.wallet.findFirstOrThrow({
+            where: { isActive: true, name: "役員立替" },
+          });
+          const account = await tx.account.findFirstOrThrow({ where: { code: "2300" } });
+          const sub =
+            (await tx.subAccount.findFirst({
+              where: { accountId: account.id, name: "雇用保険料" },
+            })) ??
+            (await createSubAccount(tx, { accountId: account.id, name: "雇用保険料" }, { actor }));
+          const amount = changed.result!.withheld;
+          const payment = {
+            year: 2026,
+            version: 2,
+            period: 1,
+            date: "2026-12-10" as const,
+            walletId: wallet.id,
+          };
+          const before = await previewLaborPayment(tx, payment);
+          if (before.shortage > 0n) {
+            expect(before.preview).toBeNull();
+            await expect(postLaborPayment(tx, payment, before.token, actor)).rejects.toThrow(
+              "もう一度",
+            );
+            const covered = await previewLaborPayment(tx, { ...payment, coverShortage: true });
+            expect(covered.preview?.debitTotal).toBe(covered.preview?.creditTotal);
+          }
+          await postJournalEntryInTransaction(
+            tx,
+            {
+              fiscalYearId: fiscal.id,
+              entryDate: "2026-12-01",
+              kind: "normal",
+              sourceKind: "payroll",
+              sourceId: newId(),
+              description: "架空の給与控除",
+              lines: [
+                {
+                  side: "debit",
+                  amount,
+                  accountId: wallet.accountId,
+                  subAccountId: wallet.subAccountId,
+                  taxCategoryCode: "na",
+                  taxAmount: 0n,
+                },
+                {
+                  side: "credit",
+                  amount,
+                  accountId: account.id,
+                  subAccountId: sub.id,
+                  taxCategoryCode: "na",
+                  taxAmount: 0n,
+                },
+              ],
+            },
+            { actor },
+          );
+          const preview = await previewLaborPayment(tx, payment);
+          expect(preview.preview?.debitTotal).toBe(preview.preview?.creditTotal);
+          await postLaborPayment(tx, payment, preview.token, actor);
+          await expect(postLaborPayment(tx, payment, preview.token, actor)).rejects.toThrow(
+            "登録済み",
+          );
+          const posted = (await loadLaborRenewal(tx, 2026)).posted[0]!;
+          const correction = {
+            ...payment,
+            replaceId: posted.id,
+            reason: "登録日の訂正",
+            date: "2026-12-13" as const,
+          };
+          const next = await previewLaborPayment(tx, correction);
+          await postLaborPayment(tx, correction, next.token, actor);
+          expect(
+            await tx.journalEntry.findUniqueOrThrow({
+              where: { id: posted.id },
+              include: { reversal: true },
+            }),
+          ).toMatchObject({ status: "voided", reversal: { kind: "reversal" } });
+          expect((await loadLaborRenewal(tx, 2026)).posted).toHaveLength(1);
+          expect(
+            (
+              await tx.calendarItem.findFirstOrThrow({
+                where: { ruleKey: "payroll.labor_renewal.2026.1" },
+              })
+            ).completedAt,
+          ).toBeInstanceOf(Date);
+          await tx.company.updateMany({ data: { payrollEnabled: false } });
+          await expect(loadLaborRenewal(tx, 2026)).rejects.toThrow("給与の機能");
+          throw rollback;
+        },
+        { timeout: 120000 },
+      ),
+    ).rejects.toBe(rollback);
   });
 });

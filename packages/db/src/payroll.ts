@@ -1012,6 +1012,7 @@ export async function loadLedgerRefs(
     lock: boolean;
     dateField: string;
     walletField: string;
+    additionalAccounts?: string[];
   },
 ): Promise<LedgerRefs> {
   const fiscalYear = await fiscalYearOn(db, options.date, {
@@ -1019,7 +1020,7 @@ export async function loadLedgerRefs(
     field: options.dateField,
   });
   const accountRows = await db.account.findMany({
-    where: { code: { in: LEDGER_ACCOUNT_CODES } },
+    where: { code: { in: [...LEDGER_ACCOUNT_CODES, ...(options.additionalAccounts ?? [])] } },
     select: {
       id: true,
       code: true,

@@ -31,6 +31,9 @@ import { SettingsError } from "./errors";
 import {
   getLaborInsuranceSettings,
   LABOR_INSURANCE_FILING_PREFIX,
+  laborRenewalHref,
+  showLaborRenewals,
+  RENEWAL_PREFIX,
   syncInitialLaborFilings,
 } from "./labor-insurance";
 import { newId } from "./ids";
@@ -910,6 +913,7 @@ export interface CalendarListItem {
   statementHref?: string;
   filing?: "interim" | "annual";
   laborNoticeHref?: string;
+  laborRenewalHref?: string;
   withholdingPeriod?: string;
 }
 
@@ -932,6 +936,7 @@ export function laborNoticeCalendarHref(ruleKey: string | null): string | null {
 
 function toListItem(row: CalendarItem): CalendarListItem {
   const laborNoticeHref = laborNoticeCalendarHref(row.ruleKey);
+  const renewal = laborRenewalHref(row.ruleKey);
   const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
   const filing = filingCalendarSection(row.ruleKey);
   const statementTask =
@@ -958,6 +963,7 @@ function toListItem(row: CalendarItem): CalendarListItem {
           : isPayrollCalendarItem(row)
             ? "payroll"
             : "calendar",
+    ...(renewal ? { laborRenewalHref: renewal } : {}),
     ...(laborNoticeHref ? { laborNoticeHref } : {}),
     ...(statementTask ? { statementTask } : {}),
     ...(filing ? { filing } : {}),
@@ -1007,8 +1013,13 @@ export async function listCalendarItems(
     fiscalYears.map((year) => [year.id, { fiscalYear: year, open: [], completed: [] }]),
   );
   const presentNotices = new Set<string | null>();
+  const renewals = await showLaborRenewals(db, rows);
   for (const row of rows) {
-    if (!visibleDeadline(row, options.payrollDetail)) continue;
+    if (
+      !visibleDeadline(row, options.payrollDetail) ||
+      (laborRenewalHref(row.ruleKey) && (!renewals || row.completedBy === "labor-renewal"))
+    )
+      continue;
     if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY) {
       if (!company || company.electronicBooksNoticeFiledOn || company.electronicBooksNoticeOptedOut)
         continue;
@@ -1104,6 +1115,8 @@ async function setCalendarItemCompleted(
       row.ruleKey === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY
     )
       throw new SettingsError("日付は 決算 › 決算書の設定 から記録してください");
+    if (row.ruleKey?.startsWith(RENEWAL_PREFIX))
+      throw new SettingsError("年度更新の画面で納付を登録してください");
     if (laborNoticeCalendarHref(row.ruleKey))
       throw new SettingsError("契約の更新は対象の労働条件通知書から記録してください");
     if (isPayrollCalendarItem(row)) {

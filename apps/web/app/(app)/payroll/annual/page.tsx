@@ -1,6 +1,7 @@
 import { requirePageRole } from "@/lib/authz";
 import {
   fromDbDate,
+  loadLaborRenewal,
   listBonusRuns,
   listYearEndSubmissions,
   pendingPriorYearEnd,
@@ -9,7 +10,7 @@ import {
   todayInJapan,
 } from "@niho-finance/db";
 import { dateParts } from "@niho-finance/ledger";
-import { annualReportDueDate } from "@niho-finance/payroll";
+import { annualReportDueDate, laborDueDates } from "@niho-finance/payroll";
 import Link from "next/link";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db, loadCompanyFeatures } from "@/lib/data";
@@ -76,6 +77,14 @@ export default async function PayrollAnnualPage() {
   );
   const bonus = deadlines.find(({ ruleKey }) => ruleKey?.startsWith("payroll.bonus_report."));
   const filingsHref = `/payroll/annual/filings?year=${year}`;
+  const laborYear = month < 4 ? year - 1 : year;
+  const labor =
+    features.payroll && features.annualLaborRenewal
+      ? await loadLaborRenewal(prisma, laborYear)
+      : null;
+  const remaining = labor?.result?.payments.find(
+    (_, index) => !labor.posted.some((row) => row.period === index + 1),
+  );
   const items = [
     ...(features.laborRegisters
       ? [
@@ -111,13 +120,29 @@ export default async function PayrollAnnualPage() {
       state: assessment?.completedAt ? "提出済み" : juneReady ? "書き出し可" : "6 月の支給待ち",
       due: assessment ? fromDbDate(assessment.dueDate) : null,
     },
-    ...(features.annualLaborRenewal
+    ...(labor
       ? [
           {
-            href: `${filingsHref}#labor`,
+            href: `/payroll/annual/labor-insurance?year=${laborYear}`,
             label: "年度更新",
-            state: juneReady ? "書き出し可" : "6 月の支給待ち",
-            due: null,
+            state: !labor.result
+              ? "要確認"
+              : !labor.applies
+                ? "来年度から"
+                : labor.ratesChanged
+                  ? "料率変更"
+                  : labor.changed
+                    ? "賃金変更"
+                    : !labor.version
+                      ? "未保存"
+                      : remaining
+                        ? "納付待ち"
+                        : "登録済み",
+            due: labor.version
+              ? (remaining?.dueDate ?? null)
+              : labor.applies && laborDueDates(laborYear)[0]! >= today
+                ? laborDueDates(laborYear)[0]!
+                : null,
           },
         ]
       : []),

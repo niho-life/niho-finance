@@ -2617,6 +2617,20 @@ model EmployeeOnboardingAttachment {
   @@map("employee_onboarding_attachment")
 }
 
+/// One immutable annual declaration per version (#524).
+model LaborInsuranceYear {
+  id           String   @id
+  year         Int
+  version      Int
+  snapshot     Json
+  estimated    BigInt
+  installments Boolean
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([year, version])
+  @@map("labor_insurance_year")
+}
+
 /// Pay of the months before this ledger was used (#524). No entries; corrections keep the old
 /// version in `history`, and a deletion only sets `deletedAt` (DB trigger).
 model PriorPay {

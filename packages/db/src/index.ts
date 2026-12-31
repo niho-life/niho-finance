@@ -643,6 +643,8 @@ export {
   saveResidentTaxNotice,
   taxYearForDate,
 } from "./resident-tax";
+export * from "./labor-renewal";
+export * from "./labor-renewal-payment";
 export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
 export {
   finishYearEndReview,

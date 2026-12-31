@@ -182,6 +182,45 @@ describe("閲覧 (viewer)", () => {
 describe("経理 (accountant)", () => {
   beforeEach(() => as(registered("accountant")));
 
+  it("給与権限がない経理は年度更新の保存・納付・個人別出力を行えない", async () => {
+    const { saveRenewalAction, previewRenewalAction, registerRenewalAction } =
+      await import("@/app/(app)/payroll/annual/labor-insurance/actions");
+    const { GET } = await import("@/app/(app)/payroll/annual/labor-insurance/export/route");
+    const payment = {
+      year: 2026,
+      version: 1,
+      period: 1,
+      date: "2026-07-10" as const,
+      walletId: "fictional",
+    };
+    const choices = {
+      declared: 0n,
+      refund: false,
+      installments: false,
+      adjustments: [],
+      forecast: null,
+    };
+    for (const result of [
+      await saveRenewalAction(2026, "", choices),
+      await previewRenewalAction(payment),
+      await registerRenewalAction(payment, ""),
+    ])
+      expect(result).toMatchObject({
+        ok: false,
+        error: "給与を扱う権限がありません。管理者に確認してください",
+      });
+    for (const format of ["csv", "pdf"])
+      expect(
+        (
+          await GET(
+            new Request(
+              `http://localhost/payroll/annual/labor-insurance/export?year=2026&version=1&format=${format}`,
+            ),
+          )
+        ).status,
+      ).toBe(403);
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
   it("refuses both chat settings actions and the settings page", async () => {
     const { default: ChatPage } = await import("@/app/(app)/settings/chat/page");
     await expect(ChatPage()).rejects.toThrow("Redirected to /forbidden?reason=owner_only");
