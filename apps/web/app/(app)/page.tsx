@@ -16,6 +16,7 @@ import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { FirstMonthGuide } from "./_components/first-month-guide";
 import { classifyHomeState } from "./_home/home-state";
 import { HomeMetric } from "./_home/home-metric";
+import { nextDeadlines } from "./_home/next-deadlines";
 
 export const metadata: Metadata = { title: "ホーム" };
 
@@ -58,12 +59,7 @@ export default async function HomePage() {
   const deadlines =
     homeState === "empty"
       ? []
-      : (await listCalendarItems(prisma, await payrollVisibility()))
-          .flatMap(({ open }) => open)
-          .sort(
-            (a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title, "ja"),
-          )
-          .slice(0, 3);
+      : nextDeadlines(await listCalendarItems(prisma, await payrollVisibility()), actions.items);
 
   return (
     <>
@@ -119,14 +115,14 @@ export default async function HomePage() {
           </h2>
           {deadlines.length ? (
             <ul className="divide-y divide-border rounded-card border border-border">
-              {deadlines.map(({ id, title, dueDate, managedBy }) => (
-                <li key={id}>
+              {deadlines.map(({ key, title, dueDate, href }) => (
+                <li key={key}>
                   <Link
-                    href={`/calendar#deadline-${id}`}
+                    href={href}
                     className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-sm hover:bg-surface-2"
                   >
                     <span className="line-clamp-2 min-w-0 break-words font-semibold" title={title}>
-                      {managedBy === "company" ? "優良な電子帳簿の届出（任意）" : title}
+                      {title}
                     </span>
                     <time className="num text-muted" dateTime={dueDate}>
                       {dueDate < today ? "期限超過 · " : ""}
