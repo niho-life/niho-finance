@@ -2,6 +2,7 @@ import {
   assessRemuneration,
   assessmentExclusion,
   filingGrade,
+  joinedPartway,
   payRevisionCandidate,
   paymentBasisDays,
   periodCalendarDays,
@@ -49,6 +50,7 @@ export async function filingRemuneration(
     row?: Pick<StoredRun["row"], "wageCutoffDate">;
   }[],
   prior: readonly PriorPayment[] = [],
+  history: readonly PriorPayment[] = prior,
 ) {
   const payMonth = { in: [...monthly, ...prior].map((row) => row.payMonth) };
   const [corrections, periods, employees] = await Promise.all([
@@ -58,14 +60,32 @@ export async function filingRemuneration(
   ]);
   const key = (row: { payMonth: string; employeeId: string }) =>
     `${row.payMonth}:${row.employeeId}`;
-  const correctedDays = new Map(corrections.map((row) => [key(row), row.days.toNumber()]));
-  const periodDays = new Map(periods.map((row) => [key(row), row.basisDays]));
+  const corrected = new Map(corrections.filter((row) => !row.unpaid).map((row) => [key(row), row]));
+  const periodOf = new Map(periods.map((row) => [key(row), row]));
+  const paidIn = new Set(
+    history
+      .filter((row) => row.kind === "monthly" && row.taxablePay + row.nonTaxablePay > 0n)
+      .map(key),
+  );
+  const joined = (
+    {
+      id: employeeId,
+      hiredOn,
+      insuredFrom,
+    }: { id: string; hiredOn: CalendarDate | null; insuredFrom: CalendarDate | null },
+    month: YearMonth,
+    cutoff: CalendarDate | null,
+  ) => {
+    const from = hiredOn ?? insuredFrom;
+    if (from === null || !joinedPartway(from, month, cutoff)) return false;
+    // Without the period two months are possible: paid the month before, that was the first one.
+    return cutoff !== null || !paidIn.has(key({ payMonth: shiftYearMonth(month, -1), employeeId }));
+  };
   const employeeOf = new Map(employees.map((row) => [row.id, toEmployeeRecord(row)]));
   const basis: Basis[] = [];
   for (const { payMonth: month, items, row } of monthly) {
-    const calendarDays = periodCalendarDays(
-      fromDbDateOrNull(row?.wageCutoffDate ?? null) ?? lastDayOf(month),
-    );
+    const closing = fromDbDateOrNull(row?.wageCutoffDate ?? null);
+    const calendarDays = periodCalendarDays(closing ?? lastDayOf(month));
     for (const { employeeId, kind, input } of items) {
       const employee = employeeOf.get(employeeId);
       if (!employee) continue;
@@ -73,26 +93,34 @@ export async function filingRemuneration(
       if (!coverage.health && !coverage.pension) continue;
       const { breakdown } = input;
       const id = key({ payMonth: month, employeeId });
+      const answer = corrected.get(id);
+      const period = periodOf.get(id);
+      const payType = breakdown?.wage?.payType ?? "monthly";
+      const total = breakdown?.socialRemuneration ?? input.taxablePay + input.nonTaxablePay;
+      const partway = joined(employee, month, period ? fromDbDate(period.endsOn) : closing);
       basis.push({
         month,
         employeeId,
         input: {
           month,
           baseDays:
-            correctedDays.get(id) ??
-            periodDays.get(id) ??
+            answer?.days.toNumber() ??
+            (total === 0n ? 0 : null) ??
+            period?.basisDays ??
             (breakdown || kind === "officer"
-              ? paymentBasisDays(
-                  breakdown?.wage?.payType ?? "monthly",
-                  calendarDays,
-                  breakdown?.attendance,
-                )
+              ? paymentBasisDays(payType, calendarDays, breakdown?.attendance)
               : null),
-          shortTime: employee.shortTime,
-          corrected: correctedDays.has(id),
+          shortTime: input.shortTime ?? employee.shortTime,
+          corrected: Boolean(answer),
           suggestedDays: breakdown?.wage ? undefined : calendarDays,
-          prorated: Boolean(breakdown && breakdown.proration.days < breakdown.proration.total),
-          total: breakdown?.socialRemuneration ?? input.taxablePay + input.nonTaxablePay,
+          ...(breakdown
+            ? {
+                prorated:
+                  breakdown.proration.days < breakdown.proration.total ||
+                  (payType !== "monthly" && partway),
+              }
+            : { prorated: partway ? (answer?.prorated ?? null) : false, joined: partway }),
+          total,
           fixed: breakdown?.fixedRemuneration ?? null,
           health: coverage.health ? input.standardRemuneration.health : 0n,
           pension: coverage.pension ? input.standardRemuneration.pension : 0n,
@@ -108,20 +136,24 @@ export async function filingRemuneration(
     if (!employee || row.kind !== "monthly" || row.fromMonth || paid.has(id)) continue;
     const coverage = employeeCoverage(employee, row.payMonth);
     if (!coverage.health && !coverage.pension) continue;
+    const answer = corrected.get(id);
+    const total = row.taxablePay + row.nonTaxablePay;
+    const partway = joined(employee, row.payMonth, row.endsOn);
     basis.push({
       month: row.payMonth,
       employeeId: row.employeeId,
       input: {
         month: row.payMonth,
-        baseDays: correctedDays.get(id) ?? row.basisDays,
+        baseDays: answer?.days.toNumber() ?? (total === 0n ? 0 : row.basisDays),
         shortTime: employee.shortTime,
-        corrected: correctedDays.has(id),
+        corrected: Boolean(answer),
         suggestedDays:
           employee.payType === "monthly"
             ? periodCalendarDays(row.endsOn ?? lastDayOf(row.payMonth))
             : undefined,
-        prorated: false,
-        total: row.taxablePay + row.nonTaxablePay,
+        prorated: partway ? (answer?.prorated ?? null) : false,
+        joined: partway,
+        total,
         fixed: row.fixedPay,
         health: coverage.health ? (row.healthSmr ?? employee.healthSmr ?? 0n) : 0n,
         pension: coverage.pension ? (row.pensionSmr ?? employee.pensionSmr ?? 0n) : 0n,
@@ -140,11 +172,12 @@ async function remunerationBetween(
 ) {
   const within = ({ payMonth }: { payMonth: YearMonth }) => payMonth >= from && payMonth <= to;
   const posted = await activeRuns(db, runs.filter(within));
-  const prior = (await loadPriorPay(db)).filter(within);
+  const history = await loadPriorPay(db);
+  const prior = history.filter(within);
   return {
     posted,
     prior,
-    basis: await filingRemuneration(db, draft ? [...posted, draft] : posted, prior),
+    basis: await filingRemuneration(db, draft ? [...posted, draft] : posted, prior, history),
   };
 }
 
@@ -167,6 +200,14 @@ export async function payrollRevisionCandidates(
       ({ employeeId, name }) => [employeeId, name],
     ),
   );
+  const before = draft
+    ? []
+    : prior.filter((row) => row.payMonth === month && !names.has(row.employeeId));
+  for (const row of await db.employee.findMany({
+    where: { id: { in: before.map(({ employeeId }) => employeeId) } },
+    select: { id: true, name: true },
+  }))
+    names.set(row.id, row.name);
   return [...names].flatMap(([employeeId, name]) => {
     const rows = basis.filter((row) => row.employeeId === employeeId).map(({ input }) => input);
     const found = payRevisionCandidate(month, rows, kenpoPrefecture);
@@ -182,6 +223,11 @@ export async function loadPayrollFilings(db: Db, year: number) {
   const quarter = [4, 5, 6].map((month) => `${year}-0${month}` as YearMonth);
   const september = `${year}-09` as YearMonth;
   const { posted, basis } = await remunerationBetween(db, all, quarter[0]!, quarter[2]!);
+  const unpaid = new Set(
+    (await db.assessmentDays.findMany({ where: { unpaid: true, payMonth: { in: quarter } } })).map(
+      (row) => `${row.payMonth}:${row.employeeId}`,
+    ),
+  );
   const juneReady = basis.some(({ month }) => month === quarter[2]);
   const employees = await db.employee.findMany({
     where: {
@@ -203,14 +249,33 @@ export async function loadPayrollFilings(db: Db, year: number) {
     select: { employeeId: true, health: true, pension: true },
   });
   const appliedById = new Map(applied.map((row) => [row.employeeId, row]));
+  const paidIn = new Set(
+    all.flatMap(({ payMonth, items }) => items.map((item) => `${payMonth}:${item.employeeId}`)),
+  );
+  const registered = new Map(
+    (await db.employee.findMany({ select: { id: true, healthSmr: true, pensionSmr: true } })).map(
+      (row) => [row.id, row],
+    ),
+  );
+  const paidMonths = new Set(
+    [...all, ...(await loadPriorPay(db)).filter(({ kind }) => kind === "monthly")]
+      .map(({ payMonth }) => payMonth)
+      .filter((month) => month.startsWith(`${year}-`)),
+  );
   const revisionRows = (
     await Promise.all(
-      all
-        .filter(({ payMonth }) => payMonth.startsWith(`${year}-`))
-        .map(async ({ payMonth }) => ({
-          payMonth,
-          candidates: await payrollRevisionCandidates(db, payMonth, all),
-        })),
+      [...paidMonths].sort().map(async (payMonth) => ({
+        payMonth,
+        candidates: (await payrollRevisionCandidates(db, payMonth, all)).filter((candidate) => {
+          // Changed before the app came into use: the register may have the result already.
+          const row = registered.get(candidate.employeeId);
+          return (
+            paidIn.has(`${payMonth}:${candidate.employeeId}`) ||
+            (row?.healthSmr ?? candidate.computed.health.smr) !== candidate.computed.health.smr ||
+            (row?.pensionSmr ?? candidate.computed.pension.smr) !== candidate.computed.pension.smr
+          );
+        }),
+      })),
     )
   ).filter(({ candidates }) => candidates.length > 0);
   const revisionEmployeeIds = [
@@ -255,7 +320,7 @@ export async function loadPayrollFilings(db: Db, year: number) {
   const excluded: { employeeId: string; name: string; reason: string; notice: number | null }[] =
     [];
   const review = employees.flatMap((employee) => {
-    const { id: employeeId, name, leftOn, shortTime } = employee;
+    const { id: employeeId, name, leftOn } = employee;
     const insuredFrom = fromDbDate(employee.insuredFrom!);
     const notice = employee.revisionNotices[0]?.month ?? null;
     const revised = employee.standardRemunerations[0]?.effectiveMonth;
@@ -270,22 +335,40 @@ export async function loadPayrollFilings(db: Db, year: number) {
       excluded.push({ employeeId, name, reason, notice: reason.includes("申出") ? notice : null });
       return [];
     }
-    const months = basis
+    const recorded = basis
       .filter((row) => row.employeeId === employeeId)
       .map(({ input }) => input)
       .sort((a, b) => a.month.localeCompare(b.month));
-    // Unpaid in a confirmed month is 0 days; a month nobody was paid in the app is a gap.
-    const unrecorded = quarter.filter(
-      (month) =>
-        month > yearMonthOf(insuredFrom) &&
-        !months.some((row) => row.month === month) &&
-        !posted.some(({ payMonth }) => payMonth === month),
-    );
-    const assessment = assessRemuneration(months, shortTime);
+    const joinedOn = employee.hiredOn ? fromDbDate(employee.hiredOn) : insuredFrom;
+    const absent = quarter.filter((month) => {
+      if (month < yearMonthOf(insuredFrom) || recorded.some((row) => row.month === month))
+        return false;
+      const run = posted.find(({ payMonth }) => payMonth === month);
+      // Joined after the closing day: that month had nothing to pay.
+      return !run || (fromDbDateOrNull(run.row.wageCutoffDate) ?? run.paymentDate) >= joinedOn;
+    });
+    // A month without a record is a gap until someone says that nothing was paid.
+    const unrecorded = absent.filter((month) => !unpaid.has(`${month}:${employeeId}`));
+    const months = [
+      ...recorded,
+      ...absent
+        .filter((month) => !unrecorded.includes(month))
+        .map((month): MonthlyRemuneration => ({
+          month,
+          fixed: null,
+          total: 0n,
+          baseDays: 0,
+          health: 0n,
+          pension: 0n,
+          prorated: false,
+          corrected: true,
+        })),
+    ].sort((a, b) => a.month.localeCompare(b.month));
+    const assessment = assessRemuneration(recorded);
     const average = unrecorded.length ? null : assessment.average;
     const previous = !unrecorded.length && assessment.previous;
     // On leave without pay the filing still goes out, with the amounts on the register.
-    const current = months.at(-1);
+    const current = recorded.at(-1);
     const coverage = employeeCoverage(toEmployeeRecord(employee), quarter[2]!);
     const currentHealth = current?.health ?? (coverage.health ? (employee.healthSmr ?? 0n) : 0n);
     const currentPension =
@@ -354,6 +437,8 @@ const correctionSchema = z.object({
   employeeId: idField("従業員"),
   payMonth: yearMonthField("支給月"),
   days: z.number().min(0).max(31).multipleOf(0.5),
+  prorated: z.boolean().optional(),
+  unpaid: z.boolean().optional(),
   reason: z.string().trim().max(500).optional(),
 });
 
@@ -374,23 +459,42 @@ export async function saveAssessmentDays(db: Db, input: unknown, options: { acto
     await lockSettings(tx, "payroll");
     const sorted = [...payMonths].sort();
     const { basis } = await remunerationBetween(tx, await loadRuns(tx), sorted[0]!, sorted.at(-1)!);
-    for (const { payMonth, days, reason } of corrections) {
+    for (const { payMonth, reason, ...correction } of corrections) {
       const row = basis.find((item) => item.employeeId === employeeId && item.month === payMonth);
-      if (!row) throw new SettingsError("確定した支給がありません");
-      if (row.input.corrected && row.input.baseDays === days) continue;
+      const unpaid = correction.unpaid ?? false;
+      if (unpaid) {
+        if (row) throw new SettingsError("支給の記録があります。画面を読み込み直してください");
+        if (!(await tx.employee.count({ where: { id: employeeId, socialInsured: true } })))
+          throw new SettingsError("社会保険の対象者を確認してください");
+      } else if (!row) throw new SettingsError("支給の記録がありません");
+      const days = unpaid ? 0 : correction.days;
+      const prorated = row?.input.joined ? (correction.prorated ?? null) : null;
       const key = { employeeId, payMonth };
+      const before = await tx.assessmentDays.findUnique({ where: { employeeId_payMonth: key } });
+      if (
+        before &&
+        before.days.toNumber() === days &&
+        before.prorated === prorated &&
+        before.unpaid === unpaid
+      )
+        continue;
       await tx.assessmentDays.upsert({
         where: { employeeId_payMonth: key },
-        create: { ...key, days },
-        update: { days },
+        create: { ...key, days, prorated, unpaid },
+        update: { days, prorated, unpaid },
       });
       await appendAuditLog(tx, {
         actor: options.actor,
         entity: "employee",
         entityId: employeeId,
         action: "employee.assessment_days",
-        before: { payMonth, days: row.input.baseDays },
-        after: { payMonth, days },
+        before: {
+          payMonth,
+          days: row?.input.baseDays ?? null,
+          prorated: before?.prorated ?? null,
+          unpaid: before?.unpaid ?? false,
+        },
+        after: { payMonth, days, prorated, unpaid },
         reason: reason || null,
       });
     }

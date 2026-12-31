@@ -5,6 +5,8 @@ import {
   paymentBasisDays,
   periodCalendarDays,
   filingGrade,
+  joinedPartway,
+  parseYearMonth,
   payRevisionCandidate,
   type MonthlyRemuneration,
 } from "../src";
@@ -78,8 +80,9 @@ it("境界の全組合せで平均に使う月と従前額を選ぶ", () => {
               : category === "partTime" && Math.max(a, b, c) < 17
                 ? 15
                 : 17;
-          const used = months.filter((row) => row.baseDays >= threshold);
-          const result = assessRemuneration(months, category);
+          const rows = months.map((row) => ({ ...row, shortTime: category }));
+          const used = rows.filter((row) => row.baseDays >= threshold);
+          const result = assessRemuneration(rows);
           expect(result.used).toEqual(used);
           expect(result.previous).toBe(!used.length);
           expect(result.average).toBe(
@@ -95,7 +98,7 @@ it("不明の月があれば平均も従前額も確定しない", () => {
     pay("2026-04", 200000n, 200000n),
     { ...pay("2026-05", 300000n, 300000n), baseDays: null },
   ];
-  expect(assessRemuneration(months, "regular")).toEqual({
+  expect(assessRemuneration(months)).toEqual({
     baseDaysMissing: true,
     used: [],
     average: null,
@@ -108,12 +111,58 @@ it("途中入社で日割りになった月は、日数が足りても平均に�
     pay("2026-05", 300000n, 300000n),
     pay("2026-06", 310000n, 300000n),
   ];
-  expect(assessRemuneration(months, "regular")).toMatchObject({ average: 305000n });
+  expect(assessRemuneration(months)).toMatchObject({ average: 305000n });
   const unknown = months.map((row) => (row.prorated ? { ...row, baseDays: null } : row));
-  expect(assessRemuneration(unknown, "regular")).toMatchObject({
+  expect(assessRemuneration(unknown)).toMatchObject({
     average: 305000n,
     baseDaysMissing: false,
   });
+});
+it("区分が変わった月は、その月の区分の日数で判定する", () => {
+  const months = [
+    { ...pay("2026-04", 300000n, 300000n, 16), shortTime: "regular" as const },
+    { ...pay("2026-05", 200000n, 200000n, 12), shortTime: "specified" as const },
+    { ...pay("2026-06", 220000n, 200000n, 11), shortTime: "specified" as const },
+  ];
+  expect(assessRemuneration(months)).toMatchObject({ average: 210000n });
+  const revision = (days: number) =>
+    payRevisionCandidate(
+      "2026-06",
+      [
+        pay("2026-03", 300000n, 300000n),
+        { ...pay("2026-04", 200000n, 200000n, days), shortTime: "regular" as const },
+        { ...pay("2026-05", 200000n, 200000n, 12), shortTime: "specified" as const },
+        { ...pay("2026-06", 200000n, 200000n, 11), shortTime: "specified" as const },
+      ],
+      "14",
+    );
+  expect(revision(17)).toMatchObject({ effective: "2026-07", baseDaysMissing: false });
+  expect(revision(16)).toBeNull();
+});
+it("日割りか分からない月は、答えるまで平均と改定を確定しない", () => {
+  const months: MonthlyRemuneration[] = [
+    { ...pay("2026-04", 150000n, 300000n), prorated: null, joined: true },
+    pay("2026-05", 300000n, 300000n),
+    pay("2026-06", 300000n, 300000n),
+  ];
+  expect(assessRemuneration(months)).toMatchObject({ average: null, baseDaysMissing: true });
+  const answered = (prorated: boolean) =>
+    assessRemuneration(months.map((row) => (row.joined ? { ...row, prorated } : row))).average;
+  expect(answered(true)).toBe(300000n);
+  expect(answered(false)).toBe(250000n);
+});
+it("計算期間の途中の入社だけを途中入社とみなす", () => {
+  const month = parseYearMonth("2026-04");
+  expect(joinedPartway("2026-04-01", month, "2026-04-30")).toBe(false);
+  expect(joinedPartway("2026-04-02", month, "2026-04-30")).toBe(true);
+  expect(joinedPartway("2026-04-01", month, "2026-04-20")).toBe(true);
+  expect(joinedPartway("2026-03-21", month, "2026-04-20")).toBe(false);
+  expect(joinedPartway("2026-04-21", month, "2026-04-20")).toBe(false);
+  // The period is not known: it may be the month before, paid in the next.
+  expect(joinedPartway("2026-03-16", month, null)).toBe(true);
+  expect(joinedPartway("2026-04-10", month, null)).toBe(true);
+  expect(joinedPartway("2026-03-01", month, null)).toBe(false);
+  expect(joinedPartway("2026-05-01", month, null)).toBe(false);
 });
 it("締め日から計算期間の暦日数を求める", () => {
   expect(periodCalendarDays("2026-03-31")).toBe(31);

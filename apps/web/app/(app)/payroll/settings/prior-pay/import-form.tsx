@@ -4,7 +4,7 @@ import { priorFields, type PriorField, type PriorMapping } from "@niho-finance/p
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Textarea } from "@/components/ui/form";
+import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { ColumnFields } from "../../runs/new/attendance-columns";
 import { previewPriorAction, priorTemplateAction, savePriorAction } from "./actions";
@@ -56,7 +56,12 @@ export function PriorPayImport() {
     if (!mapping || !source || pending) return;
     const fields = { ...mapping.fields };
     change(fields);
-    read(source, { ...mapping, fields });
+    const sameTotal = fields.socialInsurance.join() === mapping.fields.socialInsurance.join();
+    read(source, {
+      ...mapping,
+      fields,
+      ...(sameTotal ? {} : { socialTotalIncludesEmployment: undefined }),
+    });
   };
   const save = () =>
     start(async () => {
@@ -159,6 +164,31 @@ export function PriorPayImport() {
               }
             />
           </details>
+          {preview.socialTotal && source ? (
+            <FormField
+              htmlFor="prior-social-total"
+              label={`「${preview.socialTotal}」の雇用保険料`}
+              required
+            >
+              <Select
+                id="prior-social-total"
+                className="max-w-60"
+                disabled={pending}
+                value={String(mapping.socialTotalIncludesEmployment ?? "")}
+                onChange={(event) => {
+                  const { value } = event.target;
+                  read(source, {
+                    ...mapping,
+                    socialTotalIncludesEmployment: value ? value === "true" : undefined,
+                  });
+                }}
+              >
+                <option value="">選択してください</option>
+                <option value="true">含む</option>
+                <option value="false">含まない</option>
+              </Select>
+            </FormField>
+          ) : null}
           <Review preview={preview} />
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="primary" disabled={pending || !preview.ready} onClick={save}>

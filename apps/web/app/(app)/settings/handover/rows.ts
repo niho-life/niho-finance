@@ -51,17 +51,17 @@ function stateText({ key, status }: HandoverStep, facts: Handover["facts"]): str
 }
 
 /** The steps in order: the first one to do has the primary button (10 §3.2). */
-export function handoverRows(
-  { facts, steps }: Handover,
-  { canManage, payrollDetail }: { canManage: boolean; payrollDetail: boolean },
-): HandoverRow[] {
+export function handoverRows({ facts, steps }: Handover, canManage: boolean): HandoverRow[] {
   const first = steps.find((step) => step.status === "open");
   return steps.map((step) => {
-    const payroll = step.key === "handover-payroll";
-    const opens = (step.status === "open" || step.status === "done") && (payrollDetail || !payroll);
-    // Only 管理者 writes the rest; 経理 brings over 仕訳 and 固定資産, and 給与 when allowed to see it.
+    const opens = step.status === "open" || step.status === "done";
+    // Only 管理者 writes the rest; 経理 brings over 仕訳 and 固定資産, and 給与 (listed only for
+    // the people who handle it).
     const writes =
-      canManage || payroll || step.key === "handover-journal" || step.key === "handover-assets";
+      canManage ||
+      step.key === "handover-payroll" ||
+      step.key === "handover-journal" ||
+      step.key === "handover-assets";
     return {
       key: step.key,
       title: step.title,

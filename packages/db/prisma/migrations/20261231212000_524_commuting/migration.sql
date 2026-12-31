@@ -18,6 +18,9 @@ CREATE TABLE "assessment_days" (
   "employee_id" TEXT NOT NULL,
   "pay_month" TEXT NOT NULL CHECK ("pay_month" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
   "days" DECIMAL(3,1) NOT NULL CHECK ("days" BETWEEN 0 AND 31 AND "days" * 2 = trunc("days" * 2)),
+  "prorated" BOOLEAN,
+  "unpaid" BOOLEAN NOT NULL DEFAULT false,
+  CHECK (NOT "unpaid" OR ("days" = 0 AND "prorated" IS NULL)),
   PRIMARY KEY ("employee_id", "pay_month"),
   FOREIGN KEY ("employee_id") REFERENCES "employee"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );

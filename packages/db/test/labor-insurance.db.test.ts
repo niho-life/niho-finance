@@ -371,6 +371,86 @@ describe.skipIf(!hasTestDatabase)("労働保険の年度更新", () => {
               })
             ).completedAt,
           ).toBeInstanceOf(Date);
+          // The next year takes over the estimate only when all of it is in the ledger as declared.
+          expect(await loadLaborRenewal(tx, 2027)).toMatchObject({
+            carried: "all",
+            priorEmployee: changed.result!.estimate.employee,
+          });
+          const resave = async (installments: boolean, declared: bigint) => {
+            const state = await loadLaborRenewal(tx, 2026);
+            return saveLaborRenewal(
+              tx,
+              2026,
+              state.token,
+              { ...choices, declared, installments },
+              actor,
+            );
+          };
+          // The same amounts book the same entry: nothing to correct.
+          expect(await resave(false, 0n)).toBe(3);
+          expect((await loadLaborRenewal(tx, 2026)).posted[0]).toMatchObject({ outdated: false });
+          expect(await resave(false, 1000n)).toBe(4);
+          expect((await loadLaborRenewal(tx, 2026)).posted[0]).toMatchObject({ outdated: true });
+          expect(await loadLaborRenewal(tx, 2027)).toMatchObject({
+            carried: "partial",
+            priorEmployee: 0n,
+          });
+          const second = { ...payment, version: 4, period: 1, replaceId: undefined };
+          const latest = (await loadLaborRenewal(tx, 2026)).posted[0]!;
+          const again = {
+            ...second,
+            replaceId: latest.id,
+            reason: "申告済額の訂正",
+            date: "2026-12-14" as const,
+          };
+          await expect(previewLaborPayment(tx, again)).rejects.toThrow("計上科目");
+          const chosen = { ...again, expensed: true };
+          await postLaborPayment(tx, chosen, (await previewLaborPayment(tx, chosen)).token, actor);
+          expect((await loadLaborRenewal(tx, 2027)).carried).toBe("all");
+          // This year's months, those before the app included, are kept for the next renewal.
+          await tx.priorPay.create({
+            data: {
+              id: newId(),
+              employeeId: employee.id,
+              kind: "monthly",
+              paymentDate: toDbDate("2026-04-25"),
+              taxablePay: 300000n,
+              nonTaxablePay: 0n,
+              socialInsurance: 0n,
+              employmentInsurance: 1500n,
+              withheld: 0n,
+              residentTax: 0n,
+              taxColumn: "kou",
+            },
+          });
+          expect((await loadLaborRenewal(tx, 2026)).reserved).toContainEqual({
+            paymentDate: "2026-04-25",
+            withheld: 1500n,
+          });
+          // The year the insurance began has no renewal: not on the calendar, not saved, not paid.
+          await tx.employee.updateMany({
+            where: { kind: "employee" },
+            data: { hiredOn: toDbDate("2026-04-01") },
+          });
+          const began = await loadLaborRenewal(tx, 2026);
+          expect(began.applies).toBe(false);
+          await expect(saveLaborRenewal(tx, 2026, began.token, choices, actor)).rejects.toThrow(
+            "成立した年度",
+          );
+          await expect(previewLaborPayment(tx, chosen)).rejects.toThrow("成立した年度");
+          await tx.calendarItem.updateMany({
+            where: { ruleKey: { startsWith: "payroll.labor_renewal.2026." } },
+            data: { completedAt: null, completedBy: null },
+          });
+          await syncInitialLaborFilings(tx, actor);
+          expect(
+            await tx.calendarItem.count({
+              where: {
+                ruleKey: { startsWith: "payroll.labor_renewal.2026." },
+                completedAt: null,
+              },
+            }),
+          ).toBe(0);
           await tx.company.updateMany({ data: { payrollEnabled: false } });
           await expect(loadLaborRenewal(tx, 2026)).rejects.toThrow("給与の機能");
           throw rollback;

@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  ambiguousSocialTotal,
   calculateYearEnd,
   emptyYearEndDeclaration,
   findYearEndTable,
@@ -71,6 +72,16 @@ it("社会保険料は内訳があれば足し、合計の列と二重に対応�
   ).toEqual(["健康保険料", "介護保険料", "厚生年金保険料"]);
   expect(social("雇用保険料", "社会保険料合計")).toEqual(["社会保険料合計"]);
   expect(social("健康保険料", "厚生年金")).toEqual(["健康保険料", "厚生年金"]);
+});
+
+it("雇用保険料を含むか分からない合計の列だけを尋ねる", () => {
+  const asked = (...columns: string[]) =>
+    ambiguousSocialTotal(priorColumns([["氏名", "課税支給額", "所得税", ...columns]]).mapping);
+  expect(asked("社会保険料合計", "雇用保険料")).toBe("社会保険料合計");
+  expect(asked("社会保険料", "雇用保険料")).toBe("社会保険料");
+  expect(asked("社会保険料合計")).toBeNull();
+  expect(asked("健保・介護・厚年", "雇用保険料")).toBeNull();
+  expect(asked("健康保険料", "厚生年金保険料", "社会保険料合計", "雇用保険料")).toBeNull();
 });
 
 it("導入前賞与の標準額を年度の上限に含める", () => {

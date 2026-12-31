@@ -7,6 +7,7 @@ import {
 } from "@niho-finance/importers";
 import { dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
 import {
+  ambiguousSocialTotal,
   attendanceDays,
   attendanceMinutes,
   priorColumns,
@@ -168,6 +169,7 @@ function parseRow(
   employee: EmployeeRecord | undefined,
   day: number,
   errors: string[],
+  socialIncludesEmployment = false,
 ) {
   const value = (key: PriorField) => cells[key]?.trim() ?? "";
   const invalid = (key: PriorField) => errors.push(`${priorPayAliases[key][0]}を確認してください`);
@@ -272,13 +274,17 @@ function parseRow(
   if (bonus && (nonTaxablePay || residentTax || employmentWages !== null))
     errors.push("賞与の支給額・本人負担・源泉を確認してください");
   if (!employee) errors.push("従業員を特定できません");
+  const employmentInsurance = amount("employmentInsurance") ?? 0n;
+  const socialTotal = amount("socialInsurance") ?? 0n;
+  if (socialIncludesEmployment && socialTotal < employmentInsurance)
+    errors.push("社会保険料の合計が雇用保険料より少ない額です");
   const fields = {
     taxablePay: taxablePay ?? 0n,
     nonTaxablePay,
     residentTax,
     employmentWages,
-    socialInsurance: amount("socialInsurance") ?? 0n,
-    employmentInsurance: amount("employmentInsurance") ?? 0n,
+    socialInsurance: socialIncludesEmployment ? socialTotal - employmentInsurance : socialTotal,
+    employmentInsurance,
     withheld: amount("withheld") ?? 0n,
     memo: value("memo"),
     ...monthly,
@@ -436,6 +442,8 @@ export async function previewPriorPay(db: Db, source: PriorSource) {
   const day = latest ? dateParts(fromDbDate(latest.paymentDate)).day : 25;
   const old = prior.find((row) => row.id === edit?.id);
   const today = todayInJapan();
+  const socialTotal = input.mapping && ambiguousSocialTotal(input.mapping);
+  const includesEmployment = input.mapping?.socialTotalIncludesEmployment;
   const rows = input.rows.map(({ line, cells }) => {
     const errors: string[] = [],
       warnings: string[] = [];
@@ -445,7 +453,7 @@ export async function previewPriorPay(db: Db, source: PriorSource) {
         : normalize(e.name) === normalize(cells.employee ?? ""),
     );
     const employee = matches.length === 1 ? matches[0] : undefined;
-    const data = parseRow(cells, employee, day, errors);
+    const data = parseRow(cells, employee, day, errors, Boolean(socialTotal && includesEmployment));
     if (edit && (!old || old.version !== edit.version || old.employeeId !== employee?.id))
       errors.push("記録が変わりました。読み直してください");
     if (edit && !edit.reason.trim()) errors.push("訂正理由を入力してください");
@@ -550,7 +558,6 @@ export async function previewPriorPay(db: Db, source: PriorSource) {
     months: months.size,
   }));
   const months = new Set([...summaries.values()].flatMap((s) => [...s.months])).size;
-  const total = input.mapping?.fields.socialInsurance.find((name) => name.endsWith("計"));
   const version = createHash("sha256")
     .update(JSON.stringify(toAuditJson({ rows, totals, edit, old, mapping: input.mapping })))
     .digest("hex");
@@ -560,14 +567,16 @@ export async function previewPriorPay(db: Db, source: PriorSource) {
     months,
     columns: input.columns,
     mapping: input.mapping,
-    notices: [
-      total && input.mapping?.fields.employmentInsurance.length
-        ? `「${total}」に雇用保険料を含むときは、雇用保険料の列の対応を外してください`
-        : null,
-      input.blank ? `金額のない ${input.blank} 行を除きました` : null,
-    ].filter((notice) => notice !== null),
+    /** The column of 社会保険料 to be asked about: does it have 雇用保険料 in it? */
+    socialTotal,
+    notices: [input.blank ? `金額のない ${input.blank} 行を除きました` : null].filter(
+      (notice) => notice !== null,
+    ),
     version,
-    ready: rows.length > 0 && rows.every((r) => r.data && !r.errors.length),
+    ready:
+      rows.length > 0 &&
+      (!socialTotal || includesEmployment !== undefined) &&
+      rows.every((r) => r.data && !r.errors.length),
   };
 }
 

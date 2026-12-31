@@ -11,10 +11,10 @@ export const metadata: Metadata = { title: "ほかの会計ソフトからの引
 /** 設定 › ほかの会計ソフトからの引き継ぎ (10 §3.2): the one place every hand-over starts from. */
 export default async function HandoverPage() {
   const prisma = await db();
-  const [handover, user, { payrollDetail }] = await Promise.all([
-    loadHandover(prisma),
+  const { payrollDetail } = await payrollVisibility();
+  const [handover, user] = await Promise.all([
+    loadHandover(prisma, { payroll: payrollDetail }),
     currentUser(),
-    payrollVisibility(),
   ]);
   const canManage = user.state !== "unregistered" && user.role === "owner";
   return (
@@ -24,7 +24,7 @@ export default async function HandoverPage() {
         back={{ href: "/settings", label: "設定" }}
       />
       {handover ? (
-        <HandoverList rows={handoverRows(handover, { canManage, payrollDetail })} />
+        <HandoverList rows={handoverRows(handover, canManage)} />
       ) : (
         <p>初期設定から会計期間を作ってください</p>
       )}

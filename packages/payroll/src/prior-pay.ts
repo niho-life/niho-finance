@@ -41,10 +41,10 @@ export const priorPayAliases = {
     "非課税通勤費",
   ],
   socialInsurance: [
+    "健保・介護・厚年",
     "社会保険料",
     "社会保険料合計",
     "社会保険合計",
-    "健保・介護・厚年",
     "社会保険料計",
   ],
   employmentInsurance: ["雇用保険料", "雇用保険", "雇用保険料本人負担"],
@@ -73,21 +73,31 @@ export type PriorMapping = {
   fields: Record<PriorField, string[]>;
   ignored: string[];
   timeFormat: null;
+  /** Whether the total of 社会保険料 has 雇用保険料 in it; asked when the file does not say. */
+  socialTotalIncludesEmployment?: boolean | undefined;
 };
 
+const SOCIAL_PARTS = [
+  "健康保険料",
+  "介護保険料",
+  "厚生年金保険料",
+  "厚生年金",
+  "健康保険",
+  "介護保険",
+  "子ども・子育て支援金",
+];
+
+/** The column of 社会保険料 that may have 雇用保険料 in it, which the file has on its own too. */
+export function ambiguousSocialTotal({ fields }: PriorMapping): string | null {
+  if (!fields.employmentInsurance.length) return null;
+  const known = new Set(["健保・介護・厚年", ...SOCIAL_PARTS].map(columnKey));
+  return fields.socialInsurance.find((name) => !known.has(columnKey(name))) ?? null;
+}
+
 export function priorColumns(table: string[][]) {
-  const parts = [
-    "健康保険料",
-    "介護保険料",
-    "厚生年金保険料",
-    "厚生年金",
-    "健康保険",
-    "介護保険",
-    "子ども・子育て支援金",
-  ];
   const index = headerRow(
     table,
-    new Set([...Object.values(priorPayAliases).flat(), ...parts, "姓", "名"].map(columnKey)),
+    new Set([...Object.values(priorPayAliases).flat(), ...SOCIAL_PARTS, "姓", "名"].map(columnKey)),
   );
   const headers = attendanceHeaders(table[index] ?? []);
   const mapping: PriorMapping = {
@@ -98,7 +108,7 @@ export function priorColumns(table: string[][]) {
   if (!mapping.fields.employee.length && headers.includes("姓") && headers.includes("名"))
     mapping.fields.employee = ["姓", "名"];
   // A total often includes 雇用保険料, which has its own item: the parts are added up when given.
-  const separate = headers.filter((name) => parts.includes(name));
+  const separate = headers.filter((name) => SOCIAL_PARTS.includes(name));
   const has = (word: string) => separate.some((name) => name.startsWith(word));
   if (!mapping.fields.socialInsurance.length || (has("健康保険") && has("厚生年金")))
     mapping.fields.socialInsurance = separate;

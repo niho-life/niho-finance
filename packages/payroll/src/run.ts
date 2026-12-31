@@ -7,6 +7,7 @@ import {
   type Money,
   type Side,
 } from "@niho-finance/ledger";
+import { SHORT_TIME_CATEGORIES, type ShortTimeCategory } from "./filings";
 import type { LaborYear } from "./labor-insurance";
 import { PayrollSnapshotError } from "./errors";
 import {
@@ -866,6 +867,8 @@ export interface PayrollRunItemInput {
   standardRemuneration: { health: Money; pension: Money };
   coverage: PayrollCoverage;
   socialInsuranceExempt?: boolean;
+  /** 短時間の区分 that month, for 算定基礎; left out before it was kept. */
+  shortTime?: ShortTimeCategory;
   taxColumn: TaxColumn;
   adjustments: PayrollAdjustments;
   /** 退職者の最後の給与で併せて控除する退職月 (§12.3); left out otherwise. */
@@ -1173,8 +1176,11 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       "taxColumn",
       "adjustments",
     ],
-    ["extraPremium", "breakdown", "residentTaxMunicipality", "socialInsuranceExempt"],
+    ["extraPremium", "breakdown", "residentTaxMunicipality", "socialInsuranceExempt", "shortTime"],
   );
+  const shortTime = SHORT_TIME_CATEGORIES.find((entry) => entry === data.shortTime);
+  if (data.shortTime !== undefined && !shortTime)
+    fail(child(path, "shortTime"), "is not a category");
   const smrPath = child(path, "standardRemuneration");
   const smr = record(data.standardRemuneration, smrPath, ["health", "pension"]);
   return {
@@ -1205,6 +1211,7 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
             child(path, "socialInsuranceExempt"),
           ),
         }),
+    ...(shortTime ? { shortTime } : {}),
     taxColumn: readTaxColumn(data.taxColumn, child(path, "taxColumn")),
     adjustments: adjustmentsOf(data.adjustments, child(path, "adjustments")),
     ...(data.extraPremium === undefined

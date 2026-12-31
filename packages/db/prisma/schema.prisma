@@ -2321,6 +2321,10 @@ model AssessmentDays {
   employeeId String   @map("employee_id")
   payMonth   String   @map("pay_month")
   days       Decimal  @db.Decimal(3, 1)
+  /// 途中入社の日割り: the answer for a month whose record does not say.
+  prorated   Boolean?
+  /// 無給: nothing was paid, so the app has no record of the month.
+  unpaid     Boolean  @default(false)
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@id([employeeId, payMonth])

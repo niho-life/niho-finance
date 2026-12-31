@@ -1718,6 +1718,7 @@ async function planRun(
     const municipality = residentTax.municipalities.get(employee.id);
     const input: PayrollRunItemInput = {
       breakdown,
+      shortTime: employee.shortTime,
       ...(municipality && row.residentTax > 0n ? { residentTaxMunicipality: municipality } : {}),
       taxablePay: breakdown.taxablePay,
       nonTaxablePay: breakdown.nonTaxablePay,

@@ -7,6 +7,7 @@ import {
   type LaborChoices,
   type LaborYear,
 } from "@niho-finance/payroll";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -199,10 +200,7 @@ export function RenewalEditor({
     result && result.labor === result.laborWages && result.employment === result.employmentWages;
   const saved = data.version > 0 && !data.changed && !data.ratesChanged && !dirty;
   const persons = result?.persons ?? initial.persons;
-  const recorded = (result ?? initial).recorded;
-  const base = `${data.year - 1}-04`;
-  const firstMonth = input.since && input.since > base ? input.since : base;
-  const partial = recorded && (recorded.from > firstMonth || recorded.to < `${data.year}-03`);
+  const gaps = (result ?? initial).missing;
   const missing = persons.filter((p) => p.months.some((row) => row.fallback));
   return (
     <div className="min-w-0 max-w-3xl space-y-6">
@@ -211,10 +209,10 @@ export function RenewalEditor({
         result={result}
         declaredMissing={declaredAmount === null}
         problems={[
-          ...(partial
+          ...(gaps.length
             ? [
                 {
-                  message: `賃金の記録が ${yearMonthLabel(recorded.from)}〜${yearMonthLabel(recorded.to)} だけです`,
+                  message: `${gaps.map((month) => Number(month.slice(5))).join("・")} 月の賃金の記録なし`,
                   href: "/payroll/settings/prior-pay",
                 },
               ]
@@ -368,6 +366,13 @@ export function RenewalEditor({
             年度更新を保存する
           </Button>
         )}
+        {saved && result && data.carried === "partial" && result.declared > 0n && (
+          <p role="alert">
+            <Link className="underline" href={`?year=${data.year - 1}`}>
+              {data.year - 1} 年度の納付の仕訳の登録・訂正が先
+            </Link>
+          </p>
+        )}
         {saved &&
           result &&
           result.payments.map((payment, index) => (
@@ -380,7 +385,12 @@ export function RenewalEditor({
               posted={data.posted.find((row) => row.period === index + 1)}
               wallets={wallets}
               today={today}
-              declaredByHand={index === 0 && result.declared > 0n && !data.priorEmployee}
+              askDeclared={index === 0 && result.declared > 0n && data.carried === "none"}
+              blocked={
+                index === 0
+                  ? result.declared > 0n && data.carried === "partial"
+                  : !data.posted.some((row) => row.period === index && !row.outdated)
+              }
             />
           ))}
       </section>

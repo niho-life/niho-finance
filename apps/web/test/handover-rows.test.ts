@@ -11,7 +11,7 @@ const facts: HandoverFacts = {
   preBook: { years: [], missing: [], losses: 0 },
   payroll: null,
 };
-const owner = { canManage: true, payrollDetail: true };
+const owner = true;
 
 describe("引き継ぎの一覧 (10 §3.2)", () => {
   it("状態と、最初の残りだけの主ボタンを出す", () => {
@@ -43,10 +43,7 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
   });
 
   it("経理には、管理者だけが登録する項目を「見る」で出す", () => {
-    const rows = handoverRows(buildHandover(facts, {}), {
-      canManage: false,
-      payrollDetail: false,
-    });
+    const rows = handoverRows(buildHandover(facts, {}), false);
     expect(rows.map((row) => row.link?.label)).toEqual([
       "見る",
       "見る",
@@ -65,12 +62,9 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
     expect(rows[2]!.state).toBe("開始残高の登録が先");
   });
 
-  it("導入前の給与は、給与を扱う人だけに行き先を出す", () => {
-    const row = (payroll: HandoverFacts["payroll"], payrollDetail = true) =>
-      handoverRows(buildHandover({ ...facts, payroll }, {}), {
-        canManage: false,
-        payrollDetail,
-      }).at(-1)!;
+  it("導入前の給与は、給与を扱う人だけに項目を出す", () => {
+    const row = (payroll: HandoverFacts["payroll"]) =>
+      handoverRows(buildHandover({ ...facts, payroll }, {}), false).at(-1)!;
     expect(row({ registered: 2, missing: 3 })).toMatchObject({
       title: "導入前の給与",
       state: "3 人が未登録",
@@ -84,6 +78,10 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
       state: "対象の給与なし",
       link: null,
     });
-    expect(row({ registered: 0, missing: 3 }, false).link).toBeNull();
+    // Without the permission the facts have no 給与 at all: no row, and nothing counted as left.
+    expect(row(null).key).not.toBe("handover-payroll");
+    const left = (payroll: HandoverFacts["payroll"]) =>
+      buildHandover({ ...facts, payroll }, {}).left;
+    expect(left({ registered: 0, missing: 3 })).toBe(left(null) + 1);
   });
 });

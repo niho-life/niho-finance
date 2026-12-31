@@ -53,7 +53,7 @@ describe("年度更新の保存版", () => {
         previousRates,
         wages,
         choices,
-        priorEmployee: 0n,
+        previousVersion: null,
         result,
       }),
     };

@@ -267,6 +267,11 @@ export function laborRenewalHref(ruleKey: string | null) {
   return year ? `/payroll/annual/labor-insurance?year=${year}` : null;
 }
 
+/** The year the insurance began is declared with the first estimate, not here. */
+export function renewalApplies(year: number, startedOn: string | null) {
+  return !startedOn || startedOn < `${year}-04-01`;
+}
+
 export async function showLaborRenewals(db: Db, rows: readonly { ruleKey: string | null }[]) {
   if (!rows.some((row) => laborRenewalHref(row.ruleKey))) return false;
   const company = await getLaborInsuranceSettings(db);
@@ -299,10 +304,9 @@ export async function syncLaborRenewalDates(
       const end = Number(last.slice(0, 4)) - (last.slice(5, 7) < "07" ? 1 : 0);
       for (let year = current + 1; year <= end; year++) years.add(year);
     }
-    const startedOn = await laborStart(tx);
-    for (const year of years)
-      if (year !== requestedYear && startedOn && startedOn >= `${year}-04-01`) years.delete(year);
     for (const row of existing) years.add(Number(row.ruleKey!.split(".")[2]));
+    const startedOn = await laborStart(tx);
+    for (const year of years) if (!renewalApplies(year, startedOn)) years.delete(year);
   }
   const wanted = new Map<string, { title: string; dueDate: Date }>();
   const savedYears = await tx.laborInsuranceYear.findMany({

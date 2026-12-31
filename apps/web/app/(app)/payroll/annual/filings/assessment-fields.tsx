@@ -4,12 +4,15 @@ import { useId, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { yearMonthLabel, type MonthlyRemuneration } from "@niho-finance/payroll";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Select } from "@/components/ui/form";
+import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action-types";
 import { saveAssessmentDaysAction, saveRevisionNoticeAction } from "../../actions";
 
-type MonthDays = Pick<MonthlyRemuneration, "month" | "baseDays" | "suggestedDays">;
+type MonthDays = Pick<
+  MonthlyRemuneration,
+  "month" | "baseDays" | "suggestedDays" | "prorated" | "joined"
+>;
 
 function useSave() {
   const router = useRouter();
@@ -36,7 +39,7 @@ const Problem = ({ children }: { children: string }) =>
     </p>
   ) : null;
 
-/** Months without days are asked at once; a known month only when it is being corrected. */
+/** Months without days, or joined partway, are asked at once; a known month only when it is being corrected. */
 export function BaseDaysForm({
   employeeId,
   months,
@@ -48,7 +51,7 @@ export function BaseDaysForm({
 }) {
   const id = useId();
   const { pending, error, setError, save } = useSave();
-  const missing = months.filter(({ baseDays }) => baseDays === null);
+  const missing = months.filter(({ baseDays, prorated }) => baseDays === null || prorated === null);
   const correcting = missing.length === 0;
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -58,21 +61,25 @@ export function BaseDaysForm({
       const value = form.get(name);
       return typeof value === "string" ? value.trim() : "";
     };
-    const rows = (correcting ? months : missing).map(({ month, baseDays }) => ({
-      month,
-      baseDays,
-      value: text(month),
+    const rows = (correcting ? months : missing).map((row) => ({
+      ...row,
+      value: text(row.month),
+      partway: row.joined ? form.has(`${row.month}-prorated`) : undefined,
     }));
     if (rows.some(({ value }) => !value)) return setError("支払基礎日数を入力してください");
-    const changed = rows.filter(({ baseDays, value }) => Number(value) !== baseDays);
+    const changed = rows.filter(
+      ({ baseDays, value, joined, partway, prorated }) =>
+        Number(value) !== baseDays || (joined && partway !== prorated),
+    );
     if (!changed.length) return onSaved?.();
     save(
       () =>
         saveAssessmentDaysAction(
-          changed.map(({ month, value }) => ({
+          changed.map(({ month, value, partway }) => ({
             employeeId,
             payMonth: month,
             days: Number(value),
+            prorated: partway,
             reason: text("reason"),
           })),
         ),
@@ -85,20 +92,29 @@ export function BaseDaysForm({
     <form onSubmit={submit} className="space-y-3">
       <fieldset className="flex flex-wrap items-end gap-3">
         <legend className="mb-1 font-bold">支払基礎日数</legend>
-        {(correcting ? months : missing).map(({ month, baseDays, suggestedDays }) => (
-          <FormField key={month} label={yearMonthLabel(month)} htmlFor={id + month}>
-            <Input
-              id={id + month}
-              name={month}
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={31}
-              step={0.5}
-              className="w-24"
-              defaultValue={baseDays ?? suggestedDays ?? ""}
-            />
-          </FormField>
+        {(correcting ? months : missing).map((row) => (
+          <div key={row.month} className="flex flex-wrap items-end gap-x-3">
+            <FormField label={yearMonthLabel(row.month)} htmlFor={id + row.month}>
+              <Input
+                id={id + row.month}
+                name={row.month}
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={31}
+                step={0.5}
+                className="w-24"
+                defaultValue={row.baseDays ?? row.suggestedDays ?? ""}
+              />
+            </FormField>
+            {row.joined && (
+              <Checkbox
+                name={`${row.month}-prorated`}
+                label="途中入社の日割り（平均から除く）"
+                defaultChecked={row.prorated ?? true}
+              />
+            )}
+          </div>
         ))}
         {correcting && (
           <FormField label="訂正理由" htmlFor={id + "-reason"}>
@@ -111,6 +127,37 @@ export function BaseDaysForm({
       </fieldset>
       <Problem>{error}</Problem>
     </form>
+  );
+}
+
+/** 支給の記録がない月: nothing was paid, said once for the person. */
+export function UnpaidMonths({
+  employeeId,
+  months,
+}: {
+  employeeId: string;
+  months: readonly string[];
+}) {
+  const { pending, error, save } = useSave();
+  return (
+    <>
+      <Button
+        size="sm"
+        disabled={pending}
+        onClick={() =>
+          save(
+            () =>
+              saveAssessmentDaysAction(
+                months.map((payMonth) => ({ employeeId, payMonth, days: 0, unpaid: true })),
+              ),
+            "無給の月として記録しました",
+          )
+        }
+      >
+        無給として記録する
+      </Button>
+      <Problem>{error}</Problem>
+    </>
   );
 }
 

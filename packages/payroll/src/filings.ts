@@ -1,4 +1,10 @@
-import { dateParts, lastDayOfMonth, type CalendarDate, type Money } from "@niho-finance/ledger";
+import {
+  addDays,
+  dateParts,
+  lastDayOfMonth,
+  type CalendarDate,
+  type Money,
+} from "@niho-finance/ledger";
 import { shiftYearMonth, yearMonthOf, yearMonthParts, type YearMonth } from "./month";
 import { findKenpoTable, findPensionTable } from "./registry";
 import { PayrollTableMissingError } from "./errors";
@@ -34,17 +40,35 @@ export function periodCalendarDays(cutoff: CalendarDate) {
   return dateParts(lastDayOfMonth(before.year, before.month)).day;
 }
 
-export function assessRemuneration(
-  rows: readonly MonthlyRemuneration[],
-  shortTime: ShortTimeCategory,
-) {
+/**
+ * Whether `hired` falls inside the pay period, after its first day. A period that is not known
+ * (`cutoff` is null) may be the month of the payment or the one before.
+ */
+export function joinedPartway(hired: CalendarDate, month: YearMonth, cutoff: CalendarDate | null) {
+  const { year, month: number } = yearMonthParts(month);
+  const end = cutoff ?? lastDayOfMonth(year, number);
+  const start = cutoff
+    ? addDays(cutoff, 1 - periodCalendarDays(cutoff))
+    : `${shiftYearMonth(month, -1)}-01`;
+  return hired > start && hired <= end;
+}
+
+/** Each month is judged by the category the person had then (日本年金機構の事例集). */
+const enoughDays = ({ baseDays, shortTime }: MonthlyRemuneration) =>
+  baseDays !== null && baseDays >= (shortTime === "specified" ? 11 : 17);
+
+const unsettled = ({ baseDays, prorated }: MonthlyRemuneration) =>
+  baseDays === null || prorated === null;
+
+export function assessRemuneration(rows: readonly MonthlyRemuneration[]) {
   // A month joined partway pays less than a month's worth, so it never counts.
   const months = rows.filter(({ prorated }) => !prorated);
-  const baseDaysMissing = months.some(({ baseDays }) => baseDays === null);
-  const threshold = shortTime === "specified" ? 11 : 17;
-  let used = months.filter(({ baseDays }) => baseDays !== null && baseDays >= threshold);
-  if (shortTime === "partTime" && used.length === 0)
-    used = months.filter(({ baseDays }) => baseDays !== null && baseDays >= 15);
+  const baseDaysMissing = months.some(unsettled);
+  let used = months.filter(enoughDays);
+  if (used.length === 0)
+    used = months.filter(
+      ({ baseDays, shortTime }) => shortTime === "partTime" && baseDays !== null && baseDays >= 15,
+    );
   const average =
     baseDaysMissing || !used.length
       ? null
@@ -78,7 +102,10 @@ export interface MonthlyRemuneration {
   baseDays: number | null;
   health: Money;
   pension: Money;
-  prorated: boolean;
+  /** Pays less than a month's worth because the person joined partway; `null` until confirmed. */
+  prorated: boolean | null;
+  /** Whether it is prorated is the person's own answer, so the correction asks it again. */
+  joined?: boolean;
   shortTime?: ShortTimeCategory;
   corrected?: boolean;
   /** Offered when `baseDays` is unknown: right for a monthly salary without absences. */
@@ -131,10 +158,9 @@ export function payRevisionCandidate(
   ) {
     return null;
   }
-  const minimum = last.shortTime === "specified" ? 11 : 17;
   if (
     [first, middle, last].some(
-      ({ baseDays, prorated }) => prorated || (baseDays !== null && baseDays < minimum),
+      (row) => row.prorated || (row.baseDays !== null && !enoughDays(row)),
     ) ||
     [middle, last].some(({ fixed }) => fixed !== first.fixed)
   )
@@ -157,11 +183,7 @@ export function payRevisionCandidate(
     average,
     before,
     computed,
-    baseDaysMissing: [first, middle, last].some(({ baseDays }) => baseDays === null),
-    months: [first, middle, last].map(({ month, baseDays, suggestedDays }) => ({
-      month,
-      baseDays,
-      suggestedDays,
-    })),
+    baseDaysMissing: [first, middle, last].some(unsettled),
+    months: [first, middle, last],
   };
 }

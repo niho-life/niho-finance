@@ -217,13 +217,19 @@ async function loadAssetState(
   return { any, matched: reconciliation?.matched ?? !any };
 }
 
-/** The facts of the hand-over, or `null` before the first fiscal year. */
-export async function loadHandoverFacts(db: Db): Promise<HandoverFacts | null> {
+/**
+ * The facts of the hand-over, or `null` before the first fiscal year. 導入前の給与 only for the
+ * people who handle 給与: nobody else is told how many are registered.
+ */
+export async function loadHandoverFacts(
+  db: Db,
+  viewer: { payroll: boolean },
+): Promise<HandoverFacts | null> {
   const company = await requireCompanyRow(db);
   const [first, journal, payroll] = await Promise.all([
     db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { no: true, startDate: true } }),
     activeJournalImport(db),
-    company.payrollEnabled ? loadPriorPayPeople(db) : null,
+    viewer.payroll && company.payrollEnabled ? loadPriorPayPeople(db) : null,
   ]);
   if (!first) return null;
   const startDate = fromDbDate(first.startDate);

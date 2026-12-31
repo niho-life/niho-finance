@@ -7,7 +7,12 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../../_components/payroll-header";
 import { db } from "@/lib/data";
-import { AssessmentCorrection, BaseDaysForm, CancelNotice } from "./assessment-fields";
+import {
+  AssessmentCorrection,
+  BaseDaysForm,
+  CancelNotice,
+  UnpaidMonths,
+} from "./assessment-fields";
 import { ApplyStandard } from "./apply-standard";
 
 export const metadata = { title: "算定基礎" };
@@ -89,7 +94,10 @@ export default async function FilingsPage({
                 const changed =
                   (health !== null && health !== item.currentHealth) ||
                   (pension !== null && pension !== item.currentPension);
-                const whole = months.filter(({ prorated }) => !prorated);
+                // A month paid nothing is 0 days whatever is entered.
+                const whole = months.filter(
+                  ({ prorated, joined, total }) => total > 0n && (!prorated || joined),
+                );
                 const applied = data.appliedById.get(employeeId);
                 return (
                   <li
@@ -138,13 +146,16 @@ export default async function FilingsPage({
                       </div>
                     </dl>
                     {unrecorded.length > 0 && (
-                      <p>
-                        {unrecorded.map((month) => `${Number(month.slice(5))} 月`).join("・")}
-                        の支給の記録なし ·{" "}
-                        <Link className="underline" href="/payroll/settings/prior-pay">
-                          導入前の給与
-                        </Link>
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>
+                          {unrecorded.map((month) => `${Number(month.slice(5))} 月`).join("・")}
+                          の支給の記録なし ·{" "}
+                          <Link className="underline" href="/payroll/settings/prior-pay">
+                            導入前の給与
+                          </Link>
+                        </span>
+                        <UnpaidMonths employeeId={employeeId} months={unrecorded} />
+                      </div>
                     )}
                     {item.baseDaysMissing ? (
                       <BaseDaysForm employeeId={employeeId} months={whole} />

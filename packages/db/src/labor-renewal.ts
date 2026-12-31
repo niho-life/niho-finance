@@ -18,6 +18,7 @@ import { stableJson } from "./invoices";
 import {
   getLaborInsuranceSettings,
   laborStart,
+  renewalApplies,
   syncLaborRenewalDates,
   RENEWAL_PREFIX,
 } from "./labor-insurance";
@@ -28,6 +29,8 @@ import { toStoredBonusRun } from "./payroll-yearend";
 import { loadPriorPay } from "./prior-pay";
 import { lockSettings, runInTransaction } from "./transaction";
 import type { LaborInsuranceYear } from "./prisma";
+
+export const NOT_APPLICABLE = "労働保険が成立した年度の年度更新はありません";
 
 const yearField = z.number().int().min(2000).max(9998);
 const money = z.bigint().min(0n).max(999_999_999_999_999n);
@@ -53,7 +56,7 @@ const storedMoney = z
   .regex(/^\d+$/)
   .transform((value) => BigInt(value));
 const storedSnapshot = z.object({
-  priorEmployee: storedMoney,
+  previousVersion: z.number().int().nullable(),
   since: z.string().transform(parseYearMonth).nullable(),
   choices: choicesSchema.extend({
     declared: storedMoney,
@@ -87,15 +90,80 @@ const storedSnapshot = z.object({
 });
 
 export function readLaborYear(row: LaborInsuranceYear) {
-  const { choices, since, wages, previousRates, rates, priorEmployee } = storedSnapshot.parse(
+  const { choices, since, wages, previousRates, rates, previousVersion } = storedSnapshot.parse(
     row.snapshot,
   );
   const input = { year: row.year, since, ...choices, wages, previousRates, rates };
-  return { choices, input, priorEmployee, result: calculateLaborYear(input) };
+  return { choices, input, previousVersion, result: calculateLaborYear(input) };
 }
 
 async function latest(db: Db, year: number) {
   return db.laborInsuranceYear.findFirst({ where: { year }, orderBy: { version: "desc" } });
+}
+
+/** A payment's journal entry names the version it was booked from. */
+export const laborPaymentSource = (year: number, period: number, version: number) =>
+  `${RENEWAL_PREFIX}${year}.${period}.${version}`;
+
+/** The amounts the payment entries are made of: the same in two versions, the same entries. */
+function booked(row: LaborInsuranceYear) {
+  const { previousVersion, result } = readLaborYear(row);
+  const { declared, final, contribution, credit, refund, withheld, payments } = result;
+  return digest([
+    previousVersion,
+    declared,
+    final.total,
+    contribution,
+    credit,
+    refund,
+    withheld,
+    payments,
+  ]);
+}
+
+/** The payments in the ledger, `outdated` when the latest version books other amounts. */
+async function postedPayments(db: Db, year: number, saved: LaborInsuranceYear | null) {
+  const rows = await db.journalEntry.findMany({
+    where: {
+      sourceKind: "payroll",
+      sourceId: { startsWith: `${RENEWAL_PREFIX}${year}.` },
+      status: "posted",
+      reversalOfId: null,
+    },
+    select: { id: true, no: true, sourceId: true, entryDate: true },
+  });
+  const posted = rows.map(({ id, no, sourceId, entryDate }) => {
+    const [period, version] = sourceId!.split(".").slice(-2).map(Number);
+    return { id, no, period: period!, version: version!, date: fromDbDate(entryDate) };
+  });
+  const older = posted.filter((row) => row.version !== saved?.version);
+  const versions = older.length
+    ? await db.laborInsuranceYear.findMany({
+        where: { year, version: { in: older.map((row) => row.version) } },
+      })
+    : [];
+  return posted
+    .map((row) => {
+      const from = versions.find(({ version }) => version === row.version);
+      const outdated =
+        row.version !== saved?.version && !(saved && from && booked(from) === booked(saved));
+      return { ...row, outdated };
+    })
+    .sort((a, b) => a.period - b.period);
+}
+
+/**
+ * How last year's estimate stands in the ledger. "all": every payment is booked from its latest
+ * version, so 前払費用 and 立替金 hold exactly that. "none": it was paid outside this screen.
+ */
+async function carriedEstimate(db: Db, previous: LaborInsuranceYear | null) {
+  if (!previous) return { carried: "none" as const, priorEmployee: 0n };
+  const posted = await postedPayments(db, previous.year, previous);
+  if (!posted.length) return { carried: "none" as const, priorEmployee: 0n };
+  const { payments, estimate } = readLaborYear(previous).result;
+  return posted.length === payments.length && posted.every((row) => !row.outdated)
+    ? { carried: "all" as const, priorEmployee: estimate.employee }
+    : { carried: "partial" as const, priorEmployee: 0n };
 }
 
 async function wageTable(db: Db, year: number) {
@@ -181,28 +249,24 @@ export async function loadLaborRenewal(db: Db, year: number) {
   const company = await getLaborInsuranceSettings(db);
   if (!company?.payrollEnabled || !company.laborInsuranceNumber)
     throw new SettingsError("給与の機能と労働保険番号を確認してください");
-  const [settings, startedOn, saved, previous, allWages, posted] = await Promise.all([
+  const [settings, startedOn, saved, previous, allWages] = await Promise.all([
     getPayrollSettings(db),
     laborStart(db),
     latest(db, year),
     latest(db, year - 1),
     wageTable(db, year),
-    db.journalEntry.findMany({
-      where: {
-        sourceKind: "payroll",
-        sourceId: { startsWith: `${RENEWAL_PREFIX}${year}.` },
-        status: "posted",
-        reversalOfId: null,
-      },
-      select: { id: true, no: true, sourceId: true, entryDate: true, createdAt: true },
-    }),
+  ]);
+  const [posted, estimate] = await Promise.all([
+    postedPayments(db, year, saved),
+    carriedEstimate(db, previous),
   ]);
   const wages = allWages.filter((row) => {
     const month = laborWageMonth(row);
     return month >= `${year - 1}-04` && month <= `${year}-03`;
   });
-  // What was withheld for the year now running stays in 預り金 for the next renewal.
-  const reserved = allWages.filter((row) => !row.prior && laborWageMonth(row) > `${year}-03`);
+  // What was withheld for the year now running stays in 預り金 for the next renewal, the months
+  // before the app came into use included: the opening balance holds those.
+  const reserved = allWages.filter((row) => laborWageMonth(row) > `${year}-03`);
   const old = saved ? readLaborYear(saved) : null;
   const business = settings.employmentInsuranceBusiness;
   const industry = company.workersCompensationIndustry;
@@ -225,13 +289,16 @@ export async function loadLaborRenewal(db: Db, year: number) {
       message: `${[!previousRates ? year - 1 : null, !rates ? year : null].filter(Boolean).join("・")}年度の労働保険料率が未登録`,
       href: "/payroll/settings",
     });
-  const choices = old?.choices ?? {
-    declared: previous?.estimated ?? 0n,
-    forecast: null,
-    refund: false,
-    installments: false,
-    adjustments: [],
-  };
+  const previousChanged = Boolean(old && old.previousVersion !== (previous?.version ?? null));
+  const choices = old
+    ? { ...old.choices, declared: (previousChanged && previous?.estimated) || old.choices.declared }
+    : {
+        declared: previous?.estimated ?? 0n,
+        forecast: null,
+        refund: false,
+        installments: false,
+        adjustments: [],
+      };
   const version = saved?.version ?? 0;
   const base = {
     year,
@@ -239,17 +306,11 @@ export async function loadLaborRenewal(db: Db, year: number) {
     problems,
     reserved: reserved.map(({ paymentDate, withheld }) => ({ paymentDate, withheld })),
     previous: previous?.estimated ?? null,
-    priorEmployee: old?.priorEmployee ?? 0n,
+    ...estimate,
     declaredMissing: !saved && !previous,
-    // The year the insurance began is declared with the first estimate, not here.
-    applies: !startedOn || startedOn < `${year}-04-01`,
-    posted: posted.map((row) => ({
-      id: row.id,
-      no: row.no,
-      period: Number(row.sourceId!.split(".").at(-1)),
-      date: fromDbDate(row.entryDate),
-      outdated: Boolean(saved && row.createdAt < saved.createdAt),
-    })),
+    applies: renewalApplies(year, startedOn),
+    startedOn,
+    posted,
   };
   if (!rates || !previousRates || problems.length)
     return {
@@ -288,12 +349,13 @@ export async function loadLaborRenewal(db: Db, year: number) {
     adjustments,
     forecast,
   };
-  const changed = Boolean(old && digest(old.result.persons) !== digest(result.persons));
+  const wagesChanged = Boolean(old && digest(old.result.persons) !== digest(result.persons));
+  const changed = wagesChanged || previousChanged;
   const ratesChanged = Boolean(
     old && digest([old.input.rates, old.input.previousRates]) !== digest([rates, previousRates]),
   );
   const delta =
-    old && changed
+    old && wagesChanged
       ? {
           labor: result.laborWages - old.result.laborWages,
           employment: result.employmentWages - old.result.employmentWages,
@@ -314,6 +376,7 @@ export async function saveLaborRenewal(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const state = await loadLaborRenewal(tx, year);
+    if (!state.applies) throw new SettingsError(NOT_APPLICABLE);
     if (!state.input || token !== state.token)
       throw new SettingsError("賃金・料率・保存版が変わりました。再読み込みしてください");
     let result: LaborYear;
@@ -327,8 +390,7 @@ export async function saveLaborRenewal(
       throw new SettingsError("延納の登録済みの期を確認してください");
     const version = state.version + 1;
     const { wages, rates, previousRates, since } = state.input;
-    const declaredSource = choices.declared === state.previous ? "previous" : "input";
-    const previous = declaredSource === "previous" ? await latest(tx, year - 1) : null;
+    const previous = await latest(tx, year - 1);
     const snapshot = toAuditJson({
       since,
       wages,
@@ -343,9 +405,7 @@ export async function saveLaborRenewal(
         installments: result.split,
         refund: result.refund > 0n && choices.refund,
       },
-      declaredSource,
       previousVersion: previous?.version ?? null,
-      priorEmployee: previous ? readLaborYear(previous).result.estimate.employee : 0n,
       result,
     });
     const row = await tx.laborInsuranceYear.create({

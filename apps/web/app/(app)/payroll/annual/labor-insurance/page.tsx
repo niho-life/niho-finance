@@ -1,8 +1,10 @@
 import { loadLaborRenewal, todayInJapan } from "@niho-finance/db";
-import { dateParts } from "@niho-finance/ledger";
+import { dateParts, type CalendarDate } from "@niho-finance/ledger";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requirePageRole } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
+import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 import { PayrollHeader } from "../../_components/payroll-header";
@@ -10,6 +12,12 @@ import { RenewalEditor } from "./editor";
 import { RenewalSummary } from "./summary";
 
 export const metadata = { title: "労働保険の年度更新" };
+
+/** The insurance begins in a year that ends in March; its renewals start with the next one. */
+function firstRenewalYear(startedOn: CalendarDate) {
+  const { year, month } = dateParts(startedOn);
+  return month < 4 ? year : year + 1;
+}
 
 export default async function LaborInsurancePage({
   searchParams,
@@ -55,7 +63,14 @@ export default async function LaborInsurancePage({
           表示
         </Button>
       </form>
-      {data.input ? (
+      {!data.applies && data.startedOn ? (
+        <p className="rounded-lg border border-border p-3 text-sm">
+          対象外 · 労働保険の成立 {formatDate(data.startedOn)} ·{" "}
+          <Link className="underline" href={`?year=${firstRenewalYear(data.startedOn)}`}>
+            {firstRenewalYear(data.startedOn)} 年度から
+          </Link>
+        </p>
+      ) : data.input ? (
         <RenewalEditor key={data.token} data={data} wallets={wallets} today={today} />
       ) : (
         <RenewalSummary {...data} />

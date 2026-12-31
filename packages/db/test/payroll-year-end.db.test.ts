@@ -409,9 +409,25 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
           expect(bad.rows[0]?.errors).toContain("従業員を特定できません");
           expect(bad.rows[1]?.errors).toContain("支給期間外です");
           expect(bad.rows[2]?.errors).toContain("同じ月の記録が重なっています");
-          const input = csv(
+          const file = csv(
             '年調 二子,2026-04,"￥２８０,０００",0,5000,40000,1500\n年調 二子,2026-06,280000,1,4000,40000,1500',
           );
+          // The file does not say whether the total has 雇用保険料 in it: asked before registering.
+          const asked = await previewPriorPay(tx, file);
+          expect(asked).toMatchObject({ socialTotal: "社会保険料", ready: false });
+          await expect(savePriorPay(tx, file, asked.version, { actor })).rejects.toThrow();
+          const answer = (socialTotalIncludesEmployment: boolean) => ({
+            ...file,
+            mapping: { ...asked.mapping!, socialTotalIncludesEmployment },
+          });
+          const included = await previewPriorPay(tx, answer(true));
+          expect(included.ready).toBe(true);
+          expect(included.totals[0]).toMatchObject({ socialInsurance: 80000n });
+          expect(included.rows[0]?.data).toMatchObject({
+            socialInsurance: 38500n,
+            employmentInsurance: 1500n,
+          });
+          const input = answer(false);
           const preview = await previewPriorPay(tx, input);
           expect(preview.ready).toBe(true);
           expect(preview.rows[0]?.warnings).toContain("前職分に入力があります");

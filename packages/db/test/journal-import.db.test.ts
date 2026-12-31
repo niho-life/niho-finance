@@ -753,10 +753,15 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
   it("引き継ぎの一覧は、登録した分だけ残りを減らし、不要を監査ログに残す", () =>
     book(false, async (db) => {
       const state = async () => {
-        const view = await loadHandover(db);
+        const view = await loadHandover(db, { payroll: false });
         return [view?.left, view?.facts.trades.remaining, view?.steps.map((step) => step.status)];
       };
       expect(await state()).toEqual([5, 0n, ["open", "open", "waiting", "waiting", "open"]]);
+      // 導入前の給与 is one more step, for the people who handle 給与 only.
+      expect((await loadHandover(db, { payroll: true }))?.steps.at(-1)).toMatchObject({
+        key: "handover-payroll",
+        status: "unneeded",
+      });
       const { receivable, payable, unpaid, opening } = await setup(db);
       expect(await state()).toEqual([3, 13000n, ["open", "done", "open", "unneeded", "open"]]);
       // A card's 未払金 is a 口座: no trade is carried for it.
@@ -806,7 +811,7 @@ describe.skipIf(!hasTestDatabase)("未決済取引の引き継ぎ", () => {
           },
         },
       });
-      expect((await loadHandover(db))?.facts.preBook).toEqual({
+      expect((await loadHandover(db, { payroll: true }))?.facts.preBook).toEqual({
         years: [6, 7],
         missing: [6],
         losses: 0,

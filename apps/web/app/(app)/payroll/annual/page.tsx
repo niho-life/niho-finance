@@ -2,6 +2,7 @@ import { requirePageRole } from "@/lib/authz";
 import {
   fromDbDate,
   loadLaborRenewal,
+  loadPayrollFilings,
   listBonusRuns,
   listYearEndSubmissions,
   pendingPriorYearEnd,
@@ -33,13 +34,10 @@ export default async function PayrollAnnualPage() {
   const prisma = await db();
   const priorPending = await pendingPriorYearEnd(prisma, year);
   const adjustmentYear = priorPending ? year - 1 : year;
-  const [submissions, features, juneRun, bonuses, residentYearData, deadlines] = await Promise.all([
+  const [submissions, features, filings, bonuses, residentYearData, deadlines] = await Promise.all([
     listYearEndSubmissions(prisma, adjustmentYear),
     loadCompanyFeatures(),
-    prisma.payrollRun.findUnique({
-      where: { payMonth: `${year}-06` },
-      select: { payEntryId: true },
-    }),
+    loadPayrollFilings(prisma, year),
     listBonusRuns(prisma),
     loadResidentTaxYear(prisma, residentYear),
     prisma.calendarItem.findMany({
@@ -54,14 +52,6 @@ export default async function PayrollAnnualPage() {
       orderBy: { dueDate: "asc" },
     }),
   ]);
-  const juneReady = juneRun
-    ? Boolean(
-        await prisma.journalEntry.findFirst({
-          where: { id: juneRun.payEntryId, status: "posted" },
-          select: { id: true },
-        }),
-      )
-    : false;
   const confirmed = submissions.filter(({ status }) => status === "accepted").length;
   const intakeDue = submissions
     .filter(({ status }) => status !== "accepted")
@@ -117,7 +107,13 @@ export default async function PayrollAnnualPage() {
     {
       href: `${filingsHref}#assessment`,
       label: "算定基礎",
-      state: assessment?.completedAt ? "提出済み" : juneReady ? "書き出し可" : "6 月の支給待ち",
+      state: assessment?.completedAt
+        ? "提出済み"
+        : !filings.juneReady
+          ? "6 月の支給待ち"
+          : filings.complete
+            ? "書き出し可"
+            : "未確定あり",
       due: assessment ? fromDbDate(assessment.dueDate) : null,
     },
     ...(labor

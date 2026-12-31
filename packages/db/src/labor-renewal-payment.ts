@@ -8,7 +8,7 @@ import { SettingsError } from "./errors";
 import { stableJson } from "./invoices";
 import { postJournalEntryInTransaction } from "./journal";
 import { RENEWAL_PREFIX } from "./labor-insurance";
-import { loadLaborRenewal } from "./labor-renewal";
+import { laborPaymentSource, loadLaborRenewal, NOT_APPLICABLE } from "./labor-renewal";
 import { assertPostable, loadLedgerRefs, toJournalEntry } from "./payroll";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -18,8 +18,11 @@ export type LaborPaymentInput = {
   period: number;
   date: CalendarDate;
   walletId: string;
-  /** Last year's estimate is in 法定福利費, not in 前払費用. */
-  expensed?: boolean;
+  /**
+   * Whether last year's estimate is in 法定福利費 (`true`) or in 前払費用. Asked when it was not
+   * booked here; the entries here put it in 前払費用.
+   */
+  expensed?: boolean | undefined;
   /** Books what 預り金 lacks in 法定福利費. */
   coverShortage?: boolean;
   replaceId?: string;
@@ -31,6 +34,7 @@ async function plan(db: Db, input: LaborPaymentInput, lock: boolean) {
   const date = parseCalendarDate(input.date);
   const state = await loadLaborRenewal(db, year);
   const result = state.result;
+  if (!state.applies) throw new SettingsError(NOT_APPLICABLE);
   if (!result || !version || state.version !== version || state.changed || state.ratesChanged)
     throw new SettingsError("最新の賃金で年度更新を保存してください");
   const payment = result.payments[period - 1];
@@ -39,11 +43,21 @@ async function plan(db: Db, input: LaborPaymentInput, lock: boolean) {
   if (previous && previous.id !== replaceId) throw new SettingsError("この期は登録済みです");
   if (replaceId && (!previous || !input.reason?.trim()))
     throw new SettingsError("訂正する仕訳と理由を確認してください");
-  if (period > 1 && !state.posted.some((row) => row.period === period - 1))
-    throw new SettingsError("前の期の納付を登録してください");
+  // The later payments use up what the first one booked: always from the same amounts.
+  const before = state.posted.find((row) => row.period === period - 1);
+  if (period > 1 && (!before || before.outdated))
+    throw new SettingsError(
+      before ? "前の期の納付の仕訳を訂正してください" : "前の期の納付を登録してください",
+    );
+  if (period === 1 && result.declared) {
+    if (state.carried === "partial")
+      throw new SettingsError(`${year - 1}年度の納付の仕訳を登録・訂正してください`);
+    if (state.carried === "none" && input.expensed === undefined)
+      throw new SettingsError("申告済概算保険料の計上科目を選んでください");
+  }
   if (previous && previous.date > date)
     throw new SettingsError("訂正日は元の納付日以降にしてください");
-  const sourceId = `${RENEWAL_PREFIX}${year}.${period}`;
+  const sourceId = laborPaymentSource(year, period, version);
   const refs = await loadLedgerRefs(db, {
     date,
     lock,
@@ -83,7 +97,7 @@ async function plan(db: Db, input: LaborPaymentInput, lock: boolean) {
   const draft = buildLaborPaymentEntry(result, period, {
     priorEmployee: state.priorEmployee,
     deposit: needed - shortage,
-    expensed: Boolean(input.expensed) && !state.priorEmployee,
+    expensed: state.carried === "none" && Boolean(input.expensed),
   });
   if (!draft.lines.length) throw new SettingsError("仕訳の対象額はありません");
   for (const line of draft.lines) {
@@ -144,7 +158,10 @@ export async function postLaborPayment(
       ).replacement;
     } else recorded = await post();
     const item = await tx.calendarItem.findFirst({
-      where: { fiscalYearId: null, ruleKey: entry.sourceId },
+      where: {
+        fiscalYearId: null,
+        ruleKey: `${RENEWAL_PREFIX}${input.year}.${input.period}`,
+      },
     });
     if (item && !item.completedAt) {
       const after = await tx.calendarItem.update({

@@ -20,7 +20,8 @@ export function Payment({
   posted,
   wallets,
   today,
-  declaredByHand,
+  askDeclared,
+  blocked,
 }: {
   payment: LaborYear["payments"][number];
   year: number;
@@ -29,7 +30,10 @@ export function Payment({
   posted: { id: string; date: CalendarDate; no: number; outdated: boolean } | undefined;
   wallets: { id: string; name: string }[];
   today: CalendarDate;
-  declaredByHand: boolean;
+  /** Last year's estimate was not booked here: which account holds it? */
+  askDeclared: boolean;
+  /** An earlier payment has to be booked first. */
+  blocked: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -38,7 +42,7 @@ export function Payment({
   const [date, setDate] = useState(posted?.date ?? today);
   const [walletId, setWallet] = useState(wallets[0]?.id ?? "");
   const [reason, setReason] = useState("");
-  const [expensed, setExpensed] = useState(false);
+  const [declaredIn, setDeclaredIn] = useState<"" | "1300" | "5220">("");
   const [shortage, setShortage] = useState<{ available: bigint; shortage: bigint } | null>(null);
   const [covered, setCovered] = useState(false);
   const [error, setError] = useState("");
@@ -60,12 +64,17 @@ export function Payment({
           </>
         )}
       </h3>
-      {!open && (
+      {!open && !blocked && (
         <Button size="sm" onClick={() => setOpen(true)}>
           仕訳を訂正する
         </Button>
       )}
-      {open && (
+      {blocked && (
+        <p className="text-sm text-muted">
+          {period === 1 ? "前年度の納付の登録が先" : `第 ${period - 1} 期の登録が先`}
+        </p>
+      )}
+      {open && !blocked && (
         <fieldset disabled={pending} className="min-w-0 space-y-2">
           <div className="grid gap-2 sm:grid-cols-3">
             <FormField htmlFor={id + "-date"} label="納付日">
@@ -91,13 +100,14 @@ export function Payment({
                 </Select>
               </FormField>
             )}
-            {declaredByHand && (
-              <FormField htmlFor={id + "-declared"} label="申告済概算保険料の計上科目">
+            {askDeclared && (
+              <FormField htmlFor={id + "-declared"} label="申告済概算保険料の計上科目" required>
                 <Select
                   id={id + "-declared"}
-                  value={expensed ? "5220" : "1300"}
-                  onChange={(e) => setExpensed(e.target.value === "5220")}
+                  value={declaredIn}
+                  onChange={(e) => setDeclaredIn(e.target.value as typeof declaredIn)}
                 >
+                  <option value="">選択してください</option>
                   <option value="1300">前払費用</option>
                   <option value="5220">法定福利費</option>
                 </Select>
@@ -127,7 +137,7 @@ export function Payment({
             </FormField>
           )}
           <Button
-            disabled={!date || Boolean(posted && !reason.trim())}
+            disabled={!date || (askDeclared && !declaredIn) || Boolean(posted && !reason.trim())}
             onClick={() =>
               start(async () => {
                 setError("");
@@ -137,7 +147,7 @@ export function Payment({
                   period,
                   date,
                   walletId,
-                  expensed: declaredByHand && expensed,
+                  expensed: askDeclared ? declaredIn === "5220" : undefined,
                   coverShortage: covered,
                   ...(posted ? { replaceId: posted.id, reason } : {}),
                 };

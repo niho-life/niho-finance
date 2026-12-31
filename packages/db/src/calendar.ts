@@ -142,6 +142,8 @@ export const FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY = "annual.financial-statement-
 const ELECTRONIC_BOOKS_NOTICE_TITLE =
   "国税関係帳簿の電磁的記録等による保存等に係る過少申告加算税の特例の適用を受ける旨の届出書（税務署）";
 export const ELECTRONIC_BOOKS_NOTICE_HREF = "/settings/company#electronic-books-notice";
+/** 算定基礎届. The key once carried the withholding tax too (22-payroll §7.1): kept, as keys are. */
+export const ASSESSMENT_KEY = "annual.withholding-special-jul";
 const SOCIAL_INSURANCE_APPLICATION_KEY = "founding.social-insurance-application";
 const SOCIAL_INSURANCE_APPLICATION_TITLE = "健康保険・厚生年金 新規適用届（年金事務所）";
 const SOCIAL_INSURANCE_APPLICATION_NOTE = "役員報酬を払う場合";
@@ -288,8 +290,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     due: (input) => dayInFiscalYear(input.fiscalYear, 1, 31),
   },
   {
-    // The key predates 22-payroll §7.1 (it also carried the withholding tax then): kept, as keys are.
-    key: "annual.withholding-special-jul",
+    key: ASSESSMENT_KEY,
     kind: "filing",
     title: "算定基礎届（年金事務所）",
     note: "社会保険の適用事業所の場合",
@@ -807,13 +808,29 @@ export function selectCalendarNotices(
   return notices.sort((a, b) => compareDates(a.item.dueDate, b.item.dueDate));
 }
 
-export const feeCalendarVisible = {
+const feeCalendarVisible = {
   OR: [
     { ruleKey: null },
     { ruleKey: { not: { startsWith: FEE_WITHHOLDING_CALENDAR_PREFIX } } },
     { feeWithholdingPayments: { some: { entry: { status: "posted" } } } },
   ],
 } satisfies Prisma.CalendarItemWhereInput;
+
+/** The deadlines in use: 源泉 with a payment behind it, and 算定基礎届 while 給与 is on. */
+export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereInput> {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { payrollEnabled: true },
+  });
+  return company?.payrollEnabled === false
+    ? {
+        AND: [
+          feeCalendarVisible,
+          { OR: [{ ruleKey: null }, { ruleKey: { not: ASSESSMENT_KEY } }] },
+        ],
+      }
+    : feeCalendarVisible;
+}
 
 const feePaymentNotes = {
   feeWithholdingPayments: { where: { entry: { status: "posted" } }, select: { amount: true } },
@@ -844,7 +861,7 @@ function toNoticeItem(
 /** Open (not completed) items, by due date. */
 export async function loadOpenCalendarItems(db: Db): Promise<CalendarNoticeItem[]> {
   const rows = await db.calendarItem.findMany({
-    where: { completedAt: null, ...feeCalendarVisible },
+    where: { AND: [{ completedAt: null }, await calendarVisible(db)] },
     include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { id: "asc" }],
   });
@@ -1003,7 +1020,7 @@ export async function listCalendarItems(
     endDate: fromDbDate(year.endDate),
   }));
   const rows = await db.calendarItem.findMany({
-    where: { OR: [{ completedAt: { not: null } }, feeCalendarVisible] },
+    where: { OR: [{ completedAt: { not: null } }, await calendarVisible(db)] },
     include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { title: "asc" }, { id: "asc" }],
   });

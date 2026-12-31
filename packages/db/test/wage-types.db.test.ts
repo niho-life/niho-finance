@@ -634,7 +634,149 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
           { employeeId: employee.id, payMonth: "2031-07", days: 20 },
           { actor },
         ),
-      ).rejects.toThrow("確定した支給がありません");
+      ).rejects.toThrow("支給の記録がありません");
+    }));
+  it("無給の月は本人ごとに記録し、途中入社の月は日割りかを答えるまで確定しない", () =>
+    isolated(async (tx) => {
+      const { employee } = await createEmployee(
+        tx,
+        {
+          ...common,
+          name: "架空 途中",
+          hiredOn: "2031-04-10",
+          socialInsured: true,
+          insuredFrom: "2031-04-10",
+          healthSmr: 300000n,
+          pensionSmr: 300000n,
+        },
+        { actor, today: "2031-07-01" },
+      );
+      const employeeId = employee.id;
+      const mine = async () =>
+        (await loadPayrollFilings(tx, 2031)).review.find((row) => row.employeeId === employeeId)!;
+      const add = (month: string, taxablePay: bigint, period = true) =>
+        tx.priorPay.create({
+          data: {
+            id: newId(),
+            employeeId,
+            kind: "monthly",
+            paymentDate: toDbDate(`2031-${month}-25` as CalendarDate),
+            taxablePay,
+            nonTaxablePay: 0n,
+            socialInsurance: 0n,
+            employmentInsurance: 0n,
+            withheld: 0n,
+            residentTax: 0n,
+            taxColumn: "kou",
+            basisDays: 21,
+            ...(period
+              ? {
+                  startsOn: toDbDate(`2031-${month}-01` as CalendarDate),
+                  endsOn: toDbDate(`2031-${month}-30` as CalendarDate),
+                }
+              : {}),
+          },
+        });
+      await add("05", 300000n);
+      await add("06", 0n);
+      // The month of joining is a gap as well, until it is said to be unpaid.
+      expect(await mine()).toMatchObject({ unrecorded: ["2031-04"], average: null });
+      const unpaid = { employeeId, payMonth: "2031-04", days: 0, unpaid: true };
+      await saveAssessmentDays(tx, unpaid, { actor });
+      expect(await mine()).toMatchObject({
+        unrecorded: [],
+        average: 300000n,
+        // Nothing was paid in June: 0 days, whatever the record says.
+        months: [{ baseDays: 0 }, { baseDays: 21 }, { baseDays: 0, total: 0n }],
+      });
+      // A record registered later takes the place of the answer.
+      await add("04", 150000n);
+      expect(await mine()).toMatchObject({
+        average: null,
+        baseDaysMissing: true,
+        months: [{ prorated: null, joined: true, baseDays: 21 }, {}, {}],
+      });
+      await expect(saveAssessmentDays(tx, unpaid, { actor })).rejects.toThrow("支給の記録");
+      const answer = (prorated: boolean) =>
+        saveAssessmentDays(tx, { employeeId, payMonth: "2031-04", days: 21, prorated }, { actor });
+      await answer(true);
+      expect((await mine()).average).toBe(300000n);
+      await answer(false);
+      expect((await mine()).average).toBe(225000n);
+      // Without the period: paid in April, so May was a whole month; not paid, May may be the first.
+      await tx.priorPay.updateMany({
+        where: { employeeId },
+        data: { startsOn: null, endsOn: null },
+      });
+      expect((await mine()).months).toMatchObject([
+        { joined: true },
+        { joined: false, prorated: false },
+        { joined: false },
+      ]);
+      await tx.priorPay.updateMany({
+        where: { employeeId, paymentDate: toDbDate("2031-04-25") },
+        data: { deletedAt: new Date() },
+      });
+      await saveAssessmentDays(tx, unpaid, { actor });
+      expect(await mine()).toMatchObject({
+        average: null,
+        months: [{ total: 0n }, { joined: true, prorated: null }, { joined: false }],
+      });
+    }));
+  it("導入前だけの 3 か月からも月額変更の候補を出し、反映済みの額なら出さない", () =>
+    isolated(async (tx) => {
+      const { employee } = await createEmployee(
+        tx,
+        {
+          ...common,
+          name: "架空 昇給",
+          hiredOn: "2025-01-01",
+          socialInsured: true,
+          insuredFrom: "2025-01-01",
+          healthSmr: 260000n,
+          pensionSmr: 260000n,
+        },
+        { actor, today: "2026-07-01" },
+      );
+      for (const [month, pay] of [
+        ["03", 260000n],
+        ["04", 340000n],
+        ["05", 340000n],
+        ["06", 340000n],
+      ] as const)
+        await tx.priorPay.create({
+          data: {
+            id: newId(),
+            employeeId: employee.id,
+            kind: "monthly",
+            paymentDate: toDbDate(`2026-${month}-25` as CalendarDate),
+            taxablePay: pay,
+            nonTaxablePay: 0n,
+            socialInsurance: 0n,
+            employmentInsurance: 0n,
+            withheld: 0n,
+            residentTax: 0n,
+            taxColumn: "kou",
+            healthSmr: 260000n,
+            pensionSmr: 260000n,
+            fixedPay: pay,
+            basisDays: 30,
+          },
+        });
+      const found = async () =>
+        (await loadPayrollFilings(tx, 2026)).revisionRows.flatMap(({ payMonth, candidates }) =>
+          candidates
+            .filter((row) => row.employeeId === employee.id)
+            .map(({ effective, name }) => ({ payMonth, effective, name })),
+        );
+      expect(await found()).toEqual([
+        { payMonth: "2026-06", effective: "2026-07", name: "架空 昇給" },
+      ]);
+      await tx.employee.update({
+        where: { id: employee.id },
+        data: { healthSmr: 340000n, pensionSmr: 340000n },
+      });
+      expect(await found()).toEqual([]);
     }));
   it("役員と不正な単価・所定分は DB でも拒否する", async () => {
     const db = testPrisma();

@@ -32,7 +32,7 @@ import {
   ELECTRONIC_BOOKS_NOTICE_HREF,
   ELECTRONIC_BOOKS_NOTICE_KEY,
   DEADLINE_WINDOW_DAYS,
-  feeCalendarVisible,
+  calendarVisible,
   filingCalendarSection,
   FILING_PREPARATION_KEYS,
   visibleDeadline,
@@ -439,7 +439,7 @@ export async function loadActionCenter(
       where: {
         completedAt: null,
         AND: [
-          feeCalendarVisible,
+          await calendarVisible(db),
           {
             OR: [
               { dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) } },

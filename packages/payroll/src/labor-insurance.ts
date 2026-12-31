@@ -151,6 +151,21 @@ export function laborWageMonth(wage: LaborWage): YearMonth {
   ) as YearMonth;
 }
 
+/** The months the row pays for, by the month they are counted in. */
+function monthsPaid(wage: LaborWage): YearMonth[] {
+  const payMonth = wage.paymentDate.slice(0, 7) as YearMonth;
+  const month = laborWageMonth(wage);
+  const last = yearMonthParts(payMonth);
+  const months: YearMonth[] = [];
+  for (let paid = wage.fromMonth ?? payMonth; paid <= payMonth; paid = shiftYearMonth(paid, 1)) {
+    const current = yearMonthParts(paid);
+    months.push(
+      shiftYearMonth(month, (current.year - last.year) * 12 + current.month - last.month),
+    );
+  }
+  return months;
+}
+
 export function calculateLaborYear(input: LaborInput) {
   const { year, wages, adjustments, declared, previousRates, rates } = input;
   const start = parseYearMonth(`${year - 1}-04`);
@@ -206,18 +221,7 @@ export function calculateLaborYear(input: LaborInput) {
       const employmentMonths = new Set<string>();
       for (const row of months) {
         if (row.officer && !adjustment) continue;
-        const payMonth = row.paymentDate.slice(0, 7) as YearMonth;
-        const last = yearMonthParts(payMonth);
-        for (
-          let month = row.fromMonth ?? payMonth;
-          month <= payMonth;
-          month = shiftYearMonth(month, 1)
-        ) {
-          const current = yearMonthParts(month);
-          const target = shiftYearMonth(
-            row.month,
-            (current.year - last.year) * 12 + current.month - last.month,
-          );
+        for (const target of monthsPaid(row)) {
           if (target < start || target > end) continue;
           if (labor > 0n || !row.officer) laborMonths.add(target);
           if (row.insured && (employment > 0n || !row.officer)) employmentMonths.add(target);
@@ -288,6 +292,18 @@ export function calculateLaborYear(input: LaborInput) {
   const since = input.since && input.since > start && input.since <= end ? input.since : start;
   const [first, last] = [yearMonthParts(since), yearMonthParts(end)];
   const span = BigInt((last.year - first.year) * 12 + last.month - first.month + 1);
+  // A payroll run settles its month for everyone. 役員 registered from the time before the app say
+  // nothing about the employees' wages.
+  const recorded = new Set(
+    rows
+      .filter(
+        (row) => !row.bonus && !(row.prior && row.officer && !corrections.has(row.employeeId)),
+      )
+      .flatMap(monthsPaid),
+  );
+  const missingMonths: YearMonth[] = [];
+  for (let month = since; month <= end; month = shiftYearMonth(month, 1))
+    if (!recorded.has(month)) missingMonths.push(month);
   const average = (total: number) => Math.max(1, Number(BigInt(total) / span));
   return {
     year,
@@ -297,7 +313,7 @@ export function calculateLaborYear(input: LaborInput) {
     workers: average(workers),
     insured: average(insured),
     withheld,
-    recorded: rows.length ? { from: rows[0]!.month, to: rows.at(-1)!.month } : null,
+    missing: missingMonths,
     final,
     previousRates,
     contribution,

@@ -30,6 +30,7 @@ const mapping = z.object({
   fields: z.record(z.enum(priorFields), z.array(z.string()).max(200)),
   ignored: z.array(z.string()),
   timeFormat: z.null(),
+  socialTotalIncludesEmployment: z.boolean().optional(),
 });
 
 async function input(form: FormData, options: unknown): Promise<PriorSource> {

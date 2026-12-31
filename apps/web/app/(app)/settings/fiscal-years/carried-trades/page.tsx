@@ -10,7 +10,7 @@ export const metadata = { title: "売掛金・買掛金の引き継ぎ" };
 
 async function Content() {
   const [prisma, user] = await Promise.all([db(), currentUser()]);
-  const facts = (await loadHandover(prisma))?.facts;
+  const facts = (await loadHandover(prisma, { payroll: false }))?.facts;
   const readOnly = user.state === "unregistered" || user.role !== "owner";
   if (facts && !facts.founding && !facts.hasOpening) {
     return (

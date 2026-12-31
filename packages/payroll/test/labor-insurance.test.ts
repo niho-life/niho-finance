@@ -226,7 +226,23 @@ describe("年度更新", () => {
     expect(calculate({ wages: two, since: "2026-01" })).toMatchObject({ workers: 2, insured: 1 });
     expect(calculate({ wages: two })).toMatchObject({ workers: 1, insured: 1 });
     expect(calculate({ wages: two, since: "2020-04" })).toMatchObject({ workers: 1 });
-    expect(calculate({ wages: two }).recorded).toEqual({ from: "2026-01", to: "2026-03" });
+  });
+  it("賃金の記録が無い月を、期間の途中でも示す", () => {
+    const rows = [1, 3].map((month) =>
+      wages(100n, { cutoff: parseCalendarDate(`2026-0${month}-15`) }),
+    );
+    expect(calculate({ wages: rows, since: "2026-01" }).missing).toEqual(["2026-02"]);
+    expect(calculate({ wages: [], since: "2026-02" }).missing).toEqual(["2026-02", "2026-03"]);
+    const february = (extra: Partial<LaborWage>) =>
+      calculate({
+        wages: [...rows, wages(100n, { cutoff: "2026-02-15", ...extra })],
+        since: "2026-01",
+      }).missing;
+    expect(february({ bonus: true, paymentDate: "2026-02-10" })).toEqual(["2026-02"]);
+    // 役員 brought over from before says nothing about the employees; a payroll run does.
+    const officer = { employeeId: "b", officer: true };
+    expect(february({ ...officer, prior: true })).toEqual(["2026-02"]);
+    expect(february(officer)).toEqual([]);
   });
   it("雇用保険だけの会社に一般拠出金は掛からない", () => {
     const only = laborYearRates(2025, null, "general")!;
