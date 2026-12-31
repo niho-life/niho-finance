@@ -2,6 +2,8 @@ import { actorNames } from "@/lib/actor-names";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   listBookComments,
+  listPendingStatementMail,
+  roleAtLeast,
   buildReadingProposal,
   checkRecordedEvidence,
   loadCardReceiptDefaults,
@@ -300,6 +302,13 @@ export default async function DocumentDetailPage({
       </>
     );
   const voided = detail.status === "voided";
+  const mailedStatement =
+    (await prisma.document.count({ where: { id, statementSections: { not: null } } })) > 0;
+  const pendingStatement =
+    mailedStatement &&
+    user.state !== "unregistered" &&
+    roleAtLeast(user.role, "accountant") &&
+    (await listPendingStatementMail(prisma, id)).length > 0;
   const timestampSettings = timestampConfig();
   const timestamp = await getDocumentTimestamp(prisma, detail.id, timestampSettings?.from ?? null);
   const [proposal, readingStates, emailDetails, correspondence, retentionYears, paymentRequest] =
@@ -345,6 +354,7 @@ export default async function DocumentDetailPage({
     readingState !== "reading";
   const manualEmailKind = detail.kind === "receipt" || detail.kind === "invoice_in";
   const canRecordEmail =
+    !mailedStatement &&
     !problem &&
     !hasClassifiedPrimary &&
     (!email ||
@@ -574,6 +584,11 @@ export default async function DocumentDetailPage({
             ) : undefined
           ) : (
             <>
+              {pendingStatement ? (
+                <ButtonLink href={`/imports?document=${id}`} size="sm" variant="primary">
+                  内容を確かめる
+                </ButtonLink>
+              ) : null}
               {hasPayable ? (
                 <ButtonLink
                   href={withActionReturn(`/payables/${detail.id}`, origin?.back.href)}
@@ -788,7 +803,9 @@ export default async function DocumentDetailPage({
             />
           ) : null}
           {expenseReview ? <ExpenseReview key={detail.id} {...expenseReview} /> : null}
-          {!isEmailOriginal ? <ReadingSection {...reading} hideReadButton={readFirst} /> : null}
+          {!isEmailOriginal && !mailedStatement ? (
+            <ReadingSection {...reading} hideReadButton={readFirst} />
+          ) : null}
           <p className="flex flex-wrap items-center gap-1 text-[13px] font-bold text-muted">
             保存期限{" "}
             {retention

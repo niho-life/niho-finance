@@ -81,6 +81,7 @@ import { payerDirectory } from "./partner-payer-names";
 import { listStatementDeposits, matchesDepositPartner } from "./statement-deposits";
 
 import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
+import { listPendingStatementMail } from "./statement-mail";
 
 export const ACTION_CATEGORY_LABELS = {
   record: "記録",
@@ -345,6 +346,7 @@ export async function loadActionCenter(
   const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
   const [
     lines,
+    statementMail,
     documents,
     waits,
     deposits,
@@ -374,6 +376,19 @@ export async function loadActionCenter(
         wallet: { select: { name: true, kind: true } },
         _count: {
           select: { documentLinks: { where: { document: { status: { not: "voided" } } } } },
+        },
+      },
+    }),
+    db.document.findMany({
+      where: { id: { in: await listPendingStatementMail(db) } },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        originalName: true,
+        emailAttachments: {
+          orderBy: { emailId: "asc" },
+          take: 1,
+          select: { email: { select: { receivedOn: true, subject: true } } },
         },
       },
     }),
@@ -1297,6 +1312,23 @@ export async function loadActionCenter(
         : href
           ? { href }
           : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+    });
+  }
+  for (const { id, originalName, emailAttachments } of statementMail) {
+    const email = emailAttachments[0]?.email;
+    if (!email) continue;
+    items.push({
+      key: `statement-mail:${id}`,
+      kind: "problem",
+      category: "record",
+      date: fromDbDateOrNull(email.receivedOn),
+      title: originalName ?? "明細書",
+      detail: email.subject,
+      status: "届いた明細の確認",
+      tone: "warn",
+      label: "内容を確かめる",
+      href: `/imports?document=${id}`,
+      documentId: id,
     });
   }
   const gaps = new Map(coverage.map(({ walletId, gap }) => [walletId, gap]));

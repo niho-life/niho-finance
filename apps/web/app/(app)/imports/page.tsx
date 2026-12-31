@@ -1,6 +1,8 @@
 import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   MAX_CSV_FILE_BYTES,
+  listPendingStatementMail,
+  roleAtLeast,
   listImportableWallets,
   listStatementSources,
   todayInJapan,
@@ -19,6 +21,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
+import { currentUser } from "@/lib/authz";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { StatementIntake } from "./_components/statement-intake";
 import { RowLink } from "./_components/row-link";
@@ -312,8 +315,28 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
 }
 
 /** 明細の取込 (12-imports §1.1): the importable wallets and the latest 20 imports. */
-export default async function ImportsPage() {
+export default async function ImportsPage({ searchParams }: Partial<PageProps<"/imports">> = {}) {
   const prisma = await db();
+  const { document } = (await searchParams) ?? {};
+  const user = typeof document === "string" && document ? await currentUser() : null;
+  const initial =
+    user &&
+    user.state !== "unregistered" &&
+    roleAtLeast(user.role, "accountant") &&
+    typeof document === "string"
+      ? await prisma.document.findFirst({
+          where: { id: { in: await listPendingStatementMail(prisma, document) } },
+          select: {
+            id: true,
+            originalName: true,
+            emailAttachments: {
+              orderBy: { emailId: "asc" },
+              take: 1,
+              select: { email: { select: { sender: true } } },
+            },
+          },
+        })
+      : null;
   const enabled = isNihoAppEnabled();
   const today = todayInJapan();
   const [importable, sources] = await Promise.all([
@@ -340,8 +363,15 @@ export default async function ImportsPage() {
           </Link>
         }
       />
-      {wallets.some((wallet) => isCsvWalletKind(wallet.kind)) && (
+      {(initial || wallets.some((wallet) => isCsvWalletKind(wallet.kind))) && (
         <StatementIntake
+          initial={
+            initial && {
+              id: initial.id,
+              name: initial.originalName,
+              sender: initial.emailAttachments[0]?.email.sender,
+            }
+          }
           maxBytes={MAX_CSV_FILE_BYTES}
           formats={csvFormatOptions()}
           wallets={wallets

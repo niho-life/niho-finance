@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { importMailedStatement, settleAfterImport } from "@niho-finance/db";
 import { EVIDENCE_MAIL_MIME } from "@niho-finance/reader";
 import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
 import { appEnv } from "@/lib/env";
@@ -39,13 +40,19 @@ export async function importEvidenceMailInbox({ prisma }: JobContext) {
     ) {
       return;
     }
-    const imported = await importEvidenceEmail(
-      prisma,
-      getDocumentStorage(),
-      raw,
-      channel,
-      JOB_ACTOR,
-    );
+    const storage = getDocumentStorage();
+    const imported = await importEvidenceEmail(prisma, storage, raw, channel, JOB_ACTOR);
+    for (const { id, fileName } of imported.statements) {
+      const { storageKey } = await prisma.document.findUniqueOrThrow({
+        where: { id },
+        select: { storageKey: true },
+      });
+      await importMailedStatement(
+        prisma,
+        { documentId: id, emailId: imported.id, fileName, bytes: await storage.read(storageKey) },
+        { actor: JOB_ACTOR, afterImport: settleAfterImport },
+      );
+    }
     if (imported.readAsMessage) await scheduleAutomaticReading(imported.id, EVIDENCE_MAIL_MIME);
     else
       for (const file of imported.attachments) await scheduleAutomaticReading(file.id, file.mime);

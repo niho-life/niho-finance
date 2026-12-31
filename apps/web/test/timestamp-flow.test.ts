@@ -75,7 +75,7 @@ vi.mock("@/lib/storage", async (importOriginal) => ({
 vi.mock("@/lib/evidence-mail/import", () => ({
   importEvidenceEmail: () => {
     state.imported++;
-    return Promise.resolve({ id: "mail", readAsMessage: false, attachments: [] });
+    return Promise.resolve({ id: "mail", readAsMessage: false, attachments: [], statements: [] });
   },
 }));
 

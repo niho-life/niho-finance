@@ -188,6 +188,7 @@ export type AfterImportHook = (
 export interface ImportOptions {
   /** Recorded in the audit log and as the batch's `executedBy`. */
   actor: string;
+  now?: Date;
   afterImport?: AfterImportHook;
 }
 
@@ -292,7 +293,7 @@ function readWarnings(value: Prisma.JsonValue): string[] {
 }
 
 /** A saved column mapping, or `null` when there is none or it no longer validates. */
-function readGenericCsvConfig(value: Prisma.JsonValue): GenericCsvConfig | null {
+export function readGenericCsvConfig(value: Prisma.JsonValue): GenericCsvConfig | null {
   if (value === null) return null;
   const parsed = genericCsvConfigSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -896,6 +897,7 @@ export async function importCsv(
           warnings,
           ...(Object.keys(ties).length ? { apiLineTies: ties } : {}),
           executedBy: options.actor,
+          ...(options.now ? { executedAt: options.now } : {}),
         },
         select: { id: true },
       });

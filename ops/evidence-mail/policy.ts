@@ -42,6 +42,8 @@ export function authenticatedFrom(headers: readonly { key: string; value: string
 /** Words that name a payment document. Any mail with one of them is about a payment nine times in ten. */
 const DOCUMENT_WORDS =
   /領収(?:書|証|済)|レシート|請求書|インボイス|(?:支払|利用|購入|注文|取引|請求)(?:い)?(?:代金|金額|料金)?(?:の)?(?:明細|内訳)|\breceipts?\b|\binvoices?\b|\b(?:billing|payment) statements?\b/i;
+/** Statements of an account. A notice that one can be seen online carries nothing: only with a file. */
+const STATEMENT_WORDS = /入出金明細|口座明細|振込入金明細/;
 const PAYMENT_WORDS =
   /支払(?:い|が|を|の)?(?:手続き?)?(?:が|を|の|に)?(?:完了|確認|確定|済|受け?付|受領|お知らせ|ご案内|ありがとう|成功)|(?:請求|支払|決済|利用|引き?落とし)(?:い)?(?:額|金額|料金|代金|内容|予定)?(?:の|が|を)?(?:お知らせ|ご案内|確定|完了|確認)|返金|\bpayments? (?:was |is |has been )?(?:confirm(?:ation|ed)|received|success(?:ful)?|processed|complete[d]?|details)\b|\b(?:for|of) your (?:payment|purchase)\b|\border (?:confirm(?:ation|ed)|acknowledge?ment|summary)\b|\brefund(?:s|ed)?\b|\b(?:has been|was|been) (?:funded|charged|billed|renewed)\b/i;
 /** Words of an order or purchase. They need an amount beside them, so only a body is read for them. */
@@ -90,11 +92,17 @@ export function isPaymentSubject(subject: string) {
 
 /** Pictures placed in the body are decoration, not documents. */
 function isDocumentFile(file: NonNullable<MailContent["attachments"]>[number]) {
+  if (
+    file.disposition === "inline" &&
+    !file.filename?.trim() &&
+    /^text\/plain$/i.test(file.mimeType ?? "")
+  )
+    return false;
   if (file.mimeType?.startsWith("image/") && (file.related || file.disposition === "inline"))
     return false;
   return (
-    /^(?:application\/pdf|image\/|text\/csv)/i.test(file.mimeType ?? "") ||
-    /\.(?:pdf|csv|jpe?g|png|webp|heic)$/i.test(file.filename ?? "")
+    /^(?:application\/pdf|image\/|text\/csv|text\/plain)/i.test(file.mimeType ?? "") ||
+    /\.(?:pdf|csv|txt|jpe?g|png|webp|heic)$/i.test(file.filename ?? "")
   );
 }
 
@@ -112,8 +120,10 @@ export function isPaymentMail({ subject, text = "", html = "", attachments = [] 
     .replace(/<[^<>]*>/g, " ");
   const body = `${text.slice(0, BODY_LIMIT)}\n${markup}`.normalize("NFKC");
   const names = files.map(({ filename }) => filename ?? "").join("\n");
-  if (files.length > 0)
-    return isPaymentText(`${subject}\n${names}\n${body}`.normalize("NFKC").replace(/_/g, " "));
+  if (files.length > 0) {
+    const all = `${subject}\n${names}\n${body}`.normalize("NFKC").replace(/_/g, " ");
+    return isPaymentText(all) || STATEMENT_WORDS.test(all);
+  }
   return (
     !isExcludedSubject(subject.normalize("NFKC")) &&
     (isPaymentText(body) || ORDER_WORDS.test(body)) &&

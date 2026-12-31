@@ -1346,6 +1346,18 @@ export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
   ...DOCUMENT_EVIDENCE_SCOPE,
   expenseDrafts: { none: {} },
   NOT: [
+    // Imported, not recorded as a receipt; 要対応 lists it until then (statement-mail.ts).
+    { statementSections: { not: null } },
+    {
+      emailReception: {
+        is: {
+          attachments: {
+            some: {},
+            every: { document: { statementSections: { not: null } } },
+          },
+        },
+      },
+    },
     {
       emailReception: {
         is: {

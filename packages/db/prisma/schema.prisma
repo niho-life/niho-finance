@@ -1546,6 +1546,9 @@ model Document {
   partnerName               String?              @map("partner_name")
   invoiceRegistrationNumber String?              @map("invoice_registration_number")
   extraction                Json?
+  /// Set on a bank or card statement received by mail (12-imports §1.7): the accounts in the file
+  /// that have lines, i.e. how many imports it takes. It is imported, not read as a receipt
+  statementSections         Int?                 @map("statement_sections")
   evidenceDisposition       EvidenceDisposition? @map("evidence_disposition")
   expenseDecision           Boolean?             @map("expense_decision")
   evidenceIssuerKey         String?              @map("evidence_issuer_key")
@@ -1675,6 +1678,7 @@ model DocumentEmail {
   skippedAttachments   Int                       @default(0) @map("skipped_attachments")
   subject              String?
   sender               String?
+  channel              String?
   senderDomain         String?                   @map("sender_domain")
   sentAt               DateTime?                 @map("sent_at") @db.Timestamptz(6)
   linkDomains          String[]                  @default([]) @map("link_domains")
