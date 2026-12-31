@@ -8,6 +8,7 @@ const reading = vi.hoisted(() => ({ ended: false }));
 vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   getPrismaClient: () => ({}),
+  loadCardReceiptDefaults: () => Promise.resolve(new Map()),
   loadReadingStates: (_db: unknown, ids: readonly string[]) =>
     Promise.resolve(new Map(ids.map((id) => [id, reading.ended ? "proposed" : "reading"]))),
   getDocumentDetail: (_db: unknown, id: string) =>

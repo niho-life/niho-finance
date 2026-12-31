@@ -1,4 +1,5 @@
 import {
+  loadCardReceiptDefaults,
   buildReadingProposal,
   expenseEvidenceDetails,
   getDocumentDetail,
@@ -25,7 +26,8 @@ export async function loadReadingSummaries(
   db: Db,
   ids: readonly string[],
 ): Promise<ReadingSummary[]> {
-  const [states, recordable] = await Promise.all([
+  const [cards, states, recordable] = await Promise.all([
+    loadCardReceiptDefaults(db, [...ids]),
     loadReadingStates(db, ids),
     listRecordableEvidenceIds(db, ids),
   ]);
@@ -33,7 +35,11 @@ export async function loadReadingSummaries(
     ids.map(async (id): Promise<ReadingSummary | null> => {
       const detail = await getDocumentDetail(db, id);
       if (!detail || detail.status === "voided") return null;
-      const draft = expenseEvidenceDetails(detail, await buildReadingProposal(db, id));
+      const draft = expenseEvidenceDetails(
+        detail,
+        await buildReadingProposal(db, id),
+        cards.get(id),
+      );
       return {
         id,
         state: readingWaitState(states.get(id)),

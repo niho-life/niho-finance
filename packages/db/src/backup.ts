@@ -167,6 +167,7 @@ export const BACKUP_TABLES = [
   { table: "chat_event", model: "ChatEvent" },
   { table: "chat_attempt", model: "ChatAttempt" },
   { table: "expense_item", model: "ExpenseItem" },
+  { table: "card_receipt", model: "CardReceipt" },
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_report", model: "ExpenseReport" },
   { table: "expense_draft_evidence", model: "ExpenseDraftEvidence" },

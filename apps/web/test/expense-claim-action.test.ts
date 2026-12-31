@@ -22,10 +22,10 @@ describe("立替精算の入口", () => {
     ).toBe("役員立替を記録");
   });
 
-  it("役員以外は立替精算を申請でき、役員には代理申請を表示しない", () => {
+  it("役員以外は経費を申請でき、役員には代理申請を表示しない", () => {
     expect(
       selfExpenseClaimAction({ employeeKind: "employee", role: "employee", ownerWalletId: null }),
-    ).toEqual({ href: "/me/expenses?new=1", label: "立替精算を申請" });
+    ).toEqual({ href: "/me/expenses?new=1", label: "経費を申請" });
     expect(showProxyExpenseClaim("officer")).toBe(false);
     expect(showProxyExpenseClaim("employee")).toBe(true);
   });

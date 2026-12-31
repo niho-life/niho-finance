@@ -763,7 +763,11 @@ export async function findDocumentBySha256(
 export async function registerDocument(
   db: Db,
   input: DocumentRegisterInput,
-  options: WriteOptions & { outgoing?: boolean; staging?: "staged" | "keeping" },
+  options: WriteOptions & {
+    expenseUploaderId?: string;
+    outgoing?: boolean;
+    staging?: "staged" | "keeping";
+  },
 ): Promise<DocumentRegistration> {
   const data = documentRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -785,6 +789,7 @@ export async function registerDocument(
         byteSize: data.byteSize,
         originalName: data.originalName,
         uploadedBy: options.actor,
+        expenseUploaderId: options.expenseUploaderId,
         source: data.source,
         staging: options.staging ?? null,
         ...(options.outgoing && data.source === "generated"
@@ -809,7 +814,7 @@ export async function registerDocument(
 export async function updateDocument(
   db: Db,
   input: DocumentUpdateInput,
-  options: WriteOptions,
+  options: WriteOptions & { reason?: string },
 ): Promise<DocumentDetail> {
   const data = documentUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -862,6 +867,7 @@ export async function updateDocument(
       entityId: row.id,
       before: current,
       after: row,
+      ...(options.reason ? { reason: options.reason } : {}),
     });
     return requireDocumentDetail(tx, row.id);
   });
@@ -940,6 +946,10 @@ export async function replaceDocument(
         "無効にした証憑は差し替えられません。差し替え後の証憑か、有効な証憑から差し替えてください",
       );
     }
+    if (await tx.cardReceipt.count({ where: { documentId: original.id, status: "submitted" } }))
+      throw new SettingsError(
+        "会社のカードの領収書は差し替えられません。提出した人が取り下げて出し直してください",
+      );
     const file = data.replacement;
     await lockSha256(tx, file.sha256);
     const existing = await findActiveBySha256(tx, file.sha256);
@@ -1133,14 +1143,27 @@ export async function linkDocument(
         ? target.fill
         : { ...target.fill, amount: options.transactionAmount },
     );
-    if (fill) {
-      const filled = await tx.document.update({ where: { id: row.id }, data: fill });
+    const submitted = row.invoiceRegistrationNumber
+      ? null
+      : await tx.cardReceipt.findFirst({
+          where: { documentId: row.id, status: "submitted", registrationNumber: { not: null } },
+          select: { registrationNumber: true },
+        });
+    if (fill || submitted) {
+      const filled = await tx.document.update({
+        where: { id: row.id },
+        data: {
+          ...fill,
+          ...(submitted ? { invoiceRegistrationNumber: submitted.registrationNumber } : {}),
+        },
+      });
+      const from = [fill && `紐づけた${label}`, submitted && "提出した内容"].filter(Boolean);
       await audit(tx, options, {
         action: "document.update",
         entityId: row.id,
         before: row,
         after: filled,
-        reason: `紐づけた${label}から補完`,
+        reason: `${from.join("と")}から補完`,
       });
     }
     return requireDocumentDetail(tx, current.id);
@@ -1378,6 +1401,7 @@ export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
 export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
   AND: [
     DOCUMENT_INBOX_WHERE,
+    { OR: [{ staging: null }, { staging: { not: "staged" } }, { expenseUploaderId: null }] },
     ACTION_EVIDENCE_CLASSIFICATION_WHERE,
     { expenseWaits: { none: { status: "waiting" } } },
     { paymentRequests: { none: { status: { in: ACTIVE_PAYMENT_REQUESTS } } } },
@@ -2097,6 +2121,7 @@ const splitContextSelect = {
   mailAttachmentOnly: true,
   splitDismissedAt: true,
   splitSuggestion: true,
+  cardReceipts: { where: { status: "submitted" }, select: { id: true }, take: 1 },
   splitParent: { select: { id: true, originalName: true } },
   _count: { select: { splitChildren: true } },
   splitChildren: {
@@ -2123,6 +2148,7 @@ export async function getDocumentSplitContext(db: Db, id: string) {
     !row.mailAttachmentOnly &&
     row.links.length === 0 &&
     row.importBatches.length === 0 &&
+    row.cardReceipts.length === 0 &&
     row.expenseWaits.length === 0 &&
     row.splitChildren.length === 0 &&
     !row.emailReception &&

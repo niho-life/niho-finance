@@ -270,6 +270,10 @@ export function ExpenseRecordFlow({
       }));
       return;
     }
+    if (next.cardReceipt && !waitDraft) {
+      setMethod("company");
+      setCompanyWalletId(next.cardWalletId ?? "");
+    }
     const amount = next.amount === null ? null : BigInt(next.amount);
     const partnerId =
       next.partnerId &&
@@ -286,9 +290,12 @@ export function ExpenseRecordFlow({
       descriptionTruncated: (next.description?.length ?? 0) > 200,
       taxCategoryCode: waitDraft
         ? ownTaxCategoryCode
-        : (selectedEvidenceTax(next)?.proposal ?? ownTaxCategoryCode),
+        : next.cardReceipt
+          ? (next.taxCategoryCode ?? undefined)
+          : (selectedEvidenceTax(next)?.proposal ?? ownTaxCategoryCode),
       registrationNumberPresent: next.registrationNumberPresent ?? undefined,
-      suggestedAccountId: next.suggestedAccountId ?? undefined,
+      ...(next.cardReceipt ? { accountId: next.suggestedAccountId ?? undefined } : {}),
+      suggestedAccountId: next.cardReceipt ? undefined : (next.suggestedAccountId ?? undefined),
       documentId: next.id,
       documentName: next.title,
     }));
@@ -408,6 +415,7 @@ export function ExpenseRecordFlow({
                     value={companyWalletId}
                     onChange={(event) => setCompanyWalletId(event.currentTarget.value)}
                   >
+                    {!companyWalletId ? <option value="">選ぶ</option> : null}
                     {companyWallets.map((wallet) => (
                       <option key={wallet.id} value={wallet.id}>
                         {wallet.name}

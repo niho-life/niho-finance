@@ -334,6 +334,14 @@ export async function describeAuditTargets(
       label("personal_data", person.id, person.name);
   }
   // 「立替精算 2026/11/05 タクシー代」 (23 §5.2).
+  if (ids.has("card_receipt")) {
+    const receipts = await db.cardReceipt.findMany({
+      where: { id: of("card_receipt") },
+      select: { id: true, spentOn: true, description: true },
+    });
+    for (const row of receipts)
+      label("card_receipt", row.id, `${row.spentOn.toISOString().slice(0, 10)} ${row.description}`);
+  }
   if (ids.has("expense_claim")) {
     const claims = await db.expenseClaim.findMany({
       where: { id: of("expense_claim") },

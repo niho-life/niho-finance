@@ -980,6 +980,7 @@ export {
   getDocumentReading,
   listUnreadInboxDocuments,
   loadReadingStates,
+  loadExpenseReadings,
   matchReadingPartner,
   parseDocumentExtraction,
   DISCARDED_READING,
@@ -1116,6 +1117,7 @@ export {
   expenseEvidenceDetails,
   postSimpleEntryWithDocument,
   postStatementWithDocument,
+  needsEntryForm,
 } from "./document-expenses";
 export {
   attachEmailDocument,
@@ -1202,6 +1204,7 @@ export {
   resolveExpenseApprover,
   resolveRequestApproval,
   APPROVAL_SKIPPED_LABEL,
+  requireExpenseUser,
   setDefaultExpenseApprover,
 } from "./expense-approver";
 
@@ -1213,9 +1216,12 @@ export {
   listOpenExpenseReports,
   queueOverdueExpenseApprovals,
   expenseReportLines,
+  expenseLineDetails,
+  expensePostingTaxes,
   getExpenseReport,
   listExpenseReports,
   recentExpenseTransport,
+  requireExpenseUpload,
   saveExpenseReport,
   transitionExpenseReport,
   type ExpenseReportActor,
@@ -1235,9 +1241,15 @@ export {
   loadTransferOptions,
   type TransferBatchInput,
 } from "./transfer-batches";
-export { type ExpenseTransport, transportAmount } from "./expense-transport";
+export { type ExpenseDistance, type ExpenseTransport, transportAmount } from "./expense-transport";
 
-export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";
+export * from "./card-receipts";
+export {
+  expenseSettlementCsv,
+  exportExpenseReportCsv,
+  loadExpenseSettlement,
+  type ExpenseSettlement,
+} from "./expense-settlement";
 export {
   loadConsumptionTaxAssessments,
   saveFiscalYearInvoiceRegistration,

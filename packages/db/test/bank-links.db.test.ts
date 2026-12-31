@@ -11,16 +11,19 @@ import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   authorizeBankToken,
+  cancelImportBatch,
   loadActionCenter,
   connectBankAccount,
   createWallet,
   disconnectBankLink,
   getBankLink,
   getImportBatch,
+  importCsv,
   listBankLinkStatuses,
   listLinkableBankAccounts,
   loadBackupSource,
   loadWalletStatus,
+  previewCsvImport,
   saveBankAuthorization,
   setWalletActive,
   SettingsError,
@@ -461,6 +464,122 @@ describe.skipIf(!hasTestDatabase)("bank API connections and sync", () => {
         where: { walletId, externalId: "fake-csv-hash-0001", cancelledAt: null },
       }),
     ).toMatchObject({ importBatchId: csvBatchId, status: "pending" });
+  });
+
+  it("ties the lines of a CSV to what the API already fetched, in the preview and the import", async () => {
+    const walletId = await connectedWallet("架空銀行 CSV を後から");
+    const rent = bankLine("2026111009000000000011", "2026-11-10", -55_000n, 945_000n, "架空家賃");
+    const deposit = bankLine("2026111109000000000012", "2026-11-11", 1_000n, 946_000n, "架空入金");
+    const api = new FakeBankApi({ transactions: [rent, deposit], balance: 946_000n });
+    await syncBankWallet(prisma, { walletId, now: jstMorning("2026-11-12") }, { actor, api });
+
+    // The bank words its CSV differently, and the second rent of the 10th is only in the file.
+    const csv = (name: string, rows: string[]) => ({
+      walletId,
+      fileName: name,
+      bytes: new TextEncoder().encode(["日付,摘要,金額,残高", ...rows, ""].join("\n")),
+      format: "generic",
+      config: {
+        headerRows: "1",
+        columns: { date: "0", description: "1", amount: "2", balance: "3" },
+        order: "asc",
+      },
+    });
+    const file = csv("api-overlap.csv", [
+      "2026/11/10,ﾌﾘｺﾐ ｶｸｳﾔﾁﾝ,-55000,945000",
+      "2026/11/10,ﾌﾘｺﾐ ｶｸｳﾔﾁﾝ,-55000,890000",
+      "2026/11/11,ﾌﾘｺﾐ ｶｸｳﾆﾕｳｷﾝ,1000,891000",
+      "2026/11/12,架空手数料,-300,890700",
+    ]);
+    const preview = await previewCsvImport(prisma, file);
+    expect(preview).toMatchObject({ rowCount: 4, duplicateCount: 2, warnings: [] });
+    expect(preview.rows.filter((row) => row.duplicate)).toHaveLength(2);
+    const outcome = await importCsv(prisma, { ...file, rememberFormat: false }, { actor });
+    expect(outcome).toMatchObject({
+      rowCount: 4,
+      importedCount: 2,
+      duplicateCount: 2,
+      warnings: [],
+    });
+
+    const lines = async () =>
+      (
+        await prisma.walletTransaction.findMany({
+          where: { walletId },
+          orderBy: [{ txnDate: "asc" }, { amount: "asc" }],
+          select: { amount: true },
+        })
+      ).map((line) => line.amount);
+    const expected = [-55_000n, -55_000n, 1_000n, -300n];
+    expect(await lines()).toEqual(expected);
+
+    // The API returns the rest later, and another file covers the same days: still nothing twice.
+    api.transactions.push(
+      bankLine("2026111015000000000013", "2026-11-10", -55_000n, 890_000n, "架空家賃"),
+      bankLine("2026111209000000000014", "2026-11-12", -300n, 890_700n, "架空手数料"),
+    );
+    expect(
+      await syncBankWallet(prisma, { walletId, now: jstMorning("2026-11-13") }, { actor, api }),
+    ).toMatchObject({ importedCount: 0, duplicateCount: 4 });
+    const again = csv("api-overlap-2.csv", [
+      "2026/11/11,ﾌﾘｺﾐ ｶｸｳﾆﾕｳｷﾝ,1000,891000",
+      "2026/11/12,架空手数料,-300,890700",
+    ]);
+    expect(await importCsv(prisma, { ...again, rememberFormat: false }, { actor })).toMatchObject({
+      importedCount: 0,
+      duplicateCount: 2,
+      warnings: [],
+    });
+    expect(await lines()).toEqual(expected);
+  });
+
+  it("keeps a CSV row tied to its API line when a later file has more of the same day and amount", async () => {
+    const walletId = await connectedWallet("架空銀行 CSV 残高なし");
+    const api = new FakeBankApi({
+      transactions: [bankLine("2026111009000000000021", "2026-11-10", -500n, 9_500n, "API の摘要")],
+      balance: 9_500n,
+    });
+    await syncBankWallet(prisma, { walletId, now: jstMorning("2026-11-12") }, { actor, api });
+    const file = (name: string, descriptions: string[]) => ({
+      walletId,
+      fileName: name,
+      bytes: new TextEncoder().encode(
+        ["日付,摘要,金額", ...descriptions.map((text) => `2026/11/10,${text},-500`), ""].join("\n"),
+      ),
+      format: "generic",
+      config: {
+        headerRows: "1",
+        columns: { date: "0", description: "1", amount: "2" },
+        order: "asc",
+      },
+      rememberFormat: false,
+    });
+    const stored = async () =>
+      (
+        await prisma.walletTransaction.findMany({
+          where: { walletId, cancelledAt: null },
+          select: { descriptionRaw: true },
+        })
+      ).map((line) => line.descriptionRaw);
+
+    const early = ["架空の行 A", "架空の行 B"];
+    const first = await importCsv(prisma, file("ties-1.csv", early), { actor });
+    expect(first).toMatchObject({ importedCount: 1, duplicateCount: 1 });
+    const before = await stored();
+    const tied = early.find((text) => !before.includes(text));
+
+    // Six more lines of that day, some with an ID before the tied row's: only those six are new.
+    const more = ["C", "D", "E", "F", "G", "H"].map((name) => `架空の行 ${name}`);
+    const later = file("ties-2.csv", [...early, ...more]);
+    expect(await previewCsvImport(prisma, later)).toMatchObject({ duplicateCount: 2 });
+    const second = await importCsv(prisma, later, { actor });
+    expect(second).toMatchObject({ importedCount: 6, duplicateCount: 2 });
+    expect((await stored()).sort()).toEqual([...before, ...more].sort());
+    expect(await stored()).not.toContain(tied);
+
+    // The tie is on each batch that had the row; without any of them the row is new again.
+    await cancelImportBatch(prisma, second.batchId!, "", { actor });
+    expect(await previewCsvImport(prisma, later)).toMatchObject({ duplicateCount: 2 });
   });
 
   it("counts a line that cannot be read once, not again in the overlap", async () => {

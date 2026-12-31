@@ -3,6 +3,7 @@ import {
   getDocumentDetail,
   getJournalEntryDetail,
   buildReadingProposal,
+  loadCardReceiptDefaults,
   expenseEvidenceDetails,
   getExpenseWaitDraft,
   isInventoryEntry,
@@ -359,7 +360,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   const readingPending = sourceId && simple ? await isReadingPending(prisma, sourceId) : false;
   const source = sourceId && simple ? await getDocumentDetail(prisma, sourceId) : null;
   const sourceProposal = source ? await buildReadingProposal(prisma, source.id) : null;
-  const sourceDraft = source ? expenseEvidenceDetails(source, sourceProposal) : null;
+  const card = source
+    ? (await loadCardReceiptDefaults(prisma, [source.id])).get(source.id)
+    : undefined;
+  const sourceDraft = source ? expenseEvidenceDetails(source, sourceProposal, card) : null;
   const queue =
     queueValue !== undefined && entryType === "expense" && !waitDraft && documentId
       ? await listRecordableEvidenceIds(prisma, parseRecordQueue(queueValue, documentId))
@@ -402,7 +406,8 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     }
     if (!initial.taxCategoryCode && draft.taxCategoryCode)
       initial.taxCategoryCode = draft.taxCategoryCode;
-    if (draft.suggestedAccountId) initial.suggestedAccountId = draft.suggestedAccountId;
+    if (card && !waitDraft) initial.accountId = card.accountId ?? "";
+    else if (draft.suggestedAccountId) initial.suggestedAccountId = draft.suggestedAccountId;
   }
   const sourceEvidence =
     source && linkDocument && sourceDraft
@@ -419,10 +424,12 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           registrationNumberPresent: sourceDraft.registrationNumberPresent,
           taxCategoryCode: sourceDraft.taxCategoryCode ?? null,
           readingIssues: sourceProposal?.issues.map((issue) => issue.message) ?? [],
-          foreignAmount: sourceProposal?.foreignAmount ?? null,
-          suggestedAccountId: sourceDraft.suggestedAccountId ?? null,
+          foreignAmount: card ? null : (sourceProposal?.foreignAmount ?? null),
+          suggestedAccountId: card ? null : (sourceDraft.suggestedAccountId ?? null),
           staged: source.staged,
-          readingPending,
+          readingPending: !card && readingPending,
+          cardReceipt: !!card,
+          cardWalletId: card?.walletId,
         }
       : undefined;
   // From a document, the way the person paid the last one is chosen (05 §5).
@@ -513,10 +520,16 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           initialPayment={
             payment === "company" || payment === "cash" || payment === "owner"
               ? payment
-              : (lastPayment?.kind ?? null)
+              : card
+                ? "company"
+                : (lastPayment?.kind ?? null)
           }
           initialCompanyWalletId={
-            lastPayment?.kind === "company" ? lastPayment.walletId : undefined
+            card
+              ? (card.walletId ?? "")
+              : lastPayment?.kind === "company"
+                ? lastPayment.walletId
+                : undefined
           }
         />
       ) : (

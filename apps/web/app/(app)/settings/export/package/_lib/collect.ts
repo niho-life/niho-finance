@@ -4,6 +4,7 @@ import {
   loadFixedAssetRegister,
   loadHandoverDocuments,
   exportInvoiceCsv,
+  exportExpenseReportCsv,
   loadNihoAppSalesHandover,
   type HandoverDocumentRecord,
   type PrismaClient,
@@ -139,6 +140,14 @@ export async function packageBooks(
       description: "請求明細",
       format: HANDOVER_FORMATS.utf8Csv,
       ...invoices,
+    });
+  const expenses = await exportExpenseReportCsv(prisma, basis.year.id);
+  if (expenses.rows)
+    books.entries.push({
+      path: "books/expense-lines.csv",
+      description: "立替精算明細",
+      format: HANDOVER_FORMATS.utf8Csv,
+      ...expenses,
     });
   if (basis.nihoAppSales.length) {
     const paths = new Map(

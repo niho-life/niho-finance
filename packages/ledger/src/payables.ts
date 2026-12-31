@@ -1,4 +1,13 @@
-import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "./date";
+import {
+  getTaxCategory,
+  BOOK_ONLY_PURCHASES,
+  BOOK_ONLY_REASONS,
+  bookOnlyPurchase,
+  INVOICE_SYSTEM_START,
+  STANDARD_TAX_RATE_RULES,
+} from "./tax-categories";
+import { resolveTaxRule, type TaxRateRule } from "./tax";
+import { isCalendarDate, addDays, dateParts, lastDayOfMonth, type CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
 import { SUGGESTED_FEE_LIMIT } from "./simple-entry";
 import { formatYen, type Money } from "./money";
@@ -13,7 +22,6 @@ import {
   type TaxSplit,
 } from "./simple-entry";
 import { descriptionKey, partnerNameKey } from "./suggest";
-import { getTaxCategory } from "./tax-categories";
 import type {
   EntryKind,
   EntryStatus,
@@ -192,10 +200,10 @@ export function payableDueDateProblem(
 // Defaults of the form (25 §4.1)
 // ---------------------------------------------------------------------------
 
-const WITHOUT_INVOICE: Readonly<Record<string, string>> = {
-  purchase_10: "purchase_10_ni",
-  purchase_8r: "purchase_8r_ni",
-};
+const PURCHASE_RATES = [
+  { rate: "10", ordinary: "purchase_10", withoutInvoice: "purchase_10_ni" },
+  { rate: "8", ordinary: "purchase_8r", withoutInvoice: "purchase_8r_ni" },
+] as const;
 
 /**
  * The tax category of a payable's line: without a qualified invoice (no registration number on the
@@ -204,7 +212,68 @@ const WITHOUT_INVOICE: Readonly<Record<string, string>> = {
  */
 export function payableTaxCategoryCode(taxCategoryCode: string, qualifiedInvoice: boolean): string {
   if (qualifiedInvoice) return taxCategoryCode;
-  return WITHOUT_INVOICE[taxCategoryCode] ?? taxCategoryCode;
+  return (
+    PURCHASE_RATES.find((row) => row.ordinary === taxCategoryCode)?.withoutInvoice ??
+    taxCategoryCode
+  );
+}
+
+export type ExpenseTaxRate = "10" | "8" | "none";
+export type ExpenseRegistration = "registered" | "none" | "unknown";
+
+export function expenseTaxRate(code: string): ExpenseTaxRate {
+  const ordinary = bookOnlyPurchase(code)?.ordinaryCode ?? code;
+  return (
+    PURCHASE_RATES.find((row) => row.ordinary === ordinary || row.withoutInvoice === ordinary)
+      ?.rate ?? "none"
+  );
+}
+
+/** Whether 登録番号 decides the tax of the line: not for 対象外 or a 帳簿のみ特例 within its limit. */
+export function expenseNeedsRegistration(input: {
+  taxRate: ExpenseTaxRate;
+  exception: string | null | undefined;
+  amount: bigint;
+}): boolean {
+  if (input.taxRate === "none") return false;
+  const reason = BOOK_ONLY_REASONS.find((row) => row.key === input.exception);
+  return !reason || (reason.limit !== null && input.amount >= reason.limit);
+}
+
+export function expenseTaxCategoryCode(
+  base: string,
+  input: {
+    spentOn: string;
+    taxRate?: ExpenseTaxRate;
+    registration?: ExpenseRegistration;
+    bookOnlyReason?: string | null;
+  },
+  rules: readonly TaxRateRule[] = STANDARD_TAX_RATE_RULES,
+): string | null {
+  const { spentOn, taxRate, registration, bookOnlyReason } = input;
+  if (!taxRate && !registration) return base;
+  const rate = taxRate ?? expenseTaxRate(base);
+  const original = expenseTaxRate(base);
+  if (rate === "none" || original === "none") return rate === original ? base : null;
+  const ordinary = PURCHASE_RATES.find((row) => row.rate === rate)?.ordinary;
+  if (!ordinary) return null;
+  const exception =
+    bookOnlyReason === undefined ? bookOnlyPurchase(base)?.reason.key : bookOnlyReason;
+  const qualified =
+    registration === "registered" ||
+    (registration !== "none" && !PURCHASE_RATES.some((row) => row.withoutInvoice === base));
+  const code =
+    exception && spentOn >= INVOICE_SYSTEM_START
+      ? BOOK_ONLY_PURCHASES.find(
+          (row) => row.ordinaryCode === ordinary && row.reason.key === exception,
+        )?.code
+      : payableTaxCategoryCode(ordinary, qualified || spentOn < INVOICE_SYSTEM_START);
+  if (!code || !isCalendarDate(spentOn)) return null;
+  try {
+    return resolveTaxRule(code, spentOn, rules)?.ratePercent === Number(rate) ? code : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

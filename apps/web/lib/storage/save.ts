@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  isStagedUpload,
+  removeIfUnregistered,
   findDocumentBySha256,
   getDocumentDetail,
   keepStagedDocument,
@@ -16,7 +18,7 @@ import {
   type DocumentSource,
   type Money,
 } from "@niho-finance/ledger";
-import { getDocumentStorage } from "./index";
+import { getDocumentStorage, getEvidenceStorages } from "./index";
 import { newDocumentKey } from "./keys";
 import { matchesDeclaredMime, sniffDocumentMime } from "./mime";
 import type { DocumentStorage } from "./types";
@@ -91,7 +93,13 @@ export interface SavedDocument {
 export async function saveBytesAsDocument(
   db: Db,
   input: SaveBytesAsDocumentInput,
-  options: { actor: string; storage?: DocumentStorage; now?: Date; outgoing?: boolean },
+  options: {
+    actor: string;
+    storage?: DocumentStorage;
+    now?: Date;
+    outgoing?: boolean;
+    expenseUploaderId?: string;
+  },
 ): Promise<SavedDocument> {
   const { bytes, mime: declared, ...items } = input;
   const mime = normalizeDocumentMime(declared, input.originalName);
@@ -112,19 +120,35 @@ export async function saveBytesAsDocument(
   const sha256 = sha256Hex(bytes);
   const existing = await findDocumentBySha256(db, sha256);
   if (existing) {
-    await keepStagedDocument(db, existing.id);
+    if (!options.expenseUploaderId) await keepStagedDocument(db, existing.id);
     const document = await getDocumentDetail(db, existing.id);
     if (document) return { documentId: document.id, duplicate: true, document };
   }
 
-  const storage = options.storage ?? getDocumentStorage();
+  const staging =
+    options.expenseUploaderId && !options.storage && isStagedUpload({ ...items, mime })
+      ? getEvidenceStorages().staging
+      : null;
+  const storage = staging ?? options.storage ?? getDocumentStorage();
   const key = newDocumentKey(mime, options.now);
   await storage.write(key, bytes, mime);
-  const { document, duplicate } = await registerDocument(
-    db,
-    { ...items, storageKey: key, sha256, mime, byteSize: bytes.byteLength },
-    { actor: options.actor, outgoing: options.outgoing },
-  );
-  if (duplicate) await keepStagedDocument(db, document.id);
-  return { documentId: document.id, duplicate, document };
+  let registered = false;
+  try {
+    const { document, duplicate } = await registerDocument(
+      db,
+      { ...items, storageKey: key, sha256, mime, byteSize: bytes.byteLength },
+      {
+        actor: options.actor,
+        outgoing: options.outgoing,
+        expenseUploaderId: options.expenseUploaderId,
+        ...(staging ? { staging: "staged" as const } : {}),
+      },
+    );
+    registered = !duplicate;
+    if (duplicate && !options.expenseUploaderId) await keepStagedDocument(db, document.id);
+    return { documentId: document.id, duplicate, document };
+  } finally {
+    if (staging && !registered)
+      await removeIfUnregistered(db, key, () => staging.remove(key)).catch(() => {});
+  }
 }
