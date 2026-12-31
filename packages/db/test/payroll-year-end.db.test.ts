@@ -1062,7 +1062,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       );
       expect(originalPayout).toBeDefined();
       const bank = await tx.wallet.findFirst({
-        where: { isActive: true, kind: "bank" },
+        where: { isActive: true, kind: "bank", name: "架空銀行 普通" },
         select: { id: true },
       });
       if (!bank || !originalPayout) throw new Error("scenario needs a bank and the officer payout");
