@@ -105,6 +105,7 @@ export async function previewMonthlyCloseAction(
     ]);
     const pendingChecks =
       review.statements +
+      review.statementGaps +
       review.evidence +
       review.waiting +
       review.originals +

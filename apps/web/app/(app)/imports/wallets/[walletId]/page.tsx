@@ -1,6 +1,7 @@
 import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   getStripeAccountLink,
+  getStatementSource,
   listImportableWallets,
   listWallets,
   type StripeAccountLinkSettings,
@@ -19,6 +20,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { countsText, firstLine, formatJapanDate } from "../../_lib/format";
 import { csvFormatOptions, isCsvFormatKey, isCsvWalletKind } from "../../_lib/labels";
 import { ImporterForm } from "./importer-form";
+import { StatementSourceForm } from "./statement-source-form";
 import { NihoAppLinkForm } from "./niho-app-link-form";
 import { StripeLinkActions, StripeLinkForm } from "./stripe-forms";
 
@@ -191,6 +193,7 @@ export default async function WalletImportSettingsPage({
     );
   }
 
+  const source = csvWallet ? await getStatementSource(prisma, wallet.id) : null;
   const saved = importable?.importer ?? null;
   const importer = isCsvFormatKey(saved) ? saved : null;
   const formats = csvFormatOptions()
@@ -218,6 +221,11 @@ export default async function WalletImportSettingsPage({
             importer={importer}
             config={importable?.importerConfig ?? null}
           />
+        </Section>
+      )}
+      {source && (
+        <Section id="statement-source" title="明細の取り寄せ">
+          <StatementSourceForm walletId={wallet.id} {...source} />
         </Section>
       )}
       {showNihoApp && (wallet.kind === "cash" || wallet.kind === "other") && (

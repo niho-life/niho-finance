@@ -53,6 +53,7 @@ import { ACTION_EVIDENCE_WHERE, findRecordedPayments } from "./documents";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { expenseEvidenceProblem } from "./evidence-review";
 import { listExpenseWaits } from "./expense-waits";
+import { formatStatementGap, listStatementCoverage } from "./statement-gaps";
 import { invoicePaymentStart } from "@niho-finance/ledger";
 import { listActionInvoices } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
@@ -359,6 +360,7 @@ export async function loadActionCenter(
     recurringEntries,
     dueOriginals,
     contractActions,
+    coverage,
   ] = await Promise.all([
     db.walletTransaction.findMany({
       where: PENDING_STATEMENT_WORK_WHERE,
@@ -495,6 +497,7 @@ export async function loadActionCenter(
       },
     }),
     listServiceContractActions(db, today),
+    listStatementCoverage(db, today),
   ]);
   const waitingLines = new Map<string, typeof waits>();
   for (const row of waits) {
@@ -1296,7 +1299,23 @@ export async function loadActionCenter(
           : { calendarId: item.id, href: "/closing?tab=deadlines" }),
     });
   }
+  const gaps = new Map(coverage.map(({ walletId, gap }) => [walletId, gap]));
   for (const wallet of wallets) {
+    const gap = gaps.get(wallet.id);
+    if (gap) {
+      items.push({
+        key: `statement-gap:${wallet.id}`,
+        kind: "problem",
+        category: "record",
+        date: null,
+        title: wallet.name,
+        detail: formatStatementGap(gap, today),
+        status: "明細の取り込み待ち",
+        tone: "warn",
+        label: "明細を取り込む",
+        href: "/imports",
+      });
+    }
     if (wallet.kind === "bank" && wallet.bankApiStatus === "reauth_required") {
       items.push({
         key: `bank:${wallet.id}`,

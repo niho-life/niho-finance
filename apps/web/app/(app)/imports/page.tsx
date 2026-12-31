@@ -1,21 +1,26 @@
 import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   listImportableWallets,
+  listStatementSources,
+  todayInJapan,
+  formatStatementGap,
+  type StatementCoverage,
   listImportBatches,
   type ImportableWallet,
   type ImportBatchSummary,
 } from "@niho-finance/db";
-import { WALLET_KIND_LABELS } from "@niho-finance/ledger";
+import { formatMonthDay, WALLET_KIND_LABELS, type CalendarDate } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
-import { ButtonLink } from "@/components/ui/button";
+import { buttonClass, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { RowLink } from "./_components/row-link";
+import { StatementNoneButton } from "./_components/statement-none-button";
 import { SyncButton } from "./_components/sync-button";
 import { firstLine, importSourceLabel } from "./_lib/format";
 import { importerLabel } from "./_lib/labels";
@@ -23,7 +28,7 @@ import { importerLabel } from "./_lib/labels";
 export const metadata: Metadata = { title: "明細の取込" };
 
 const WALLET_COLUMNS = {
-  columns: "minmax(0,1.2fr) 72px minmax(0,1.3fr) minmax(0,1.1fr) 132px 72px",
+  columns: "minmax(0,1.2fr) minmax(0,0.9fr) minmax(0,1.7fr) 198px 54px",
   mobileColumns: "minmax(0,1fr) auto",
 };
 
@@ -65,8 +70,17 @@ function LastImport({ wallet }: { wallet: ImportableWallet }) {
   );
 }
 
-/** 操作: CSV を取り込む (bank / card / other), 同期 or 接続する (Stripe). */
-function WalletAction({ wallet }: { wallet: ImportableWallet }) {
+type StatementSource = Awaited<ReturnType<typeof listStatementSources>>[number];
+
+function WalletAction({
+  wallet,
+  source,
+  today,
+}: {
+  wallet: ImportableWallet;
+  source: StatementSource | undefined;
+  today: CalendarDate;
+}) {
   if (wallet.nihoApp) {
     return <SyncButton walletId={wallet.id} walletName={wallet.name} source="nihoApp" />;
   }
@@ -78,10 +92,36 @@ function WalletAction({ wallet }: { wallet: ImportableWallet }) {
     );
   }
   if (!wallet.stripe) {
+    const gap = source?.coverage?.gap;
     return (
-      <ButtonLink href={`/imports/csv?wallet=${wallet.id}`} size="sm">
-        CSV を取り込む
-      </ButtonLink>
+      <>
+        {source?.statementUrl ? (
+          <a
+            href={source.statementUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`${wallet.name}の明細のページを開く（新しいタブ）`}
+            className={buttonClass({ size: "sm", className: "max-md:px-2" })}
+          >
+            明細のページ<span aria-hidden="true">↗</span>
+          </a>
+        ) : gap ? (
+          <ButtonLink
+            href={`/imports/wallets/${wallet.id}#statement-source`}
+            size="sm"
+            className="max-md:px-2"
+          >
+            ページを登録
+          </ButtonLink>
+        ) : null}
+        {gap && (
+          <StatementNoneButton
+            walletId={wallet.id}
+            walletName={wallet.name}
+            through={gap.to ?? today}
+          />
+        )}
+      </>
     );
   }
   if (wallet.stripe.connected) return <SyncButton walletId={wallet.id} walletName={wallet.name} />;
@@ -100,60 +140,92 @@ function SettingsLink({ wallet }: { wallet: ImportableWallet }) {
   );
 }
 
+/** 取込の状況: what is missing, or how far the statements go (12-imports §1.6), then 最終取込. */
+function ImportStatus({
+  wallet,
+  coverage,
+  today,
+}: {
+  wallet: ImportableWallet;
+  coverage: StatementCoverage | null | undefined;
+  today: CalendarDate;
+}) {
+  return (
+    <span className="flex flex-col">
+      {coverage?.gap ? (
+        <span className="font-bold text-warn">
+          {formatStatementGap(coverage.gap, today)}が未取込
+        </span>
+      ) : coverage ? (
+        <span className="num">{formatMonthDay(coverage.through)} まで</span>
+      ) : null}
+      <span className={coverage ? "text-[12px]" : undefined}>
+        <LastImport wallet={wallet} />
+      </span>
+    </span>
+  );
+}
+
 /**
- * PC: 名前・種類・取込形式・最終取込・操作・設定. Phones: 名前 and the action on the first line,
- * 取込形式・最終取込 and 設定 on the second.
+ * PC: 名前（種類）・取込形式・取込の状況・操作・設定. Phones: 名前 and the actions on the first line,
+ * 取込形式・取込の状況 and 設定 on the second.
  */
-function WalletsTable({ wallets }: { wallets: readonly ImportableWallet[] }) {
+function WalletsTable({
+  wallets,
+  sources,
+  today,
+}: {
+  wallets: readonly ImportableWallet[];
+  sources: readonly StatementSource[];
+  today: CalendarDate;
+}) {
+  const byWallet = new Map(sources.map((source) => [source.walletId, source]));
   return (
     <Table label="取り込める口座" minWidth={720}>
       <TableHead {...WALLET_COLUMNS}>
         <Th>名前</Th>
-        <Th>種類</Th>
         <Th>取込形式</Th>
-        <Th>最終取込</Th>
+        <Th>取込の状況</Th>
         <Th />
         <Th />
       </TableHead>
-      {wallets.map((wallet) => (
-        <TableRow key={wallet.id} {...WALLET_COLUMNS}>
-          <Td className="font-bold break-words">
-            {wallet.name}
-            <span className="ml-2 text-[11px] font-normal text-muted md:hidden">
-              {WALLET_KIND_LABELS[wallet.kind]}
-            </span>
-          </Td>
-          <Td sm="hide" className="text-muted">
-            {WALLET_KIND_LABELS[wallet.kind]}
-          </Td>
-          <Td sm="hide" className="truncate">
-            {importerLabel(wallet)}
-          </Td>
-          <Td sm="hide" className="text-[13px]">
-            <LastImport wallet={wallet} />
-          </Td>
-          <Td className="flex justify-end">
-            <WalletAction wallet={wallet} />
-          </Td>
-          <Td sm="hide" className="flex justify-end">
-            <SettingsLink wallet={wallet} />
-          </Td>
-          <span
-            role="cell"
-            data-sm="full"
-            className="flex min-w-0 items-center gap-2 text-[12px] text-muted md:hidden"
-          >
-            {/* Two lines: a format's name alone can fill a 320px row. */}
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate">{importerLabel(wallet)}</span>
-              <span className="truncate">
-                <LastImport wallet={wallet} />
+      {wallets.map((wallet) => {
+        const source = byWallet.get(wallet.id);
+        const status = <ImportStatus wallet={wallet} coverage={source?.coverage} today={today} />;
+        return (
+          <TableRow key={wallet.id} {...WALLET_COLUMNS}>
+            <Td className="font-bold break-words">
+              {wallet.name}
+              <span className="ml-2 inline-block text-[11px] font-normal text-muted md:ml-0 md:block md:text-[12px]">
+                {WALLET_KIND_LABELS[wallet.kind]}
               </span>
+            </Td>
+            <Td sm="hide" className="truncate">
+              {importerLabel(wallet)}
+            </Td>
+            <Td sm="hide" className="text-[13px]">
+              {status}
+            </Td>
+            <Td className="flex justify-end gap-1">
+              <WalletAction wallet={wallet} source={source} today={today} />
+            </Td>
+            <Td sm="hide" className="justify-end md:flex">
+              <SettingsLink wallet={wallet} />
+            </Td>
+            <span
+              role="cell"
+              data-sm="full"
+              className="flex min-w-0 items-center gap-2 text-[12px] text-muted md:hidden"
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate">{importerLabel(wallet)}</span>
+                {status}
+              </span>
+              <SettingsLink wallet={wallet} />
             </span>
-            <SettingsLink wallet={wallet} />
-          </span>
-        </TableRow>
-      ))}
+          </TableRow>
+        );
+      })}
     </Table>
   );
 }
@@ -241,7 +313,12 @@ function HistoryTable({ batches }: { batches: readonly ImportBatchSummary[] }) {
 export default async function ImportsPage() {
   const prisma = await db();
   const enabled = isNihoAppEnabled();
-  const wallets = (await listImportableWallets(prisma, { includeCash: true })).filter(
+  const today = todayInJapan();
+  const [importable, sources] = await Promise.all([
+    listImportableWallets(prisma, { includeCash: true }),
+    listStatementSources(prisma, today),
+  ]);
+  const wallets = importable.filter(
     (wallet) => enabled || wallet.kind !== "cash" || wallet.nihoApp,
   );
   const batches = await listImportBatches(prisma, { limit: 20 });
@@ -266,7 +343,7 @@ export default async function ImportsPage() {
           口座
         </h2>
         {wallets.length > 0 ? (
-          <WalletsTable wallets={wallets} />
+          <WalletsTable wallets={wallets} sources={sources} today={today} />
         ) : (
           <EmptyState
             title="取り込める口座がありません"

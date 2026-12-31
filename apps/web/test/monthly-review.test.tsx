@@ -10,6 +10,7 @@ vi.mock("@niho-finance/db", async (actual) => ({
   ...(await actual<typeof Db>()),
   loadMonthlyReview: vi.fn().mockResolvedValue({
     statements: 0,
+    statementGaps: 0,
     evidence: 0,
     waiting: 0,
     originals: 0,
@@ -55,6 +56,19 @@ it("shows two completed rows for the monthly close", async () => {
   );
   expect(host.textContent).toContain("設定 › 会計期間");
   expect(host.textContent).not.toContain("月次の決算整理");
+});
+
+it("記録の未完了に取込待ちの口座を数え、取込へ案内する", async () => {
+  const review = vi.mocked(loadMonthlyReview);
+  const baseline = await review({} as Db.Db, "2026-12-01", "2026-12-31", "2027-01-01");
+  review.mockResolvedValueOnce({ ...baseline, statementGaps: 2, statements: 1 });
+  const html = renderToStaticMarkup(
+    await MonthlyReview({ params: { month: "2026-12" }, canRecord: true }),
+  );
+  const host = document.createElement("div");
+  host.innerHTML = html;
+  expect(host.querySelector("summary")?.textContent).toBe("3 件を確認する");
+  expect(host.querySelector('a[href="/imports"]')?.textContent).toBe("明細の取り込み 2 口座");
 });
 
 it("does not show a monthly close control to a viewer", async () => {

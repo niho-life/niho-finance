@@ -1608,6 +1608,23 @@ export const walletImporterInputSchema = z.object({
 export type WalletImporterInput = z.input<typeof walletImporterInputSchema>;
 export type ParsedWalletImporterInput = z.output<typeof walletImporterInputSchema>;
 
+const statementUrlMessage = "https で始まる URL を入力してください";
+export const statementSourceInputSchema = z.object({
+  walletId: idField("口座"),
+  statementUrl: fromText("明細のページ", (text): Conversion<string | null> => {
+    if (text === "") return ok(null);
+    if (text.length > 500 || !/^https:\/\/[^/\\\s]+/iu.test(text) || /[\s\\]/u.test(text)) {
+      return problem(statementUrlMessage);
+    }
+    const url = URL.parse(text);
+    if (!url || url.protocol !== "https:" || url.username || url.password) {
+      return problem(statementUrlMessage);
+    }
+    return ok(text);
+  }),
+  statementReminder: z.boolean(),
+});
+
 const STRIPE_ACCOUNT_ID_PATTERN = /^acct_[A-Za-z0-9]{8,64}$/;
 /**
  * The environment variables a Stripe key may be read from (12-imports §4.1): only names under

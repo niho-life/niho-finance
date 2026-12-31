@@ -934,6 +934,9 @@ model Wallet {
   importer             String?
   /// Column mapping of the generic CSV format (`GenericCsvConfig`), when `importer` is `generic`
   importerConfig       Json?      @map("importer_config")
+  statementUrl         String?    @map("statement_url")
+  statementReminder    Boolean    @default(true) @map("statement_reminder")
+  statementNoneThrough DateTime?  @map("statement_none_through") @db.Date
   defaultSegmentId     String?    @map("default_segment_id")
   /// Balance on the statement at `openingBalanceDate` (a wallet that existed before the books)
   openingBalanceDate   DateTime?  @map("opening_balance_date") @db.Date
