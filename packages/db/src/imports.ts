@@ -9,9 +9,10 @@ import {
   CSV_FORMAT_KEYS,
   CSV_FORMAT_LABELS,
   CSV_FORMATS,
-  decodeCsvBytes,
+  readStatementTable,
+  zenginAccountTables,
+  statementSource,
   detectCsvFormat,
-  detectDelimiter,
   directionValuesOf,
   findUnmappedDirection,
   guessGenericColumns,
@@ -19,7 +20,6 @@ import {
   knownDirectionValues,
   matchExistingLines,
   rowNumberOf,
-  parseCsvTable,
   parseStatement,
   sha256Hex,
   type CsvEncoding,
@@ -208,7 +208,7 @@ const DEFAULT_BATCH_LIMIT = 20;
 const MAX_BATCH_LIMIT = 200;
 
 const IMPORTABLE_WALLET_KINDS = ["bank", "card", "stripe", "other"] as const;
-const CSV_WALLET_KINDS: readonly WalletKind[] = ["bank", "card", "other"];
+export const CSV_WALLET_KINDS: readonly WalletKind[] = ["bank", "card", "other"];
 
 const NO_WALLET = "口座が見つかりません。画面を読み込み直してください";
 const NOT_CSV_WALLET = "この口座は取り込めません。銀行・カード・その他の口座を選んでください";
@@ -403,12 +403,12 @@ export async function getImportBatch(db: Db, id: string): Promise<ImportBatchDet
 // Formats of CSV wallets
 // ---------------------------------------------------------------------------
 
-function isCsvFormatKey(value: string | null): value is CsvFormatKey {
+export function isCsvFormatKey(value: string | null): value is CsvFormatKey {
   return value !== null && (CSV_FORMAT_KEYS as readonly string[]).includes(value);
 }
 
 /** A bank / card / other wallet that is active; anything else cannot import a CSV. */
-async function loadCsvWallet(db: Db, walletId: string): Promise<Wallet> {
+export async function loadCsvWallet(db: Db, walletId: string): Promise<Wallet> {
   const wallet = await db.wallet.findUnique({ where: { id: walletId } });
   if (!wallet) throw new SettingsError(NO_WALLET, { field: "walletId" });
   if (!CSV_WALLET_KINDS.includes(wallet.kind)) {
@@ -484,6 +484,8 @@ export async function updateWalletImporter(
 ): Promise<ImportableWallet> {
   const data = walletImporterInputSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    // An import reads the format it decided on once more: it must not change in between.
+    await lockCsvImport(tx);
     const wallet = await loadCsvWallet(tx, data.walletId);
     if (data.importer !== null) assertFormatFitsWallet(data.importer, wallet.kind, "importer");
     if (data.importer === "generic" && data.importerConfig === null) {
@@ -512,14 +514,41 @@ interface CsvReading {
   statement: ParsedStatement | null;
 }
 
+function parseCsvInput(input: CsvImportInput) {
+  if (typeof input.section === "number" && input.section < 0) {
+    throw new SettingsError("ファイルにこの口座の明細がありません", { field: "section" });
+  }
+  return csvImportInputSchema.parse(input);
+}
+
+export function readCsvSections(bytes: Uint8Array, section?: number) {
+  const { table, encoding } = readStatementTable(bytes);
+  const tables = zenginAccountTables(table);
+  const hash = sha256Hex(bytes);
+  if (section !== undefined && !tables[section]) {
+    throw new SettingsError("ファイルにこの口座の明細がありません", { field: "section" });
+  }
+  return tables.map((table, index) => ({
+    table,
+    encoding,
+    section: index,
+    sectionCount: tables.length,
+    detectedFormat: detectCsvFormat(table),
+    fileSha256: tables.length === 1 ? hash : sha256Hex(hash + "#" + index),
+  }));
+}
+
 /**
  * Reads the file: the format is the one chosen, else the one saved on the wallet, else the
  * detected one; the generic format uses the chosen mapping, else the saved one.
  */
-function readCsvFile(wallet: Wallet, input: ParsedCsvImportInput): CsvReading {
-  const { text, encoding } = decodeCsvBytes(input.bytes);
-  const table = parseCsvTable(text, detectDelimiter(text));
-  const detectedFormat = detectCsvFormat(table);
+export function readCsvFile(
+  wallet: Wallet,
+  input: Pick<ParsedCsvImportInput, "bytes" | "section" | "format" | "config">,
+  file = readCsvSections(input.bytes, input.section)[input.section]!,
+  detectedStatement?: ParsedStatement | null,
+): CsvReading {
+  const { table, encoding, detectedFormat, fileSha256 } = file;
   const savedFormat = isCsvFormatKey(wallet.importer) ? wallet.importer : null;
   const selected = input.format ?? savedFormat ?? detectedFormat;
   const saved =
@@ -540,9 +569,11 @@ function readCsvFile(wallet: Wallet, input: ParsedCsvImportInput): CsvReading {
   const statement =
     format === null || (format === "generic" && config === null)
       ? null
-      : parseStatement({ table, format, config });
+      : detectedStatement?.format === format
+        ? detectedStatement
+        : parseStatement({ table, format, config });
   return {
-    fileSha256: sha256Hex(input.bytes),
+    fileSha256,
     encoding,
     table,
     detectedFormat,
@@ -561,12 +592,21 @@ export async function storedExternalIds(
   walletId: string,
   externalIds: readonly string[],
 ): Promise<Set<string>> {
-  if (externalIds.length === 0) return new Set();
+  return new Set((await storedStatementBalances(db, walletId, externalIds)).keys());
+}
+
+/** The balances of the lines the wallet has under these external IDs. */
+export async function storedStatementBalances(
+  db: Db,
+  walletId: string,
+  externalIds: readonly string[],
+): Promise<Map<string, Money | null>> {
+  if (externalIds.length === 0) return new Map();
   const rows = await db.walletTransaction.findMany({
     where: { cancelledAt: null, walletId, externalId: { in: [...externalIds] } },
-    select: { externalId: true },
+    select: { externalId: true, balanceAfter: true },
   });
-  return new Set(rows.map((row) => row.externalId));
+  return new Map(rows.map((row) => [row.externalId, row.balanceAfter]));
 }
 
 const apiLineTiesSchema = z.record(z.string(), z.string());
@@ -577,7 +617,7 @@ const apiLineTiesSchema = z.record(z.string(), z.string());
  * from the file's. `ties` (row → line of the API) are kept on the batch, so that a later file with
  * more lines of the same day and amount ties the same row to the same line.
  */
-async function knownStatementLines(
+export async function knownStatementLines(
   db: Db,
   walletId: string,
   rows: readonly WalletTransactionDraft[],
@@ -634,7 +674,7 @@ function slashDate(date: CalendarDate): string {
  * stored line with a balance on or before that date (the last imported on the same day), else
  * the wallet's statement opening balance when it is dated on or before it.
  */
-async function balanceReference(
+export async function balanceReference(
   db: Db,
   wallet: Pick<Wallet, "id" | "openingBalance" | "openingBalanceDate">,
   firstDate: CalendarDate,
@@ -664,7 +704,7 @@ async function balanceReference(
  * `known` (a file overlapping the last one), the junction lies inside the file, whose own
  * continuity `parseStatement` checks. Runs before the lines are inserted.
  */
-async function crossBatchWarnings(
+export async function crossBatchWarnings(
   db: Db,
   wallet: Pick<Wallet, "id" | "openingBalance" | "openingBalanceDate">,
   rows: readonly WalletTransactionDraft[],
@@ -703,7 +743,7 @@ function toPreviewRow(row: WalletTransactionDraft, known: ReadonlySet<string>): 
  * of the file come back for the mapping editor.
  */
 export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<CsvImportPreview> {
-  const data = csvImportInputSchema.parse(input);
+  const data = parseCsvInput(input);
   const wallet = await loadCsvWallet(db, data.walletId);
   const reading = readCsvFile(wallet, data);
   const { statement } = reading;
@@ -780,6 +820,12 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
   };
 }
 
+/** One import at a time: what a file adds depends on what is stored (also taken by bank sync). */
+export async function lockCsvImport(tx: Tx) {
+  await lockCarriedPeriod(tx, "shared");
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('csv_import'))::text`;
+}
+
 /**
  * Imports a CSV file into a bank / card / other wallet in one transaction (12-imports §6.3): the
  * batch (the file's SHA-256 refuses a second import of the same file), the new lines as
@@ -793,11 +839,14 @@ export async function importCsv(
   input: CsvImportInput & { rememberFormat: boolean },
   options: ImportOptions,
 ): Promise<ImportOutcome> {
-  const data = csvImportInputSchema.parse(input);
+  const data = parseCsvInput(input);
   return runInTransaction(db, async (tx) => {
-    await lockCarriedPeriod(tx, "shared");
+    await lockCsvImport(tx);
     const wallet = await loadCsvWallet(tx, data.walletId);
-    const { fileSha256, format, config, statement, unmappedDirection } = readCsvFile(wallet, data);
+    const { table, fileSha256, format, config, statement, unmappedDirection } = readCsvFile(
+      wallet,
+      data,
+    );
     if (unmappedDirection || statement?.directionError) {
       throw new SettingsError(statement?.directionError ?? "入金と出金の区分の列を選んでください", {
         field: "config.columns.direction",
@@ -837,6 +886,7 @@ export async function importCsv(
           importer: format,
           originalName: data.fileName,
           fileSha256,
+          sourceKey: statementSource(table, format, config)?.key ?? null,
           fileBytes: Buffer.from(data.bytes),
           periodFrom: statement.period ? toDbDate(statement.period.from) : null,
           periodTo: statement.period ? toDbDate(statement.period.to) : null,
@@ -865,7 +915,7 @@ export async function importCsv(
         duplicateCount: rows.length - created.length,
         warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
       },
-      omit: { fileBytes: true },
+      omit: { fileBytes: true, sourceKey: true },
     });
     if (data.rememberFormat) await saveWalletImporter(tx, wallet, format, config, options);
     await finishImportBatch(
@@ -956,7 +1006,7 @@ export async function assertStatementDate(tx: Tx, date: Date) {
   if (period?.includes(day)) throw new SettingsError(period.notice);
 }
 
-async function filterCarriedStatements(db: Db, drafts: readonly WalletTransactionDraft[]) {
+export async function filterCarriedStatements(db: Db, drafts: readonly WalletTransactionDraft[]) {
   const period = await carriedPeriod(db);
   const rows = drafts.filter((row) => !period?.includes(row.txnDate));
   const carriedCount = drafts.length - rows.length;

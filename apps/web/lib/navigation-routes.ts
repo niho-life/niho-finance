@@ -134,10 +134,11 @@ export function legacyNavigationTarget(url: URL): URL | null {
     return setTab(target(url, "/closing"), "deadlines");
   }
 
-  if (path === "/imports") {
+  if (path === "/imports" || path === "/imports/csv" || path === "/books/statements/imports/csv") {
     const result = target(url, "/books");
     result.searchParams.set("tab", "statements");
     result.searchParams.set("action", "import");
+    if (path !== "/imports") result.searchParams.delete("wallet");
     return result;
   }
   if (path.startsWith("/imports/")) {

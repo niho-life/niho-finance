@@ -166,6 +166,7 @@ describe("csvImportInputSchema", () => {
       walletId: "w1",
       fileName: "明細.csv",
       bytes,
+      section: 0,
       format: null,
       config: null,
       rememberFormat: true,

@@ -50,7 +50,7 @@ import {
   finishImportBatch,
   getImportBatch,
   insertWalletTransactions,
-  lockCarriedPeriod,
+  lockCsvImport,
   storedExternalIds,
   type ImportBatchSummary,
   type ImportOptions,
@@ -1123,7 +1123,8 @@ export async function syncBankWallet(
   const baseDate = isCalendarDate(fetched.baseDate) ? fetched.baseDate : period.to;
   const nextThrough = syncedThrough !== null && syncedThrough > baseDate ? syncedThrough : baseDate;
   return runInTransaction(db, async (tx) => {
-    await lockCarriedPeriod(tx, "shared");
+    // The same lock as a CSV import: the lines of both are told apart by reading what is stored.
+    await lockCsvImport(tx);
     // The lines were fetched for `accountId`. A connect or a disconnect (another tab, the job) may
     // have changed the wallet's link while the bank answered: under the same lock as those, store
     // nothing unless the wallet is still connected to that account, so another account's lines

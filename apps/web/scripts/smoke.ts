@@ -226,6 +226,8 @@ async function verifyRole(
       }
       if (status !== 200 || (denied && pattern !== "/forbidden"))
         throw new Error(`画面が開けません (HTTP ${status}, ${path})`);
+      if (pattern === "/imports/csv" && path !== "/books" && path !== "/imports")
+        throw new Error("明細の取込へ移動しませんでした。");
       if (role === "employee" && pattern === "/" && !path.startsWith("/me"))
         throw new Error("ホームから本人画面へ移動しませんでした。");
     } catch (error) {

@@ -1,5 +1,6 @@
 import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
+  MAX_CSV_FILE_BYTES,
   listImportableWallets,
   listImportBatches,
   type ImportableWallet,
@@ -15,10 +16,11 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { StatementIntake } from "./_components/statement-intake";
 import { RowLink } from "./_components/row-link";
 import { SyncButton } from "./_components/sync-button";
 import { firstLine, importSourceLabel } from "./_lib/format";
-import { importerLabel } from "./_lib/labels";
+import { csvFormatOptions, importerLabel, isCsvFormatKey, isCsvWalletKind } from "./_lib/labels";
 
 export const metadata: Metadata = { title: "明細の取込" };
 
@@ -261,6 +263,22 @@ export default async function ImportsPage() {
           </Link>
         }
       />
+      {wallets.some((wallet) => isCsvWalletKind(wallet.kind)) && (
+        <StatementIntake
+          maxBytes={MAX_CSV_FILE_BYTES}
+          formats={csvFormatOptions()}
+          wallets={wallets
+            .filter((wallet) => isCsvWalletKind(wallet.kind))
+            .map((wallet) => ({
+              id: wallet.id,
+              name: wallet.name,
+              kind: wallet.kind,
+              kindLabel: WALLET_KIND_LABELS[wallet.kind],
+              importer: isCsvFormatKey(wallet.importer) ? wallet.importer : null,
+              config: wallet.importerConfig,
+            }))}
+        />
+      )}
       <section aria-labelledby="imports-wallets" className="mb-8">
         <h2 id="imports-wallets" className="mb-2 text-[15px] font-extrabold">
           口座

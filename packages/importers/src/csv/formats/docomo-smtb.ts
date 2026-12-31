@@ -49,10 +49,14 @@ function readAmounts(cells: readonly string[]): Amount {
   };
 }
 
+export function docomoHeaderIndex(table: string[][]): number {
+  return findHeaderRow(table, isHeader);
+}
+
 function parse(table: string[][]): ParsedStatement {
   const rows: WalletTransactionDraft[] = [];
   const failures: RowFailure[] = [];
-  const headerIndex = findHeaderRow(table, isHeader);
+  const headerIndex = docomoHeaderIndex(table);
   if (headerIndex < 0) {
     failures.push(...missingHeaderFailures(table, HEADER));
   } else {
@@ -106,6 +110,6 @@ export const docomoSmtb: CsvFormat = {
   key: "docomo_smtb",
   label: "ドコモ SMTB ネット銀行（旧 住信 SBI ネット銀行）",
   walletKinds: ["bank"],
-  detect: (table) => findHeaderRow(table, isHeader) >= 0,
+  detect: (table) => docomoHeaderIndex(table) >= 0,
   parse: (table) => parse(table),
 };

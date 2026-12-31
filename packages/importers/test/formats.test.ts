@@ -1,3 +1,4 @@
+import { ZENGIN_HEADER } from "./support/fixtures";
 import { describe, expect, it } from "vitest";
 import {
   CSV_FORMAT_LABELS,
@@ -25,9 +26,6 @@ function zenginData(cells: Record<number, string>): string {
   return row.join(",");
 }
 
-const ZENGIN_HEADER =
-  "1,03,0,081201,081101,081130,9999,ﾃｽﾄｷﾞﾝｺｳ,999,ﾃｽﾄｼﾃﾝ,1,1234567,ｶ)ﾃｽﾄｶｲｼｬ,1,1000";
-
 describe("CSV_FORMATS", () => {
   it("lists the formats in the order of the select and of detection", () => {
     expect(CSV_FORMATS.map((format) => format.key)).toEqual<CsvFormatKey[]>([
@@ -45,7 +43,7 @@ describe("CSV_FORMATS", () => {
 
   it("names every format and the wallets it applies to", () => {
     expect(CSV_FORMAT_LABELS).toEqual({
-      gmo_aozora_zengin: "GMO あおぞらネット銀行 全銀 CSV",
+      gmo_aozora_zengin: "全銀形式（銀行の入出金明細）",
       docomo_smtb: "ドコモ SMTB ネット銀行（旧 住信 SBI ネット銀行）",
       rakuten_card: "楽天カード（e-NAVI）",
       generic: "汎用",
@@ -153,7 +151,7 @@ describe("GMO あおぞら 全銀", () => {
 
   it("makes the balances negative when the header and trailer say 貸越", () => {
     const statement = parse(
-      ZENGIN_HEADER.replace(/,1,1000$/, ",2,1000"),
+      ZENGIN_HEADER.replace(/,1,0,1000,$/, ",2,0,1000,"),
       zenginData({ 4: "2", 6: "500" }),
       "8,0,0,1,500,2,1500",
       "9",
@@ -183,7 +181,7 @@ describe("GMO あおぞら 全銀", () => {
   it("warns about a header or trailer it cannot read", () => {
     expect(
       parse("1,03,0,081201,081101,081130", zenginData({}), "8,1,1000,0,0,1,1000").warnings,
-    ).toEqual(["1 行目のヘッダの列が足りません（15 列が要ります）"]);
+    ).toEqual(["1 行目のヘッダの列が足りません（17 列が要ります）"]);
     expect(parse(ZENGIN_HEADER, zenginData({}), "8,x,1000,0,0,1,2000").warnings).toEqual([
       "3 行目のトレーラの件数・合計・取引後残高が読めません",
     ]);
@@ -279,15 +277,18 @@ describe("楽天カード", () => {
       HEADER,
       "2026/11/01,テストカフェ,本人,,1200,0,1200",
       ",合計,,,1200,0,1200",
+      ",※ご利用内容のお知らせ,,,,,",
       "2026/11/41,不正な日付,本人,1回払い,100,0,100",
       "2026/11/02,金額なし,本人,1回払い,,0,",
       "2026/11/03,短い,本人",
+      ",日付なしの店,本人,1回払い,500,0,500",
     );
     expect(statement.rows.map((row) => [row.amount, row.category])).toEqual([[-1200n, null]]);
     expect(statement.failures.map(({ rowNumber, reason }) => [rowNumber, reason])).toEqual([
-      [4, "日付が読めません"],
-      [5, "金額が読めません"],
-      [6, "列が足りません（5 列が要ります）"],
+      [5, "日付が読めません"],
+      [6, "金額が読めません"],
+      [7, "列が足りません（5 列が要ります）"],
+      [8, "日付が読めません"],
     ]);
   });
 });

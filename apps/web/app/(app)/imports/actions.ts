@@ -5,6 +5,10 @@ import {
   removeNihoAppWalletLink,
   saveNihoAppWalletLink,
   importCsv,
+  inspectStatementFile,
+  intakeStatementFile,
+  type StatementInspection,
+  type ImportOutcome,
   cancelImportBatch,
   settleAfterImport,
   MAX_CSV_FILE_BYTES,
@@ -14,7 +18,6 @@ import {
   SettingsError,
   syncStripeWallet,
   updateWalletImporter,
-  type CsvImportInput,
   type CsvImportPreview,
   type StripeAccountLinkInput,
   type WalletImporterInput,
@@ -27,7 +30,13 @@ import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { keepImportFileAsDocument } from "@/lib/documents/import-evidence";
 import { runNihoAppSync } from "@/lib/niho-app/sync";
-import type { CsvImported, CsvPreviewView, StripeSyncView } from "./_lib/types";
+import type {
+  CsvImported,
+  CsvPreviewView,
+  StripeSyncView,
+  StatementInspectionView,
+  StatementIntakeView,
+} from "./_lib/types";
 
 /*
  * Server Actions of /imports (12-imports §1, §4.4). The repository validates every input with its
@@ -77,7 +86,7 @@ function configValue(formData: FormData): unknown {
 }
 
 /** walletId, file, format ("" = the saved or detected format) and config of the CSV form. */
-async function csvInput(formData: FormData): Promise<CsvImportInput> {
+async function csvInput(formData: FormData) {
   const file = formData.get("file");
   if (!(file instanceof File)) {
     throw new SettingsError("ファイルを選んでください", { field: "file" });
@@ -86,7 +95,9 @@ async function csvInput(formData: FormData): Promise<CsvImportInput> {
     throw new SettingsError("ファイルが大きすぎます（10 MB まで）", { field: "file" });
   }
   const format = textValue(formData, "format").trim();
+  const section = z.coerce.number().int().nonnegative().parse(textValue(formData, "section"));
   return {
+    section,
     walletId: textValue(formData, "walletId"),
     fileName: file.name,
     bytes: new Uint8Array(await file.arrayBuffer()),
@@ -146,6 +157,72 @@ function toPreviewView(preview: CsvImportPreview): CsvPreviewView {
 
 // CSV ------------------------------------------------------------------------
 
+function inspectionView({ imported, ...inspection }: StatementInspection): StatementInspectionView {
+  return {
+    ...inspection,
+    imported: imported ? { ...imported, executedAt: imported.executedAt.toISOString() } : null,
+  };
+}
+
+async function statementInput(formData: FormData) {
+  const { bytes, fileName, walletId, section } = await csvInput(formData);
+  return {
+    bytes,
+    fileName,
+    walletId: walletId || null,
+    section: formData.has("section") ? section : undefined,
+  };
+}
+
+export async function inspectStatementFileAction(
+  formData: FormData,
+): Promise<ActionResult<StatementInspectionView[]>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () =>
+    (await inspectStatementFile(prisma(), await statementInput(formData))).map(inspectionView),
+  );
+}
+
+async function keepStatement(
+  outcome: ImportOutcome,
+  input: { bytes: Uint8Array; fileName: string },
+): Promise<CsvImported> {
+  const { batchId, importedCount, duplicateCount } = outcome;
+  if (batchId === null) throw new Error("importCsv returned no batch");
+  await keepImportFileAsDocument(
+    prisma(),
+    {
+      batchId,
+      bytes: input.bytes,
+      fileName: input.fileName,
+    },
+    await by(),
+  );
+  return { batchId, importedCount, duplicateCount };
+}
+
+export async function intakeStatementFileAction(
+  formData: FormData,
+): Promise<ActionResult<StatementIntakeView>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return attempt(async () => {
+    const input = await statementInput(formData);
+    const { inspection, outcome } = await intakeStatementFile(
+      prisma(),
+      { ...input, section: input.section ?? 0 },
+      {
+        ...(await by()),
+        afterImport: settleAfterImport,
+      },
+    );
+    const saved = outcome ? await keepStatement(outcome, input) : null;
+    if (saved) revalidatePath("/", "layout");
+    return { inspection: inspectionView(inspection), outcome: saved };
+  });
+}
+
 /** プレビュー: reads the file and writes nothing (no revalidation). */
 export async function previewCsvImportAction(
   formData: FormData,
@@ -183,21 +260,9 @@ export async function importCsvAction(formData: FormData): Promise<ActionResult<
         // 取込時の自動登録 (15 §11): the new lines an `autoPost` rule wins are settled in the import.
         { ...(await by()), afterImport: settleAfterImport },
       );
-      // A CSV import always records its batch; without one there is nothing to open.
-      if (outcome.batchId === null) throw new Error("importCsv returned no batch");
-      // The file is electronic transaction data: kept as a 明細書 document (S6, 13 §9).
-      await keepImportFileAsDocument(
-        prisma(),
-        {
-          batchId: outcome.batchId,
-          bytes: input.bytes,
-          fileName: typeof input.fileName === "string" ? input.fileName : null,
-        },
-        await by(),
-      );
-      return outcome.batchId;
+      return keepStatement(outcome, input);
     },
-    (batchId) => ({ batchId }),
+    (saved) => saved,
   );
 }
 
