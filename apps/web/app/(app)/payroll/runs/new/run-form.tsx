@@ -4,6 +4,7 @@ import type { PremiumTiming, ProrationMode } from "@niho-finance/payroll";
 import { formatYen, parseYenInput } from "@niho-finance/ledger";
 import { INSURANCE_SETTINGS_REQUIRED, PREMIUM_TIMING_LABELS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
+import { COMMUTE_UNSET_WARNING } from "../../employees/wage-values";
 import { Fragment, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -42,6 +43,7 @@ export interface RunEmployee {
   kind: keyof typeof WORKER_KIND_LABELS;
   /** Coverage in the draft's premium month (before the first calculation comes back). */
   coverageNotes: string[];
+  commuteUnset?: boolean;
 }
 
 type AllowanceColumn = { id: string; name: string; fixed: boolean; kind: "payment" | "deduction" };
@@ -480,6 +482,7 @@ export function RunForm({
     const result = rowResults.get(employee.id) ?? null;
     const period = attendance?.periods?.find((p) => p.employeeId === employee.id);
     const source = attendance?.sources.find((s) => s.employeeId === employee.id)?.source;
+    const commute = parseYenInput(result?.commutePay ?? item.autoCommute ?? item.commuteAllowance);
     const notes = result?.coverageNotes ?? employee.coverageNotes;
     const adjusted = isAdjusted(item);
     const adjustmentError =
@@ -560,6 +563,13 @@ export function RunForm({
                 : "通勤手当（円）"
             }
             htmlFor={itemField("commute")}
+            help={
+              employee.commuteUnset && commute !== null && commute > 150000n
+                ? COMMUTE_UNSET_WARNING
+                : result?.taxableCommute
+                  ? `うち課税 ${result.taxableCommute} 円`
+                  : undefined
+            }
             error={itemError(index, "commuteAllowance")}
           >
             {item.autoCommute !== undefined ? (

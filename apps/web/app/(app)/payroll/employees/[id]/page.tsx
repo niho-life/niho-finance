@@ -5,7 +5,7 @@ import {
   todayInJapan,
 } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
-import { ABSENCE_LABELS, EMPLOYMENT_LABELS } from "@niho-finance/payroll";
+import { SHORT_TIME_LABELS, ABSENCE_LABELS, EMPLOYMENT_LABELS } from "@niho-finance/payroll";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ProfileChangeFields } from "@/app/me/profile/change-fields";
@@ -20,7 +20,7 @@ import { EmployeeEditor, type EmployeeRow } from "../employee-sheet";
 import { gradeTool } from "../grade-tool";
 import { STATUS } from "../onboarding/status";
 import { changeProfileAction, searchEmployeeBankAction } from "../profile-changes/actions";
-import { wageDefaults } from "../wage-values";
+import { wageDefaults, commuteDisplay } from "../wage-values";
 
 export const metadata = { title: "従業員" };
 
@@ -76,6 +76,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
     dependents: employee.dependents,
     residentTax: formatYenInput(employee.residentTax),
   };
+  const commute = commuteDisplay(row);
   const insured = employee.socialInsured;
   const health = remuneration ? remuneration.health : employee.healthSmr;
   const pension = remuneration ? remuneration.pension : employee.pensionSmr;
@@ -146,6 +147,11 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               通勤手当{employee.commuteDaily ? "（日額・円）" : "（月額・円）"}
             </dt>
             <dd className="num">{formatAmountDisplay(employee.commuteAllowance)}</dd>
+            {commute && (
+              <dd className={`text-sm break-words ${commute.warning ? "text-danger" : ""}`}>
+                {commute.text}
+              </dd>
+            )}
           </div>
           <div>
             <dt className="text-muted">源泉徴収</dt>
@@ -212,6 +218,12 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
             <dt className="text-muted">社会保険</dt>
             <dd>{joined(insured)}</dd>
           </div>
+          {insured && employee.shortTime !== "regular" && (
+            <div>
+              <dt className="text-muted">短時間の区分</dt>
+              <dd>{SHORT_TIME_LABELS[employee.shortTime]}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-muted">資格取得日</dt>
             <dd>{formatDate(employee.insuredFrom)}</dd>

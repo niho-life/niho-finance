@@ -2304,6 +2304,39 @@ enum PremiumTiming {
 
 /// 従業員 (役員を含む). Personal data is kept minimal: no My Number, address or bank account.
 /// Never deleted: deactivated instead. Changes are in the audit log (employee.create / update).
+enum ShortTimeCategory {
+  regular
+  partTime
+  specified
+}
+
+enum CommuteMethod {
+  unset
+  transit
+  vehicle
+  both
+}
+
+model AssessmentDays {
+  employeeId String   @map("employee_id")
+  payMonth   String   @map("pay_month")
+  days       Decimal  @db.Decimal(3, 1)
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, payMonth])
+  @@map("assessment_days")
+}
+
+model RevisionNotice {
+  employeeId String   @map("employee_id")
+  year       Int
+  month      Int?
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, year])
+  @@map("revision_notice")
+}
+
 model Employee {
   id                String            @id
   /// 表示名 on the payslip and the screens
@@ -2319,6 +2352,12 @@ model Employee {
   basePay           BigInt            @map("base_pay")
   /// 月額または日額の通勤手当
   commuteAllowance  BigInt            @default(0) @map("commute_allowance")
+  shortTime         ShortTimeCategory @default(regular) @map("short_time")
+  commuteMethod     CommuteMethod     @default(unset) @map("commute_method")
+  commuteKm         Decimal           @default(0) @map("commute_km") @db.Decimal(8, 3)
+  commuteFare       BigInt            @default(0) @map("commute_fare")
+  commuteParking    BigInt            @default(0) @map("commute_parking")
+  commuteToll       BigInt            @default(0) @map("commute_toll")
   /// 健康保険・厚生年金の被保険者
   socialInsured     Boolean           @map("social_insured")
   /// 資格取得日: premiums from the month it belongs to (required when socialInsured)
@@ -2341,6 +2380,8 @@ model Employee {
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  assessmentDays        AssessmentDays[]
+  revisionNotices       RevisionNotice[]
   standardRemunerations EmployeeStandardRemuneration[]
   allowances            EmployeeAllowance[]
   yearEndDeclarations   PayrollYearEndDeclaration[]

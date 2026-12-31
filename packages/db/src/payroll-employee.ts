@@ -4,6 +4,8 @@ import {
   dailyCommute,
   type AttendanceInput,
   type WageTerms,
+  type Commuting,
+  type ShortTimeCategory,
   type WorkerKind,
 } from "@niho-finance/payroll";
 import { SettingsError } from "./errors";
@@ -12,7 +14,8 @@ import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import type { Employee } from "./prisma";
 import type { ParsedEmployeeInput } from "./schemas";
 
-export interface EmployeeRecord {
+export interface EmployeeRecord extends Commuting {
+  shortTime: ShortTimeCategory;
   id: string;
   name: string;
   kind: WorkerKind;
@@ -46,6 +49,12 @@ export function toEmployeeRecord(row: Employee): EmployeeRecord {
     payType: row.payType,
     unitPay: row.unitPay,
     dailyWorkMinutes: row.dailyWorkMinutes,
+    shortTime: row.shortTime,
+    commuteMethod: row.commuteMethod,
+    commuteKm: row.commuteKm.toNumber(),
+    commuteFare: row.commuteFare,
+    commuteParking: row.commuteParking,
+    commuteToll: row.commuteToll,
     commuteDaily: row.commuteDaily,
     basePay: row.basePay,
     commuteAllowance: row.commuteAllowance,
@@ -71,6 +80,12 @@ export function employeeData(data: ParsedEmployeeInput) {
     payType: data.payType,
     unitPay: data.unitPay,
     dailyWorkMinutes: data.dailyWorkMinutes,
+    shortTime: data.shortTime,
+    commuteMethod: data.commuteMethod,
+    commuteKm: data.commuteKm ?? undefined,
+    commuteFare: data.commuteFare ?? undefined,
+    commuteParking: data.commuteParking,
+    commuteToll: data.commuteToll,
     commuteDaily: data.commuteDaily,
     basePay: data.basePay,
     commuteAllowance: data.commuteAllowance,

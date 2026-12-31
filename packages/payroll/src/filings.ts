@@ -1,8 +1,75 @@
-import type { Money } from "@niho-finance/ledger";
-import { shiftYearMonth, type YearMonth } from "./month";
+import { dateParts, lastDayOfMonth, type CalendarDate, type Money } from "@niho-finance/ledger";
+import { shiftYearMonth, yearMonthOf, yearMonthParts, type YearMonth } from "./month";
 import { findKenpoTable, findPensionTable } from "./registry";
 import { PayrollTableMissingError } from "./errors";
 import { determineStandardRemuneration, type StandardRemuneration } from "./social-insurance";
+import type { AttendanceInput } from "./attendance";
+
+export const SHORT_TIME_CATEGORIES = ["regular", "partTime", "specified"] as const;
+export type ShortTimeCategory = (typeof SHORT_TIME_CATEGORIES)[number];
+export const SHORT_TIME_LABELS: Record<ShortTimeCategory, string> = {
+  regular: "通常",
+  partTime: "短時間就労者",
+  specified: "特定適用事業所の短時間労働者",
+};
+
+export function paymentBasisDays(
+  payType: "monthly" | "daily" | "hourly",
+  calendarDays: number,
+  attendance:
+    | Pick<AttendanceInput, "scheduledDays" | "absentDays" | "attendedDays" | "paidLeaveDays">
+    | undefined,
+) {
+  if (payType !== "monthly")
+    return attendance ? attendance.attendedDays + attendance.paidLeaveDays : null;
+  return attendance?.absentDays ? attendance.scheduledDays - attendance.absentDays : calendarDays;
+}
+
+/** Calendar days of the pay period that ends on `cutoff` (any closing day). */
+export function periodCalendarDays(cutoff: CalendarDate) {
+  const { year, month, day } = dateParts(cutoff);
+  const last = dateParts(lastDayOfMonth(year, month)).day;
+  if (day === last) return last;
+  const before = yearMonthParts(shiftYearMonth(yearMonthOf(cutoff), -1));
+  return dateParts(lastDayOfMonth(before.year, before.month)).day;
+}
+
+export function assessRemuneration(
+  rows: readonly MonthlyRemuneration[],
+  shortTime: ShortTimeCategory,
+) {
+  // A month joined partway pays less than a month's worth, so it never counts.
+  const months = rows.filter(({ prorated }) => !prorated);
+  const baseDaysMissing = months.some(({ baseDays }) => baseDays === null);
+  const threshold = shortTime === "specified" ? 11 : 17;
+  let used = months.filter(({ baseDays }) => baseDays !== null && baseDays >= threshold);
+  if (shortTime === "partTime" && used.length === 0)
+    used = months.filter(({ baseDays }) => baseDays !== null && baseDays >= 15);
+  const average =
+    baseDaysMissing || !used.length
+      ? null
+      : used.reduce((sum, { total }) => sum + total, 0n) / BigInt(used.length);
+  return {
+    average,
+    used: baseDaysMissing ? [] : used,
+    baseDaysMissing,
+    previous: !baseDaysMissing && !used.length,
+  };
+}
+
+export function assessmentExclusion(
+  year: number,
+  insuredFrom: string | null,
+  leftOn: string | null,
+  revision: number | null,
+  notice: number | null,
+) {
+  if (insuredFrom && insuredFrom >= `${year}-06-01`) return "6 月 1 日以後の資格取得";
+  if (leftOn && leftOn <= `${year}-06-30`) return "6 月 30 日以前の退職";
+  if (revision) return `${revision} 月の随時改定`;
+  if (notice === 8 || notice === 9) return `${notice} 月の随時改定予定の申出`;
+  return null;
+}
 
 export interface MonthlyRemuneration {
   month: YearMonth;
@@ -12,6 +79,10 @@ export interface MonthlyRemuneration {
   health: Money;
   pension: Money;
   prorated: boolean;
+  shortTime?: ShortTimeCategory;
+  corrected?: boolean;
+  /** Offered when `baseDays` is unknown: right for a monthly salary without absences. */
+  suggestedDays?: number | undefined;
 }
 
 export function filingGrade(effective: YearMonth, amount: Money, prefecture: string | null) {
@@ -60,9 +131,10 @@ export function payRevisionCandidate(
   ) {
     return null;
   }
+  const minimum = last.shortTime === "specified" ? 11 : 17;
   if (
     [first, middle, last].some(
-      ({ baseDays, prorated }) => prorated || (baseDays !== null && baseDays < 17),
+      ({ baseDays, prorated }) => prorated || (baseDays !== null && baseDays < minimum),
     ) ||
     [middle, last].some(({ fixed }) => fixed !== first.fixed)
   )
@@ -86,5 +158,10 @@ export function payRevisionCandidate(
     before,
     computed,
     baseDaysMissing: [first, middle, last].some(({ baseDays }) => baseDays === null),
+    months: [first, middle, last].map(({ month, baseDays, suggestedDays }) => ({
+      month,
+      baseDays,
+      suggestedDays,
+    })),
   };
 }

@@ -1073,7 +1073,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     value,
     path,
     [...amounts, "proration", "allowances"],
-    ["attendanceNotes", "attendance", "wage"],
+    ["attendanceNotes", "attendance", "wage", "taxableCommute"],
   );
   const prorationPath = child(path, "proration");
   const proration = record(data.proration, prorationPath, ["mode", "days", "total"]);
@@ -1124,6 +1124,12 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     data.attendance === undefined
       ? undefined
       : attendanceOf(data.attendance, child(path, "attendance"));
+  const taxableCommute =
+    data.taxableCommute === undefined
+      ? 0n
+      : nonNegativeMoney(data.taxableCommute, child(path, "taxableCommute"));
+  if (taxableCommute > read("commutePay") || taxableCommute > read("taxablePay"))
+    fail(child(path, "taxableCommute"), "exceeds the taxable payment");
   const attendanceNotes = data.attendanceNotes;
   if (attendanceNotes !== undefined && !Array.isArray(attendanceNotes))
     fail(child(path, "attendanceNotes"), "is not an array");
@@ -1134,6 +1140,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
       : { wage: readWage(data.wage, child(path, "wage"), attendanceDayLimit(attendance)) }),
     basePay: read("basePay"),
     commutePay: read("commutePay"),
+    taxableCommute,
     taxablePay: read("taxablePay"),
     nonTaxablePay: read("nonTaxablePay"),
     postTaxDeductions: read("postTaxDeductions"),

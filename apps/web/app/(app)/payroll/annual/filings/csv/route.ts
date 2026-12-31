@@ -22,6 +22,7 @@ export async function GET(request: Request) {
   const prisma = getPrismaClient();
   const data = await loadPayrollFilings(prisma, year);
   if (!data.juneReady) return plainResponse("6 月の支給を確定すると書き出せます。", 409);
+  if (!data.complete) return plainResponse("4〜6 月の支給と支払基礎日数を確認してください。", 409);
   const rows = [
     [
       "氏名",
@@ -39,12 +40,12 @@ export async function GET(request: Request) {
         (month) => row.months.find((entry) => entry.month === `${year}-0${month}`)?.total ?? null,
       ),
       row.average,
-      row.currentHealth === 0n ? null : (row.grade?.health.smr ?? null),
-      row.currentPension === 0n ? null : (row.grade?.pension.smr ?? null),
+      row.health,
+      row.pension,
       [4, 5, 6]
         .map(
           (month) =>
-            row.months.find((entry) => entry.month === `${year}-0${month}`)?.baseDays ?? "要確認",
+            row.months.find((entry) => entry.month === `${year}-0${month}`)?.baseDays ?? "—",
         )
         .join(" / "),
     ]),

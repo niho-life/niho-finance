@@ -12,12 +12,12 @@ import {
 import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { Section } from "../_components/section";
-import { leaveFilingSlots } from "@niho-finance/payroll";
+import { leaveFilingSlots, SHORT_TIME_LABELS } from "@niho-finance/payroll";
 import { useEffect, useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { WageFields } from "./wage-fields";
-import { wageDefaults, wageInput, type WageFieldsValue } from "./wage-values";
+import { payTypeDefaults, wageDefaults, wageInput, type WageFieldsValue } from "./wage-values";
 import { MoneyInput } from "@/components/ui/money-input";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
@@ -98,7 +98,13 @@ const FIELDS = new Set([
   "commuteDaily",
   "basePay",
   "commuteAllowance",
+  "commuteMethod",
+  "commuteFare",
+  "commuteKm",
+  "commuteParking",
+  "commuteToll",
   "socialInsured",
+  "shortTime",
   "insuredFrom",
   "healthSmr",
   "pensionSmr",
@@ -116,6 +122,12 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
       kind: employee.kind,
       birthDate: employee.birthDate,
       hiredOn: employee.hiredOn,
+      shortTime: employee.shortTime,
+      commuteMethod: employee.commuteMethod,
+      commuteFare: employee.commuteFare,
+      commuteKm: employee.commuteKm,
+      commuteParking: employee.commuteParking,
+      commuteToll: employee.commuteToll,
       payType: employee.payType,
       unitPay: employee.unitPay,
       dailyWorkMinutes: employee.dailyWorkMinutes,
@@ -396,7 +408,7 @@ export function EmployeeSheet({
                 kind,
                 employmentInsured: kind !== "officer",
                 ...(kind === "officer" && draft.payType !== "monthly"
-                  ? { ...wageDefaults(), basePay: "", commuteAllowance: "" }
+                  ? { ...payTypeDefaults(), basePay: "", commuteAllowance: "" }
                   : {}),
               });
             }}
@@ -466,6 +478,25 @@ export function EmployeeSheet({
                 onChange={(event) => change({ insuredFrom: event.currentTarget.value })}
                 {...describedBy(field("insured-from"), { error: fieldError("insuredFrom") })}
               />
+            </FormField>
+            <FormField
+              label="短時間の区分"
+              htmlFor={field("short-time")}
+              error={fieldError("shortTime")}
+            >
+              <Select
+                id={field("short-time")}
+                value={draft.shortTime}
+                onChange={(event) =>
+                  change({ shortTime: event.currentTarget.value as Draft["shortTime"] })
+                }
+              >
+                {Object.entries(SHORT_TIME_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
             </FormField>
             <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
               <legend className="px-1 text-[12px] font-bold text-muted">標準報酬月額</legend>

@@ -82,6 +82,7 @@ export default async function NewPayrollRunPage({
       hiredOn: employee.hiredOn,
       leftOn: employee.leftOn,
       kind: employee.kind,
+      commuteUnset: employee.commuteMethod === "unset",
       coverageNotes: coverageNotes(
         coverage,
         employee.kind,

@@ -7,6 +7,7 @@ export * from "./withholding";
 export * from "./social-insurance";
 export * from "./employment-insurance";
 export * from "./payroll";
+export * from "./commuting";
 export * from "./components";
 export * from "./attendance";
 export * from "./wage";

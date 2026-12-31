@@ -1,3 +1,4 @@
+import type { CalendarDate } from "@niho-finance/ledger";
 import {
   calculateWage,
   comparableWage,
@@ -20,6 +21,7 @@ export function payForRow(
   allowances: Parameters<typeof attendanceAdjustments>[3],
   proration: Parameters<typeof attendanceAdjustments>[4],
   premiumBasis = allowances,
+  paymentDate: CalendarDate = `${month}-01`,
 ) {
   const terms = wageTerms(employee);
   const calculation = terms && summary ? calculateWage(terms, summary) : null;
@@ -98,6 +100,7 @@ export function payForRow(
       comparable: comparableWage(wage),
       comparableCommute: wage.commuteDaily ? employee.commuteAllowance * 20n : commute,
     },
+    { paymentDate, terms: employee },
   );
   if (wage) breakdown.wage = wage;
   if (summary && (computed || wage)) breakdown.attendance = summary;

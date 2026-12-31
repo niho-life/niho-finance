@@ -1,0 +1,46 @@
+{
+  "kind": "commuting",
+  "id": "commuting-2025",
+  "title": "2025 年 4 月からの通勤手当の非課税限度額",
+  "effectiveFrom": "2025-04-01",
+  "effectiveTo": "2026-03-31",
+  "legalBasis": "所得税法第9条第1項第5号・所得税法施行令第20条の2",
+  "source": {
+    "url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2585.htm",
+    "fetchedAt": "2026-12-31",
+    "sha256": null,
+    "note": "距離別の月額。運賃・有料道路を含む上限はタックスアンサー 2582。令和 8 年度改正前は 55 km 以上を一律とする。"
+  },
+  "monthlyLimit": 150000,
+  "parkingLimit": 0,
+  "bands": [
+    {
+      "km": 2,
+      "amount": 4200
+    },
+    {
+      "km": 10,
+      "amount": 7300
+    },
+    {
+      "km": 15,
+      "amount": 13500
+    },
+    {
+      "km": 25,
+      "amount": 19700
+    },
+    {
+      "km": 35,
+      "amount": 25900
+    },
+    {
+      "km": 45,
+      "amount": 32300
+    },
+    {
+      "km": 55,
+      "amount": 38700
+    }
+  ]
+}

@@ -152,6 +152,7 @@ export interface RunItemResultView {
   coverageNotes: string[];
   basePay: string;
   commutePay: string;
+  taxableCommute?: string;
   proration: string | null;
   allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
   attendanceNotes: string[];
@@ -211,6 +212,9 @@ export function toItemResultView(
     netPay: formatYenDisplay(result.netPay - yearEndDelta),
     ...(yearEndDelta !== 0n ? { yearEndDelta } : {}),
     coverageNotes: notes,
+    ...(breakdown?.taxableCommute
+      ? { taxableCommute: formatYenDisplay(breakdown.taxableCommute) }
+      : {}),
     commutePay: formatYenDisplay(breakdown?.commutePay ?? item.input.nonTaxablePay),
     basePay: formatYenDisplay(breakdown?.basePay ?? item.input.taxablePay),
     proration:

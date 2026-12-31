@@ -682,3 +682,44 @@ it("半日の日給を確定時の単価と対象日数で往復する", () => {
   invalid[0]!.input.breakdown.wage.unitPay = "0";
   expect(() => parsePayrollRunItems(invalid)).toThrow(PayrollSnapshotError);
 });
+
+it("通勤手当の課税分を控えに残し、旧控えは全額非課税とする", () => {
+  const proration = { mode: "calendar", days: 15, total: 30 } as const;
+  const terms = {
+    commuteMethod: "vehicle",
+    commuteKm: 2,
+    commuteFare: 0n,
+    commuteToll: 0n,
+    commuteParking: 0n,
+  } as const;
+  const breakdown = payrollBreakdown(500000n, 20000n, [], proration, undefined, {
+    paymentDate: RUN.paymentDate,
+    terms,
+  });
+  const old = payrollBreakdown(500000n, 20000n, [], proration);
+  expect(breakdown).toMatchObject({
+    commutePay: 10000n,
+    taxableCommute: 5800n,
+    taxablePay: 255800n,
+    nonTaxablePay: 4200n,
+    employmentWages: 260000n,
+    socialRemuneration: 260000n,
+  });
+  const paid = employee({
+    breakdown,
+    taxablePay: breakdown.taxablePay,
+    nonTaxablePay: breakdown.nonTaxablePay,
+  });
+  const past = employee({ breakdown: old });
+  expect(paid.result.employmentInsurance).toEqual(past.result.employmentInsurance);
+  expect(paid.result.socialInsurance).toEqual(past.result.socialInsurance);
+  expect(paid.result.grossPay).toBe(past.result.grossPay);
+  expect(paid.result.incomeTaxTotal).toBeGreaterThan(past.result.incomeTaxTotal);
+  const saved = serializePayrollRunItems([paid, past]);
+  expect(parsePayrollRunItems(saved)).toEqual([paid, past]);
+  const legacy = structuredClone(saved) as { input: { breakdown: { taxableCommute?: string } } }[];
+  delete legacy[1]!.input.breakdown.taxableCommute;
+  expect(parsePayrollRunItems(legacy)).toEqual([paid, past]);
+  legacy[0]!.input.breakdown.taxableCommute = "10001";
+  expect(() => parsePayrollRunItems(legacy)).toThrow(PayrollSnapshotError);
+});

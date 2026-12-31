@@ -1689,6 +1689,7 @@ async function planRun(
       afterLeave
         ? registeredAllowances.filter((a) => a.attendanceTreatment !== "fixed_overtime")
         : paidAllowances,
+      data.paymentDate,
     );
     if (
       [
@@ -2578,7 +2579,7 @@ export async function loadPayslip(
     ...(input.breakdown ? { breakdown: input.breakdown } : {}),
     pay: {
       taxablePay: input.taxablePay,
-      commuteAllowance: input.nonTaxablePay,
+      commuteAllowance: input.breakdown?.commutePay ?? input.nonTaxablePay,
       grossPay: result.grossPay,
     },
     deductions: {

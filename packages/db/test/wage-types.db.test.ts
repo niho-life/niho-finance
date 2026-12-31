@@ -20,16 +20,24 @@ import {
   confirmPayrollRun,
   previewPayrollRun,
   loadPayslip,
+  loadWithholdingLedger,
+  workerWageLedger,
+  saveAssessmentDays,
+  saveRevisionNotice,
+  loadPayrollFilings,
   getPayrollRun,
   type Tx,
 } from "../src";
+import type { CalendarDate } from "@niho-finance/ledger";
+import { toDbDate } from "../src/dates";
+import { newId } from "../src/ids";
 import { filingRemuneration } from "../src/payroll-filings";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
 
 const actor = "wage-fixture@example.com";
-const month = "2026-12";
+const month = "2026-12" as const;
 const rollback = new Error("rollback");
 const common = {
   kind: "employee",
@@ -467,9 +475,166 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
         lines.reduce((sum, row) => sum + (row.side === "debit" ? row.amount : -row.amount), 0n),
       ).toBe(0n);
       const slip = await loadPayslip(tx, run.id, h.id);
+      await updateEmployee(
+        tx,
+        { ...hourly, id: h.id, commuteMethod: "vehicle" as const, commuteKm: 2 },
+        { actor },
+      );
+      expect(await loadPayslip(tx, run.id, h.id)).toEqual(slip);
       await updateEmployee(tx, { ...hourly, id: h.id, unitPay: 1400n }, { actor });
       expect(await loadPayslip(tx, run.id, h.id)).toEqual(slip);
       expect((await getPayrollRun(tx, run.id))?.items).toEqual(run.items);
+    }));
+  it("通勤手当の課税分と算定の訂正を確定支給から読み出す", () =>
+    isolated(async (tx) => {
+      const staff = {
+        ...hourly,
+        name: "架空 通勤",
+        hiredOn: "2026-04-01",
+        socialInsured: true,
+        insuredFrom: "2026-04-01",
+        healthSmr: 260000n,
+        pensionSmr: 260000n,
+        employmentInsured: true,
+        shortTime: "specified" as const,
+        commuteMethod: "vehicle" as const,
+        commuteKm: 2,
+      };
+      const { employee } = await createEmployee(tx, staff, { actor });
+      const { input } = await loadPayrollDraft(tx, month);
+      const run = await confirmPayrollRun(
+        tx,
+        {
+          ...input,
+          items: input.items.map((item) => ({
+            ...item,
+            taxablePay: 250000n,
+            commuteAllowance: 10000n,
+          })),
+        },
+        { actor },
+      );
+      expect(run.items[0]?.input.breakdown).toMatchObject({
+        taxableCommute: 5800n,
+        taxablePay: 255800n,
+        nonTaxablePay: 4200n,
+        employmentWages: 260000n,
+        socialRemuneration: 260000n,
+      });
+      await updateEmployee(tx, { ...staff, id: employee.id, commuteKm: 95 }, { actor });
+      expect((await loadPayslip(tx, run.id, employee.id))?.pay).toMatchObject({
+        taxablePay: 255800n,
+        commuteAllowance: 10000n,
+        grossPay: 260000n,
+      });
+      expect((await loadWithholdingLedger(tx, 2026, employee.id))?.totals.taxablePay).toBe(255800n);
+      expect((await workerWageLedger(tx, employee.id, 2026)).rows[0]).toMatchObject({
+        taxableCommute: 5800n,
+        taxablePay: 255800n,
+        commute: 10000n,
+      });
+      const monthly = [{ payMonth: month, items: run.items }];
+      expect((await filingRemuneration(tx, monthly))[0]?.input.baseDays).toBeNull();
+      await saveAssessmentDays(
+        tx,
+        { employeeId: employee.id, payMonth: month, days: 11 },
+        { actor },
+      );
+      expect((await filingRemuneration(tx, monthly))[0]?.input).toMatchObject({
+        baseDays: 11,
+        shortTime: "specified",
+      });
+      await saveAssessmentDays(
+        tx,
+        { employeeId: employee.id, payMonth: month, days: 15, reason: "勤怠確認" },
+        { actor },
+      );
+      expect((await filingRemuneration(tx, monthly))[0]?.input.baseDays).toBe(15);
+      expect(
+        await tx.auditLog.count({
+          where: { entityId: employee.id, action: "employee.assessment_days", reason: "勤怠確認" },
+        }),
+      ).toBe(1);
+      await saveRevisionNotice(tx, { employeeId: employee.id, year: 2026, month: 8 }, { actor });
+      expect((await loadPayrollFilings(tx, 2026)).excluded).toContainEqual(
+        expect.objectContaining({ employeeId: employee.id, notice: 8 }),
+      );
+      await saveRevisionNotice(tx, { employeeId: employee.id, year: 2026, month: null }, { actor });
+      expect(
+        (await loadPayrollFilings(tx, 2026)).excluded.some((row) => row.employeeId === employee.id),
+      ).toBe(false);
+    }));
+  it("導入前の月を算定基礎に含め、記録の無い月があれば平均を出さない", () =>
+    isolated(async (tx) => {
+      const { employee } = await createEmployee(
+        tx,
+        {
+          ...hourly,
+          name: "架空 算定",
+          hiredOn: "2025-01-01",
+          socialInsured: true,
+          insuredFrom: "2025-01-01",
+          healthSmr: 260000n,
+          pensionSmr: 260000n,
+          shortTime: "partTime" as const,
+        },
+        { actor, today: "2026-12-01" },
+      );
+      const mine = async () =>
+        (await loadPayrollFilings(tx, 2031)).review.find((row) => row.employeeId === employee.id);
+      const add = (month: string, taxablePay: bigint, basisDays: number | null) =>
+        tx.priorPay.create({
+          data: {
+            id: newId(),
+            employeeId: employee.id,
+            kind: "monthly",
+            paymentDate: toDbDate(`2031-${month}-25` as CalendarDate),
+            taxablePay,
+            nonTaxablePay: 0n,
+            socialInsurance: 0n,
+            employmentInsurance: 0n,
+            withheld: 0n,
+            residentTax: 0n,
+            taxColumn: "kou",
+            healthSmr: 260000n,
+            pensionSmr: 260000n,
+            basisDays,
+          },
+        });
+      await add("05", 240000n, 16);
+      await add("06", 100000n, null);
+      expect(await mine()).toMatchObject({
+        unrecorded: ["2031-04"],
+        baseDaysMissing: true,
+        average: null,
+        health: null,
+      });
+      await add("04", 200000n, 15);
+      await saveAssessmentDays(
+        tx,
+        { employeeId: employee.id, payMonth: "2031-06", days: 14 },
+        { actor },
+      );
+      const settled = await loadPayrollFilings(tx, 2031);
+      expect(settled.complete).toBe(true);
+      expect(await mine()).toMatchObject({ unrecorded: [], average: 220000n, previous: false });
+      await saveAssessmentDays(
+        tx,
+        ["2031-04", "2031-05"].map((payMonth) => ({
+          employeeId: employee.id,
+          payMonth,
+          days: 10,
+        })),
+        { actor },
+      );
+      expect(await mine()).toMatchObject({ average: null, previous: true, health: 260000n });
+      await expect(
+        saveAssessmentDays(
+          tx,
+          { employeeId: employee.id, payMonth: "2031-07", days: 20 },
+          { actor },
+        ),
+      ).rejects.toThrow("確定した支給がありません");
     }));
   it("役員と不正な単価・所定分は DB でも拒否する", async () => {
     const db = testPrisma();
@@ -547,7 +712,16 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
       }
       const basis = await filingRemuneration(tx, rows);
       expect(basis.map((row) => row.input.fixed)).toEqual([202000n, 202000n, 202000n, 202000n]);
-      expect(basis.every((row) => row.input.baseDays === null)).toBe(true);
+      expect(basis.every((row) => row.input.baseDays === 20)).toBe(true);
+      const withoutAttendance = rows.map(({ payMonth, items }) => ({
+        payMonth,
+        items: items.map((item) => ({
+          ...item,
+          input: { ...item.input, breakdown: { ...item.input.breakdown!, attendance: undefined } },
+        })),
+      }));
+      const unknown = await filingRemuneration(tx, withoutAttendance);
+      expect(unknown.every((row) => row.input.baseDays === null)).toBe(true);
       expect(
         payRevisionCandidate(
           "2026-07",
@@ -560,7 +734,27 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
         const preview = await previewPayrollRun(tx, (await loadPayrollDraft(tx, payMonth)).input);
         rows[months.indexOf(payMonth)] = { payMonth, items: preview.items };
       }
-      const changed = await filingRemuneration(tx, rows);
+      const known = await filingRemuneration(tx, rows);
+      expect(
+        payRevisionCandidate(
+          "2026-07",
+          known.map((row) => row.input),
+          "14",
+        ),
+      ).toMatchObject({ baseDaysMissing: false });
+      const changed = await filingRemuneration(
+        tx,
+        rows.map(({ payMonth, items }) => ({
+          payMonth,
+          items: items.map((item) => ({
+            ...item,
+            input: {
+              ...item.input,
+              breakdown: { ...item.input.breakdown!, attendance: undefined },
+            },
+          })),
+        })),
+      );
       expect(
         payRevisionCandidate(
           "2026-07",
