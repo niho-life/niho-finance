@@ -35,6 +35,7 @@ import type {
   CsvPreviewView,
   CsvWalletOption,
   PreviewRowView,
+  StatementMail,
 } from "../_lib/types";
 
 /** Failed rows listed in the preview (the rest are counted). */
@@ -208,6 +209,7 @@ export function CsvImportForm({
   section,
   accountLabel,
   accountProblem,
+  mail,
   file,
   onImported,
   onBack,
@@ -220,6 +222,7 @@ export function CsvImportForm({
   accountLabel: string | null;
   /** Why the account number does not settle the wallet it was opened with. */
   accountProblem: string | null;
+  mail?: StatementMail;
   file: File;
   onImported: (wallet: CsvWalletOption, preview: CsvPreviewView, outcome: CsvImported) => void;
   onBack: () => void;
@@ -332,6 +335,7 @@ export function CsvImportForm({
       preview.format === "generic" && preview.config ? JSON.stringify(preview.config) : "",
     );
     formData.set("rememberFormat", remember ? "true" : "false");
+    if (mail) formData.set("mailId", mail.id);
     startImport(async () => {
       const result = await send(() => importCsvAction(formData));
       if (!result.ok) {
@@ -394,6 +398,7 @@ export function CsvImportForm({
         <p className="break-all">
           {[file.name, accountLabel, formatBytes(file.size)].filter(Boolean).join(" · ")}
         </p>
+        {mail?.sender && <p className="break-all text-[13px] text-muted">{mail.sender}</p>}
         {accountProblem && walletId === initialWalletId && (
           <p className="rounded-lg bg-warn-soft px-3.5 py-2.5 text-[14px] text-warn">
             {accountProblem}

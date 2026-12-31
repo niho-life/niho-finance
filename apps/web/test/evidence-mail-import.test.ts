@@ -24,7 +24,11 @@ describe("statement attachments", () => {
     const update = vi.fn();
     const db = {
       documentEmail: { findUnique, create },
-      document: { findFirst: () => null, update },
+      document: {
+        findFirst: () => null,
+        findUniqueOrThrow: () => ({ statementSections: null }),
+        update,
+      },
       wallet: {
         findMany: () => {
           if (failInspection) throw new Error("inspection failed");

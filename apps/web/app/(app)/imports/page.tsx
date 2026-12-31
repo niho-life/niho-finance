@@ -332,7 +332,7 @@ export default async function ImportsPage({ searchParams }: Partial<PageProps<"/
             emailAttachments: {
               orderBy: { emailId: "asc" },
               take: 1,
-              select: { email: { select: { sender: true } } },
+              select: { emailId: true, email: { select: { sender: true } } },
             },
           },
         })
@@ -366,10 +366,13 @@ export default async function ImportsPage({ searchParams }: Partial<PageProps<"/
       {(initial || wallets.some((wallet) => isCsvWalletKind(wallet.kind))) && (
         <StatementIntake
           initial={
-            initial && {
+            initial?.emailAttachments[0] && {
               id: initial.id,
               name: initial.originalName,
-              sender: initial.emailAttachments[0]?.email.sender,
+              mail: {
+                id: initial.emailAttachments[0].emailId,
+                sender: initial.emailAttachments[0].email.sender,
+              },
             }
           }
           maxBytes={MAX_CSV_FILE_BYTES}

@@ -32,59 +32,40 @@ function address(sender: string | null) {
   return /^[^<>\s@]+@[^<>\s@]+$/.test(value) ? value.toLowerCase() : null;
 }
 
+/** The address to record on the import of a mailed statement: the one of the mail on the screen. */
+export async function statementMailSender(
+  db: Db,
+  emailId: string,
+  bytes: Uint8Array,
+): Promise<string | null> {
+  const attachment = await db.documentEmailAttachment.findFirst({
+    where: { emailId, document: { sha256: sha256Hex(bytes), statementSections: { not: null } } },
+    select: { email: { select: { sender: true } } },
+  });
+  return address(attachment?.email.sender ?? null);
+}
+
 /**
- * Whether a person has imported a statement of this address into each wallet, from the screen that
- * shows the address. The job's own imports (`job`) prove nothing: a file forwarded by hand goes in
- * unseen. Nor does a file that another address had sent as well, as the screen shows only one.
+ * Whether a person has imported a statement of this address into each wallet from the screen that
+ * shows it. Nothing else proves that anyone looked: not an import by the job, not a file forwarded
+ * by hand, not the same file taken from the bank's own site.
  */
-async function approved(db: Db, sender: string | null, walletIds: string[], job: string) {
+async function approved(db: Db, sender: string | null, walletIds: string[]) {
   const from = address(sender);
   if (!from) return false;
-  const history = await db.importBatch.findMany({
-    where: {
-      walletId: { in: walletIds },
-      cancelledAt: null,
-      executedBy: { not: job },
-      document: {
-        statementSections: { not: null },
-        emailAttachments: { some: { email: { sender: { contains: from, mode: "insensitive" } } } },
-      },
-    },
-    select: {
-      walletId: true,
-      executedAt: true,
-      document: {
-        select: {
-          emailAttachments: {
-            select: {
-              email: { select: { sender: true, document: { select: { uploadedAt: true } } } },
-            },
-          },
-        },
-      },
-    },
+  const confirmed = await db.importBatch.findMany({
+    where: { walletId: { in: walletIds }, cancelledAt: null, statementSender: from },
+    distinct: ["walletId"],
+    select: { walletId: true },
   });
-  const allowed = new Set(
-    history
-      .filter(({ document, executedAt }) => {
-        // A later resend can point to the same attachment. It cannot grant a new sender access.
-        const seen = (document?.emailAttachments ?? []).filter(
-          ({ email }) => email.document.uploadedAt <= executedAt,
-        );
-        return seen.length > 0 && seen.every(({ email }) => address(email.sender) === from);
-      })
-      .map(({ walletId }) => walletId),
-  );
+  const allowed = new Set(confirmed.map(({ walletId }) => walletId));
   return walletIds.every((id) => allowed.has(id));
 }
 
 // A preceding section can change the balance or format used to inspect the next one.
 class ReviewRequired extends Error {}
 
-/**
- * Imports every account of a mailed statement, or none (12-imports §1.7). `options.actor` is the
- * job: what it imports never approves a sender.
- */
+/** Imports every account of a mailed statement, or none (12-imports §1.7). */
 export async function importMailedStatement(
   db: Db,
   input: { documentId: string; fileName: string; bytes: Uint8Array; emailId?: string },
@@ -124,7 +105,7 @@ export async function importMailedStatement(
       if (
         ready.length > 0 &&
         channel !== "manual" &&
-        (channel !== "automatic" || !(await approved(tx, sender, walletIds, options.actor)))
+        (channel !== "automatic" || !(await approved(tx, sender, walletIds)))
       )
         return pending;
       const attach = (batchId: string) =>

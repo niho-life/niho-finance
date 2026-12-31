@@ -189,6 +189,8 @@ export interface ImportOptions {
   /** Recorded in the audit log and as the batch's `executedBy`. */
   actor: string;
   now?: Date;
+  /** The address of a mailed statement the person saw while importing it (`statementMailSender`). */
+  statementSender?: string | null;
   afterImport?: AfterImportHook;
 }
 
@@ -897,6 +899,7 @@ export async function importCsv(
           warnings,
           ...(Object.keys(ties).length ? { apiLineTies: ties } : {}),
           executedBy: options.actor,
+          statementSender: options.statementSender ?? null,
           ...(options.now ? { executedAt: options.now } : {}),
         },
         select: { id: true },

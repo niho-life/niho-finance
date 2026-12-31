@@ -10,11 +10,17 @@ import { inspectStatementFileAction, intakeStatementFileAction } from "../action
 import { CsvImportForm } from "../csv/csv-import-form";
 import { formatJapanDate } from "../_lib/format";
 import { fileProblem, intakeOrder, retryRows, send } from "../_lib/intake";
-import type { CsvFormatOption, CsvWalletOption, StatementIntakeView } from "../_lib/types";
+import type {
+  CsvFormatOption,
+  CsvWalletOption,
+  StatementIntakeView,
+  StatementMail,
+} from "../_lib/types";
 import { DropZone } from "./drop-zone";
 
 interface Row extends StatementIntakeView {
-  sender?: string | null;
+  /** Sent back with the import, which then lets the sender's next statements in. */
+  mail?: StatementMail;
   id: number;
   file: File;
   /** The wallet the owner chose; empty while the server decides. */
@@ -102,8 +108,8 @@ function ResultsRow({
     <TableRow {...columns}>
       <Td className="break-all font-bold">
         {file.name}
-        {row.sender && (
-          <span className="block text-[12px] font-normal text-muted">{row.sender}</span>
+        {row.mail?.sender && (
+          <span className="block text-[12px] font-normal text-muted">{row.mail.sender}</span>
         )}
         <span className="num flex flex-wrap gap-x-2 break-normal text-[12px] font-normal text-muted">
           {account && <span className="md:hidden">{account}</span>}
@@ -168,7 +174,7 @@ export function StatementIntake({
   maxBytes,
   initial,
 }: {
-  initial?: { id: string; name: string | null; sender?: string | null } | null;
+  initial?: { id: string; name: string | null; mail: StatementMail } | null;
   wallets: CsvWalletOption[];
   formats: CsvFormatOption[];
   maxBytes: number;
@@ -214,6 +220,7 @@ export function StatementIntake({
     form.set("file", row.file);
     form.set("section", String(row.inspection.section));
     if (row.walletId) form.set("walletId", row.walletId);
+    if (row.mail) form.set("mailId", row.mail.id);
     const result = await send(() => intakeStatementFileAction(form));
     const next = result.ok
       ? { ...row, ...result.data }
@@ -251,7 +258,7 @@ export function StatementIntake({
     let imported = true;
     while (imported) {
       imported = false;
-      for (const row of retryRows(latest.current).filter((item) => item.sender === undefined)) {
+      for (const row of retryRows(latest.current).filter((item) => !item.mail)) {
         imported = !!(await intake(row)).outcome || imported;
       }
     }
@@ -311,7 +318,7 @@ export function StatementIntake({
       opened.current.add(document.id);
       // Opening the review must never approve a sender or import a ready section.
       show([
-        ...intakeOrder(inspected).map((row) => ({ ...row, sender: document.sender ?? null })),
+        ...intakeOrder(inspected).map((row) => ({ ...row, mail: document.mail })),
         ...latest.current,
       ]);
     } catch {
@@ -336,6 +343,7 @@ export function StatementIntake({
           initialWalletId={review.inspection.wallet.id}
           file={review.file}
           section={review.inspection.section}
+          mail={review.mail}
           accountLabel={review.inspection.accountLabel}
           accountProblem={review.inspection.accountProblem}
           onBack={() => setReview(null)}

@@ -256,9 +256,26 @@ export async function importEvidenceEmail(
     const files = [];
     for (const { sections, ...staged } of stagedFiles.values()) {
       const { document: file } = await registerDocument(tx, staged, { actor });
-      // Also on a file kept before the mail came: from now on it is imported, whatever its 種類.
-      if (sections !== undefined)
-        await tx.document.update({ where: { id: file.id }, data: { statementSections: sections } });
+      if (sections !== undefined) {
+        // Also on a file kept before the mail came: from now on it is imported, whatever its 種類.
+        const before = await tx.document.findUniqueOrThrow({
+          where: { id: file.id },
+          select: { statementSections: true },
+        });
+        if (before.statementSections !== sections) {
+          const after = { statementSections: sections };
+          await tx.document.update({ where: { id: file.id }, data: after });
+          await appendAuditLog(tx, {
+            entity: "document",
+            entityId: file.id,
+            actor,
+            action: "document.update",
+            before,
+            after,
+            reason: "メールで届いた明細",
+          });
+        }
+      }
       files.push({ ...file, statementSections: sections ?? null });
     }
     const { statements, attachments } = splitAttachments(files);

@@ -1174,6 +1174,9 @@ model ImportBatch {
   /// Active batches have a partial unique index on file_sha256.
   cancelledAt    DateTime?    @map("cancelled_at") @db.Timestamptz(6)
   sourceKey      String?      @map("source_key")
+  /// The mail address shown when a person imported a mailed statement (12-imports §1.7): its next
+  /// statements for this wallet go in on their own
+  statementSender String? @map("statement_sender")
   fileSha256     String?      @map("file_sha256")
   /// The imported file itself, until S6 moves it to a document (`documentId`) and drops this column
   fileBytes      Bytes?       @map("file_bytes")

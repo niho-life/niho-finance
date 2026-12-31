@@ -12,6 +12,7 @@ import {
   loadActionCenter,
   newId,
   registerDocument,
+  statementMailSender,
   toDbDate,
   voidDocument,
   type Db,
@@ -129,7 +130,11 @@ async function confirm(
   walletId: string,
   section = 0,
 ) {
-  const { outcome } = await intakeStatementFile(db, { ...mail, section, walletId }, { actor });
+  const { outcome } = await intakeStatementFile(
+    db,
+    { ...mail, section, walletId },
+    { actor, statementSender: await statementMailSender(db, mail.emailId, mail.bytes) },
+  );
   const batchId = outcome!.batchId!;
   await attachImportBatchDocument(db, { documentId: mail.documentId, batchId }, { actor });
   return batchId;
@@ -239,15 +244,30 @@ describe.skipIf(!hasTestDatabase)("statement mail", () => {
     });
   });
 
-  it("approves nobody when two addresses had sent the confirmed file", async () => {
+  it("approves only the address on the screen when two had sent the file", async () => {
     await fixture(async (db, walletId) => {
       await receive(db, [section(2)], "statements@other.example");
-      const shared = await receive(db, [section(2)]);
-      await confirm(db, shared, walletId);
-      for (const from of [sender, "statements@other.example"]) {
-        const next = await receive(db, [section(3)], from);
-        expect(await importMailedStatement(db, next, options)).toEqual(pending);
-      }
+      await confirm(db, await receive(db, [section(2)]), walletId);
+      const other = await receive(db, [section(3)], "statements@other.example");
+      expect(await importMailedStatement(db, other, options)).toEqual(pending);
+      const next = await receive(db, [section(3) + "\n"]);
+      expect(await importMailedStatement(db, next, options)).toMatchObject({ imported: 1 });
+    });
+  });
+
+  it("approves nobody when the file was taken from the bank's site instead", async () => {
+    await fixture(async (db, walletId) => {
+      const mail = await receive(db, [section(2)]);
+      const { outcome } = await intakeStatementFile(
+        db,
+        { ...mail, section: 0, walletId },
+        { actor },
+      );
+      const batchId = outcome!.batchId!;
+      await attachImportBatchDocument(db, { documentId: mail.documentId, batchId }, { actor });
+      expect(await actions(db, mail.documentId)).toEqual([]);
+      const next = await receive(db, [section(3)]);
+      expect(await importMailedStatement(db, next, options)).toEqual(pending);
     });
   });
 
