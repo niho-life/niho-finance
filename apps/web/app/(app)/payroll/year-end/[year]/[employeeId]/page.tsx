@@ -147,7 +147,10 @@ export default async function YearEndEmployeePage({
         </section>
       ) : null}
       <YearEndForm
-        key={preview.confirmed?.id ?? "draft"}
+        key={
+          preview.confirmed?.id ??
+          preview.totals.runs.map((row) => row.runId + "-" + (row.version ?? 0)).join(":")
+        }
         year={year}
         employeeId={employee.id}
         employeeName={employee.name}

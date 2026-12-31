@@ -16,7 +16,7 @@ import { CONSUMPTION_TAX_METHOD_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
-import { currentUser } from "@/lib/authz";
+import { currentUser, payrollVisibility } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, formatDate, formatPeriod } from "@/lib/format";
 import { CHAT_SERVICES } from "./chat/services";
@@ -41,6 +41,7 @@ function handoverSummary(handover: Awaited<ReturnType<typeof loadHandover>>): st
 /** The index of the settings: one row per section with its summary (10 §4). */
 export default async function SettingsPage() {
   const prisma = await db();
+  const { payrollDetail } = await payrollVisibility();
   const [
     summary,
     activeRules,
@@ -66,7 +67,7 @@ export default async function SettingsPage() {
     getDefaultExpenseApprover(prisma),
     loadCompanyFeatures(),
     getPreapprovalSettings(prisma),
-    loadHandover(prisma),
+    loadHandover(prisma, { payroll: payrollDetail }),
     currentUser(),
     getChatSettings(prisma),
   ]);

@@ -17,6 +17,7 @@ export const PAYROLL_TABLE_KINDS = [
   "employment-insurance",
   "withholding-bonus",
   "year-end",
+  "commuting",
   "attendance-premiums",
 ] as const;
 export type PayrollTableKind = (typeof PAYROLL_TABLE_KINDS)[number];
@@ -297,7 +298,14 @@ export interface AttendancePremiumTable extends TableHeader<"attendance-premiums
   night: number;
 }
 
+export interface CommutingTable extends TableHeader<"commuting", CalendarDate> {
+  monthlyLimit: Money;
+  parkingLimit: Money;
+  bands: readonly { km: number; amount: Money }[];
+}
+
 export type PayrollTable =
+  | CommutingTable
   | WithholdingTable
   | KenpoTable
   | PensionTable
@@ -322,6 +330,7 @@ export function isTableEffective(table: PayrollTable, when: string): boolean {
   const valid =
     table.kind === "withholding-monthly" ||
     table.kind === "withholding-bonus" ||
+    table.kind === "commuting" ||
     table.kind === "year-end"
       ? isCalendarDate(when)
       : isYearMonth(when);
@@ -1450,6 +1459,36 @@ export function parseAttendancePremiumTable(json: unknown): AttendancePremiumTab
   };
 }
 
+export function parseCommutingTable(json: unknown): CommutingTable {
+  const { context, object, header } = readHeader(
+    json,
+    "commuting",
+    ["monthlyLimit", "parkingLimit", "bands"],
+    readDate,
+  );
+  const bands = readArray(context, object.bands, "bands").map((value, index) => {
+    const path = pathOf("bands", index);
+    const { km, amount } = readObject(context, value, path, ["km", "amount"]);
+    if (typeof km !== "number" || !Number.isSafeInteger(km) || km < 2)
+      fail(context, path, "invalid distance");
+    return { km, amount: readYen(context, amount, pathOf(path, "amount")) };
+  });
+  if (
+    bands[0]?.km !== 2 ||
+    bands.some(
+      (band, index) =>
+        index > 0 && (band.km <= bands[index - 1]!.km || band.amount < bands[index - 1]!.amount),
+    )
+  )
+    fail(context, "bands", "expected increasing distances and limits");
+  return {
+    ...header,
+    bands,
+    monthlyLimit: readYen(context, object.monthlyLimit, "monthlyLimit"),
+    parkingLimit: readYen(context, object.parkingLimit, "parkingLimit"),
+  };
+}
+
 /** Parses any table JSON by its `kind`. */
 export function parsePayrollTable(json: unknown): PayrollTable {
   const kind = isJsonObject(json) ? json.kind : undefined;
@@ -1466,6 +1505,8 @@ export function parsePayrollTable(json: unknown): PayrollTable {
       return parseBonusWithholdingTable(json);
     case "year-end":
       return parseYearEndTable(json);
+    case "commuting":
+      return parseCommutingTable(json);
     case "attendance-premiums":
       return parseAttendancePremiumTable(json);
     default:

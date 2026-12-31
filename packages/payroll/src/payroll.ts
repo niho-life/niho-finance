@@ -359,6 +359,7 @@ const TABLE_LABELS: Record<PayrollTableKind, string> = {
   "employment-insurance": "雇用保険料率",
   "withholding-bonus": "賞与に対する源泉徴収税額の算出率の表",
   "year-end": "年末調整の表",
+  commuting: "通勤手当の非課税限度額",
   "attendance-premiums": "勤怠の割増率の表",
 };
 

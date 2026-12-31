@@ -62,6 +62,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!value || !/^[2-9]\d{3}$/.test(value))
       return new Response("年を選び直してください", { status: 404 });
     const { rows, totals } = await workerWageLedger(prisma, id, Number(value));
+    const showTax = rows.some((row) => row.taxableCommute > 0n);
     const headers = [
       "支給月",
       "支払日",
@@ -77,6 +78,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "手当",
       "控除項目",
       "通勤手当",
+      ...(showTax ? ["通勤手当の課税分", "課税支給"] : []),
       "社会保険料",
       "雇用保険料",
       "源泉所得税",
@@ -108,6 +110,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             row.allowances,
             row.deductionItems,
             row.commute,
+            ...(showTax ? [row.taxableCommute, row.taxablePay] : []),
             row.social,
             row.employment,
             row.incomeTax,
@@ -120,7 +123,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         ),
         [
           "合計",
-          ...Array<string>(18).fill(""),
+          ...Array<string>(showTax ? 20 : 18).fill(""),
           String(totals.gross),
           String(totals.deduction),
           String(totals.net),

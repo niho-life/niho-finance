@@ -496,7 +496,7 @@ export async function loadFirstMonthFacts(
   const foundingIds = new Set(foundingRows.map((row) => row.id));
   const company = await requireCompanyRow(db);
   const foundedOn = fromDbDate(company.foundedOn);
-  const handover = await loadHandover(db);
+  const handover = await loadHandover(db, viewer);
   const foundingYear = calendar.find(
     (group) => group.fiscalYear && isFoundingYear(group.fiscalYear, foundedOn),
   );
@@ -532,8 +532,11 @@ export async function loadFirstMonthFacts(
 }
 
 /** 引き継ぎ (10 §3.2), or `null` before the first fiscal year. */
-export async function loadHandover(db: Db): Promise<Handover | null> {
-  const [company, facts] = await Promise.all([requireCompanyRow(db), loadHandoverFacts(db)]);
+export async function loadHandover(db: Db, viewer: { payroll: boolean }): Promise<Handover | null> {
+  const [company, facts] = await Promise.all([
+    requireCompanyRow(db),
+    loadHandoverFacts(db, viewer),
+  ]);
   return facts && buildHandover(facts, readSetupGuideState(company.setupGuide).checked);
 }
 

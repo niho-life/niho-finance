@@ -69,6 +69,8 @@ import {
   type SalesTaxCategoryCode,
 } from "@niho-finance/ledger";
 import {
+  COMMUTE_METHODS,
+  SHORT_TIME_CATEGORIES,
   DEPENDENT_CATEGORIES,
   DISABILITY_KINDS,
   isYearMonth,
@@ -2189,6 +2191,19 @@ const employeeFields = {
   payType: z.enum(["monthly", "daily", "hourly"]).default("monthly"),
   unitPay: optionalPositiveYen("単価").default(null),
   dailyWorkMinutes: optionalIntegerInRange("1 日の所定労働時間", 1, 1440).default(null),
+  shortTime: z.enum(SHORT_TIME_CATEGORIES).optional(),
+  commuteMethod: z.enum(COMMUTE_METHODS).optional(),
+  commuteKm: fromText("片道の距離", (raw) => {
+    const text = raw.normalize("NFKC");
+    return !text
+      ? ok(null)
+      : /^\d{1,5}(?:\.\d{1,3})?$/.test(text)
+        ? ok(Number(text))
+        : problem("片道の距離は小数第 3 位までの km で入力してください");
+  }).optional(),
+  commuteFare: nonNegativeYen("運賃", { emptyAs: null }).optional(),
+  commuteParking: nonNegativeYen("駐車場の料金", { emptyAs: 0n }).optional(),
+  commuteToll: nonNegativeYen("有料道路の料金", { emptyAs: 0n }).optional(),
   commuteDaily: booleanField("通勤手当の単位").default(false),
   name: requiredText("名前", 100),
   kind: enumField("区分", EMPLOYEE_KINDS),
@@ -2212,6 +2227,17 @@ type EmployeeFieldsOutput = z.output<z.ZodObject<typeof employeeFields>>;
 
 /** 役員は雇用保険なし; 社会保険ありなら資格取得日と標準報酬月額 2 つが要る (22-payroll §5.1). */
 function refineEmployee(value: EmployeeFieldsOutput, ctx: z.RefinementCtx): void {
+  const { commuteMethod } = value;
+  if (
+    (commuteMethod === "transit" || commuteMethod === "both") &&
+    (value.commuteFare === null || value.commuteFare === undefined)
+  )
+    ctx.addIssue({ code: "custom", path: ["commuteFare"], message: "運賃を入力してください" });
+  if (
+    (commuteMethod === "vehicle" || commuteMethod === "both") &&
+    (value.commuteKm === null || value.commuteKm === undefined)
+  )
+    ctx.addIssue({ code: "custom", path: ["commuteKm"], message: "片道の距離を入力してください" });
   if (value.payType === "monthly") {
     if (value.unitPay !== null || value.dailyWorkMinutes !== null || value.commuteDaily)
       ctx.addIssue({
@@ -2276,6 +2302,26 @@ function refineEmployee(value: EmployeeFieldsOutput, ctx: z.RefinementCtx): void
 function normalizeEmployee<T extends EmployeeFieldsOutput>(value: T) {
   return {
     ...value,
+    ...(value.commuteMethod === undefined
+      ? {}
+      : {
+          commuteFare:
+            value.commuteMethod === "transit" || value.commuteMethod === "both"
+              ? (value.commuteFare ?? 0n)
+              : 0n,
+          commuteKm:
+            value.commuteMethod === "vehicle" || value.commuteMethod === "both"
+              ? (value.commuteKm ?? 0)
+              : 0,
+          commuteParking:
+            value.commuteMethod === "vehicle" || value.commuteMethod === "both"
+              ? (value.commuteParking ?? 0n)
+              : 0n,
+          commuteToll:
+            value.commuteMethod === "vehicle" || value.commuteMethod === "both"
+              ? (value.commuteToll ?? 0n)
+              : 0n,
+        }),
     insuredFrom: value.socialInsured ? value.insuredFrom : null,
     healthSmr: value.socialInsured ? value.healthSmr : null,
     pensionSmr: value.socialInsured ? value.pensionSmr : null,

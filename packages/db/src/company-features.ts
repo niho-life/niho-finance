@@ -1,3 +1,4 @@
+import { syncLaborRenewalDates } from "./labor-insurance";
 import { CORPORATE_SEGMENT_CODE, type JournalLineInput } from "@niho-finance/ledger";
 import { z } from "zod";
 import { optionalSignedYen } from "./schemas";
@@ -138,6 +139,7 @@ export function setCompanyFeature(
     if (before[feature.column] === value) return;
     if (key === "chatNotifications" && !value) await cancelChatQueue(tx, before.id);
     await tx.company.update({ where: { id: before.id }, data: { [feature.column]: value } });
+    if (key === "payroll") await syncLaborRenewalDates(tx, options.actor);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "company.feature",

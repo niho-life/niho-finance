@@ -65,7 +65,12 @@ export function payslipData(payslip: Payslip): PayslipData {
             label: payslip.employee.kind === "officer" ? "役員報酬" : "基本給",
             amount: formatYen(breakdown.basePay),
           },
-          { label: "通勤手当", amount: formatYen(breakdown.commutePay) },
+          {
+            label: breakdown.taxableCommute
+              ? `通勤手当（うち課税 ${formatYen(breakdown.taxableCommute)} 円）`
+              : "通勤手当",
+            amount: formatYen(breakdown.commutePay),
+          },
           ...breakdown.allowances
             .filter(({ amount, kind, taxable }) => amount !== 0n && (kind === "payment" || taxable))
             .map(({ name, amount, kind }) => ({

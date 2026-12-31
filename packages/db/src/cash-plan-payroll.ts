@@ -178,6 +178,8 @@ export async function cashPlanPayroll(
         employee.commuteAllowance * (employee.commuteDaily ? 20n : 1n),
         components,
         proration,
+        undefined,
+        { paymentDate: date, terms: employee },
       );
       const standard = determineStandardRemuneration(tables, pay.socialRemuneration);
       const result = calculatePayroll(

@@ -122,9 +122,11 @@ describe("the registry", () => {
   it("registers each version once", () => {
     const ids = REGISTERED_TABLES.map((table) => table.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(58);
+    expect(ids).toHaveLength(60);
     expect(ids).toEqual(
       expect.arrayContaining([
+        "commuting-2025",
+        "commuting-2026",
         "employment-insurance-2026",
         "japan-attendance-minimum-2023-04",
         "kyokai-kenpo-kanagawa-2026",

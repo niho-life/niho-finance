@@ -193,7 +193,10 @@ export function toYearEndPreviewView(preview: YearEndPreview): YearEndPreviewVie
     },
     runs: runs.map((line) => ({
       key: `${line.kind}-${line.runId}`,
-      label: line.label,
+      label:
+        line.dependents === undefined
+          ? line.label
+          : `${line.label} · ${line.dependents === null ? "乙欄" : `甲欄 ${line.dependents} 人`}`,
       paymentDate: displayDate(line.paymentDate),
       pay: formatYenDisplay(line.pay),
       socialInsurance: formatYenDisplay(line.socialInsurance),

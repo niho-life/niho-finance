@@ -12,7 +12,8 @@ describe("payroll filing remuneration", () => {
       hiredOn: null,
       healthSmr: 300000n,
       pensionSmr: 280000n,
-      profile: null,
+      shortTime: "regular",
+      commuteKm: { toNumber: () => 0 },
     };
     const employees = [
       { ...base, id: "a", name: "架空 A", birthDate: new Date("1990-01-01T00:00:00Z") },
@@ -31,7 +32,8 @@ describe("payroll filing remuneration", () => {
     }));
     const db = {
       employee: { findMany: vi.fn().mockResolvedValue(employees) },
-      attendanceSummary: { findMany: vi.fn().mockResolvedValue([]) },
+      assessmentDays: { findMany: vi.fn().mockResolvedValue([]) },
+      wagePeriod: { findMany: vi.fn().mockResolvedValue([]) },
       journalEntry: { findMany: vi.fn().mockResolvedValue([{ id: "entry" }]) },
       payrollBonusRun: { findMany: vi.fn().mockResolvedValue([]) },
     } as unknown as Db;

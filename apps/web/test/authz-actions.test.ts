@@ -19,6 +19,7 @@ import {
  */
 
 const db = vi.hoisted(() => ({
+  company: { findFirst: vi.fn() },
   resolveUserAccess: vi.fn<(db: unknown, email: string) => Promise<UserAccess>>(),
   registerFirstOwner: vi.fn(),
   appendAuditLog: vi.fn(),
@@ -181,6 +182,45 @@ describe("閲覧 (viewer)", () => {
 describe("経理 (accountant)", () => {
   beforeEach(() => as(registered("accountant")));
 
+  it("給与権限がない経理は年度更新の保存・納付・個人別出力を行えない", async () => {
+    const { saveRenewalAction, previewRenewalAction, registerRenewalAction } =
+      await import("@/app/(app)/payroll/annual/labor-insurance/actions");
+    const { GET } = await import("@/app/(app)/payroll/annual/labor-insurance/export/route");
+    const payment = {
+      year: 2026,
+      version: 1,
+      period: 1,
+      date: "2026-07-10" as const,
+      walletId: "fictional",
+    };
+    const choices = {
+      declared: 0n,
+      refund: false,
+      installments: false,
+      adjustments: [],
+      forecast: null,
+    };
+    for (const result of [
+      await saveRenewalAction(2026, "", choices),
+      await previewRenewalAction(payment),
+      await registerRenewalAction(payment, ""),
+    ])
+      expect(result).toMatchObject({
+        ok: false,
+        error: "給与を扱う権限がありません。管理者に確認してください",
+      });
+    for (const format of ["csv", "pdf"])
+      expect(
+        (
+          await GET(
+            new Request(
+              `http://localhost/payroll/annual/labor-insurance/export?year=2026&version=1&format=${format}`,
+            ),
+          )
+        ).status,
+      ).toBe(403);
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
   it("refuses both chat settings actions and the settings page", async () => {
     const { default: ChatPage } = await import("@/app/(app)/settings/chat/page");
     await expect(ChatPage()).rejects.toThrow("Redirected to /forbidden?reason=owner_only");
@@ -322,6 +362,30 @@ it("refuses the accounting layout and the payroll loader for a staff user", asyn
   expect(db.registerFirstOwner).not.toHaveBeenCalled();
 });
 
+it("給与機能がオフなら導入前の給与を開けず、確認も拒む", async () => {
+  as(registered("owner"));
+  const client = await import("@niho-finance/db");
+  const mock = vi
+    .spyOn(client, "getPrismaClient")
+    .mockReturnValue({ company: db.company } as unknown as Db.PrismaClient);
+  db.company.findFirst.mockResolvedValue({ payrollEnabled: false });
+  const features = vi
+    .spyOn(client, "getCompanyFeatures")
+    .mockResolvedValue({ payroll: false } as Awaited<ReturnType<typeof Db.getCompanyFeatures>>);
+  const { default: prior } = await import("../app/(app)/payroll/settings/prior-pay/page");
+  const { previewPriorAction } = await import("../app/(app)/payroll/settings/prior-pay/actions");
+  await expect(prior({ searchParams: Promise.resolve({}) })).rejects.toThrow("/settings/features");
+  const manual = new FormData();
+  manual.set("manual", "1");
+  expect(await previewPriorAction(manual, { employeeId: "person", cells: {} })).toMatchObject({
+    ok: false,
+    error: "給与の設定を確認してください",
+  });
+  db.company.findFirst.mockReset();
+  features.mockRestore();
+  mock.mockRestore();
+});
+
 it("denies payroll and backup before reading input for an accountant without access", async () => {
   as(registered("accountant"));
   const { default: history } = await import("../app/(app)/payroll/history/page");
@@ -331,6 +395,13 @@ it("denies payroll and backup before reading input for an accountant without acc
   const { createTransferBatchAction } = await import("../app/(app)/payables/transfers/actions");
   const error = "給与を扱う権限がありません。管理者に確認してください";
   await expect(history()).rejects.toThrow("reason=payroll");
+  const { default: prior } = await import("../app/(app)/payroll/settings/prior-pay/page");
+  const { previewPriorAction, savePriorAction, deletePriorAction } =
+    await import("../app/(app)/payroll/settings/prior-pay/actions");
+  await expect(prior({ searchParams: Promise.resolve({}) })).rejects.toThrow("reason=payroll");
+  expect(await previewPriorAction(new FormData(), null)).toMatchObject({ ok: false, error });
+  expect(await savePriorAction(new FormData(), null, "")).toMatchObject({ ok: false, error });
+  expect(await deletePriorAction(null)).toMatchObject({ ok: false, error });
   const { default: employee } = await import("../app/(app)/payroll/employees/[id]/page");
   await expect(employee({ params: Promise.resolve({ id: "person" }) })).rejects.toThrow(
     "reason=payroll",

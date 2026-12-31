@@ -1,6 +1,11 @@
-import { getPayrollSettings, loadEmployeeDetail } from "@niho-finance/db";
+import {
+  getPayrollSettings,
+  loadEmployeeDetail,
+  loadEmployeeAnnualPay,
+  todayInJapan,
+} from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
-import { ABSENCE_LABELS, EMPLOYMENT_LABELS } from "@niho-finance/payroll";
+import { SHORT_TIME_LABELS, ABSENCE_LABELS, EMPLOYMENT_LABELS } from "@niho-finance/payroll";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ProfileChangeFields } from "@/app/me/profile/change-fields";
@@ -15,7 +20,7 @@ import { EmployeeEditor, type EmployeeRow } from "../employee-sheet";
 import { gradeTool } from "../grade-tool";
 import { STATUS } from "../onboarding/status";
 import { changeProfileAction, searchEmployeeBankAction } from "../profile-changes/actions";
-import { wageDefaults } from "../wage-values";
+import { wageDefaults, commuteDisplay } from "../wage-values";
 
 export const metadata = { title: "従業員" };
 
@@ -37,6 +42,8 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   ]);
   const { employee, profile, notice, revision, absences, onboarding, payments, remuneration } =
     detail;
+  const year = features.payroll ? Number(todayInJapan().slice(0, 4)) : null;
+  const annual = year ? await loadEmployeeAnnualPay(prisma, id, year) : null;
   const officer = employee.kind === "officer";
   const href = `/payroll/employees/${id}`;
   const employment = EMPLOYMENT_LABELS[profile?.employmentType as keyof typeof EMPLOYMENT_LABELS];
@@ -69,6 +76,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
     dependents: employee.dependents,
     residentTax: formatYenInput(employee.residentTax),
   };
+  const commute = commuteDisplay(row);
   const insured = employee.socialInsured;
   const health = remuneration ? remuneration.health : employee.healthSmr;
   const pension = remuneration ? remuneration.pension : employee.pensionSmr;
@@ -139,6 +147,11 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
               通勤手当{employee.commuteDaily ? "（日額・円）" : "（月額・円）"}
             </dt>
             <dd className="num">{formatAmountDisplay(employee.commuteAllowance)}</dd>
+            {commute && (
+              <dd className={`text-sm break-words ${commute.warning ? "text-danger" : ""}`}>
+                {commute.text}
+              </dd>
+            )}
           </div>
           <div>
             <dt className="text-muted">源泉徴収</dt>
@@ -170,12 +183,47 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
           })}
         </dl>
       </Section>
+      {annual && (
+        <Section
+          title={`${year} 年の支給`}
+          action={
+            <ButtonLink href={`/payroll/settings/prior-pay?employee=${encodeURIComponent(id)}`}>
+              導入前の給与を開く
+            </ButtonLink>
+          }
+        >
+          <dl className={fields}>
+            {(
+              [
+                ["課税支給", annual.pay],
+                ["賞与", annual.bonus],
+                ["社会保険料等", annual.socialInsurance],
+                ["源泉所得税", annual.withheld],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}（円）</dt>
+                <dd className="num break-all">{formatAmountDisplay(value)}</dd>
+              </div>
+            ))}
+          </dl>
+          {annual.runs.some((row) => row.prior) ? (
+            <p className="mt-2 text-sm text-muted">導入前の給与を含む</p>
+          ) : null}
+        </Section>
+      )}
       <Section title="社会保険・雇用保険">
         <dl className={fields}>
           <div>
             <dt className="text-muted">社会保険</dt>
             <dd>{joined(insured)}</dd>
           </div>
+          {insured && employee.shortTime !== "regular" && (
+            <div>
+              <dt className="text-muted">短時間の区分</dt>
+              <dd>{SHORT_TIME_LABELS[employee.shortTime]}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-muted">資格取得日</dt>
             <dd>{formatDate(employee.insuredFrom)}</dd>

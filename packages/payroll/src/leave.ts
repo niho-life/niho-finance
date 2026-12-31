@@ -201,6 +201,10 @@ function weekday(date: CalendarDate): number {
  */
 export function annualReportDueDate(year: number): CalendarDate {
   const due = `${String(year + 1).padStart(4, "0")}-01-31` as CalendarDate;
+  return nextWeekday(due);
+}
+
+export function nextWeekday(due: CalendarDate): CalendarDate {
   const day = weekday(due);
   return day === 6 ? addDays(due, 2) : day === 0 ? addDays(due, 1) : due;
 }

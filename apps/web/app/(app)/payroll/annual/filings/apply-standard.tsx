@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { yearMonthLabel, type YearMonth } from "@niho-finance/payroll";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { saveStandardRemunerationAction } from "../../actions";
@@ -14,7 +15,7 @@ export function ApplyStandard({
   applied,
 }: {
   employeeId: string;
-  month: string;
+  month: YearMonth;
   health: string | null;
   pension: string | null;
   applied: boolean;
@@ -49,7 +50,7 @@ export function ApplyStandard({
             })
           }
         >
-          {month} 分から反映
+          {yearMonthLabel(month)}分から反映
         </Button>
       )}
       {error ? (

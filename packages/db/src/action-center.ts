@@ -22,12 +22,17 @@ import {
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { listServiceContractActions, serviceContractCalendarHref } from "./service-contracts";
-import { LABOR_INSURANCE_FILING_PATH, LABOR_INSURANCE_FILING_PREFIX } from "./labor-insurance";
+import {
+  laborRenewalHref,
+  showLaborRenewals,
+  LABOR_INSURANCE_FILING_PATH,
+  LABOR_INSURANCE_FILING_PREFIX,
+} from "./labor-insurance";
 import {
   ELECTRONIC_BOOKS_NOTICE_HREF,
   ELECTRONIC_BOOKS_NOTICE_KEY,
   DEADLINE_WINDOW_DAYS,
-  feeCalendarVisible,
+  calendarVisible,
   filingCalendarSection,
   FILING_PREPARATION_KEYS,
   visibleDeadline,
@@ -434,7 +439,7 @@ export async function loadActionCenter(
       where: {
         completedAt: null,
         AND: [
-          feeCalendarVisible,
+          await calendarVisible(db),
           {
             OR: [
               { dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) } },
@@ -1232,6 +1237,7 @@ export async function loadActionCenter(
       href: `/closing?tab=year-end&year=${yearToStart.no}#year-state`,
     });
   }
+  const renewals = await showLaborRenewals(db, deadlines);
   for (const item of deadlines) {
     if (!visibleDeadline(item, options.payrollDetail)) continue;
     if (item.ruleKey && outgoingTargets.has(`payroll_tax:${item.id}`)) continue;
@@ -1240,6 +1246,8 @@ export async function loadActionCenter(
     const dueDate = fromDbDate(item.dueDate);
     const labor = item.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX);
     const payroll = isPayrollCalendarItem(item);
+    const renewal = laborRenewalHref(item.ruleKey);
+    if (renewal && !renewals) continue;
     const noticeHref = laborNoticeCalendarHref(item.ruleKey);
     const company = item.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY;
     const filing = filingCalendarSection(item.ruleKey);
@@ -1249,6 +1257,7 @@ export async function loadActionCenter(
         ? `/closing?tab=year-end&year=${year.no}#filing-${filing === "interim" ? "interim" : "procedure"}`
         : null;
     const href =
+      renewal ??
       filingHref ??
       (company
         ? ELECTRONIC_BOOKS_NOTICE_HREF
@@ -1265,19 +1274,21 @@ export async function loadActionCenter(
       title: item.title,
       detail: item.note,
       status: "未完了",
-      label: filingHref
-        ? "申告を開く"
-        : company
-          ? "届出を記録"
-          : noticeHref
-            ? "通知書を開く"
-            : labor
-              ? "届出を開く"
-              : payroll
-                ? "給与を開く"
-                : contractHref
-                  ? "契約を開く"
-                  : "完了にする",
+      label: renewal
+        ? "年度更新を開く"
+        : filingHref
+          ? "申告を開く"
+          : company
+            ? "届出を記録"
+            : noticeHref
+              ? "通知書を開く"
+              : labor
+                ? "届出を開く"
+                : payroll
+                  ? "給与を開く"
+                  : contractHref
+                    ? "契約を開く"
+                    : "完了にする",
       ...(payroll && !options.payrollDetail
         ? { label: "給与を扱う人が確かめます" }
         : href

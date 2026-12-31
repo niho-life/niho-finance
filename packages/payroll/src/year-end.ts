@@ -742,6 +742,24 @@ export function incomeAdjustmentQualifies(
 
 const yen = (amount: Money) => formatYen(amount);
 
+export function sumYearEndSalary(
+  lines: readonly {
+    kind: "monthly" | "bonus";
+    pay: Money;
+    socialInsurance: Money;
+    withheld: Money;
+  }[],
+): YearEndInput["salary"] {
+  const salary = { pay: 0n, bonus: 0n, socialInsurance: 0n, withheld: 0n };
+  for (const line of lines) {
+    if (line.kind === "monthly") salary.pay += line.pay;
+    else salary.bonus += line.pay;
+    salary.socialInsurance += line.socialInsurance;
+    salary.withheld += line.withheld;
+  }
+  return salary;
+}
+
 /**
  * 年末調整 of one person (22-payroll §11.2): every step, the eligibility and the 過不足. Throws
  * `PayrollInputError` for a broken input and `PayrollTableMissingError` for a year without data.

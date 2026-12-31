@@ -19,7 +19,9 @@ import {
   syncCalendarItems,
   toDbDate,
   loadActionCenter,
+  newId,
 } from "../src";
+import { ASSESSMENT_KEY } from "../src/calendar";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";
@@ -160,7 +162,8 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
       prisma.$transaction(async (tx) => {
         const years = await listFiscalYears(tx);
         const firstYear = years[0];
-        const lastYear = years.at(-1);
+        // Other files leave years whose numbers do not follow their dates.
+        const lastYear = [...years].sort((a, b) => a.endDate.localeCompare(b.endDate)).at(-1);
         const company = await getCompany(tx);
         if (!firstYear || !lastYear || !company) throw new Error("not seeded");
         const insuredOn = addDays(lastYear.endDate, 1);
@@ -657,6 +660,34 @@ describe.skipIf(!hasTestDatabase)("calendar items from the fiscal years", () => 
       (row) => row.action === "calendar_item.reopen" && row.entityId === item.id,
     );
     expect(reopen?.target).toBe(`期限 ${item.title}`);
+  });
+
+  it("給与がオフの間は、算定基礎届の期限を一覧・通知・要対応に出さない", async () => {
+    const prisma = testPrisma();
+    const rollback = new Error("rollback test data");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const item = await tx.calendarItem.create({
+          data: {
+            id: newId(),
+            kind: "filing",
+            title: "算定基礎届（架空）",
+            ruleKey: ASSESSMENT_KEY,
+            dueDate: toDbDate("2020-07-10"),
+          },
+        });
+        const shown = async () => [
+          (await listCalendarItems(tx)).some((group) =>
+            group.open.some((row) => row.id === item.id),
+          ),
+          (await loadOpenCalendarItems(tx)).some((row) => row.id === item.id),
+        ];
+        expect(await shown()).toEqual([true, true]);
+        await tx.company.updateMany({ data: { payrollEnabled: false } });
+        expect(await shown()).toEqual([false, false]);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("deletes an open item whose rule is gone, keeping its row in the audit log and completed ones", async () => {

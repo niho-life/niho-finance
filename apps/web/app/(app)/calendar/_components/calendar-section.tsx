@@ -76,6 +76,10 @@ function ItemRow({
           <ButtonLink href={ELECTRONIC_BOOKS_NOTICE_HREF} size="sm" variant="secondary">
             届出を記録
           </ButtonLink>
+        ) : item.laborRenewalHref ? (
+          <ButtonLink href={item.laborRenewalHref} size="sm" variant="secondary">
+            年度更新を開く
+          </ButtonLink>
         ) : item.laborNoticeHref ? (
           <ButtonLink href={item.laborNoticeHref} size="sm" variant="secondary">
             通知書を開く

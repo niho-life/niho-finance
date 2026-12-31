@@ -175,6 +175,7 @@ import {
 } from "./schemas";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
+import { assertAfterPriorPay, lockPayrollEmployees } from "./prior-pay";
 import { setUserEmployeeLink } from "./users";
 import { effectiveTerms, settingsOf } from "./workdays";
 
@@ -1011,6 +1012,7 @@ export async function loadLedgerRefs(
     lock: boolean;
     dateField: string;
     walletField: string;
+    additionalAccounts?: string[];
   },
 ): Promise<LedgerRefs> {
   const fiscalYear = await fiscalYearOn(db, options.date, {
@@ -1018,7 +1020,7 @@ export async function loadLedgerRefs(
     field: options.dateField,
   });
   const accountRows = await db.account.findMany({
-    where: { code: { in: LEDGER_ACCOUNT_CODES } },
+    where: { code: { in: [...LEDGER_ACCOUNT_CODES, ...(options.additionalAccounts ?? [])] } },
     select: {
       id: true,
       code: true,
@@ -1516,6 +1518,11 @@ async function planRun(
   entered: ParsedPayrollRun | ParsedPayrollPreview,
   preview = false,
 ): Promise<RunPlan | PartialPayrollPreview> {
+  await assertAfterPriorPay(
+    db,
+    entered.items.map((item) => item.employeeId),
+    entered.payMonth,
+  );
   const [runs, bonusRuns, settings, allowances, officerAmounts, attendance, residentTax, closings] =
     await Promise.all([
       loadRuns(db),
@@ -1682,6 +1689,7 @@ async function planRun(
       afterLeave
         ? registeredAllowances.filter((a) => a.attendanceTreatment !== "fixed_overtime")
         : paidAllowances,
+      data.paymentDate,
     );
     if (
       [
@@ -1710,6 +1718,7 @@ async function planRun(
     const municipality = residentTax.municipalities.get(employee.id);
     const input: PayrollRunItemInput = {
       breakdown,
+      shortTime: employee.shortTime,
       ...(municipality && row.residentTax > 0n ? { residentTaxMunicipality: municipality } : {}),
       taxablePay: breakdown.taxablePay,
       nonTaxablePay: breakdown.nonTaxablePay,
@@ -2066,6 +2075,10 @@ export async function confirmPayrollRun(
   const entered = payrollRunSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await lockPayrollEmployees(
+      tx,
+      entered.items.map((item) => item.employeeId),
+    );
     const plan = await planRun(tx, entered);
     if ("kind" in plan) throw new Error("Expected a complete payroll plan");
     const { data } = plan;
@@ -2567,7 +2580,7 @@ export async function loadPayslip(
     ...(input.breakdown ? { breakdown: input.breakdown } : {}),
     pay: {
       taxablePay: input.taxablePay,
-      commuteAllowance: input.nonTaxablePay,
+      commuteAllowance: input.breakdown?.commutePay ?? input.nonTaxablePay,
       grossPay: result.grossPay,
     },
     deductions: {

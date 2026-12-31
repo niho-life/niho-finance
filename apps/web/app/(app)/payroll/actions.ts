@@ -8,6 +8,8 @@ import {
   getPrismaClient,
   getPayrollSettings,
   savePayrollEditDraft,
+  saveAssessmentDays,
+  saveRevisionNotice,
   saveStandardRemuneration,
   cancelPayrollPayment,
   markPayrollPaymentDone,
@@ -286,6 +288,24 @@ export async function cancelPayrollPaymentAction(
   return write(
     async () => cancelPayrollPayment(prisma(), parseId(id), await by()),
     (row) => row,
+  );
+}
+
+export async function saveAssessmentDaysAction(input: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("payroll");
+  if (denied) return denied;
+  return write(
+    async () => saveAssessmentDays(prisma(), input, await by()),
+    () => null,
+  );
+}
+
+export async function saveRevisionNoticeAction(input: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("payroll");
+  if (denied) return denied;
+  return write(
+    async () => saveRevisionNotice(prisma(), input, await by()),
+    () => null,
   );
 }
 

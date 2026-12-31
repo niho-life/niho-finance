@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
-import { feeCalendarVisible } from "./calendar";
+import { calendarVisible } from "./calendar";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -179,7 +179,7 @@ export function queueChatDeadlines(db: Db, today: CalendarDate) {
     });
     if (!claimed.count) return;
     const items = await tx.calendarItem.findMany({
-      where: { ...feeCalendarVisible, completedAt: null, dueDate: { lte: date } },
+      where: { AND: [await calendarVisible(tx), { completedAt: null, dueDate: { lte: date } }] },
       select: { id: true, dueDate: true },
     });
     await tx.chatEvent.createMany({

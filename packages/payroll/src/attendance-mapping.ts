@@ -135,11 +135,11 @@ const paidColumns = new Set(
   ].map(columnKey),
 );
 
-export function headerRow(table: string[][]) {
+export function headerRow(table: string[][], headings: ReadonlySet<string> = known) {
   let best = 0;
   let most = -1;
   table.slice(0, 5).forEach((row, i) => {
-    const score = row.filter((name) => known.has(columnKey(name))).length;
+    const score = row.filter((name) => headings.has(columnKey(name))).length;
     if (score > most) {
       best = i;
       most = score;
@@ -148,15 +148,25 @@ export function headerRow(table: string[][]) {
   return best;
 }
 
+export function matchColumns<K extends string>(headers: string[], aliases: Record<K, string[]>) {
+  return Object.fromEntries(
+    Object.entries<string[]>(aliases).map(([key, names]) => [
+      key,
+      names
+        .map(columnKey)
+        .filter((name) => headers.includes(name))
+        .slice(0, 1),
+    ]),
+  ) as Record<K, string[]>;
+}
+
 export function suggestMapping(headers: string[]): AttendanceMapping {
   const pick = (names: string[]) =>
     names
       .map(columnKey)
       .filter((name) => headers.includes(name))
       .slice(0, 1);
-  const selected = Object.fromEntries(
-    fields.map((key) => [key, pick(dictionary[key])]),
-  ) as AttendanceMapping["fields"];
+  const selected = matchColumns(headers, dictionary);
   if (!selected.employee.length)
     selected.employee =
       headers.includes("姓") && headers.includes("名") ? ["姓", "名"] : pick(numbers);

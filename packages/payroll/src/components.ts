@@ -5,6 +5,7 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
+import { splitCommute, type Commuting } from "./commuting";
 import type { WageSnapshot } from "./wage";
 import type { AttendanceInput } from "./attendance";
 import { yearMonthParts, type YearMonth } from "./month";
@@ -72,6 +73,7 @@ export interface AllowanceAmount {
 export interface PayrollBreakdown {
   basePay: Money;
   commutePay: Money;
+  taxableCommute?: Money;
   taxablePay: Money;
   nonTaxablePay: Money;
   postTaxDeductions: Money;
@@ -91,6 +93,7 @@ export function payrollBreakdown(
   allowances: readonly AllowanceAmount[],
   proration: Proration,
   wage?: WageSnapshot & { comparable: Money; comparableCommute: Money },
+  commuting?: { paymentDate: CalendarDate; terms: Commuting },
 ): PayrollBreakdown {
   const basePay = wage ? base : prorate(base, proration);
   const commutePay = wage?.commuteDaily ? commute : prorate(commute, proration);
@@ -98,8 +101,9 @@ export function payrollBreakdown(
     ...item,
     amount: item.fixed ? prorate(item.amount, proration) : item.amount,
   }));
-  let taxablePay = basePay;
-  let nonTaxablePay = commutePay;
+  const split = commuting && splitCommute(commutePay, commuting.paymentDate, commuting.terms);
+  let taxablePay = basePay + (split?.taxable ?? 0n);
+  let nonTaxablePay = split?.nonTaxable ?? commutePay;
   let postTaxDeductions = 0n;
   let employmentWages = basePay + commutePay;
   let socialRemuneration = basePay + commutePay;
@@ -120,6 +124,7 @@ export function payrollBreakdown(
   return {
     basePay,
     commutePay,
+    taxableCommute: split?.taxable ?? 0n,
     taxablePay,
     nonTaxablePay,
     postTaxDeductions,

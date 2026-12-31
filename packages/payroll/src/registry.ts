@@ -1,4 +1,6 @@
 import { dateParts, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
+import commuting2025 from "../data/2025/commuting.json";
+import commuting2026 from "../data/2026/commuting.json";
 import pension2020 from "../data/2020/pension.json";
 import attendance2023 from "../data/2026/attendance-premiums.json";
 import employment2026 from "../data/2026/employment-insurance.json";
@@ -15,6 +17,7 @@ import withholding2027 from "../data/2027/withholding-monthly.json";
 import { PayrollInputError, PayrollTableMissingError } from "./errors";
 import { isYearMonth, yearMonthParts, type YearMonth } from "./month";
 import {
+  parseCommutingTable,
   parseBonusWithholdingTable,
   parseAttendancePremiumTable,
   parseEmploymentInsuranceTable,
@@ -127,6 +130,14 @@ const BONUS_WITHHOLDING_TABLES = versions([
   parseBonusWithholdingTable(bonusWithholding2026),
   parseBonusWithholdingTable(bonusWithholding2027),
 ]);
+const COMMUTING_TABLES = versions([
+  parseCommutingTable(commuting2025),
+  parseCommutingTable(commuting2026),
+]);
+export function findCommutingTable(paymentDate: CalendarDate) {
+  checkDate(paymentDate);
+  return select(COMMUTING_TABLES, paymentDate);
+}
 const ATTENDANCE_TABLES = versions([parseAttendancePremiumTable(attendance2023)]);
 const YEAR_END_TABLES = versions([parseYearEndTable(yearEnd2026)]);
 
@@ -148,6 +159,7 @@ export const REGISTERED_TABLES: readonly PayrollTable[] = uniqueIds([
   ...[...EMPLOYMENT_INSURANCE_TABLES.values()].flat(),
   ...BONUS_WITHHOLDING_TABLES,
   ...YEAR_END_TABLES,
+  ...COMMUTING_TABLES,
   ...ATTENDANCE_TABLES,
 ]);
 

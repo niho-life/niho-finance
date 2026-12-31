@@ -223,6 +223,7 @@ export default async function YearEndListPage({
                           className="inline-flex min-h-11 items-center break-words underline-offset-4 hover:underline"
                         >
                           {row.employee.name}
+                          {row.prior ? " · 導入前" : null}
                         </Link>
                         {selfStatus === "submitted" || request?.returnRequestedAt ? (
                           <Link

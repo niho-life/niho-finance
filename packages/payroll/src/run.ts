@@ -7,6 +7,8 @@ import {
   type Money,
   type Side,
 } from "@niho-finance/ledger";
+import { SHORT_TIME_CATEGORIES, type ShortTimeCategory } from "./filings";
+import type { LaborYear } from "./labor-insurance";
 import { PayrollSnapshotError } from "./errors";
 import {
   parseYearMonth,
@@ -865,6 +867,8 @@ export interface PayrollRunItemInput {
   standardRemuneration: { health: Money; pension: Money };
   coverage: PayrollCoverage;
   socialInsuranceExempt?: boolean;
+  /** 短時間の区分 that month, for 算定基礎; left out before it was kept. */
+  shortTime?: ShortTimeCategory;
   taxColumn: TaxColumn;
   adjustments: PayrollAdjustments;
   /** 退職者の最後の給与で併せて控除する退職月 (§12.3); left out otherwise. */
@@ -1072,7 +1076,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     value,
     path,
     [...amounts, "proration", "allowances"],
-    ["attendanceNotes", "attendance", "wage"],
+    ["attendanceNotes", "attendance", "wage", "taxableCommute"],
   );
   const prorationPath = child(path, "proration");
   const proration = record(data.proration, prorationPath, ["mode", "days", "total"]);
@@ -1123,6 +1127,12 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     data.attendance === undefined
       ? undefined
       : attendanceOf(data.attendance, child(path, "attendance"));
+  const taxableCommute =
+    data.taxableCommute === undefined
+      ? 0n
+      : nonNegativeMoney(data.taxableCommute, child(path, "taxableCommute"));
+  if (taxableCommute > read("commutePay") || taxableCommute > read("taxablePay"))
+    fail(child(path, "taxableCommute"), "exceeds the taxable payment");
   const attendanceNotes = data.attendanceNotes;
   if (attendanceNotes !== undefined && !Array.isArray(attendanceNotes))
     fail(child(path, "attendanceNotes"), "is not an array");
@@ -1133,6 +1143,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
       : { wage: readWage(data.wage, child(path, "wage"), attendanceDayLimit(attendance)) }),
     basePay: read("basePay"),
     commutePay: read("commutePay"),
+    taxableCommute,
     taxablePay: read("taxablePay"),
     nonTaxablePay: read("nonTaxablePay"),
     postTaxDeductions: read("postTaxDeductions"),
@@ -1165,8 +1176,11 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       "taxColumn",
       "adjustments",
     ],
-    ["extraPremium", "breakdown", "residentTaxMunicipality", "socialInsuranceExempt"],
+    ["extraPremium", "breakdown", "residentTaxMunicipality", "socialInsuranceExempt", "shortTime"],
   );
+  const shortTime = SHORT_TIME_CATEGORIES.find((entry) => entry === data.shortTime);
+  if (data.shortTime !== undefined && !shortTime)
+    fail(child(path, "shortTime"), "is not a category");
   const smrPath = child(path, "standardRemuneration");
   const smr = record(data.standardRemuneration, smrPath, ["health", "pension"]);
   return {
@@ -1197,6 +1211,7 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
             child(path, "socialInsuranceExempt"),
           ),
         }),
+    ...(shortTime ? { shortTime } : {}),
     taxColumn: readTaxColumn(data.taxColumn, child(path, "taxColumn")),
     adjustments: adjustmentsOf(data.adjustments, child(path, "adjustments")),
     ...(data.extraPremium === undefined
@@ -1347,5 +1362,53 @@ export function parsePayrollTableIds(json: unknown): PayrollTableIds {
     kenpo: text(data.kenpo, "tableIds.kenpo"),
     pension: text(data.pension, "tableIds.pension"),
     employment: data.employment === null ? null : text(data.employment, "tableIds.employment"),
+  };
+}
+
+export function buildLaborPaymentEntry(
+  result: LaborYear,
+  period: number,
+  {
+    priorEmployee,
+    deposit,
+    expensed,
+  }: {
+    /** The employees' share of last year's estimate, held in 立替金. */
+    priorEmployee: Money;
+    /** What 預り金〔雇用保険料〕 pays of the final premium. */
+    deposit: Money;
+    /** Last year's estimate was booked as an expense when it was paid. */
+    expensed: boolean;
+  },
+): PayrollEntryPlan {
+  const payment = result.payments[period - 1]!;
+  const lines: PayrollEntryLine[] = [];
+  if (period === 1) {
+    const declared = result.declared - priorEmployee;
+    const welfare = result.final.total - deposit + result.contribution;
+    place(
+      lines,
+      "debit",
+      account(PAYROLL_ACCOUNT_CODES.welfare),
+      expensed ? welfare - declared : welfare,
+    );
+    place(lines, "debit", sub("employmentInsurance"), deposit);
+    if (!expensed) place(lines, "credit", account("1300"), declared);
+    place(lines, "credit", account("1350"), priorEmployee);
+    place(lines, "debit", account("1250"), result.refund);
+    // The credit the later payments use stays in 前払費用.
+    place(lines, "debit", account("1300"), result.credit - payment.applied);
+  } else {
+    place(lines, "credit", account("1300"), payment.applied);
+  }
+  place(lines, "debit", account("1300"), payment.premium - payment.employee);
+  place(lines, "debit", account("1350"), payment.employee);
+  place(lines, "credit", { kind: "wallet" }, payment.amount);
+  return {
+    description: `${result.year}年度 労働保険の年度更新 第${period}期`,
+    lines: [
+      ...lines.filter(({ side }) => side === "debit"),
+      ...lines.filter(({ side }) => side === "credit"),
+    ],
   };
 }

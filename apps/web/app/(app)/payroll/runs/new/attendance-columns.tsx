@@ -146,65 +146,99 @@ export function AttendanceColumns({
           </Button>
         </div>
       )}
-      <div className="divide-y divide-border">
-        {fields.map((key) => (
-          <div
-            key={key}
-            className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2 py-2 text-sm"
-          >
-            <label htmlFor={`${id}-${key}`} className="pt-2 font-bold">
-              {attendanceFields[key]}
-              {key === "workedMinutes" && (
-                <span className="block text-xs font-normal text-muted">
-                  残業と法定休日の労働を含む時間。分かれているときは列を足してください
-                </span>
-              )}
-              {requiredFields.includes(key) && (
-                <span className="ml-1 text-xs font-normal text-muted">必須</span>
-              )}
-            </label>
-            <div className="min-w-0 space-y-1">
-              {mapping.fields[key].map((name) => (
-                <div
-                  key={name}
-                  className="flex items-center justify-between gap-1 rounded-lg border border-border px-2"
-                >
-                  <span className="break-all">
-                    {name}
-                    {names.includes(name) ? null : (
-                      <span className="ml-1 text-xs text-danger">この CSV にありません</span>
-                    )}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={`${attendanceFields[key]}から${name}を外す`}
-                    onClick={() => remove(key, name)}
-                  >
-                    ×
-                  </Button>
-                </div>
-              ))}
-              <Select
-                id={`${id}-${key}`}
-                value=""
-                onChange={(event) => add(key, event.currentTarget.value)}
+      <ColumnFields
+        id={id}
+        fields={fields}
+        labels={attendanceFields}
+        requiredFields={requiredFields}
+        columns={preview.columns}
+        selected={mapping.fields}
+        add={add}
+        remove={remove}
+      />
+    </div>
+  );
+}
+
+export function ColumnFields<K extends string>({
+  id,
+  fields,
+  labels,
+  requiredFields,
+  columns,
+  selected,
+  add,
+  remove,
+}: {
+  id: string;
+  fields: K[];
+  labels: Record<K, string>;
+  requiredFields: K[];
+  columns: { name: string; values: string[] }[];
+  selected: Record<K, string[]>;
+  add: (key: K, name: string) => void;
+  remove: (key: K, name: string) => void;
+}) {
+  const names = columns.map((c) => c.name);
+  return (
+    <div className="divide-y divide-border">
+      {fields.map((key) => (
+        <div
+          key={key}
+          className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-2 py-2 text-sm"
+        >
+          <label htmlFor={`${id}-${key}`} className="pt-2 font-bold">
+            {labels[key]}
+            {key === "workedMinutes" && (
+              <span className="block text-xs font-normal text-muted">
+                残業と法定休日の労働を含む時間。分かれているときは列を足してください
+              </span>
+            )}
+            {requiredFields.includes(key) && (
+              <span className="ml-1 text-xs font-normal text-muted">必須</span>
+            )}
+          </label>
+          <div className="min-w-0 space-y-1">
+            {selected[key].map((name) => (
+              <div
+                key={name}
+                className="flex items-center justify-between gap-1 rounded-lg border border-border px-2"
               >
-                <option value="" disabled>
-                  列を足す
-                </option>
-                {preview.columns
-                  .filter(({ name }) => !mapping.fields[key].includes(name))
-                  .map(({ name, values }) => (
-                    <option key={name} value={name}>
-                      {name} · {values.join(" / ")}
-                    </option>
-                  ))}
-              </Select>
-            </div>
+                <span className="break-all">
+                  {name}
+                  {names.includes(name) ? null : (
+                    <span className="ml-1 text-xs text-danger">この CSV にありません</span>
+                  )}
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`${labels[key]}から${name}を外す`}
+                  onClick={() => remove(key, name)}
+                >
+                  ×
+                </Button>
+              </div>
+            ))}
+            <Select
+              id={`${id}-${key}`}
+              value=""
+              onChange={(event) => add(key, event.currentTarget.value)}
+            >
+              <option value="" disabled>
+                列を足す
+              </option>
+              {columns
+                .filter(({ name }) => !selected[key].includes(name))
+                .map(({ name, values }) => (
+                  <option key={name} value={name}>
+                    {name} · {values.join(" / ")}
+                  </option>
+                ))}
+            </Select>
           </div>
-        ))}
-      </div>
+        </div>
+      ))}
     </div>
   );
 }

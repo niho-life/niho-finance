@@ -201,7 +201,15 @@ export default async function LaborRegistersPage({
                           {formatYenDisplay(row.net)}
                         </Td>
                         <Td sm="full">
-                          {row.kind === "monthly" ? (
+                          {"prior" in row ? (
+                            <ButtonLink
+                              variant="ghost"
+                              size="sm"
+                              href={`/payroll/settings/prior-pay?employee=${encodeURIComponent(employee.id)}`}
+                            >
+                              導入前の給与を開く
+                            </ButtonLink>
+                          ) : row.kind === "monthly" ? (
                             <LaborEditor
                               id={employee.id}
                               month={row.month}

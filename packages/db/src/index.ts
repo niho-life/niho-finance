@@ -635,6 +635,7 @@ export {
   savePayrollAllowance,
 } from "./payroll-settings";
 export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
+export * from "./prior-pay";
 export {
   importResidentTaxNotices,
   loadResidentTaxYear,
@@ -642,7 +643,14 @@ export {
   saveResidentTaxNotice,
   taxYearForDate,
 } from "./resident-tax";
-export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
+export * from "./labor-renewal";
+export * from "./labor-renewal-payment";
+export {
+  loadPayrollFilings,
+  payrollRevisionCandidates,
+  saveAssessmentDays,
+  saveRevisionNotice,
+} from "./payroll-filings";
 export {
   finishYearEndReview,
   getOwnYearEndSubmission,
@@ -698,6 +706,7 @@ export {
   listBonusRuns,
   loadBonusDraft,
   loadAnnualTotals,
+  loadEmployeeAnnualPay,
   loadBonusPayslip,
   loadFeeReports,
   loadStatements,
