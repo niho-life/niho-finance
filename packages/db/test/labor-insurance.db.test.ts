@@ -15,7 +15,11 @@ import {
   reopenCalendarItem,
   saveLaborInsuranceSettings,
 } from "../src";
-import { LABOR_INSURANCE_FILING_PREFIX, syncInitialLaborFilings } from "../src/labor-insurance";
+import {
+  LABOR_INSURANCE_FILING_PREFIX,
+  RENEWAL_PREFIX,
+  syncInitialLaborFilings,
+} from "../src/labor-insurance";
 import { backupTableSpecs, exportBackupSnapshot, readSnapshotTables } from "../src/backup";
 import { lockSettings } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
@@ -367,7 +371,7 @@ describe.skipIf(!hasTestDatabase)("労働保険の年度更新", () => {
           expect(
             (
               await tx.calendarItem.findFirstOrThrow({
-                where: { ruleKey: "payroll.labor_renewal.2026.1" },
+                where: { ruleKey: `${RENEWAL_PREFIX}2026.1` },
               })
             ).completedAt,
           ).toBeInstanceOf(Date);
@@ -426,6 +430,21 @@ describe.skipIf(!hasTestDatabase)("労働保険の年度更新", () => {
           expect((await loadLaborRenewal(tx, 2026)).reserved).toContainEqual({
             paymentDate: "2026-04-25",
             withheld: 1500n,
+          });
+          // Last year's estimate, saved after this one, replaces the declared amount, 0 included.
+          await tx.laborInsuranceYear.create({
+            data: {
+              id: newId(),
+              year: 2025,
+              version: 1,
+              snapshot: {},
+              estimated: 0n,
+              installments: false,
+            },
+          });
+          expect(await loadLaborRenewal(tx, 2026)).toMatchObject({
+            changed: true,
+            input: { declared: 0n },
           });
           // The year the insurance began has no renewal: not on the calendar, not saved, not paid.
           await tx.employee.updateMany({

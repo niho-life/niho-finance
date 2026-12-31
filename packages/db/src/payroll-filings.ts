@@ -217,7 +217,7 @@ export async function payrollRevisionCandidates(
   });
 }
 
-export async function loadPayrollFilings(db: Db, year: number) {
+export async function loadPayrollFilings(db: Db, year: number, today = todayInJapan()) {
   const settings = await getPayrollSettings(db);
   const all = await activeRuns(db, await loadRuns(db));
   const quarter = [4, 5, 6].map((month) => `${year}-0${month}` as YearMonth);
@@ -228,7 +228,12 @@ export async function loadPayrollFilings(db: Db, year: number) {
       (row) => `${row.payMonth}:${row.employeeId}`,
     ),
   );
-  const juneReady = basis.some(({ month }) => month === quarter[2]);
+  // Until June is paid the gaps are only months to come. A June without any payment is over at its
+  // end, or once someone said so.
+  const juneReady =
+    today > `${year}-06-30` ||
+    basis.some(({ month }) => month === quarter[2]) ||
+    [...unpaid].some((key) => key.startsWith(`${quarter[2]}:`));
   const employees = await db.employee.findMany({
     where: {
       socialInsured: true,

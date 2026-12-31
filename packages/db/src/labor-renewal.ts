@@ -291,7 +291,10 @@ export async function loadLaborRenewal(db: Db, year: number) {
     });
   const previousChanged = Boolean(old && old.previousVersion !== (previous?.version ?? null));
   const choices = old
-    ? { ...old.choices, declared: (previousChanged && previous?.estimated) || old.choices.declared }
+    ? {
+        ...old.choices,
+        declared: previousChanged && previous ? previous.estimated : old.choices.declared,
+      }
     : {
         declared: previous?.estimated ?? 0n,
         forecast: null,

@@ -72,7 +72,16 @@ async function isolated(fn: (tx: Tx) => Promise<void>) {
   await expect(
     testPrisma().$transaction(
       async (tx) => {
-        await tx.employee.updateMany({ data: { isActive: false } });
+        // Other files share this book: their people are neither paid nor in the filings here.
+        await tx.employee.updateMany({
+          data: {
+            isActive: false,
+            socialInsured: false,
+            insuredFrom: null,
+            healthSmr: null,
+            pensionSmr: null,
+          },
+        });
         await tx.allowance.updateMany({ data: { isActive: false } });
         await savePayrollSettings(
           tx,
@@ -635,6 +644,20 @@ describe.skipIf(!hasTestDatabase)("日給・時給の支給", () => {
           { actor },
         ),
       ).rejects.toThrow("支給の記録がありません");
+      // Nobody was paid in June: the list opens at the end of the month, or by the answer.
+      await tx.priorPay.updateMany({
+        where: { employeeId: employee.id, paymentDate: toDbDate("2031-06-25") },
+        data: { deletedAt: new Date() },
+      });
+      const filings = (today: CalendarDate) => loadPayrollFilings(tx, 2031, today);
+      expect(await filings("2031-06-30")).toMatchObject({ juneReady: false, complete: false });
+      expect(await filings("2031-07-01")).toMatchObject({ juneReady: true, complete: false });
+      await saveAssessmentDays(
+        tx,
+        { employeeId: employee.id, payMonth: "2031-06", days: 0, unpaid: true },
+        { actor },
+      );
+      expect(await filings("2031-06-30")).toMatchObject({ juneReady: true, complete: true });
     }));
   it("無給の月は本人ごとに記録し、途中入社の月は日割りかを答えるまで確定しない", () =>
     isolated(async (tx) => {

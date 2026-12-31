@@ -382,6 +382,7 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
           for (const employee of await listEmployees(tx))
             if (employee.isActive)
               await setEmployeeActive(tx, { id: employee.id, isActive: false }, { actor });
+          const others = (await loadStatements(tx, 2026)).totals.all;
           const employeeId = (
             await createEmployee(
               tx,
@@ -536,13 +537,17 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
             annual.pay + annual.bonus + employeeDeclaration.previousEmployer!.paid,
           );
           const statements = await loadStatements(tx, 2026);
-          expect(statements.recipients.find((r) => r.employee.id === employeeId)?.slip.paid).toBe(
-            confirmed.result.totalPay,
-          );
-          expect(statements.totals.all).toMatchObject({
-            people: 1,
+          expect(
+            statements.recipients.find((r) => r.employee.id === employeeId)?.slip,
+          ).toMatchObject({
             paid: confirmed.result.totalPay,
             withheld: confirmed.result.annualTax,
+          });
+          // Other files share this book and may have paid people in the same year.
+          expect(statements.totals.all).toMatchObject({
+            people: others.people + 1,
+            paid: others.paid + confirmed.result.totalPay,
+            withheld: others.withheld + confirmed.result.annualTax,
           });
           expect(
             (

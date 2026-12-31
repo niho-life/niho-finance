@@ -111,9 +111,11 @@ export default async function PayrollAnnualPage() {
         ? "提出済み"
         : !filings.juneReady
           ? "6 月の支給待ち"
-          : filings.complete
-            ? "書き出し可"
-            : "未確定あり",
+          : !filings.review.length
+            ? "対象者なし"
+            : filings.complete
+              ? "書き出し可"
+              : "未確定あり",
       due: assessment ? fromDbDate(assessment.dueDate) : null,
     },
     ...(labor
