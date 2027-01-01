@@ -1,0 +1,770 @@
+// Requires features: deal-profit
+import {
+  accrualReversalSourceId,
+  parseYearEndSourceId,
+  dateParts,
+  lastDayOfMonth,
+  isCalendarDate,
+  DEAL_PROFIT_EXCLUDED_CODES,
+} from "@niho-finance/ledger";
+import { z } from "zod";
+import { optionalDate, optionalText } from "./schema-fields";
+import type { Db } from "./audit";
+import { fromDbDate, todayInJapan, toDbDate } from "./dates";
+import { SettingsError } from "./errors";
+import { normalizeCustomerText } from "./customer-schemas";
+import { userDisplayName } from "./users";
+import {
+  allocate,
+  documentSplits,
+  entryAmounts,
+  journalGroups,
+  profitNumbers,
+  purchaseBalance,
+  splitAmount,
+  sum,
+  unassigned,
+  type Split,
+} from "./deal-profit-math";
+import type { DealLink, Prisma } from "./prisma";
+
+const active = { deletedAt: null, customer: { deletedAt: null } };
+const party = { select: { id: true, name: true } } as const;
+const entrySelect = {
+  id: true,
+  entryDate: true,
+  no: true,
+  sourceKind: true,
+  sourceId: true,
+  reversalOfId: true,
+  replacedById: true,
+  status: true,
+  description: true,
+  fiscalYear: { select: { accountingMethod: true, consumptionTax: true } },
+  lines: {
+    select: {
+      amount: true,
+      taxAmount: true,
+      side: true,
+      account: { select: { kind: true, code: true } },
+      partner: party,
+    },
+  },
+} as const;
+type Entry = Prisma.JournalEntryGetPayload<{ select: typeof entrySelect }>;
+const invoiceSelect = {
+  id: true,
+  docType: true,
+  title: true,
+  issueDate: true,
+  revenueDate: true,
+  number: true,
+  total: true,
+  taxByRate: true,
+  status: true,
+  partner: party,
+  sourceInvoiceId: true,
+  recurringInvoiceId: true,
+  journalEntryId: true,
+  issueApproval: { select: { status: true } },
+  consolidationSources: {
+    select: { sourceId: true, basisAmount: true },
+    orderBy: { position: "asc" },
+  },
+} as const;
+type Invoice = Prisma.InvoiceGetPayload<{ select: typeof invoiceSelect }>;
+const recurringSelect = {
+  id: true,
+  name: true,
+  partner: party,
+  startDate: true,
+  isActive: true,
+} as const;
+
+export function invoiceNet(invoice: Pick<Invoice, "total" | "taxByRate">) {
+  const taxes = invoice.taxByRate;
+  const tax =
+    taxes && typeof taxes === "object" && !Array.isArray(taxes)
+      ? sum(
+          Object.values(taxes).map((t) => {
+            if (typeof t !== "number" && typeof t !== "string")
+              throw new SettingsError("書類の消費税を確認してください");
+            return BigInt(t);
+          }),
+        )
+      : 0n;
+  return invoice.total - tax;
+}
+
+function groupBy<T>(rows: T[], key: (row: T) => string) {
+  const result = new Map<string, T[]>();
+  for (const row of rows) {
+    const k = key(row);
+    const list = result.get(k) ?? [];
+    list.push(row);
+    result.set(k, list);
+  }
+  return result;
+}
+
+// 仕訳のつながりだけを先に広げ、金額と行は最後に一度だけ読む。
+async function readJournals(db: Db, seeds: string[]) {
+  const ids = new Set(seeds);
+  const connections: string[][] = [];
+  let frontier = [...ids];
+  while (frontier.length) {
+    const next = new Set<string>();
+    const add = (id: string | null | undefined) => {
+      if (id && !ids.has(id)) {
+        ids.add(id);
+        next.add(id);
+      }
+    };
+    const [nodes, lines, links] = await Promise.all([
+      db.journalEntry.findMany({
+        where: { id: { in: frontier }, sourceKind: { not: "payroll" } },
+        select: {
+          id: true,
+          reversalOfId: true,
+          replacedById: true,
+          sourceKind: true,
+          sourceId: true,
+        },
+      }),
+      db.journalLine.findMany({
+        where: {
+          journalEntryId: { in: frontier },
+          OR: [{ expenseSchedule: { isNot: null } }, { originalSchedule: { isNot: null } }],
+        },
+        select: {
+          journalEntryId: true,
+          expenseSchedule: { select: { id: true } },
+          originalSchedule: { select: { id: true } },
+        },
+      }),
+      db.documentLink.findMany({
+        where: { journalEntryId: { in: frontier } },
+        select: { documentId: true },
+      }),
+    ]);
+    const wallets: string[] = [];
+    for (const node of nodes) {
+      add(node.reversalOfId);
+      add(node.replacedById);
+      if (node.sourceKind === "wallet_txn" && node.sourceId) wallets.push(node.sourceId);
+      const source = parseYearEndSourceId(node.sourceId);
+      if (source?.purpose === "accrual_reversal") add(source.originalEntryId);
+    }
+    const documentIds = [...new Set(links.map((l) => l.documentId))];
+    const scheduleIds = lines.flatMap((l) =>
+      [l.expenseSchedule, l.originalSchedule].flatMap((s) => (s ? [s.id] : [])),
+    );
+    const [related, postings, documents, registrations] = await Promise.all([
+      db.journalEntry.findMany({
+        where: {
+          sourceKind: { not: "payroll" },
+          OR: [
+            { reversalOfId: { in: frontier } },
+            { replacedById: { in: frontier } },
+            { sourceKind: "wallet_txn", sourceId: { in: wallets } },
+            { sourceId: { in: frontier.map(accrualReversalSourceId) } },
+          ],
+        },
+        select: { id: true },
+      }),
+      db.expenseSchedulePosting.findMany({
+        where: { scheduleId: { in: scheduleIds } },
+        select: { scheduleId: true, journalEntryId: true },
+      }),
+      db.document.findMany({
+        where: { id: { in: documentIds } },
+        select: { id: true, payableEntryId: true },
+      }),
+      db.auditLog.findMany({
+        where: { entity: "payable", entityId: { in: documentIds }, action: "payable.register" },
+        select: { entityId: true, after: true },
+      }),
+    ]);
+    for (const r of related) add(r.id);
+    const bySchedule = groupBy(postings, (p) => p.scheduleId);
+    for (const line of lines) {
+      for (const schedule of [line.expenseSchedule, line.originalSchedule]) {
+        if (!schedule) continue;
+        const group = (bySchedule.get(schedule.id) ?? []).map((p) => p.journalEntryId);
+        group.forEach(add);
+        connections.push([line.journalEntryId, ...group]);
+      }
+    }
+    // payable.register の entityId は書類 ID、after.entryId は計上 ID。証憑の添付先は使わない。
+    const payable = documents.flatMap((d) =>
+      d.payableEntryId ? [{ id: d.id, entry: d.payableEntryId }] : [],
+    );
+    for (const { entityId, after } of registrations) {
+      if (
+        entityId &&
+        after &&
+        typeof after === "object" &&
+        !Array.isArray(after) &&
+        typeof after.entryId === "string"
+      )
+        payable.push({ id: entityId, entry: after.entryId });
+    }
+    for (const list of groupBy(payable, (p) => p.id).values()) {
+      const group = list.map((p) => p.entry);
+      group.forEach(add);
+      connections.push(group);
+    }
+    frontier = [...next];
+  }
+  const entries = await db.journalEntry.findMany({
+    where: { id: { in: [...ids] }, sourceKind: { not: "payroll" } },
+    select: entrySelect,
+  });
+  return { entries, connections };
+}
+
+export async function readProfitSources(db: Db, today = todayInJapan(), extra: string[] = []) {
+  const day = toDbDate(today);
+  const [deals, links, invoices, recurring, periods, trades] = await Promise.all([
+    db.deal.findMany({
+      where: active,
+      include: {
+        customer: party,
+        stage: { select: { name: true, kind: true } },
+        assignee: { select: { id: true, name: true, email: true } },
+        dealOrders: { where: { deletedAt: null }, orderBy: { orderedOn: "desc" } },
+        dealItems: { where: { deletedAt: null }, orderBy: { occurredOn: "desc" } },
+        dealPlan: true,
+      },
+    }),
+    db.dealLink.findMany({
+      where: { deletedAt: null, deal: active },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    }),
+    db.invoice.findMany({ select: invoiceSelect, orderBy: { issueDate: "desc" } }),
+    db.recurringInvoice.findMany({ select: recurringSelect, orderBy: { startDate: "desc" } }),
+    db.fiscalYear.findMany({
+      select: { startDate: true, endDate: true, consumptionTax: true, accountingMethod: true },
+    }),
+    db.manualOpenTrade.findMany({
+      where: { purchaseOrderId: { not: null } },
+      select: {
+        journalEntryId: true,
+        cancelEntryId: true,
+        purchaseOrderId: true,
+        amount: true,
+        voidedAt: true,
+      },
+    }),
+  ]);
+  const periodOn = (date: Date) => periods.find((y) => y.startDate <= date && date <= y.endDate);
+  const period = periodOn(day);
+  const exempt = period?.consumptionTax === "exempt";
+  const docs = invoices.map((i) => ({
+    ...i,
+    net: invoiceNet(i),
+    exempt: (periodOn(i.revenueDate ?? i.issueDate) ?? period)?.consumptionTax === "exempt",
+  }));
+  const byInvoice = new Map(docs.map((i) => [i.id, i]));
+  const directMarks = groupBy(
+    links.filter((l) => !l.journalEntryId),
+    (l) => l.invoiceId ?? l.recurringInvoiceId!,
+  );
+  const splits = documentSplits(docs, directMarks, (d) => byInvoice.get(d.id)!.exempt);
+  const seeds = [
+    ...extra,
+    ...links.map((l) => l.journalEntryId),
+    ...docs
+      .filter((i) => splits.get(i.id)?.shares.some((s) => s.dealId !== null))
+      .map((i) => i.journalEntryId),
+    ...trades.flatMap((t) => [t.journalEntryId, t.cancelEntryId]),
+  ].filter((id): id is string => !!id);
+  const { entries, connections } = await readJournals(db, seeds);
+  const groups = journalGroups(entries, [
+    ...connections,
+    ...trades.map((t) => [t.journalEntryId, t.cancelEntryId].filter((id): id is string => !!id)),
+  ]);
+  const root = (id: string) => groups.get(id)?.[0]?.id ?? id;
+  const marks = groupBy(links, (l) =>
+    l.journalEntryId ? root(l.journalEntryId) : (l.invoiceId ?? l.recurringInvoiceId!),
+  );
+  const purchaseTrades = groupBy(
+    trades.filter((t) => t.journalEntryId),
+    (t) => root(t.journalEntryId!),
+  );
+  const byEntry = new Map(entries.map((e) => [e.id, e]));
+
+  const reversals = new Map(entries.map((e) => [e.reversalOfId, e]));
+  const targets = new Map<string, ProfitTarget>();
+  for (const i of docs) {
+    const purchase = i.docType === "purchase_order";
+    if (i.docType !== "invoice" && i.docType !== "quote" && !purchase && i.docType !== "delivery")
+      continue;
+    const entry = i.journalEntryId ? byEntry.get(i.journalEntryId) : undefined;
+    const related =
+      entry &&
+      i.docType === "invoice" &&
+      i.status !== "draft" &&
+      i.issueApproval?.status !== "pending"
+        ? [entry, reversals.get(entry.id)].filter((e): e is Entry => !!e)
+        : [];
+    // 下書きの番号は仮の値なので出さない。
+    const number = i.status === "draft" ? "" : i.number;
+    const title = i.title || number || docLabels[i.docType];
+    targets.set(i.id, {
+      id: i.id,
+      kind: "invoice",
+      purchase,
+      party: i.partner,
+      title,
+      date: fromDbDate(i.issueDate),
+      status: i.issueApproval?.status === "pending" ? "承認待ち" : statusLabels[i.status],
+      label: docLabels[i.docType],
+      basis: i.exempt ? i.total : i.net,
+      exempt: i.exempt,
+      entries: related,
+      split: splits.get(i.id)!,
+      marks: marks.get(i.id) ?? [],
+      candidate: purchase ? i.status === "sent" : i.status !== "void" && i.docType !== "delivery",
+      quote: i.docType === "quote" && (i.status === "issued" || i.status === "sent"),
+      tax: i.total - i.net,
+      number,
+      remaining: 0n,
+    });
+  }
+  for (const r of recurring) {
+    const links = marks.get(r.id) ?? [];
+    targets.set(r.id, {
+      id: r.id,
+      kind: "recurring",
+      purchase: false,
+      party: r.partner,
+      title: r.name,
+      date: fromDbDate(r.startDate),
+      status: r.isActive ? "有効" : "停止中",
+      label: "定期請求",
+      basis: 0n,
+      entries: [],
+      split: splitAmount(links, 0n),
+      marks: links,
+      candidate: r.isActive,
+      quote: false,
+      tax: 0n,
+      number: "",
+      remaining: 0n,
+    });
+  }
+  const paid = new Map<string, bigint>();
+  const attached = new Map<string, bigint>();
+  for (const trade of trades) {
+    if (
+      !trade.voidedAt &&
+      !trade.cancelEntryId &&
+      trade.purchaseOrderId &&
+      trade.journalEntryId &&
+      byEntry.get(trade.journalEntryId)?.status === "posted"
+    )
+      paid.set(trade.purchaseOrderId, (paid.get(trade.purchaseOrderId) ?? 0n) + trade.amount);
+  }
+  for (const group of new Set(groups.values())) {
+    const first = group[0]!;
+    const trade = purchaseTrades.get(first.id)?.[0];
+    const direct = marks.get(first.id) ?? [];
+    const purchase = trade?.purchaseOrderId;
+    const { target, gross } = journalTarget(
+      group,
+      direct,
+      purchase ? (splits.get(purchase) ?? unassigned) : null,
+    );
+    const received = groupBy(
+      direct.filter((m) => m.purchaseOrderId),
+      (m) => m.purchaseOrderId!,
+    );
+    for (const [order, list] of received) {
+      const share = list.some((m) => m.amount === null)
+        ? gross
+        : (sum(list.map((m) => m.amount!)) * gross) / list[0]!.basisAmount!;
+      attached.set(order, (attached.get(order) ?? 0n) + share);
+    }
+    if (target.blocked === "請求書に案件を付けてください")
+      targets.set(first.id, { ...target, split: unassigned, entries: [] });
+    else if (target.candidate || direct.length || trade) targets.set(first.id, target);
+  }
+  for (const i of docs) {
+    if (i.docType !== "purchase_order" || i.status !== "sent") continue;
+    const target = targets.get(i.id)!;
+    target.remaining = purchaseBalance(
+      i.total,
+      i.net,
+      paid.get(i.id) ?? 0n,
+      attached.get(i.id) ?? 0n,
+      exempt,
+    );
+  }
+  return {
+    deals,
+    entries,
+    targets,
+    root,
+    byInvoice,
+    exempt,
+    inclusive: period?.accountingMethod === "tax_inclusive" && !exempt,
+  };
+}
+
+function journalTarget(group: Entry[], direct: DealLink[], purchase: Split | null) {
+  const first = group[0]!;
+  const amounts = group.map((e) => entryAmounts(e.fiscalYear, e.lines));
+  const hasSales = amounts.some((a) => a.hasSales),
+    hasCost = amounts.some((a) => a.hasCost);
+  const invoice = group.some((e) => e.sourceKind === "invoice");
+
+  const basis = sum(amounts.map((a) => (hasSales ? a.sales : a.cost)));
+  const gross = sum(amounts.map((a) => a.grossCost));
+  const latest =
+    [...group].reverse().find((e) => e.status === "posted" && !e.reversalOfId) ?? first;
+
+  const split = purchase ?? splitAmount(direct, basis);
+  const cancelled = group.every((e) => e.status === "voided" || !!e.reversalOfId) && basis === 0n;
+  const blocked = invoice
+    ? "請求書に案件を付けてください"
+    : purchase
+      ? "発注書に案件を付けてください"
+      : null;
+  const target: ProfitTarget = {
+    id: first.id,
+    kind: "journal",
+    purchase: hasCost && !hasSales,
+    party: latest.lines.find((l) => l.partner)?.partner ?? null,
+    title: latest.description,
+    date: fromDbDate(latest.entryDate),
+    status: cancelled ? "取消済み" : "",
+    label: "取引",
+    basis,
+    exempt: latest.fiscalYear.consumptionTax === "exempt",
+    entries: group,
+    split,
+    marks: direct,
+    candidate: !blocked && !cancelled && (hasCost || hasSales),
+    quote: false,
+    tax: 0n,
+    number: String(latest.no),
+    remaining: 0n,
+    blocked,
+    mixed: hasSales && hasCost,
+  };
+  return { target, gross };
+}
+
+const statusLabels = {
+  draft: "下書き",
+  issued: "発行済み",
+  sent: "送付済み",
+  paid: "入金済み",
+  void: "無効",
+};
+const docLabels = {
+  payment_notice: "支払通知書",
+  invoice: "請求書",
+  quote: "見積書",
+  purchase_order: "発注書",
+  delivery: "納品書",
+};
+export type ProfitTarget = {
+  id: string;
+  kind: "invoice" | "journal" | "recurring";
+  purchase: boolean;
+  party: { id: string; name: string } | null;
+  title: string;
+  date: string;
+  status: string;
+  label: string;
+  basis: bigint;
+  exempt?: boolean;
+  entries: Entry[];
+  split: Split;
+  marks: DealLink[];
+  candidate: boolean;
+  quote: boolean;
+  tax: bigint;
+  number: string;
+  remaining: bigint;
+  blocked?: string | null;
+  mixed?: boolean;
+};
+
+function targetView(target: ProfitTarget, detailId: string | undefined, exempt: boolean) {
+  const link = target.marks.find((l) => l.dealId === detailId);
+  return {
+    id: target.id,
+    kind: target.kind,
+    label: target.label,
+    title: target.title,
+    party: target.party,
+    date: target.date,
+    status: target.status,
+    number: target.number,
+    purchase: target.purchase,
+    mixed: target.mixed ?? false,
+    basis: target.basis,
+    tax: target.tax,
+    exempt: target.exempt ?? exempt,
+    needsReview: !!link && target.split.needsReview,
+    linkId: link?.id,
+    amount: link?.amount,
+    purchaseOrderId: link?.purchaseOrderId,
+    sales: 0n,
+    cost: 0n,
+    remaining: 0n,
+  };
+}
+type Filter = { status?: string; assigneeId?: string; q?: string; from?: string; to?: string };
+export function calculateProfit(
+  data: Awaited<ReturnType<typeof readProfitSources>>,
+  filter: Filter = {},
+  detailId?: string,
+) {
+  const { deals, targets, exempt, inclusive } = data;
+  const start = filter.from ? filter.from + "-01" : null;
+  const endMonth = filter.to ? filter.to + "-01" : null;
+  const parts = endMonth && isCalendarDate(endMonth) ? dateParts(endMonth) : null;
+  const end = parts ? lastDayOfMonth(parts.year, parts.month) : null;
+  const within = (date: string) => (!start || date >= start) && (!end || date <= end);
+  const totals = new Map<
+    string | null,
+    { sales: bigint; netSales: bigint; cost: bigint; purchase: bigint }
+  >();
+  function get(id: string | null) {
+    const value = totals.get(id) ?? { sales: 0n, netSales: 0n, cost: 0n, purchase: 0n };
+    totals.set(id, value);
+    return value;
+  }
+  const rows = [];
+  const quotes = [];
+  let quoteCount = 0;
+  for (const target of targets.values()) {
+    const { entries, split } = target;
+    const weights = split.shares;
+    const mine = weights.some((s) => s.dealId === detailId);
+
+    if (!detailId && weights.every((s) => s.dealId === null)) continue;
+    const view = targetView(target, detailId, exempt);
+    if (detailId && target.quote && (quoteCount++ < 50 || mine || view.linkId)) quotes.push(view);
+    for (const e of entries) {
+      const amounts = entryAmounts(e.fiscalYear, e.lines);
+      for (const key of ["sales", "cost", "netSales"] as const) {
+        for (const part of allocate(amounts[key], weights)) {
+          if (key === "netSales" || within(fromDbDate(e.entryDate)))
+            get(part.dealId)[key] += part.amount;
+          if (detailId && part.dealId === detailId && key !== "netSales") view[key] += part.amount;
+        }
+      }
+    }
+    for (const part of allocate(target.remaining, weights)) {
+      get(part.dealId).purchase += part.amount;
+      if (detailId && part.dealId === detailId) view.remaining += part.amount;
+    }
+    if (mine || view.linkId) rows.push(view);
+  }
+  const results = deals.map((d) => {
+    const plan = d.dealPlan?.deletedAt ? null : d.dealPlan;
+    const total = get(d.id);
+    for (const item of d.dealItems) {
+      if (item.kind === "sales") {
+        total.netSales += item.amount;
+        if (within(fromDbDate(item.occurredOn))) total.sales += item.amount;
+      } else if (within(fromDbDate(item.occurredOn))) total.cost += item.amount;
+    }
+    const won = d.stage.kind === "won";
+    const ordered = won || !!d.dealOrders.length;
+    const completed = !!plan?.completedOn;
+    const numbers = profitNumbers({
+      ...total,
+      orders: d.dealOrders,
+      won,
+      amount: d.amount,
+      plannedCost: plan?.plannedCost ?? null,
+      completed,
+      exempt,
+    });
+    return {
+      id: d.id,
+      title: d.title,
+      customer: d.customer,
+      stage: d.stage.name,
+      assigneeId: d.assigneeId,
+      assignee: d.assignee ? userDisplayName(d.assignee) : "—",
+      ordered,
+      completed,
+      due: plan?.dueOn ? fromDbDate(plan.dueOn) : null,
+      closedOn: d.closedOn ? fromDbDate(d.closedOn) : null,
+      ...numbers,
+    };
+  });
+  const query = normalizeCustomerText(filter.q ?? "");
+  const dealsInView = results
+    .filter(
+      (d) =>
+        (!detailId || d.id === detailId) &&
+        (!filter.assigneeId || d.assigneeId === filter.assigneeId) &&
+        (!query || normalizeCustomerText(d.title + d.customer.name).includes(query)) &&
+        (detailId ||
+          filter.status === "all" ||
+          (filter.status === "completed" ? d.completed : d.ordered && !d.completed)),
+    )
+    .sort(
+      (a, b) => (a.due ?? "~").localeCompare(b.due ?? "~") || a.title.localeCompare(b.title, "ja"),
+    );
+  return {
+    deals: dealsInView,
+
+    rows: rows.sort((a, b) => b.date.localeCompare(a.date)),
+    quotes,
+    exempt,
+    inclusive,
+  };
+}
+
+async function snapshot<T>(
+  db: Db,
+  read: (data: Awaited<ReturnType<typeof readProfitSources>>, tx: Db) => T,
+) {
+  async function load(tx: Db) {
+    const company = await tx.company.findFirst({
+      select: { customersEnabled: true, dealProfitEnabled: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (!company?.customersEnabled || !company.dealProfitEnabled)
+      throw new SettingsError("受注・粗利をオンにしてください");
+    return read(await readProfitSources(tx), tx);
+  }
+  return "$transaction" in db
+    ? db.$transaction(load, { isolationLevel: "RepeatableRead", timeout: 30_000 })
+    : load(db);
+}
+
+export function listDealProfit(db: Db, filter: Filter = {}) {
+  return snapshot(db, (data) => calculateProfit(data, filter));
+}
+
+export function getDealProfit(db: Db, id: string) {
+  return snapshot(db, (data) => {
+    const deal = data.deals.find((d) => d.id === id);
+    if (!deal) return null;
+    const result = calculateProfit(data, {}, id);
+    const others = data.deals
+      .filter((d) => d.id !== id)
+      .map(({ id, title, customer }) => ({ id, title, customer }));
+    return {
+      ...result,
+      others,
+      deal: result.deals[0]!,
+      orders: deal.dealOrders.map((o) => ({
+        ...o,
+        quote: o.quoteId ? data.byInvoice.get(o.quoteId)?.number : null,
+        revised: !!o.quoteId && data.byInvoice.get(o.quoteId)?.status === "void",
+      })),
+      items: deal.dealItems,
+      plan: deal.dealPlan?.deletedAt ? null : deal.dealPlan,
+    };
+  });
+}
+export type DealProfitDetail = NonNullable<Awaited<ReturnType<typeof getDealProfit>>>;
+export type DealProfitList = Awaited<ReturnType<typeof listDealProfit>>;
+
+const searchSchema = z.object({
+  side: z.enum(["sales", "cost"]),
+  from: optionalDate("開始日"),
+  to: optionalDate("終了日"),
+  q: optionalText("検索", 100),
+  replacement: z.boolean().optional(),
+});
+export function searchDealTargets(
+  db: Db,
+  dealId: string,
+  filter: { side: "sales" | "cost"; from?: string; to?: string; q?: string; replacement?: boolean },
+) {
+  const { side, from, to, q, replacement } = searchSchema.parse(filter);
+  return snapshot(db, async (data, tx) => {
+    if (!data.deals.some((d) => d.id === dealId)) throw new SettingsError("案件が見つかりません");
+    const cost = side === "cost";
+    const rows: ReturnType<typeof targetView>[] = [];
+    const word = q?.normalize("NFKC").toLowerCase();
+    if (!replacement)
+      for (const t of data.targets.values()) {
+        if (
+          t.kind === "journal" ||
+          !t.candidate ||
+          t.purchase !== cost ||
+          t.split.shares.some((s) => s.dealId !== null)
+        )
+          continue;
+        if ((from && t.date < from) || (to && t.date > to)) continue;
+        if (
+          word &&
+          ![t.title, t.number, t.party?.name].some((v) =>
+            v?.normalize("NFKC").toLowerCase().includes(word),
+          )
+        )
+          continue;
+        rows.push(targetView(t, dealId, data.exempt));
+      }
+    const excluded = new Set(data.entries.map((e) => e.id));
+    const where: Prisma.JournalEntryWhereInput = {
+      status: "posted",
+      reversalOfId: null,
+      sourceKind: { notIn: ["payroll", "invoice"] },
+      NOT: { manualOpenTrade: { is: { purchaseOrderId: { not: null } } } },
+      entryDate: { ...(from && { gte: toDbDate(from) }), ...(to && { lte: toDbDate(to) }) },
+      lines: {
+        some: {
+          account: cost
+            ? { kind: "expense", code: { notIn: [...DEAL_PROFIT_EXCLUDED_CODES] } }
+            : { kind: "revenue" },
+        },
+      },
+      ...(q && {
+        OR: [
+          { description: { contains: q, mode: "insensitive" } },
+          {
+            lines: {
+              some: {
+                OR: [
+                  { description: { contains: q, mode: "insensitive" } },
+                  { partner: { name: { contains: q, mode: "insensitive" } } },
+                ],
+              },
+            },
+          },
+          ...(/^\d+$/.test(q) && Number(q) <= 2147483647 ? [{ no: Number(q) }] : []),
+        ],
+      }),
+    };
+    let count = 0;
+    while (count < 51) {
+      const limit = 51 - count;
+      const found = await tx.journalEntry.findMany({
+        where: { ...where, id: { notIn: [...excluded] } },
+        orderBy: [{ entryDate: "desc" }, { no: "desc" }, { id: "asc" }],
+        take: limit,
+        select: { id: true },
+      });
+      if (!found.length) break;
+      const { entries, connections } = await readJournals(
+        tx,
+        found.map((e) => e.id),
+      );
+      for (const e of entries) excluded.add(e.id);
+      const groups = journalGroups(entries, connections);
+      for (const group of new Set(found.map((e) => groups.get(e.id)!))) {
+        const { target } = journalTarget(group, [], null);
+        if (!target.candidate || target.purchase !== cost) continue;
+        rows.push(targetView(target, dealId, data.exempt));
+        count++;
+      }
+      if (found.length < limit) break;
+    }
+    rows.sort((a, b) => b.date.localeCompare(a.date));
+    return { rows: rows.slice(0, 50), more: rows.length > 50 };
+  });
+}

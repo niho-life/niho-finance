@@ -44,6 +44,7 @@ it.skipIf(!hasTestDatabase)("経費だけで証憑を添えた申請を承認・
       payables: true,
       attendance: false,
       customers: false,
+      dealProfit: false,
       invoicing: false,
       payroll: false,
     });

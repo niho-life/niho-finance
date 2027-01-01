@@ -1,3 +1,5 @@
+import { features as registry } from "@/features";
+import { routeOwner } from "@/lib/feature-route";
 import { redirect } from "next/navigation";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { selfServiceIdentity } from "@/lib/authz";
@@ -13,12 +15,17 @@ import {
 } from "@niho-finance/db";
 
 export async function customerData() {
-  if (!(await loadCompanyFeatures()).customers) redirect("/");
+  const enabled = await loadCompanyFeatures();
+  if (!enabled.customers) redirect("/");
   const [prisma, user] = await Promise.all([db(), selfServiceIdentity()]);
   const handlers = await listCustomerHandlers(prisma);
+  const profit = routeOwner("customers/profit", registry)?.dealProfit;
   return {
     prisma,
     context: {
+      profit: profit?.visible(enabled.dealProfit, user)
+        ? { tab: profit.tab, prefix: profit.prefix }
+        : null,
       userId: user.id,
       owner: user.role === "owner",
       today: todayInJapan(),

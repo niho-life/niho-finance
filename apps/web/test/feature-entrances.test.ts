@@ -18,6 +18,8 @@ import {
   NAV_ITEMS,
   selfServiceItems,
 } from "@/components/app-shell/nav-items";
+import { features as registry } from "@/features";
+import { routeOwner } from "@/lib/feature-route";
 import { scheduledJobs } from "@/lib/jobs/schedule";
 import {
   entranceUrls,
@@ -56,6 +58,7 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
     settings: Object.values(featureSettings(features, true)),
     queues: expenses.queues.map(({ href }) => href),
     tabs: [
+      ...(features.dealProfit ? [routeOwner("customers/profit", registry)!.dealProfit!.tab] : []),
       expenses.contracts,
       ...expenseDocumentTabs("payments", features.payables).map(([, , href]) => href),
       ...payroll.sections.map(({ href }) => href),
@@ -68,6 +71,11 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
 }
 
 describe("使う機能の入口", () => {
+  it("顧客の配下は最も長く一致する機能が持つ", () => {
+    expect(routeOwner("customers/deals/page.tsx", registry)?.dealProfit).toBeUndefined();
+    expect(routeOwner("customers/deals/[id]/page.tsx", registry)?.dealProfit).toBeDefined();
+    expect(routeOwner("customers/profit/actions.ts", registry)?.dealProfit).toBeDefined();
+  });
   for (const { key, label } of COMPANY_FEATURES) {
     const row = featureEntrances[key];
     it(`${label}の入口は入で表示し、切で隠す`, () => {

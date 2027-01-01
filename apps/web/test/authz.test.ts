@@ -26,6 +26,16 @@ describe("顧客・案件", () => {
     ["viewer", true, false, false],
   ] as const)("%s の権限 %s・給与明細のみ %s", (role, customerAccess, payrollOnly, allowed) => {
     const current = { ...user(role), customerAccess, payrollOnly };
+    for (const path of ["/customers/profit", "/customers/deals/d", "/customers/deals/d/edit"]) {
+      expect(proxyDecision(page(path), current)).toEqual(
+        allowed && role !== "employee"
+          ? { kind: "next" }
+          : { kind: "forbidden_page", reason: "dealProfit", status: 403 },
+      );
+    }
+    expect(proxyDecision(page("/customers/deals"), current)).toEqual(
+      proxyDecision(page("/customers"), current),
+    );
     expect(proxyDecision(page("/customers"), current)).toEqual(
       allowed ? { kind: "next" } : { kind: "forbidden_page", reason: "customers", status: 403 },
     );

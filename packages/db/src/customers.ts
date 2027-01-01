@@ -1,4 +1,5 @@
 // Requires features: customers
+import { features } from "./features";
 import { appendAuditLog, changedFields, type Db } from "./audit";
 import type { ActorOptions } from "./actor-types";
 import {
@@ -178,6 +179,13 @@ async function setCustomerDeleted(db: Db, input: unknown, options: ActorOptions,
       data: { ...deletion(deleted ? user.id : null), revision: { increment: 1 } },
     });
     await auditCustomer(tx, options, deleted ? "customer.delete" : "customer.restore", before, row);
+    if (!deleted)
+      for (const feature of features)
+        await feature.onDealRestore?.(tx, {
+          customerId: id,
+          actor: options.actor,
+          userId: user.id,
+        });
     return row;
   });
 }

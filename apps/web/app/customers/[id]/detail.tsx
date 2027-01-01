@@ -1,4 +1,5 @@
 "use client";
+import { ProfitLink } from "../profit-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -197,6 +198,7 @@ export function Detail({
                 {d.memo && <p className="whitespace-pre-wrap text-sm">{d.memo}</p>}
                 <StageSelect context={context} stages={stages} deal={d} />
                 <div className="flex flex-wrap gap-2">
+                  <ProfitLink context={context} id={d.id} />
                   <DealEditor context={context} deal={d} stages={stages} />
                   {context.owner && (
                     <Remove

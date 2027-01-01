@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Wallet } from "../src/prisma";
 import {
   BACKUP_TABLES,
+  newId,
   saveBranding,
   getBranding,
   logoHash,
@@ -317,8 +318,89 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     const monthly = legacy.tables.employee!.find((row) => row.id === "legacy-monthly")!;
     for (const key of ["pay_type", "unit_pay", "daily_work_minutes", "commute_daily"])
       delete monthly[key];
+    // The only migrated, empty restore database is shared inside this file.
+    // Export the profit rows from a rolled-back fixture so the seeded book stays clean.
+    const dealId = newId();
+    const rollback = new Error("rollback profit fixture");
+    await expect(
+      source.$transaction(
+        async (tx) => {
+          const user = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+          const customerId = newId();
+          const stageId = newId();
+          const createdById = user.id;
+          await tx.customer.create({
+            data: {
+              id: customerId,
+              name: "架空の取引先",
+              kind: "company",
+              searchText: "架空の取引先",
+              createdById,
+            },
+          });
+          await tx.dealStage.create({
+            data: { id: stageId, name: "架空の商談", kind: "open", position: 80 },
+          });
+          await tx.deal.create({
+            data: { id: dealId, customerId, stageId, title: "架空の制作", createdById },
+          });
+          const entry = await tx.journalEntry.findFirstOrThrow();
+          const date = new Date("2026-12-01");
+          const common = { dealId, createdById };
+          await tx.dealOrder.create({
+            data: { ...common, id: newId(), orderedOn: date, title: "架空の受注", amount: 12000n },
+          });
+          await tx.dealItem.create({
+            data: {
+              ...common,
+              id: newId(),
+              occurredOn: date,
+              kind: "cost",
+              description: "架空の費用",
+              amount: 1000n,
+            },
+          });
+          await tx.dealPlan.create({ data: { ...common, plannedCost: 2000n } });
+          await tx.dealLink.create({
+            data: {
+              ...common,
+              id: newId(),
+              journalEntryId: entry.id,
+              amount: 500n,
+              basisAmount: 1000n,
+            },
+          });
+          const fixture = roundTrip(await exportBackupSnapshot(tx));
+          for (const name of [
+            "customer",
+            "deal_stage",
+            "deal",
+            "deal_order",
+            "deal_item",
+            "deal_plan",
+            "deal_link",
+          ]) {
+            legacy.tables[name] = fixture.tables[name]!;
+            snapshot.tables[name] = fixture.tables[name]!;
+          }
+          throw rollback;
+        },
+        { timeout: 30000 },
+      ),
+    ).rejects.toBe(rollback);
     const previous = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
     const result = await restoreBackupSnapshot(target, legacy);
+    expect(
+      await target.deal.findUniqueOrThrow({
+        where: { id: dealId },
+        include: { dealPlan: true, dealItems: true, dealOrders: true, dealLinks: true },
+      }),
+    ).toMatchObject({
+      dealPlan: { plannedCost: 2000n },
+      dealOrders: [{ amount: 12000n }],
+      dealItems: [{ amount: 1000n }],
+      dealLinks: [{ amount: 500n, basisAmount: 1000n }],
+    });
     expect(await getBranding(target)).toEqual(await getBranding(source));
     expect(await getBranding(target)).toMatchObject({
       name: "架空の勤怠",

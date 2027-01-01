@@ -1,3 +1,13 @@
+/** 給与などは工数から集めるため、仕訳の費用から除く。 */
+export const DEAL_PROFIT_EXCLUDED_CODES: ReadonlySet<string> = new Set([
+  "5200",
+  "5210",
+  "5215",
+  "5220",
+  "5240",
+  "5250",
+]);
+
 export { CORPORATE_SEGMENT_CODE } from "./chart-template";
 import { SEGMENT_CODES, type SegmentCode } from "./chart-template";
 import type { DepreciationMethod } from "./depreciation-methods";
@@ -347,6 +357,18 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "customer_task.delete": "次の予定の削除",
   "customer_task.complete": "次の予定の完了",
   "customer_task.reopen": "次の予定の完了の取消",
+  "deal_order.create": "受注の追加",
+  "deal_order.update": "受注の変更",
+  "deal_order.delete": "受注の削除",
+  "deal_item.create": "案件の手入力の追加",
+  "deal_item.update": "案件の手入力の変更",
+  "deal_item.delete": "案件の手入力の削除",
+  "deal_plan.create": "案件の予定の追加",
+  "deal_plan.update": "案件の予定の変更",
+  "deal_plan.delete": "案件の予定の削除",
+  "deal_link.create": "案件への紐付け",
+  "deal_link.update": "案件への配分の変更",
+  "deal_link.delete": "案件からの取り外し",
   "deal.create": "案件の追加",
   "deal.update": "案件の変更",
   "deal.delete": "案件の削除",
@@ -477,6 +499,10 @@ export const AUDIT_ENTITIES = [
   "deal_stage",
   "deal",
   "deal_stage_change",
+  "deal_order",
+  "deal_item",
+  "deal_plan",
+  "deal_link",
   "customer_record",
   "customer_record_version",
   "customer_task",
@@ -534,6 +560,10 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   customer_contact: "連絡先",
   deal_stage: "フェーズ",
   deal: "案件",
+  deal_order: "受注",
+  deal_link: "案件への紐付け",
+  deal_item: "案件の手入力",
+  deal_plan: "案件の予定",
   deal_stage_change: "フェーズの変化",
   customer_record: "対応の記録",
   customer_record_version: "直す前の記録",

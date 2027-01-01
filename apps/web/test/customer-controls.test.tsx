@@ -3,6 +3,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CustomerHeader } from "@/app/customers/header";
+import { ProfitLink } from "@/app/customers/profit-link";
 import { RecordForm, EditRecord } from "@/app/customers/[id]/record";
 import { History } from "@/app/customers/[id]/history";
 import { DealEditor, StageSelect } from "@/app/customers/deal-editor";
@@ -22,6 +24,7 @@ const actions = vi.hoisted(() => ({
 vi.mock("@/app/customers/actions", () => actions);
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const context: Context = {
+  profit: null,
   userId: "me",
   owner: false,
   today: "2027-01-02",
@@ -261,4 +264,24 @@ it("保留は直接保存し、失注は理由と日付を受け取ってから�
   const form = actions.changeStageAction.mock.calls[1]![0] as FormData;
   expect(form.get("closedOn")).toBe(context.today);
   expect(form.get("lossReason")).toBe("price");
+});
+
+it("粗利タブと収支へのリンクを一緒に出し分ける", () => {
+  for (const profit of [null, { tab: "/customers/profit", prefix: "/customers/deals/" }]) {
+    const ctx = { ...context, profit };
+    act(() =>
+      root.render(
+        <>
+          <CustomerHeader current="deals" context={ctx} actions={<span />} />
+          <ProfitLink id="a" context={ctx} />
+        </>,
+      ),
+    );
+    expect(host.querySelector('a[href="/customers/profit"]')?.textContent).toBe(
+      profit ? "粗利" : undefined,
+    );
+    expect(host.querySelector('a[href="/customers/deals/a"]')?.textContent).toBe(
+      profit ? "収支" : undefined,
+    );
+  }
 });

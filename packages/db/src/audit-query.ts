@@ -239,6 +239,35 @@ export async function describeAuditTargets(
     }))
       label("deal", row.id, row.title);
   }
+  if (ids.has("deal_plan")) {
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal_plan") },
+      select: { id: true, title: true },
+    }))
+      label("deal_plan", row.id, row.title);
+  }
+  const dealTitle = { id: true, deal: { select: { title: true } } } as const;
+  if (ids.has("deal_order")) {
+    for (const row of await db.dealOrder.findMany({
+      where: { id: of("deal_order") },
+      select: dealTitle,
+    }))
+      label("deal_order", row.id, row.deal.title);
+  }
+  if (ids.has("deal_item")) {
+    for (const row of await db.dealItem.findMany({
+      where: { id: of("deal_item") },
+      select: dealTitle,
+    }))
+      label("deal_item", row.id, row.deal.title);
+  }
+  if (ids.has("deal_link")) {
+    for (const row of await db.dealLink.findMany({
+      where: { id: of("deal_link") },
+      select: dealTitle,
+    }))
+      label("deal_link", row.id, row.deal.title);
+  }
   if (ids.has("deal_stage")) {
     for (const row of await db.dealStage.findMany({ where: { id: of("deal_stage") }, select }))
       label("deal_stage", row.id, row.name);

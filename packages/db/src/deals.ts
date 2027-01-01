@@ -1,4 +1,5 @@
 // Requires features: customers
+import { features } from "./features";
 import { addMonthsClamped, type CalendarDate } from "@niho-finance/ledger";
 import type { ActorOptions } from "./actor-types";
 import type { Db } from "./audit";
@@ -238,6 +239,9 @@ async function setDealDeleted(db: Db, input: unknown, options: ActorOptions, del
       data: { ...deletion(deleted ? user.id : null), revision: { increment: 1 } },
     });
     await auditCustomer(tx, options, deleted ? "deal.delete" : "deal.restore", before, row);
+    if (!deleted)
+      for (const feature of features)
+        await feature.onDealRestore?.(tx, { dealId: id, actor: options.actor, userId: user.id });
     return row;
   });
 }

@@ -10,7 +10,7 @@ export function CustomerHeader({
   context,
   actions,
 }: {
-  current: "tasks" | "list" | "deals";
+  current: "tasks" | "list" | "deals" | "profit";
   context: Context;
   actions?: ReactNode;
 }) {
@@ -19,14 +19,24 @@ export function CustomerHeader({
     ["list", "顧客"],
     ["deals", "案件"],
   ] as const;
+  const links = tabs.map(([key, label]) => ({ key, label, href: navigation.customers[key] }));
+  const visible = context.profit
+    ? [...links, { key: "profit", label: "粗利", href: context.profit.tab }]
+    : links;
   return (
     <>
-      <PageHeader title="顧客・案件" actions={actions ?? <CustomerEditor context={context} />} />
-      <nav aria-label="予定・顧客・案件" className="mb-5 flex items-center border-b border-border">
-        {tabs.map(([key, label]) => (
+      <PageHeader
+        title="顧客・案件"
+        actions={current === "profit" ? actions : (actions ?? <CustomerEditor context={context} />)}
+      />
+      <nav
+        aria-label="顧客・案件"
+        className="mb-5 flex flex-wrap items-center border-b border-border"
+      >
+        {visible.map(({ key, label, href }) => (
           <Link
             key={key}
-            href={navigation.customers[key]}
+            href={href}
             aria-current={current === key ? "page" : undefined}
             className="relative -mb-px border-b-2 border-transparent min-h-11 min-w-11 px-1 min-[390px]:px-2.5 py-2.5 text-center whitespace-nowrap sm:px-4 text-sm font-bold text-muted hover:text-text aria-[current=page]:border-primary aria-[current=page]:text-primary-ink"
           >
