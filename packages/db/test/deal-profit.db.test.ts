@@ -309,7 +309,7 @@ describe.skipIf(!hasTestDatabase)("受注・粗利", () => {
       ).toBe(revenue.reduce((n, e) => n + entryAmounts(e.fiscalYear, e.lines).netSales, 0n));
     }));
   it("明細の戻しと再登録、期間按分の計上を元の印で集計する", () =>
-    scenario(async ({ tx, wallet, refs, attach, detail }) => {
+    scenario(async ({ tx, wallet, refs, attach, detail, deal }) => {
       await createFiscalYear(tx, {
         no: 8614,
         startDate: "2022-04-01",
@@ -347,7 +347,7 @@ describe.skipIf(!hasTestDatabase)("受注・粗利", () => {
           owner,
         );
       const first = await post();
-      await attach(first.entry.id);
+      const [mark] = await attach(first.entry.id);
       await reopenWalletTransaction(tx, line.id, { reason: "再確認" }, owner);
       expect((await detail()).rows[0]!.status).toBe("取消済み");
       const next = await post();
@@ -360,6 +360,49 @@ describe.skipIf(!hasTestDatabase)("受注・粗利", () => {
       );
       await postMonthlyExpenses(tx, "2022-05", owner);
       expect((await detail()).deal.cost).toBe(1000n);
+      // 毎月の計上から付けても、ほかの月と元の支払までひと続きになる。
+      await detachDealTarget(tx, deal.id, mark!.id, owner);
+      const may = await tx.expenseSchedulePosting.findFirstOrThrow({
+        where: { journalEntry: { entryDate: { lte: toDbDate("2022-05-31") } } },
+      });
+      await postMonthlyExpenses(tx, "2022-06", owner);
+      await attach(may.journalEntryId);
+      expect((await detail()).deal.cost).toBe(2000n);
+      await expect(attach(next.entry.id)).rejects.toThrow("すでに");
+    }));
+  it("付いた取引と同じ書類の、まだ付いていない計上を候補に残す", () =>
+    scenario(async ({ tx, deal, refs, attach, receive }) => {
+      const { document, post } = await receive();
+      const payable = await post();
+      const line = (side: "debit" | "credit", code: string) => ({
+        side,
+        accountId: refs.account(code),
+        amount: "300",
+        taxCategoryCode: "na",
+        segmentId: refs.segment("corporate"),
+      });
+      const fee = await postVoucherEntry(
+        tx,
+        {
+          entryDate: day,
+          kind: "normal",
+          description: "架空の手数料",
+          lines: [line("debit", "5320"), line("credit", "1360")],
+        },
+        owner,
+      );
+      await tx.documentLink.create({
+        data: {
+          id: newId(),
+          documentId: document.id,
+          journalEntryId: fee.id,
+          createdBy: owner.actor,
+        },
+      });
+      await attach(fee.id);
+      const found = await searchDealTargets(tx, deal.id, { side: "cost" });
+      expect(found.rows.map((r) => r.id)).toContain(payable.entry.id);
+      expect(found.rows.map((r) => r.id)).not.toContain(fee.id);
     }));
   it("未払の翌期首の振り戻しはそれぞれの日付で数える", () =>
     scenario(async ({ tx, year, refs, attach, deal, detail }) => {
