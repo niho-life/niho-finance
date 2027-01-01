@@ -5,6 +5,7 @@ import {
   computeInvoiceTotals,
   defaultReceiptProviso,
   isCalendarDate,
+  offersTaxCategory,
   parseYenInput,
   receiptStampNote,
   RECEIPT_PROVISO_MAX,
@@ -272,11 +273,15 @@ export function StandaloneReceiptForm({
                       })
                     }
                   >
-                    {taxes.map((tax) => (
-                      <option key={tax.code} value={tax.code}>
-                        {tax.name}
-                      </option>
-                    ))}
+                    {taxes
+                      .filter(({ code }) =>
+                        offersTaxCategory(code, transactionDate, line.taxCategoryCode),
+                      )
+                      .map((tax) => (
+                        <option key={tax.code} value={tax.code}>
+                          {tax.name}
+                        </option>
+                      ))}
                   </Select>
                 </FormField>
                 <Button

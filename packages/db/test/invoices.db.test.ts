@@ -799,6 +799,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     expect(choices.taxCategories.map((category) => category.code)).toEqual([
       "sales_10",
       "sales_8r",
+      "sales_1r",
       "sales_exempt",
       "sales_out",
       "sales_export",

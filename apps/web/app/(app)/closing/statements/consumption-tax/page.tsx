@@ -6,6 +6,7 @@ import {
   TAX_RATE_LABELS,
   type ConsumptionTaxCategoryRow,
   type ConsumptionTaxEstimate,
+  type ConsumptionTaxSummary,
   type ConsumptionTaxSubtotal,
 } from "@niho-finance/reports";
 import type { Metadata } from "next";
@@ -27,10 +28,11 @@ const CATEGORY_COLUMNS = {
   mobileColumns: "minmax(0,1fr) auto",
 };
 
-const ESTIMATE_COLUMNS = {
-  columns: "minmax(8rem,1fr) repeat(3, minmax(5.5rem,7.5rem))",
+/** One column per rate, and the total. */
+const estimateColumns = (rates: number) => ({
+  columns: `minmax(8rem,1fr) repeat(${rates + 1}, minmax(5.5rem,7.5rem))`,
   mobileColumns: "minmax(0,1fr) auto",
-};
+});
 
 function TableBox({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -71,7 +73,14 @@ function CategoryRow({
   );
 }
 
-function EstimateTable({ estimate }: { estimate: ConsumptionTaxEstimate }) {
+function EstimateTable({
+  estimate,
+  rates,
+}: {
+  estimate: ConsumptionTaxEstimate;
+  rates: ConsumptionTaxSummary["rates"];
+}) {
+  const columns = estimateColumns(rates.length);
   const taxClass = estimate.simplifiedTaxClass;
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -93,29 +102,27 @@ function EstimateTable({ estimate }: { estimate: ConsumptionTaxEstimate }) {
         <p className="text-[14px] text-muted">{estimate.note}</p>
       ) : (
         <TableBox label={estimate.label}>
-          <TableHead {...ESTIMATE_COLUMNS}>
+          <TableHead {...columns}>
             <Th>項目</Th>
-            <Th align="right" sm="hide">
-              {TAX_RATE_LABELS.standard}
-            </Th>
-            <Th align="right" sm="hide">
-              {TAX_RATE_LABELS.reduced}
-            </Th>
+            {rates.map((rate) => (
+              <Th key={rate} align="right" sm="hide">
+                {TAX_RATE_LABELS[rate]}
+              </Th>
+            ))}
             <Th align="right">合計（円）</Th>
           </TableHead>
           {estimate.rows.map((row) => (
             <TableRow
               key={row.key}
-              {...ESTIMATE_COLUMNS}
+              {...columns}
               className={row.key === "payable" ? "border-t border-t-border-2 font-bold" : ""}
             >
               <Td>{row.label}</Td>
-              <Td align="right" sm="hide">
-                {row.byRate ? formatAmountDisplay(row.byRate.standard) : ""}
-              </Td>
-              <Td align="right" sm="hide">
-                {row.byRate ? formatAmountDisplay(row.byRate.reduced) : ""}
-              </Td>
+              {rates.map((rate) => (
+                <Td key={rate} align="right" sm="hide">
+                  {row.byRate ? formatAmountDisplay(row.byRate[rate]) : ""}
+                </Td>
+              ))}
               <Td align="right">{formatAmountDisplay(row.total)}</Td>
             </TableRow>
           ))}
@@ -235,9 +242,9 @@ export default async function ConsumptionTaxPage({
       </Section>
 
       <Section id="estimates" title="納付税額の概算">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <EstimateTable estimate={summary.general} />
-          <EstimateTable estimate={summary.simplified} />
+        <div className={`grid gap-6 ${summary.rates.length > 2 ? "" : "lg:grid-cols-2"}`}>
+          <EstimateTable estimate={summary.general} rates={summary.rates} />
+          <EstimateTable estimate={summary.simplified} rates={summary.rates} />
         </div>
       </Section>
     </>

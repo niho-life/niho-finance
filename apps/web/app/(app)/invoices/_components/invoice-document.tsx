@@ -309,7 +309,9 @@ export function InvoiceDocument({
           </div>
         ))}
       </div>
-      {detail.hasReducedRate ? <p className="mt-2 text-[12px] text-muted">※ 軽減税率対象</p> : null}
+      {detail.hasReducedRate ? (
+        <p className="mt-2 text-[12px] text-muted">※ は軽減税率の対象です</p>
+      ) : null}
 
       <div className="mt-5 flex flex-col gap-1.5 md:ml-auto md:w-[min(420px,100%)]">
         {detail.rates.map((rate) => (

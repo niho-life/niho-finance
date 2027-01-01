@@ -35,6 +35,7 @@ import {
   recurringInvoiceTargetOffsetLabel,
   recurringMonth,
   REDUCED_TAX_CATEGORY_CODES,
+  taxCategoryCodeOn,
   type CalendarDate,
   type InvoiceStatus,
   type InvoiceTotals,
@@ -128,16 +129,36 @@ function quantityOf(line: StoredRecurringInvoiceLine): bigint {
   return parseQuantity(line.quantity) ?? 0n;
 }
 
+/** The lines a draft of the date gets: 8% and 1% are read from the last save to it (18 §14.4). */
+function linesOn(
+  row: Pick<RecurringInvoice, "lines" | "savedOn">,
+  date: CalendarDate,
+): StoredRecurringInvoiceLine[] {
+  const origin = fromDbDate(row.savedOn);
+  return readLines(row.lines).map((line) => ({
+    ...line,
+    taxCategoryCode: taxCategoryCodeOn(line.taxCategoryCode, { date, origin }),
+  }));
+}
+
+/** A draft of the date would change 8% or 1% of the template: a person looks at it first. */
+function changesFoodRate(row: RecurringInvoice, date: CalendarDate): boolean {
+  const saved = readLines(row.lines);
+  return linesOn(row, date).some(
+    (line, index) => line.taxCategoryCode !== saved[index]?.taxCategoryCode,
+  );
+}
+
 /** The totals of the template on a date's tax rules; `null` when a category has no rule then. */
 function totalsOn(
-  row: Pick<RecurringInvoice, "lines" | "pricesIncludeTax">,
+  row: Pick<RecurringInvoice, "lines" | "savedOn" | "pricesIncludeTax">,
   date: CalendarDate,
   rules: readonly TaxRateRule[],
   rounding: InvoiceRounding,
 ): InvoiceTotals | null {
   try {
     return computeInvoiceTotals(
-      readLines(row.lines).map((line) => ({
+      linesOn(row, date).map((line) => ({
         quantity: quantityOf(line),
         unitPrice: parseUnitPrice(line.unitPrice)!,
         taxCategoryCode: line.taxCategoryCode,
@@ -459,6 +480,7 @@ export interface RecurringInvoiceLineView {
   quantity: string;
   unit: string | null;
   unitPrice: UnitPrice;
+  /** On `totalsDate`, as `totals`. */
   taxCategoryCode: string;
   /** 軽減税率 (※). */
   reduced: boolean;
@@ -553,7 +575,7 @@ export async function getRecurringInvoiceDetail(
   const totalsDate = nextDates[0] ?? today;
   const rounding = row.partner.invoiceRounding ?? (await loadBillingSettings(db)).invoiceRounding;
   const totals = totalsOn(row, totalsDate, await loadTaxRules(db), rounding);
-  const lines = readLines(row.lines).map((line, index): RecurringInvoiceLineView => {
+  const lines = linesOn(row, totalsDate).map((line, index): RecurringInvoiceLineView => {
     const quantity = quantityOf(line);
     const unitPrice = parseUnitPrice(line.unitPrice)!;
     return {
@@ -766,7 +788,8 @@ export async function loadRecurringInvoiceFormOptions(
   if (options.id) {
     const row = await db.recurringInvoice.findUnique({ where: { id: options.id } });
     if (!row) return null;
-    values = valuesOfRow(row);
+    // Edited today, it starts from what the saved lines mean today.
+    values = valuesOfRow({ ...row, lines: linesOn(row, options.today) as unknown as object[] });
     recurringInvoice = { id: row.id, name: row.name, isActive: row.isActive };
   } else if (options.from) {
     const invoice = await db.invoice.findUnique({
@@ -789,7 +812,9 @@ export async function loadRecurringInvoiceFormOptions(
       const dueMonths = dueDate ? monthsBetween(issueDate, dueDate) : -1;
       const keepsDueRule = dueDate !== null && dueMonths >= 0 && dueMonths <= 3;
       const lines = Array.isArray(invoice.lines)
-        ? (invoice.lines as unknown as StoredRecurringInvoiceLine[])
+        ? (invoice.lines as unknown as (StoredRecurringInvoiceLine & {
+            date?: CalendarDate | null;
+          })[])
         : [];
       values = {
         ...values,
@@ -808,7 +833,10 @@ export async function loadRecurringInvoiceFormOptions(
           quantity: line.quantity,
           unit: line.unit ?? "",
           unitPrice: line.unitPrice,
-          taxCategoryCode: line.taxCategoryCode,
+          taxCategoryCode: taxCategoryCodeOn(line.taxCategoryCode, {
+            date: options.today,
+            origin: line.date || fromDbDateOrNull(invoice.revenueDate) || issueDate,
+          }),
         })),
         issueDay: String(ruleDay(issueDate)),
         dueMonths: keepsDueRule ? String(dueMonths) : values.dueMonths,
@@ -890,12 +918,13 @@ async function templateColumns(tx: Tx, data: ParsedRecurringInvoice, options: Au
   const firstDate =
     nextRecurringInvoiceDates(schedule, { after: addDays(data.startDate, -1), count: 1 })[0] ??
     data.startDate;
+  const origin = options.today ?? todayInJapan();
   // Throws naming the line (`lines.<n>.taxCategoryCode`) for a category without a rule.
   computeInvoiceTotals(
     data.lines.map((line) => ({
       quantity: line.quantity,
       unitPrice: line.unitPrice,
-      taxCategoryCode: line.taxCategoryCode,
+      taxCategoryCode: taxCategoryCodeOn(line.taxCategoryCode, { date: firstDate, origin }),
     })),
     {
       pricesIncludeTax: data.pricesIncludeTax,
@@ -971,7 +1000,7 @@ export async function createRecurringInvoice(
       data: {
         id: newId(),
         ...columns,
-        ...automationSettings(columns.automation, options),
+        ...saveSettings(columns.automation, options),
       },
     });
     await appendAuditLog(tx, {
@@ -999,15 +1028,18 @@ export async function updateRecurringInvoice(
   return runInTransaction(db, async (tx) => {
     const current = await lockRecurringInvoice(tx, id);
     const columns = await templateColumns(tx, data, options);
+    const settings = saveSettings(columns.automation, options);
     const pick = (row: Record<string, unknown>) =>
       Object.fromEntries(TEMPLATE_KEYS.map((key) => [key, row[key]]));
-    if (stableJson(pick(current)) === stableJson(pick(columns))) return toRecord(current);
+    // Saved as it is on a later day, it confirms its 8% or 1% from that day (18 §14.4).
+    if (
+      current.savedOn.getTime() === settings.savedOn.getTime() &&
+      stableJson(pick(current)) === stableJson(pick(columns))
+    )
+      return toRecord(current);
     const row = await tx.recurringInvoice.update({
       where: { id },
-      data: {
-        ...columns,
-        ...automationSettings(columns.automation, options),
-      },
+      data: { ...columns, ...settings },
     });
     await appendAuditLog(tx, {
       actor: options.actor,
@@ -1160,7 +1192,7 @@ export async function createRecurringInvoiceDraft(
 
     const offset = row.targetMonthOffset;
     const expand = (text: string) => expandTargetMonth(text, date, offset);
-    const lines = readLines(row.lines).map((line) => ({
+    const lines = linesOn(row, date).map((line) => ({
       kind: "amount" as const,
       date: null,
       name: expand(line.name),
@@ -1267,9 +1299,11 @@ export async function createRecurringInvoiceDrafts(
 // ---------------------------------------------------------------------------
 
 /** Each save starts 自動処理 again from its day; earlier due dates are left to a person. */
-function automationSettings(automation: InvoiceAutomation, options: AutomationOptions) {
+function saveSettings(automation: InvoiceAutomation, options: AutomationOptions) {
+  const savedOn = toDbDate(options.today ?? todayInJapan());
   return {
-    automationFrom: automation === "none" ? null : toDbDate(options.today ?? todayInJapan()),
+    savedOn,
+    automationFrom: automation === "none" ? null : savedOn,
     configuredBy: automation === "none" ? null : options.actor,
   };
 }
@@ -1277,6 +1311,7 @@ function automationSettings(automation: InvoiceAutomation, options: AutomationOp
 const system = { actor: "system" };
 /** Issued, then stopped or left for a week before the mail went out. */
 const NOT_SENT = "自動では送付していません。請求書からメールで送ってください";
+const FOOD_RATE_CHANGED = "飲食料品の税率が変わりました。下書きを確かめて発行してください";
 
 /** The record of a due date: one row, whatever number of times the job runs. */
 async function ensureRun(tx: Tx, row: RecurringInvoice, date: CalendarDate) {
@@ -1355,7 +1390,8 @@ async function createAutomaticDraft(
   row: RecurringInvoice,
   today: CalendarDate,
 ) {
-  const month = recurringMonth(fromDbDate(run.date));
+  const date = fromDbDate(run.date);
+  const month = recurringMonth(date);
   const existing = (await madeInvoicesOf(tx, [run.recurringInvoiceId]))
     .get(run.recurringInvoiceId)
     ?.get(month);
@@ -1371,6 +1407,7 @@ async function createAutomaticDraft(
     automation: row.automation,
     configuredBy: row.configuredBy!,
     invoice: { connect: { id: invoice.id } },
+    ...(changesFoodRate(row, date) ? { reason: FOOD_RATE_CHANGED } : {}),
   });
 }
 
@@ -1429,7 +1466,7 @@ async function processRun(
           return advanceRun(tx, run, { stage: "skipped" });
         return createAutomaticDraft(tx, run, row, today);
       });
-      if (!draft) return null;
+      if (!draft || draft.reason) return draft;
       run = draft;
     }
     if (run.stage === "draft" && run.automation !== "draft") {

@@ -77,8 +77,8 @@ interface EvidenceReadingFields<Amount> {
   unpaidAmount?: Amount | null;
 }
 
-/** 10% standard, 8% reduced, 0% (out of scope or exempt as printed). */
-export const READING_RATE_PERCENTS = [10, 8, 0] as const;
+/** 10% standard, 8% and 1% (food from 2027-04-01) reduced, 0% (out of scope or exempt as printed). */
+export const READING_RATE_PERCENTS = [10, 8, 1, 0] as const;
 export type ReadingRatePercent = (typeof READING_RATE_PERCENTS)[number];
 
 export const ISSUER_NAME_MAX_LENGTH = 200;
@@ -208,7 +208,7 @@ export const READING_JSON_SCHEMA = {
           ratePercent: {
             type: "integer",
             enum: [...READING_RATE_PERCENTS],
-            description: "税率（8 は軽減税率）",
+            description: "税率（8 と 1 は軽減税率）",
           },
           amount: { type: "integer", description: "その税率の対価の額（印字どおり）" },
           taxIncluded: { type: "boolean", description: "amount が税込か" },
@@ -294,8 +294,10 @@ const yenSchema = z
   .max(Number.MAX_SAFE_INTEGER)
   .transform((value) => BigInt(value));
 
+const ratePercentSchema = z.literal(READING_RATE_PERCENTS);
+
 const rawRateSchema = z.object({
-  ratePercent: z.union([z.literal(10), z.literal(8), z.literal(0)]),
+  ratePercent: ratePercentSchema,
   amount: yenSchema,
   taxIncluded: z.boolean(),
   taxAmount: yenSchema.nullable(),
@@ -629,7 +631,7 @@ const storedReadingSchema = z.object({
     .default(null),
   rates: z.array(
     z.object({
-      ratePercent: z.union([z.literal(10), z.literal(8), z.literal(0)]),
+      ratePercent: ratePercentSchema,
       amount: storedYenSchema,
       taxIncluded: z.boolean(),
       taxAmount: storedYenSchema.nullable(),

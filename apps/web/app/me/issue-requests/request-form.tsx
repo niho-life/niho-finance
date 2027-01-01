@@ -5,7 +5,13 @@ import type {
   DocumentPresetType,
   InvoiceDraftFormValues,
 } from "@niho-finance/db";
-import { isCalendarDate, defaultDueDate, type CalendarDate } from "@niho-finance/ledger";
+import {
+  isCalendarDate,
+  defaultDueDate,
+  offersTaxCategory,
+  SALES_TAX_CATEGORY_CHOICES,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { DeliveryFields } from "@/components/documents/delivery-fields";
@@ -14,14 +20,6 @@ import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { formatYenDisplay } from "@/lib/format";
 import { createIssueRequestAction, saveIssueRequestAction } from "./actions";
-
-const taxes = [
-  ["sales_10", "10%"],
-  ["sales_8r", "8%（軽減）"],
-  ["sales_exempt", "非課税"],
-  ["sales_out", "不課税"],
-  ["sales_export", "輸出免税"],
-] as const;
 
 type Choices = Awaited<ReturnType<typeof approvalCreationChoices>>;
 type Line = InvoiceDraftFormValues["lines"][number];
@@ -313,8 +311,10 @@ export function IssueRequestForm({
                   value={line.taxCategoryCode}
                   onChange={(event) => patch(line.key, { taxCategoryCode: event.target.value })}
                 >
-                  {taxes.map(([value, label]) => (
-                    <option key={value} value={value}>
+                  {SALES_TAX_CATEGORY_CHOICES.filter(({ code }) =>
+                    offersTaxCategory(code, date, line.taxCategoryCode),
+                  ).map(({ code, label }) => (
+                    <option key={code} value={code}>
                       {label}
                     </option>
                   ))}

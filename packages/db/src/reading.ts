@@ -16,7 +16,10 @@ import {
   DOCUMENT_KIND_LABELS,
   formatYen,
   isCalendarDate,
+  isFoodTaxCategory,
+  isReducedTaxCategory,
   isValidInvoiceRegistrationNumber,
+  purchaseTaxCategoryOfRate,
   resolveTaxRule,
   STANDARD_TAX_RATE_RULES,
   type CalendarDate,
@@ -375,10 +378,19 @@ export function parseDocumentExtraction(json: unknown): DocumentExtraction | nul
   };
 }
 
-/** The rate of food written on a read document, which decides its 税区分 (02 §3). */
+/**
+ * The rate of food written on a read document, which decides its 税区分 (02 §3); `null` without
+ * one and with both 8% and 1%, which do not say the rate of a line.
+ */
 export function documentFoodRate(extraction: unknown): number | null {
   const rates = parseDocumentExtraction(extraction)?.reading?.rates ?? [];
-  return rates.find((rate) => rate.ratePercent === 8)?.ratePercent ?? null;
+  const food = new Set(
+    rates.flatMap(({ ratePercent }) => {
+      const code = purchaseTaxCategoryOfRate(ratePercent) ?? "";
+      return isReducedTaxCategory(code) || isFoodTaxCategory(code) ? [ratePercent] : [];
+    }),
+  );
+  return food.size === 1 ? [...food][0]! : null;
 }
 
 function readingOf(extraction: DocumentExtraction): Reading | null {
@@ -665,7 +677,7 @@ export function expenseReadingFields(document: ProposalDocument) {
   const value = (field: ReadingProposalField) =>
     rows.find((row) => row.field === field && (row.defaultChecked || row.same))?.proposed ?? null;
   const amount = value("amount");
-  const rates = reading.rates.filter((rate) => rate.ratePercent === 10 || rate.ratePercent === 8);
+  const rates = reading.rates.filter((rate) => purchaseTaxCategoryOfRate(rate.ratePercent));
   const validRates =
     amount &&
     rates.length === reading.rates.length &&

@@ -9,6 +9,7 @@ import {
   defaultReceiptProviso,
   displayDate,
   formatReceiptNumber,
+  getTaxCategory,
   inclusiveTaxAmount,
   INVOICE_STATUS_LABELS,
   isQualifiedInvoice,
@@ -19,6 +20,7 @@ import {
   receiptDateProblem,
   receiptNumberPrefix,
   receiptStampNote,
+  REDUCED_TAX_CATEGORY_CODES,
   type CalendarDate,
   type Money,
   type SalesTaxCategoryCode,
@@ -373,7 +375,7 @@ async function saleReceiptRates(db: Db, sale: NonNullable<ReturnType<typeof paid
   const taxRules = await loadTaxRules(db);
   return [...sale.saleAmounts].flatMap(([code, { gross, count }]) => {
     if (gross === 0n) return [];
-    const taxable = code === "sales_10" || code === "sales_8r";
+    const taxable = getTaxCategory(code)?.kind === "taxable";
     const rule = taxable ? resolveTaxRule(code, sale.soldOn, taxRules) : null;
     if (taxable && !rule) throw new SettingsError("売上日の税率を設定してください");
     const ratePercent = rule?.ratePercent ?? 0;
@@ -384,7 +386,7 @@ async function saleReceiptRates(db: Db, sale: NonNullable<ReturnType<typeof paid
         tax,
         subtotal: {
           ratePercent,
-          reduced: code === "sales_8r",
+          reduced: REDUCED_TAX_CATEGORY_CODES.includes(code),
           taxable,
           lineCount: count,
           subtotal: gross,
