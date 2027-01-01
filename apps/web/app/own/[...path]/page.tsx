@@ -7,14 +7,23 @@ import { SelfServiceNav } from "@/app/me/nav";
 import { OwnPage } from "@/lib/own/boundary";
 import { CompanyShell } from "@/components/app-shell/company-shell";
 import { requireSetupReady } from "@/lib/shell";
+
+function findPage(path: string[]) {
+  const requested = "/" + path.join("/");
+  return declaration.pages
+    .filter((p) => requested === p.path || requested.startsWith(p.path + "/"))
+    .sort((a, b) => b.path.length - a.path.length)[0];
+}
+
+export async function generateMetadata({ params }: PageProps<"/own/[...path]">) {
+  return { title: findPage((await params).path)?.title };
+}
+
 export default async function CompanyPage({ params, searchParams }: PageProps<"/own/[...path]">) {
   const user = await currentUser();
   if (user.state === "unregistered" || user.payrollOnly) redirect("/forbidden?reason=unregistered");
   const { path } = await params;
-  const requested = "/" + path.join("/");
-  const page = declaration.pages
-    .filter((p) => requested === p.path || requested.startsWith(p.path + "/"))
-    .sort((a, b) => b.path.length - a.path.length)[0];
+  const page = findPage(path);
   if (!page) notFound();
   await requirePageRole(page.access ?? "owner");
   const identity = publicUser(user);

@@ -6,6 +6,9 @@ import { formatDateTime } from "@/lib/format";
 import { getPrismaClient, webhookHistory } from "@niho-finance/db";
 import { DeliveryRows } from "../integrations/[id]/webhook-panel";
 import { Retry } from "./retry";
+
+export const metadata = { title: "会社専用の部分" };
+
 export default async function OwnSettings() {
   await requirePageRole("owner");
   if (!manifest) notFound();
@@ -14,6 +17,7 @@ export default async function OwnSettings() {
     <section className="space-y-4">
       <PageHeader
         title="会社専用の部分"
+        back={{ href: "/settings", label: "設定" }}
         meta={`版 ${manifest.version} · 番号 ${manifest.contract}`}
       />
       <h2 className="text-[15px] font-bold">処理結果</h2>
