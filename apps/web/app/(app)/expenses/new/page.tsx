@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import { loadExpenseFormOptions, todayInJapan } from "@niho-finance/db";
 import { DOCUMENT_KIND_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
@@ -30,6 +31,7 @@ export default async function NewExpenseClaimPage() {
         </p>
       ) : null}
       <ExpenseClaimForm
+        deal={await documentDeal(prisma, {})}
         claimants={options.claimants.map((claimant) => ({
           id: claimant.id,
           label:

@@ -1,5 +1,5 @@
 "use client";
-import { DealField } from "../../_components/deal-field";
+import { DealField } from "@/components/entry-deal";
 
 import type {
   DocumentDeal,

@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import { payrollVisibility } from "@/lib/authz";
 import {
   getDocumentDetail,
@@ -243,6 +244,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           back={{ href: `/entries/${source.id}`, label: "コピー元の取引" }}
         />
         <VoucherForm
+          deal={await documentDeal(prisma, {})}
           key={source.id}
           options={options}
           today={today}
@@ -489,6 +491,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       ) : null}
       {entryType === "voucher" ? (
         <VoucherForm
+          deal={await documentDeal(prisma, {})}
           key={savedTemplate ? selectedId : (dateParam ?? "voucher")}
           {...(savedTemplate?.body
             ? {
@@ -513,6 +516,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
         />
       ) : entryType === "expense" && expenseOptions ? (
         <ExpenseRecordFlow
+          deal={await documentDeal(prisma, {})}
           key={waitDraft?.id ?? initial.documentId ?? "new-expense"}
           options={expenseOptions}
           assetLimits={assetLimits}
@@ -543,6 +547,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
         />
       ) : (
         <SimpleEntryForm
+          deal={await documentDeal(prisma, {})}
           key={[
             entryType,
             template?.recurringItemId,

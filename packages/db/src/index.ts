@@ -1401,6 +1401,8 @@ export {
   isExpenseDateClosed,
   listOpenExpenseReports,
   queueOverdueExpenseApprovals,
+  expenseDealOptions,
+  expenseDealNames,
   expenseReportLines,
   expenseLineDetails,
   expensePostingTaxes,

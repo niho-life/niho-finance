@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
 
 import type {
@@ -278,6 +280,7 @@ export type GuidedExpensePayment = {
 };
 
 export function SimpleEntryForm({
+  deal,
   type,
   options,
   candidates,
@@ -296,6 +299,7 @@ export function SimpleEntryForm({
   lateEvidence,
   nextHref,
 }: {
+  deal?: DocumentDeal | null;
   type: FlowType;
   options: EntryFormOptions;
   /** The recent accounts and partners, and each partner's last 収入 / 支出 (11 §4.7). */
@@ -324,6 +328,7 @@ export function SimpleEntryForm({
   /** 続けて記録: the next document, opened once this one is recorded. */
   nextHref?: string | undefined;
 }) {
+  const [dealId, setDealId] = useState("");
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -1064,6 +1069,7 @@ export function SimpleEntryForm({
             documentId: pendingLink?.id ?? documentId ?? "",
           },
           assetDecision,
+          dealId || undefined,
         );
         if (!result.ok) {
           showError(result);
@@ -1088,7 +1094,12 @@ export function SimpleEntryForm({
       return;
     }
     startTransition(async () => {
-      const result = await postSimpleEntryAction(values, pendingLink?.id, assetDecision);
+      const result = await postSimpleEntryAction(
+        values,
+        pendingLink?.id,
+        assetDecision,
+        dealId || undefined,
+      );
       if (!result.ok) {
         showError(result);
         return;
@@ -1121,6 +1132,7 @@ export function SimpleEntryForm({
         onEvidenceChange?.(null);
       }
       if (keepGoing) {
+        setDealId("");
         setDetails([]);
         setSchedule(undefined);
         setAssetDraft({});
@@ -1534,6 +1546,12 @@ export function SimpleEntryForm({
             {amountField}
           </>
         )}
+        <DealField
+          deal={guidedPayment?.kind === "company" ? null : deal}
+          partnerId={draft.partnerId}
+          value={dealId}
+          onChange={setDealId}
+        />
         {descriptionField}
       </div>
       <details

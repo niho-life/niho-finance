@@ -1,4 +1,5 @@
 "use client";
+import { formatAmountDisplay as yen } from "@/lib/format";
 import Link from "next/link";
 import { useId } from "react";
 import type { DocumentDeal } from "@niho-finance/db";
@@ -13,7 +14,7 @@ export function DealField({
   copy,
   delivery,
 }: {
-  deal: (DocumentDeal & { prefix?: string }) | null;
+  deal?: (DocumentDeal & { prefix?: string }) | null;
   partnerId: string;
   value: string;
   onChange: (value: string) => void;
@@ -63,6 +64,54 @@ export function DealField({
       <Select id={id} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
         <option value="">{inherited ?? "なし"}</option>
         <DealOptions options={deal.options} partnerId={partnerId} />
+      </Select>
+    </FormField>
+  );
+}
+
+export function matchingOrders(
+  deal: Pick<DocumentDeal, "orders"> | null | undefined,
+  partnerId: string | null,
+  dealId: string,
+) {
+  return (
+    deal?.orders?.filter(
+      (o) => partnerId && partnerId === o.partnerId && o.dealIds.includes(dealId),
+    ) ?? []
+  );
+}
+
+export function PurchaseField({
+  deal,
+  partnerId,
+  dealId,
+  name,
+  onChange,
+}: {
+  deal: Pick<DocumentDeal, "orders"> | null;
+  partnerId: string | null;
+  dealId: string;
+  name?: string;
+  onChange?: (value: string) => void;
+}) {
+  const id = useId();
+  const matching = matchingOrders(deal, partnerId, dealId);
+  if (!matching.length) return null;
+  return (
+    <FormField label="発注書" htmlFor={id} className="sm:col-span-2">
+      <Select
+        key={partnerId + ":" + dealId}
+        id={id}
+        name={name}
+        defaultValue={matching[0]!.id}
+        onChange={(e) => onChange?.(e.currentTarget.value)}
+      >
+        <option value="">なし</option>
+        {matching.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.title} 残り {yen(o.remaining)} 円
+          </option>
+        ))}
       </Select>
     </FormField>
   );

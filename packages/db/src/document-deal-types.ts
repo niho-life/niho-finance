@@ -5,15 +5,33 @@ import type { ActorOptions } from "./actor-types";
 export type DealTarget = { kind: "invoice" | "recurring" | "journal"; id: string };
 export type DocumentRef = { kind: "invoice" | "recurring"; id: string };
 export type DocumentDealInput =
-  DocumentRef | { from: string } | { copy: string } | { dealId: string } | Record<string, never>;
-export type SaveDealInput = { kind: DocumentRef["kind"]; dealId?: string; copiedFrom?: string };
+  | DocumentRef
+  | { from: string }
+  | { copy: string }
+  | { dealId: string }
+  | { orders: true }
+  | Record<string, never>;
+export type SaveDealInput = {
+  kind: DealTarget["kind"];
+  dealId?: string;
+  copiedFrom?: string;
+  purchaseOrderId?: string;
+};
 export type DocumentDealOption = {
   id: string;
   title: string;
   customer: string;
   partnerId: string | null;
 };
+export type DocumentOrder = {
+  id: string;
+  title: string;
+  remaining: bigint;
+  partnerId: string | null;
+  dealIds: (string | null)[];
+};
 export type DocumentDeal = {
+  orders?: DocumentOrder[];
   options: DocumentDealOption[];
   value: string;
   inherited: { source: string; deals: string[] } | null;

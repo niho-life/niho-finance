@@ -6,6 +6,8 @@ import {
   expenseClosedPeriods,
   expenseReportHistory,
   expenseReportLines,
+  expenseDealNames,
+  expenseDealOptions,
   expenseLineDetails,
   expensePostingTaxes,
   getPreapprovalSettings,
@@ -47,6 +49,9 @@ export async function ReportDetail({
     (requester && (draft || report.status === "pending")) ||
     (accounting && report.status === "payable");
   const lines = expenseReportLines(report.lines);
+  const deals = canEdit ? await expenseDealOptions(prisma) : null;
+  const named = report.status === "draft" ? (deals ?? []) : await expenseDealNames(prisma, lines);
+  const dealNames = new Map(named.map((d) => [d.id, d.customer + " " + d.title]));
   const taxes = accounting && canEdit ? await expensePostingTaxes(prisma, lines) : [];
   const [types, recent, settings, canCopy] = await Promise.all([
     canEdit ? listExpenseItems(prisma) : [],
@@ -147,6 +152,9 @@ export async function ReportDetail({
                   </p>
                   <p className="text-xs text-muted">
                     {line.description}
+                    {line.dealId && dealNames.has(line.dealId) && (
+                      <span className="block">案件 {dealNames.get(line.dealId)}</span>
+                    )}
                     {expenseLineDetails(line) ? " · " + expenseLineDetails(line) : ""}
                     {line.transport
                       ? ` · ${line.transport.departure} → ${line.transport.arrival} · ${line.transport.direction === "round_trip" ? "往復" : "片道"}`
@@ -249,6 +257,7 @@ export async function ReportDetail({
         <details className="border-t border-border pt-3" open={draft || undefined}>
           <summary className="mb-3 cursor-pointer text-sm font-semibold">明細を編集</summary>
           <ReportEditor
+            deals={deals}
             autoRead={automaticReadingEnabled()}
             savedNames={Object.fromEntries(
               photos.map((row) => [row.id, row.originalName ?? "領収書"]),

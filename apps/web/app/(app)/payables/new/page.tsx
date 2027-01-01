@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   loadPayableFormOptions,
@@ -192,7 +193,12 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
     body = (
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <ChosenDocument document={document} backHref={origin?.back.href} />
-        <PayableForm key={document.id} model={model} completedHref={origin?.completed} />
+        <PayableForm
+          deal={await documentDeal(prisma, { orders: true })}
+          key={document.id}
+          model={model}
+          completedHref={origin?.completed}
+        />
       </div>
     );
   }

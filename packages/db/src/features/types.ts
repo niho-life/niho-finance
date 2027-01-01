@@ -42,7 +42,14 @@ export type DealLabour = {
   }[];
   currentRate: bigint | null;
 };
+export type ClaimDeal = { id: string; title: string; customer: string };
+export interface ClaimDeals {
+  list(db: Db): Promise<ClaimDeal[] | null>;
+  names(db: Db, ids: string[]): Promise<ClaimDeal[]>;
+  attach(tx: Tx, input: { dealId: string; entryId: string; actor: string }): Promise<void>;
+}
 export interface Feature {
+  claimDeals?: ClaimDeals;
   attendanceDays?(this: void, db: Db, range: AttendanceRange): Promise<AttendanceDays>;
   dealLabour?(this: void, db: Db): Promise<DealLabour | null>;
   saveDealHours?(

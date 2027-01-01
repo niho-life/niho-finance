@@ -1,5 +1,6 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
 import { requireBooks } from "@/lib/books-guard";
 import { payrollVisibility } from "@/lib/authz";
 
@@ -67,6 +68,7 @@ export async function postSimpleEntryAction(
   values: unknown,
   documentId?: string,
   assetDecision?: unknown,
+  dealId?: unknown,
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -75,14 +77,22 @@ export async function postSimpleEntryAction(
     async () => {
       const input = valuesSchema.parse(values) as SimpleEntryFormInput;
       const options = await by();
-      if (assetDecision !== undefined)
-        return postExpenseWithAssetDecision(prisma(), input, assetDecision, {
-          ...options,
-          ...(documentId ? { documentId: parseId(documentId) } : {}),
-        });
-      return documentId
-        ? postSimpleEntryWithDocument(prisma(), input, parseId(documentId), options)
-        : postSimpleEntry(prisma(), input, options);
+      return saveDocument(
+        prisma(),
+        (tx) => {
+          if (assetDecision !== undefined)
+            return postExpenseWithAssetDecision(tx, input, assetDecision, {
+              ...options,
+              ...(documentId ? { documentId: parseId(documentId) } : {}),
+            });
+          return documentId
+            ? postSimpleEntryWithDocument(tx, input, parseId(documentId), options)
+            : postSimpleEntry(tx, input, options);
+        },
+        "journal",
+        options,
+        dealId,
+      );
     },
     (entry) => ({
       id: entry.id,
@@ -154,18 +164,28 @@ export async function postVoucherEntryAction(
   copyFrom?: string,
   copyPreviewDate?: string,
   templateId?: string,
+  dealId?: unknown,
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   await requireBooks();
   return write(
-    async () =>
-      postVoucherEntry(prisma(), valuesSchema.parse(values) as VoucherEntryFormInput, {
-        ...(await by()),
-        ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
-        ...(copyPreviewDate && isCalendarDate(copyPreviewDate) ? { copyPreviewDate } : {}),
-        ...(templateId ? { templateId: parseId(templateId) } : {}),
-      }),
+    async () => {
+      const options = await by();
+      return saveDocument(
+        prisma(),
+        (tx) =>
+          postVoucherEntry(tx, valuesSchema.parse(values) as VoucherEntryFormInput, {
+            ...options,
+            ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
+            ...(copyPreviewDate && isCalendarDate(copyPreviewDate) ? { copyPreviewDate } : {}),
+            ...(templateId ? { templateId: parseId(templateId) } : {}),
+          }),
+        "journal",
+        options,
+        dealId,
+      );
+    },
     (entry) => ({ id: entry.id, no: entry.no }),
   );
 }

@@ -20,9 +20,7 @@ export function hourDifference(worked: number, recorded: number) {
   const difference = worked - recorded;
   return { difference, remaining: Math.max(0, Math.min(difference, 1440 - recorded)) };
 }
-export function isHourTarget(isOpen: boolean | null, ordered: boolean, completed: boolean) {
-  return isOpen ?? (ordered && !completed);
-}
+export { isHourTarget } from "./open-deals";
 export type Rate = { month: string; amount: bigint };
 export function rateForMonth(rates: Rate[], month: string) {
   let current: Rate | undefined;

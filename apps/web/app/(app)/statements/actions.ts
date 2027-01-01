@@ -1,5 +1,6 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
 import { requireBooks } from "@/lib/books-guard";
 import {
   applyNihoAppCorrection,
@@ -83,20 +84,29 @@ export async function registerStatementAction(
   id: string,
   values: unknown,
   bulkDirection?: "in" | "out",
+  dealId?: unknown,
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   await requireBooks();
-  const result = await write(
-    async () =>
-      registerWalletTransaction(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as RegisterStatementInput,
-        { ...(await by()), bulkDirection: z.enum(["in", "out"]).optional().parse(bulkDirection) },
-      ),
-    settled,
-  );
+  const result = await write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      async (tx) => {
+        const record = await registerWalletTransaction(
+          tx,
+          parseId(id),
+          valuesSchema.parse(values) as RegisterStatementInput,
+          { ...options, bulkDirection: z.enum(["in", "out"]).optional().parse(bulkDirection) },
+        );
+        return { ...record, id: record.entry.id };
+      },
+      "journal",
+      options,
+      dealId,
+    );
+  }, settled);
   if (!result.ok) return result;
   try {
     const [suggestion] = await loadRuleSuggestions(prisma(), { statementId: id, onlyNew: true });

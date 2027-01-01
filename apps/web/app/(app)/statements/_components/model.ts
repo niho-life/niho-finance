@@ -67,6 +67,7 @@ export interface RowDraft {
   accountId: string;
   taxCategoryCode: string;
   partnerId: string;
+  dealId?: string;
   segmentId: string;
   /** The entry's 摘要. */
   description: string;

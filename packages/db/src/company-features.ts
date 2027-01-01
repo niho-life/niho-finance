@@ -52,7 +52,8 @@ export const COMPANY_FEATURES = defineFeatures([
     column: "dealProfitEnabled",
     requires: "customers",
     label: "受注・粗利",
-    contents: "案件ごとの受注、売上、原価、粗利と見込み",
+    contents:
+      "案件ごとの受注、売上、原価、粗利と見込み。経費を申請する人にも、対象の案件の件名と顧客名が見えます",
     initial: false,
   },
   {

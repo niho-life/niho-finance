@@ -1,10 +1,48 @@
 // Requires features: deal-profit
-import { restoreProfitLinks } from "../deal-links";
+import { restoreProfitLinks, addDealLink, lockTargets } from "../deal-links";
 import { canHandleDealProfit } from "../users";
 import type { Feature } from "./types";
 
+import { hourDeals } from "../open-deals";
+import { lockProfitWrite } from "../deal-orders";
+import { readProfitSources } from "../deal-profit";
+import type { Db } from "../audit";
+
+async function enabled(db: Db) {
+  const company = await db.company.findFirst({
+    select: { customersEnabled: true, dealProfitEnabled: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return company?.customersEnabled && company.dealProfitEnabled;
+}
 export const dealProfit: Feature = {
   keys: ["dealProfit"],
+  claimDeals: {
+    async list(db) {
+      if (!(await enabled(db))) return null;
+      return (await hourDeals(db))
+        .filter((d) => d.open)
+        .map(({ id, title, customerName }) => ({ id, title, customer: customerName }));
+    },
+    async names(db, ids) {
+      if (!ids.length || !(await enabled(db))) return [];
+      const rows = await db.deal.findMany({
+        where: { id: { in: ids }, deletedAt: null, customer: { deletedAt: null } },
+        select: { id: true, title: true, customer: { select: { name: true } } },
+      });
+      return rows.map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
+    },
+    async attach(tx, { dealId, entryId, actor }) {
+      const userId = await lockProfitWrite(tx, dealId, { actor }, "claim");
+      if (!userId) return;
+      const ref = { id: entryId, kind: "journal" as const, amount: null, purchaseOrderId: null };
+      await lockTargets(tx, [ref]);
+      const data = await readProfitSources(tx, undefined, [entryId]);
+      const target = data.targets.get(data.root(entryId));
+      if (target?.candidate && target.kind === "journal")
+        await addDealLink(tx, data, target, dealId, ref, actor, userId);
+    },
+  },
   onDealRestore: restoreProfitLinks,
   async openWork(db) {
     const count = await db.deal.count({

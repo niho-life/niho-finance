@@ -25,18 +25,23 @@ import {
 } from "./users";
 import { invoiceNet } from "./deal-profit";
 
-export async function lockProfitWrite(tx: Tx, dealId: string, options: ActorOptions, copy = false) {
+/** `copy`: 書類の複製（案件の権限は見ない）。`claim`: 申請の承認（申請した人が案件を選び済み）。 */
+export async function lockProfitWrite(
+  tx: Tx,
+  dealId: string,
+  options: ActorOptions,
+  carry?: "copy" | "claim",
+) {
   const [company] = await tx.$queryRaw<
     { enabled: boolean }[]
   >`SELECT customers_enabled AND deal_profit_enabled AS enabled FROM company ORDER BY created_at LIMIT 1 FOR SHARE`;
   await tx.$queryRaw`SELECT id FROM app_user WHERE email = ${options.actor.trim().toLowerCase()} FOR SHARE`;
-  if (copy && !company?.enabled) return null;
+  if (carry && !company?.enabled) return null;
   const access = await resolveUserAccess(tx, options.actor);
   if (
     access.state !== "registered" ||
-    (copy
-      ? !roleAtLeast(access.user.role, "accountant")
-      : !canHandleDealProfit({ ...access.user, payrollOnly: access.payrollOnly }))
+    (carry === "copy" && !roleAtLeast(access.user.role, "accountant")) ||
+    (!carry && !canHandleDealProfit({ ...access.user, payrollOnly: access.payrollOnly }))
   )
     throw new SettingsError(DEAL_PROFIT_ACCESS_MESSAGE);
   if (!company?.enabled) throw new SettingsError("受注・粗利をオンにしてください");
@@ -44,6 +49,7 @@ export async function lockProfitWrite(tx: Tx, dealId: string, options: ActorOpti
     const [deal] = await tx.$queryRaw<
       { id: string }[]
     >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id=${dealId} AND d.deleted_at IS NULL AND c.deleted_at IS NULL FOR SHARE OF c FOR UPDATE OF d`;
+    if (!deal && carry === "claim") return null;
     if (!deal) throw new SettingsError("案件が見つかりません");
   }
   await lockSettings(tx, "dealProfit");

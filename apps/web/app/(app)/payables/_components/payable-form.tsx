@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField, PurchaseField, matchingOrders } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
 
 import type { PayableFormAccount, PayableFormOptions, PayableFormPartner } from "@niho-finance/db";
@@ -175,12 +177,16 @@ function sameTerms(a: PaymentTerms | null, b: PaymentTerms | null): boolean {
  * (`payableDefaults`, the server's rule).
  */
 export function PayableForm({
+  deal,
   model,
   completedHref,
 }: {
+  deal?: DocumentDeal | null;
   model: PayableFormModel;
   completedHref?: string;
 }) {
+  const [dealId, setDealId] = useState("");
+  const [order, setOrder] = useState<string>();
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -272,6 +278,7 @@ export function PayableForm({
   }
 
   function changePartner(partnerId: string) {
+    setOrder(undefined);
     // Another partner: its own terms, and the description follows unless typed by hand.
     change({ partnerId, terms: termsText(partners.get(partnerId)?.paymentTerms ?? null) });
     setFee(defaultFeeDraft(partners.get(partnerId)?.withholdingKind));
@@ -439,7 +446,12 @@ export function PayableForm({
       ...(partner?.isIndividual && target ? { withholding: feeDraftInput(feeValue) } : {}),
     };
     startTransition(async () => {
-      const result = await registerPayableAction(values);
+      const first = matchingOrders(deal, draft.partnerId, dealId)[0];
+      const result = await registerPayableAction(
+        values,
+        dealId || undefined,
+        (order ?? first?.id) || undefined,
+      );
       if (!result.ok) {
         setError(result);
         return;
@@ -638,6 +650,21 @@ export function PayableForm({
             }}
           />
         </FormField>
+        <DealField
+          deal={deal}
+          partnerId={draft.partnerId}
+          value={dealId}
+          onChange={(value) => {
+            setDealId(value);
+            setOrder(undefined);
+          }}
+        />
+        <PurchaseField
+          deal={deal ?? null}
+          partnerId={draft.partnerId}
+          dealId={dealId}
+          onChange={setOrder}
+        />
         {askLegal && (
           <FormField
             className="col-span-full"

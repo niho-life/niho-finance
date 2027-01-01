@@ -1,4 +1,6 @@
 "use client";
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { ExpenseScheduleFields } from "../../entries/_components/expense-schedule-fields";
 
 import {
@@ -42,6 +44,7 @@ export function lineSummary(row: ClientStatementRow, thisYear: number): string {
 // ---------------------------------------------------------------------------
 
 export function EditDialog({
+  deal,
   row,
   draft: initial,
   focus,
@@ -59,6 +62,7 @@ export function EditDialog({
   onIgnore,
   onPersonalUse,
 }: {
+  deal?: DocumentDeal | null;
   row: ClientStatementRow;
   draft: RowDraft;
   /** The chip that opened the dialog (Enter without an account: 科目). */
@@ -330,6 +334,12 @@ export function EditDialog({
             </FormField>
           ) : null}
         </div>
+        <DealField
+          deal={deal}
+          partnerId={draft.partnerId}
+          value={draft.dealId ?? ""}
+          onChange={(dealId) => setDraft({ ...draft, dealId })}
+        />
         <FormField label="摘要" htmlFor={`${id}-description`} error={fieldError("description")}>
           <Input
             id={`${id}-description`}

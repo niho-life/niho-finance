@@ -495,7 +495,7 @@ function journalTarget(group: Entry[], direct: DealLink[], purchase: Split | nul
     blocked,
     mixed: hasSales && hasCost,
   };
-  return { target, gross };
+  return { target, gross, latest };
 }
 
 const statusLabels = {
@@ -754,29 +754,61 @@ export function getDealProfit(db: Db, id: string) {
 export type DealProfitDetail = NonNullable<Awaited<ReturnType<typeof getDealProfit>>>;
 export type DealProfitList = Awaited<ReturnType<typeof listDealProfit>>;
 
+/** 外注費・業務委託費: 標準の科目では販売費だが、案件に最も関わる（31 §2.4）。 */
+const OUTSOURCING_CODES = ["5100", "5110"];
 const searchSchema = z.object({
   side: z.enum(["sales", "cost"]),
   from: optionalDate("開始日"),
   to: optionalDate("終了日"),
   q: optionalText("検索", 100),
   replacement: z.boolean().optional(),
+  includeOther: z.boolean().optional(),
+  cursor: z
+    .object({
+      date: z.string().refine(isCalendarDate),
+      id: z.string().min(1).max(64),
+      kind: z.enum(["invoice", "journal", "recurring"]),
+    })
+    .optional(),
 });
 export function searchDealTargets(
   db: Db,
-  dealId: string,
-  filter: { side: "sales" | "cost"; from?: string; to?: string; q?: string; replacement?: boolean },
+  dealId: string | undefined,
+  filter: {
+    side: "sales" | "cost";
+    from?: string;
+    to?: string;
+    q?: string;
+    replacement?: boolean;
+    includeOther?: boolean;
+    cursor?: Pick<ProfitTarget, "id" | "kind" | "date">;
+  },
 ) {
-  const { side, from, to, q, replacement } = searchSchema.parse(filter);
+  const { side, from, to, q, replacement, includeOther, cursor } = searchSchema.parse(filter);
+  const unlinked = dealId === undefined;
+  const end = unlinked && cursor && (!to || cursor.date < to) ? cursor.date : to;
+  type Key = Pick<ProfitTarget, "id" | "kind" | "date">;
+  function compare(a: Key, b: Key) {
+    return b.date.localeCompare(a.date) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id);
+  }
   return snapshot(db, async (data, tx) => {
-    if (!data.deals.some((d) => d.id === dealId)) throw new SettingsError("案件が見つかりません");
+    if (!unlinked && !data.deals.some((d) => d.id === dealId))
+      throw new SettingsError("案件が見つかりません");
     const cost = side === "cost";
     const rows: ReturnType<typeof targetView>[] = [];
+    function collect(t: ProfitTarget) {
+      const row = targetView(t, dealId, data.exempt);
+      if (unlinked && cursor && compare(row, cursor) <= 0) return false;
+      rows.push(row);
+      return true;
+    }
     const word = q?.normalize("NFKC").toLowerCase();
     if (!replacement)
       for (const t of data.targets.values()) {
         if (!t.listed || t.purchase !== cost || t.split.shares.some((s) => s.dealId !== null))
           continue;
-        if ((from && t.date < from) || (to && t.date > to)) continue;
+        if ((from && t.date < from) || (end && t.date > end)) continue;
+        if (unlinked && t.marks.length) continue;
         if (
           word &&
           ![t.title, t.number, t.party?.name].some((v) =>
@@ -784,7 +816,7 @@ export function searchDealTargets(
           )
         )
           continue;
-        rows.push(targetView(t, dealId, data.exempt));
+        collect(t);
       }
     const excluded = new Set(
       [...data.targets.values()]
@@ -796,11 +828,18 @@ export function searchDealTargets(
       reversalOfId: null,
       sourceKind: { notIn: ["payroll", "invoice"] },
       NOT: { manualOpenTrade: { is: { purchaseOrderId: { not: null } } } },
-      entryDate: { ...(from && { gte: toDbDate(from) }), ...(to && { lte: toDbDate(to) }) },
+      entryDate: { ...(from && { gte: toDbDate(from) }), ...(end && { lte: toDbDate(end) }) },
       lines: {
         some: {
           account: cost
-            ? { kind: "expense", code: { notIn: [...DEAL_PROFIT_EXCLUDED_CODES] } }
+            ? {
+                kind: "expense",
+                code: { notIn: [...DEAL_PROFIT_EXCLUDED_CODES] },
+                ...(unlinked &&
+                  !includeOther && {
+                    OR: [{ group: "cost_of_sales" as const }, { code: { in: OUTSOURCING_CODES } }],
+                  }),
+              }
             : { kind: "revenue" },
         },
       },
@@ -822,10 +861,16 @@ export function searchDealTargets(
       }),
     };
     let count = 0;
-    while (count < 51) {
-      const limit = 51 - count;
+    // 同日の取引は仕訳番号順で読むため、続きの境目の日は最後まで集めてから書類と並べる。
+    let boundary: Date | undefined;
+    while (count < 51 || (unlinked && boundary)) {
+      const limit = boundary ? 50 : 51 - count;
       const found = await tx.journalEntry.findMany({
-        where: { ...where, id: { notIn: [...excluded] } },
+        where: {
+          ...where,
+          ...(boundary && { entryDate: boundary }),
+          id: { notIn: [...excluded] },
+        },
         orderBy: [{ entryDate: "desc" }, { no: "desc" }, { id: "asc" }],
         take: limit,
         select: { id: true },
@@ -838,14 +883,40 @@ export function searchDealTargets(
       for (const e of entries) excluded.add(e.id);
       const groups = journalGroups(entries, connections);
       for (const group of new Set(found.map((e) => groups.get(e.id)!))) {
-        const { target } = journalTarget(group, [], null);
+        const { target, latest } = journalTarget(group, [], null);
         if (!target.candidate || target.purchase !== cost) continue;
-        rows.push(targetView(target, dealId, data.exempt));
-        count++;
+        if (unlinked) {
+          if (!found.some((e) => e.id === latest.id)) {
+            excluded.delete(latest.id);
+            continue;
+          }
+          target.id = latest.id;
+        }
+        if (collect(target)) {
+          count++;
+          if (unlinked && count === 51) boundary = latest.entryDate;
+        }
       }
       if (found.length < limit) break;
     }
-    rows.sort((a, b) => b.date.localeCompare(a.date));
-    return { rows: rows.slice(0, 50), more: rows.length > 50 };
+    rows.sort(unlinked ? compare : (a, b) => b.date.localeCompare(a.date));
+    const page = rows.slice(0, 50);
+    const received =
+      unlinked && cost
+        ? await tx.document.findMany({
+            where: {
+              kind: "invoice_in",
+              payableEntryId: { in: page.filter((r) => r.kind === "journal").map((r) => r.id) },
+            },
+            select: { payableEntryId: true },
+          })
+        : [];
+    return {
+      rows: page.map((row) => ({
+        ...row,
+        receivedBill: received.some((d) => d.payableEntryId === row.id),
+      })),
+      more: rows.length > 50,
+    };
   });
 }

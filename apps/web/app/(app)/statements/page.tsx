@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import {
   listWalletTransactions,
   loadEntryFormOptions,
@@ -101,6 +102,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/state
         </p>
       ) : null}
       <StatementsList
+        deal={await documentDeal(prisma, {})}
         key={listQuery}
         recordItem={params.record === "1" ? filters.item : null}
         listQuery={listQuery}
