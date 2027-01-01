@@ -119,7 +119,10 @@ export async function deadlineActions(
         ? { label: "給与を扱う人が確かめます" }
         : href
           ? { href }
-          : { calendarId: item.id, ...(enabled ? { href: deadlinePath(enabled) } : {}) }),
+          : {
+              calendarId: item.id,
+              ...(enabled ? { href: `${deadlinePath(enabled)}#deadline-${item.id}` } : {}),
+            }),
     });
   }
   return items;

@@ -24,6 +24,7 @@ apps/web/app/(app)/actions/action-row.tsx
 apps/web/app/(app)/actions/common-actions.tsx
 apps/web/app/(app)/actions/page.tsx
 apps/web/app/(app)/actions/row-format.ts
+apps/web/app/(app)/actions/shortcut-button.tsx
 apps/web/app/(app)/attendance/[employeeId]/page.tsx
 apps/web/app/(app)/attendance/actions.ts
 apps/web/app/(app)/attendance/closing.tsx
@@ -186,6 +187,7 @@ apps/web/components/ui/sheet.tsx
 apps/web/components/ui/switch.tsx
 apps/web/components/ui/table.tsx
 apps/web/components/ui/toast.tsx
+apps/web/components/ui/undo-bar.tsx
 apps/web/features/attendance.ts
 apps/web/features/books-nav.ts
 apps/web/features/destinations.ts
@@ -295,6 +297,7 @@ apps/web/scripts/own/bundle.mjs
 apps/web/scripts/own/link.mjs
 apps/web/scripts/own/link.test.mjs
 apps/web/test/action-center-view.test.ts
+apps/web/test/actions-page-undo.test.tsx
 apps/web/test/actor.test.ts
 apps/web/test/attendance-clock.test.tsx
 apps/web/test/attendance-closing.test.tsx

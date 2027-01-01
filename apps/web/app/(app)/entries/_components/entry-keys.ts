@@ -6,7 +6,7 @@ import type { KeyboardEvent } from "react";
  * presses 「続けて登録」 from anywhere in the form. Buttons and textareas keep their own Enter.
  */
 
-/** Marks the form's 「続けて登録」 button. */
+/** Marks the form’s submit button for the keyboard shortcut. */
 export const CONTINUE_ATTRIBUTE = "data-entry-continue";
 
 /**
@@ -81,7 +81,7 @@ function nextField(form: HTMLFormElement, current: Element): HTMLElement | null 
 }
 
 /**
- * `onKeyDown` of a new-entry form, which marks its 「続けて登録」 button with `CONTINUE_ATTRIBUTE`.
+ * `onKeyDown` of a new-entry form, which marks its submit button with `CONTINUE_ATTRIBUTE`.
  * A disabled button is neither pressed nor focused.
  */
 export function entryFormKeyDown(event: KeyboardEvent<HTMLFormElement>): void {

@@ -43,6 +43,7 @@ import {
   parseYearEndSourceId,
   isMonthlyInventorySource,
   DEPRECIATION_EXPENSE_CODE,
+  SOURCE_KIND_LABELS,
   splitTaxInclusive,
   taxCategoryCodeOn,
   prepaidPaymentDetail,
@@ -901,6 +902,8 @@ function invoiceEntryMessage(number: string | null): string {
   return `${document} から作った仕訳です。取消・訂正は 請求 の画面で、書類を無効にするか入金を取り消して行います`;
 }
 
+const PAYROLL_CORRECTION =
+  "給与から作った仕訳です。給与の支給・納付・年末調整の画面で確認してください";
 const FIXED_ASSET_CORRECTION = "固定資産の取得の仕訳です。台帳の登録を先に取り消してください";
 const OPEN_TRADE_CORRECTION = "後日入出金の仕訳です。取消は入金確認または支払で行ってください";
 const EXPENSE_CLAIM_CORRECTION =
@@ -952,8 +955,7 @@ async function ownedEntryProblem(
       select: { id: true },
     });
     if (retirement) return "退職手当の支給仕訳は退職手当の画面で確認してください";
-    if (owner !== "payroll")
-      return "給与から作った仕訳です。給与の支給・納付・年末調整の画面で確認してください";
+    if (owner !== "payroll") return PAYROLL_CORRECTION;
   }
   if (
     owner !== "manual_open_trade" &&
@@ -1560,7 +1562,7 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
   for (const row of rows) {
     const date = fromDbDate(row.entryDate);
     const blocked = bulkBlockedReason(row, date);
-    if (blocked) throw new SettingsError(`No. ${row.no} は選べません。${blocked}`);
+    if (blocked) throw new SettingsError(`No. ${row.no} は選べません。${blocked.message}`);
     const changes = new Map<string, BulkCorrectionPreview["taxChanges"][number]>();
     let affected = false;
     let amount = 0n;
@@ -1764,7 +1766,7 @@ export interface JournalEntryListRow {
   replacedBy: { id: string; no: number } | null;
   /** On or before the fiscal year's close (締め済み). */
   isLocked: boolean;
-  bulkBlockedReason: string | null;
+  bulkBlockedReason: { label: string; message: string } | null;
   accountIds: string[];
 }
 
@@ -1907,24 +1909,43 @@ function bulkBlockedReason(
     lines: { account: { code: string }; expenseSchedule: { id: string } | null }[];
   } & Prisma.JournalEntryGetPayload<{ include: typeof bulkEligibilityInclude }>,
   date: CalendarDate,
-): string | null {
-  if (isLocked(date, toFiscalYearContext(row.fiscalYear))) return "締めた期間";
+): JournalEntryListRow["bulkBlockedReason"] {
+  if (isLocked(date, toFiscalYearContext(row.fiscalYear)))
+    return { label: "締め済み", message: "締めた期間" };
   const plan = reversalPlan({ ...row, entryDate: date }, row.fiscalYear);
-  if (plan.blocked) return plan.blocked.message;
-  if (row.lines.some((line) => line.expenseSchedule)) return "前払費用の取引は一括訂正できません";
-  if (row.expensePostings.length) return MONTHLY_CORRECTION;
-  if (row.acquiredAssets.length > 0) return FIXED_ASSET_CORRECTION;
-  if (row.manualOpenTrade || row.manualTradeSettlement) return OPEN_TRADE_CORRECTION;
-  if (row.sourceKind === "expense") return EXPENSE_CLAIM_CORRECTION;
+  if (plan.blocked)
+    return {
+      label:
+        row.status === "voided" || row.kind === "reversal"
+          ? ""
+          : row.fiscalYear.status === "closing"
+            ? "決算整理中"
+            : "締め済み",
+      message: plan.blocked.message,
+    };
+  if (row.lines.some((line) => line.expenseSchedule))
+    return { label: "前払費用", message: "前払費用の取引は一括訂正できません" };
+  const monthly = { label: "月次の計上", message: MONTHLY_CORRECTION };
+  if (row.expensePostings.length) return monthly;
+  if (row.acquiredAssets.length > 0) return { label: "固定資産", message: FIXED_ASSET_CORRECTION };
+  if (row.manualOpenTrade || row.manualTradeSettlement)
+    return { label: "掛の取引", message: OPEN_TRADE_CORRECTION };
+  if (row.sourceKind === "payroll")
+    return { label: SOURCE_KIND_LABELS[row.sourceKind], message: PAYROLL_CORRECTION };
+  if (row.sourceKind === "expense") return { label: "立替精算", message: EXPENSE_CLAIM_CORRECTION };
   if (
     row.sourceKind === "fixed_asset" &&
     row.kind === "normal" &&
     row.lines.some((line) => line.account.code === DEPRECIATION_EXPENSE_CODE)
   )
-    return MONTHLY_CORRECTION;
+    return monthly;
   if (isInventoryEntry(row))
-    return isMonthlyInventorySource(row.sourceId) ? MONTHLY_CORRECTION : INVENTORY_CORRECTION;
-  return row.sourceKind === "invoice" ? invoiceEntryMessage(null) : null;
+    return isMonthlyInventorySource(row.sourceId)
+      ? monthly
+      : { label: "棚卸", message: INVENTORY_CORRECTION };
+  return row.sourceKind === "invoice"
+    ? { label: "請求書", message: invoiceEntryMessage(null) }
+    : null;
 }
 
 function toListRow(row: ListRow): JournalEntryListRow {
@@ -2025,7 +2046,7 @@ async function journalListRows(
   if (opening && (await isCarriedOpening(db, opening, fromDbDate(opening.entryDate)))) {
     for (const row of results)
       if (row.kind === "opening" && row.entryDate === fromDbDate(opening.entryDate))
-        row.bulkBlockedReason = CARRIED_OPENING_CORRECTION;
+        row.bulkBlockedReason = { label: "開始残高", message: CARRIED_OPENING_CORRECTION };
   }
   return results;
 }

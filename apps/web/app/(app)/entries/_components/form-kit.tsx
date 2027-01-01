@@ -6,6 +6,7 @@ import {
   bookOnlyPurchase,
   bookOnlyPurchaseProblem,
   CHART_TEMPLATE,
+  matchesAccountSearch,
   displayDate,
   isCalendarDate,
   offersTaxCategory,
@@ -285,15 +286,11 @@ export function AccountAutocomplete({
     [accounts],
   );
   const filter = (rows: readonly EntryFormAccount[]) => {
-    const needle = (value ? "" : query).normalize("NFKC").trim().toLocaleLowerCase("ja");
-    return needle
-      ? rows.filter((account) =>
-          `${account.name} ${accountGuidanceNote(account.note, accountCodes) ?? ""}`
-            .normalize("NFKC")
-            .toLocaleLowerCase("ja")
-            .includes(needle),
-        )
-      : rows;
+    return value || !query.trim()
+      ? rows
+      : rows.filter((account) =>
+          matchesAccountSearch(account, accountGuidanceNote(account.note, accountCodes), query),
+        );
   };
   const recentAccounts = useMemo(() => {
     const byId = new Map(accounts.map((account) => [account.id, account]));

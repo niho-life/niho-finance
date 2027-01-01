@@ -12,6 +12,7 @@ import {
   updateWallet,
   type PartnerSettings,
   type WalletUpdateInput,
+  type WalletSettings,
 } from "@niho-finance/db";
 import { formInput, inlinePatch, parseBoolean, parseId } from "@/lib/action-result";
 import type { ActionResult, RowValues } from "@/lib/action-types";
@@ -29,11 +30,16 @@ export async function saveInvoiceBuildingNameAction(formData: FormData): Promise
 
 // 口座 -----------------------------------------------------------------------
 
-export async function createWalletAction(formData: FormData): Promise<ActionResult> {
+export async function createWalletAction(
+  formData: FormData,
+): Promise<ActionResult<{ id: string; name: string; kind: WalletSettings["kind"] }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   if (formData.get("openingBalance") || formData.get("openingBalanceDate")) await requireBooks();
-  return write(async () => createWallet(prisma(), formInput(formData), await by()), nothing);
+  return write(
+    async () => createWallet(prisma(), formInput(formData), await by()),
+    ({ id, name, kind }) => ({ id, name, kind }),
+  );
 }
 
 export async function ensureDefaultWalletsAction(): Promise<

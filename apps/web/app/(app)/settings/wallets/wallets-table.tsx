@@ -54,7 +54,8 @@ function accountForKind(kind: WalletKind, accounts: readonly AccountOption[]): s
   return accounts.find((account) => account.code === code)?.value ?? "";
 }
 
-function WalletSheet({
+export function WalletSheet({
+  allowedKinds,
   books,
   wallet,
   accounts,
@@ -74,7 +75,8 @@ function WalletSheet({
   foundedOn: string | null;
   carried?: boolean;
   onClose: () => void;
-  onCreated?: (() => void) | undefined;
+  allowedKinds?: readonly WalletKind[];
+  onCreated?: ((wallet: Pick<WalletSettings, "id" | "name" | "kind">) => void) | undefined;
 }) {
   const id = useId();
   const toast = useToast();
@@ -85,11 +87,14 @@ function WalletSheet({
   const action = wallet
     ? (formData: FormData) => updateWalletAction(wallet.id, formData)
     : createWalletAction;
-  const { onSubmit, pending, error } = useFormSubmit(action, {
+  const { onSubmit, pending, error } = useFormSubmit<Pick<
+    WalletSettings,
+    "id" | "name" | "kind"
+  > | null>(action, {
     reset: false,
-    onSuccess: () => {
+    onSuccess: (created) => {
       toast(wallet ? "口座を保存しました" : "口座を追加しました");
-      if (!wallet && kind !== "owner") onCreated?.();
+      if (created && kind !== "owner") onCreated?.(created);
       onClose();
     },
   });
@@ -158,7 +163,7 @@ function WalletSheet({
               if (account || next === "stripe") setAccountId(account);
             }}
           >
-            {WALLET_KINDS.map((value) => (
+            {(allowedKinds ?? WALLET_KINDS).map((value) => (
               <option key={value} value={value}>
                 {WALLET_KIND_LABELS[value]}
               </option>
@@ -261,7 +266,7 @@ function WalletSheet({
           />
         </FormField>
         <p className="text-[12px] text-muted">
-          {books ? (
+          {books && !allowedKinds ? (
             <Link
               href={wallet ? `/imports/wallets/${wallet.id}` : "/imports"}
               className="font-bold text-text underline underline-offset-4"

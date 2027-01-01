@@ -11,7 +11,7 @@ import { PayrollProfile } from "@/app/me/profile/payroll";
 import { accountingSetup } from "./accounting-setup";
 import { workforceNav } from "./workforce-nav";
 import { navigation, notifications } from "./destinations";
-import { completeCalendarItemAction } from "@/app/(app)/calendar/actions";
+import { completeCalendarItemAction, reopenCalendarItemAction } from "@/app/(app)/calendar/actions";
 import type { Feature } from "./types";
 const SECTIONS = [
   { key: "employees", href: "/payroll/employees", label: "従業員" },
@@ -36,6 +36,7 @@ export const payroll: Feature = {
   CompanySettings: AccountingCompanySettings,
   setup: accountingSetup,
   completeCalendarItem: completeCalendarItemAction,
+  reopenCalendarItem: reopenCalendarItemAction,
   nav: {
     ...workforceNav,
     payroll: { sections: SECTIONS, settings: navigation.payroll.settings },

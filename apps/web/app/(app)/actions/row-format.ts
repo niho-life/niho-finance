@@ -7,7 +7,12 @@ export function signedAmount(value: bigint | string): string {
 
 /** `MM/DD`, or `YYYY/MM/DD` when the year is not this year's. */
 export function shortDate(date: CalendarDate, thisYear: number): string {
+  const { year, monthDay } = shortDateParts(date, thisYear);
+  return year ? `${year}/${monthDay}` : monthDay;
+}
+
+export function shortDateParts(date: CalendarDate, thisYear: number) {
   const { year, month, day } = dateParts(date);
   const md = `${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
-  return year === thisYear ? md : `${year}/${md}`;
+  return { year: year === thisYear ? null : year, monthDay: md };
 }
