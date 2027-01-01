@@ -63,7 +63,7 @@ function ContactFields({
         請求書の宛先
       </h2>
       <div className="grid gap-3">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid items-start gap-3 sm:grid-cols-2">
           <Field label="正式な名前" help="請求書の宛名に入ります">
             <input
               name="legalName"
@@ -218,7 +218,7 @@ function BankEditor() {
   const [bank, setBank] = useState<Option | null>(null);
   const [branch, setBranch] = useState<Option | null>(null);
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid items-start gap-3 sm:grid-cols-2">
       <CodeSearch
         label="金融機関"
         chosen={bank}
@@ -449,7 +449,7 @@ function DirectoryForm({ id, data, back }: { id: string; data: Directory; back?:
     },
   });
   return (
-    <form {...form.props}>
+    <form className="pb-5" {...form.props}>
       <ContactFields data={data} change={setIndividual} />
       <PaymentFields key={saved} id={id} data={data} individual={individual} />
       <FormError error={form.error} />

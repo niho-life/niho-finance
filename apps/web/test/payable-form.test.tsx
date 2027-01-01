@@ -95,7 +95,10 @@ it("edits a split, fills the remaining amount and returns to one line", () => {
         .querySelector("form")!
         .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
+    expect(host.textContent).toContain("支払先を選んでください");
     expect(host.textContent).toContain("請求書の日付を入力してください");
+    expect(host.textContent).not.toContain("請求額を入力してください");
+    expect([...host.querySelectorAll("details")].some((item) => item.open)).toBe(false);
     click("行を分ける");
     const rows = () => [
       ...host.querySelectorAll<HTMLInputElement>("fieldset input[inputmode=numeric]"),

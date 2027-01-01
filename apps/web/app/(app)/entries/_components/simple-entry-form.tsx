@@ -286,6 +286,7 @@ export function SimpleEntryForm({
   waitResolution,
   returnNext,
   completedHref,
+  initialTiming = "settled",
   evidenceChoices = [],
   onEvidenceChange,
   assetLimits = [],
@@ -311,6 +312,7 @@ export function SimpleEntryForm({
   waitResolution?: Pick<ExpenseWaitDraft, "id" | "documentId" | "updatedAt">;
   returnNext?: string;
   completedHref?: string;
+  initialTiming?: "settled" | "later";
   evidenceChoices?: readonly ExpenseFormOptions["inboxDocuments"][number][];
   onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
   assetLimits?: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
@@ -464,7 +466,7 @@ export function SimpleEntryForm({
     ),
   );
   const [timing, setTiming] = useState<"settled" | "later">(
-    guidedPayment?.kind === "unpaid" ? "later" : "settled",
+    guidedPayment?.kind === "unpaid" ? "later" : initialTiming,
   );
   const later = timing === "later";
   const [dueDate, setDueDate] = useState("");

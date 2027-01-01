@@ -84,6 +84,8 @@ export default async function SalesReceiptPage({
           : "送付待ち";
   const pdf = receiptPdfHref(id);
   const send = new URLSearchParams({ type: "receipt", id, list });
+  const canSchedule = !receipt.voided && !delivery?.sentAt && (!blocked || Boolean(schedule));
+  const scheduleHref = `/sales/send?${send}&schedule=1`;
   return (
     <>
       <PageHeader
@@ -121,17 +123,15 @@ export default async function SalesReceiptPage({
                   }}
                 />
               ) : null}
+              {canSchedule && !schedule ? (
+                <ScheduleControls id={id} receipt href={scheduleHref} schedule={null} />
+              ) : null}
             </MoreMenu>
           </>
         }
       />
-      {!receipt.voided && !delivery?.sentAt && (!blocked || schedule) ? (
-        <ScheduleControls
-          id={id}
-          receipt
-          href={`/sales/send?${send}&schedule=1`}
-          schedule={schedule}
-        />
+      {canSchedule && schedule ? (
+        <ScheduleControls id={id} receipt href={scheduleHref} schedule={schedule} />
       ) : null}
       {resolvable && delivery?.attemptKey ? (
         <div className="mb-4 flex flex-wrap gap-2">

@@ -503,6 +503,12 @@ export default async function InvoiceDetailPage({
     conversion("invoice", true)
   ) : null;
 
+  const canSchedule =
+    (detail.status === "issued" || (detail.status === "paid" && Boolean(schedule))) &&
+    !detail.sentAt &&
+    (!unresolved || Boolean(schedule));
+  const scheduleHref = `/sales/send?${new URLSearchParams({ id, list: listQuery, detail: "1", schedule: "1" })}`;
+
   const meta = [
     INVOICE_STATUS_LABELS[detail.status],
     issued ? `${formatDate(detail.issueDate)} 発行` : `発行日 ${formatDate(detail.issueDate)}`,
@@ -543,6 +549,9 @@ export default async function InvoiceDetailPage({
                 <RecordPaymentButton model={paymentModel} primary={false} />
               ) : null}
               {!emailPrimary ? <InvoiceMailOperation model={operations} /> : null}
+              {canSchedule && !schedule ? (
+                <ScheduleControls id={id} schedule={null} href={scheduleHref} />
+              ) : null}
               <InvoiceMarkSentOperation model={operations} />
               {detail.sentAt && !detail.sentTo && !detail.mailAttemptStatus && !scheduled ? (
                 <UndoManualSendingButton id={id} />
@@ -641,14 +650,8 @@ export default async function InvoiceDetailPage({
               : "本人の画面から発行を申請する下書きです"}
         </p>
       ) : null}
-      {(detail.status === "issued" || (detail.status === "paid" && schedule)) &&
-      !detail.sentAt &&
-      (!unresolved || schedule) ? (
-        <ScheduleControls
-          id={id}
-          schedule={schedule}
-          href={`/sales/send?${new URLSearchParams({ id, list: listQuery, detail: "1", schedule: "1" })}`}
-        />
+      {canSchedule && schedule ? (
+        <ScheduleControls id={id} schedule={schedule} href={scheduleHref} />
       ) : null}
       <MailAttachments
         target={{ invoiceId: id }}

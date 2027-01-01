@@ -317,7 +317,11 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                 </Link>
               ) : null}
               {books ? (
-                <ButtonLink href="/record?type=income&from=sales" size="sm" variant="ghost">
+                <ButtonLink
+                  href="/record?type=income&timing=later&from=sales"
+                  size="sm"
+                  variant="ghost"
+                >
                   入金予定を記録
                 </ButtonLink>
               ) : null}

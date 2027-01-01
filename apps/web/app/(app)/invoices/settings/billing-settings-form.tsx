@@ -20,9 +20,11 @@ export function BillingSettingsForm({ initial }: { initial: BillingSettings }) {
     >
       <BillingFields initial={initial} />
       <FormError error={form.error} />
-      <Button type="submit" variant="secondary" disabled={form.pending || !form.dirty}>
-        保存
-      </Button>
+      <div>
+        <Button type="submit" variant="secondary" disabled={form.pending || !form.dirty}>
+          保存
+        </Button>
+      </div>
     </form>
   );
 }

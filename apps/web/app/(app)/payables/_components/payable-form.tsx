@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
-import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { formLevelErrors, withoutFieldErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay } from "@/lib/format";
 import { accountLabel, TaxCategoryOptions } from "../../entries/_components/form-kit";
 import { paymentTermsHelp } from "../_lib/view";
@@ -107,6 +107,7 @@ const FIELDS = new Set([
   "duplicateReason",
   "partnerId",
   "invoiceDate",
+  "isIndividual",
   "dueDate",
   "amount",
   "accountId",
@@ -114,6 +115,17 @@ const FIELDS = new Set([
   "segmentId",
   "description",
   "walletId",
+  "closingDay",
+  "dueMonths",
+  "dueDay",
+]);
+
+/** The fields inside 「税区分・支払条件」: it opens by itself only for a problem in one of them. */
+const DETAIL_FIELDS = new Set([
+  "taxCategoryCode",
+  "segmentId",
+  "walletId",
+  "description",
   "closingDay",
   "dueMonths",
   "dueDay",
@@ -247,6 +259,7 @@ export function PayableForm({
     if (by) setEdited(nextEdited);
     const next = withDefaults({ ...draft, ...patch }, nextEdited);
     setDraft(next);
+    setError((current) => withoutFieldErrors(current, Object.keys(patch)));
     // Split lines still at the default follow the date with it (02 §3).
     if (patch.invoiceDate !== undefined && next.taxCategoryCode !== draft.taxCategoryCode)
       setLines((current) =>
@@ -388,15 +401,14 @@ export function PayableForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!invoiceDate || (askLegal && !legal)) {
-      setError({
-        ok: false,
-        error: "入力を確認してください",
-        fieldErrors: {
-          ...(!invoiceDate ? { invoiceDate: "請求書の日付を入力してください" } : {}),
-          ...(askLegal && !legal ? { isIndividual: "法人・個人を選んでください" } : {}),
-        },
-      });
+    const missing = {
+      ...(draft.partnerId ? {} : { partnerId: "支払先を選んでください" }),
+      ...(askLegal && !legal ? { isIndividual: "法人・個人を選んでください" } : {}),
+      ...(draft.amount.trim() ? {} : { amount: "請求額を入力してください" }),
+      ...(invoiceDate ? {} : { invoiceDate: "請求書の日付を入力してください" }),
+    };
+    if (Object.keys(missing).length > 0) {
+      setError({ ok: false, error: "入力を確認してください", fieldErrors: missing });
       return;
     }
     if (split && (!valid || remaining !== 0n)) return;
@@ -637,7 +649,11 @@ export function PayableForm({
             <Select
               id={field("legal")}
               value={legal}
-              onChange={(event) => setLegal(event.target.value)}
+              aria-invalid={invalid("isIndividual")}
+              onChange={(event) => {
+                setLegal(event.target.value);
+                setError((current) => withoutFieldErrors(current, ["isIndividual"]));
+              }}
             >
               <option value="">選んでください</option>
               <option value="company">法人</option>
@@ -688,7 +704,7 @@ export function PayableForm({
           label="支払期日"
           htmlFor={field("due-date")}
           error={fieldError("dueDate")}
-          help={paymentTermsHelp(termsForHelp)}
+          help={termsForHelp || draft.dueDate ? paymentTermsHelp(termsForHelp) : undefined}
         >
           <Input
             id={field("due-date")}
@@ -836,7 +852,11 @@ export function PayableForm({
       />
       <details
         className="rounded-card border border-border px-4 py-3"
-        open={error?.fieldErrors ? true : undefined}
+        open={
+          error && Object.keys(error.fieldErrors).some((name) => DETAIL_FIELDS.has(name))
+            ? true
+            : undefined
+        }
       >
         <summary className="cursor-pointer text-sm font-semibold">
           {split ? "" : "税区分・"}支払条件
