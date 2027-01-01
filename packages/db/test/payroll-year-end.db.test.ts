@@ -794,6 +794,10 @@ describe.skipIf(!hasTestDatabase)("year-end adjustment (年末調整)", () => {
       // Without the December run: the totals so far, and 確定 is refused.
       const early = await previewYearEnd(tx, 2026, employeeId);
       expect(early.decemberRun).toBeNull();
+      expect(
+        (await loadYearEnd(tx, 2026)).rows.find((row) => row.employee.id === employeeId)
+          ?.notAdjustedReason,
+      ).toBeNull();
       expect(early.blockers).toEqual([
         "2026 年 12 月の支給がまだ確定していません。年末調整は 12 月の支給を確定した後に行います",
       ]);

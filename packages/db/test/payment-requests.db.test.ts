@@ -254,8 +254,11 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             expenseApprovalActorId: owner.id,
           });
           expect(
-            actions.items.some((item) => item.key === `payment-request-approval:${request}`),
-          ).toBe(true);
+            actions.items.find((item) => item.key === `payment-request-approval:${request}`),
+          ).toMatchObject({
+            category: "payment",
+            href: `/me/payment-requests/${request}?from=actions`,
+          });
           expect(actions.items.some((item) => item.key === `document:${documentId}`)).toBe(false);
           const direct = {
             ...input,

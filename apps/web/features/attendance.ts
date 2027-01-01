@@ -37,6 +37,7 @@ export const attendance: Feature = {
       { href: "/me/leave", label: "休暇", enabled: true },
     ],
   },
+  actionCategories: ["payment"],
   hasAttendanceApprovals,
   hasLeaveApprovals,
 };

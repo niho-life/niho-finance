@@ -1,7 +1,7 @@
 import { actionReturn } from "@/lib/action-center-view";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
-import { ButtonLink } from "@/components/ui/button";
+import { TransferButton } from "../../_components/transfer-button";
 import {
   getBonusRun,
   postedYearEndDelta,
@@ -83,7 +83,7 @@ export default async function BonusRunPage({
 }: PageProps<"/payroll/bonus/[id]">) {
   await requirePageRole("payroll");
   const { id } = await params;
-  const { books } = await loadCompanyFeatures();
+  const { books, payables } = await loadCompanyFeatures();
   const prisma = await db();
   const run = await getBonusRun(prisma, id);
   if (!run) notFound();
@@ -109,11 +109,7 @@ export default async function BonusRunPage({
             label: "賞与",
           }
         }
-        actions={
-          <ButtonLink href={`/payables/transfers?run=${id}&bonus=1`} variant="secondary" size="sm">
-            振込ファイルを作成
-          </ButtonLink>
-        }
+        actions={<TransferButton id={id} payables={payables} bonus />}
       />
       <PayrollPeriod
         selected={{

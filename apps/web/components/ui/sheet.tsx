@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, type ReactNode } from "react";
-import { useModalDialog } from "./modal-dialog";
+import { useModalDialog, useSubmitErrors } from "./modal-dialog";
 
 export interface SheetProps {
   open: boolean;
@@ -33,6 +33,7 @@ export function Sheet({
   const titleId = useId();
 
   useModalDialog(ref, open);
+  useSubmitErrors(ref, open);
 
   return (
     <dialog

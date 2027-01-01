@@ -611,7 +611,9 @@ describe.skipIf(!hasTestDatabase)("法定調書・退職 (§12)", () => {
         { actor },
       );
       const list = await loadYearEnd(tx, 2026);
-      expect(list.rows.find((row) => row.employee.id === leaver.id)?.declaration).toBeNull();
+      const leaverRow = list.rows.find((row) => row.employee.id === leaver.id);
+      expect(leaverRow?.declaration).toBeNull();
+      expect(leaverRow?.notAdjustedReason).toContain("対象外");
 
       const statements = await loadStatements(tx, 2026);
       const byId = new Map(statements.recipients.map((row) => [row.employee.id, row]));

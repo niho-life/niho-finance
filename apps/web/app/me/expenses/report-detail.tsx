@@ -28,10 +28,12 @@ export async function ReportDetail({
   report,
   user,
   sheet = false,
+  fromActions,
 }: {
   report: NonNullable<Awaited<ReturnType<typeof getExpenseReport>>>;
   user: Awaited<ReturnType<typeof selfServiceIdentity>>;
   sheet?: boolean;
+  fromActions?: boolean;
 }) {
   const prisma = await db();
   const accounting = user.role === "accountant" || user.role === "owner";
@@ -182,6 +184,7 @@ export async function ReportDetail({
         </Link>
       ) : null}
       <ReportControls
+        fromActions={fromActions}
         key={report.updatedAt.toISOString()}
         id={report.id}
         canApprove={approval}

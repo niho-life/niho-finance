@@ -5,7 +5,7 @@
  * checked by hand and 「ホームに表示する」 are stored, on `Company.setupGuide`.
  */
 import { isFoundingYear, type CalendarDate } from "@niho-finance/ledger";
-import { fromDbDate } from "./dates";
+import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import type { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
@@ -150,6 +150,7 @@ export interface FirstMonthFacts {
   hasInvoiceAccount: boolean;
   /** 給与の設定 was saved (健康保険の支部 is required there). */
   hasPayrollSettings: boolean;
+  hasPayrollEmployee: boolean;
   /** 第 1 期's deadlines of the rules `founding.*` (24-calendar). */
   foundingDeadlines: readonly {
     id: string;
@@ -307,6 +308,13 @@ function stepText(key: FirstMonthStepKey, facts: FirstMonthFacts): StepText {
         cta: "登録する",
       };
     case "payroll-settings":
+      if (facts.hasPayrollSettings && !facts.hasPayrollEmployee)
+        return {
+          title: "役員・従業員の登録",
+          description: "給与と役員報酬を払う人を登録します",
+          href: "/payroll/employees",
+          cta: "登録する",
+        };
       return {
         title: "給与の設定",
         description: "支払日と社会保険・労働保険の料率を決めます",
@@ -347,7 +355,7 @@ function doneAutomatically(key: FirstMonthStepKey, facts: FirstMonthFacts): bool
     case "invoice-account":
       return facts.hasInvoiceAccount;
     case "payroll-settings":
-      return facts.hasPayrollSettings;
+      return facts.hasPayrollSettings && facts.hasPayrollEmployee;
   }
 }
 
@@ -464,6 +472,7 @@ export async function loadFirstMonthFacts(
     activeDocuments,
     postedExpenseEntries,
     payrollSettings,
+    payrollEmployees,
     features,
   ] = await Promise.all([
     // The import history (`listImportBatches`) has every source and failed syncs: count the
@@ -490,6 +499,13 @@ export async function loadFirstMonthFacts(
       },
     }),
     db.payrollSettings.count({ where: { kenpoPrefecture: { not: null } } }),
+    db.employee.count({
+      where: {
+        payrollReady: true,
+        isActive: true,
+        OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(todayInJapan()) } }],
+      },
+    }),
     getCompanyFeatures(db),
   ]);
   const stripeWallets = wallets.filter((wallet) => wallet.kind === "stripe");
@@ -521,6 +537,7 @@ export async function loadFirstMonthFacts(
     canHandlePayroll: viewer.payroll,
     hasInvoiceAccount: readBankAccount(company.bankAccountForInvoice) !== null,
     hasPayrollSettings: payrollSettings > 0,
+    hasPayrollEmployee: payrollEmployees > 0,
     foundingDeadlines: foundingItems
       .filter((item) => foundingIds.has(item.id))
       .map((item) => ({

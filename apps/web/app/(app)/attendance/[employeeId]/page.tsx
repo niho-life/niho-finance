@@ -7,8 +7,9 @@ import type { MonthQuery } from "@/components/attendance/month";
 import { MonthHeader } from "@/components/attendance/month-header";
 import { shortDate } from "@/components/attendance/time";
 import { loadCompanyFeatures } from "@/lib/data";
-import { requirePageRole } from "@/lib/authz";
+import { payrollVisibility, requirePageRole } from "@/lib/authz";
 import { WorkforceHeader } from "@/components/attendance/workforce-header";
+import { ConfirmedPay } from "../closing";
 import { attendanceMonth } from "../data";
 import { EmployeeSettings } from "../settings/employee-settings";
 
@@ -54,6 +55,9 @@ export default async function EmployeeAttendancePage({
           "締め済み・" + shortDate(detail.closedOn) + "・" + (detail.closer ?? "")
         }
       />
+      {features.payroll && detail.closed && detail.confirmed && detail.applied && (
+        <ConfirmedPay row={detail} canOpen={(await payrollVisibility()).payrollDetail} />
+      )}
       <Summary summary={{ ...detail.summary, ...totals(detail.days) }} />
       {overtime && <OvertimeSummary row={overtime} />}
       <DayList

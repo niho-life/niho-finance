@@ -87,14 +87,14 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         const title = row.cancelOf ? "休暇取消" : "休暇申請";
         items.push({
           key: "leave-request:" + row.id,
-          category: "record",
+          category: "payment",
           kind: "waiting",
           date: fromDbDate(row.startsOn),
           title,
           partner: row.employee.name,
           status: title + "の承認待ち",
           label: "申請を確認",
-          href: "/me/leave/" + row.id,
+          href: "/me/leave/" + row.id + "?from=actions",
         });
       }
     }
@@ -104,14 +104,14 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     for (const request of corrections)
       items.push({
         key: `attendance-correction:${request.id}`,
-        category: "record",
+        category: "payment",
         kind: "waiting",
         date: fromDbDate(request.workDate),
         title: "勤怠修正",
         partner: request.employee.name,
         status: "勤怠修正の承認待ち",
         label: "申請を確認",
-        href: `/me/attendance/corrections/${request.id}`,
+        href: `/me/attendance/corrections/${request.id}?from=actions`,
       });
   }
   yield items;

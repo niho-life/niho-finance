@@ -37,6 +37,7 @@ apps/web/app/(app)/attendance/settings/employee-settings.tsx
 apps/web/app/(app)/attendance/settings/fields.tsx
 apps/web/app/(app)/attendance/settings/page.tsx
 apps/web/app/(app)/employees/actions.ts
+apps/web/app/(app)/employees/csv-sheet.tsx
 apps/web/app/(app)/employees/directory.tsx
 apps/web/app/(app)/employees/page.tsx
 apps/web/app/(app)/error.tsx
@@ -169,6 +170,7 @@ apps/web/components/pwa/pwa-lifecycle.tsx
 apps/web/components/settings/action-button.tsx
 apps/web/components/settings/company-form.tsx
 apps/web/components/settings/inline.tsx
+apps/web/components/settings/invitation-url.tsx
 apps/web/components/settings/row-parts.tsx
 apps/web/components/ui/auto-submit-select.tsx
 apps/web/components/ui/button.tsx

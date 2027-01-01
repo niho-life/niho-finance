@@ -11,6 +11,7 @@ import { expenseReportAction } from "./actions";
 export function ReportControls({
   id,
   canApprove,
+  fromActions,
   canSubmit,
   canVoid,
   withdrawRevision,
@@ -18,6 +19,7 @@ export function ReportControls({
 }: {
   id: string;
   canApprove: boolean;
+  fromActions?: boolean;
   canSubmit: boolean;
   canVoid: boolean;
   withdrawRevision?: number;
@@ -53,7 +55,9 @@ export function ReportControls({
           void: "取り消しました",
         };
         toast(messages[action]);
-        if (action === "void" && draft) router.push("/me/expenses");
+        if (fromActions && (action === "approve" || action === "return"))
+          router.push("/actions?category=payment");
+        else if (action === "void" && draft) router.push("/me/expenses");
         else router.refresh();
       }
     });

@@ -1,6 +1,7 @@
 import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
-import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { TransferButton } from "../../_components/transfer-button";
+import { buttonClass } from "@/components/ui/button";
 import {
   getPayrollDeliveryPlan,
   getPayrollRun,
@@ -89,7 +90,7 @@ function EntryRefLink({ label, entry }: { label: string; entry: PayrollRunDetail
 export default async function PayrollRunPage({ params }: { params: Promise<{ id: string }> }) {
   await requirePageRole("payroll");
   const { id } = await params;
-  const { books } = await loadCompanyFeatures();
+  const { books, payables } = await loadCompanyFeatures();
   const prisma = await db();
   const run = await getPayrollRun(prisma, id);
   if (!run) notFound();
@@ -147,11 +148,9 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                 >
                   給与の一覧（CSV）
                 </a>
-                <ButtonLink href={`/payables/transfers?run=${id}`} size="sm" variant="ghost">
-                  振込のファイル
-                </ButtonLink>
               </div>
             </details>
+            <TransferButton id={id} payables={payables} />
           </>
         }
       />

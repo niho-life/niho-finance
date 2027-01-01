@@ -189,6 +189,22 @@ it("導入時は残日数が主操作、付与済みの人がいれば未登録�
   expect(host.querySelector("dialog[open]")?.textContent).not.toContain(other.name);
 });
 
+it("残日数の保存に失敗したら同じエラーの再送信でも理由へ移る", async () => {
+  await list([person, other]);
+  await click(button("残日数を登録")!);
+  const dialog = host.querySelector("dialog[open]")!;
+  const submit = dialog.querySelector<HTMLButtonElement>("footer button")!;
+  mocks.save.mockResolvedValue({
+    ok: false,
+    error: "架空 花子（入社日 2026/04/01）: 基準日を確認してください",
+  });
+  for (let i = 0; i < 2; i++) {
+    await click(submit);
+    expect(document.activeElement).toBe(dialog.querySelector('[role="alert"]'));
+    expect(document.activeElement?.textContent).toContain("基準日を確認してください");
+  }
+});
+
 it("要対応から開き、確定した出勤率だけで付与なしを選び、人数を更新する", async () => {
   await list([person, other], "1");
   const dialog = host.querySelector("dialog[open]")!;

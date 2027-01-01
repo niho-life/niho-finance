@@ -64,19 +64,19 @@ vi.mock("next/navigation", async (original) => ({
 vi.mock("@/lib/actions", () => ({
   loadActions: () => ({
     total: 1,
-    counts: { record: 1, deadline: 0, sales: 0, payment: 0 },
+    counts: { record: 0, deadline: 0, sales: 0, payment: 1 },
     waiting: [],
     items: [
       {
         key: "attendance-correction:example",
         kind: "waiting",
-        category: "record",
+        category: "payment",
         date: "2026-01-01",
         title: "勤怠修正",
         partner: "例",
         status: "勤怠修正の承認待ち",
         label: "申請を確認",
-        href: "/me/attendance/corrections/example",
+        href: "/me/attendance/corrections/example?from=actions",
       },
     ],
   }),
@@ -154,7 +154,9 @@ it("要対応は勤怠の行を共通の表示で開く", async () => {
   );
   expect(html).toContain("勤怠修正の承認待ち");
   expect(html).toContain("/me/attendance/corrections/example");
-  expect(html).not.toMatch(/証憑を預ける|明細を取り込む|請求・入金|支払/);
+  expect(html).toContain("支払");
+  expect(html).toContain("申請");
+  expect(html).not.toMatch(/証憑を預ける|明細を取り込む|請求・入金/);
 });
 
 it("帳簿が無くても毎日の控えを取る", async () => {

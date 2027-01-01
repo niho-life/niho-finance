@@ -219,7 +219,7 @@ it("計算済みの金額を残し、不足のある入力欄に移動できる"
     );
     expect(button("確定する")?.disabled).toBe(false);
     await act(() => user.click(button("確定する")!));
-    expect(host.querySelector("dialog[open]")?.textContent).toContain("勤怠が未締めの人 1 人");
+    expect(host.querySelector("dialog[open]")?.textContent).toContain("勤怠が未締め: 架空 一郎");
     expect(host.querySelector("dialog[open]")?.textContent).toContain(
       "締切日と勤怠の期間が違う人 1 人",
     );

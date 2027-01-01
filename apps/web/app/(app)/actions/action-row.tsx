@@ -14,7 +14,7 @@ const KIND_LABELS: Record<ActionItem["kind"], [string, NavIconName]> = {
   payment: ["支払", "payables"],
   deadline: ["期限", "calendar"],
   problem: ["要確認", "settings"],
-  waiting: ["経費", "documents"],
+  waiting: ["申請", "documents"],
   comment: ["コメント", "statements"],
 };
 

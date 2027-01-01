@@ -1,6 +1,7 @@
 import { getOwnYearEndSubmission } from "@niho-finance/db";
 import { findYearEndTable } from "@niho-finance/payroll";
 import { declarationDraftOf, yearEndOptions } from "@/app/(app)/payroll/_lib/year-end-views";
+import { formatDate } from "@/lib/format";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -18,7 +19,7 @@ export default async function OwnYearEndPage() {
     <>
       <SelfServiceHeader
         title="年末調整"
-        meta={data ? `${data.year} 年分 · 提出期限 ${data.due}` : undefined}
+        meta={data ? `${data.year} 年分 · 提出期限 ${formatDate(data.due)}` : undefined}
       />
       {!data ? (
         <p className="text-sm">年末調整の依頼はありません</p>

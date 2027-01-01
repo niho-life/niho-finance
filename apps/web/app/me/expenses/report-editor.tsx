@@ -39,6 +39,7 @@ import {
 } from "./receipt-fields";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
+import { useSubmitErrors } from "@/components/ui/modal-dialog";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formatDate } from "@/lib/format";
@@ -213,6 +214,8 @@ export function ReportEditor({
   const router = useRouter();
   const toast = useToast();
   const prefix = useId();
+  const editor = useRef<HTMLFieldSetElement>(null);
+  useSubmitErrors(editor, !sheet);
   const seq = useRef((report ?? copy)?.lines.length ?? 0);
   const [card, setCard] = useState(cardOnly);
   const other = useRef<{ line: EditorLine | null; lines: EditorLine[] } | null>(null);
@@ -752,6 +755,7 @@ export function ReportEditor({
   ) : null;
   const body = (
     <fieldset
+      ref={editor}
       disabled={saving}
       className="min-w-0 space-y-4 [&_button]:min-h-11 [&_input]:min-h-11 [&_select]:min-h-11 [&_input]:min-w-0 [&_summary]:min-h-11"
       onChange={() => setDirty(true)}

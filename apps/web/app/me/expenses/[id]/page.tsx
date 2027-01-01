@@ -52,7 +52,7 @@ export default async function ExpenseReportPage({
       />
       <div className="grid items-start gap-5 md:grid-cols-[minmax(13rem,16rem)_minmax(0,1fr)]">
         <div className="min-w-0 md:col-start-2 md:row-start-1">
-          <ReportDetail report={report} user={user} />
+          <ReportDetail report={report} user={user} fromActions={fromActions} />
         </div>
         <nav
           aria-label="承認待ちの申請"
@@ -61,8 +61,7 @@ export default async function ExpenseReportPage({
           <ul className="divide-y divide-border">
             {waiting.map((row) => {
               const selected = row.id === report.id && row.kind === "立替精算";
-              const href =
-                fromActions && row.kind === "立替精算" ? `${row.href}?from=actions` : row.href;
+              const href = fromActions ? `${row.href}?from=actions` : row.href;
               return (
                 <li key={row.href}>
                   <Link
