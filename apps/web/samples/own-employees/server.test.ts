@@ -1,4 +1,4 @@
-import { type Finance } from "#finance/server";
+import { type ChangeFinance, type Finance } from "#finance/server";
 import { expect, test } from "vitest";
 import own from "./server";
 
@@ -30,4 +30,21 @@ test("従業員を確認して研修を登録し、一覧に出す", async () =>
   expect(result).toEqual({ id: "training-1" });
   expect(trainings).toEqual({ items: [{ id: "training-1" }] });
   expect(calls).toEqual(["employees.get", "INSERT", "SELECT"]);
+});
+
+test("締めの再配信は変化 ID で重複を防ぐ", async () => {
+  const sql = (parts: TemplateStringsArray, ...values: unknown[]) => {
+    expect(parts.join("?")).toMatch(/ON CONFLICT \(change_id\) DO NOTHING/);
+    expect(values).toEqual(["event-1", "2027-01"]);
+    return Promise.resolve([]);
+  };
+  const finance = { user: null, sql } as unknown as ChangeFinance<never>;
+  await own.changes["attendance.closed"]!.run(finance, {
+    id: "event-1",
+    name: "attendance.closed",
+    entity: "attendance_closing",
+    entityId: "2027-01",
+    relatedId: null,
+    occurredAt: "2027-02-01T00:00:00Z",
+  });
 });

@@ -99,7 +99,7 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 自社の DB に接続する構成では、`niho_finance` または `niho_finance_*` 以外の名前を使うときに `.env` の `NIHO_FINANCE_DATABASE_NAME` にその名前を指定します。
 
 1. 「設定」で使う機能や利用者を変更します。
-2. 専用の表や API を足すときは `apps/web/own/` に置きます。
+2. 専用の表・API・画面・変化の処理を足すときは `apps/web/own/` に置きます。見本と手順は `apps/web/samples/` にあります。
 3. AI に頼むときは [AGENTS.md](apps/web/samples/AGENTS.md) と必要なソースだけを渡します。
 4. `docker compose up -d --build` を実行します。
 

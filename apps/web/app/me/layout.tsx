@@ -9,6 +9,7 @@ import { ActorError } from "@/lib/actor";
 import { selfServiceIdentity } from "@/lib/authz";
 import { loadSelfServiceAccess } from "@/lib/self-service";
 import { selfServiceItems } from "@/components/app-shell/nav-items";
+import { ownNav } from "@/lib/own/access";
 import { SelfServiceNav } from "./nav";
 
 export async function generateMetadata() {
@@ -39,9 +40,12 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
       </header>
       <SelfServiceNav
         signOut={signInMethods(appEnv()).kind === "session"}
-        items={selfServiceItems(
-          await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true),
-        )}
+        items={[
+          ...selfServiceItems(
+            await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true),
+          ),
+          ...ownNav(user).map((item) => ({ ...item, enabled: true })),
+        ]}
       />
       <main className="min-w-0 px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))] md:rounded-b-card md:border-x md:border-b md:border-border md:px-5 md:pb-6">
         {children}

@@ -116,3 +116,22 @@ export async function payrollSearchScope(db: Db, options: PayrollVisibility) {
     labels,
   };
 }
+
+export function isPayrollPayable({
+  row,
+}: {
+  row: {
+    payableEntry: { sourceKind: string } | null;
+    links: {
+      journalEntry: { sourceKind: string } | null;
+      walletTransaction: { journalEntry: { sourceKind: string } | null } | null;
+    }[];
+  };
+}) {
+  return (
+    isPayrollEntry(row.payableEntry) ||
+    row.links.some((link) =>
+      isPayrollEntry(link.journalEntry ?? link.walletTransaction?.journalEntry ?? null),
+    )
+  );
+}

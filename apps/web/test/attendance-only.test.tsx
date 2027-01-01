@@ -27,6 +27,10 @@ import { loadFeatureRows } from "@/app/(app)/settings/features/rows";
 import { runScheduledTick } from "@/lib/jobs/tick";
 import { type PrismaClient } from "@niho-finance/db";
 
+const own = vi.hoisted(() => ({ manifest: null as { version: string; contract: number } | null }));
+vi.mock("@/.own/runtime", () => own);
+vi.mock("@/.own/server", () => ({ default: { api: [] } }));
+
 vi.mock("@/lib/data", () => ({
   db: () => ({}),
   loadCompanyFeatures: () => ({
@@ -131,6 +135,17 @@ it("使う機能と設定の項目を絞る", async () => {
     "監査ログ",
     "書き出しとバックアップ",
   ]);
+});
+
+it("会社専用の部分があるときは設定から処理結果を開ける", async () => {
+  own.manifest = { version: "1.0.0", contract: 1 };
+  try {
+    const html = renderToStaticMarkup(await Settings());
+    expect(html).toContain('href="/settings/own"');
+    expect(html).toContain("会社専用の部分");
+  } finally {
+    own.manifest = null;
+  }
 });
 
 it("要対応は勤怠の行を共通の表示で開く", async () => {

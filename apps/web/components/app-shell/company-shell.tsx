@@ -8,6 +8,7 @@ import { loadActions } from "@/lib/actions";
 import { loadCompanyFeatures } from "@/lib/data";
 import { loadShell } from "@/lib/shell";
 import type { AccountNavIdentity } from "./account-nav";
+import { ownNav } from "@/lib/own/access";
 import { AppShell } from "./app-shell";
 
 export function companyAccount(user: CurrentUser | undefined): AccountNavIdentity | null {
@@ -42,6 +43,7 @@ export async function CompanyShell({
         payroll: payroll && !!user && user.state !== "unregistered" && canHandlePayroll(user),
       }}
       viewer={viewer}
+      own={ownNav(user)}
       account={companyAccount(user)}
       signOut={
         !!user && user.state !== "unregistered" && signInMethods(appEnv()).kind === "session"

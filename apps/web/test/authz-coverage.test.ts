@@ -58,6 +58,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
     "chooseBankAccountAction",
     "disconnectBankAction",
   ],
+  "(app)/settings/own/actions.ts": "all",
   "(app)/settings/users/actions.ts": "all",
   "setup/actions.ts": "all",
 };

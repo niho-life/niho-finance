@@ -8,5 +8,11 @@ export async function register() {
   checkEmbedOrigins(appEnv());
   privateHosts();
   const entry = await import("./.own/server");
-  if ("manifest" in entry) checkContract(entry.manifest);
+  if ("manifest" in entry) {
+    checkContract(entry.manifest);
+    if (process.env.NEXT_PHASE !== "phase-production-build") {
+      const { registerOwnChanges } = await import("./lib/own/register");
+      await registerOwnChanges();
+    }
+  }
 }

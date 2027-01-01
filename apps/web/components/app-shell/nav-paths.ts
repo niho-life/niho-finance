@@ -5,7 +5,7 @@ export type NavFeatures = Readonly<
 >;
 
 export interface NavItem {
-  key: NavIconName;
+  key: NavIconName | "link";
   label: string;
   href: string;
   /** Other paths where this item is the current one (legacy paths redirect to the new URL). */
