@@ -1,5 +1,7 @@
 import {
   canHandlePayroll,
+  canHandleCustomers,
+  CUSTOMER_ACCESS_MESSAGE,
   getPrismaClient,
   EMPLOYEE_CANNOT_OPEN_MESSAGE,
   OWNER_ONLY_MESSAGE,
@@ -36,12 +38,14 @@ export async function payrollVisibility() {
   return { payrollDetail: user.state !== "unregistered" && canHandlePayroll(user) };
 }
 
-export type MinimumRole = UserRole | "payroll";
+export type MinimumRole = UserRole | "payroll" | "customers";
 
 /** Why a request was refused: the viewer's role, an 管理者-only operation, or no user at all. */
-export type ForbiddenReason = "payroll" | "viewer" | "owner_only" | "unregistered" | "employee";
+export type ForbiddenReason =
+  "customers" | "payroll" | "viewer" | "owner_only" | "unregistered" | "employee";
 
 const FORBIDDEN_MESSAGES: Readonly<Record<ForbiddenReason, string>> = {
+  customers: CUSTOMER_ACCESS_MESSAGE,
   payroll: "給与を扱う権限がありません。管理者に確認してください",
   viewer: VIEWER_CANNOT_WRITE_MESSAGE,
   employee: EMPLOYEE_CANNOT_OPEN_MESSAGE,
@@ -68,6 +72,7 @@ export type CurrentUser =
       id?: string;
       employeeId?: string | null;
       managerId?: string | null;
+      customerAccess?: boolean;
       payrollAccess?: boolean;
       payrollOnly?: boolean;
       /** `first_owner`: no user at all yet; 管理者 until the first write registers them. */
@@ -86,6 +91,7 @@ export function toCurrentUser(email: string, access: UserAccess): CurrentUser {
         id: access.user.id,
         employeeId: access.user.employeeId,
         managerId: access.user.managerId,
+        customerAccess: access.user.customerAccess,
         payrollAccess: access.user.payrollAccess,
         payrollOnly: access.payrollOnly && access.user.role === "employee",
         state: "registered",
@@ -126,16 +132,20 @@ export async function authorize(
 ): Promise<string> {
   const user = await currentUser();
   if (user.state === "unregistered") deny(minimum, null, "unregistered");
-  if (
-    (user.payrollOnly && !(options.allowPayrollOnly && minimum === "employee")) ||
-    (user.role === "employee" && minimum !== "employee")
-  ) {
-    deny(minimum, user.role, "employee");
+  if (minimum === "customers") {
+    if (!canHandleCustomers(user)) deny(minimum, user.role, "customers");
+  } else {
+    if (
+      (user.payrollOnly && !(options.allowPayrollOnly && minimum === "employee")) ||
+      (user.role === "employee" && minimum !== "employee")
+    ) {
+      deny(minimum, user.role, "employee");
+    }
+    if (!roleAtLeast(user.role, minimum === "payroll" ? "accountant" : minimum)) {
+      deny(minimum, user.role, user.role === "viewer" ? "viewer" : "owner_only");
+    }
+    if (minimum === "payroll" && !canHandlePayroll(user)) deny(minimum, user.role, "payroll");
   }
-  if (!roleAtLeast(user.role, minimum === "payroll" ? "accountant" : minimum)) {
-    deny(minimum, user.role, user.role === "viewer" ? "viewer" : "owner_only");
-  }
-  if (minimum === "payroll" && !canHandlePayroll(user)) deny(minimum, user.role, "payroll");
   if (user.state === "first_owner" && options.registerFirstOwner !== false) {
     try {
       await registerFirstOwner(getPrismaClient(), user.email, { actor: user.email });
@@ -178,6 +188,7 @@ export async function authorizeAction(minimum: MinimumRole): Promise<ActionError
 export function routeDenialMessage(error: ActorError): string {
   if (!(error instanceof ForbiddenError)) return error.message;
   switch (error.reason) {
+    case "customers":
     case "payroll":
       return error.message;
     case "viewer":
@@ -247,7 +258,8 @@ export function viewerMayOpen(pathname: string, searchParams?: URLSearchParams):
 const VIEWER_ACTION_PATH = "/settings/export/package";
 
 /** Why the screen is refused (`/forbidden?reason=…`). */
-export type ForbiddenPageReason = "payroll" | "employee" | "role" | "unregistered" | "unverified";
+export type ForbiddenPageReason =
+  "customers" | "payroll" | "employee" | "role" | "unregistered" | "unverified";
 
 export type ProxyDecision =
   | { kind: "next" }
@@ -315,6 +327,12 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
   }
   if (request.pathname.startsWith("/api/own/") || request.pathname.startsWith("/own/"))
     return { kind: "next" };
+  if (request.pathname === "/customers" || request.pathname.startsWith("/customers/")) {
+    if (canHandleCustomers(user)) return { kind: "next" };
+    return wantsNoPage(request)
+      ? { kind: "refuse", status: 403, message: FORBIDDEN_MESSAGES.customers }
+      : { kind: "forbidden_page", reason: "customers", status: 403 };
+  }
   if (user.role === "employee") {
     const ownPage = request.pathname === "/me" || request.pathname.startsWith("/me/");
     if (request.pathname === "/" && !request.serverAction) {

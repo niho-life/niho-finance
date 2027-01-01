@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import type * as NextServer from "next/server";
 import type * as Branding from "@/lib/branding";
 import type * as Db from "@niho-finance/db";
@@ -10,6 +11,7 @@ import { renderPolicyBlocks } from "@/lib/documents/policy";
 import { generateMetadata } from "@/app/layout";
 import SetupLayout from "@/app/setup/layout";
 import SelfServiceLayout, { generateMetadata as selfMetadata } from "@/app/me/layout";
+import { SelfServiceShell } from "@/app/me/shell";
 import { SignInFrame } from "@/components/app-shell/sign-in-frame";
 import { Brand, AppShell } from "@/components/app-shell/app-shell";
 import { GET } from "@/app/branding/logo/route";
@@ -66,7 +68,11 @@ describe("表示", () => {
     for (const view of [
       SignInFrame({ branding, title: "ログイン", children: null }),
       await SetupLayout({ children: null }),
-      await SelfServiceLayout({ children: null }),
+      await SelfServiceShell(
+        (await SelfServiceLayout({ children: null })).props as ComponentProps<
+          typeof SelfServiceShell
+        >,
+      ),
       Brand({ branding, companyName: null, fiscalYearNo: null }),
     ]) {
       const html = renderToStaticMarkup(view);

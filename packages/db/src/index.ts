@@ -768,6 +768,49 @@ export {
 export * from "./schema-fields";
 export * from "./company-schema";
 export * from "./user-schemas";
+export * from "./customer-schemas";
+export {
+  listCustomerHandlers,
+  listCustomers,
+  listDeletedCustomers,
+  listDeletedDeals,
+  listDealCustomers,
+  getCustomer,
+  findDuplicateCustomers,
+  updateCustomer,
+  deleteCustomer,
+  restoreCustomer,
+  createCustomerContact,
+  updateCustomerContact,
+  deleteCustomerContact,
+} from "./customers";
+export {
+  createCustomer,
+  saveCustomerRecord,
+  updateCustomerRecord,
+  deleteCustomerRecord,
+  listCustomerHistory,
+  createCustomerTask,
+  updateCustomerTask,
+  completeCustomerTask,
+  reopenCustomerTask,
+  deleteCustomerTask,
+  listCustomerTasks,
+  hasNextCustomerTask,
+} from "./customer-records";
+export {
+  createDeal,
+  updateDeal,
+  changeDealStage,
+  deleteDeal,
+  restoreDeal,
+  listDeals,
+  listDealStages,
+  createDealStage,
+  renameDealStage,
+  reorderDealStages,
+  setDealStageActive,
+} from "./deals";
 export {
   taxCategoryCodeField,
   optionalTaxCategoryCodeField,
@@ -940,6 +983,8 @@ export {
   registerFirstOwner,
   resolveUserAccess,
   canHandlePayroll,
+  canHandleCustomers,
+  CUSTOMER_ACCESS_MESSAGE,
   roleAtLeast,
   setUserActive,
   UNREGISTERED_USER_MESSAGE,
@@ -1551,7 +1596,12 @@ export { type YearEndStepKey } from "./year-end-labels";
 
 export { invoiceAuditName, payableAuditName, formatStatementAmount } from "./audit-labels";
 
-export { exportBackup, trialBalancesForBackup, type BackupExport } from "./backup-export";
+export {
+  exportBackup,
+  featureBackupDenial,
+  trialBalancesForBackup,
+  type BackupExport,
+} from "./backup-export";
 export { submitExpenseClaimForWait } from "./book-expenses";
 export { updateInvoiceBuildingName } from "./invoice-building";
 export { postSimpleEntryWithDocument } from "./book-expenses";

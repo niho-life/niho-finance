@@ -26,7 +26,7 @@ export function toAuditJson(value: unknown): Prisma.InputJsonValue {
 }
 
 /** The names of the items that `entry` changes (13-documents §4.2), without their values. */
-function changedFields(entry: AuditEntry): string[] {
+export function changedFields(entry: Pick<AuditEntry, "before" | "after">): string[] {
   const before = (toAuditJson(entry.before ?? {}) ?? {}) as Record<string, unknown>;
   const after = (toAuditJson(entry.after ?? {}) ?? {}) as Record<string, unknown>;
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(

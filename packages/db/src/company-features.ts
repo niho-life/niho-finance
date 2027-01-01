@@ -41,6 +41,13 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: true,
   },
   {
+    key: "customers",
+    column: "customersEnabled",
+    label: "顧客・案件",
+    contents: "顧客の台帳、対応の記録、次の予定、案件",
+    initial: false,
+  },
+  {
     key: "payables",
     column: "payablesEnabled",
     label: "支払予定・振込",

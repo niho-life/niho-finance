@@ -37,7 +37,7 @@ export function MoreMenu({ children }: { children: ReactNode }) {
             });
           setOpen(true);
         }}
-        className="cursor-pointer rounded-lg border border-border px-3 py-1.5 text-sm font-bold"
+        className="cursor-pointer max-md:min-h-11 rounded-lg border border-border px-3 py-1.5 text-sm font-bold"
       >
         その他
       </button>
@@ -66,7 +66,11 @@ export function MoreMenu({ children }: { children: ReactNode }) {
       >
         <div className="mb-3 flex items-center justify-between">
           <span className="font-bold">その他</span>
-          <button type="button" onClick={() => setOpen(false)} className="text-sm underline">
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="max-md:min-h-11 text-sm underline"
+          >
             閉じる
           </button>
         </div>

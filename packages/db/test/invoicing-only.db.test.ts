@@ -37,6 +37,7 @@ it.skipIf(!hasTestDatabase)("請求だけで見積から混合税率の請求・
     await registerCompany(db, registration);
     const wallet = await setupAccounting(db);
     expect(await getCompanyFeatures(db)).toMatchObject({
+      customers: false,
       invoicing: true,
       attendance: false,
       payables: false,

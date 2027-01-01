@@ -95,7 +95,22 @@ export function canHandlePayroll(user: {
   );
 }
 
+export const CUSTOMER_ACCESS_MESSAGE = "顧客を扱う権限がありません。管理者に確認してください";
+
+export function canHandleCustomers(user: {
+  role?: UserRole;
+  customerAccess?: boolean;
+  payrollOnly?: boolean;
+}): boolean {
+  return (
+    !user.payrollOnly &&
+    (user.role === "owner" ||
+      ((user.role === "accountant" || user.role === "employee") && user.customerAccess === true))
+  );
+}
+
 export interface UserRecord extends UserOrganization {
+  customerAccess: boolean;
   payrollAccess: boolean;
   id: string;
   /** Lower case; matched with the actor. */
@@ -118,6 +133,7 @@ function toRecord(row: User): UserRecord {
     id: row.id,
     email: row.email,
     name: row.name,
+    customerAccess: row.customerAccess === true,
     payrollAccess: row.payrollAccess === true,
     role: row.role,
     isActive: row.isActive,
@@ -133,6 +149,7 @@ function auditSnapshot(row: User) {
   return {
     email: row.email,
     name: row.name,
+    customerAccess: row.customerAccess === true,
     payrollAccess: row.payrollAccess === true,
     role: row.role,
     isActive: row.isActive,
@@ -191,6 +208,7 @@ interface AccessRow extends UserOrganization {
   hasUsers: boolean;
   acceptedAt: Date | null;
   payrollOnly: boolean | null;
+  customerAccess: boolean | null;
   payrollAccess: boolean | null;
   id: string | null;
   email: string | null;
@@ -209,7 +227,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
   const normalized = normalizeUserEmail(email);
   const [row] = await db.$queryRaw<AccessRow[]>`
     SELECT EXISTS (SELECT 1 FROM "app_user") AS "hasUsers",
-           u."id", u."email", u."name", u."role"::text AS "role", u."payroll_access" AS "payrollAccess", u."is_active" AS "isActive",
+           u."id", u."email", u."name", u."role"::text AS "role", u."customer_access" AS "customerAccess", u."payroll_access" AS "payrollAccess", u."is_active" AS "isActive",
            u."created_at" AS "createdAt", u."updated_at" AS "updatedAt",
            u."employee_id" AS "employeeId", u."default_segment_id" AS "defaultSegmentId",
            u."manager_id" AS "managerId", u."accepted_at" AS "acceptedAt",
@@ -234,6 +252,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
       id: row.id,
       email: row.email,
       name: row.name,
+      customerAccess: row.customerAccess === true,
       payrollAccess: row.payrollAccess === true,
       role: row.role,
       isActive: true,
@@ -368,7 +387,13 @@ export async function createUser(
     await validateOrganization(tx, id, organizationOf(data));
     const row = await tx.user
       .create({
-        data: { id, ...data, payrollAccess: data.role === "accountant" && data.payrollAccess },
+        data: {
+          id,
+          ...data,
+          customerAccess:
+            (data.role === "accountant" || data.role === "employee") && data.customerAccess,
+          payrollAccess: data.role === "accountant" && data.payrollAccess,
+        },
       })
       .catch((error: unknown) => {
         if (isUniqueViolation(error)) {
@@ -406,9 +431,13 @@ export async function updateUser(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "users");
     const current = await requireUser(tx, data.id);
-    const payrollAccess =
-      (data.role ?? current.role) === "accountant" && (data.payrollAccess ?? current.payrollAccess);
+    const role = data.role ?? current.role;
+    const payrollAccess = role === "accountant" && (data.payrollAccess ?? current.payrollAccess);
+    const customerAccess =
+      (role === "accountant" || role === "employee") &&
+      (data.customerAccess ?? current.customerAccess);
     const changes = {
+      customerAccess: customerAccess === current.customerAccess ? undefined : customerAccess,
       payrollAccess: payrollAccess === current.payrollAccess ? undefined : payrollAccess,
       name: data.name === current.name ? undefined : data.name,
       role: data.role === current.role ? undefined : data.role,

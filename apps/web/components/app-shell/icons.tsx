@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 export type NavIconName =
+  | "customers"
   | "home"
   | "statements"
   | "entries"
@@ -22,6 +23,9 @@ const PATHS: Record<
   ReactNode
 > = {
   signOut: <path d="M10 4H4v16h6M9 12h12m-4-4 4 4-4 4" />,
+  customers: (
+    <path d="M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M3 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M17 5a4 4 0 0 1 0 7m1 3q4 1 4 6" />
+  ),
   home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
   statements: <path d="M4 6h16M4 12h16M4 18h10" />,
   entries: (

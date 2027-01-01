@@ -59,6 +59,7 @@ async function seedInTransaction(
         foundedOn: toDbDate(SEED_COMPANY.foundedOn),
       },
     });
+    for (const feature of features) await feature.onCompanyCreated?.(tx, SEED_ACTOR);
     await tx.user.create({
       data: {
         id: newId(),

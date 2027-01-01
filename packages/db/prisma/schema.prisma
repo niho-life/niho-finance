@@ -352,6 +352,7 @@ model Company {
   specialLeaveTypes             SpecialLeaveType[]
   paidLeaveMonthDay             String?            @map("paid_leave_month_day")
   attendanceEnabled             Boolean            @default(false) @map("attendance_enabled")
+  customersEnabled              Boolean            @default(false) @map("customers_enabled")
   payrollEnabled                Boolean            @default(true) @map("payroll_enabled")
   chatNotificationsEnabled      Boolean            @default(false) @map("chat_notifications_enabled")
   monthlyAdjustmentsEnabled     Boolean            @default(false) @map("monthly_adjustments_enabled")
@@ -2407,14 +2408,15 @@ model ScheduledJobSlot {
 }
 
 model User {
-  id            String   @id
-  email         String   @unique
-  name          String?
-  payrollAccess Boolean  @default(false) @map("payroll_access")
-  role          UserRole @default(owner)
-  isActive      Boolean  @default(true) @map("is_active")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id             String   @id
+  email          String   @unique
+  name           String?
+  customerAccess Boolean  @default(false) @map("customer_access")
+  payrollAccess  Boolean  @default(false) @map("payroll_access")
+  role           UserRole @default(owner)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
 
@@ -2443,19 +2445,34 @@ model User {
   preapprovalRequests PreapprovalRequest[] @relation("PreapprovalClaimant")
   preapprovalReviews  PreapprovalRequest[] @relation("PreapprovalApprover")
 
-  documentIssueRequests DocumentIssueApproval[] @relation("RequestedDocumentIssue")
-  documentIssueReviews  DocumentIssueApproval[] @relation("AssignedDocumentIssue")
-  dayOverrides          AttendanceDayOverride[]
-  attendanceClosed      AttendanceClosing[]     @relation("AttendanceClosed")
-  attendanceReopened    AttendanceClosing[]     @relation("AttendanceReopened")
-  attendancePunches     AttendancePunch[]
-  leaveGrants           LeaveGrant[]            @relation("LeaveCreator")
-  cancellations         LeaveGrant[]            @relation("LeaveCanceller")
-  attendanceDays        AttendanceDay[]
-  requestedLeaves       LeaveRequest[]          @relation("LeaveRequester")
-  assignedLeaves        LeaveRequest[]          @relation("LeaveApprover")
-  requestedCorrections  AttendanceCorrection[]  @relation("AttendanceRequester")
-  assignedCorrections   AttendanceCorrection[]  @relation("AttendanceApprover")
+  documentIssueRequests         DocumentIssueApproval[] @relation("RequestedDocumentIssue")
+  documentIssueReviews          DocumentIssueApproval[] @relation("AssignedDocumentIssue")
+  dayOverrides                  AttendanceDayOverride[]
+  attendanceClosed              AttendanceClosing[]     @relation("AttendanceClosed")
+  attendanceReopened            AttendanceClosing[]     @relation("AttendanceReopened")
+  attendancePunches             AttendancePunch[]
+  leaveGrants                   LeaveGrant[]            @relation("LeaveCreator")
+  cancellations                 LeaveGrant[]            @relation("LeaveCanceller")
+  attendanceDays                AttendanceDay[]
+  requestedLeaves               LeaveRequest[]          @relation("LeaveRequester")
+  assignedLeaves                LeaveRequest[]          @relation("LeaveApprover")
+  requestedCorrections          AttendanceCorrection[]  @relation("AttendanceRequester")
+  assignedCorrections           AttendanceCorrection[]  @relation("AttendanceApprover")
+  customerAssignee              Customer[]              @relation("CustomerAssignee")
+  customerCreatedBy             Customer[]              @relation("CustomerCreatedBy")
+  customerDeletedBy             Customer[]              @relation("CustomerDeletedBy")
+  customerContactDeletedBy      CustomerContact[]       @relation("CustomerContactDeletedBy")
+  customerRecordCreatedBy       CustomerRecord[]        @relation("CustomerRecordCreatedBy")
+  customerRecordDeletedBy       CustomerRecord[]        @relation("CustomerRecordDeletedBy")
+  customerRecordVersionEditedBy CustomerRecordVersion[] @relation("CustomerRecordVersionEditedBy")
+  customerTaskAssignee          CustomerTask[]          @relation("CustomerTaskAssignee")
+  customerTaskDoneBy            CustomerTask[]          @relation("CustomerTaskDoneBy")
+  customerTaskCreatedBy         CustomerTask[]          @relation("CustomerTaskCreatedBy")
+  customerTaskDeletedBy         CustomerTask[]          @relation("CustomerTaskDeletedBy")
+  dealAssignee                  Deal[]                  @relation("DealAssignee")
+  dealCreatedBy                 Deal[]                  @relation("DealCreatedBy")
+  dealDeletedBy                 Deal[]                  @relation("DealDeletedBy")
+  dealStageChangeChangedBy      DealStageChange[]       @relation("DealStageChangeChangedBy")
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -4207,4 +4224,222 @@ model JournalExportEntry {
   @@id([exportId, entryId])
   @@index([entryId])
   @@map("journal_export_entry")
+}
+
+enum CustomerKind {
+  company
+  person
+
+  @@map("customer_kind")
+}
+
+enum CustomerRecordKind {
+  phone
+  message
+  visit
+  meeting
+  memo
+
+  @@map("customer_record_kind")
+}
+
+enum DealStageKind {
+  open
+  hold
+  won
+  lost
+
+  @@map("deal_stage_kind")
+}
+
+enum DealLossReason {
+  price
+  competitor
+  timing
+  unreachable
+  other
+
+  @@map("deal_loss_reason")
+}
+
+model Customer {
+  id          String            @id
+  kind        CustomerKind
+  name        String
+  nameKana    String?           @map("name_kana")
+  phone       String?
+  mobile      String?
+  email       String?
+  address     String?
+  source      String?
+  memo        String?
+  searchText  String            @map("search_text")
+  assignee    User?             @relation("CustomerAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId  String?           @map("assignee_id")
+  revision    Int               @default(1)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   User              @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String            @map("created_by_id")
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?             @relation("CustomerDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?           @map("deleted_by_id")
+  contacts    CustomerContact[] @relation("CustomerContactCustomer")
+  records     CustomerRecord[]  @relation("CustomerRecordCustomer")
+  tasks       CustomerTask[]    @relation("CustomerTaskCustomer")
+  deals       Deal[]            @relation("DealCustomer")
+
+  @@index([assigneeId])
+  @@map("customer")
+}
+
+model CustomerContact {
+  id          String           @id
+  customer    Customer         @relation("CustomerContactCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId  String           @map("customer_id")
+  name        String
+  nameKana    String?          @map("name_kana")
+  phone       String?
+  mobile      String?
+  email       String?
+  role        String?
+  deletedAt   DateTime?        @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?            @relation("CustomerContactDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?          @map("deleted_by_id")
+  records     CustomerRecord[] @relation("CustomerRecordContact")
+
+  @@unique([id, customerId])
+  @@index([customerId])
+  @@map("customer_contact")
+}
+
+model CustomerRecord {
+  id          String                  @id
+  customer    Customer                @relation("CustomerRecordCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId  String                  @map("customer_id")
+  deal        Deal?                   @relation("CustomerRecordDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
+  dealId      String?                 @map("deal_id")
+  contact     CustomerContact?        @relation("CustomerRecordContact", fields: [contactId, customerId], references: [id, customerId], onDelete: Restrict)
+  contactId   String?                 @map("contact_id")
+  kind        CustomerRecordKind
+  occurredAt  DateTime                @map("occurred_at") @db.Timestamptz(6)
+  content     String
+  /// Normalized `content` for the search (30 §2.1).
+  searchText  String                  @map("search_text")
+  revision    Int                     @default(1)
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   User                    @relation("CustomerRecordCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String                  @map("created_by_id")
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?                   @relation("CustomerRecordDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?                 @map("deleted_by_id")
+  versions    CustomerRecordVersion[] @relation("CustomerRecordVersionRecord")
+
+  @@index([customerId, occurredAt, id])
+  @@map("customer_record")
+}
+
+model CustomerRecordVersion {
+  id         String             @id
+  record     CustomerRecord     @relation("CustomerRecordVersionRecord", fields: [recordId], references: [id], onDelete: Restrict)
+  recordId   String             @map("record_id")
+  kind       CustomerRecordKind
+  occurredAt DateTime           @map("occurred_at") @db.Timestamptz(6)
+  content    String
+  editedAt   DateTime           @map("edited_at") @db.Timestamptz(6)
+  editedBy   User               @relation("CustomerRecordVersionEditedBy", fields: [editedById], references: [id], onDelete: Restrict)
+  editedById String             @map("edited_by_id")
+
+  @@index([recordId, editedAt])
+  @@map("customer_record_version")
+}
+
+model CustomerTask {
+  id          String    @id
+  customer    Customer  @relation("CustomerTaskCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId  String    @map("customer_id")
+  deal        Deal?     @relation("CustomerTaskDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
+  dealId      String?   @map("deal_id")
+  content     String
+  dueOn       DateTime  @map("due_on") @db.Date
+  assignee    User      @relation("CustomerTaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId  String    @map("assignee_id")
+  doneAt      DateTime? @map("done_at") @db.Timestamptz(6)
+  doneBy      User?     @relation("CustomerTaskDoneBy", fields: [doneById], references: [id], onDelete: Restrict)
+  doneById    String?   @map("done_by_id")
+  revision    Int       @default(1)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   User      @relation("CustomerTaskCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String    @map("created_by_id")
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?     @relation("CustomerTaskDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?   @map("deleted_by_id")
+
+  @@index([assigneeId, doneAt, dueOn])
+  @@index([customerId, doneAt, dueOn])
+  @@map("customer_task")
+}
+
+model Deal {
+  id          String            @id
+  customer    Customer          @relation("DealCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId  String            @map("customer_id")
+  title       String
+  stage       DealStage         @relation("DealStage", fields: [stageId], references: [id], onDelete: Restrict)
+  stageId     String            @map("stage_id")
+  amount      BigInt?
+  expectedOn  DateTime?         @map("expected_on") @db.Date
+  assignee    User?             @relation("DealAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId  String?           @map("assignee_id")
+  closedOn    DateTime?         @map("closed_on") @db.Date
+  lossReason  DealLossReason?   @map("loss_reason")
+  lossNote    String?           @map("loss_note")
+  memo        String?
+  revision    Int               @default(1)
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   User              @relation("DealCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String            @map("created_by_id")
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?             @relation("DealDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?           @map("deleted_by_id")
+  records     CustomerRecord[]  @relation("CustomerRecordDeal")
+  tasks       CustomerTask[]    @relation("CustomerTaskDeal")
+  changes     DealStageChange[] @relation("DealStageChangeDeal")
+
+  @@unique([id, customerId])
+  @@index([customerId])
+  @@index([stageId, expectedOn])
+  @@map("deal")
+}
+
+model DealStage {
+  id          String            @id
+  name        String            @unique
+  kind        DealStageKind
+  position    Int
+  isActive    Boolean           @default(true) @map("is_active")
+  deals       Deal[]            @relation("DealStage")
+  changesFrom DealStageChange[] @relation("DealStageChangeFromStage")
+  changesTo   DealStageChange[] @relation("DealStageChangeToStage")
+
+  @@map("deal_stage")
+}
+
+model DealStageChange {
+  id          String     @id
+  deal        Deal       @relation("DealStageChangeDeal", fields: [dealId], references: [id], onDelete: Restrict)
+  dealId      String     @map("deal_id")
+  fromStage   DealStage? @relation("DealStageChangeFromStage", fields: [fromStageId], references: [id], onDelete: Restrict)
+  fromStageId String?    @map("from_stage_id")
+  toStage     DealStage  @relation("DealStageChangeToStage", fields: [toStageId], references: [id], onDelete: Restrict)
+  toStageId   String     @map("to_stage_id")
+  changedAt   DateTime   @map("changed_at") @db.Timestamptz(6)
+  changedBy   User       @relation("DealStageChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+  changedById String     @map("changed_by_id")
+
+  @@index([dealId, changedAt, id])
+  @@map("deal_stage_change")
 }
