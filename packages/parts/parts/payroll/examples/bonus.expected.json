@@ -1,0 +1,64 @@
+{
+  "part": "payroll",
+  "version": "1.0.0",
+  "operation": "bonus",
+  "result": {
+    "bonus": 450000,
+    "standardBonus": {
+      "amount": 450000,
+      "health": 450000,
+      "pension": 450000
+    },
+    "withholdingBase": 383738,
+    "incomeTax": 15671,
+    "totalDeductions": 81933,
+    "netPay": 368067,
+    "withholding": {
+      "method": "rate",
+      "ratePercent": "4.084",
+      "divisor": null,
+      "monthlyAmount": null,
+      "monthlyTax": null,
+      "previousMonthTax": null,
+      "methodLabel": "算出率の表"
+    },
+    "socialInsurance": {
+      "health": 22837,
+      "pension": 41175,
+      "total": 64012
+    },
+    "employmentInsurance": 2250
+  },
+  "basis": [
+    {
+      "id": "withholding-bonus-2026",
+      "title": "賞与に対する源泉徴収税額の算出率の表（令和8年分）",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "id": "withholding-monthly-2026",
+      "title": "給与所得の源泉徴収税額表（令和8年分）月額表",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "id": "kyokai-kenpo-kanagawa-2026",
+      "title": "協会けんぽ 神奈川支部 保険料額表（令和8年3月分から）",
+      "from": "2026-03",
+      "to": "2027-02"
+    },
+    {
+      "id": "pension-2020",
+      "title": "厚生年金保険の保険料率・標準報酬月額等級表（令和2年9月分から）",
+      "from": "2020-09",
+      "to": "2027-08"
+    },
+    {
+      "id": "employment-insurance-2026",
+      "title": "令和8年度 雇用保険料率のご案内（一般の事業）",
+      "from": "2026-04",
+      "to": "2027-03"
+    }
+  ]
+}

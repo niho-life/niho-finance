@@ -26,6 +26,7 @@ COPY packages/ledger/package.json packages/ledger/
 COPY packages/importers/package.json packages/importers/
 COPY packages/reports/package.json packages/reports/
 COPY packages/payroll/package.json packages/payroll/
+COPY packages/parts/package.json packages/parts/
 COPY packages/reader/package.json packages/reader/
 # postinstall generates the client and backup model metadata using the schema and config.
 COPY packages/db/prisma ./packages/db/prisma

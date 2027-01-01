@@ -48,7 +48,11 @@ export default defineConfig(
     languageOptions: { globals: globals.serviceworker },
   },
   {
-    files: ["packages/ledger/src/**/*.ts", "packages/payroll/src/**/*.ts"],
+    files: [
+      "packages/ledger/src/**/*.ts",
+      "packages/parts/src/**/*.ts",
+      "packages/payroll/src/**/*.ts",
+    ],
     rules: {
       "no-restricted-globals": ["error", { name: "parseFloat", message: integerMoney }],
       "no-restricted-properties": [
