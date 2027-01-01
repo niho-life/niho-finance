@@ -12,6 +12,9 @@ certs
 **/coverage
 **/*.log
 **/*.tsbuildinfo
+**/.DS_Store
+**/Thumbs.db
+**/desktop.ini
 apps/web/.own
 packages/db/src/generated
 *.tar

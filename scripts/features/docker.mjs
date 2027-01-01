@@ -534,6 +534,9 @@ async function verify() {
   assert.equal((await api(key, "employees")).items.length, 1);
   const current = release();
   const beforeRestart = backups();
+  // Finder and tools leave files that the image does not hold.
+  writeFileSync("apps/web/own/.DS_Store", "x");
+  writeFileSync("apps/web/own/debug.log", "x");
   await startLoaded(custom);
   assert.deepEqual(
     backups().filter((name) => name.includes("-before-")),

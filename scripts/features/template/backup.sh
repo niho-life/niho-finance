@@ -6,7 +6,7 @@ export PGOPTIONS="-c timezone=Asia/Tokyo"
 if [[ "$1" == migrate ]]; then
   source=/source/own
   if [[ ! -e "$source" && ! -L "$source" ]]; then source=/empty-own; fi
-  if [[ -L "$source" ]] || ! diff -qr --no-dereference "$source" /app/apps/web/own >/dev/null; then
+  if [[ -L "$source" ]] || ! diff -qr --no-dereference -X /own-ignore "$source" /app/apps/web/own >/dev/null; then
     echo '会社専用の部分がイメージと異なります。docker compose up -d --build で作り直してください' >&2
     exit 1
   fi

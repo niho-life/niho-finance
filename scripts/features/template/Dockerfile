@@ -32,6 +32,8 @@ COPY --from=build /app/apps/web/lib/own/contract.ts ./apps/web/lib/own/contract.
 COPY --from=build /own-data/ ./apps/web/own/
 COPY --from=build /runtime.tar /runtime.tar
 COPY backup.sh /backup.sh
-RUN mkdir /empty-own
+# The files left out of the image are not a difference from the company's own part.
+COPY .dockerignore /own-ignore
+RUN mkdir /empty-own && sed -i -n 's#^\*\*/##p' /own-ignore
 USER 1000:1000
 ENTRYPOINT ["bash", "/backup.sh", "migrate"]
