@@ -1,4 +1,4 @@
-import { SCOPE_RESOURCES } from "@niho-finance/api";
+import { SCOPE_RESOURCES } from "./scopes";
 import { listIntegrations } from "@niho-finance/db";
 import { redirect } from "next/navigation";
 import { requirePageRole } from "@/lib/authz";

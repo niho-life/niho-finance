@@ -1,3 +1,4 @@
+import { entriesResource } from "../resources";
 import {
   findByExternalId,
   getPartner,
@@ -344,7 +345,7 @@ const cancel = defineOperation({
 });
 
 export const entryOperations: OperationGroup = {
-  resource: "entries",
-  label: "取引",
+  resource: entriesResource.resource,
+  label: entriesResource.label,
   operations: [list, get, incomeExpense, journal, cancel],
 };

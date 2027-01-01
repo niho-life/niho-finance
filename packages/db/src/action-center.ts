@@ -2,6 +2,9 @@ import type { CalendarDate, InvoiceDocType } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { UserRole } from "./prisma";
 import type { TimestampSettings } from "./document-timestamps";
+import { externalApi } from "./features/external-api";
+import { loadCommentActions } from "./comments";
+import { booksEnabled } from "./company-features";
 import { features } from "./features";
 import type { Feature } from "./features/types";
 
@@ -86,6 +89,8 @@ function compareActionItems(a: ActionItem, b: ActionItem) {
 }
 
 export interface ActionOptions {
+  books?: boolean;
+  invoices?: Awaited<ReturnType<NonNullable<Feature["invoices"]>>>;
   payrollDetail?: boolean;
   commentRole?: UserRole;
   notificationFailures?: number;
@@ -96,7 +101,25 @@ export interface ActionOptions {
 }
 
 export async function loadActionCenter(db: Db, today: CalendarDate, options: ActionOptions = {}) {
-  return collectActions(features, db, today, options);
+  const books = await booksEnabled(db);
+  const comments = options.commentRole
+    ? await loadCommentActions(db, options.commentRole, options)
+    : [];
+  const visible =
+    options.commentRole === "viewer" && !books
+      ? comments.filter((item) => item.href?.startsWith("/books/evidence/"))
+      : comments;
+  const invoices =
+    options.commentRole === "viewer"
+      ? undefined
+      : await features.find((feature) => feature.invoices)?.invoices?.(db, today);
+  return collectActions(
+    [...features, externalApi],
+    db,
+    today,
+    { ...options, books, invoices },
+    visible,
+  );
 }
 
 export async function collectActions(
@@ -104,10 +127,13 @@ export async function collectActions(
   db: Db,
   today: CalendarDate,
   options: ActionOptions,
+  comments: ActionItem[] = [],
 ) {
   const items: ActionItem[] = [];
   const waiting: ActionItem[] = [];
-  let pending = declarations.map((feature) => feature.actions(db, today, options));
+  let pending = declarations.flatMap((feature) =>
+    feature.actions ? [feature.actions(db, today, options)] : [],
+  );
   while (pending.length) {
     const next: typeof pending = [];
     for (const actions of pending) {
@@ -121,6 +147,7 @@ export async function collectActions(
     }
     pending = next;
   }
+  items.push(...comments);
   items.sort(compareActionItems);
   if (options.commentRole === "viewer") return { items, waiting, ...summarizeActionItems(items) };
   if (

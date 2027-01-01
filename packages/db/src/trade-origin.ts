@@ -45,3 +45,11 @@ export function tradeOrigin<T extends OriginTrade>(trade: T) {
     active,
   };
 }
+
+export const journalSummary = {
+  id: true,
+  no: true,
+  entryDate: true,
+  description: true,
+  status: true,
+} as const;

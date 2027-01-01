@@ -1,16 +1,28 @@
+import type { listActionInvoices } from "../invoices";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { ActionItem, ActionOptions } from "../action-center";
 import type { Db } from "../audit";
 import type { CompanyFeatureKey } from "../company-features";
+import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
 
 export interface Feature {
-  actions(
+  keys?: readonly CompanyFeatureKey[];
+  invoices?: typeof listActionInvoices;
+  setup?: (
+    db: Db,
+    company: {
+      booksEnabled: boolean;
+      setupWalletsSkippedAt: Date | null;
+      setupOpeningSkippedAt: Date | null;
+    } | null,
+  ) => Promise<SetupProgress>;
+  actions?(
     db: Db,
     today: CalendarDate,
     options: ActionOptions,
   ): AsyncGenerator<ActionItem[] | undefined, ActionItem[] | void>;
-  openWork(db: Db): Promise<Partial<Record<CompanyFeatureKey, number>>>;
+  openWork?(db: Db): Promise<Partial<Record<CompanyFeatureKey, number>>>;
   beforeEmployeeSave?(
     tx: Tx,
     change: { before: EmployeeDates | null; after: EmployeeDates; actor: string },

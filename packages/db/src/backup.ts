@@ -2,10 +2,9 @@ import type { CalendarDate } from "@niho-finance/ledger";
 import { Prisma, type PrismaClient } from "./prisma";
 import { newId } from "./ids";
 import { toAuditJson, type Db } from "./audit";
-import { fromDbDate } from "./dates";
+
 import { DOCUMENT_CONTENT_FIELDS, isContentWithheld } from "./document-content";
 import { backupModels } from "./generated/backup/models";
-import { loadTrialBalance } from "./queries";
 
 /*
  * Daily export (06-architecture §6, docs/ops/deploy.md §7): every table as JSON (keyed by the
@@ -312,7 +311,7 @@ function delegateOf(db: Db, model: Prisma.ModelName): ModelDelegate {
 }
 
 /** JSON-safe copy (bigint → decimal string, Date → ISO string): the audit log's conversion. */
-function toBackupJson(value: unknown): BackupJson {
+export function toBackupJson(value: unknown): BackupJson {
   return toAuditJson(value) as BackupJson;
 }
 
@@ -377,53 +376,11 @@ export async function exportBackupSnapshot(
   };
 }
 
-/** The trial balance of every fiscal year (by 第 n 期), JSON-safe: what a restore must reproduce. */
-export async function trialBalancesForBackup(db: Db): Promise<BackupTrialBalance[]> {
-  const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
-  const result: BackupTrialBalance[] = [];
-  for (const fiscalYear of fiscalYears) {
-    result.push({
-      fiscalYearNo: fiscalYear.no,
-      startDate: fromDbDate(fiscalYear.startDate),
-      endDate: fromDbDate(fiscalYear.endDate),
-      trialBalance: toBackupJson(await loadTrialBalance(db, fiscalYear.id)),
-    });
-  }
-  return result;
-}
-
-export interface BackupExport<Extra = undefined> {
-  snapshot: BackupSnapshot;
-  trialBalances: BackupTrialBalance[];
-  /** What `options.extra` read in the same view of the database. */
-  extra: Extra | undefined;
-}
-
-const BACKUP_TRANSACTION = { maxWait: 60_000, timeout: 10 * 60_000 } as const;
-
-/**
- * The snapshot and the trial balances from one view of the database (REPEATABLE READ), so the
- * trial balances are exactly those of the snapshot even when something is posted meanwhile.
- * `extra` reads more in the same view (the job adds the reports' CSV / beancount source, S7).
- */
-export async function exportBackup<Extra = undefined>(
-  prisma: PrismaClient,
-  options: { now?: Date; extra?: (tx: Db) => Promise<Extra> } = {},
-): Promise<BackupExport<Extra>> {
-  return prisma.$transaction(
-    async (tx) => ({
-      snapshot: await exportBackupSnapshot(tx, options),
-      trialBalances: await trialBalancesForBackup(tx),
-      extra: options.extra ? await options.extra(tx) : undefined,
-    }),
-    { ...BACKUP_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-  );
-}
+export const BACKUP_TRANSACTION = { maxWait: 60_000, timeout: 10 * 60_000 } as const;
 
 // ---------------------------------------------------------------------------
 // Restore
 // ---------------------------------------------------------------------------
-
 export interface RestoreBackupResult {
   /** Rows inserted, by table name. */
   tables: Record<string, number>;

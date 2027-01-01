@@ -1,3 +1,4 @@
+import { journalSummary } from "./trade-origin";
 import { tradeOrigin } from "./trade-origin";
 import { listDocumentPresets } from "./document-presets";
 import { formatYenInput, type CalendarDate, type Money } from "@niho-finance/ledger";
@@ -8,7 +9,7 @@ import { SettingsError } from "./errors";
 import { getInvoiceDetail, insertInvoiceDraft, lockInvoice } from "./invoices";
 import type { ActorOptions } from "./journal";
 import { booksEnabled } from "./company-features";
-import { getManualOpenTrade, listManualOpenTrades, journalSummary } from "./manual-trades";
+import { getManualOpenTrade, listManualOpenTrades } from "./manual-trades";
 import { getPayableDetail, listPayables } from "./payables";
 import { invoiceDraftSchema, simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";

@@ -9,7 +9,7 @@ import {
 import type { CalendarDate } from "@niho-finance/ledger";
 import { periodPresets } from "@/lib/period-presets";
 import type { Metadata } from "next";
-import { BOOKS } from "@/components/app-shell/nav-items";
+import { BOOKS } from "@/features/books-nav";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";

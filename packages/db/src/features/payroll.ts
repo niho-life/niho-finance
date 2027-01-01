@@ -1,3 +1,4 @@
+import { accountingSetup } from "./accounting-setup";
 import { type CalendarDate } from "@niho-finance/ledger";
 import type { Db } from "../audit";
 import { LABOR_INSURANCE_FILING_PREFIX } from "../labor-insurance";
@@ -84,6 +85,8 @@ async function openWork(db: Db) {
 }
 
 export const payroll: Feature = {
+  keys: ["payroll"],
+  setup: accountingSetup,
   actions,
   openWork,
   async beforeEmployeeSave(tx, { before, after }) {

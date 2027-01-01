@@ -6,17 +6,7 @@ import { AccountNavLink, type AccountNavIdentity } from "./account-nav";
 import { NavIcon } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
 import { useNavigationPathname } from "./use-navigation-pathname";
-import {
-  isActiveItem,
-  isActivePath,
-  itemsInUse,
-  NAV_ITEMS,
-  SETTINGS_NAV_ITEM,
-  SELF_SERVICE_PATH,
-  VIEWER_NAV_ITEMS,
-  type NavFeatures,
-  type NavItem,
-} from "./nav-items";
+import { isActiveItem, isActivePath, SELF_SERVICE_PATH, type NavItem } from "./nav-paths";
 
 /**
  * An item: an icon over a 10px label in the 76px rail (768–1023px), a 36px row from 1024px. 現在地
@@ -71,13 +61,15 @@ function NavLink({
  */
 export function SideNav({
   viewer = false,
-  features,
+  items,
+  settings,
   pendingCount = 0,
   account = null,
   signOut = false,
 }: {
   viewer?: boolean;
-  features: NavFeatures;
+  items: readonly NavItem[];
+  settings: NavItem;
   pendingCount?: number;
   account?: AccountNavIdentity | null;
   signOut?: boolean;
@@ -90,7 +82,7 @@ export function SideNav({
       className="relative -mx-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-1 [scrollbar-width:thin]"
     >
       <ul className="flex grow flex-col gap-0.5">
-        {itemsInUse(viewer ? VIEWER_NAV_ITEMS : NAV_ITEMS, features).map((item) => (
+        {items.map((item) => (
           <NavLink key={item.href} item={item} pathname={pathname} pendingCount={pendingCount} />
         ))}
       </ul>
@@ -106,7 +98,7 @@ export function SideNav({
             </li>
           ) : null}
           {!viewer ? (
-            <NavLink item={SETTINGS_NAV_ITEM} pathname={pathname} pendingCount={pendingCount} />
+            <NavLink item={settings} pathname={pathname} pendingCount={pendingCount} />
           ) : null}
           {signOut ? (
             <li>

@@ -8,6 +8,7 @@ import { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { DOCUMENT_CONTENT_FIELDS } from "./document-content";
+
 import { voidDocument } from "./documents";
 import { getJournalEntryDetail, voidJournalEntryWithOpenDate } from "./entries";
 import { SettingsError } from "./errors";
@@ -197,14 +198,6 @@ export async function recordDiscardedFile(db: Db, documentId: string): Promise<v
 }
 
 /** Whether the document was cancelled before use (a reading under way stops without a failure). */
-export async function isDocumentDiscarded(db: Db, documentId: string): Promise<boolean> {
-  return (await db.document.count({ where: { id: documentId, discardedAt: { not: null } } })) > 0;
-}
-
-// ---------------------------------------------------------------------------
-// 登録した後の取り消し
-// ---------------------------------------------------------------------------
-
 export interface RecordedEvidence {
   documentId: string;
   /** 手入力の仕訳, or a 明細待ち that is still waiting. */

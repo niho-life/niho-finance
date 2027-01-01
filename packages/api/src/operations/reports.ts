@@ -1,3 +1,4 @@
+import { reportsResource } from "../resources";
 import { loadReportSource } from "@niho-finance/db";
 import { buildTrialBalance } from "@niho-finance/reports";
 import type { CalendarDate } from "@niho-finance/ledger";
@@ -85,8 +86,8 @@ const trialBalance = defineOperation({
   },
 });
 export const reportOperations: OperationGroup = {
-  resource: "reports",
-  label: "試算表",
-  contents: "給与に関わる科目の合計も画面と同じ額で読めます。内訳と摘要は出ません。",
+  resource: reportsResource.resource,
+  label: reportsResource.label,
+  contents: reportsResource.contents,
   operations: [trialBalance],
 };

@@ -10,6 +10,7 @@ import { notificationsJob } from "./notify";
 import { logJobFinished, type JobContext, type JobSummary } from "./run";
 import { dueScheduledJobs, loadJobScheduleInventory, scheduledJobs } from "./schedule";
 import { runDueScheduledJobs, type ScheduledExecution } from "./scheduled-runner";
+import { externalApi } from "@/features/external-api";
 import { features } from "@/features";
 
 const JOB_LOG_NAMES: Record<string, string> = {
@@ -35,7 +36,7 @@ async function runHandler(
   context: JobContext,
   principal: string,
 ): Promise<JobSummary> {
-  for (const feature of features) {
+  for (const feature of [...features, externalApi]) {
     const result = await feature.runHandler?.(route, context, principal);
     if (result) return result;
   }
@@ -92,6 +93,8 @@ export async function runScheduledTick(
   const enabled = scheduledJobs(inventory).filter(
     (job) =>
       (job.route !== "webhooks" || webhooks) &&
+      (["integration-responses", "notifications", "webhooks"].includes(job.route) ||
+        features.some((feature) => feature.jobs?.includes(job.route))) &&
       (job.trigger !== "evidence-mail" || Boolean(env.NIHO_FINANCE_EVIDENCE_MAIL_URL)) &&
       (job.route !== "registry-check" || Boolean(lookup)),
   );

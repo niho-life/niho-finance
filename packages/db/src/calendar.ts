@@ -881,7 +881,8 @@ export function filingCalendarSection(ruleKey: string | null): "annual" | "inter
   return undefined;
 }
 
-export const DEADLINE_WINDOW_DAYS = 7;
+import { DEADLINE_WINDOW_DAYS } from "./deadline-window";
+export { DEADLINE_WINDOW_DAYS } from "./deadline-window";
 
 /** A deadline as the calendar screen shows it. */
 export interface CalendarListItem {

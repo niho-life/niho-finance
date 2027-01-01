@@ -13,12 +13,8 @@ import {
   ACCOUNT_GROUPS,
   ACCOUNT_KINDS,
   ACCOUNTING_METHODS,
-  AUDIT_ENTITIES,
-  AUDIT_OPERATIONS,
-  type AuditOperation,
   BANK_ACCOUNT_TYPES,
   CONSUMPTION_TAX_METHODS,
-  corporateNumberProblem,
   DEFERRED_AMORTIZATION_MODES,
   ALL_DEPRECIATION_METHODS,
   defaultAccountingMethod,
@@ -31,16 +27,12 @@ import {
   FEE_WITHHOLDING_KINDS,
   getTaxCategory,
   INVOICE_DOC_TYPES,
-  invoiceRegistrationNumberProblem,
   isAcceptedDocumentMime,
   isAccountGroupOf,
-  isCalendarDate,
   isRecurringMonth,
   isSalesTaxCategoryCode,
   isTaxCategoryCode,
   isValidRuleRegex,
-  normalizeCorporateNumber,
-  normalizeInvoiceRegistrationNumber,
   parseQuantity,
   parseUnitPrice,
   INVOICE_ROUNDINGS,
@@ -150,64 +142,8 @@ export function optionalTaxCategoryCodeField(label = "税区分") {
 }
 
 /** 法人番号: normalized (full-width digits, hyphens) and check-digit verified. Empty → `null`. */
-export const optionalCorporateNumber = orNull(
-  fromText("法人番号", (text): Conversion<string | null> => {
-    const value = normalizeCorporateNumber(text);
-    if (value === "") return ok(null);
-    const reason = corporateNumberProblem(value);
-    return reason ? problem(reason) : ok(value);
-  }),
-);
-
-/** 登録番号: `T` + 13 digits with a valid check digit. Empty → `null`. */
-export const optionalInvoiceRegistrationNumber = orNull(
-  fromText("登録番号", (text): Conversion<string | null> => {
-    const value = normalizeInvoiceRegistrationNumber(text);
-    if (value === "") return ok(null);
-    const reason = invoiceRegistrationNumberProblem(value);
-    return reason ? problem(reason) : ok(value);
-  }),
-);
-
-export const fiscalYearEndMonthField = integerInRange("決算月", 1, 12);
-
-// ---------------------------------------------------------------------------
-// Company (事業所)
-// ---------------------------------------------------------------------------
-
-export const companyInputSchema = z
-  .object({
-    name: requiredText("商号", 200),
-    nameKana: optionalText("カナ", 200),
-    representative: optionalText("代表者", 200),
-    address: optionalText("住所", 500),
-    foundedOn: requiredDate("設立日"),
-    fiscalYearEndMonth: fiscalYearEndMonthField,
-    corporateNumber: optionalCorporateNumber,
-    invoiceRegistrationNumber: optionalInvoiceRegistrationNumber,
-    invoiceRegisteredOn: optionalDate("登録日"),
-  })
-  .superRefine((value, ctx) => {
-    if (
-      value.corporateNumber &&
-      value.invoiceRegistrationNumber &&
-      value.invoiceRegistrationNumber !== `T${value.corporateNumber}`
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["invoiceRegistrationNumber"],
-        message: "登録番号は T と法人番号の 13 桁です。法人番号と合っているか確かめてください",
-      });
-    }
-    if (value.invoiceRegisteredOn && !value.invoiceRegistrationNumber) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["invoiceRegisteredOn"],
-        message: "登録日は登録番号と一緒に入力してください",
-      });
-    }
-  });
-export type CompanyInput = z.input<typeof companyInputSchema>;
+import { optionalInvoiceRegistrationNumber } from "./company-schema";
+export * from "./company-schema";
 
 // ---------------------------------------------------------------------------
 // Fiscal years (会計期間)
@@ -726,19 +662,7 @@ export type CloseFiscalYearInput = z.input<typeof closeFiscalYearSchema>;
 // ---------------------------------------------------------------------------
 
 /** A search parameter may repeat; the first value counts. */
-function firstValue(value: unknown): unknown {
-  return Array.isArray(value) ? (value as unknown[])[0] : value;
-}
-
-/** URL parameters are typed by hand: anything unexpected falls back to the default, never an error. */
-function lenient<T>(schema: z.ZodType<T>, fallback: T) {
-  return z.preprocess(firstValue, schema).catch(fallback);
-}
-
-const filterDate = lenient<CalendarDate | null>(z.string().refine(isCalendarDate), null);
-const filterId = lenient<string | null>(z.string().trim().min(1).max(64), null);
-const filterPage = lenient(z.coerce.number().int().min(1).max(100_000), 1);
-
+import { lenient, filterDate, filterId, filterPage } from "./audit-filter";
 /**
  * 状態 of the journal list: 登録済み (default: the entries in force, reversals left out) /
  * 取消済み (the voided entries and their reversals) / すべて.
@@ -760,18 +684,6 @@ export const entriesFilterSchema = z.object({
   page: filterPage,
 });
 export type EntriesFilter = z.output<typeof entriesFilterSchema>;
-
-/** `/settings/audit-log?entity&from&to&page` (11 §8). */
-export const auditLogFilterSchema = z.object({
-  entity: lenient<(typeof AUDIT_ENTITIES)[number] | null>(z.enum(AUDIT_ENTITIES), null),
-  actor: lenient<string | null>(z.string().trim().min(1).max(200), null),
-  operation: lenient<AuditOperation | null>(z.enum(AUDIT_OPERATIONS), null),
-  q: lenient<string | null>(z.string().trim().min(1).max(100), null),
-  from: filterDate,
-  to: filterDate,
-  page: filterPage,
-});
-export type AuditLogFilter = z.output<typeof auditLogFilterSchema>;
 
 // ---------------------------------------------------------------------------
 // 請求 (18-invoicing §3, §8–§10, §12)

@@ -4,7 +4,7 @@
  * Steps 4 and 5 can be postponed (「あとで」); that choice is the only state stored for the wizard.
  */
 import { appendAuditLog, type Db } from "./audit";
-import { hasStandardData } from "./standard-data";
+import { features } from "./features";
 import { SettingsError } from "./errors";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -32,34 +32,19 @@ export async function getSetupProgress(db: Db): Promise<SetupProgress> {
     orderBy: { createdAt: "asc" },
     select: { booksEnabled: true, setupWalletsSkippedAt: true, setupOpeningSkippedAt: true },
   });
-  const first = company
-    ? await db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { id: true } })
-    : null;
-  const hasFiscalYear = first !== null;
-  const hasAccounts = await hasStandardData(db);
-  const walletCount = await db.wallet.count();
-  const openingCount = first
-    ? await db.journalEntry.count({ where: { kind: "opening", fiscalYearId: first.id } })
-    : 0;
-
-  const skipped = {
-    wallets: walletCount === 0 && Boolean(company?.setupWalletsSkippedAt),
-    opening: openingCount === 0 && Boolean(company?.setupOpeningSkippedAt),
-  };
-  const done: Record<SetupStep, boolean> = {
-    company: company !== null,
-    fiscal_year: hasFiscalYear,
-    accounts: hasAccounts,
-    wallets: walletCount > 0 || skipped.wallets,
-    opening: company?.booksEnabled === false || openingCount > 0 || skipped.opening,
-  };
-  const current = SETUP_STEPS.find((step) => !done[step]) ?? "complete";
+  const setup = features.find((feature) => feature.setup)?.setup;
+  if (setup) return setup(db, company);
   return {
-    ...(company?.booksEnabled === false ? { booksOff: true } : {}),
-    done,
-    skipped,
-    current,
-    ready: done.company && done.fiscal_year && done.accounts,
+    done: {
+      company: !!company,
+      fiscal_year: false,
+      accounts: false,
+      wallets: false,
+      opening: false,
+    },
+    skipped: { wallets: false, opening: false },
+    current: company ? "complete" : "company",
+    ready: !!company,
   };
 }
 

@@ -1,3 +1,4 @@
+import { features } from "./features";
 import { CORPORATE_SEGMENT_CODE, type JournalLineInput } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { todayInJapan, toDbDate } from "./dates";
@@ -99,6 +100,7 @@ export const COMPANY_FEATURES = defineFeatures([
   },
   {
     key: "chatNotifications",
+    foundation: true,
     column: "chatNotificationsEnabled",
     label: "チャットへの通知",
     contents: "承認の依頼・期限・入金・処理の失敗",
@@ -114,6 +116,7 @@ export const COMPANY_FEATURES = defineFeatures([
   },
   {
     key: "externalApi",
+    foundation: true,
     column: "externalApiEnabled",
     label: "外部連携",
     contents: "自社のシステムからの読み取り・登録（API）",
@@ -138,10 +141,16 @@ export function requiredFeature(feature: FeatureDefinition) {
   return COMPANY_FEATURES.find(({ key }) => key === feature.requires);
 }
 
+export function availableCompanyFeatures() {
+  const keys = new Set(features.flatMap((feature) => feature.keys ?? []));
+  return COMPANY_FEATURES.filter((feature) => "foundation" in feature || keys.has(feature.key));
+}
+
 export function enabledFeatures(company: Record<Feature["column"], boolean> | null) {
+  const installed = new Set(availableCompanyFeatures());
   function enabled(feature: Feature): boolean {
     const required = requiredFeature(feature);
-    return (company?.[feature.column] ?? feature.initial) && (!required || enabled(required));
+    return inUse(feature, company?.[feature.column], installed) && (!required || enabled(required));
   }
   return featureRecord("key", enabled);
 }
@@ -155,7 +164,16 @@ export async function booksEnabled(db: Db) {
     orderBy: { createdAt: "asc" },
     select: { booksEnabled: true },
   });
-  return company?.booksEnabled ?? true;
+  return effectiveBooks(company);
+}
+
+function inUse(feature: Feature, enabled: boolean | undefined, installed: ReadonlySet<Feature>) {
+  return installed.has(feature) && (enabled ?? feature.initial);
+}
+
+export function effectiveBooks(company: { booksEnabled: boolean } | null) {
+  const books = COMPANY_FEATURES.find((feature) => feature.key === "books")!;
+  return inUse(books, company?.booksEnabled, new Set(availableCompanyFeatures()));
 }
 
 export async function getCompanyFeatures(db: Db) {
@@ -187,9 +205,10 @@ export async function getCompanyFeatures(db: Db) {
       select: { id: true },
     }),
   ]);
+  const enabled = enabledFeatures(company);
   return {
     segments: usesSegments(segments),
-    ...enabledFeatures(company),
+    ...enabled,
     employeeSelfService: employee !== null,
     yearEndSelfService: payrollEmployee !== null || linkedAccounting !== null,
     laborRegisters: payrollEmployee !== null,

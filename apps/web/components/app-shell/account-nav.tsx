@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SELF_SERVICE_PATH } from "./nav-items";
+import { SELF_SERVICE_PATH } from "./nav-paths";
 
 export interface AccountNavIdentity {
   name: string;

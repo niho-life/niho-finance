@@ -1,3 +1,4 @@
+import { settingsResource } from "../resources";
 import {
   listAccounts,
   listFiscalYears,
@@ -137,8 +138,8 @@ const fiscalYears = listOperation({
 });
 
 export const settingsOperations: OperationGroup = {
-  resource: "settings",
-  label: "会計の設定",
-  contents: "勘定科目・税区分・セグメント・口座・会計期間",
+  resource: settingsResource.resource,
+  label: settingsResource.label,
+  contents: settingsResource.contents,
   operations: [accounts, taxCategories, segments, wallets, fiscalYears],
 };

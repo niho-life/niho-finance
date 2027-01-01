@@ -1,5 +1,5 @@
 import {
-  COMPANY_FEATURES,
+  availableCompanyFeatures,
   countOpenFeatureWork,
   requiredFeature,
   type PrismaClient,
@@ -9,18 +9,18 @@ import type { FeatureRow } from "./feature-list";
 
 export async function loadFeatureRows(prisma: PrismaClient): Promise<FeatureRow[]> {
   const [features, open] = await Promise.all([loadCompanyFeatures(), countOpenFeatureWork(prisma)]);
-  return COMPANY_FEATURES.filter(
-    (feature) => features.books || requiredFeature(feature)?.key !== "books",
-  ).map((feature) => {
-    const { key, label, contents } = feature;
-    const required = requiredFeature(feature);
-    return {
-      key,
-      label,
-      contents,
-      enabled: features[key],
-      blockedBy: required && !features[required.key] ? required.label : null,
-      openCount: open[key],
-    };
-  });
+  return availableCompanyFeatures()
+    .filter((feature) => features.books || requiredFeature(feature)?.key !== "books")
+    .map((feature) => {
+      const { key, label, contents } = feature;
+      const required = requiredFeature(feature);
+      return {
+        key,
+        label,
+        contents,
+        enabled: features[key],
+        blockedBy: required && !features[required.key] ? required.label : null,
+        openCount: open[key],
+      };
+    });
 }

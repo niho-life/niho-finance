@@ -1,6 +1,15 @@
 import { attendance } from "./attendance";
 import { books } from "./books";
-import { externalApi } from "./external-api";
-
-type Feature = Partial<typeof books & typeof attendance>;
-export const features: readonly Feature[] = [books, attendance, externalApi];
+import { expenses } from "./expenses";
+import { invoicing } from "./invoicing";
+import { payroll } from "./payroll";
+import { journalExport } from "./journal-export";
+import type { Feature } from "./types";
+export const features: readonly Feature[] = [
+  invoicing,
+  expenses,
+  attendance,
+  payroll,
+  books,
+  journalExport,
+];

@@ -7,6 +7,7 @@ import { signInMethods } from "@/lib/sign-in/config";
 import { ActorError } from "@/lib/actor";
 import { selfServiceIdentity } from "@/lib/authz";
 import { loadSelfServiceAccess } from "@/lib/self-service";
+import { selfServiceItems } from "@/components/app-shell/nav-items";
 import { SelfServiceNav } from "./nav";
 
 export const metadata = { title: { default: "本人の画面", template: "%s | NIHO finance" } };
@@ -33,7 +34,9 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
       </header>
       <SelfServiceNav
         signOut={signInMethods(appEnv()).kind === "session"}
-        access={await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true)}
+        items={selfServiceItems(
+          await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true),
+        )}
       />
       <main className="min-w-0 px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))] md:rounded-b-card md:border-x md:border-b md:border-border md:px-5 md:pb-6">
         {children}

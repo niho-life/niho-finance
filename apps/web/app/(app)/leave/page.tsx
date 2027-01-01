@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { PayrollHeader } from "../payroll/_components/payroll-header";
+import { WorkforceHeader } from "@/components/attendance/workforce-header";
 import { leaveAmount } from "@niho-finance/payroll";
 import { leaveData } from "./data";
 import { Batch } from "./batch";
@@ -32,7 +32,7 @@ export default async function LeavePage({
   );
   return (
     <>
-      <PayrollHeader
+      <WorkforceHeader
         title="有給休暇"
         section="leave"
         actions={

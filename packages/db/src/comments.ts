@@ -3,13 +3,13 @@ import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
 import { todayInJapan } from "./dates";
-import { isDocumentDiscarded } from "./document-staging";
+import { isDocumentDiscarded } from "./document-discarded";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import type { CommentTarget, UserRole } from "./prisma";
 import { runInTransaction, type Tx } from "./transaction";
-import { YEAR_END_STEP_LABELS, type YearEndStepKey } from "./year-end";
+import { YEAR_END_STEP_LABELS, type YearEndStepKey } from "./year-end-labels";
 
 const commentId = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/u);
 const targetSchema = z.discriminatedUnion("target", [

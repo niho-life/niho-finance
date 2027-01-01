@@ -1,3 +1,4 @@
+import { effectiveBooks } from "./company-features";
 import { FEE_WITHHOLDING_CALENDAR_PREFIX } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { Prisma } from "./prisma";
@@ -22,7 +23,7 @@ export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereI
     orderBy: { createdAt: "asc" },
     select: { payrollEnabled: true, booksEnabled: true },
   });
-  if (company?.booksEnabled === false)
+  if (!effectiveBooks(company))
     return {
       AND: [
         feeCalendarVisible,

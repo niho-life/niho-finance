@@ -8,7 +8,7 @@ import {
 import Link from "next/link";
 import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
-import { PayrollHeader } from "../../payroll/_components/payroll-header";
+import { WorkforceHeader } from "@/components/attendance/workforce-header";
 import { attendanceData } from "../data";
 import { CompanySettings } from "./company-settings";
 
@@ -25,7 +25,7 @@ export default async function AttendanceSettingsPage() {
   ]);
   return (
     <>
-      <PayrollHeader
+      <WorkforceHeader
         title="勤怠の設定"
         section="attendance"
         back={{ href: "/attendance", label: "勤怠" }}

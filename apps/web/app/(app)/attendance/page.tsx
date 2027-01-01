@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { loadCompanyFeatures } from "@/lib/data";
 import { payrollVisibility, requirePageRole } from "@/lib/authz";
-import { PayrollHeader } from "../payroll/_components/payroll-header";
+import { WorkforceHeader } from "@/components/attendance/workforce-header";
 import { ExportButton } from "./export-button";
 import { ClosingButton, ReopenButton } from "./closing";
 import { attendanceMonth } from "./data";
@@ -54,18 +54,18 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
   ]);
   return (
     <>
-      <PayrollHeader
-        title="勤怠"
-        section="attendance"
-        actions={
+      {await WorkforceHeader({
+        title: "勤怠",
+        section: "attendance",
+        actions: (
           <>
             {rows.length > 0 && <ExportButton month={month} />}
             <ButtonLink className="min-h-11" href="/attendance/settings">
               勤怠の設定
             </ButtonLink>
           </>
-        }
-      />
+        ),
+      })}
       <MonthHeader
         selection={{ ...selection, period }}
         href="/attendance"
