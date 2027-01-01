@@ -10,10 +10,11 @@ import {
   type PrismaClient,
   type Tx,
 } from "@niho-finance/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { hasTestDatabase } from "../../db/test/support/database";
 import { testPrisma } from "../../db/test/support/prisma";
 import { createFiscalYear } from "../../db/test/support/refs";
+import { lockSettings } from "../../db/src/transaction";
 import { newIntegration, setExternalApi, testApi } from "./support/api";
 
 const actor = "owner@example.com";
@@ -289,6 +290,40 @@ describe.skipIf(!hasTestDatabase)("API: 変化", () => {
       await update(scopes);
     }
     await db.partner.delete({ where: { id: created.body.id } });
+  });
+
+  it("順番を待つ間に外された権限では、その後の給与の変化を返さない", async () => {
+    const start = await latest();
+    const id = newId();
+    const update = (allowed: string[]) =>
+      updateIntegration(db, { id: reader.id, name: "架空の読取先", scopes: allowed }, { actor });
+    await update(["entries:read", "payroll:read"]);
+    try {
+      const waiting = await db.$transaction(async (tx) => {
+        await lockSettings(tx, "changes");
+        const answer = page(start);
+        await vi.waitFor(async () => {
+          const [lock] = await db.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+              AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))
+              AS waiting`;
+          expect(lock!.waiting).toBe(true);
+        });
+        await update(["entries:read"]);
+        await appendAuditLog(db, {
+          actor,
+          action: "journal_entry.post",
+          entity: "journal_entry",
+          entityId: id,
+          after: { status: "posted", kind: "normal", sourceKind: "payroll" },
+        });
+        return { answer };
+      });
+      expect((await waiting.answer).body).toMatchObject({ data: [], hasMore: false });
+      expect(await db.changeEvent.count({ where: { entityId: id } })).toBe(1);
+    } finally {
+      await update(scopes);
+    }
   });
 
   it("発行・一部入金・完済・取消・無効の変化", async () => {

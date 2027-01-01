@@ -201,7 +201,7 @@ export async function latestChange(tx: Tx) {
 export async function readChanges(
   tx: Tx,
   { after, limit }: { after?: string | undefined; limit: number },
-  { integrationId, scopes }: { integrationId: string; scopes: readonly string[] },
+  { integrationId }: { integrationId: string },
 ) {
   const { generation, floor, latest } = await numberChanges(tx);
   let position = floor;
@@ -217,6 +217,11 @@ export async function readChanges(
     where: { position: { gt: position } },
     orderBy: { position: "asc" },
     take: limit + 1,
+  });
+  // Read after the rows: what the 連携先 lost while this waited for the lock must not go out.
+  const { scopes } = await tx.integration.findUniqueOrThrow({
+    where: { id: integrationId, isActive: true },
+    select: { scopes: true },
   });
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
