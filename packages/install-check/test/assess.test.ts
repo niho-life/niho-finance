@@ -8,7 +8,7 @@ const report: ServerReport = {
   arch: "x86_64",
   docker: "ok",
   composeMajor: 2,
-  memoryMiB: 1800,
+  memoryMiB: 3700,
   freeDiskMiB: 10240,
   clock: "synced",
   registry: "reachable",
@@ -253,12 +253,12 @@ it.each<[Partial<ServerReport>, ...Rule]>([
   ],
   [{}, "メモリ", "ready", "足りる見込みです。"],
   [
-    { memoryMiB: 1799 },
+    { memoryMiB: 3699 },
     "メモリ",
     "unknown",
     "足りない可能性があります。",
     "server",
-    "メモリを 2 GB 以上にする",
+    "メモリを 4 GB 以上にする",
   ],
   [
     { memoryMiB: null },
@@ -266,7 +266,7 @@ it.each<[Partial<ServerReport>, ...Rule]>([
     "unknown",
     "確認できませんでした。",
     "server",
-    "メモリが 2 GB 以上あるか確かめる",
+    "メモリが 4 GB 以上あるか確かめる",
   ],
   [{}, "空き容量", "ready", "足りる見込みです。"],
   [

@@ -37,4 +37,4 @@ sh check-server.sh --url https://app.example.org --issuer https://login.example.
 - 設定で使えます。標準の手順に沿って設定します。
 - そのまま使えます。その項目に追加の作業はありません。
 
-メモリ 2 GB と空き容量 10 GB は仮の目安です。
+メモリ 4 GB と空き容量 10 GB は、勤怠だけのアプリを同じサーバーで作成して動かしたときの実測から決めた目安です。
