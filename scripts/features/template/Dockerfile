@@ -10,12 +10,13 @@ COPY --exclude=db/prisma/migrations packages/ ./packages/
 COPY scripts/ ./scripts/
 COPY ops/ ./ops/
 RUN npm ci --no-audit --no-fund
-RUN npm -C apps/web run build && npm -C apps/api run build
+RUN npm -C apps/web run build && npm -C apps/api run build && npm -C packages/offsite run build
 RUN mkdir -p /own-data && if [ -d apps/web/own ]; then cp -R apps/web/own/. /own-data/; fi
 COPY jobs.mjs backup.sh apps/web/.next/standalone/
 RUN cp -R apps/web/.next/static apps/web/.next/standalone/apps/web/.next/ \
   && cp -R apps/web/public apps/web/.next/standalone/apps/web/ \
   && mkdir -p apps/web/.next/standalone/apps/api apps/web/.next/standalone/ops \
+  && cp packages/offsite/dist/offsite.mjs apps/web/.next/standalone/ \
   && cp apps/api/dist/server.mjs apps/web/.next/standalone/apps/api/ \
   && cp ops/job-schedules.tsv apps/web/.next/standalone/ops/ \
   && tar -C apps/web/.next/standalone -cf /runtime.tar .
@@ -31,6 +32,7 @@ COPY --from=build /app/scripts/db ./scripts/db
 COPY --from=build /app/apps/web/lib/own/contract.ts ./apps/web/lib/own/contract.ts
 COPY --from=build /own-data/ ./apps/web/own/
 COPY --from=build /runtime.tar /runtime.tar
+COPY --from=build /app/packages/offsite/dist/offsite.mjs /offsite.mjs
 COPY backup.sh /backup.sh
 # The files left out of the image are not a difference from the company's own part.
 COPY .dockerignore /own-ignore

@@ -19,3 +19,4 @@ apps/web/.own
 packages/db/src/generated
 *.tar
 *.tar.*
+offsite-key.txt

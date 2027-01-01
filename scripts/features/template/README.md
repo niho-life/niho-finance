@@ -129,7 +129,7 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 
 日本時間の午前 3 時台に `backups` に控えを作ります。
 控えは 14 日分残ります。
-`.env` と `backups` は別の場所にも暗号化して保管します。
+外へ送らない場合は、`.env` と `backups` を別の場所にも暗号化して保管します。
 復元すると控えの後の変更は消えます。
 
 1. 利用者に作業を止めてもらいます。
@@ -137,6 +137,48 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 3. 同じ名前に `.files` が付いたファイルも一緒に置きます。
 4. `docker compose run --rm restore <控えの名前>` の `<控えの名前>` をファイル名に置き換えて実行します。
 5. `docker compose up -d` を実行します。
+
+### サーバーの外へ送る
+
+公式の文書で設定を確認しました（2027 年 1 月）。実際の接続は確かめていません。
+
+| 置き場 | 鍵の権限 | 消せない設定 | リージョンの値 |
+| --- | --- | --- | --- |
+| Amazon S3 | `s3:PutObject` だけ | Object Lock の既定の保持（COMPLIANCE） | 例 `ap-northeast-1` |
+| Google Cloud Storage | Storage オブジェクト作成者だけのサービスアカウントの HMAC キー | 保持ポリシー | `auto` |
+| Wasabi | `s3:PutObject` だけ | Object Lock（バケットを作るときに有効にする）の既定の保持（COMPLIANCE） | 例 `ap-northeast-1` |
+| Backblaze B2 | バケットを限った `writeFiles` だけ | Object Lock の既定の保持（COMPLIANCE） | 例 `us-west-004` |
+| Cloudflare R2 | バケットを限った Object Read & Write | バケットのロック | `auto` |
+
+ほかの S3 互換の置き場も、setup で「消せない」と出れば使えます。
+保持と自動の削除は同じ日数を目安にします（例 90 日）。
+確定すると短くできないので、最初は短い日数で試します。
+
+1. 置き場で鍵と保持を設定します。
+2. `docker compose run --rm offsite-setup` を実行します。
+3. 置き場の住所、リージョン、バケット、アクセスキー、秘密のキーを入力します。
+4. 復元の鍵（`offsite-key.txt`）を PC とパスワード管理などの 2 か所に保管します。
+5. PC のファイルから `AGE-SECRET-KEY-1` で始まる行を貼り付けます。確認できるとサーバーのファイルは消えます。
+6. `docker compose up -d` を実行します。
+7. 「設定 › 書き出しとバックアップ」で「毎日の控え」を確認します。
+
+控えと `.env` を暗号化して毎日送ります。
+鍵を失うと外の控えは開けません。
+後から鍵を確かめるときは `docker compose run --rm offsite-setup --confirm` を実行します。
+送信を止めるときは `docker compose run --rm offsite-setup --off` と `docker compose rm -sf offsite` を順に実行します。
+
+### サーバーを失ったとき
+
+1. 新しいサーバーに同じ版の配布物を展開し、イメージを読み込みます。
+2. そのフォルダに `offsite-key.txt` を置きます。
+3. 置き場の管理画面で読み取りと一覧の権限を持つ鍵を作ります。
+4. `docker compose run --rm offsite-fetch` を実行し、読み取り用の鍵を入力します。
+5. `docker compose up -d` を実行します。
+6. 表示された `docker compose run --rm restore` の行を実行します。
+7. 鍵のファイルを消し、読み取り用の鍵を無効にします。
+
+乗っ取りの後は `offsite-fetch` の後に異常の前の日の控えの名前を付けます。
+PC で個別に開くときは `age -d -i offsite-key.txt` に続けて暗号化したファイルの名前を指定します。
 
 ### 別のサーバーへ移す
 
@@ -183,4 +225,5 @@ docker compose up -d --build
 | ログインできない | 戻り先と登録メールを確認します。 | 登録先を直してログインし直します。 |
 | 更新できない | `docker compose logs migrate` で理由と控えを確認します。 | 失敗した移行が残る場合は利用を止めます。控えを戻してから修正版を使います。 |
 | 空き容量が減った | `docker system df` を実行します。 | `docker image rm` に前の版の名前を続けて実行し、前の版を消します。自分で作り直している場合は `docker builder prune` で一時ファイルも消します。 |
+| 外へ送れない | 「毎日の控え」で理由を確認します。 | 置き場の設定と書き込み権限を確認し、offsite-setup をやり直します。 |
 | 控えが無い | `docker compose logs backup` を実行します。 | 空き容量とフォルダの書き込み権限を確保します。 |

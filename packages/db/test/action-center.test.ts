@@ -1,11 +1,42 @@
 import { collectActions, type ActionItem } from "../src/action-center";
 import type { Feature } from "../src/features/types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { payrollUnconfirmedActions } from "../src/payroll-edit-draft";
 import type { Db } from "../src/audit";
 import { isLikelyWalletTransfer, matchActionEvidence } from "../src/features/books";
 import { expenseEvidenceDetails } from "../src/document-expenses";
 import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
+
+it("管理者にだけ36時間を過ぎた外の控えを知らせる", async () => {
+  const db = { chatSettings: { findFirst: () => null } } as unknown as Db;
+  const offsiteLastAt = "2027-01-01T00:00:00Z";
+  const boundary = Date.parse(offsiteLastAt) + 36 * 3600000;
+  const actions = (commentRole: "owner" | "accountant", last = offsiteLastAt) =>
+    collectActions([], db, "2027-01-02", {
+      commentRole,
+      offsiteLastAt: last,
+      offsiteUnconfirmedSince: offsiteLastAt,
+    });
+  const now = vi.spyOn(Date, "now").mockReturnValue(boundary);
+  try {
+    expect((await actions("owner")).total).toBe(0);
+    now.mockReturnValue(boundary + 1);
+    const result = await actions("owner");
+    expect(result.total).toBe(1);
+    expect(result.counts.record).toBe(1);
+    expect(result.urgent).toEqual(result.items);
+    expect(result.items[0]).toMatchObject({
+      title: "控えをサーバーの外へ送れていません",
+      href: "/settings/export",
+    });
+    expect((await actions("accountant")).total).toBe(0);
+    const key = await actions("owner", "2027-01-02T00:00:00Z");
+    expect(key.total).toBe(1);
+    expect(key.items[0]?.title).toBe("控えの復元の鍵を確かめる");
+  } finally {
+    now.mockRestore();
+  }
+});
 
 const line = { id: "a", date: "2026-12-10", amount: -3_300n, partner: "架空 Ａ商店" } as const;
 const receipt = {

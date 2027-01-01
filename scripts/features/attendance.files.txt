@@ -71,6 +71,7 @@ apps/web/app/(app)/settings/chat/services.ts
 apps/web/app/(app)/settings/company/branding-actions.ts
 apps/web/app/(app)/settings/company/branding-form.tsx
 apps/web/app/(app)/settings/company/page.tsx
+apps/web/app/(app)/settings/export/_components/daily-backups.tsx
 apps/web/app/(app)/settings/export/download/route.ts
 apps/web/app/(app)/settings/export/page.tsx
 apps/web/app/(app)/settings/feature-settings.ts
@@ -193,10 +194,12 @@ apps/web/instrumentation.ts
 apps/web/lib/action-center-view.ts
 apps/web/lib/action-result.ts
 apps/web/lib/action-types.ts
+apps/web/lib/actions.test.ts
 apps/web/lib/actions.ts
 apps/web/lib/actor.ts
 apps/web/lib/authz.ts
 apps/web/lib/backup/sink.ts
+apps/web/lib/backup/status.ts
 apps/web/lib/books-paths.ts
 apps/web/lib/brand-logo.ts
 apps/web/lib/branding.ts
@@ -297,6 +300,7 @@ apps/web/test/attendance-only.test.tsx
 apps/web/test/attendance.test.ts
 apps/web/test/audit-log-csv.test.ts
 apps/web/test/authz.test.ts
+apps/web/test/backup-status.test.tsx
 apps/web/test/fixtures/document-csv/three-documents.csv
 apps/web/test/fixtures/document-csv/three-documents.shift-jis.csv
 apps/web/test/format.test.ts
@@ -671,6 +675,18 @@ packages/ledger/test/tax.test.ts
 packages/ledger/test/withholding.test.ts
 packages/ledger/tsconfig.json
 packages/ledger/vitest.config.ts
+packages/offsite/package.json
+packages/offsite/scripts/build.mjs
+packages/offsite/src/main.ts
+packages/offsite/src/restore.ts
+packages/offsite/src/send.ts
+packages/offsite/src/setup.ts
+packages/offsite/src/storage.ts
+packages/offsite/src/upload.ts
+packages/offsite/test/offsite.test.ts
+packages/offsite/test/s3.ts
+packages/offsite/tsconfig.json
+packages/offsite/vitest.config.ts
 packages/payroll/package.json
 packages/payroll/src/absence.ts
 packages/payroll/src/attendance-month.ts

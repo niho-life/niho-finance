@@ -51,7 +51,7 @@ function deployment(features: readonly string[], image: string) {
   const caddyfile = createHash("sha256").update(read("Caddyfile")).digest("hex").slice(0, 12);
   files.set(
     "compose.yaml",
-    read("compose.yaml").replace("@CADDYFILE@", caddyfile).replace("@IMAGE@", image),
+    read("compose.yaml").replace("@CADDYFILE@", caddyfile).replaceAll("@IMAGE@", image),
   );
   files.set(
     "README.md",

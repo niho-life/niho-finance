@@ -151,6 +151,7 @@ services:
       NIHO_FINANCE_SELF_HOSTED_TICK: "1"
       NIHO_FINANCE_JOB_TOKEN: ${NIHO_FINANCE_JOB_TOKEN:-}
       NIHO_FINANCE_BACKUP_DIR: /storage/exports
+      NIHO_FINANCE_BACKUP_STATUS_DIR: /storage/status
       OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
       NIHO_FINANCE_FIRST_OWNER: ${NIHO_FINANCE_FIRST_OWNER:-}
@@ -188,6 +189,47 @@ services:
       timeout: 5s
       retries: 3
       start_period: 5m
+
+  offsite:
+    <<: *runtime
+    profiles: [offsite]
+    mem_limit: 192m
+    environment:
+      NODE_OPTIONS: --max-old-space-size=64
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+    volumes:
+      - ./backups:/backups:ro
+      - documents:/storage
+      - .:/project:ro
+      - releases:/releases:ro
+      - ./certs:/certs:ro
+    command: ["node", "/releases/current/offsite.mjs", "send"]
+    healthcheck:
+      test: ["CMD", "node", "/releases/current/offsite.mjs", "health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  offsite-fetch: &offsite-tool
+    <<: *service
+    image: "@IMAGE@"
+    profiles: [tools]
+    restart: "no"
+    working_dir: /project
+    environment:
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+    volumes: [".:/project", "./backups:/backups", "./certs:/certs:ro"]
+    entrypoint: ["node", "/offsite.mjs", "fetch"]
+    healthcheck:
+      test: ["CMD", "node", "--check", "/offsite.mjs"]
+
+  offsite-setup:
+    <<: *offsite-tool
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    volumes: [".:/project", "documents:/storage", "./certs:/certs:ro"]
+    entrypoint: ["node", "/offsite.mjs", "setup"]
 
   restore:
     <<: *service

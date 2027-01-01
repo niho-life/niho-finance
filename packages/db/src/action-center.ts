@@ -94,6 +94,8 @@ export interface ActionOptions {
   payrollDetail?: boolean;
   commentRole?: UserRole;
   notificationFailures?: number;
+  offsiteLastAt?: string;
+  offsiteUnconfirmedSince?: string;
   expenseApprovalActorId?: string | undefined;
   showExpenseReportsToPay?: boolean;
   /** Set while タイムスタンプ is on (13 §4.3). */
@@ -167,6 +169,21 @@ export async function collectActions(
       tone: "warn",
       label: "設定を開く",
       href: "/settings/chat",
+    });
+  }
+  const overdue = (time?: string) => time && Date.now() - Date.parse(time) > 36 * 60 * 60 * 1000;
+  const late = overdue(options.offsiteLastAt);
+  if (options.commentRole === "owner" && (late || overdue(options.offsiteUnconfirmedSince))) {
+    items.unshift({
+      key: late ? "offsite-failure" : "offsite-key",
+      category: "record",
+      kind: "problem",
+      date: today,
+      title: late ? "控えをサーバーの外へ送れていません" : "控えの復元の鍵を確かめる",
+      status: late ? "送信を要確認" : "鍵を要確認",
+      tone: "warn",
+      label: "設定を開く",
+      href: "/settings/export",
     });
   }
   const failures = options.notificationFailures ?? 0;

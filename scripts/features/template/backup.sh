@@ -25,6 +25,9 @@ dump() {
   tar -C /storage -cf "$name.files.tmp" documents
   mv "$name.files.tmp" "$name.files"
   mv "$name.tmp" "$name"
+  mkdir -p /storage/status
+  printf '{"lastAt":"%s","lastName":"%s"}\n' "$(date -u +%FT%TZ)" "$name" > /storage/status/local.json.tmp
+  mv /storage/status/local.json.tmp /storage/status/local.json
   echo "控え $name"
 }
 

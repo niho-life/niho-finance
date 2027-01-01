@@ -75,6 +75,8 @@ export function sources(features: readonly string[]) {
     "apps/web/postcss.config.mjs",
     "apps/api/src/main.ts",
     "apps/api/scripts/build.mjs",
+    "packages/offsite/scripts/build.mjs",
+    "packages/offsite/src/main.ts",
     "packages/db/prisma.config.ts",
     "packages/db/prisma/seed.ts",
     "packages/db/scripts/restore-snapshot.ts",
