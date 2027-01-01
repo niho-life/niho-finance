@@ -15,6 +15,7 @@ import {
   type ReportSource,
 } from "@niho-finance/reports";
 import {
+  appendAuditLog,
   canHandlePayroll,
   createUser,
   updateUser,
@@ -381,15 +382,12 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
             },
             { actor },
           );
-          await tx.auditLog.create({
-            data: {
-              id: newId(),
-              actor,
-              action: HANDOVER_PACKAGE_AUDIT_ACTION,
-              entity: "export",
-              entityId: oldJob,
-              after: { phase: "ready", requestId: oldJob, key: "packages/b.zip" },
-            },
+          await appendAuditLog(tx, {
+            actor,
+            action: HANDOVER_PACKAGE_AUDIT_ACTION,
+            entity: "export",
+            entityId: oldJob,
+            after: { phase: "ready", requestId: oldJob, key: "packages/b.zip" },
           });
           expect(await findHandoverRequest(tx, oldJob)).toMatchObject({
             state: "ready",
@@ -417,15 +415,12 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
             ["document.link", { after: target }],
             ["document.unlink", { before: target }],
           ] as const)
-            await tx.auditLog.create({
-              data: {
-                id: newId(),
-                actor,
-                action,
-                entity: "document",
-                entityId: documentId,
-                ...change,
-              },
+            await appendAuditLog(tx, {
+              actor,
+              action,
+              entity: "document",
+              entityId: documentId,
+              ...change,
             });
           expect(json(await getDocumentDetail(tx, documentId))).not.toContain(name);
           expect(json(await getDocumentDetail(tx, documentId, { payrollDetail: true }))).toContain(

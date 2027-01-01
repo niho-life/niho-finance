@@ -3,11 +3,15 @@ import { BACKUP_TABLES, backupTableSpecs, WITHHELD_COLUMNS } from "../src/backup
 import { backupModels } from "../src/generated/backup/models";
 
 describe("BACKUP_TABLES", () => {
-  it("lists every Prisma model once, under its table name", () => {
+  it("lists every Prisma model except the temporary feed once, under its table name", () => {
     expect(BACKUP_TABLES.map((entry) => entry.model).sort()).toEqual(
-      backupModels.map((model) => model.name).sort(),
+      backupModels
+        .map((model) => model.name)
+        .filter((name) => name !== "ChangeEvent" && name !== "ChangeCursor")
+        .sort(),
     );
     for (const model of backupModels) {
+      if (model.name === "ChangeEvent" || model.name === "ChangeCursor") continue;
       const entry = BACKUP_TABLES.find((item) => item.model === model.name);
       expect(entry?.table, model.name).toBe(model.dbName ?? model.name);
     }

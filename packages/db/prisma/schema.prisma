@@ -2219,6 +2219,32 @@ model AuditLog {
   @@map("audit_log")
 }
 
+/// A short-lived notice, numbered only once its transaction has committed (27-platform §6).
+model ChangeEvent {
+  id            String              @id
+  name          String
+  entity        String
+  entityId      String              @map("entity_id")
+  relatedId     String?             @map("related_id")
+  restricted    Boolean
+  transactionId Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()")) @map("transaction_id")
+  createdAt     DateTime            @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  position      BigInt?             @unique
+
+  @@unique([transactionId, name, entityId])
+  @@index([createdAt, id])
+  @@map("change_event")
+}
+
+/// The single feed's generation and the last position discarded by retention.
+model ChangeCursor {
+  id             Int    @id
+  generation     String
+  expiredThrough BigInt @default(0) @map("expired_through")
+
+  @@map("change_cursor")
+}
+
 /// 連携先 (27-platform §5.1): another system of the company that calls the API.
 model Integration {
   id        String   @id

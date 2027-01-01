@@ -243,31 +243,39 @@ defineOperation({
 
 本体で決まった変化が起きたら、**同じトランザクションの中で** 1 行残し、受け取る相手（連携先と、会社専用の部分）に渡す。
 
-- 書く場所は監査ログを書く所の 1 か所。1 件ずつの `appendAuditLog` と、取込・一括取消の `auditLog.createMany` を 1 つの関数にまとめ、`createMany` の直接の呼び出しを検査で止める。
-- 監査の行から外に出す変化を決める関数を 1 つ持つ。操作名だけでは決めず、変更の前後も見る。業務の関数ごとに書き足さない。
-- 1 つのトランザクションで、同じ対象の同じ変化は 1 行にする。登録と変更が同時なら登録だけを残す。
-- 受け取る相手がいなければ残さない。
-- 渡すのは、変化の ID・名前・対象の種類と ID・先方の番号・時刻だけ。名前や金額は入れない。受け取った側が API で今の値を読む。
-- 給与に関わる変化は、`payroll:read` のある連携先だけに渡す。
+- 監査の書き込みは `audit.ts` の `appendAuditLog` と `appendAuditLogs` に集める。ESLint で外からの `auditLog.create`・`createMany` を止める。業務の関数は監査の行を渡し、`changeOf(entry)` が以下の対応を決める。
+- 表の対象は原則 `entityId`。前後欄の「→」は `before` → `after`。対象 ID がない行、表にない操作、対象の種類が違う行は対象外。取引先の同じ値の再保存は変更に含めない。
 
-| 名前 | いつ |
-| --- | --- |
-| `partner.created` `partner.updated` | 取引先の登録・変更。統合されたときは、残った取引先の変更 |
-| `entry.posted` | 取引の登録。取消で作る反対仕訳は含めない |
-| `entry.voided` | 取引の取消。反対仕訳の ID を添える |
-| `invoice.issued` `invoice.voided` | 請求書の発行・取消 |
-| `invoice.payment_recorded` `invoice.payment_cancelled` | 入金の記録（一部の入金も）・入金の取消 |
-| `invoice.paid` | 残高が 0 になったとき |
-| `payable.registered` `payable.paid` | 支払予定の登録・支払 |
-| `attendance.closed` | 勤怠の締め |
-| `payroll.confirmed` | 給与の確定 |
+| entity | action | 前後の条件・対象 | 変化 |
+| --- | --- | --- | --- |
+| partner | partner.create | 登録後の取引先 | `partner.created` |
+| partner | partner.update / partner.activate / partner.deactivate | 設定・支払条件・個人区分・有効状態の変更 | `partner.updated` |
+| partner | partner.contact_update / partner.payment_settings_update | 変更項目 `after.fields` | `partner.updated` |
+| partner | partner.specified_contractor / partner.registry_check | 特定受託事業者の区分・登録情報の変更。照会結果の集計行は除く | `partner.updated` |
+| partner | partner.payer_name_add / partner.payer_name_remove | 振込名義の追加・削除 | `partner.updated` |
+| partner | partner.merge | 統合元から残った取引先 `after.targetId` へ | `partner.updated` |
+| journal_entry | journal_entry.post | `after.status = posted`、`kind = reversal` は除く | `entry.posted` |
+| journal_entry | journal_entry.void | `posted → voided`、単独・一括とも `after.reversalEntryId` を関連 ID にする | `entry.voided` |
+| invoice | invoice.issue | `draft → issued` | `invoice.issued` |
+| invoice | invoice.void | `issued / sent / paid → void` | `invoice.voided` |
+| invoice | invoice.pay | 入金の記録。入金前後の残高を `before.remaining`・`after.remaining` に記録 | `invoice.payment_recorded` |
+| invoice | invoice.pay | 上記に加えて残高が正 → 0 | `invoice.paid` |
+| invoice | invoice.cancel_payment | `payment.cancelledAt` が空 → 取消日時 | `invoice.payment_cancelled` |
+
+- 取引先の CSV 取込は個々の登録・変更を使い、`partner.csv_import` は集計だけ。統合の見送り、振込名義の使用日時の更新は対象外。訂正は取消と新規登録で知らせる。外部番号の設定・資産の保持、請求書の下書き・破棄・送付・送付取消・承認・集約・PDF 添付・メール試行は対象外。
+- 支払予定の `payable.register`・`payable.pay`、勤怠の `attendance_closing.close`、給与の `payroll_run.confirm`（賞与・年末調整を含む）は、対象を読める操作を追加する時に `payable.registered`・`payable.paid`・`attendance.closed`・`payroll.confirmed` を検討する。現段階では記録しない。
+- `change_event` は ID・変化名・対象と関連 ID・給与区分・`pg_current_xact_id()`（xid8）・作成時刻・未採番なら空の一意な bigint の番号を持つ。氏名・金額・メールは持たない。取引は `sourceKind = payroll` なら給与区分を立てる。
+- 外部連携が入で、有効な連携先に対象の読み取り権限（`partners:read`・`entries:read`・`invoices:read`、給与取引にはさらに `payroll:read`）がある場合だけ、監査と同じ SQL 文の `INSERT … SELECT … WHERE EXISTS` で記録する。一括もまとめて処理する。
+- 同じ取引内の変化名と対象 ID は一意。取引先の登録と変更は登録だけ。入金記録と完済は両方残す。
 
 受け取り方は 2 つ。
 
-1. **取りに来る**: `GET /api/v1/changes?after=`。外から呼べない社内のシステムは、こちらを使う。30 日分を残す。
-   - 並びの番号は、**確定した行にあとから振る**（読み出しと送信の前に、1 人ずつ順番に振る）。書き込みの途中の行に先に番号を付けると、後から確定した変化を飛ばすため。
-   - 30 日より前から再開しようとしたら 410 `cursor_expired` を返す。
-   - 始め方: 先に今の番号（`GET /api/v1/changes/latest`）を控え、一覧の API で全件を読み、控えた番号から受け取る。410 のときも同じ。
+1. **取りに来る**: `GET /api/v1/changes?after=&limit=`。読み取り権限が一つあれば呼べる。30 日分を残す。
+   - 読み出しと削除の前に、トランザクション単位の排他ロックで確定済みの未採番行を `created_at, id` 順にシーケンスで採番する。空になっても番号は戻さない。
+   - `after` は不透明な文字列。省略時は残っている最初から。1 回に調べる件数は既定 100、最大 100。現在の権限で読める行だけを `data` に返す。読めない行も含めて最後に調べた番号を `next` にし、次の行があれば `hasMore` を真にする。空でも `next` を返す。
+   - 各行は `id, name, entity, entityId, externalId, relatedId, occurredAt`。先方の番号はその連携先の現在の番号。統合先では取引先 API と同じ順で統合元の番号も探す。番号・関連 ID がなければ null。
+   - `GET /api/v1/changes/latest` は現在の `next` だけを返す。先にこれを控え、一覧の API で全件を読み、控えた番号から受け取る。
+   - 日次の `integration-responses` で 30 日を過ぎた行を消し、削除済みの最大番号を保持する。読み出しでも 30 日の境界を確認する。期限を過ぎた行の最大番号より前の番号、復元前の世代、現在より先の番号は 410 `cursor_expired` で始め直す。変化と採番状態は控えに含めず、復元時に世代を替える。
 2. **送る**: 連携先に送り先を登録する。[Standard Webhooks](https://www.standardwebhooks.com/) の形で署名する。
 
 送るときの決まり:

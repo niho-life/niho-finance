@@ -241,10 +241,26 @@ with open("trial-balance.csv", "w", encoding="utf-8-sig", newline="") as file:
         writer.writerow([row[key] for key in ("accountCode", "name", "opening", "debit", "credit", "closing")])
 ```
 
-## 5. 決まり
+## 5. 変わった物だけを取りに来る
+
+取引先・取引・請求書の登録や取消、入金があったときに、その種類と ID だけを順に受け取れます。毎回の全件の読み直しが要りません。
+
+1. はじめに `GET /api/v1/changes/latest` の `next` を控えてから、一覧の API で全件を読む。
+2. 定期的に `GET /api/v1/changes?after=<控えた値>` を呼び、`data` の `entity` と `entityId` で今の内容を読み直す。
+3. 処理が終わったら `next` を控え直す。`hasMore` が `true` の間は続けて呼ぶ。`data` が空でも `next` は控える。
+
+```sh
+curl -sS "$FINANCE_URL/api/v1/changes?after=$NEXT" -H "Authorization: Bearer $FINANCE_KEY"
+```
+
+- 出るのは、そのキーの「読み取り」の権限で読める物だけ。給与から作られた取引には、給与の「読み取り」も要る。
+- 残るのは 30 日分で、外部連携を使い始めた後の変化だけ。それより前から続けようとすると 410 `cursor_expired` になるので、1 からやり直す。
+- 名前（`name`）の一覧は [27 §6](../design/27-platform.md#6-変化の知らせ) にある。知らない名前は読み飛ばす。
+
+## 6. 決まり
 
 - 金額は円の整数、日付は `YYYY-MM-DD`、時刻は UTC。科目・税区分・セグメントは画面に出ているコードで送り、コードで返る。
-- 一覧は `limit`（最大 100）と `after`。応答の `next` を次の `after` に渡し、`null` になるまで続ける。
+- 一覧は `limit`（最大 100）と `after`。応答の `next` を次の `after` に渡し、`null` になるまで続ける（変化の一覧だけは §5 のとおり）。
 - 知らない項目は 400 で断る。変更では、送らない項目は変わらず、`null` を送ると消える。
 - 先方の番号（`externalId`）は半角の英数字と `. _ : -` で 100 文字まで。URL に載るので、氏名やメールアドレスを入れない。
 - 呼び出しは連携先ごとに 1 分 120 回まで。キーを間違えた要求が続くと、その送信元を 1 分止める。
@@ -271,6 +287,7 @@ with open("trial-balance.csv", "w", encoding="utf-8-sig", newline="") as file:
 | 409 | `idempotency_mismatch` | 新しい `Idempotency-Key` で送る |
 | 409 | `duplicate_external_id` | 同じ番号の物がある。`existingId` がその ID |
 | 409 | `period_closed`、`conflict` | 締めた期間の日付、すでにある内容を確かめる |
+| 410 | `cursor_expired` | §5 の 1 からやり直す |
 | 413、415 | `payload_too_large`、`unsupported_media_type` | 本文を 1 MB までの JSON にする |
 | 422 | `rejected` | `detail` のとおりに直す |
 | 429 | `rate_limited` | `Retry-After` の秒数を待ち、同じキーで送る |

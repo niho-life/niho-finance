@@ -1516,7 +1516,13 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       before: { status: "draft", issueDate: "2051-10-06" },
       after: { number: result.number, status: "issued", journalEntryId: result.journalEntryId },
     });
-    expect(history[4]?.after).toMatchObject({ amount: "50000", fee: "0", paidOn: "2051-10-20" });
+    expect(history[4]?.before).toMatchObject({ remaining: String(result.total) });
+    expect(history[4]?.after).toMatchObject({
+      amount: "50000",
+      fee: "0",
+      paidOn: "2051-10-20",
+      remaining: String(result.total - 50_000n),
+    });
 
     const quote = await createInvoiceDraft(prisma, draftInput({ docType: "quote" }), options);
     const names = await describeAuditTargets(prisma, [

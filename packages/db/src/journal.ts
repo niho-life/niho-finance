@@ -19,7 +19,7 @@ import {
   type ValidationContext,
 } from "@niho-finance/ledger";
 import type { FiscalYear, Prisma, PrismaClient } from "./prisma";
-import { appendAuditLog, auditLogData, type AuditEntry } from "./audit";
+import { appendAuditLog, appendAuditLogs } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
@@ -320,7 +320,7 @@ export async function voidJournalEntryInTransaction(
     entity: "journal_entry",
     entityId: entryId,
     before: headerOf(original),
-    after: headerOf(voided),
+    after: { ...headerOf(voided), reversalEntryId: reversal.id },
     reason,
   });
   return { voided, reversal };
@@ -619,7 +619,7 @@ export async function postJournalEntriesInTransaction(
   reason?: string,
 ) {
   const entries = await insertEntries(tx, fiscalYear, inputs, actor);
-  await appendEntryLogs(
+  await appendAuditLogs(
     tx,
     entries.map((entry) => ({
       actor,
@@ -631,10 +631,6 @@ export async function postJournalEntriesInTransaction(
     })),
   );
   return entries;
-}
-
-async function appendEntryLogs(tx: Tx, logs: AuditEntry[]) {
-  await insertChunks(logs, (data) => tx.auditLog.createMany({ data: data.map(auditLogData) }));
 }
 
 export async function voidJournalEntriesInTransaction(
@@ -653,15 +649,15 @@ export async function voidJournalEntriesInTransaction(
     where: { id: { in: originals.map((entry) => entry.id) } },
     data: change,
   });
-  await appendEntryLogs(
+  await appendAuditLogs(
     tx,
-    originals.map((original) => ({
+    originals.map((original, index) => ({
       actor,
       action: "journal_entry.void",
       entity: "journal_entry",
       entityId: original.id,
       before: headerOf(original),
-      after: { ...headerOf(original), ...change },
+      after: { ...headerOf(original), ...change, reversalEntryId: reversals[index]!.id },
       reason,
     })),
   );
