@@ -16,6 +16,7 @@ import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 
 import { CHAT_SERVICES } from "./chat/services";
+import { manifest } from "@/.own/runtime";
 import { featureSettings } from "./feature-settings";
 
 export const metadata: Metadata = { title: "設定" };
@@ -44,6 +45,9 @@ export default async function SettingsPage() {
   );
   const visible = featureSettings(features, user.state !== "unregistered" && user.role === "owner");
   const sections = [
+    ...(manifest && user.state !== "unregistered" && user.role === "owner"
+      ? [{ label: "会社専用の部分", href: "/settings/own", summary: manifest.version }]
+      : []),
     {
       label: "使う機能",
       href: "/settings/features",

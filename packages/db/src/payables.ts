@@ -76,7 +76,7 @@ import type {
   RecordedExpensePaymentMethod,
   RecordedExpenseRow,
 } from "./expenses";
-import { isPayrollEntry, payrollEntryWhere } from "./payroll-privacy";
+import { isPayrollPayable, payrollEntryWhere } from "./payroll-privacy";
 import { buildReadingProposal } from "./reading";
 import { linkDocument, updateDocument } from "./documents";
 import {
@@ -750,15 +750,6 @@ export async function payablesForApi(
 }
 
 /** Registered from 給与, or its document also belongs to an entry of 給与. */
-function isPayrollPayable({ row }: LoadedPayable) {
-  return (
-    isPayrollEntry(row.payableEntry) ||
-    row.links.some((link) =>
-      isPayrollEntry(link.journalEntry ?? link.walletTransaction?.journalEntry ?? null),
-    )
-  );
-}
-
 /** What the audit row of a payable says for the change feed: without 給与 access it is not told. */
 function payrollSource(payable: LoadedPayable | null) {
   return payable && isPayrollPayable(payable) ? payrollEntryWhere : {};

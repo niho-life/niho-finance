@@ -15,7 +15,7 @@ import {
   sectionTabs,
   type NavFeatures,
 } from "./nav-items";
-import { isActiveItem } from "./nav-paths";
+import { isActiveItem, type NavItem } from "./nav-paths";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
 import { features as declarations } from "@/features";
@@ -59,6 +59,7 @@ export function AppShell({
   fiscalYearNo,
   pendingCount = 0,
   viewer = false,
+  own = [],
   features,
   account = null,
   signOut = false,
@@ -69,6 +70,7 @@ export function AppShell({
   fiscalYearNo: number | null;
   pendingCount?: number;
   viewer?: boolean;
+  own?: readonly NavItem[];
   features: NavFeatures;
   account?: AccountNavIdentity | null;
   signOut?: boolean;
@@ -77,11 +79,13 @@ export function AppShell({
   const { name, logo, color } = branding;
   const CreateMenu = declarations.find((feature) => feature.CreateMenu)?.CreateMenu;
   const SearchLauncher = declarations.find((feature) => feature.SearchLauncher)?.SearchLauncher;
-  const items = itemsInUse(viewer ? VIEWER_NAV_ITEMS : NAV_ITEMS, features);
+  const standard = itemsInUse(viewer ? VIEWER_NAV_ITEMS : NAV_ITEMS, features);
+  const items = [...standard, ...own];
+  const morePaths = own.length ? [...MORE_PATHS, "/own"] : MORE_PATHS;
   const ownTabs = viewer ? [] : sectionTabs(features);
   const sections = ownTabs.length > 0;
   const tabs = viewer
-    ? items
+    ? standard
     : sections
       ? ownTabs
       : BOTTOM_TAB_ITEMS.flatMap((item) =>
@@ -124,8 +128,8 @@ export function AppShell({
         sections={sections}
         morePaths={
           sections
-            ? MORE_PATHS.filter((path) => !tabs.some((item) => isActiveItem(path, item)))
-            : [...MORE_PATHS, ...(!features.books && EVIDENCE_NAV ? [EVIDENCE_NAV.href] : [])]
+            ? morePaths.filter((path) => !tabs.some((item) => isActiveItem(path, item)))
+            : [...morePaths, ...(!features.books && EVIDENCE_NAV ? [EVIDENCE_NAV.href] : [])]
         }
         booksEnabled={features.books !== false}
         signOut={signOut}

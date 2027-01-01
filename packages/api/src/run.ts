@@ -64,8 +64,43 @@ export interface OperationUser {
   role: UserRole;
   payrollAccess?: boolean;
   payrollOnly?: boolean;
+  change?: boolean;
 }
 
+export function changeUser(payroll: boolean): OperationUser {
+  return {
+    email: integrationActor(OWN_INTEGRATION_ID),
+    role: "owner",
+    payrollAccess: payroll,
+    change: true,
+  };
+}
+export async function runChangeOperation(
+  db: Db,
+  allow: readonly string[],
+  payroll: boolean,
+  changeId: string,
+  name: string,
+  input: unknown,
+  key: string | null,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const operation = OPERATION_GROUPS.flatMap((group) => group.operations).find(
+    (item) => item.name === name,
+  );
+  if (
+    !operation ||
+    operation.scope === null ||
+    !allow.includes(name) ||
+    (!payroll && operation.access === "payroll")
+  )
+    throw new ApiError("insufficient_scope", "この操作を行う権限がありません");
+  if (operation.method !== "GET" && !key)
+    throw new ApiError("invalid_request", "キーを指定してください");
+  const user = changeUser(payroll);
+  return runUserOperation(db, user, name, input, key ? `change:${changeId}:${key}` : null, signal);
+}
 export async function runUserOperation(
   db: Db,
   user: OperationUser,
@@ -86,7 +121,10 @@ export async function runUserOperation(
       actor: user.email,
       integrationId: OWN_INTEGRATION_ID,
       // What their screens show them: 従業員名簿 has the emails, 給与 needs its own access.
-      scopes: ["employees:read", ...(canHandlePayroll(user) ? ["payroll:read"] : [])],
+      scopes: [
+        "employees:read",
+        ...(canHandlePayroll(user) && (!user.change || user.payrollAccess) ? ["payroll:read"] : []),
+      ],
       now: new Date(),
     },
     () => input,
@@ -140,6 +178,7 @@ async function perform(
   const claim = {
     integrationId,
     idempotencyKey: idempotencyKey!,
+    change: user?.change === true,
     operation: operation.name,
     requestSha256: requestSha256(operation, raw),
   };
@@ -206,12 +245,13 @@ function write(
   operation: WriteOperation,
   input: Record<string, unknown>,
   context: OperationContext,
-  claim: Parameters<typeof claimIntegrationRequest>[1],
+  claim: Parameters<typeof claimIntegrationRequest>[1] & { change: boolean },
   prepared: unknown,
   signal?: AbortSignal,
 ): Promise<OperationResult> {
   return runInTransaction(db, async (tx) => {
-    const result = await claimIntegrationRequest(tx, claim);
+    const { change: _, ...request } = claim;
+    const result = await claimIntegrationRequest(tx, request);
     if ("earlier" in result) return replay(operation, claim, result.earlier);
     signal?.throwIfAborted();
     const body = checkedOutput(operation, await operation.run(tx, input, context, prepared)) as {
@@ -284,7 +324,7 @@ function sorted(value: unknown): unknown {
 
 function replay(
   operation: WriteOperation,
-  claim: Parameters<typeof claimIntegrationRequest>[1],
+  claim: Parameters<typeof claimIntegrationRequest>[1] & { change: boolean },
   earlier: Extract<
     Awaited<ReturnType<typeof claimIntegrationRequest>>,
     { earlier: unknown }
@@ -297,7 +337,7 @@ function replay(
       "この Idempotency-Key は別の要求で使われています。新しいキーで送ってください",
     );
   }
-  if (claim.integrationId === OWN_INTEGRATION_ID && response === null)
+  if (claim.integrationId === OWN_INTEGRATION_ID && response === null && !claim.change)
     throw new ApiError(
       "conflict",
       "保存した応答の期限が過ぎました。登録済みの内容を確認してください",
