@@ -1,3 +1,15 @@
+import type { AccountGroup, JournalEntryInput, Money } from "@niho-finance/ledger";
+import type { ActorOptions } from "../actor-types";
+import type { StoredJournalEntry, PostedSimpleEntry } from "../journal-types";
+import type { FiscalYear } from "../prisma";
+import type { ExpenseClaimSubmitInput } from "../schemas/expenses";
+import type { SimpleEntryFormInput } from "../schemas/entries";
+import type { expenseScheduleSchema } from "../schemas/schedules";
+import type { ReopenStatementInput } from "../schemas/statements";
+import type { ReopenResult } from "../reopen-result";
+import type { OutgoingAllocation, WithdrawalPayment } from "../outgoing-allocations";
+import type { z } from "zod";
+import type { TransferSource } from "../transfer-types";
 import type { BackupTrialBalance } from "../backup";
 import type { InvoiceListRow } from "../invoice-types";
 import type { SeedResult } from "../seed";
@@ -9,6 +21,106 @@ import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
 
 export interface Feature {
+  accountEtaxCode?: (db: Db, group: AccountGroup, code: string | null) => Promise<string | null>;
+  partnerInvoices?: (db: Db, partnerId: string) => Promise<number>;
+  payableNotices?: {
+    list(
+      db: Db,
+      today: CalendarDate,
+    ): Promise<
+      {
+        kind: "document";
+        id: string;
+        partnerId: string;
+        partnerName: string;
+        title: string;
+        due: CalendarDate | null;
+        amount: Money;
+      }[]
+    >;
+    values(
+      db: Db,
+      id: string,
+      today: CalendarDate,
+    ): Promise<{
+      partnerId: string;
+      title: string;
+      due: CalendarDate | null;
+      gross: Money;
+      withheld: Money;
+    } | null>;
+  };
+  bookExpenses?: {
+    postSimpleEntryWithDocument(
+      db: Db,
+      input: SimpleEntryFormInput,
+      documentId: string,
+      options: ActorOptions,
+    ): Promise<PostedSimpleEntry>;
+    postExpensePayment(
+      tx: Tx,
+      year: FiscalYear,
+      input: JournalEntryInput,
+      schedules: readonly {
+        schedule?: z.output<typeof expenseScheduleSchema> | undefined;
+        accountId: string;
+        taxCategoryCode: string;
+        subAccountId?: string | null;
+      }[],
+      options: ActorOptions,
+    ): Promise<StoredJournalEntry>;
+    postExpenseWithAssetDecision(
+      db: Db,
+      input: SimpleEntryFormInput,
+      value: unknown,
+      options: ActorOptions & { documentId?: string },
+    ): Promise<PostedSimpleEntry>;
+    voidFixedAsset(
+      db: Db,
+      id: string,
+      input: { reason: string },
+      options: ActorOptions,
+    ): Promise<unknown>;
+    cancelExpenseWait(db: Db, id: string, reason: string, options: ActorOptions): Promise<void>;
+    submitExpenseClaimForWait(
+      db: Db,
+      reference: { id: string; updatedAt: string },
+      input: ExpenseClaimSubmitInput,
+      options: ActorOptions,
+    ): Promise<{ id: string; no: number }>;
+  };
+  statements?: {
+    cancelDepositAllocation(
+      tx: Tx,
+      journalEntryId: string,
+      options: ActorOptions,
+    ): Promise<boolean>;
+    lockOutgoingAllocations(
+      tx: Tx,
+      statementId: string,
+      entryId?: string,
+    ): Promise<OutgoingAllocation[]>;
+    cancelOutgoingAllocations(
+      tx: Tx,
+      targets: OutgoingAllocation[],
+      reason: string,
+      options: ActorOptions,
+    ): Promise<Map<string, { id: string; no: number; entryDate: CalendarDate }>>;
+    withdrawalPayments(db: Db, ids: string[]): Promise<Map<string, WithdrawalPayment[]>>;
+    settleWalletTransactionWithEntry(
+      tx: Tx,
+      lineId: string,
+      entryId: string,
+      options: ActorOptions,
+    ): Promise<void>;
+    reopenWalletTransaction(
+      db: Db,
+      id: string,
+      input: ReopenStatementInput,
+      options: ActorOptions & { payrollDetail?: boolean },
+    ): Promise<ReopenResult>;
+  };
+  transferSources?: readonly TransferSource[];
   keys?: readonly CompanyFeatureKey[];
   connectedWalletLabel?: string;
   /** What a restore must reproduce (`trial-balance.json`). */

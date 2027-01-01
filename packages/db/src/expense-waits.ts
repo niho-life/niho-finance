@@ -1,11 +1,10 @@
+import { requireBookExpenses } from "./book-expenses";
 /** Expenses paid from a company bank/card wallet whose statement has not arrived yet (11 §4.2). */
 import { daysBetween, type CalendarDate } from "@niho-finance/ledger";
 import type { ExpenseWait, Prisma } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { lockAvailableEvidence, voidJournalEntryWithOpenDate } from "./entries";
-import { postExpenseWithAssetDecision } from "./fixed-asset-expenses";
-import { voidFixedAsset } from "./fixed-assets";
 import { submitExpenseClaim } from "./expenses";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -14,15 +13,10 @@ import {
   reopenWalletTransaction,
   settleWalletTransactionWithEntry,
 } from "./statement-settlement";
-import {
-  expenseClaimSubmitSchema,
-  expenseEntrySchema,
-  expenseAssetDecisionSchema,
-  type ExpenseAssetDecision,
-  type ExpenseScheduleInput,
-  type ExpenseClaimSubmitInput,
-  type SimpleEntryFormInput,
-} from "./schemas";
+import { expenseClaimSubmitSchema, type ExpenseClaimSubmitInput } from "./schemas/expenses";
+import { expenseEntrySchema, type SimpleEntryFormInput } from "./schemas/entries";
+import { expenseAssetDecisionSchema, type ExpenseAssetDecision } from "./schemas/assets";
+import { type ExpenseScheduleInput } from "./schemas/schedules";
 import { runInTransaction, type Tx } from "./transaction";
 
 const waitSelect = {
@@ -583,7 +577,7 @@ export async function registerExpenseWaitFromStatement(
       dueDate: "",
       documentId: wait.documentId ?? "",
     } as SimpleEntryFormInput;
-    const posted = await postExpenseWithAssetDecision(
+    const posted = await requireBookExpenses().postExpenseWithAssetDecision(
       tx,
       entryInput,
       formData.assetDecision,
@@ -772,7 +766,12 @@ export async function recordExpenseWait(
           });
         }
       }
-      return postExpenseWithAssetDecision(tx, input, options.assetDecision, options);
+      return requireBookExpenses().postExpenseWithAssetDecision(
+        tx,
+        input,
+        options.assetDecision,
+        options,
+      );
     },
   );
 }
@@ -835,7 +834,12 @@ export async function undoExpenseWaitMatch(
         select: { id: true },
       });
       for (const asset of assets)
-        await voidFixedAsset(tx, asset.id, { reason: "登録直後の取消" }, options);
+        await requireBookExpenses().voidFixedAsset(
+          tx,
+          asset.id,
+          { reason: "登録直後の取消" },
+          options,
+        );
     }
     await voidJournalEntryWithOpenDate(
       tx,

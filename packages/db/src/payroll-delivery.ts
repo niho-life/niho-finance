@@ -18,7 +18,7 @@ import {
 import { getPayrollSettings } from "./payroll-settings-read";
 import { loadPayslip, toStoredRun } from "./payroll";
 import type { PayrollDeliveryKind, Prisma } from "./prisma";
-import { idField, requiredDate } from "./schemas";
+import { idField, requiredDate } from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const recipientFields = {

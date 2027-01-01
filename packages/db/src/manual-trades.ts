@@ -1,3 +1,4 @@
+import { requireStatements, withdrawalPayments } from "./book-statements";
 import { queueChatEvent } from "./chat";
 import {
   buildPayablePaymentEntry,
@@ -17,7 +18,7 @@ import type {
 } from "./expenses";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { carriedTradeCutoff } from "./carried-trades";
+import { carriedTradeCutoff } from "./carried-cutoff";
 import { tradeOrigin } from "./trade-origin";
 import { runInTransaction, type Tx } from "./transaction";
 
@@ -231,9 +232,7 @@ export async function getManualOpenTrade(db: Db, id: string) {
     },
   });
   if (!item) return null;
-  const groups = await (
-    await import("./statement-deposits")
-  ).withdrawalPayments(
+  const groups = await withdrawalPayments(
     db,
     item.settlements.flatMap((row) =>
       row.statementLineId && row.journalEntry.depositAllocation && !row.reversalEntry
@@ -455,14 +454,12 @@ export function cancelManualTradeSettlement(
     const allocation = settlement.journalEntry.depositAllocation;
     if (!allocation || allocation.statement.amount >= 0n)
       throw new SettingsError("明細と結び付いた入出金です。明細の画面で未処理に戻してください");
-    const { lockOutgoingAllocations, cancelOutgoingAllocations } =
-      await import("./statement-deposits");
-    const targets = await lockOutgoingAllocations(
+    const targets = await requireStatements().lockOutgoingAllocations(
       tx,
       settlement.statementLineId,
       settlement.journalEntryId,
     );
-    await cancelOutgoingAllocations(tx, targets, reason, options);
+    await requireStatements().cancelOutgoingAllocations(tx, targets, reason, options);
     const cancelled = await tx.manualOpenTradeSettlement.findUniqueOrThrow({
       where: { id },
       include: { trade: { select: { balance: true } } },

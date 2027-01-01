@@ -20,7 +20,7 @@ import type { InvoiceRegistrationStatus, Partner, Prisma } from "./prisma";
 import { recordApiUsage } from "./api-usage";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
-import { partnerRegistryCheckSchema } from "./schemas";
+import { partnerRegistryCheckSchema } from "./schemas/reading";
 import type { WriteOptions } from "./settings";
 import { runInTransaction } from "./transaction";
 

@@ -1,3 +1,4 @@
+import { requireBookExpenses } from "./book-expenses";
 /**
  * 仮置きと取り消し (13-documents §4.2). A photo from the screens stays staged until something uses it;
  * the database triggers move it to `keeping` in the transaction that uses it, so nothing here asks
@@ -12,7 +13,6 @@ import { DOCUMENT_CONTENT_FIELDS } from "./document-content";
 import { voidDocument } from "./documents";
 import { getJournalEntryDetail, voidJournalEntryWithOpenDate } from "./entries";
 import { SettingsError } from "./errors";
-import { cancelExpenseWait } from "./expense-waits";
 import { ACTIVE_PAYMENT_REQUESTS } from "./payment-request-identity";
 import type { WriteOptions } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
@@ -373,7 +373,7 @@ export async function cancelRecordedEvidence(
     if (target.kind === "entry") {
       await voidJournalEntryWithOpenDate(tx, target.id, { reason: input.reason }, options);
     } else {
-      await cancelExpenseWait(tx, target.id, input.reason, options);
+      await requireBookExpenses().cancelExpenseWait(tx, target.id, input.reason, options);
     }
     await voidDocument(tx, { id: target.documentId, reason: input.reason }, options);
     return target;

@@ -1,5 +1,6 @@
+import { carriedTradeCutoff } from "./carried-cutoff";
+export { carriedTradeCutoff } from "./carried-cutoff";
 import {
-  addDays,
   displayDate,
   formatYen,
   isCalendarDate,
@@ -41,20 +42,6 @@ const active = { journalEntryId: null, cancelEntryId: null, voidedAt: null };
 export async function assertNoCarriedTrades(tx: Tx) {
   if (await tx.manualOpenTrade.count({ where: active }))
     throw new SettingsError("売掛金・買掛金の引き継ぎがあります。先に取り消してください");
-}
-
-export async function carriedTradeCutoff(db: Db) {
-  const [registered, first] = await Promise.all([
-    db.journalImport.findFirst({ where: { status: "registered" }, select: { throughDate: true } }),
-    db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { startDate: true } }),
-  ]);
-  if (!first) throw new SettingsError("最初の期がまだありません。初期設定から作ってください");
-  const start = fromDbDate(first.startDate);
-  return {
-    start,
-    date: registered ? fromDbDate(registered.throughDate) : addDays(start, -1),
-    imported: !!registered,
-  };
 }
 
 async function loadBook(db: Db) {

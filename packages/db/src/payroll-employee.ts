@@ -12,7 +12,7 @@ import { SettingsError } from "./errors";
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import type { Employee } from "./prisma";
-import type { ParsedEmployeeInput } from "./schemas";
+import type { ParsedEmployeeInput } from "./schemas/payroll";
 
 export interface EmployeeRecord extends Commuting {
   shortTime: ShortTimeCategory;

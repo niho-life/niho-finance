@@ -29,9 +29,8 @@ import { showProxyExpenseClaim } from "@/lib/expense-claim-action";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, walletLabel } from "@/lib/format";
 import { TransferSelection } from "../payables/transfers/selection";
-import { manualTradeHref } from "../_manual-trades/view";
-import { SupplierDocumentsPage } from "./_components/supplier-documents-page";
-import { ExpenseDocumentTabs } from "./_components/expense-document-tabs";
+import { manualTradeHref } from "../_manual-trades/href";
+import { features as appFeatures } from "@/features";
 import { ExpenseQueueFilter } from "./_components/expense-queue-filter";
 import { ExpenseQueueNav, type ExpenseQueueCounts } from "./_components/expense-queue-nav";
 import { ExpenseQueueTable, type ExpenseQueueTableRow } from "./_components/expense-queue-table";
@@ -209,8 +208,9 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
   const params = await searchParams;
   const legacyHref = legacyExpenseQueueHref(params);
   if (legacyHref) redirect(legacyHref);
-  if (params.type === "purchase-order" || params.type === "payment-notice") {
-    return <SupplierDocumentsPage type={params.type} params={params} />;
+  const documents = appFeatures.find((feature) => feature.supplierDocuments)?.supplierDocuments;
+  if (documents && (params.type === "purchase-order" || params.type === "payment-notice")) {
+    return <documents.SupplierDocumentsPage type={params.type} params={params} />;
   }
 
   const features = await loadCompanyFeatures();
@@ -560,7 +560,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
         }
       />
 
-      <ExpenseDocumentTabs active="payments" />
+      {documents && <documents.ExpenseDocumentTabs active="payments" />}
       {pendingReports.length > 0 ? (
         <section className="mb-4 rounded-lg border border-border p-3">
           <h2 className="font-bold">承認待ち（ほかの承認者）</h2>

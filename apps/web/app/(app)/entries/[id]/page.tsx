@@ -29,7 +29,7 @@ import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatDateTime } from "@/lib/format";
 import { CommentPanel } from "../../_comments/comment-panel";
-import { manualTradeHref } from "../../_manual-trades/view";
+import { manualTradeHref } from "../../_manual-trades/href";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
 import { entryCorrectionHref, reportReturnHref } from "../../reports/_lib/links";
 import { newSaleReceiptHref, receiptDetailHref } from "../../sales/receipt-links";

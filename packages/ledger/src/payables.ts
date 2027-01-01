@@ -32,7 +32,7 @@ import {
   type SimpleEntryContext,
   type TaxSplit,
 } from "./simple-entry";
-import { descriptionKey, partnerNameKey } from "./suggest";
+import { descriptionKey, partnerNameKey } from "./description-key";
 import type {
   EntryKind,
   EntryStatus,

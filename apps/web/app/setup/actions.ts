@@ -1,6 +1,9 @@
 "use server";
+import { features } from "@/features";
+import { toOpeningPreviewView, type OpeningPreviewView } from "@/lib/opening-view";
 
 import {
+  getPrismaClient,
   booksEnabled,
   runInTransaction,
   proposeExternalFiscalYear,
@@ -11,27 +14,19 @@ import {
   ensureFiscalYears,
   createWallets,
   getCompany,
-  getPrismaClient,
-  postOpeningEntries,
-  previewOpeningEntries,
   skipSetupStep,
   type OpeningInput,
   type WalletCreateInput,
 } from "@niho-finance/db";
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { attempt } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
-import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
-import { toOpeningPreviewView, type OpeningPreviewView } from "@/lib/opening-view";
-import { stepHref, type WizardStep } from "./steps";
 
-/*
- * Server Actions of the setup wizard. Each step saves, then moves on with a redirect, so that
- * reopening /setup resumes from the database state. Failures come back as `{ ok: false }`.
- */
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { actor } from "@/lib/actor";
+import { stepHref, type WizardStep } from "./steps";
 
 const prisma = () => getPrismaClient();
 const by = async () => ({ actor: await actor() });
@@ -71,6 +66,34 @@ export async function startWithoutBooks(form: FormData): Promise<ActionResult> {
   goTo("wallets");
 }
 
+const walletRowsSchema = z.array(z.record(z.string(), z.string())).max(20);
+
+/** Step 4: the wallets checked in the list, in one transaction. */
+export async function createWalletsAction(rows: unknown): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const result = await attempt(async () =>
+    createWallets(prisma(), walletRowsSchema.parse(rows) as WalletCreateInput[], await by()),
+  );
+  if (!result.ok) return result;
+  goTo((await booksEnabled(prisma())) ? "opening" : "complete");
+}
+
+/** 「あとで」 on Step 4 or 5 (done later from the settings or the home). */
+export async function skipWalletsAction(): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const result = await attempt(async () => skipSetupStep(prisma(), "wallets", await by()));
+  if (!result.ok) return result;
+  goTo((await booksEnabled(prisma())) ? "opening" : "complete");
+}
+
+function requireBookSetup() {
+  const setup = features.find((feature) => feature.bookSetup)?.bookSetup;
+  if (!setup) throw new SettingsError("帳簿を入にしてください");
+  return setup;
+}
+
 /** Step 2: creates the first fiscal year of the book. */
 export async function createFirstFiscalYearAction(values: {
   endDate: string;
@@ -107,28 +130,6 @@ export async function bootstrapStandardDataAction(): Promise<ActionResult> {
   goTo("wallets");
 }
 
-const walletRowsSchema = z.array(z.record(z.string(), z.string())).max(20);
-
-/** Step 4: the wallets checked in the list, in one transaction. */
-export async function createWalletsAction(rows: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("owner");
-  if (denied) return denied;
-  const result = await attempt(async () =>
-    createWallets(prisma(), walletRowsSchema.parse(rows) as WalletCreateInput[], await by()),
-  );
-  if (!result.ok) return result;
-  goTo((await booksEnabled(prisma())) ? "opening" : "complete");
-}
-
-/** 「あとで」 on Step 4 or 5 (done later from the settings or the home). */
-export async function skipWalletsAction(): Promise<ActionResult> {
-  const denied = await authorizeAction("owner");
-  if (denied) return denied;
-  const result = await attempt(async () => skipSetupStep(prisma(), "wallets", await by()));
-  if (!result.ok) return result;
-  goTo((await booksEnabled(prisma())) ? "opening" : "complete");
-}
-
 export async function skipOpeningAction(): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
@@ -145,7 +146,7 @@ export async function previewOpeningAction(
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   if (!(await booksEnabled(prisma()))) goTo("wallets");
-  const result = await attempt(() => previewOpeningEntries(prisma(), input));
+  const result = await attempt(() => requireBookSetup().previewOpeningEntries(prisma(), input));
   return result.ok ? { ok: true, data: toOpeningPreviewView(result.data) } : result;
 }
 
@@ -154,7 +155,9 @@ export async function postOpeningAction(input: OpeningInput): Promise<ActionResu
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   if (!(await booksEnabled(prisma()))) goTo("wallets");
-  const result = await attempt(async () => postOpeningEntries(prisma(), input, await by()));
+  const result = await attempt(async () =>
+    requireBookSetup().postOpeningEntries(prisma(), input, await by()),
+  );
   if (!result.ok) return result;
   goTo("complete");
 }

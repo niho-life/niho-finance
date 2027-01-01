@@ -61,7 +61,7 @@ import {
   bankWalletInputSchema,
   type BankAccountChoiceInput,
   type BankWalletInput,
-} from "./schemas";
+} from "./schemas/imports";
 import type { WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 

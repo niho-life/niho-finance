@@ -21,10 +21,9 @@ import {
 import {
   billingSettingsSchema,
   type BillingSettingsInput,
-  partnerCreateSchema,
   partnerPaymentTermsSchema,
-  type PartnerCreateInput,
-} from "./schemas";
+} from "./schemas/payables";
+import { partnerCreateSchema, type PartnerCreateInput } from "./schemas/settings";
 import { createPartner, listPartners, updatePartner } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 

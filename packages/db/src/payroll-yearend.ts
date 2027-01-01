@@ -148,8 +148,8 @@ import {
   type PayrollSchedulePreviewRow,
   type StoredRun,
 } from "./payroll";
+import { partnerIndividualSchema, type PartnerIndividualInput } from "./schemas/partners";
 import {
-  partnerIndividualSchema,
   payrollBonusRunSchema,
   yearEndConfirmSchema,
   yearEndDeclarationSaveSchema,
@@ -157,13 +157,12 @@ import {
   yearEndSnapshotInputSchema,
   yearEndStatementSaveSchema,
   type ParsedPayrollBonusRun,
-  type PartnerIndividualInput,
   type PayrollBonusRunInput,
   type YearEndConfirmInput,
   type YearEndDeclarationFormInput,
   type YearEndDeclarationSaveInput,
   type YearEndStatementSaveInput,
-} from "./schemas";
+} from "./schemas/payroll";
 import { lockSettings, runInTransaction } from "./transaction";
 import {
   loadPriorPay,

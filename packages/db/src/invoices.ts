@@ -1,3 +1,6 @@
+import { stableJson, isRecord } from "./stable-json";
+export { stableJson } from "./stable-json";
+import { requireStatements, cancelStatementDeposit } from "./book-statements";
 /**
  * 請求 (18-invoicing): 見積書・納品書・請求書. A draft is saved with its totals per tax rate (one
  * rounding per rate, 18 §3); issuing gives the number under a per-type advisory lock, copies the
@@ -94,7 +97,6 @@ import {
 import { assertNoDocumentMailSchedule } from "./document-mail-schedules";
 import { listDocumentPresets } from "./document-presets";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { cancelDepositAllocation } from "./statement-deposits";
 import { linkDocument } from "./documents";
 import {
   loadSimpleEntryContext,
@@ -107,14 +109,11 @@ import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import {
   cancelInvoicePaymentSchema,
-  invoiceBuildingNameSchema,
   invoiceDraftSchema,
   invoiceDraftUpdateSchema,
   invoicePaymentSchema,
   invoiceSendSchema,
   invoiceSettingsSchema,
-  billingSettingsSchema,
-  type BillingSettingsInput,
   invoiceVoidSchema,
   type CancelInvoicePaymentInput,
   type InvoiceBankAccount,
@@ -128,9 +127,10 @@ import {
   type InvoiceVoidInput,
   type ParsedInvoiceDraft,
   type ParsedInvoiceDocumentLine,
-} from "./schemas";
+} from "./schemas/invoicing";
+export { updateInvoiceBuildingName } from "./invoice-building";
+import { billingSettingsSchema, type BillingSettingsInput } from "./schemas/payables";
 import { requireCompanyRow } from "./settings-read";
-import { settleWalletTransactionWithEntry } from "./statement-settlement";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -280,26 +280,6 @@ export interface InvoiceRecipientSnapshot {
 /** Internal (recurring invoices and receipts): the JSON of a column. */
 export function json(value: unknown): Prisma.InputJsonValue {
   return toAuditJson(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** JSON with sorted keys: jsonb does not keep the key order, so compare through this. */
-export function stableJson(value: unknown): string {
-  const sort = (item: unknown): unknown => {
-    if (Array.isArray(item)) return item.map(sort);
-    if (item instanceof Date) return item.toISOString();
-    if (typeof item === "bigint") return item.toString();
-    if (!isRecord(item)) return item;
-    return Object.fromEntries(
-      Object.keys(item)
-        .sort()
-        .map((key) => [key, sort(item[key])]),
-    );
-  };
-  return JSON.stringify(sort(value) ?? null);
 }
 
 export function readLines(value: Prisma.JsonValue): StoredInvoiceLine[] {
@@ -3578,7 +3558,12 @@ export async function recordInvoicePayment(
       options,
     );
     if (statementLineId) {
-      await settleWalletTransactionWithEntry(tx, statementLineId, result.journalEntryId, options);
+      await requireStatements().settleWalletTransactionWithEntry(
+        tx,
+        statementLineId,
+        result.journalEntryId,
+        options,
+      );
       const line = await tx.walletTransaction.findUniqueOrThrow({
         where: { id: statementLineId },
         select: { counterpartyRaw: true, descriptionRaw: true },
@@ -3801,7 +3786,7 @@ export async function cancelInvoicePayment(
     }
 
     const cancelledAllocation = line
-      ? await cancelDepositAllocation(tx, payment.journalEntryId, options)
+      ? await cancelStatementDeposit(tx, payment.journalEntryId, options)
       : false;
     if (
       !cancelledAllocation &&
@@ -3911,31 +3896,6 @@ export async function attachInvoicePdf(
 // ---------------------------------------------------------------------------
 // Writes: 請求の設定 (18 §10)
 // ---------------------------------------------------------------------------
-
-export async function updateInvoiceBuildingName(
-  db: Db,
-  input: unknown,
-  options: ActorOptions,
-): Promise<void> {
-  const { buildingName } = invoiceBuildingNameSchema.parse(input);
-  await runInTransaction(db, async (tx) => {
-    await lockSettings(tx, "company");
-    const company = await requireCompanyRow(tx);
-    if (company.invoiceBuildingName === buildingName) return;
-    await tx.company.update({
-      where: { id: company.id },
-      data: { invoiceBuildingName: buildingName },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "company.update",
-      entity: "company",
-      entityId: company.id,
-      before: { invoiceBuildingName: company.invoiceBuildingName },
-      after: { invoiceBuildingName: buildingName },
-    });
-  });
-}
 
 export async function updateInvoiceLogo(db: Db, png: Uint8Array | null, options: ActorOptions) {
   const logo = png ? `data:image/png;base64,${Buffer.from(png).toString("base64")}` : null;

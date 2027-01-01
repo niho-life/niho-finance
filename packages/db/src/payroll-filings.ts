@@ -22,7 +22,8 @@ import { SettingsError } from "./errors";
 import { employeeCoverage, loadRuns, toEmployeeRecord, type StoredRun } from "./payroll";
 import { getPayrollSettings } from "./payroll-settings-read";
 import { loadPriorPay, type PriorPayment } from "./prior-pay";
-import { idField, yearMonthField } from "./schemas";
+import { idField } from "./schemas/fields";
+import { yearMonthField } from "./schemas/payroll";
 import { lockSettings, runInTransaction } from "./transaction";
 
 type Basis = { month: YearMonth; employeeId: string; input: MonthlyRemuneration };

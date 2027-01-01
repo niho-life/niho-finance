@@ -1,4 +1,5 @@
 "use server";
+import { recordNotice } from "./electronic-books-notice";
 
 import { requireBooks } from "@/lib/books-guard";
 import {
@@ -10,13 +11,9 @@ import {
   addStandardAccounts,
   createMemoTag,
   createNextFiscalYear,
-  createPartner,
   createSegment,
   createSubAccount,
   createTaxRateRule,
-  createWallet,
-  ensureDefaultWallets,
-  getPrismaClient,
   previewFiscalYearClose,
   previewFiscalYearPeriod,
   setAccountActive,
@@ -24,77 +21,39 @@ import {
   savePreBookTax,
   saveLocalTax,
   setMemoTagActive,
-  setPartnerActive,
   setSegmentActive,
   setSubAccountActive,
   setTaxRateRuleEnabled,
-  setWalletActive,
   updateAccount,
   updateCompany,
-  saveElectronicBooksNotice,
   updateFiscalYear,
-  updateExternalTax,
-  SettingsError,
   updateFiscalYearPeriod,
-  updateInvoiceBuildingName,
   updateMemoTag,
-  updatePartner,
   updateSegment,
   updateSubAccount,
-  updateWallet,
   type AccountSettings,
   type ClosePreview,
   summarizeOpenBookChecks,
   type CloseRange,
   type FiscalYearPeriodPreview,
   type MemoTagSettings,
-  type PartnerSettings,
   type SegmentSettings,
   type TaxRateRuleCreateInput,
-  type WalletUpdateInput,
 } from "@niho-finance/db";
 import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, formInput, inlinePatch, parseBoolean, parseId } from "@/lib/action-result";
 import type { ActionResult, RowValues } from "@/lib/action-types";
-import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
-/*
- * Server Actions of /settings. Each one: validates with the repository's Zod schemas (inline edits
- * may only touch the row's editable fields), writes through `@niho-finance/db` (audit log included)
- * as the signed-in user (`lib/actor.ts`), refreshes the pages and returns
- * `{ ok: true } | { ok: false, error }`.
- */
-
-const prisma = () => getPrismaClient();
-const by = async () => ({ actor: await actor() });
-
-async function write<T, R>(
-  run: () => Promise<T>,
-  toData: (value: T) => R,
-): Promise<ActionResult<R>> {
-  const result = await attempt(run);
-  if (!result.ok) return result;
-  // The shell shows the company and the fiscal year, and the index shows counts: refresh all.
-  revalidatePath("/", "layout");
-  return { ok: true, data: toData(result.data) };
-}
-
-const nothing = () => null;
-
+import { prisma, by, write, nothing } from "./write";
+import { updateCompanyTax } from "./external-tax";
 // 事業所 ---------------------------------------------------------------------
 
 export async function saveExternalTax(form: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
-  return write(async () => {
-    const consumptionTax = form.get("consumptionTax");
-    if (consumptionTax !== "general" && consumptionTax !== "exempt")
-      throw new SettingsError("消費税を選んでください", { field: "consumptionTax" });
-    await updateExternalTax(prisma(), consumptionTax, await by());
-  }, nothing);
+  return updateCompanyTax(form);
 }
 
 export async function saveCompanyAction(
@@ -137,19 +96,7 @@ export async function saveElectronicBooksNoticeAction(formData: FormData): Promi
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   await requireBooks();
-  return write(
-    async () => saveElectronicBooksNotice(prisma(), formInput(formData), await by()),
-    nothing,
-  );
-}
-
-export async function saveInvoiceBuildingNameAction(formData: FormData): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => updateInvoiceBuildingName(prisma(), formInput(formData), await by()),
-    nothing,
-  );
+  return recordNotice(formData);
 }
 
 // 会計期間 -------------------------------------------------------------------
@@ -500,103 +447,6 @@ export async function setTaxRateRuleEnabledAction(
         { id: parseId(id), enabled: parseBoolean(enabled) },
         await by(),
       ),
-    nothing,
-  );
-}
-
-// 口座 -----------------------------------------------------------------------
-
-export async function createWalletAction(formData: FormData): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  if (formData.get("openingBalance") || formData.get("openingBalanceDate")) await requireBooks();
-  return write(async () => createWallet(prisma(), formInput(formData), await by()), nothing);
-}
-
-export async function ensureDefaultWalletsAction(): Promise<
-  ActionResult<{ cashWalletId: string; ownerWalletId: string }>
-> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => ensureDefaultWallets(prisma(), await by()),
-    ({ cash, owner }) => ({ cashWalletId: cash.id, ownerWalletId: owner.id }),
-  );
-}
-
-export async function updateWalletAction(id: string, formData: FormData): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  if (formData.get("openingBalance") || formData.get("openingBalanceDate")) await requireBooks();
-  return write(
-    async () =>
-      updateWallet(
-        prisma(),
-        { ...formInput<WalletUpdateInput>(formData), id: parseId(id) },
-        await by(),
-      ),
-    nothing,
-  );
-}
-
-export async function setWalletActiveAction(id: string, isActive: boolean): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () =>
-      setWalletActive(prisma(), { id: parseId(id), isActive: parseBoolean(isActive) }, await by()),
-    nothing,
-  );
-}
-
-// 取引先 ---------------------------------------------------------------------
-
-const PARTNER_FIELDS = [
-  "name",
-  "nameKana",
-  "kind",
-  "invoiceRegistrationNumber",
-  "defaultAccountId",
-  "defaultSegmentId",
-  "defaultTaxCategoryCode",
-] as const;
-
-function partnerValues(partner: PartnerSettings): RowValues {
-  return {
-    name: partner.name,
-    nameKana: partner.nameKana ?? "",
-    kind: partner.kind,
-    invoiceRegistrationNumber: partner.invoiceRegistrationNumber ?? "",
-    defaultAccountId: partner.defaultAccountId ?? "",
-    defaultSegmentId: partner.defaultSegmentId ?? "",
-    defaultTaxCategoryCode: partner.defaultTaxCategoryCode ?? "",
-  };
-}
-
-export async function createPartnerAction(formData: FormData): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(async () => createPartner(prisma(), formInput(formData), await by()), nothing);
-}
-
-export async function updatePartnerAction(
-  id: string,
-  patch: RowValues,
-): Promise<ActionResult<RowValues>> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => updatePartner(prisma(), inlinePatch(id, patch, PARTNER_FIELDS), await by()),
-    partnerValues,
-  );
-}
-
-export async function setPartnerActiveAction(id: string, isActive: boolean): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () =>
-      setPartnerActive(prisma(), { id: parseId(id), isActive: parseBoolean(isActive) }, await by()),
     nothing,
   );
 }

@@ -1,9 +1,5 @@
-import {
-  cancelOutgoingAllocations,
-  lockOutgoingAllocations,
-  withdrawalPayments,
-  type WithdrawalPayment,
-} from "./statement-deposits";
+import { requireStatements, withdrawalPayments } from "./book-statements";
+import type { WithdrawalPayment } from "./outgoing-allocations";
 import {
   prepareExternalDocumentNumber,
   saveExternalDocumentNumber,
@@ -122,15 +118,14 @@ import {
   payableUpdateSchema,
   type CancelPayableInput,
   type CancelPayablePaymentInput,
-  type DocumentUpdateInput,
   type PartnerPaymentTermsInput,
   type PayablePaymentInput,
   type PayableFeeSettingsInput,
   type PayableRegisterInput,
   type PayablesFilter,
   type PayableUpdateInput,
-} from "./schemas";
-import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statement-settlement";
+} from "./schemas/payables";
+import { type DocumentUpdateInput } from "./schemas/documents";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -2627,7 +2622,8 @@ export async function postPayablePayment(
       throw error;
     }
 
-    if (lineId && !part) await settleWalletTransactionWithEntry(tx, lineId, posted.id, options);
+    if (lineId && !part)
+      await requireStatements().settleWalletTransactionWithEntry(tx, lineId, posted.id, options);
     if (feePlan && feeKind(feePlan.kind))
       await recordFeeWithholding(
         tx,
@@ -2703,7 +2699,7 @@ export async function cancelPayablePayment(
       where: { journalEntryId: data.entryId },
     });
     const targets = allocation
-      ? await lockOutgoingAllocations(tx, allocation.statementId, data.entryId)
+      ? await requireStatements().lockOutgoingAllocations(tx, allocation.statementId, data.entryId)
       : null;
     const document = await lockDocumentRow(tx, documentId);
     await assertNotMoved(tx, document);
@@ -2724,14 +2720,24 @@ export async function cancelPayablePayment(
         : null;
     let result: PayableReversalResult;
     if (targets) {
-      const reversals = await cancelOutgoingAllocations(tx, targets, data.reason, options);
+      const reversals = await requireStatements().cancelOutgoingAllocations(
+        tx,
+        targets,
+        data.reason,
+        options,
+      );
       result = {
         documentId,
         reversal: reversals.get(payment.entryId)!,
         reopenedIds: [targets[0]!.statementId],
       };
     } else if (line && line.journalEntryId === payment.entryId) {
-      const reopened = await reopenWalletTransaction(tx, line.id, { reason: data.reason }, options);
+      const reopened = await requireStatements().reopenWalletTransaction(
+        tx,
+        line.id,
+        { reason: data.reason },
+        options,
+      );
       if (!reopened.reversal) throw new SettingsError(NOT_FOUND);
       result = { documentId, reversal: reopened.reversal, reopenedIds: reopened.reopenedIds };
     } else {

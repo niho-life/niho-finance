@@ -1,11 +1,13 @@
-import type { CalendarDate, SourceKind, WalletTransactionStatus } from "@niho-finance/ledger";
+import type { ReopenResult } from "./reopen-result";
+export type { ReopenResult } from "./reopen-result";
+import type { SourceKind, WalletTransactionStatus } from "@niho-finance/ledger";
 import type { ActorOptions } from "./actor-types";
 import { appendAuditLog, type Db } from "./audit";
 import { voidJournalEntryWithOpenDate } from "./entries";
 import { SettingsError } from "./errors";
 import { assertStatementDate } from "./imports";
 import type { Prisma } from "./prisma";
-import { reopenStatementSchema, type ReopenStatementInput } from "./schemas";
+import { reopenStatementSchema, type ReopenStatementInput } from "./schemas/statements";
 import { runInTransaction, type Tx } from "./transaction";
 
 export type StatementErrorCode =
@@ -198,15 +200,6 @@ export async function settleWalletTransactionWithEntry(
     { status: "registered", journalEntryId: entryId, ignoredReason: null, ruleId: null },
     { actor: options.actor },
   );
-}
-
-export interface ReopenResult {
-  /** A stale undo leaves the current settlement in place. */
-  skippedCount?: number;
-  /** The lines back to pending (both lines of a transfer pair). */
-  reopenedIds: string[];
-  /** The reversal that cancelled the entry; `null` when nothing was voided. */
-  reversal: { id: string; no: number; entryDate: CalendarDate } | null;
 }
 
 /**

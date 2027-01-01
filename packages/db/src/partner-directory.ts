@@ -6,13 +6,14 @@ import {
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
+import { features } from "./features";
 import { mergePayerNames } from "./partner-payer-names";
 import { SettingsError } from "./errors";
 import {
   partnerPaymentTermsSchema,
   billingSettingsSchema,
   type BillingSettingsInput,
-} from "./schemas";
+} from "./schemas/payables";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const optional = (label: string, max: number) =>
@@ -23,7 +24,7 @@ const optional = (label: string, max: number) =>
     .transform((v) => v || null);
 const partnerId = z.string().min(1).max(100);
 
-import { mailCcField } from "./schemas";
+import { mailCcField } from "./schemas/mail";
 
 export const partnerContactSchema = z.object({
   legalName: optional("正式な名前", 200),
@@ -370,7 +371,7 @@ export async function partnerMergeCounts(db: Db, id: string) {
   const where = { partnerId: id };
   const [entries, invoices, documents, payerNames] = await Promise.all([
     db.journalEntry.count({ where: { lines: { some: where } } }),
-    db.invoice.count({ where }),
+    features.find((feature) => feature.partnerInvoices)?.partnerInvoices?.(db, id) ?? 0,
     db.document.count({ where }),
     db.partnerPayerName.count({ where }),
   ]);

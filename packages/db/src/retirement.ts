@@ -32,7 +32,7 @@ import {
   positiveYen,
   requiredDate,
   requiredText,
-} from "./schemas";
+} from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const inputSchema = z.object({

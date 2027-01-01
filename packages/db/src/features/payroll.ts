@@ -1,3 +1,6 @@
+import { features } from "./index";
+import { deadlineActions, loadDeadlines } from "./deadline-actions";
+import { payrollTransfers } from "../payroll-transfers";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import { accountingSetup } from "./accounting-setup";
@@ -72,6 +75,16 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     }
   }
   yield items;
+  if (!features.some((feature) => feature.statements)) {
+    yield await deadlineActions(
+      db,
+      await loadDeadlines(db, today),
+      options,
+      new Map(),
+      new Set(),
+      new Set(),
+    );
+  }
 }
 
 async function openWork(db: Db) {
@@ -87,6 +100,7 @@ async function openWork(db: Db) {
 }
 
 export const payroll: Feature = {
+  transferSources: [payrollTransfers],
   keys: ["payroll"],
   setup: accountingSetup,
   seed: seedAccounting,

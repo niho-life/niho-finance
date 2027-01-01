@@ -11,7 +11,11 @@ import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { type ActorOptions, voidJournalEntryInTransaction } from "./journal";
 import type { FiscalYear } from "./prisma";
-import { inventoryEntrySchema, yearEndVoidSchema, type InventoryEntryInput } from "./schemas";
+import {
+  inventoryEntrySchema,
+  yearEndVoidSchema,
+  type InventoryEntryInput,
+} from "./schemas/closing";
 import { runInTransaction, type Tx } from "./transaction";
 import { resolveUserAccess, roleAtLeast } from "./users";
 import {

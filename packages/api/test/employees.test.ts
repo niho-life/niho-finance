@@ -1,3 +1,4 @@
+// Requires features: attendance
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "@niho-finance/db";
 import { employeeOperations } from "../src/operations/employees";

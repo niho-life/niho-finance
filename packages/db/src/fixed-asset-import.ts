@@ -14,7 +14,7 @@ import { fromDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { registerFixedAsset, validateAssetCarry } from "./fixed-assets";
 import { carriedOpeningYear, type ActorOptions } from "./journal";
-import { carriedFixedAssetSchema } from "./schemas";
+import { carriedFixedAssetSchema } from "./schemas/closing";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const headings = [

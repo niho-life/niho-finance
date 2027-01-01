@@ -1,6 +1,6 @@
 import type { Db } from "./audit";
 import { fromDbDate } from "./dates";
-import { safe } from "./document-csv";
+import { safe } from "./csv-safe";
 import { SettingsError } from "./errors";
 import {
   expenseReportLines,

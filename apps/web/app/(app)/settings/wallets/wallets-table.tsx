@@ -20,7 +20,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import { createWalletAction, setWalletActiveAction, updateWalletAction } from "../actions";
+import { createWalletAction, setWalletActiveAction, updateWalletAction } from "../shared-actions";
 
 /**
  * A wallet as the page passes it (the opening balance as text: bigint stays on the server), with

@@ -33,7 +33,7 @@ import {
   type SalesQuery,
 } from "@/lib/sales-query";
 import { detailHref, newInvoiceHref } from "../invoices/_components/list-query";
-import { DepositList } from "../receivables/deposit-list";
+import { features as appFeatures } from "@/features";
 import { DocumentCsvImport } from "./csv/import-sheet";
 import { newSaleReceiptHref, newStandaloneReceiptHref } from "./receipt-links";
 import { ReceiptPicker } from "./receipt-picker";
@@ -100,6 +100,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   if (params.type === "all") redirect(salesHref(query));
   const { type, queue, period, q, partner } = query;
   const { books } = await loadCompanyFeatures();
+  const DepositList = appFeatures.find((feature) => feature.DepositList)?.DepositList;
   const prisma = await db();
   const today = todayInJapan();
   const fiscal = await loadCurrentFiscalYear(prisma, today);
@@ -264,7 +265,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             title="入金明細"
             back={{ href: salesHref({ type, queue, period, q, partner }), label: "入金待ち" }}
           />
-          <DepositList prisma={prisma} query={query} />
+          {DepositList ? <DepositList prisma={prisma} query={query} /> : null}
         </>
       ) : (
         <>

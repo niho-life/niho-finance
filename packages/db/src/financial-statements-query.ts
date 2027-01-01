@@ -21,7 +21,7 @@ import { SettingsError } from "./errors";
 import { loadFixedAssetLedger } from "./fixed-assets";
 import { EXPORT_AUDIT_ACTION } from "./export-log";
 import { loadReportSource } from "./reports-query";
-import { statementSettingsSchema, type StatementSettingsInput } from "./schemas";
+import { statementSettingsSchema, type StatementSettingsInput } from "./schemas/closing";
 import { readLocalTax, requireCompanyRow } from "./settings-read";
 import { type WriteOptions } from "./settings";
 import { syncCalendarItems } from "./calendar";

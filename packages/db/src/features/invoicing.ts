@@ -1,3 +1,5 @@
+import { features } from "./index";
+import { deliveryActions } from "./delivery-actions";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import { listActionInvoices } from "../invoices";
@@ -9,6 +11,7 @@ import type { Feature } from "./types";
 import { accountingSetup } from "./accounting-setup";
 export const invoicing: Feature = {
   keys: ["invoicing"],
+  partnerInvoices: (db, partnerId) => db.invoice.count({ where: { partnerId } }),
   invoices: listActionInvoices,
   async *actions(db, today, options) {
     if (options.commentRole === "viewer") return;
@@ -58,6 +61,7 @@ export const invoicing: Feature = {
     }
     const invoiceRows = items.splice(0);
     yield invoiceRows;
+    if (!features.some((feature) => feature.statements)) items.push(...(await deliveryActions(db)));
     // A due date whose draft could not be made is in `recurringInvoices` with its reason.
     const automationProblems = await db.recurringInvoiceRun.findMany({
       where: {

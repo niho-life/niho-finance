@@ -14,7 +14,7 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { stableJson } from "./invoices";
+import { stableJson } from "./stable-json";
 import {
   getLaborInsuranceSettings,
   laborStart,

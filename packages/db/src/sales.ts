@@ -14,7 +14,7 @@ import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { balanceOf, invoicesWhere, readRecipientSnapshot } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
-import type { InvoiceStatusFilter } from "./schemas";
+import type { InvoiceStatusFilter } from "./schemas/invoicing";
 
 export type SalesType = InvoiceDocType | "receipt" | "all";
 

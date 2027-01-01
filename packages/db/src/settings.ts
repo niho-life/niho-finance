@@ -1,3 +1,4 @@
+import { features } from "./features";
 import { effectiveBooks } from "./company-features";
 import { hasChanges, assertPreBookPeriods, audit, type WriteOptions } from "./company-write";
 export type { WriteOptions } from "./company-write";
@@ -53,13 +54,6 @@ import {
   type TaxRateRule,
   type WalletKind,
 } from "@niho-finance/ledger";
-import {
-  ETAX_EDITIONS,
-  editionForFiscalYear,
-  normalizeEtaxCodeInput,
-  validateEtaxCodeOverride,
-  type EtaxEdition,
-} from "@niho-finance/reports";
 import type { Account, MemoTag, Partner, Segment, TaxRateRule as TaxRateRuleRow } from "./prisma";
 import { Prisma } from "./prisma";
 import type { Db } from "./audit";
@@ -104,7 +98,7 @@ import {
   type TaxRateRuleToggleInput,
   type WalletCreateInput,
   type WalletUpdateInput,
-} from "./schemas";
+} from "./schemas/settings";
 import { preBookTaxSchema, localTaxSchema } from "./company-tax-schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
@@ -588,22 +582,6 @@ export async function createAccount(
 }
 
 /**
- * The e-Tax code table edition of today's fiscal year (17-financial-statements §6.1, §6.4): the year
- * containing today, the first before the books start, the latest after they end. Without any year,
- * the newest edition.
- */
-export async function loadCurrentEtaxEdition(
-  db: Db,
-  today: CalendarDate = todayInJapan(),
-): Promise<EtaxEdition> {
-  const fiscalYear = await loadCurrentFiscalYear(db, today);
-  if (fiscalYear) return editionForFiscalYear({ endDate: fiscalYear.endDate });
-  const newest = ETAX_EDITIONS[ETAX_EDITIONS.length - 1];
-  if (!newest) throw new Error("db: no e-Tax code table edition");
-  return newest;
-}
-
-/**
  * Edits 名前・決算書の区分・既定の税区分・現預金・勘定科目コード (the code and the kind stay). A 勘定科目コード
  * is checked against the code table of today's fiscal year (17 §6.3, §6.4) and stored normalized
  * (half-width, upper case); empty puts the standard code back.
@@ -649,17 +627,9 @@ export async function updateAccount(
       patch.planningRole = role;
     }
     if (data.eTaxCode !== undefined) {
-      const code = data.eTaxCode === null ? "" : normalizeEtaxCodeInput(data.eTaxCode);
-      if (code !== "") {
-        const edition = await loadCurrentEtaxEdition(tx);
-        const reason = validateEtaxCodeOverride(
-          { group: data.group ?? current.group },
-          code,
-          edition,
-        );
-        if (reason) throw new SettingsError(reason, { field: "eTaxCode" });
-      }
-      patch.eTaxCode = code === "" ? null : code;
+      const validate = features.find((feature) => feature.accountEtaxCode)?.accountEtaxCode;
+      if (!validate) throw new SettingsError("帳簿を入にしてください", { field: "eTaxCode" });
+      patch.eTaxCode = await validate(tx, data.group ?? current.group, data.eTaxCode);
     }
     if (!hasChanges(current, patch)) return toAccountSettings(current);
     const row = await tx.account.update({

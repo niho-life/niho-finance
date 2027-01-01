@@ -1,3 +1,4 @@
+import { requireStatements } from "./book-statements";
 /**
  * 給与 (22-payroll §5–§7): 従業員, the pay run (計算 → 確定), its payslips and the payment schedule.
  *
@@ -141,7 +142,6 @@ import {
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statement-settlement";
 import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
 import { postedYearEndDelta } from "./year-end-self-service";
 import { toStoredBonusRun } from "./payroll-yearend";
@@ -157,15 +157,14 @@ import {
 import { unregisteredPayeeCount } from "./payable-withholding";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
 import { toFiscalYearContext } from "./fiscal-year-read";
+import { activeToggleSchema, type ActiveToggleInput } from "./schemas/settings";
 import {
-  activeToggleSchema,
   employeeCreateSchema,
   employeeUpdateSchema,
   payrollPaymentSchema,
   payrollRunSchema,
   payrollRunPreviewSchema,
   type ParsedPayrollPreview,
-  type ActiveToggleInput,
   type EmployeeCreateInput,
   type EmployeeUpdateInput,
   type ParsedEmployeeInput,
@@ -173,7 +172,7 @@ import {
   type ParsedPayrollRun,
   type PayrollPaymentInput,
   type PayrollRunInput,
-} from "./schemas";
+} from "./schemas/payroll";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { assertAfterPriorPay, lockPayrollEmployees } from "./prior-pay";
@@ -3009,7 +3008,7 @@ export async function cancelPayrollPayment(db: Db, id: string, options: ActorOpt
         orderBy: { id: "asc" },
       });
       for (const statement of statements) {
-        await reopenWalletTransaction(
+        await requireStatements().reopenWalletTransaction(
           tx,
           statement.id,
           { reason: "給与の納付登録を取り消す" },
@@ -3315,7 +3314,7 @@ export async function payPayrollFromStatement(
         data: { id: newId(), statementLineId: line.id, ...payoutData },
       });
     }
-    await settleWalletTransactionWithEntry(tx, line.id, entryId, options);
+    await requireStatements().settleWalletTransactionWithEntry(tx, line.id, entryId, options);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "payroll.payout.match",
@@ -3361,7 +3360,12 @@ export async function payPayrollTaxFromStatement(
       },
       options,
     );
-    await settleWalletTransactionWithEntry(tx, line.id, result.entry.id, options);
+    await requireStatements().settleWalletTransactionWithEntry(
+      tx,
+      line.id,
+      result.entry.id,
+      options,
+    );
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "payroll_payment.match",

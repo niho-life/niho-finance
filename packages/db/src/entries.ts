@@ -1,6 +1,8 @@
+import { requireBookExpenses } from "./book-expenses";
+import { requireStatements, withdrawalPayments } from "./book-statements";
 import { effectiveBooks } from "./company-features";
 import { ensureFiscalYears } from "./settings";
-import type { WithdrawalPayment } from "./statement-deposits";
+import type { WithdrawalPayment } from "./outgoing-allocations";
 import {
   payrollEntrySelect,
   payrollSearchScope,
@@ -75,7 +77,6 @@ import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { loadTaxRules } from "./tax-rules";
-import { postExpensePayment } from "./expense-schedules";
 export { loadTaxRules } from "./tax-rules";
 import { ACTIVE_SPLIT_CHILD } from "./document-split-scope";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
@@ -109,8 +110,6 @@ import { toFiscalYearContext } from "./fiscal-year-read";
 import {
   copiedVoucherSchema,
   correctEntrySchema,
-  idField,
-  taxCategoryCodeField,
   simpleEntrySchema,
   voidEntrySchema,
   VOUCHER_KINDS,
@@ -121,7 +120,8 @@ import {
   type SimpleEntryFormInput,
   type VoidEntryInput,
   type VoucherEntryFormInput,
-} from "./schemas";
+} from "./schemas/entries";
+import { idField, taxCategoryCodeField } from "./schemas/fields";
 import { listFiscalYears } from "./settings-read";
 import { runInTransaction, type Tx } from "./transaction";
 
@@ -397,7 +397,8 @@ export async function loadSimpleEntryContext(
   };
 }
 
-export type PostedSimpleEntry = StoredJournalEntry & { openTradeId?: string };
+import type { PostedSimpleEntry } from "./journal-types";
+export type { PostedSimpleEntry } from "./journal-types";
 
 export function assertExpenseReceiptSplitAmount(receiptAmount: bigint | null, total: bigint): void {
   if (receiptAmount === null) {
@@ -573,7 +574,7 @@ export async function postSimpleEntry(
         ...(tradeId ? { sourceId: tradeId } : {}),
       };
       const entry = details.some((line) => line.schedule)
-        ? await postExpensePayment(tx, fiscalYear, input, details, options)
+        ? await requireBookExpenses().postExpensePayment(tx, fiscalYear, input, details, options)
         : await postJournalEntryInTransaction(tx, input, options);
       if (!flow) return entry;
       await saveExternalDocumentNumber(tx, numberPlan, entry.id, options.actor);
@@ -1066,10 +1067,17 @@ export async function voidJournalEntryWithOpenDate(
         where: { journalEntryId: entryId, statement: { amount: { lt: 0n } } },
       });
       if (allocation) {
-        const { lockOutgoingAllocations, cancelOutgoingAllocations } =
-          await import("./statement-deposits");
-        const targets = await lockOutgoingAllocations(tx, allocation.statementId, entryId);
-        const reversals = await cancelOutgoingAllocations(tx, targets, data.reason, options);
+        const targets = await requireStatements().lockOutgoingAllocations(
+          tx,
+          allocation.statementId,
+          entryId,
+        );
+        const reversals = await requireStatements().cancelOutgoingAllocations(
+          tx,
+          targets,
+          data.reason,
+          options,
+        );
         return {
           voided: await loadStoredEntry(tx, entryId),
           reversal: await loadStoredEntry(tx, reversals.get(entryId)!.id),
@@ -2139,7 +2147,6 @@ export async function getJournalEntryDetail(
           where: { journalEntryId: row.id, cancelledAt: null, statement: { amount: { lt: 0n } } },
         })
       : null;
-  const { withdrawalPayments } = await import("./statement-deposits");
   const payments = allocation
     ? (await withdrawalPayments(db, [allocation.statementId])).get(allocation.statementId)
     : undefined;

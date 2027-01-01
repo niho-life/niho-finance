@@ -96,8 +96,8 @@ import {
 } from "./journal";
 import { loadRecurringSuggestItems } from "./recurring-post";
 import { parseRuleMatch } from "./rule-json";
+import { documentSearchSchema } from "./schemas/documents";
 import {
-  documentSearchSchema,
   ignoreStatementSchema,
   registerStatementSchema,
   statementNoteSchema,
@@ -109,7 +109,7 @@ import {
   type StatementNoteInput,
   type StatementsFilter,
   type TransferStatementInput,
-} from "./schemas";
+} from "./schemas/statements";
 import { loadNihoAppBankCandidates, type NihoAppBankCandidate } from "./niho-app-bank-matches";
 import {
   loadNihoAppStatementInfo,

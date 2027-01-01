@@ -1,3 +1,4 @@
+import { manualTradeHref } from "./href";
 import {
   fromDbDate,
   tradeOrigin,
@@ -20,13 +21,6 @@ import { defaultEntryDate } from "../entries/_components/entry-date";
 import { addDays } from "@niho-finance/ledger";
 import { newSaleReceiptHref, receiptDetailHref } from "../sales/receipt-links";
 import { CancelManualTradeButton, ManualTradeSettlementForm } from "./controls";
-
-export function manualTradeHref(direction: ManualOpenTradeDirection, id: string, listQuery = "") {
-  const href = `/${direction === "receivable" ? "receivables" : "payables"}/manual/${id}`;
-  return direction === "payable" && listQuery
-    ? `${href}?list=${encodeURIComponent(listQuery)}`
-    : href;
-}
 
 function JournalLink({ journal }: { journal: { id: string; no: number } }) {
   return (

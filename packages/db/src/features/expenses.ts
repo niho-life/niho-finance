@@ -1,3 +1,9 @@
+import { features } from "./index";
+import { listOpenPayables } from "../payables";
+import { loadClaims, payableActions, claimActions } from "./payment-actions";
+import { payableNotices } from "../payable-notices";
+import { payableTransfers } from "../payable-transfers";
+import { expenseTransfers } from "../expense-transfers";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import {
@@ -13,6 +19,8 @@ import { accountingSetup } from "./accounting-setup";
 import { listPayablesForCashflow } from "../payables";
 import { listManualOpenTrades } from "../manual-trades";
 export const expenses: Feature = {
+  payableNotices,
+  transferSources: [payableTransfers, expenseTransfers],
   keys: ["payables", "expenseRequests", "preapproval"],
   async *actions(db, today, options) {
     if (options.commentRole === "viewer") return;
@@ -153,6 +161,14 @@ export const expenses: Feature = {
         });
     }
 
+    if (!features.some((feature) => feature.statements)) {
+      const [payables, claims] = await Promise.all([listOpenPayables(db, today), loadClaims(db)]);
+      const outgoing = new Set<string>();
+      items.push(
+        ...(await payableActions(db, payables, outgoing)),
+        ...claimActions(claims, outgoing),
+      );
+    }
     yield items;
   },
   setup: accountingSetup,

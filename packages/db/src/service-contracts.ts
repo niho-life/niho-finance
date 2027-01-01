@@ -1,3 +1,5 @@
+import { calendarId } from "./contract-calendar";
+export { serviceContractCalendarHref } from "./contract-calendar";
 import {
   addDays,
   continuesServiceContract,
@@ -28,7 +30,7 @@ import {
   positiveYen,
   requiredDate,
   requiredText,
-} from "./schemas";
+} from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 const conditionFields = {
@@ -94,12 +96,6 @@ const noticeInput = z.object({
 });
 export type ContractNoticeInput = z.input<typeof noticeInput>;
 
-const NOTICE_CALENDAR_PREFIX = "service_contract.notice.";
-const calendarId = (id: string) => `${NOTICE_CALENDAR_PREFIX}${id}`;
-export const serviceContractCalendarHref = (ruleKey?: string | null) =>
-  ruleKey?.startsWith(NOTICE_CALENDAR_PREFIX)
-    ? `/payables/contracts/${ruleKey.slice(NOTICE_CALENDAR_PREFIX.length)}#renewal`
-    : null;
 const effectiveEnd = (row: { endsOn: Date; terminationOn: Date | null }) =>
   fromDbDate(row.terminationOn ?? row.endsOn);
 

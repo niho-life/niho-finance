@@ -17,7 +17,7 @@ import {
   optionalIntegerInRange,
   optionalText,
   requiredDate,
-} from "./schemas";
+} from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { postedYearEndDelta } from "./year-end-self-service";
 

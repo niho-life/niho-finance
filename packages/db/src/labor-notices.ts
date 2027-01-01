@@ -16,7 +16,7 @@ import {
   optionalText,
   requiredDate,
   requiredText,
-} from "./schemas";
+} from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export const LABOR_NOTICE_FIELDS = {

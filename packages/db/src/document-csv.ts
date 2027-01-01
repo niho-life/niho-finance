@@ -1,3 +1,5 @@
+import { safe } from "./csv-safe";
+export { safe } from "./csv-safe";
 import { csvText, encodeCsv } from "@niho-finance/reports";
 import { createHash } from "node:crypto";
 import { decodeCsvBytes, parseCsvTable } from "@niho-finance/ledger";
@@ -25,7 +27,7 @@ import {
   storedRates,
 } from "./invoices";
 import type { ActorOptions } from "./journal";
-import { invoiceDraftSchema, type ParsedInvoiceDraft } from "./schemas";
+import { invoiceDraftSchema, type ParsedInvoiceDraft } from "./schemas/invoicing";
 import {
   listPaymentNoticeSources,
   noticeValues,
@@ -336,10 +338,6 @@ export async function importDocumentCsv(
     return { count: drafts.length };
   });
 }
-
-/** Keeps a spreadsheet from reading a text that someone typed as a formula. */
-export const safe = <T extends string | null | undefined>(value: T) =>
-  value && /^[\s\uFEFF]*[=+@-]/u.test(value) ? "'" + value : value;
 
 export async function exportInvoiceCsv(db: Db, scope: { fiscalYearId: string }) {
   const documents = await db.invoice.findMany({

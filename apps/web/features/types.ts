@@ -1,11 +1,15 @@
+import type { SalesQuery } from "@/lib/sales-query";
 import type { SelfServiceHeader } from "@/app/me/header";
 import type { ComponentType, ReactNode } from "react";
 import type {
+  OpeningInput,
+  OpeningPreview,
   PrismaClient,
   Db,
   SetupProgress,
   todayInJapan,
   getCompanyFeatures,
+  getCompany,
 } from "@niho-finance/db";
 import type { NavItem, NavFeatures, MoreGroup, MoreItem } from "@/components/app-shell/nav-paths";
 import type { loadActions } from "@/lib/actions";
@@ -14,8 +18,30 @@ import type { JobContext, JobSummary } from "@/lib/jobs/run";
 import type { WizardStep } from "@/app/setup/steps";
 import type { ActionDetailsProps } from "@/app/(app)/actions/page";
 
+type SearchPageProps = {
+  params: Promise<Record<string, never>>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
 export interface Feature {
+  supplierDocuments?: {
+    SupplierDocumentsPage: ComponentType<{
+      type: "purchase-order" | "payment-notice";
+      params: Record<string, string | string[] | undefined>;
+    }>;
+    ExpenseDocumentTabs: ComponentType<{
+      active: "payments" | "purchase-order" | "payment-notice";
+    }>;
+    NewPurchasePayablePage: ComponentType<
+      Omit<SearchPageProps, "params"> & { params: Promise<{ id: string }> }
+    >;
+  };
+  hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
   routes?: readonly string[];
+  companyBookSettings?: (
+    prisma: PrismaClient,
+    company: Awaited<ReturnType<typeof getCompany>>,
+  ) => Promise<{ localTax: ReactNode; filing: ReactNode; guide: ReactNode }>;
   CompanySettings?: ComponentType;
   Profile?: ComponentType<{ Header: typeof SelfServiceHeader }>;
   ExportSettings?: ComponentType<PageProps<"/settings/export">>;
@@ -64,10 +90,25 @@ export interface Feature {
       booksOnly?: boolean;
     }[];
   }>;
+  bookSetup?: {
+    Content: ComponentType<{
+      step: WizardStep;
+      progress: SetupProgress;
+      prisma: PrismaClient;
+      moving: boolean;
+    }>;
+    postOpeningEntries(db: Db, input: OpeningInput, options: { actor: string }): Promise<unknown>;
+    previewOpeningEntries(db: Db, input: OpeningInput): Promise<OpeningPreview>;
+    accounts: { step: "accounts"; slug: string; label: string };
+    opening: { step: "opening"; slug: string; label: string };
+  };
   setup?: {
     Page: ComponentType<{ step: WizardStep; progress: SetupProgress; prisma: PrismaClient }>;
     steps: readonly { step: WizardStep; slug: string; label: string }[];
   };
+  WaitingExpenses?: ComponentType<SearchPageProps>;
+  DepositList?: ComponentType<{ prisma: Db; query: SalesQuery }>;
+  ApplyDeposit?: ComponentType<SearchPageProps>;
   DepositEvidence?: ComponentType<{ initialOpen: boolean }>;
   actionDetails?: ComponentType<ActionDetailsProps>;
   search?: ComponentType<PageProps<"/search">>;

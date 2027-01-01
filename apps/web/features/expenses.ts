@@ -7,7 +7,14 @@ import { expensesNav } from "./expenses-nav";
 import { expensesSettings } from "./expenses-settings";
 import type { Feature } from "./types";
 export const expenses: Feature = {
-  routes: ["(app)/expenses", "me/expenses", "me/payment-requests", "me/preapprovals"],
+  routes: [
+    "(app)/expenses/page.tsx",
+    "(app)/expenses/new",
+    "(app)/expenses/waiting",
+    "me/expenses",
+    "me/payment-requests",
+    "me/preapprovals",
+  ],
   ExportSettings: AccountingExportSettings,
   exportDownload: accountingDownload,
   CompanySettings: AccountingCompanySettings,

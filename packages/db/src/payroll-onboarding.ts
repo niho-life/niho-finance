@@ -26,7 +26,8 @@ import type { ActorOptions } from "./journal";
 import { createEmployee, toEmployeeRecord, updateEmployee } from "./payroll";
 import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
 import type { EmployeeOnboarding } from "./prisma";
-import { employeeCreateSchema, idField, requiredDate, requiredText } from "./schemas";
+import { employeeCreateSchema } from "./schemas/payroll";
+import { idField, requiredDate, requiredText } from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const text = (max = 100) => z.string().trim().max(max).default("");

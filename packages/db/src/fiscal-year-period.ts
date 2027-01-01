@@ -21,7 +21,7 @@ import {
   fiscalYearPeriodUpdateSchema,
   type FiscalYearPeriodUpdate,
   type FiscalYearPeriodUpdateInput,
-} from "./schemas";
+} from "./schemas/settings";
 import { readPreBookTax, requireCompanyRow } from "./settings-read";
 import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";

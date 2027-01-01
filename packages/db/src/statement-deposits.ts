@@ -1,3 +1,12 @@
+import {
+  outgoingAllocations,
+  type OutgoingAllocation,
+  type WithdrawalPayment,
+} from "./outgoing-allocations";
+export type { WithdrawalPayment } from "./outgoing-allocations";
+import { lockSources } from "./transfer-batches";
+import { cancelManualTradeSettlementInTransaction } from "./manual-trades";
+import { voidJournalEntryWithOpenDate } from "./entries";
 import { normalizePayerName, statementPayerText } from "./partner-payer-names";
 import { type CalendarDate, type Money } from "@niho-finance/ledger";
 import { type Prisma } from "./prisma";
@@ -253,44 +262,6 @@ export async function getDepositAllocationResult(db: Db, statementId: string, gr
   };
 }
 
-export type WithdrawalPayment = { no: number; partner: string; amount: string };
-
-async function outgoingAllocations(db: Db, statementIds: string[]) {
-  return db.depositAllocation.findMany({
-    where: {
-      statementId: { in: statementIds },
-      cancelledAt: null,
-      statement: { amount: { lt: 0n } },
-    },
-    orderBy: { journalEntryId: "asc" },
-    select: {
-      statementId: true,
-      journalEntryId: true,
-      amount: true,
-      journal: {
-        select: {
-          no: true,
-          manualTradeSettlement: {
-            select: {
-              id: true,
-              tradeId: true,
-              trade: { select: { partner: { select: { name: true } } } },
-            },
-          },
-          documentLinks: { select: { documentId: true } },
-          lines: {
-            where: { partnerId: { not: null } },
-            select: { partner: { select: { name: true } } },
-            take: 1,
-          },
-        },
-      },
-    },
-  });
-}
-
-type OutgoingAllocation = Awaited<ReturnType<typeof outgoingAllocations>>[number];
-
 export async function withdrawalPayments(db: Db, ids: string[]) {
   const groups = new Map<string, WithdrawalPayment[]>();
   if (!ids.length) return groups;
@@ -314,7 +285,6 @@ export async function lockOutgoingAllocations(tx: Tx, statementId: string, entry
   const changed = new SettingsError("振込の照合が変わりました。画面を読み込み直してください");
   if (!targets.length || (entryId && !targets.some((row) => row.journalEntryId === entryId)))
     throw changed;
-  const { lockSources } = await import("./transfer-batches");
   const sources = (rows: OutgoingAllocation[]) =>
     rows
       .flatMap(({ journal }) =>
@@ -359,7 +329,6 @@ export async function cancelOutgoingAllocations(
     const manual = allocation.journal.manualTradeSettlement;
     let reversal;
     if (manual) {
-      const { cancelManualTradeSettlementInTransaction } = await import("./manual-trades");
       const cancelled = await cancelManualTradeSettlementInTransaction(tx, manual.id, reason, {
         ...options,
         statementLineId: allocation.statementId,
@@ -369,7 +338,6 @@ export async function cancelOutgoingAllocations(
       });
       reversal = { id: entry.id, no: entry.no, entryDate: fromDbDate(entry.entryDate) };
     } else {
-      const { voidJournalEntryWithOpenDate } = await import("./entries");
       const result = await voidJournalEntryWithOpenDate(
         tx,
         journalEntryId,

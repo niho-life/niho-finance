@@ -3,7 +3,7 @@ import {
   FILING_PREPARATION,
   normalizeStatementSettings,
 } from "@niho-finance/reports";
-import { withholdingSlipValueFromRuleKey } from "./withholding-slip";
+import { withholdingSlipValueFromRuleKey } from "./withholding-key";
 import {
   addDays,
   isFoundingYear,

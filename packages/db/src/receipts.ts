@@ -74,7 +74,7 @@ import {
   type StandaloneReceiptInput,
   type ReceiptIssueInput,
   type ReceiptVoidInput,
-} from "./schemas";
+} from "./schemas/invoicing";
 import { runInTransaction, type Tx } from "./transaction";
 
 /** The advisory lock of the receipts' numbering, next to the documents' (7_316_00x). */

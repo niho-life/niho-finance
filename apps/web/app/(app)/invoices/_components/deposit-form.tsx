@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Input } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import { reconcileDepositAction } from "../actions";
+import { reconcileDepositAction } from "../deposit-actions";
 import { suggestAllocations } from "./suggest-allocations";
 
 type Choice = {

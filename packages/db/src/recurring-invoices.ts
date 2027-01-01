@@ -85,7 +85,7 @@ import {
   type RecurringInvoiceDraftInput,
   type RecurringInvoiceDraftsInput,
   type RecurringInvoiceInput,
-} from "./schemas";
+} from "./schemas/invoicing";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /** How many due dates the form and the detail show ahead (「次回 3 回の予定日」). */

@@ -1,3 +1,9 @@
+import { postOpeningEntries, previewOpeningEntries } from "@niho-finance/db";
+import { BookSetupContent } from "@/app/setup/book-setup";
+import { DepositList } from "@/app/(app)/receivables/deposit-list";
+import { WaitingExpensesPage } from "@/app/(app)/expenses/waiting/waiting";
+import { ApplyDepositPage } from "@/app/(app)/invoices/apply/deposit";
+import { companyBookSettings } from "@/app/(app)/settings/company/books";
 import { BookVisibility } from "@/lib/niho-app/book-visibility";
 import { AccountingExportSettings } from "@/app/(app)/settings/export/accounting";
 import { accountingDownload } from "@/app/(app)/settings/export/download/accounting";
@@ -113,8 +119,19 @@ export const books: Feature = {
   settings: booksSettings,
   ExportSettings: AccountingExportSettings,
   exportDownload: accountingDownload,
+  WaitingExpenses: WaitingExpensesPage,
+  DepositList,
+  ApplyDeposit: ApplyDepositPage,
+  companyBookSettings,
   CompanySettings: AccountingCompanySettings,
   setup: accountingSetup,
+  bookSetup: {
+    Content: BookSetupContent,
+    postOpeningEntries,
+    previewOpeningEntries,
+    accounts: { step: "accounts", slug: "accounts", label: "勘定科目" },
+    opening: { step: "opening", slug: "opening", label: "開始仕訳" },
+  },
   search: BooksSearch,
   fiscalYearNo: async (db, today) => (await loadCurrentFiscalYear(db, today))?.no,
   Visibility: BookVisibility,

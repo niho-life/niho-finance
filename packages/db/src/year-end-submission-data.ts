@@ -1,5 +1,5 @@
 import { personalDataCipher } from "./crypto";
-import { yearEndDeclarationSchema } from "./schemas";
+import { yearEndDeclarationSchema } from "./schemas/payroll";
 import type { YearEndSubmission } from "./prisma";
 
 export function cipherKey(id: string) {

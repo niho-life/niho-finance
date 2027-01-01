@@ -11,11 +11,8 @@ import { loadTaxRules, postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { registerFixedAsset } from "./fixed-assets";
 import type { ActorOptions } from "./journal";
-import {
-  expenseAssetDecisionSchema,
-  expenseEntrySchema,
-  type SimpleEntryFormInput,
-} from "./schemas";
+import { expenseAssetDecisionSchema } from "./schemas/assets";
+import { expenseEntrySchema, type SimpleEntryFormInput } from "./schemas/entries";
 import { runInTransaction } from "./transaction";
 
 export const ASSET_EXPENSE_KEEP_ACTION = "journal_entry.asset_expense.keep";

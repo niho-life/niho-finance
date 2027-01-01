@@ -10,33 +10,21 @@ import { getInvoiceDetail, insertInvoiceDraft, lockInvoice } from "./invoices";
 import type { ActorOptions } from "./journal";
 import { booksEnabled } from "./company-features";
 import { getManualOpenTrade, listManualOpenTrades } from "./manual-trades";
-import { getPayableDetail, listPayables } from "./payables";
-import { invoiceDraftSchema, simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
+import { features } from "./features";
+import { invoiceDraftSchema } from "./schemas/invoicing";
+import { simpleEntrySchema, type SimpleEntryFormInput } from "./schemas/entries";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export type PaymentNoticeSource = { kind: "document" | "manual"; id: string };
 
 export async function listPaymentNoticeSources(db: Db, today = todayInJapan()) {
+  const notices = features.find((feature) => feature.payableNotices)?.payableNotices;
   const [documents, manual] = await Promise.all([
-    listPayables(db, { status: "open", view: "due" }, 1, { today, pageSize: 500 }),
+    notices?.list(db, today) ?? [],
     listManualOpenTrades(db, "payable", { status: "open", today }),
   ]);
   return [
-    ...documents.rows.flatMap((row) =>
-      row.partnerId
-        ? [
-            {
-              kind: "document" as const,
-              id: row.documentId,
-              partnerId: row.partnerId,
-              partnerName: row.partnerName,
-              title: row.title,
-              due: row.dueDate,
-              amount: row.remaining,
-            },
-          ]
-        : [],
-    ),
+    ...documents,
     ...manual.map((row) => ({
       kind: "manual" as const,
       id: row.id,
@@ -79,20 +67,10 @@ export async function noticeValues(
       };
     }
   } else {
-    const payable = await getPayableDetail(db, source.id, { today });
-    if (
-      payable?.partnerId &&
-      (payable.state === "unpaid" || payable.state === "partial") &&
-      payable.remaining > 0n
-    ) {
-      return {
-        partnerId: payable.partnerId,
-        title: payable.title,
-        due: payable.dueDate,
-        gross: payable.remaining,
-        withheld: payable.withholding?.withheld ?? 0n,
-      };
-    }
+    const values = await features
+      .find((feature) => feature.payableNotices)
+      ?.payableNotices?.values(db, source.id, today);
+    if (values) return values;
   }
   throw new SettingsError("支払予定が見つかりません。支払予定を選び直してください");
 }
