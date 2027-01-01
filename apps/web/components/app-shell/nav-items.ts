@@ -129,6 +129,7 @@ export const SELF_SERVICE_ITEMS: readonly {
 ] as const;
 
 export interface SelfServiceAccess {
+  customers?: boolean;
   payrollOnly: boolean;
   hasEmployee: boolean;
   /** 打刻の対象か、承認する修正の申請がある。 */
@@ -142,6 +143,7 @@ export interface SelfServiceAccess {
 }
 
 export function selfServiceItems({
+  customers,
   payrollOnly,
   hasEmployee,
   attendance,
@@ -153,6 +155,7 @@ export function selfServiceItems({
   return SELF_SERVICE_ITEMS.filter(
     ({ href, enabled, requiresEmployee, requiresYearEndRequest }) =>
       enabled &&
+      (href !== navigation.customers.tasks || customers) &&
       (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee) &&
       (!requiresYearEndRequest || hasYearEndRequest) &&
       (href !== "/me/attendance" || attendance) &&

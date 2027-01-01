@@ -38,7 +38,6 @@ import {
   type EntryCounterpart,
   type TaxDirection,
 } from "@niho-finance/ledger";
-import { useDraftNavigation } from "../../invoices/_components/use-draft-navigation";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useRouter } from "next/navigation";
 import {
@@ -68,6 +67,7 @@ import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { actionHref } from "@/lib/action-center-view";
 import { defaultExpenseDescription } from "@/lib/expense-account-choices";
 import { accountFromReading, lateReadingPatch, type ReadingField } from "@/lib/late-reading";
+import { useDraftNavigation } from "@/lib/use-draft-navigation";
 import { postSimpleEntryAction } from "../actions";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
 import {

@@ -1,6 +1,7 @@
 import { features } from "@/features";
 import { authorizeRoute, type MinimumRole } from "@/lib/authz";
 import { actor } from "@/lib/actor";
+import { backupDenial } from "@/lib/backup/access";
 import {
   getPrismaClient,
   getSetupProgress,
@@ -24,6 +25,14 @@ function downloadMinimum(request: Request): MinimumRole {
 export async function GET(request: Request) {
   const denied = await authorizeRoute(downloadMinimum(request));
   if (denied) return denied;
+  if (new URL(request.url).searchParams.get("kind") === "backup") {
+    const denial = await backupDenial();
+    if (denial)
+      return new Response(denial, {
+        status: 403,
+        headers: { "cache-control": "no-store", "content-type": "text/plain; charset=utf-8" },
+      });
+  }
   const download = features.find((feature) => feature.exportDownload)?.exportDownload;
   if (download) return download(request);
   if (new URL(request.url).searchParams.get("kind") !== "backup")

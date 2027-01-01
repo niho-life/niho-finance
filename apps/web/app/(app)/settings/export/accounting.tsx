@@ -1,4 +1,5 @@
-import { payrollVisibility } from "@/lib/authz";
+import { currentUser, payrollVisibility } from "@/lib/authz";
+import { backupDenial } from "@/lib/backup/access";
 import { listRecentExportsWithPackages, loadReportSource, todayInJapan } from "@niho-finance/db";
 import { fiscalYearOn } from "@niho-finance/reports";
 
@@ -8,7 +9,6 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { displayActor, formatPeriod } from "@/lib/format";
 import { formatDateTime, segmentName } from "../../reports/_lib/format";
@@ -43,7 +43,7 @@ export async function AccountingExportSettings({ searchParams }: PageProps<"/set
   const user = await currentUser();
   const viewer = user.state === "unregistered" || user.role === "viewer";
   const prisma = await db();
-  const visibility = await payrollVisibility();
+  const [visibility, denial] = await Promise.all([payrollVisibility(), backupDenial()]);
   const source = await loadReportSource(prisma, visibility);
   const recent = viewer
     ? []
@@ -191,15 +191,15 @@ export async function AccountingExportSettings({ searchParams }: PageProps<"/set
           </Section>
 
           <Section id="export-backup" title="バックアップ">
-            {visibility.payrollDetail ? (
+            {denial ? (
+              <p>{denial}</p>
+            ) : (
               <form method="get" action="/settings/export/download">
                 <input type="hidden" name="kind" value="backup" />
                 <Button type="submit" variant="primary">
                   今すぐ書き出す
                 </Button>
               </form>
-            ) : (
-              <p>全データの控えには給与を扱う権限が必要です</p>
             )}
           </Section>
 

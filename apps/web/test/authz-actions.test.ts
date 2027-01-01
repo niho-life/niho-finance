@@ -36,6 +36,7 @@ const db = vi.hoisted(() => ({
   issueIntegrationKey: vi.fn(),
   revokeIntegrationKey: vi.fn(),
   recordExport: vi.fn(),
+  featureBackupDenial: vi.fn(),
   postBookComment: vi.fn(),
   resolveBookComment: vi.fn(),
 }));
@@ -73,6 +74,7 @@ function registered(role: "owner" | "accountant" | "viewer" | "employee"): UserA
       email: EMAIL,
       name: null,
       role,
+      customerAccess: false,
       payrollAccess: false,
       isActive: true,
       employeeId: null,
@@ -417,6 +419,21 @@ it("給与機能がオフなら導入前の給与を開けず、確認も拒む"
   mock.mockRestore();
 });
 
+it("顧客の操作は顧客を扱う権限で判定する", async () => {
+  const { authorizeAction } = await import("@/lib/authz");
+  const employee = registered("employee");
+  if (employee.state !== "registered") throw new Error();
+  as(employee);
+  expect(await authorizeAction("customers")).toMatchObject({
+    ok: false,
+    error: "顧客を扱う権限がありません。管理者に確認してください",
+  });
+  as({ ...employee, user: { ...employee.user, customerAccess: true } });
+  expect(await authorizeAction("customers")).toBeNull();
+  as({ ...employee, user: { ...employee.user, customerAccess: true }, payrollOnly: true });
+  expect(await authorizeAction("customers")).toMatchObject({ ok: false });
+});
+
 it("denies payroll and backup before reading input for an accountant without access", async () => {
   as(registered("accountant"));
   const { default: history } = await import("../app/(app)/payroll/history/page");
@@ -449,5 +466,19 @@ it("denies payroll and backup before reading input for an accountant without acc
   const request = new Request("http://localhost/settings/export/download?kind=backup");
   expect((await downloadExport(request)).status).toBe(403);
   expect((await csv(request, { params: Promise.resolve({ id: "run" }) })).status).toBe(403);
+  expect(db.recordExport).not.toHaveBeenCalled();
+});
+
+it("給与を扱えても、顧客を扱わない経理には控えを渡さない", async () => {
+  const access = registered("accountant");
+  if (access.state !== "registered") throw new Error("fixture");
+  access.user.payrollAccess = true;
+  as(access);
+  db.featureBackupDenial.mockResolvedValue("全データの控えには顧客を扱う権限が必要です");
+  const response = await downloadExport(
+    new Request("http://localhost/settings/export/download?kind=backup"),
+  );
+  expect(response.status).toBe(403);
+  expect(await response.text()).toBe("全データの控えには顧客を扱う権限が必要です");
   expect(db.recordExport).not.toHaveBeenCalled();
 });

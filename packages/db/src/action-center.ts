@@ -98,6 +98,7 @@ export interface ActionOptions {
   notificationFailures?: number;
   offsiteLastAt?: string;
   offsiteUnconfirmedSince?: string;
+  customerActorId?: string | undefined;
   expenseApprovalActorId?: string | undefined;
   showExpenseReportsToPay?: boolean;
   /** Set while タイムスタンプ is on (13 §4.3). */

@@ -31,6 +31,12 @@ export const workforce = {
 } as const;
 
 export const navigation = {
+  customers: {
+    tasks: "/customers",
+    list: "/customers/list",
+    deals: "/customers/deals",
+    stages: "/customers/stages",
+  },
   common: { more: "/more", search: "/search", selfService: notifications.common.home },
   attendance: {
     attendance: workforce.attendance,

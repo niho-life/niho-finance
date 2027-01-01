@@ -39,6 +39,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         }
         expect(await getCompanyFeatures(tx)).toEqual({
           segments: false,
+          customers: false,
           invoicing: true,
           payables: true,
           expenseRequests: true,
@@ -83,6 +84,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         ).toBe(false);
         expect(await getCompanyFeatures(tx)).toEqual({
           segments: false,
+          customers: false,
           invoicing: true,
           payables: true,
           expenseRequests: true,
@@ -237,6 +239,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         );
         expect(await getCompanyFeatures(tx)).toEqual({
           segments: true,
+          customers: false,
           invoicing: true,
           payables: true,
           expenseRequests: true,
@@ -289,6 +292,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           await setCompanyFeature(tx, key, true, { actor });
         }
         expect(await getCompanyFeatures(tx)).toMatchObject({
+          customers: true,
           invoicing: true,
           attendance: true,
           payroll: true,
