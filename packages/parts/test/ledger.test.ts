@@ -38,6 +38,16 @@ it("points to the account in the entry", () => {
   });
 });
 
+it("checks a reversal together with the entry it reverses", () => {
+  const input = entry(10_000);
+  const reversal = (change: object) =>
+    run("validate-entry", { ...input, entry: { ...input.entry, kind: "reversal", ...change } });
+  expect(reversal({ reversalOf: "2026-0012" })).toMatchObject({ result: { valid: true } });
+  expect(reversal({})).toMatchObject({
+    result: { errors: [{ code: "INVALID_REVERSAL_LINK", field: "entry.reversalOf" }] },
+  });
+});
+
 it("refuses a tax date before the rates it has", () => {
   expect(
     run("consumption-tax", {
@@ -123,6 +133,18 @@ describe("償却予定", () => {
       });
     },
   );
+  it("matches the posted amounts by period when one ends before the acquisition", () => {
+    const before = { startDate: "2025-04-01", endDate: "2026-03-31" };
+    expect(
+      plan({}, [
+        { ...before, posted: 0 },
+        { ...first, posted: 10_000 },
+      ]),
+    ).toMatchObject({ result: { rows: [{ startDate: "2026-04-01", closing: 290_000 }] } });
+    expect(plan({}, [{ ...before, posted: 1 }, first])).toMatchObject({
+      error: { errors: [{ field: "periods.0.posted" }] },
+    });
+  });
   it("points to the reversed end date", () => {
     expect(plan({}, [{ ...first, endDate: "2026-03-31" }])).toMatchObject({
       error: { errors: [{ field: "periods.0.endDate" }] },

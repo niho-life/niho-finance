@@ -33,7 +33,7 @@ import {
 import { InputError, date, defineOperation, text, yen, type Basis, type Part } from "../operation";
 
 const entryFields: Partial<Record<LedgerError["code"], string>> = {
-  INVALID_REVERSAL_LINK: "kind",
+  INVALID_REVERSAL_LINK: "reversalOf",
   DESCRIPTION_REQUIRED: "description",
   TOO_FEW_LINES: "lines",
   NON_POSITIVE_AMOUNT: "amount",
@@ -95,6 +95,7 @@ const validate = defineOperation({
       entryDate: date,
       description: text,
       kind: z.enum(ENTRY_KINDS).default("normal"),
+      reversalOf: text.nullish().describe("取り消す仕訳の番号。反対仕訳（reversal）だけに要る"),
       lines: z.array(
         z.strictObject({
           side: z.enum(SIDES),
@@ -107,13 +108,14 @@ const validate = defineOperation({
       ),
     }),
   }),
-  run({ fiscalYear: year, accounts, entry }) {
+  run({ fiscalYear: year, accounts, entry: { reversalOf, ...entry } }) {
     const known = (code: string) =>
       accounts ? accounts.find((row) => row.code === code) : findTemplateAccount(code);
     const check = validateEntry(
       {
         ...entry,
         sourceKind: "import",
+        reversalOfId: reversalOf ?? null,
         lines: entry.lines.map(({ account, segment, ...line }) => ({
           ...line,
           accountId: account,
@@ -299,8 +301,9 @@ const depreciation = defineOperation({
     });
     const rows = planDepreciation(asset, periods, { project });
     const floor = bookValueFloor(asset.method);
-    periods.forEach(({ posted }, index) => {
-      const row = rows[index];
+    periods.forEach(({ startDate, posted }, index) => {
+      // The plan has no row for a period that ends before the acquisition.
+      const row = rows.find((candidate) => candidate.startDate === startDate);
       if (
         posted !== null &&
         posted !== undefined &&

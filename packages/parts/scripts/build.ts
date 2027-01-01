@@ -176,6 +176,8 @@ async function exportPart({ part, tests, assets }: PartExport) {
       ),
     }),
   );
+  // npm 10, the one Node 22 ships, cannot resolve vitest's optional peer dependencies.
+  write(".npmrc", "legacy-peer-deps=true\n");
   // The bundle names the packages by path: the same path as in the buyer's own rebuild.
   const modules = join(out, "node_modules");
   symlinkSync(join(root, "node_modules"), modules);
