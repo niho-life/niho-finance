@@ -23,7 +23,6 @@ export function findRepoRoot(startDir: string = process.cwd()): string | null {
   }
 }
 
-/** Only databases named `niho_finance` or `niho_finance_*` are ever touched. */
 const DATABASE_NAME_PATTERN = /^niho_finance(_[a-z0-9_]+)?$/;
 const DATABASE_URL_PATTERN = /^postgres(ql)?:\/\//;
 
@@ -43,11 +42,19 @@ export function describeDatabaseUrl(url: string): DatabaseLocation {
   };
 }
 
-export function isNihoFinanceDatabaseUrl(url: string): boolean {
+export function isNihoFinanceDatabaseUrl(
+  url: string,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
   try {
+    if (!DATABASE_URL_PATTERN.test(url)) return false;
+    const { database } = describeDatabaseUrl(url);
     return (
-      DATABASE_URL_PATTERN.test(url) &&
-      DATABASE_NAME_PATTERN.test(describeDatabaseUrl(url).database)
+      DATABASE_NAME_PATTERN.test(database) ||
+      (database !== "" &&
+        database === env.NIHO_FINANCE_DATABASE_NAME &&
+        Buffer.byteLength(database) <= 63 &&
+        !/[\0/]/.test(database))
     );
   } catch {
     return false;
@@ -66,18 +73,20 @@ export function assertNihoFinanceDatabase(url: string): void {
   }
   throw new Error(
     `Refusing to use database ${where}: niho-finance only uses databases named niho_finance or ` +
-      `niho_finance_*. Check DATABASE_URL (the repository .env, CI, or a variable exported by your shell).`,
+      `niho_finance_* or the exact NIHO_FINANCE_DATABASE_NAME. Check DATABASE_URL (the repository .env, CI, or a variable exported by your shell).`,
   );
 }
 
 /**
  * Applies an env file to `env`. Variables already set win (standard precedence), except a
- * `DATABASE_URL` that points to a database other than niho_finance*: a shell may export one for
+ * `DATABASE_URL` that points to a database outside the allowed names: a shell may export one for
  * another project, and the repository file is what this project means. Returns the replaced keys.
  */
 export function applyEnvFile(file: string, env: NodeJS.ProcessEnv = process.env): string[] {
   const values = parseEnv(readFileSync(file, "utf8"));
   const replaced: string[] = [];
+  if (!env.NIHO_FINANCE_DATABASE_NAME && values.NIHO_FINANCE_DATABASE_NAME)
+    env.NIHO_FINANCE_DATABASE_NAME = values.NIHO_FINANCE_DATABASE_NAME;
   for (const [key, value] of Object.entries(values)) {
     if (typeof value !== "string") continue;
     const current = env[key];
@@ -85,8 +94,8 @@ export function applyEnvFile(file: string, env: NodeJS.ProcessEnv = process.env)
       env[key] = value;
     } else if (
       key === "DATABASE_URL" &&
-      !isNihoFinanceDatabaseUrl(current) &&
-      isNihoFinanceDatabaseUrl(value)
+      !isNihoFinanceDatabaseUrl(current, env) &&
+      isNihoFinanceDatabaseUrl(value, env)
     ) {
       env[key] = value;
       replaced.push(key);
@@ -106,7 +115,7 @@ export function loadRootEnv(startDir?: string): void {
   if (!file || !existsSync(file)) return;
   if (applyEnvFile(file).includes("DATABASE_URL")) {
     console.warn(
-      `[niho-finance] DATABASE_URL from the environment is not a niho_finance database; using ${file}.`,
+      `[niho-finance] DATABASE_URL from the environment is not an allowed database; using ${file}.`,
     );
   }
 }

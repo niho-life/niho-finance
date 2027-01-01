@@ -5,6 +5,7 @@
 .git
 .caddy
 backups
+certs
 **/node_modules
 **/.next
 **/dist

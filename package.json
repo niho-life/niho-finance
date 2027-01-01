@@ -1,6 +1,6 @@
 {
   "name": "niho-finance",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "NIHO finance: double-entry ledger, imports and reports for a small company",
   "workspaces": [

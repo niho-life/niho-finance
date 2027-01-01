@@ -6,9 +6,10 @@
 # Secrets never reach the log: only role names and migration names are printed.
 set -euo pipefail
 
-cd /app/packages/db
-prisma=/app/node_modules/.bin/prisma # called directly: the image has no npm / npx
-if [[ -f /app/apps/web/own/finance.json ]]; then
+root=${1:-/app}
+cd "$root/packages/db"
+prisma="$root/node_modules/.bin/prisma" # called directly: the image has no npm / npx
+if [[ -f "$root/apps/web/own/finance.json" ]]; then
   node --import tsx scripts/own-migrate.mjs --check
 fi
 echo "[migrate] prisma migrate deploy"
@@ -38,8 +39,8 @@ if [[ -n "${NIHO_FINANCE_APP_DATABASE_URL:-}" ]]; then
 fi
 
 echo "[migrate] grants"
-"$prisma" db execute --file /app/scripts/db/grants.sql
-if [[ -f /app/apps/web/own/finance.json ]]; then
+"$prisma" db execute --file "$root/scripts/db/grants.sql"
+if [[ -f "$root/apps/web/own/finance.json" ]]; then
   node --import tsx scripts/own-migrate.mjs
 fi
 echo "[migrate] done"

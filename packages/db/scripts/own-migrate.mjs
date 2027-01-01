@@ -43,8 +43,9 @@ async function transaction(client, run) {
 
 async function setup(client, password) {
   const {
-    rows: [{ datname }],
+    rows: [{ datname: name }],
   } = await client.query("SELECT current_database() AS datname");
+  const datname = name.replaceAll('"', '""');
   await client.query(`
     DO $$ BEGIN
       IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='niho_finance_own') THEN

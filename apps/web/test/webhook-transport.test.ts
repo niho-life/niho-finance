@@ -7,7 +7,9 @@ import type { request, RequestOptions } from "node:https";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  privateHosts,
   publicAddress,
+  webhookTarget,
   signWebhook,
   webhookTransport,
   webhookUrl,
@@ -91,7 +93,57 @@ function fixture(status = 200, size = 0) {
   return { dns, post, send };
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+it.each([
+  "*.example.com",
+  "10.0.0.0/8",
+  "https://host",
+  "host:0",
+  "host:65536",
+  "host,,other",
+  "host/path",
+  "host@other",
+  "host:443:1",
+])("起動時に拒否 %s", (value) => {
+  expect(() => privateHosts(value)).toThrow("NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS");
+});
+
+it("登録と送信で同じホストとポートだけに社内の番地を許す", async () => {
+  vi.stubEnv("NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS", "hooks.example.co.jp:8443, office");
+  const { dns, post, send } = fixture();
+  const endpoint = url.replace(".jp", ".jp:8443");
+  dns.mockResolvedValue([
+    { address: "10.0.0.1", family: 4 },
+    { address: "fd00::1", family: 6 },
+  ]);
+  expect(await webhookTarget(endpoint, dns)).toMatchObject({ address: { address: "10.0.0.1" } });
+  expect(await send(endpoint, prepare, 10000)).toBe("200");
+  expect(await send("https://office:443", prepare, 10000)).toBe("200");
+  for (const value of [url, "https://sub.office", "https://office:8443", "http://office"]) {
+    expect(await webhookTarget(value, dns)).toBeNull();
+    expect(await send(value, prepare, 10000)).toBe("blocked");
+  }
+  for (const address of [
+    "127.0.0.1",
+    "169.254.169.254",
+    "168.63.129.16",
+    "100.100.100.200",
+    "::1",
+    "fe80::1",
+    "fd00:ec2::254",
+    "fd00:ec2::23",
+    "::ffff:10.0.0.1",
+  ]) {
+    dns.mockResolvedValue([target, { address, family: address.includes(":") ? 6 : 4 }]);
+    expect(await webhookTarget(endpoint, dns)).toBeNull();
+    expect(await send(endpoint, prepare, 10000)).toBe("blocked");
+  }
+  expect(post).toHaveBeenCalledTimes(2);
+});
 
 it("全候補を調べ、接続時に DNS を再利用せず、元の名前で TLS を検証する", async () => {
   const { dns, post, send } = fixture(204);

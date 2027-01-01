@@ -141,6 +141,15 @@ test("compose publishes only Caddy and waits for successful migration", () => {
     assert.equal(services[name].depends_on.migrate.condition, "service_completed_successfully");
   }
   assert.equal(services.app.image, services.api.image);
+  for (const name of ["app", "jobs"]) {
+    const { environment, volumes } = services[name];
+    assert.equal(
+      environment.NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS,
+      "${NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS:-}",
+    );
+    assert.equal(environment.NODE_EXTRA_CA_CERTS, "${NODE_EXTRA_CA_CERTS:-}");
+    assert.ok(volumes.includes("./certs:/certs:ro"));
+  }
   assert.equal(
     services.jobs.environment.NIHO_FINANCE_APP_URL,
     services.app.environment.NIHO_FINANCE_APP_URL,

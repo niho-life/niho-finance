@@ -19,6 +19,7 @@ x-runtime: &runtime
   volumes:
     - releases:/releases
     - documents:/storage
+    - ./certs:/certs:ro
   command: ["node", "/releases/current/jobs.mjs"]
   healthcheck:
     test: ["CMD", "node", "/releases/current/jobs.mjs", "health"]
@@ -29,6 +30,11 @@ x-runtime: &runtime
 
 x-app-env: &app-env
   NODE_ENV: production
+  NEXT_TELEMETRY_DISABLED: "1"
+  CHECKPOINT_DISABLE: "1"
+  NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+  NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS: ${NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS:-}
+  NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
   HOSTNAME: 0.0.0.0
   PORT: "8080"
   DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
@@ -83,6 +89,7 @@ services:
         condition: service_healthy
     environment:
       <<: *postgres
+      NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
       DATABASE_URL: postgresql://niho_finance_migrate:${DB_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
       OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance

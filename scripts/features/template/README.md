@@ -88,9 +88,15 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 - キーは `Authorization: Bearer` に続けて送ります。
 - 書き込みには操作ごとに異なる `Idempotency-Key` を付けます。
 - 変化の知らせは連携先の詳細で通知先を登録します。
+- 社内へ知らせるときは、`.env` に `NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS=hooks.example.com,notify.example.com:8443` のように HTTPS の送り先を並べます。ポートを省くと 443 番です。
+- 社内の認証局を使うときは `certs` に PEM 形式の証明書を置き、`.env` に `NODE_EXTRA_CA_CERTS=/certs/company.pem` を設定します。
 - CSV（表のファイル）は各画面の取込や書き出しから使います。
 
+設定を変えたら `docker compose up -d` を実行します。
+
 ## 自社に合わせて変える
+
+自社の DB に接続する構成では、`niho_finance` または `niho_finance_*` 以外の名前を使うときに `.env` の `NIHO_FINANCE_DATABASE_NAME` にその名前を指定します。
 
 1. 「設定」で使う機能や利用者を変更します。
 2. 専用の表や API を足すときは `apps/web/own/` に置きます。
