@@ -135,7 +135,7 @@ export async function getIntegration(db: Db, id: string): Promise<IntegrationDet
   );
 }
 
-async function requireExternalApi(tx: Tx): Promise<void> {
+export async function requireExternalApi(tx: Tx): Promise<void> {
   await lockSettings(tx, "company");
   const company = await tx.company.findFirst({
     orderBy: { createdAt: "asc" },
@@ -149,7 +149,7 @@ async function requireExternalApi(tx: Tx): Promise<void> {
 }
 
 /** The row, locked: changes of one 連携先 and its keys wait for each other. */
-async function lockIntegration(tx: Tx, id: string) {
+export async function lockIntegration(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT 1 AS "locked" FROM "integration" WHERE "id" = ${id} FOR UPDATE`;
   const row = await tx.integration.findUnique({ where: { id } });
   if (!row) throw new SettingsError(NOT_FOUND);

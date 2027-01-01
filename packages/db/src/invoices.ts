@@ -3784,7 +3784,8 @@ export async function postInvoicePaymentInTransaction(
     action: "invoice.pay",
     entity: "invoice",
     entityId: id,
-    after: payment,
+    before: { remaining: balance },
+    after: { ...payment, remaining },
   });
   return { invoice: toRecord(row), journalEntryId };
 }

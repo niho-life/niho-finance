@@ -297,7 +297,11 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     const monthly = legacy.tables.employee!.find((row) => row.id === "legacy-monthly")!;
     for (const key of ["pay_type", "unit_pay", "daily_work_minutes", "commute_daily"])
       delete monthly[key];
+    const previous = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
     const result = await restoreBackupSnapshot(target, legacy);
+    const current = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
+    expect(current.generation).not.toBe(previous.generation);
+    expect(await target.changeEvent.count()).toBe(0);
     expect(
       await target.expenseItem.findMany({
         select: { id: true, unitPriceTenths: true, bookOnlyReason: true },

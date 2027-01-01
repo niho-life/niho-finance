@@ -1,4 +1,5 @@
 import type { OperationGroup } from "../operation";
+import { changeOperations } from "./changes";
 import { entryOperations } from "./entries";
 import { invoiceOperations } from "./invoices";
 import { reportOperations } from "./reports";
@@ -12,4 +13,5 @@ export const OPERATION_GROUPS: readonly OperationGroup[] = [
   entryOperations,
   invoiceOperations,
   reportOperations,
+  changeOperations,
 ];

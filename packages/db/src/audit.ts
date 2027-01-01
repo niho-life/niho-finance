@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "./prisma";
+import { changeOf, writeAuditWithChanges } from "./changes";
 import { isContentWithheld } from "./document-content";
 import { newId } from "./ids";
 
@@ -58,7 +59,7 @@ async function withoutStagedContent(db: Db, entry: AuditEntry): Promise<AuditEnt
  * Appends to the audit log. There is deliberately no update or delete:
  * the table is append-only (DB triggers reject UPDATE / DELETE / TRUNCATE).
  */
-export function auditLogData(entry: AuditEntry): Prisma.AuditLogCreateManyInput {
+function auditLogData(entry: AuditEntry): Prisma.AuditLogCreateManyInput {
   return {
     id: newId(),
     actor: entry.actor,
@@ -73,5 +74,14 @@ export function auditLogData(entry: AuditEntry): Prisma.AuditLogCreateManyInput 
 
 export async function appendAuditLog(db: Db, input: AuditEntry): Promise<void> {
   const entry = await withoutStagedContent(db, input);
-  await db.auditLog.create({ data: auditLogData(entry) });
+  const changes = changeOf(entry);
+  const data = auditLogData(entry);
+  if (changes.length) return writeAuditWithChanges(db, [data], changes);
+  await db.auditLog.create({ data });
+}
+
+/** Journal import and bulk cancellation pass complete snapshots, in posting order: one statement. */
+export async function appendAuditLogs(tx: Prisma.TransactionClient, entries: AuditEntry[]) {
+  if (!entries.length) return;
+  await writeAuditWithChanges(tx, entries.map(auditLogData), entries.flatMap(changeOf));
 }

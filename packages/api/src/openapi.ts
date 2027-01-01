@@ -66,8 +66,10 @@ function build(): Json {
     return {
       operationId: operation.name,
       summary: operation.summary,
-      description: `権限: \`${operation.scope}\`${operation.feature === "books" ? "。帳簿がオフのときは feature_disabled" : ""}`,
-      security: [{ key: [operation.scope] }],
+      description: operation.scope
+        ? `権限: \`${operation.scope}\`${operation.feature === "books" ? "。帳簿がオフのときは feature_disabled" : ""}`
+        : "読み取り権限が一つ以上必要です。変化ごとに対象の読み取り権限が必要です。給与の取引には payroll:read も必要です。",
+      security: [{ key: operation.scope ? [operation.scope] : [] }],
       parameters,
       ...(isWrite && {
         requestBody: {
@@ -98,9 +100,11 @@ function build(): Json {
           content: { "application/json": { schema: schemaOf(operation.output, "output") } },
         },
         ...Object.fromEntries(
-          ERROR_RESPONSES.filter(({ status }) => isWrite || !WRITE_ONLY.has(status)).map(
-            ({ status }) => [status, { $ref: `#/components/responses/Error${status}` }],
-          ),
+          ERROR_RESPONSES.filter(
+            ({ status }) =>
+              (isWrite || !WRITE_ONLY.has(status)) &&
+              (status !== "410" || operation.name === "changes.list"),
+          ).map(({ status }) => [status, { $ref: `#/components/responses/Error${status}` }]),
         ),
       },
     };

@@ -161,7 +161,7 @@ describe.skipIf(!hasTestDatabase)("postJournalEntry / voidJournalEntry", () => {
     expect(audit[1]).toMatchObject({
       reason: "二重登録",
       before: { status: "posted" },
-      after: { status: "voided" },
+      after: { status: "voided", reversalEntryId: reversal.id },
     });
   });
 

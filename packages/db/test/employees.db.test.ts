@@ -16,6 +16,7 @@ import {
   loadBonusDraft,
   loadPayrollDraft,
   loadPayrollFilings,
+  loadResidentTaxYear,
   loadYearEnd,
   newId,
   previewAttendanceClosing,
@@ -23,9 +24,11 @@ import {
   punch,
   saveDirectoryEmployee,
   setCompanyFeature,
+  todayInJapan,
   updateEmployee,
 } from "../src";
 import { loadInitialLaborFilings } from "../src/labor-insurance";
+import { feePayeeHeadcount } from "../src/payable-withholding";
 import { workerRosterFields } from "../src/labor-registers";
 import type { Tx } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
@@ -322,5 +325,53 @@ describe.skipIf(!hasTestDatabase)("給与を使わない会社の従業員", () 
       expect(
         (await loadPayrollDraft(tx, month)).input.items.some((row) => row.employeeId === id),
       ).toBe(true);
+    }));
+
+  it("納期の特例の人数には、給与の情報が未登録の人も数える", () =>
+    withDirectory(async (tx) => {
+      const today = todayInJapan();
+      const before = await feePayeeHeadcount(tx, today);
+      expect(before).toBeLessThan(9);
+      for (let count = before; count < 10; count++)
+        await saveDirectoryEmployee(tx, null, { ...person, name: "架空 " + count }, options);
+      expect(await feePayeeHeadcount(tx, today)).toBe(10);
+
+      await setCompanyFeature(tx, "payroll", true, options);
+      await tx.payrollSettings.upsert({
+        where: { id: 1 },
+        create: { id: 1, residentTaxSpecialDue: true },
+        update: { residentTaxSpecialDue: true },
+      });
+      expect(await loadResidentTaxYear(tx, 2026)).toMatchObject({
+        special: false,
+        specialUnavailable: true,
+      });
+      const draft = await loadPayrollDraft(tx, today.slice(0, 7));
+      expect(draft.input.items.length).toBeLessThan(10);
+      expect(draft.input.residentTaxSpecialDue).toBe(false);
+    }));
+
+  it("雇用保険か時給の登録がある人は、ここでは役員に変えられない", () =>
+    withDirectory(async (tx) => {
+      for (const wage of [
+        { employmentInsured: true },
+        { payType: "hourly", unitPay: 1300n, dailyWorkMinutes: 480 },
+      ] as const) {
+        const id = newId();
+        await tx.employee.create({
+          data: {
+            ...payroll,
+            ...wage,
+            id,
+            taxColumn: "kou",
+            birthDate: new Date(payroll.birthDate),
+            hiredOn: new Date(person.hiredOn),
+          },
+        });
+        const change = (kind: string) =>
+          saveDirectoryEmployee(tx, id, { ...person, name: "架空 次郎", kind }, options);
+        await expect(change("officer")).rejects.toThrow("給与の従業員で変更してください");
+        await change("employee");
+      }
     }));
 });

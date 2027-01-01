@@ -2223,6 +2223,32 @@ model AuditLog {
   @@map("audit_log")
 }
 
+/// A short-lived notice, numbered only once its transaction has committed (27-platform §6).
+model ChangeEvent {
+  id            String              @id
+  name          String
+  entity        String
+  entityId      String              @map("entity_id")
+  relatedId     String?             @map("related_id")
+  restricted    Boolean
+  transactionId Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()")) @map("transaction_id")
+  createdAt     DateTime            @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  position      BigInt?             @unique
+
+  @@unique([transactionId, name, entityId])
+  @@index([createdAt, id])
+  @@map("change_event")
+}
+
+/// The single feed's generation and the last position discarded by retention.
+model ChangeCursor {
+  id             Int    @id
+  generation     String
+  expiredThrough BigInt @default(0) @map("expired_through")
+
+  @@map("change_cursor")
+}
+
 /// 連携先 (27-platform §5.1): another system of the company that calls the API.
 model Integration {
   id        String   @id
@@ -2234,11 +2260,53 @@ model Integration {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  webhook    WebhookEndpoint?
   keys       IntegrationKey[]
   requests   IntegrationRequest[]
   references ExternalReference[]
 
   @@map("integration")
+}
+
+model WebhookEndpoint {
+  integrationId  String            @id @map("integration_id")
+  url            String?
+  names          String[]
+  secret         String?
+  previousSecret String?           @map("previous_secret")
+  previousUntil  DateTime?         @map("previous_until") @db.Timestamptz(6)
+  enabled        Boolean
+  position       BigInt
+  startPosition  BigInt            @map("start_position")
+  integration    Integration       @relation(fields: [integrationId], references: [id])
+  deliveries     WebhookDelivery[]
+
+  @@map("webhook_endpoint")
+}
+
+model WebhookDelivery {
+  id          String          @id
+  endpointId  String          @map("endpoint_id")
+  changeId    String          @map("change_id")
+  position    BigInt
+  name        String
+  entity      String
+  entityId    String          @map("entity_id")
+  relatedId   String?         @map("related_id")
+  restricted  Boolean
+  occurredAt  DateTime        @map("occurred_at") @db.Timestamptz(6)
+  attempts    Int             @default(0)
+  state       String          @default("waiting")
+  nextAt      DateTime        @default(now()) @map("next_at") @db.Timestamptz(6)
+  attemptedAt DateTime?       @map("attempted_at") @db.Timestamptz(6)
+  result      String?
+  token       String?
+  endpoint    WebhookEndpoint @relation(fields: [endpointId], references: [integrationId])
+
+  @@unique([endpointId, changeId])
+  @@index([state, nextAt, position])
+  @@index([endpointId, position])
+  @@map("webhook_delivery")
 }
 
 /// A key of an 連携先. The whole key is shown once and is stored nowhere: only its SHA-256.

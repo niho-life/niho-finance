@@ -18,7 +18,7 @@ interface Declaration<Input extends z.ZodObject, Output extends z.ZodType> {
   summary: string;
   /** Below `/api/v1`. `{name}` is a property of `input`. */
   path: string;
-  scope: Scope;
+
   /** The least role that may call it as a user (27 §3.2), or `payroll`. */
   access: UserRole | "payroll";
   /** Refused while the company has this feature off. */
@@ -33,6 +33,9 @@ interface ReadDeclaration<Input extends z.ZodObject, Output extends z.ZodType> e
   Output
 > {
   method: "GET";
+  /** null admits any read permission. The change feed numbers committed rows under a lock. */
+  scope: Scope | null;
+  transactional?: true;
   run(db: Db, input: z.output<Input>, context: OperationContext): Promise<z.input<Output>>;
 }
 
@@ -41,6 +44,7 @@ interface WriteDeclaration<
   Output extends z.ZodType<{ id: string }>,
 > extends Declaration<Input, Output> {
   method: "POST" | "PUT" | "PATCH";
+  scope: Scope;
   /** 201 when it always makes something new. */
   status: 200 | 201;
   /** What the output's `id` is, by the audit log's name. Kept with the request (§5.3). */

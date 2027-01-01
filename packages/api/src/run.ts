@@ -11,6 +11,7 @@ import {
   type IntegrationCaller,
 } from "@niho-finance/db";
 import { ApiError, inputMessage, safeFieldName } from "./errors";
+import { canRead } from "./scopes";
 import type { Operation, OperationContext, WriteOperation } from "./operation";
 
 export interface OperationCall {
@@ -49,7 +50,9 @@ export async function runOperation(
   const context = { actor: integrationActor(integrationId), integrationId, scopes: caller.scopes };
 
   if (operation.method === "GET") {
-    const body = checkedOutput(operation, await operation.run(db, input, context));
+    const read = async (client: Db) =>
+      checkedOutput(operation, await operation.run(client, input, context));
+    const body = operation.transactional ? await runInTransaction(db, read) : await read(db);
     return { status: 200, body, replayed: false };
   }
   if (idempotencyKey === null || !/^[\x20-\x7e]{1,200}$/.test(idempotencyKey)) {
@@ -79,10 +82,11 @@ async function authorize(
       "この機能は使わない設定になっています。設定 › 使う機能 で確かめてください",
     );
   }
-  if (!scopes.includes(operation.scope)) {
+  if (operation.scope === null ? !canRead(scopes) : !scopes.includes(operation.scope)) {
+    const required = operation.scope ?? "読み取り";
     throw new ApiError(
       "insufficient_scope",
-      `権限 ${operation.scope} がありません。設定 › 連携 で確かめてください`,
+      `権限 ${required} がありません。設定 › 連携 で確かめてください`,
     );
   }
 }

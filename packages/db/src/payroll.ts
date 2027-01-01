@@ -154,6 +154,7 @@ import {
   requireInsuranceSettings,
   checkPreviewInsurance,
 } from "./payroll-settings";
+import { unregisteredPayeeCount } from "./payable-withholding";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
 import { toFiscalYearContext } from "./fiscal-year-read";
 import {
@@ -1568,7 +1569,7 @@ async function planRun(
   const previousTaxSchedule = [...runs].reverse().find((row) => row.payMonth < data.payMonth)
     ?.row.residentTaxSpecialDue;
   const residentTaxApprovalLost =
-    employees.length >= 10 &&
+    employees.length + (await unregisteredPayeeCount(db, data.paymentDate)) >= 10 &&
     (requestedSpecialDue ||
       (settings.residentTaxSpecialDue === null && previousTaxSchedule === true));
   data.residentTaxSpecialDue = requestedSpecialDue && !residentTaxApprovalLost;
@@ -2335,17 +2336,21 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     previous?.payFromWalletId && wallets.some((wallet) => wallet.id === previous.payFromWalletId)
       ? previous.payFromWalletId
       : null;
-  const [summaries, settings, allowances, rows, officerAmounts, residentTax] = await Promise.all([
-    db.attendanceSummary.findMany({ where: { payMonth: month, employee: { payrollReady: true } } }),
-    getPayrollSettings(db),
-    listPayrollAllowances(db),
-    db.employee.findMany({
-      where: { payrollReady: true, OR: [{ isActive: true }, { leftOn: { not: null } }] },
-      include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
-    }),
-    officerAmountsAt(db, month),
-    residentTaxDefaults(db, month),
-  ]);
+  const [summaries, settings, allowances, rows, officerAmounts, residentTax, unregistered] =
+    await Promise.all([
+      db.attendanceSummary.findMany({
+        where: { payMonth: month, employee: { payrollReady: true } },
+      }),
+      getPayrollSettings(db),
+      listPayrollAllowances(db),
+      db.employee.findMany({
+        where: { payrollReady: true, OR: [{ isActive: true }, { leftOn: { not: null } }] },
+        include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
+      }),
+      officerAmountsAt(db, month),
+      residentTaxDefaults(db, month),
+      unregisteredPayeeCount(db, paymentDate),
+    ]);
   const summaryById = new Map(summaries.map((row) => [row.employeeId, attendanceInput(row)]));
   const employees = monthlyEmployees(
     rows.sort(employeeOrder).map((row) => {
@@ -2382,7 +2387,7 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
       withholdingSpecialDue:
         settings.withholdingSpecialDue ?? previous?.withholdingSpecialDue ?? false,
       residentTaxSpecialDue:
-        employees.length < 10 &&
+        employees.length + unregistered < 10 &&
         (settings.residentTaxSpecialDue ?? previous?.residentTaxSpecialDue ?? false),
       items: employees.map((employee) => ({
         employeeId: employee.id,

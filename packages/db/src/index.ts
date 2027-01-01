@@ -1462,12 +1462,12 @@ export * from "./statement-intake";
 export * from "./statement-mail";
 
 export * from "./integrations";
+export * from "./webhooks";
 export * from "./integration-requests";
 export * from "./external-references";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
-
 export {
   createJournalExport,
   cancelJournalExport,
@@ -1477,3 +1477,4 @@ export {
   pendingJournalExport,
 } from "./journal-export";
 export { booksEnabled } from "./company-features";
+export { latestChange, readChanges, eraseChanges } from "./changes";

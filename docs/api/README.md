@@ -241,10 +241,90 @@ with open("trial-balance.csv", "w", encoding="utf-8-sig", newline="") as file:
         writer.writerow([row[key] for key in ("accountCode", "name", "opening", "debit", "credit", "closing")])
 ```
 
-## 5. 決まり
+## 5. 変わった物だけを取りに来る
+
+取引先・取引・請求書の登録や取消、入金があったときに、その種類と ID だけを順に受け取れます。毎回の全件の読み直しが要りません。
+
+1. はじめに `GET /api/v1/changes/latest` の `next` を控えてから、一覧の API で全件を読む。
+2. 定期的に `GET /api/v1/changes?after=<控えた値>` を呼び、`data` の `entity` と `entityId` で今の内容を読み直す。
+3. 処理が終わったら `next` を控え直す。`hasMore` が `true` の間は続けて呼ぶ。`data` が空でも `next` は控える。
+
+```sh
+curl -sS "$FINANCE_URL/api/v1/changes?after=$NEXT" -H "Authorization: Bearer $FINANCE_KEY"
+```
+
+- 出るのは、そのキーの「読み取り」の権限で読める物だけ。給与から作られた取引には、給与の「読み取り」も要る。
+- 残るのは 30 日分で、外部連携を使い始めた後の変化だけ。それより前から続けようとすると 410 `cursor_expired` になるので、1 からやり直す。
+- 名前（`name`）の一覧は [27 §6](../design/27-platform.md#6-変化の知らせ) にある。知らない名前は読み飛ばす。
+
+### 5.1 通知を受け取る
+
+管理者が設定 › 連携 › 連携先で HTTPS の送信先を登録します。登録後の変化を 5 分ごとに POST します。通知対象を選ばなければ、読み取り権限のある全種類が対象です。
+
+```json
+{"type":"partner.created","timestamp":"2027-01-01T00:00:00.000Z","data":{"entity":"partner","id":"partner_1","externalId":null,"relatedId":null}}
+```
+
+- `type` は §5 の変化名です。試験送信は `test` です。本文の `timestamp` は発生時刻です。
+- `webhook-id` は変化の ID です。再送でも同じです。署名を確認してからこの ID で重複を除き、対象の現在の値を読み直してください。順番が前後することがあります。
+- 登録時の署名鍵 `whsec_…` を安全に保管します。更新後 24 時間は `webhook-signature` に新旧の署名が空白区切りで並びます。手元の鍵で一つでも一致すれば受け付けます。
+- 受理したら 10 秒以内に 2xx を返します。失敗時は最大 8 回試行します。410 は送信先の停止です。
+- 休止が 30 日を超えると、配信の準備ができる前に保存期限を過ぎた変化は送られないので、受け取る側は全件を読み直してください。
+- 以下の例は `id`、`ts`、`signatures` に順に `webhook-id`、`webhook-timestamp`（送信時刻の Unix 秒）、`webhook-signature` を渡します。JSON を解析する前の本文のバイト列を `raw`、署名鍵を `key` に渡します。時刻の許容差は 5 分です。
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+function verify(id: string, ts: string, signatures: string, raw: Buffer, key: string) {
+  if (!/^\d+$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+  if (!key.startsWith("whsec_")) return false;
+  const secret = Buffer.from(key.slice(6), "base64");
+  if (secret.length !== 32 || secret.toString("base64") !== key.slice(6)) return false;
+  const mac = createHmac("sha256", secret);
+  const expected = Buffer.from("v1," + mac.update(id + "." + ts + ".").update(raw).digest("base64"));
+  return signatures.split(" ").some(s => {
+    const actual = Buffer.from(s);
+    return actual.length === expected.length && timingSafeEqual(actual, expected);
+  });
+}
+```
+
+```php
+function verify($id, $ts, $signatures, $raw, $key) {
+    if (!ctype_digit($ts) || abs(time() - (int)$ts) > 300) return false;
+    if (!str_starts_with($key, "whsec_")) return false;
+    $secret = base64_decode(substr($key, 6), true);
+    if ($secret === false || strlen($secret) !== 32 || base64_encode($secret) !== substr($key, 6)) return false;
+    $mac = hash_hmac("sha256", "$id.$ts." . $raw, $secret, true);
+    $expected = "v1," . base64_encode($mac);
+    foreach (explode(" ", $signatures) as $s) {
+        if (hash_equals($expected, $s)) return true;
+    }
+    return false;
+}
+```
+
+```python
+import base64, hmac, time
+
+def verify(id, ts, signatures, raw, key):
+    if len(ts) > 20 or not ts.isascii() or not ts.isdigit() or abs(time.time() - int(ts)) > 300:
+        return False
+    if not key.startswith("whsec_"): return False
+    try:
+        secret = base64.b64decode(key[6:], validate=True)
+    except ValueError:
+        return False
+    if len(secret) != 32 or base64.b64encode(secret).decode() != key[6:]:
+        return False
+    mac = hmac.digest(secret, f"{id}.{ts}.".encode() + raw, "sha256")
+    expected = b"v1," + base64.b64encode(mac)
+    return any(hmac.compare_digest(expected, s.encode()) for s in signatures.split(" "))
+```
+
+## 6. 決まり
 
 - 金額は円の整数、日付は `YYYY-MM-DD`、時刻は UTC。科目・税区分・セグメントは画面に出ているコードで送り、コードで返る。
-- 一覧は `limit`（最大 100）と `after`。応答の `next` を次の `after` に渡し、`null` になるまで続ける。
+- 一覧は `limit`（最大 100）と `after`。応答の `next` を次の `after` に渡し、`null` になるまで続ける（変化の一覧だけは §5 のとおり）。
 - 知らない項目は 400 で断る。変更では、送らない項目は変わらず、`null` を送ると消える。
 - 先方の番号（`externalId`）は半角の英数字と `. _ : -` で 100 文字まで。URL に載るので、氏名やメールアドレスを入れない。
 - 呼び出しは連携先ごとに 1 分 120 回まで。キーを間違えた要求が続くと、その送信元を 1 分止める。
@@ -271,6 +351,7 @@ with open("trial-balance.csv", "w", encoding="utf-8-sig", newline="") as file:
 | 409 | `idempotency_mismatch` | 新しい `Idempotency-Key` で送る |
 | 409 | `duplicate_external_id` | 同じ番号の物がある。`existingId` がその ID |
 | 409 | `period_closed`、`conflict` | 締めた期間の日付、すでにある内容を確かめる |
+| 410 | `cursor_expired` | §5 の 1 からやり直す |
 | 413、415 | `payload_too_large`、`unsupported_media_type` | 本文を 1 MB までの JSON にする |
 | 422 | `rejected` | `detail` のとおりに直す |
 | 429 | `rate_limited` | `Retry-After` の秒数を待ち、同じキーで送る |

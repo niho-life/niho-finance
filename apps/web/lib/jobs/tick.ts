@@ -1,4 +1,9 @@
-import { claimScheduledJobSlot, getPrismaClient, todayInJapan } from "@niho-finance/db";
+import {
+  hasWebhooks,
+  claimScheduledJobSlot,
+  getPrismaClient,
+  todayInJapan,
+} from "@niho-finance/db";
 import { appEnv } from "../env";
 import { integrationResponsesJob } from "./integration-responses";
 import { notificationsJob } from "./notify";
@@ -20,6 +25,7 @@ const JOB_LOG_NAMES: Record<string, string> = {
   notifications: "notifications",
   "registry-check": "registry-check",
   "stripe-sync": "stripe-sync",
+  webhooks: "webhooks",
 };
 
 const NO_STORE = { "cache-control": "no-store" } as const;
@@ -82,8 +88,10 @@ export async function runScheduledTick(
   const env = appEnv();
   const inventory = loadJobScheduleInventory();
   const lookup = features.find((feature) => feature.getNtaLookup)?.getNtaLookup?.();
+  const webhooks = await hasWebhooks(getPrismaClient()).catch(() => true);
   const enabled = scheduledJobs(inventory).filter(
     (job) =>
+      (job.route !== "webhooks" || webhooks) &&
       (job.trigger !== "evidence-mail" || Boolean(env.NIHO_FINANCE_EVIDENCE_MAIL_URL)) &&
       (job.route !== "registry-check" || Boolean(lookup)),
   );
