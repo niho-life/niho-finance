@@ -1463,3 +1463,4 @@ export * from "./external-references";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
+export { latestChange, readChanges, eraseChanges } from "./changes";

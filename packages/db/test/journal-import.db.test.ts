@@ -134,6 +134,15 @@ async function balances(db: PrismaClient) {
 describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
   it.each([false, true])("第8期の40本を照合して登録・取消・再登録する 税抜 %s", async (exclusive) =>
     book(exclusive, async (db, other) => {
+      await db.company.update({ where: { id: "fictional" }, data: { externalApiEnabled: true } });
+      await db.integration.create({
+        data: {
+          id: "reader",
+          name: "架空の連携先",
+          scopes: ["entries:read"],
+          createdBy: actor.actor,
+        },
+      });
       const input = fixture(exclusive);
       const preview = await previewJournalImport(db, input);
       expect(preview.reconciliation.matched).toBe(true);
@@ -161,6 +170,11 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
       });
       expect(entries.map((e) => e.no)).toEqual(Array.from({ length: 40 }, (_, i) => i + 2));
       expect(entries.at(-1)?.kind).toBe("adjusting");
+      const posted = await db.changeEvent.findMany({ where: { name: "entry.posted" } });
+      const opening = await db.journalEntry.findFirstOrThrow({ where: { kind: "opening" } });
+      expect(posted.map((row) => row.entityId).sort()).toEqual(
+        [opening.id, ...entries.map((row) => row.id)].sort(),
+      );
       expect((await previewJournalImport(db, input)).reasons.join()).toContain("引き継ぎ済み");
       const another = { ...input, file: { ...input.file, bytes: String(input.file.bytes) + "\n" } };
       await expect(
@@ -171,6 +185,14 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
         ),
       ).rejects.toThrow("すでに");
       await voidJournalImport(db, { id: current.id, reason: "再確認" }, actor);
+      const reversals = await db.journalEntry.findMany({ where: { kind: "reversal" } });
+      const voids = await db.changeEvent.findMany({ where: { name: "entry.voided" } });
+      expect(voids).toHaveLength(40);
+      expect(await db.changeEvent.count()).toBe(81);
+      for (const reversal of reversals)
+        expect(voids).toContainEqual(
+          expect.objectContaining({ entityId: reversal.reversalOfId, relatedId: reversal.id }),
+        );
       expect(await balances(db)).toEqual({ "1000": 100000n, "3000": 100000n });
       const second = await registerJournalImport(db, await prepare(db, input), actor);
       expect(second.id).not.toBe(current.id);
@@ -563,6 +585,7 @@ describe.skipIf(!hasTestDatabase)("仕訳の引き継ぎ", () => {
                 "sourceId",
                 "journalEntryId",
                 "reversalOfId",
+                "reversalEntryId",
                 "segmentId",
                 "createdAt",
                 "postedAt",

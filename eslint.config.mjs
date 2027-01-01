@@ -65,6 +65,21 @@ export default defineConfig(
     },
   },
   {
+    files: ["**/*.{ts,tsx,js,mjs,cjs}"],
+    ignores: ["packages/db/src/audit.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.property.name='auditLog'][callee.property.name=/^create(Many)?$/]",
+          message:
+            "Use appendAuditLog or appendAuditLogs so the audit and the change commit together.",
+        },
+      ],
+    },
+  },
+  {
     files: ["apps/web/**/*.{ts,tsx}"],
     extends: [nextPlugin.configs["core-web-vitals"], reactHooks.configs.flat.recommended],
     settings: { next: { rootDir: "apps/web/" } },

@@ -51,6 +51,11 @@ describe("操作の一覧", () => {
     "%s: 権限はまとまりの名前から作り、読み取りと書き込みが操作に合う",
     (resource, group) => {
       for (const { name, method, scope } of group.operations) {
+        if (scope === null) {
+          expect(resource).toBe("changes");
+          expect(method).toBe("GET");
+          continue;
+        }
         expect(scope, name).toBe(`${resource}:${method === "GET" ? "read" : "write"}`);
         expect(isScope(scope), name).toBe(true);
       }
@@ -99,7 +104,7 @@ describe("OpenAPI の文書", () => {
       OPERATIONS.map(({ name, method, path, scope }) => [
         name,
         `${method} ${path}`,
-        [scope],
+        scope ? [scope] : [],
       ]).sort(),
     );
 
@@ -109,7 +114,13 @@ describe("OpenAPI の文書", () => {
     expect(codes.sort()).toEqual(Object.keys(ERROR_STATUS).sort());
 
     const write = document.paths["/partners"]?.post;
-    const statuses = [...new Set(Object.values(ERROR_STATUS))].map(String);
+    const statuses = [...new Set(Object.values(ERROR_STATUS))]
+      .map(String)
+      .filter((status) => status !== "410");
+    expect(document.paths["/changes"]?.get?.responses["410"]).toEqual({
+      $ref: "#/components/responses/Error410",
+    });
+    expect(document.paths["/changes/latest"]?.get?.responses["410"]).toBeUndefined();
     expect(Object.keys(write?.responses ?? {}).sort()).toEqual(["201", ...statuses].sort());
     expect(write?.parameters).toContainEqual({ $ref: "#/components/parameters/IdempotencyKey" });
   });

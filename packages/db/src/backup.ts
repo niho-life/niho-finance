@@ -1,5 +1,6 @@
 import type { CalendarDate } from "@niho-finance/ledger";
 import { Prisma, type PrismaClient } from "./prisma";
+import { newId } from "./ids";
 import { toAuditJson, type Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { DOCUMENT_CONTENT_FIELDS, isContentWithheld } from "./document-content";
@@ -247,6 +248,9 @@ let tableSpecs: BackupTableSpec[] | undefined;
 export function backupTableSpecs(): BackupTableSpec[] {
   if (tableSpecs) return tableSpecs;
   const models = new Map(backupModels.map((model) => [model.name, model]));
+  // The feed expires. Its positions and generation belong to the destination database.
+  models.delete("ChangeEvent");
+  models.delete("ChangeCursor");
   const listed = new Set<string>(BACKUP_TABLES.map((entry) => entry.model));
   const unlisted = [...models.keys()].filter((name) => !listed.has(name));
   if (unlisted.length > 0) {
@@ -638,6 +642,11 @@ export async function restoreBackupSnapshot(
   const rows = readSnapshotTables(snapshot, specs);
   return db.$transaction(async (tx) => {
     await assertEmptyDatabase(tx, specs);
+    await tx.changeEvent.deleteMany();
+    await tx.changeCursor.update({
+      where: { id: 1 },
+      data: { generation: newId(), expiredThrough: 0n },
+    });
     const tables: Record<string, number> = {};
     for (const spec of specs) {
       const tableRows = rows.get(spec.table) ?? [];
