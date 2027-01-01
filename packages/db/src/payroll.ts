@@ -141,7 +141,7 @@ import {
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statements";
+import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statement-settlement";
 import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
 import { postedYearEndDelta } from "./year-end-self-service";
 import { toStoredBonusRun } from "./payroll-yearend";

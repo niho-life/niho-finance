@@ -31,7 +31,7 @@ const globalForStorage = globalThis as typeof globalThis & {
 /**
  * The storages chosen by the environment (`documentStorageConfig`: GCS when
  * `NIHO_FINANCE_DOCUMENTS_BUCKET` is set, a local folder otherwise), one set per process. Production
- * (`NIHO_FINANCE_ENV=prod`) refuses the local folder on first use.
+ * (`NIHO_FINANCE_ENV=prod`) requires an explicit choice of the local folder.
  */
 export function getEvidenceStorages(): EvidenceStorages {
   const cached = globalForStorage.__nihoFinanceEvidenceStorages;

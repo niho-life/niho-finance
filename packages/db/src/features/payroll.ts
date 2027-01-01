@@ -1,3 +1,5 @@
+import { trialBalancesForBackup } from "../backup-trial-balance";
+import { seedAccounting } from "../seed-accounting";
 import { accountingSetup } from "./accounting-setup";
 import { type CalendarDate } from "@niho-finance/ledger";
 import type { Db } from "../audit";
@@ -87,6 +89,8 @@ async function openWork(db: Db) {
 export const payroll: Feature = {
   keys: ["payroll"],
   setup: accountingSetup,
+  seed: seedAccounting,
+  trialBalances: trialBalancesForBackup,
   actions,
   openWork,
   async beforeEmployeeSave(tx, { before, after }) {

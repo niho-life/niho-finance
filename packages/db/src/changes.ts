@@ -1,10 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AuditEntry, Db } from "./audit";
 import { newId } from "./ids";
-import type { ChangeEvent, Prisma } from "./prisma";
+import { type ChangeEvent, Prisma } from "./prisma";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
-const readScopes = {
+export const readScopes = {
   partner: "partners:read",
   journal_entry: "entries:read",
   invoice: "invoices:read",
@@ -14,6 +14,7 @@ const readScopes = {
   payroll_bonus_run: "payroll:read",
 } as const;
 
+export const deliveryEnabled = Prisma.sql`(i.id='own' OR EXISTS (SELECT 1 FROM company WHERE external_api_enabled))`;
 function isChangeEntity(entity: string): entity is keyof typeof readScopes {
   return Object.hasOwn(readScopes, entity);
 }
@@ -33,7 +34,7 @@ export const webhookNames = [
   "attendance.closed",
   "payroll.confirmed",
 ] as const;
-type ChangeName = (typeof webhookNames)[number];
+export type ChangeName = (typeof webhookNames)[number];
 
 interface Change {
   name: ChangeName;
@@ -173,11 +174,11 @@ export async function writeAuditWithChanges(
       SELECT candidate.*
       FROM jsonb_to_recordset(${JSON.stringify(candidates)}::jsonb)
         AS candidate(id text, name text, entity text, "entityId" text, "relatedId" text, restricted boolean, scope text)
-      WHERE EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
-        AND EXISTS (
-          SELECT 1 FROM integration
-          WHERE is_active AND candidate.scope = ANY(scopes)
-            AND (NOT candidate.restricted OR 'payroll:read' = ANY(scopes))
+      WHERE EXISTS (
+          SELECT 1 FROM integration i
+          WHERE is_active AND ${deliveryEnabled} AND candidate.scope = ANY(scopes)
+            AND (i.id<>'own' OR EXISTS (SELECT 1 FROM webhook_endpoint e WHERE e.integration_id=i.id AND e.enabled AND candidate.name=ANY(e.names)))
+            AND (NOT candidate.restricted OR ('payroll:read' = ANY(scopes) AND (i.id<>'own' OR ('payroll:read:'||candidate.name)=ANY(scopes))))
         )
     ), superseded AS (
       DELETE FROM change_event
@@ -317,7 +318,7 @@ export async function copyChanges(tx: Tx) {
     WITH targets AS MATERIALIZED (
       SELECT e.integration_id, e.position, e.names, i.scopes
       FROM webhook_endpoint e JOIN integration i ON i.id = e.integration_id
-      WHERE e.enabled AND i.is_active AND EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
+      WHERE e.enabled AND i.is_active AND ${deliveryEnabled}
       FOR UPDATE OF e
     ), copied AS (
       INSERT INTO webhook_delivery (id, endpoint_id, change_id, position, name, entity,
@@ -327,7 +328,7 @@ export async function copyChanges(tx: Tx) {
       FROM targets t JOIN change_event c ON c.position > t.position
       WHERE (cardinality(t.names) = 0 OR c.name = ANY(t.names))
         AND (${JSON.stringify(readScopes)}::jsonb ->> c.entity) = ANY(t.scopes)
-        AND (NOT c.restricted OR 'payroll:read' = ANY(t.scopes))
+        AND (NOT c.restricted OR ('payroll:read' = ANY(t.scopes) AND (t.integration_id<>'own' OR ('payroll:read:'||c.name)=ANY(t.scopes))))
       ORDER BY c.position
       ON CONFLICT (endpoint_id, change_id) DO NOTHING
     )

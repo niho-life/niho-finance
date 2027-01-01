@@ -40,7 +40,7 @@ export const settingsResource = {
   write: null,
 } satisfies ScopeResource & { order: number };
 export const payrollResource = {
-  order: 9,
+  order: 10,
   resource: "payroll",
   label: "給与",
   contents: null,
@@ -63,8 +63,16 @@ export const attendanceResource = {
   read: "attendance:read",
   write: "attendance:write",
 } satisfies ScopeResource & { order: number };
-export const expensesResource = {
+export const employeesResource = {
   order: 8,
+  resource: "employees",
+  label: "従業員名簿",
+  contents: "書き込みでは、従業員のログインも作ります。",
+  read: "employees:read",
+  write: "employees:write",
+} satisfies ScopeResource & { order: number };
+export const expensesResource = {
+  order: 9,
   resource: "expenses",
   label: "経費",
   contents: null,

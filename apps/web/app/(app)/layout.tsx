@@ -1,5 +1,4 @@
-import { NihoAppVisibility } from "@/lib/niho-app/visibility";
-import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
+import { features } from "@/features";
 import type { ReactNode } from "react";
 import { CompanyShell } from "@/components/app-shell/company-shell";
 import { currentUser, requirePageRole } from "@/lib/authz";
@@ -10,9 +9,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   await requireSetupReady();
   await requirePageRole("viewer");
   const user = await currentUser();
-  return (
-    <NihoAppVisibility enabled={isNihoAppEnabled()}>
-      <CompanyShell user={user}>{children}</CompanyShell>
-    </NihoAppVisibility>
-  );
+  const Visibility = features.find((feature) => feature.Visibility)?.Visibility;
+  const shell = <CompanyShell user={user}>{children}</CompanyShell>;
+  return Visibility ? <Visibility>{shell}</Visibility> : shell;
 }

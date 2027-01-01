@@ -1,3 +1,5 @@
+import { STANDARD_LOCAL_TAX, type LocalTaxSetting, type LocalTaxAuthority } from "./local-tax";
+export * from "./local-tax";
 import { addDays, dateParts, isCalendarDate, lastDayOfMonth, type CalendarDate } from "./date";
 import { countLocalTaxMonths, countMonths, monthPeriodEnd } from "./depreciation";
 import type { Money } from "./money";
@@ -78,28 +80,6 @@ export function corporateTaxRates(startDate: CalendarDate): CorporateTaxRates {
 const REDUCED_RATE_INCOME_LIMIT: Money = 8_000_000n;
 const DEFENSE_TAX_DEDUCTION: Money = 5_000_000n;
 const ENTERPRISE_TAX_BRACKETS: readonly [Money, Money] = [4_000_000n, 8_000_000n];
-
-export interface LocalTaxAuthority {
-  name: string;
-  /** 均等割 (年額). */
-  perCapitaAnnual: Money;
-  /** 法人税割 (× 法人税額, basis points). */
-  corporateTaxRateBp: number;
-}
-
-export interface LocalTaxSetting {
-  prefecture: LocalTaxAuthority;
-  municipality: LocalTaxAuthority;
-}
-
-/**
- * Values from docs/design/03-compliance.md §4.1 (均等割) and docs/research/jp-requirements.md §2-2
- * (法人税割). 県の法人税割 1.0% is 【要確認】.
- */
-export const STANDARD_LOCAL_TAX: LocalTaxSetting = {
-  prefecture: { name: "", perCapitaAnnual: 20_000n, corporateTaxRateBp: 100 },
-  municipality: { name: "", perCapitaAnnual: 50_000n, corporateTaxRateBp: 600 },
-};
 
 export const TOKYO_WARD_TAX = { perCapitaAnnual: 70_000n, corporateTaxRateBp: 700 };
 

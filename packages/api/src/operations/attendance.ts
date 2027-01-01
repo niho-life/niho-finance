@@ -2,12 +2,8 @@ import { attendanceResource } from "../resources";
 import {
   attendanceClosingRows,
   devicePunch,
-  employeeSelect,
-  fromDbDateOrNull,
   monthSummary,
-  recordsAttendance,
   todayInJapan,
-  toDbDate,
   totals,
 } from "@niho-finance/db";
 import { z } from "zod";
@@ -22,48 +18,6 @@ const read = {
   feature: "attendance",
 } as const;
 const id = z.string();
-const employees = defineOperation({
-  ...read,
-  name: "attendance.employees",
-  summary: "従業員の一覧",
-  path: "/employees",
-  input: z.strictObject({ ...pageInput, status: z.enum(["active", "inactive"]).optional() }),
-  output: pageOutput(
-    z.object({
-      id,
-      name: z.string(),
-      status: z.enum(["active", "inactive"]),
-      hiredOn: z.iso.date().nullable(),
-      leftOn: z.iso.date().nullable(),
-      recordsAttendance: z.boolean(),
-    }),
-  ),
-  async run(db, input, context) {
-    const today = toDbDate(todayInJapan(context.now));
-    const active = { isActive: true, OR: [{ leftOn: null }, { leftOn: { gte: today } }] };
-    const rows = await db.employee.findMany({
-      select: employeeSelect,
-      where: input.status === undefined ? {} : input.status === "active" ? active : { NOT: active },
-      orderBy: { id: "asc" },
-    });
-    const page = pageOf(rows, input, (row) => row.id);
-    return {
-      ...page,
-      items: page.items.map((row) => ({
-        id: row.id,
-        name: row.name,
-        status:
-          row.isActive && (!row.leftOn || row.leftOn >= today)
-            ? ("active" as const)
-            : ("inactive" as const),
-        hiredOn: fromDbDateOrNull(row.hiredOn),
-        leftOn: fromDbDateOrNull(row.leftOn),
-        recordsAttendance: recordsAttendance(row),
-      })),
-    };
-  },
-});
-
 const punch = defineOperation({
   ...read,
   method: "POST",
@@ -152,5 +106,5 @@ const monthly = defineOperation({
 export const attendanceOperations = {
   resource: attendanceResource.resource,
   label: attendanceResource.label,
-  operations: [employees, punch, monthly],
+  operations: [punch, monthly],
 } as const satisfies OperationGroup;

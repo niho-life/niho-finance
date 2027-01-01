@@ -6,6 +6,8 @@
  */
 
 /** Version of the text; stored with the effective date when the policy is put in force. */
+import { DEFAULT_BRAND_NAME } from "@niho-finance/ledger";
+
 export const POLICY_VERSION = "2026-10";
 
 export const POLICY_TITLE = "電子取引データの訂正及び削除の防止に関する事務処理規程";
@@ -82,7 +84,7 @@ export const POLICY_CHAPTERS: readonly PolicyChapter[] = [
       {
         heading: "（取引データの保存）",
         paragraphs: [
-          "第5条 取引先から受領した取引関係情報及び取引先に提供した取引関係情報のうち、第6条に定めるデータについては、当社の会計システム「NIHO finance」の証憑の保管庫（以下「保存システム」という。）に、法人税法に定める保存期間（7年間。青色申告書を提出した事業年度で欠損金額が生じた事業年度にあっては10年間）保存する。",
+          "第5条 取引先から受領した取引関係情報及び取引先に提供した取引関係情報のうち、第6条に定めるデータについては、当社の会計システム「{system}」の証憑の保管庫（以下「保存システム」という。）に、法人税法に定める保存期間（7年間。青色申告書を提出した事業年度で欠損金額が生じた事業年度にあっては10年間）保存する。",
           "２ 保存システムは、保存した電磁的記録の内容を訂正し、又は削除することができない仕組みとし、保存した電磁的記録ごとに取引年月日、取引金額及び取引先を記録して検索できるようにする。",
         ],
       },
@@ -180,7 +182,10 @@ function fill(text: string, values: PolicyInput): string {
 }
 
 /** The text as blocks for the screen and print; empty values stay as the placeholders. */
-export function renderPolicyBlocks(values: PolicyInput = {}): PolicyBlock[] {
+export function renderPolicyBlocks(
+  values: PolicyInput = {},
+  system = DEFAULT_BRAND_NAME,
+): PolicyBlock[] {
   const blocks: PolicyBlock[] = [
     { type: "title", text: POLICY_TITLE },
     { type: "version", text: `（版 ${POLICY_VERSION}）` },
@@ -190,7 +195,10 @@ export function renderPolicyBlocks(values: PolicyInput = {}): PolicyBlock[] {
     for (const article of chapter.articles) {
       blocks.push({ type: "heading", text: article.heading });
       for (const paragraph of article.paragraphs) {
-        blocks.push({ type: "paragraph", text: fill(paragraph, values) });
+        blocks.push({
+          type: "paragraph",
+          text: fill(paragraph, values).replace("{system}", () => system),
+        });
       }
     }
   }

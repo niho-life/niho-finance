@@ -27,6 +27,6 @@ payload = encode(json.dumps({
 data = header + "." + payload
 ticket = data + "." + encode(hmac.digest(secret.encode(), data.encode(), hashlib.sha256))
 
-print(f'<form method="post" action="{html.escape(origin)}/sign-in/handoff">')
+print(f'<form method="post" target="finance" action="{html.escape(origin)}/sign-in/handoff">')
 print(f'<input type="hidden" name="ticket" value="{ticket}">')
 print('<button type="submit">ログイン</button></form>')

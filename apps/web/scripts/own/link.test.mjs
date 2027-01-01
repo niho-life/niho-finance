@@ -1,9 +1,18 @@
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { checkBundle } from "./bundle.mjs";
 import { link } from "./link.mjs";
 import { migrations } from "../../../../packages/db/scripts/own-migrate.mjs";
 
@@ -90,4 +99,50 @@ test("移行の欠番と重複を拒否する", (t) => {
   );
   writeFileSync(join(folder, "0002_c.sql"), "SELECT 2");
   assert.throws(() => migrations(dir), /without a gap/);
+});
+
+test("画面と宣言の過不足、間接のサーバー読み込みを拒否する", (t) => {
+  const dir = fixture(t);
+  const web = join(dir, "web.tsx");
+  writeFileSync(
+    join(dir, "server.ts"),
+    'export default defineOwn({pages:[{path:"/visits"}],cards:[{on:"partner"}]})',
+  );
+  assert.throws(() => link(dir, true), /web.tsx/);
+  for (const declaration of [
+    'pages:{"/visits":P}',
+    'pages:{"/visits":P,"/extra":P},cards:{partner:C}',
+    "cards:{partner:C}",
+  ]) {
+    writeFileSync(web, "export default defineOwnWeb({" + declaration + "})");
+    assert.throws(() => link(dir, true), /web.tsx/);
+  }
+  writeFileSync(
+    web,
+    'import "./shared"; export default defineOwnWeb({pages:{"/visits":P},cards:{partner:C}})',
+  );
+  writeFileSync(join(dir, "shared.ts"), 'export {default} from "./server"');
+  assert.throws(() => link(dir, true), /server in web/);
+  writeFileSync(join(dir, "shared.ts"), 'import "#finance/server"');
+  assert.throws(() => link(dir, true), /server in web/);
+  writeFileSync(join(dir, "shared.ts"), 'import "#finance/web"');
+  if (existsSync(join(import.meta.dirname, "../../app/(app)/settings/partners/[id]/page.tsx"))) {
+    link(dir, true);
+  } else {
+    const missing = /partner の詳細画面がありません/;
+    assert.throws(() => link(dir, true), missing);
+    writeFileSync(join(dir, "server.ts"), "export default defineOwn({items:{partner:[]}})");
+    rmSync(web);
+    assert.throws(() => link(dir, true), missing);
+  }
+});
+test("クライアントの束にサーバー専用の文字列が出たら断る", (t) => {
+  const dir = fixture(t);
+  const chunk = join(dir, "client.js");
+  writeFileSync(chunk, "visits");
+  checkBundle(dir);
+  for (const marker of ["OWN_DATABASE_URL", "@niho-finance/db", "Invalid own API declaration"]) {
+    writeFileSync(chunk, marker);
+    assert.throws(() => checkBundle(dir), /server code/);
+  }
 });

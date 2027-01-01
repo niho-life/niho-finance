@@ -1,3 +1,4 @@
+import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
@@ -495,6 +496,7 @@ export default async function PayableDetailPage({
       ) : null}
       <Payments detail={detail} books={books} />
       <PayableHistory rows={history} />
+      <OwnDetail on="payable" id={id} />
     </>
   );
 }

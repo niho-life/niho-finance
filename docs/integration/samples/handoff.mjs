@@ -13,7 +13,7 @@ const input = header + "." + payload;
 const ticket = input + "." + createHmac("sha256", secret).update(input).digest("base64url");
 
 process.stdout.write(
-  '<form method="post" action="' + origin + '/sign-in/handoff">' +
+  '<form method="post" target="finance" action="' + origin + '/sign-in/handoff">' +
     '<input type="hidden" name="ticket" value="' + ticket + '">' +
     '<button type="submit">ログイン</button></form>',
 );

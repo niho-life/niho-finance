@@ -16,3 +16,6 @@ packages/db/src/generated/
 scripts/deploy.env
 apps/web/.own/
 apps/web/own/
+
+backups/
+.caddy/

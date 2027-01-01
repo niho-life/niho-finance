@@ -1,16 +1,18 @@
+// Requires features: books invoicing expenses attendance payroll
 /** What every operation must keep, whoever adds the next one. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { isScope, openApiDocument, SCOPE_RESOURCES } from "../src";
 import { ERROR_STATUS } from "../src/errors";
+import { scopesOf } from "../src/operation";
 import { OPERATION_GROUPS } from "../src/operations";
 
 const OPERATIONS = OPERATION_GROUPS.flatMap((group) => group.operations);
 
 interface Described {
   operationId: string;
-  security: [{ key: string[] }];
+  security: { key: string[] }[];
   parameters: { name?: string; in?: string; $ref?: string }[];
   responses: Record<string, { $ref?: string }>;
 }
@@ -38,6 +40,23 @@ function looseObjects(schema: unknown, at = ""): string[] {
 }
 
 describe("操作の一覧", () => {
+  it("操作の群を公開順に一度ずつ並べる", () => {
+    expect(OPERATION_GROUPS.map((group) => group.resource)).toEqual([
+      "settings",
+      "partners",
+      "entries",
+      "invoices",
+      "reports",
+      "documents",
+      "payables",
+      "attendance",
+      "employees",
+      "expenses",
+      "payroll",
+      "changes",
+    ]);
+  });
+
   it("名前と経路が重ならない", () => {
     const names = OPERATIONS.map(({ name }) => name);
     expect(new Set(names).size).toBe(names.length);
@@ -56,8 +75,10 @@ describe("操作の一覧", () => {
           expect(method).toBe("GET");
           continue;
         }
-        expect(scope, name).toBe(`${resource}:${method === "GET" ? "read" : "write"}`);
-        expect(isScope(scope), name).toBe(true);
+        expect([scope].flat(), name).toContain(
+          `${resource}:${method === "GET" ? "read" : "write"}`,
+        );
+        for (const value of [scope].flat()) expect(isScope(value), name).toBe(true);
       }
     },
   );
@@ -72,6 +93,7 @@ describe("操作の一覧", () => {
       ["documents:read", "documents:write"],
       ["payables:read", "payables:write"],
       ["attendance:read", "attendance:write"],
+      ["employees:read", "employees:write"],
       ["expenses:read", null],
       ["payroll:read", null],
     ]);
@@ -101,14 +123,14 @@ describe("OpenAPI の文書", () => {
       Object.entries(methods).map(([method, item]) => [
         item.operationId,
         `${method.toUpperCase()} ${path}`,
-        item.security[0].key,
+        item.security.flatMap((s) => s.key),
       ]),
     );
     expect(described.sort()).toEqual(
-      OPERATIONS.map(({ name, method, path, scope }) => [
-        name,
-        `${method} ${path}`,
-        scope ? [scope] : [],
+      OPERATIONS.map((operation) => [
+        operation.name,
+        `${operation.method.toUpperCase()} ${operation.path}`,
+        scopesOf(operation),
       ]).sort(),
     );
 

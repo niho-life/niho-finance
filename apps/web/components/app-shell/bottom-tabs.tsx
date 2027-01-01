@@ -9,7 +9,7 @@ import { isActiveItem, isActivePath, type NavItem } from "./nav-paths";
 import { useNavigationPathname } from "./use-navigation-pathname";
 
 interface TabItem {
-  key: NavIconName | "more";
+  key: NavIconName | "more" | "link";
   label: string;
   href: string;
 }

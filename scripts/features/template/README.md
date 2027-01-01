@@ -1,0 +1,153 @@
+# NIHO finance
+
+## 要る物
+
+- サーバーか PC を 1 台用意します。
+- メモリは 4 GB を用意します。動いている間は約 1 GB、導入と更新のときは約 3 GB を使います。
+- 空き容量は 10 GB を用意します。そのほかに、登録する記録と控えの分が要ります。
+- Windows と Mac には Docker Desktop を入れて起動します。
+- Linux には Docker Engine と Docker Compose を入れます。
+- 会社で使う場合は、画面の住所になるドメイン（例 `finance.example.com`）を用意します。
+
+## 試す
+
+1. 配布物を展開します。
+2. `compose.yaml` のあるフォルダで端末を開きます。
+3. `docker compose run --rm setup` を実行します。
+4. `local` を選びます。
+5. `docker compose up -d --build` を実行します。
+6. [http://localhost](http://localhost) を開きます。
+
+この PC からログインなしで使えます。
+試用には架空の情報を使います。
+会社で使うときは新しいフォルダで始めます。
+
+## 会社で使う
+
+1. DNS（ドメインと接続先を結ぶ設定）でドメインをサーバーの公開 IP アドレスに向けます。
+2. サーバーとルーターで外からの TCP 80 番と 443 番を許可します。
+3. `compose.yaml` のあるフォルダで `docker compose run --rm setup` を実行します。
+4. `company` を選びます。
+5. ドメインと最初の管理者のメールを入力します。
+6. ログイン方法を選びます。
+7. 下の手順で登録した値を入力します。
+8. `docker compose up -d --build` を実行します。
+9. `https://` にドメインを続けた住所を開きます。
+
+HTTPS は通信を暗号化します。
+必要な証明書は自動で取得します。
+初回は管理者で入ります。
+事業所を登録します。
+サーバーは使う間ずっと起動しておきます。
+Windows ではフォルダへのアクセスを自分だけに制限します。
+
+## ログインをつなぐ
+
+登録画面には setup が表示する戻り先 URL をそのまま貼ります。
+引き継ぎも使う場合は選択肢に `+handoff` を付けます。
+
+### Google（google）
+
+1. Google Cloud でプロジェクトを選びます。
+2. Google Auth Platform の同意画面で利用者を許可します。
+3. 「クライアント」で「ウェブ アプリケーション」を作成します。
+4. 「承認済みのリダイレクト URI」に戻り先 URL を登録します。
+5. クライアント ID とクライアント シークレットを setup に入力します。
+
+### Microsoft（microsoft）
+
+1. Microsoft Entra ID の「アプリの登録」で新しいアプリを作成します。
+2. この組織だけのアカウントを選びます。
+3. 「Web」のリダイレクト URI に戻り先 URL を登録します。
+4. 「証明書とシークレット」で新しいクライアント シークレットを作成します。
+5. ディレクトリのテナント ID とアプリケーション ID を setup に入力します。
+6. シークレットの「値」を入力します。
+7. メールの項目は `email` を選びます。
+
+組織が利用者名を管理し、登録メールと一致する場合だけ `preferred_username` も使えます。
+
+### ほかの OpenID Connect（oidc）
+
+1. ログインを提供するサービスに戻り先 URL を登録します。
+2. 発行元の HTTPS の URL、クライアント ID、秘密を入力します。
+3. 確認済みのメールを返すようにします。
+
+## 最初にすること
+
+<!-- start -->
+
+## 自社のシステムとつなぐ
+
+- 引き継ぎ（`handoff`）では、自社のログイン画面の URL を setup に入力します。
+- 自社のサーバーに `.env` の `NIHO_FINANCE_APP_URL` と `NIHO_FINANCE_HANDOFF_SECRET` を安全に渡します。
+- [見本](docs/integration/samples/handoff.mjs) を使い、ログイン済みの本人のメールから毎回新しいフォームを作ります。
+- API（自動で読み書きする窓口）は「設定 › 使う機能」で「外部連携」を入にします。
+- 「設定 › 連携」で連携先と必要な権限を登録します。
+- 発行したキーを自社のサーバーで保管します。
+- `/api/v1/openapi.json` で操作と項目を確認します。
+- キーは `Authorization: Bearer` に続けて送ります。
+- 書き込みには操作ごとに異なる `Idempotency-Key` を付けます。
+- 変化の知らせは連携先の詳細で通知先を登録します。
+- CSV（表のファイル）は各画面の取込や書き出しから使います。
+
+## 自社に合わせて変える
+
+1. 「設定」で使う機能や利用者を変更します。
+2. 専用の表・API・画面・変化の処理を足すときは `apps/web/own/` に置きます。見本と手順は `apps/web/samples/` にあります。
+3. AI に頼むときは [AGENTS.md](apps/web/samples/AGENTS.md) と必要なソースだけを渡します。
+4. `docker compose up -d --build` を実行します。
+
+## 控えと戻し方
+
+日本時間の午前 3 時台に `backups` に控えを作ります。
+控えは 14 日分残ります。
+`.env` と `backups` は別の場所にも暗号化して保管します。
+復元すると控えの後の変更は消えます。
+
+1. 利用者に作業を止めてもらいます。
+2. `backups` から戻す日時の `.dump` の名前を確認します。
+3. 同じ名前に `.files` が付いたファイルも一緒に置きます。
+4. `docker compose run --rm restore <控えの名前>` の `<控えの名前>` をファイル名に置き換えて実行します。
+5. `docker compose up -d --build` を実行します。
+
+### 別のサーバーへ移す
+
+1. 今のサーバーで `docker compose exec backup bash /releases/current/backup.sh snapshot` を実行します。
+2. 表示された控えの名前を控えておきます。
+3. フォルダを `.env` と `backups` ごと新しいサーバーに写します。
+4. 新しいサーバーで `docker compose up -d --build` を実行します。
+5. `docker compose run --rm restore <控えの名前>` を実行します。
+6. `docker compose up -d --build` をもう一度実行します。
+7. DNS の接続先を新しいサーバーに変えます。
+
+## 新しい版にする
+
+1. 今のフォルダに新しい版を上書きします。
+2. `docker compose up -d --build` を実行します。
+
+自社で変更する場合は、最初の版を git の `release` ブランチに記録しておきます。
+自社で変更する作業は `company` ブランチで行います。
+新しい版は `release` に上書きして記録します。
+`company` に戻ってから次の 5 行を実行します。
+
+```text
+git add -A
+git commit -m "自社の変更"
+git merge release
+git status
+docker compose up -d --build
+```
+
+## 困ったとき
+
+| 症状 | 確かめ方 | 直し方 |
+| --- | --- | --- |
+| Linux で書き込めない | `id -u` と `id -g` で自分の番号を確認します。 | `FINANCE_UID` と `FINANCE_GID` にそれぞれの番号を設定して setup をやり直します。 |
+| 起動できない | `docker compose ps -a` を実行します。 | Docker を起動します。 |
+| setup の案内が出る | `.env` の有無を確認します。 | 既存の会社は控えの `.env` を戻します。初回は setup を実行します。 |
+| 画面が開かない | `docker compose logs proxy` を実行します。 | 80 番と 443 番を使う別のアプリを止めます。 |
+| 証明書が取れない | DNS の接続先を確認します。 | 公開 IP とルーターの設定を直します。 |
+| ログインできない | 戻り先と登録メールを確認します。 | 登録先を直してログインし直します。 |
+| 更新できない | `docker compose logs migrate` で理由と控えを確認します。 | 失敗した移行が残る場合は利用を止めます。控えを戻してから修正版を使います。 |
+| 空き容量が減った | `docker system df` を実行します。 | `docker builder prune` で、更新のときの一時ファイルを消します。 |
+| 控えが無い | `docker compose logs backup` を実行します。 | 空き容量とフォルダの書き込み権限を確保します。 |

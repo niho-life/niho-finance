@@ -2,9 +2,13 @@ import { ApiError, readJsonObject, runUserOperation, toApiError } from "@niho-fi
 import { getPrismaClient, todayInJapan } from "@niho-finance/db";
 import { ownSql } from "@niho-finance/db/own";
 import { authorize, currentUser, ForbiddenError } from "../authz";
-import { assertSameOrigin } from "../documents/api";
+import { assertSameOrigin } from "../documents/origin";
 import { appEnv } from "../env";
 import { logEvent } from "../log";
+import own from "@/.own/server";
+import type { Declaration } from "./server";
+import { valuesFor } from "./values";
+import { allowed } from "./access";
 import { ownDenial, problem } from "./problem";
 import type { Finance, OwnApi, OperationName, OperationOutput } from "./server";
 
@@ -32,6 +36,7 @@ async function execute(request: Request, api: OwnApi, signal: AbortSignal) {
   const user = await currentUser();
   if (user.state === "unregistered" || user.payrollOnly) throw new ForbiddenError("unregistered");
   const access = api.access ?? "owner";
+  if (!allowed(user, access)) throw new ForbiddenError("unregistered");
   await authorize(access, { registerFirstOwner: false });
   signal.throwIfAborted();
   const raw = await requestInput(request);
@@ -63,10 +68,15 @@ async function execute(request: Request, api: OwnApi, signal: AbortSignal) {
       }
     },
     sql: ownSql(signal),
+    values: valuesFor(db, (own as Partial<Declaration>).items ?? {}, user, signal),
   };
   signal.throwIfAborted();
   try {
-    const body = await api.run(finance, parsed.data);
+    const body = await api.run(
+      finance,
+      parsed.data,
+      request.headers.get("Idempotency-Key") ?? undefined,
+    );
     return Response.json(body, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (error instanceof ApiError) throw error;

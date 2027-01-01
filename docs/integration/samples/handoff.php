@@ -19,6 +19,6 @@ $payload = encode64(json_encode([
 $input = $header . '.' . $payload;
 $ticket = $input . '.' . encode64(hash_hmac('sha256', $input, $secret, true));
 
-echo '<form method="post" action="' . htmlspecialchars($origin, ENT_QUOTES) . '/sign-in/handoff">';
+echo '<form method="post" target="finance" action="' . htmlspecialchars($origin, ENT_QUOTES) . '/sign-in/handoff">';
 echo '<input type="hidden" name="ticket" value="' . $ticket . '">';
 echo '<button type="submit">ログイン</button></form>';

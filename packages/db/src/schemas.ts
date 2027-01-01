@@ -1,3 +1,5 @@
+import { INVOICE_STATUS_FILTERS, type InvoiceStatusFilter } from "./invoice-types";
+export { INVOICE_STATUS_FILTERS, type InvoiceStatusFilter } from "./invoice-types";
 /**
  * Input schemas of the settings and setup repository (Zod). The repository parses every write with
  * them; Server Actions pass form values (strings) or typed values straight through, and turn a
@@ -961,23 +963,6 @@ export const invoiceBuildingNameSchema = z.object({
 export const INVOICE_TYPE_FILTERS = [...INVOICE_DOC_TYPES, "all"] as const;
 export type InvoiceTypeFilter = (typeof INVOICE_TYPE_FILTERS)[number];
 
-/**
- * The visible default excludes void documents. The older open and issued filters retain their
- * meaning for existing links and callers.
- */
-export const INVOICE_STATUS_FILTERS = [
-  "active",
-  "open",
-  "draft",
-  "issued",
-  "unsent",
-  "sent",
-  "paid",
-  "void",
-  "all",
-] as const;
-export type InvoiceStatusFilter = (typeof INVOICE_STATUS_FILTERS)[number];
-
 /** `/invoices?type&status&partner&q&page` (18 §7). */
 export const invoicesFilterSchema = z.object({
   type: lenient<InvoiceTypeFilter>(z.enum(INVOICE_TYPE_FILTERS), "all"),
@@ -1672,7 +1657,7 @@ export const ruleMatchSchema = z
     descriptionContains: optionalText("摘要に含む", 100),
     descriptionRegex: ruleRegexField,
     counterpartyContains: optionalText("振込人に含む", 100),
-    nihoAppCategory: optionalText("NIHO アプリの区分キー", 128),
+    nihoAppCategory: optionalText("連携元の区分キー", 128),
     amountMin: optionalPositiveYen("金額の下限"),
     amountMax: optionalPositiveYen("金額の上限"),
     sign: ruleSignField,

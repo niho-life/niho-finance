@@ -1,3 +1,4 @@
+import { features } from "./features";
 import {
   accountKey,
   convertSourceEntries,
@@ -603,7 +604,12 @@ async function plan(
     reasons.push(
       `この期間には、すでに ${book.existing} 件の仕訳があります。取り消してから登録してください`,
     );
-  if (book.nihoAppLinks) reasons.push("NIHO アプリと接続した口座があるため、仕訳を引き継げません");
+  if (book.nihoAppLinks) {
+    const label =
+      features.find((feature) => feature.connectedWalletLabel)?.connectedWalletLabel ??
+      "外部サービス";
+    reasons.push(`${label}と接続した口座があるため、仕訳を引き継げません`);
+  }
   if (book.overlapping.length)
     reasons.push(
       `切替日までの口座の明細が ${book.overlapping.length} 件あります。無視にしてから登録してください`,

@@ -7,7 +7,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import { yearMonthOf, yearMonthParts, type YearMonth } from "./month";
-import type { PayrollCoverage } from "./payroll";
+import type { PayrollCoverage } from "./coverage";
 
 export const ABSENCE_KINDS = ["maternity", "childcare", "caregiving"] as const;
 export type AbsenceKind = (typeof ABSENCE_KINDS)[number];

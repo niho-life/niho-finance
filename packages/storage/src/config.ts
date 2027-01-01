@@ -28,7 +28,7 @@ const storageEnvironmentSchema = z.object({
 
 /**
  * The storage for `env`. Throws when GCS has no bucket, and in production
- * (`NIHO_FINANCE_ENV=prod`) for a local folder: evidence never lives on a container disk.
+ * (`NIHO_FINANCE_ENV=prod`) when the local folder was not explicitly selected.
  */
 export function documentStorageConfig(
   env: Readonly<Record<string, string | undefined>>,
@@ -46,7 +46,7 @@ export function documentStorageConfig(
     }
     return { kind, bucket, ...(stagingBucket ? { stagingBucket } : {}) };
   }
-  if (parsed.NIHO_FINANCE_ENV === "prod") {
+  if (parsed.NIHO_FINANCE_ENV === "prod" && parsed.NIHO_FINANCE_STORAGE !== "local") {
     throw new Error(
       "NIHO_FINANCE_ENV=prod stores evidence files in GCS: set NIHO_FINANCE_DOCUMENTS_BUCKET (and leave NIHO_FINANCE_STORAGE unset or gcs).",
     );

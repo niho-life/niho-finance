@@ -313,7 +313,8 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       ? { kind: "refuse", status: 403, message: UNREGISTERED_USER_MESSAGE }
       : { kind: "forbidden_page", reason: "unregistered", status: 403 };
   }
-  if (request.pathname.startsWith("/api/own/")) return { kind: "next" };
+  if (request.pathname.startsWith("/api/own/") || request.pathname.startsWith("/own/"))
+    return { kind: "next" };
   if (user.role === "employee") {
     const ownPage = request.pathname === "/me" || request.pathname.startsWith("/me/");
     if (request.pathname === "/" && !request.serverAction) {

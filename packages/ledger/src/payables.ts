@@ -1,3 +1,5 @@
+import { PAYABLE_AUDIT_ACTION_LABELS } from "./payable-audit";
+export * from "./payable-audit";
 import {
   getTaxCategory,
   BOOK_ONLY_PURCHASES,
@@ -77,24 +79,6 @@ export const PAYABLE_STATE_LABELS: Readonly<Record<PayableState, string>> = {
 export function isOpenPayableState(state: PayableState): boolean {
   return state === "unpaid" || state === "partial";
 }
-
-export const PAYABLE_AUDIT_ACTIONS = [
-  "payable.register",
-  "payable.update",
-  "payable.pay",
-  "payable.cancel_payment",
-  "payable.cancel",
-] as const;
-export type PayableAuditAction = (typeof PAYABLE_AUDIT_ACTIONS)[number];
-
-/** The audit log of a payable (entity `payable`, the document's ID). */
-export const PAYABLE_AUDIT_ACTION_LABELS: Readonly<Record<PayableAuditAction, string>> = {
-  "payable.register": "未払の登録",
-  "payable.update": "期日・支払元の変更",
-  "payable.pay": "支払の登録",
-  "payable.cancel_payment": "支払の取消",
-  "payable.cancel": "登録の取消",
-};
 
 export const PAYABLE_HISTORY_VIAS = ["statement", "entries"] as const;
 /**

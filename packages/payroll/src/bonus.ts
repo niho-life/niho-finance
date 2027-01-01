@@ -1,3 +1,5 @@
+import type { PayrollFilingSlot } from "./premium-timing";
+export type { PayrollFilingSlot } from "./premium-timing";
 import {
   addDays,
   dateParts,
@@ -780,13 +782,6 @@ export function summarizeBonusRun(run: {
 }
 
 /** A filing deadline a bonus run adds (§10.4): 被保険者賞与支払届. */
-export interface PayrollFilingSlot {
-  /** `payroll.bonus_report.<支給月>` */
-  ruleKey: string;
-  title: string;
-  dueDate: CalendarDate;
-}
-
 /** 健康保険・厚生年金保険 被保険者賞与支払届: within 5 days of the payment date. */
 export function bonusReportSlot(payMonth: YearMonth, paymentDate: CalendarDate): PayrollFilingSlot {
   return {

@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { enabledFeatures } from "../../../packages/db/src/company-features";
@@ -12,6 +13,8 @@ import {
   itemsInUse,
 } from "@/components/app-shell/nav-items";
 
+vi.mock("@/.own/runtime", () => ({ manifest: null }));
+vi.mock("@/.own/server", () => ({ default: { api: [] } }));
 const state = vi.hoisted(() => ({ books: true }));
 vi.mock("@/lib/data", () => ({
   db: () => ({

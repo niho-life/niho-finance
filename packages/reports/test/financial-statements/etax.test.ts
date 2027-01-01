@@ -233,7 +233,7 @@ describe("resolveAccountEtaxCode", () => {
 
 describe("JIS X 0208 (5.4)", () => {
   it("widens half-width text", () => {
-    expect(toEtaxFullWidth("NIHO株式会社")).toBe("ＮＩＨＯ株式会社");
+    expect(toEtaxFullWidth("TEST株式会社")).toBe("ＴＥＳＴ株式会社");
     expect(toEtaxFullWidth("A B")).toBe("Ａ　Ｂ");
     expect(toEtaxFullWidth("ｶﾞｷﾞｸﾞ ﾊﾟ")).toBe("ガギグ　パ");
     expect(toEtaxFullWidth("\"x\" 'y'")).toBe("”ｘ”　’ｙ’");

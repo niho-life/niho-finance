@@ -1,4 +1,4 @@
-import type { Scope } from "./operation";
+import { scopesOf, type Scope } from "./operation";
 import { OPERATION_GROUPS } from "./operations";
 
 export interface ScopeResource {
@@ -15,7 +15,8 @@ export const SCOPE_RESOURCES: readonly ScopeResource[] = OPERATION_GROUPS.filter
   group.operations.some((op) => op.scope !== null),
 ).map<ScopeResource>((group) => {
   const scope = (access: "read" | "write") =>
-    group.operations.find((item) => item.scope?.endsWith(`:${access}`))?.scope ?? null;
+    group.operations.flatMap(scopesOf).find((scope) => scope === `${group.resource}:${access}`) ??
+    null;
   return {
     resource: group.resource,
     label: group.label,

@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 // @vitest-environment jsdom
 import type { SCOPE_RESOURCES as Resources } from "@niho-finance/api";
 import { act } from "react";

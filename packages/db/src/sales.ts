@@ -1,3 +1,5 @@
+import type { SalesQueue } from "./invoice-types";
+export type { SalesQueue } from "./invoice-types";
 import { tradeOrigin } from "./trade-origin";
 import { loadBillingCapacity } from "./invoice-billing";
 import {
@@ -14,18 +16,6 @@ import { listManualOpenTrades } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
 import type { InvoiceStatusFilter } from "./schemas";
 
-export type SalesQueue =
-  | "draft"
-  | "unsent"
-  | "receivable"
-  | "overdue"
-  | "paid"
-  | "awaiting-reply"
-  | "ordered"
-  | "awaiting-invoice"
-  | "billed"
-  | "sent"
-  | "all";
 export type SalesType = InvoiceDocType | "receipt" | "all";
 
 interface SalesFilters {

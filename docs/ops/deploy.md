@@ -78,7 +78,7 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 | `NIHO_FINANCE_TIMESTAMP_ADDRESS` / `_FROM` / `_MONTHLY_LIMIT` | ○ | ○ | タイムスタンプの送信先、対象にする写真の開始日、月の件数の上限（既定 5）。最初の 2 つがそろうとオン（13 §4.3。[設定の手順](documents-operations.md)） |
 | `NIHO_FINANCE_GIT_SHA` | ○ | ○ | 配備したコミット（バックアップの manifest とヘルスチェックに載る） |
 | `NIHO_FINANCE_JOB_AUDIENCE` / `_SERVICE_ACCOUNT` | — | ○ | Scheduler の OIDC トークンの `aud`（ジョブ用サービスの URL）と、そのサービスアカウントのメール（12 §5。`scripts/deploy.sh` が入れる） |
-| `NIHO_FINANCE_JOB_TOKEN` | — | ローカルだけ | 手元でジョブを `curl` するときの Bearer（`NIHO_FINANCE_ENV=prod` では無視） |
+| `NIHO_FINANCE_JOB_TOKEN` | — | ローカルだけ | 手元でジョブを `curl` するときの Bearer（Cloud Scheduler の設定がある本番では無視） |
 | `NIHO_FINANCE_TASKS_QUEUE` | `projects/<プロジェクト>/locations/<リージョン>/queues/niho-finance-manual` | — | 画面がジョブを積む Cloud Tasks のキュー（受け渡しパッケージ、14 §16.4）。ないとき: ローカルは画面がその場でジョブを動かし、本番は証憑のファイルを外して書き出す |
 | `NIHO_FINANCE_JOB_URL` | ジョブ用サービスの URL | — | タスクの宛先（`/api/jobs/handover-package`）と OIDC の audience |
 | `NIHO_FINANCE_JOB_SERVICE_ACCOUNT`（画面） | Scheduler のサービスアカウント | — | タスクに付ける OIDC トークンのサービスアカウント（ジョブ側の `NIHO_FINANCE_JOB_SERVICE_ACCOUNT` と同じ値）。3 つとも `scripts/deploy.sh` が入れる |

@@ -3,10 +3,12 @@ import type { ReactNode } from "react";
 import { appEnv } from "@/lib/env";
 import { signInMethods } from "@/lib/sign-in/config";
 import type { CurrentUser } from "@/lib/authz";
+import { loadBranding } from "@/lib/branding";
 import { loadActions } from "@/lib/actions";
 import { loadCompanyFeatures } from "@/lib/data";
 import { loadShell } from "@/lib/shell";
 import type { AccountNavIdentity } from "./account-nav";
+import { ownNav } from "@/lib/own/access";
 import { AppShell } from "./app-shell";
 
 export function companyAccount(user: CurrentUser | undefined): AccountNavIdentity | null {
@@ -29,6 +31,7 @@ export async function CompanyShell({
   const pendingCount = user && user.state !== "unregistered" ? (await loadActions(today)).total : 0;
   return (
     <AppShell
+      branding={await loadBranding()}
       companyName={companyName}
       fiscalYearNo={books ? fiscalYearNo : null}
       pendingCount={pendingCount}
@@ -40,6 +43,7 @@ export async function CompanyShell({
         payroll: payroll && !!user && user.state !== "unregistered" && canHandlePayroll(user),
       }}
       viewer={viewer}
+      own={ownNav(user)}
       account={companyAccount(user)}
       signOut={
         !!user && user.state !== "unregistered" && signInMethods(appEnv()).kind === "session"

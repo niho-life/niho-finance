@@ -130,7 +130,7 @@ import {
   type ParsedInvoiceDocumentLine,
 } from "./schemas";
 import { requireCompanyRow } from "./settings-read";
-import { settleWalletTransactionWithEntry } from "./statements";
+import { settleWalletTransactionWithEntry } from "./statement-settlement";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -519,14 +519,18 @@ function totalsColumns(lines: readonly DraftDocumentLine[], totals: InvoiceTotal
 // ---------------------------------------------------------------------------
 
 /** A document as a link target: its type and number (`invoiceNumberLabel` shows a draft's). */
-export interface InvoiceRef {
-  id: string;
-  docType: InvoiceDocType;
-  /** Raw: a draft's placeholder is shown as 「下書き」 by `invoiceNumberLabel`. */
-  number: string;
-  status: InvoiceStatus;
-}
-
+import type {
+  InvoiceRef,
+  InvoiceListRow,
+  InvoiceRecurringRef,
+  InvoiceReceiptRef,
+} from "./invoice-types";
+export type {
+  InvoiceRef,
+  InvoiceListRow,
+  InvoiceRecurringRef,
+  InvoiceReceiptRef,
+} from "./invoice-types";
 /** What the writes return. */
 export interface InvoiceRecord extends InvoiceRef {
   revenueDate: CalendarDate | null;
@@ -780,54 +784,6 @@ async function loadIssuer(db: Db): Promise<CompanyIssuer | null> {
 
 /** The filters of the list; left out = the defaults (請求書, 未完了). */
 export type InvoiceListFilters = Partial<Omit<InvoicesFilter, "page">>;
-
-export interface InvoiceListRow {
-  revenueDate?: CalendarDate;
-  id: string;
-  docType: InvoiceDocType;
-  /** Raw (`invoiceNumberLabel` shows a draft's as 「下書き」). */
-  number: string;
-  partnerId: string;
-  /** The name on the document (the copy once issued). */
-  partnerName: string;
-  title: string | null;
-  issueDate: CalendarDate;
-  /** 支払期限 / 有効期限 (a delivery note has none). */
-  dueDate: CalendarDate | null;
-  total: Money;
-  /** 残高 (請求書 only). */
-  balance: Money | null;
-  status: InvoiceStatus;
-  sentAt: Date | null;
-  sentTo: string | null;
-  overdue: boolean;
-  overdueDays: number;
-  /** The first document converted from this one (「→ 請求書 INV-…」). */
-  convertedTo: InvoiceRef | null;
-  /** Made from a 定期請求 (the 「定期」 mark, 18 §14.5). */
-  recurring: InvoiceRecurringRef | null;
-  /** The receipt in force (18 §15). */
-  receipt: InvoiceReceiptRef | null;
-  createdAt: Date;
-}
-
-/** The 定期請求 a document was made from, and the month of its due date (18 §14.2). */
-export interface InvoiceRecurringRef {
-  id: string;
-  name: string;
-  /** `YYYY-MM` of the due date. */
-  month: RecurringMonth;
-  /** 「2026年11月」 */
-  monthLabel: string;
-}
-
-/** The receipt in force of an invoice (18 §15), as the list and the detail show it. */
-export interface InvoiceReceiptRef {
-  id: string;
-  number: string;
-  issueDate: CalendarDate;
-  pdfDocumentId: string | null;
-}
 
 export interface InvoicePage {
   rows: InvoiceListRow[];

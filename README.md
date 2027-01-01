@@ -64,3 +64,9 @@ npm -C apps/web run dev    # http://localhost:3000 （/api/health で DB の疎�
 ## ライセンス
 
 NIHO が保有するコード・文書は all rights reserved です。閲覧・fork は GitHub の利用規約に従います。詳細は [`LICENSE`](LICENSE)。
+
+## 自社システムへの埋め込み
+
+画面のサーバーの `NIHO_FINANCE_EMBED_ORIGINS` に親の origin を空白区切りで指定します。例は `https://portal.example.co.jp` です。HTTPS の origin だけを指定し、末尾の / は付けません。開発時は `http://localhost:3000` も使えます。空なら同一 origin のみです。
+
+セッションは SameSite=Lax のため、`https://kintai.example.co.jp` を同じドメインの下の親から開きます。別ドメインの親からはリンクで開きます。OpenID Connect の画面は枠内で開けないため、埋め込みには[引き継ぎ](docs/integration/sign-in.md)を使います。

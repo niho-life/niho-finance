@@ -1,3 +1,4 @@
+// Requires features: invoicing
 /**
  * What is deployed: the one file, started with `node` alone outside the repository, called over HTTP.
  * Runs with the database tests of packages/db (packages/db/vitest.db.config.ts).

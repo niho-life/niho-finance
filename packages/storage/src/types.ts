@@ -1,5 +1,5 @@
 /**
- * The storage of evidence files (13-documents §6): GCS in production, a local folder in
+ * The storage of evidence files (13-documents §6): GCS or an explicit local folder in
  * development. Files are only ever added: there is no delete, and an existing key is never
  * overwritten. Only the staging side (§4.2) can remove a file. Server-only.
  */
@@ -14,7 +14,7 @@ export interface UploadTarget {
 }
 
 export interface DocumentStorage {
-  /** `local` (a folder; development) or `gcs` (production). */
+  /** `local` (a folder) or `gcs` (production). */
   readonly kind: "local" | "gcs";
   /** A short-lived URL the browser uploads the file to with `PUT`. */
   createUploadTarget(input: { key: string; mime: string; byteSize: number }): Promise<UploadTarget>;

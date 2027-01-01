@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { SignOutButton, moreRow } from "@/components/app-shell/sign-out-button";
+import { ownNav } from "@/lib/own/access";
 import { AccountNavLink } from "@/components/app-shell/account-nav";
 import { companyAccount } from "@/components/app-shell/company-shell";
 import {
@@ -48,7 +49,8 @@ function MoreRow({ item }: { item: MoreItem }) {
 export default async function MorePage() {
   const [{ payrollDetail }, { invoicing, payroll, attendance, paidLeave, books }] =
     await Promise.all([payrollVisibility(), loadCompanyFeatures()]);
-  const account = companyAccount(await currentUser());
+  const user = await currentUser();
+  const account = companyAccount(user);
   const inUse = {
     invoicing,
     books,
@@ -115,6 +117,9 @@ export default async function MorePage() {
                   }
             }
           />
+          {ownNav(user).map((item) => (
+            <MoreRow key={item.href} item={{ ...item, summary: "" }} />
+          ))}
           {signInMethods(appEnv()).kind === "session" ? (
             <li>
               <SignOutButton placement="more" />

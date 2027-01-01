@@ -9,7 +9,14 @@ import {
 import { ApiError } from "../errors";
 import type { OperationContext } from "../operation";
 
-type Entity = "journal_entry" | "invoice" | "payable" | "attendance_punch" | "document";
+type Entity =
+  | "partner"
+  | "employee"
+  | "journal_entry"
+  | "invoice"
+  | "payable"
+  | "attendance_punch"
+  | "document";
 
 export async function createNumbered<T extends { id: string }>(
   tx: Tx,

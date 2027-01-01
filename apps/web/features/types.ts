@@ -1,4 +1,3 @@
-import type { ScopeResource } from "@niho-finance/api";
 import type { SelfServiceHeader } from "@/app/me/header";
 import type { ComponentType, ReactNode } from "react";
 import type {
@@ -7,9 +6,6 @@ import type {
   SetupProgress,
   todayInJapan,
   getCompanyFeatures,
-  activePayrollNoticeIds,
-  activeLaborNoticeIds,
-  captureCashPlanMonthStart,
 } from "@niho-finance/db";
 import type { NavItem, NavFeatures, MoreGroup, MoreItem } from "@/components/app-shell/nav-paths";
 import type { loadActions } from "@/lib/actions";
@@ -19,7 +15,7 @@ import type { WizardStep } from "@/app/setup/steps";
 import type { ActionDetailsProps } from "@/app/(app)/actions/page";
 
 export interface Feature {
-  scopes?: readonly (ScopeResource & { order: number })[];
+  routes?: readonly string[];
   CompanySettings?: ComponentType;
   Profile?: ComponentType<{ Header: typeof SelfServiceHeader }>;
   ExportSettings?: ComponentType<PageProps<"/settings/export">>;
@@ -90,6 +86,7 @@ export interface Feature {
   ) => Promise<JobSummary | undefined>;
   jobs?: readonly string[];
   getNtaLookup?: () => unknown;
+  Visibility?: ComponentType<{ children: ReactNode }>;
   /** `book/` of the daily backup, read in the same view as the snapshot. */
   backupBook?: (
     db: Db,
@@ -97,8 +94,17 @@ export interface Feature {
   ) => Promise<{ path: string; content: string | Uint8Array; contentType: string }[]>;
   notify?: (db: PrismaClient, startedAt: Date) => Promise<void>;
   payrollNotices?: {
-    activePayrollNoticeIds: typeof activePayrollNoticeIds;
-    activeLaborNoticeIds: typeof activeLaborNoticeIds;
+    activePayrollNoticeIds: (
+      db: PrismaClient,
+      recipientId: string,
+      ids: readonly (string | null)[],
+      now: Date,
+    ) => Promise<string[]>;
+    activeLaborNoticeIds: (
+      db: PrismaClient,
+      recipientId: string,
+      ids: readonly (string | null)[],
+    ) => Promise<string[]>;
   };
-  captureCashPlanMonthStart?: typeof captureCashPlanMonthStart;
+  captureCashPlanMonthStart?: (db: PrismaClient, now: Date) => Promise<boolean>;
 }

@@ -11,7 +11,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
-import type { ActorOptions } from "./journal";
+import type { ActorOptions } from "./actor-types";
 import { idField } from "./schema-fields";
 import {
   normalizeUserEmail,
@@ -431,6 +431,13 @@ export async function updateUser(
       }
     }
     const row = await tx.user.update({ where: { id: current.id }, data: changes });
+    if (changes.employeeId !== undefined && current.employeeId) {
+      // The employee's email is this user's. Once unlinked, only the employee can show the change.
+      await tx.employee.update({
+        where: { id: current.employeeId },
+        data: { updatedAt: new Date() },
+      });
+    }
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.update",

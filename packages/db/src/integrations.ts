@@ -9,7 +9,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { booleanField, idField, requiredText } from "./schema-fields";
-import type { WriteOptions } from "./settings";
+import type { WriteOptions } from "./company-write";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /** Two at a time: a key can be replaced without stopping the system that uses it. */

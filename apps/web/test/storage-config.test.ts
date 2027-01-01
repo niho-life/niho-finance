@@ -51,14 +51,14 @@ describe("documentStorageConfig", () => {
     );
   });
 
-  it("never stores evidence on a local disk in production", () => {
+  it("requires explicit local storage in production", () => {
     expect(() => documentStorageConfig({ NIHO_FINANCE_ENV: "prod" })).toThrow(/stores evidence/);
-    expect(() =>
+    expect(
       documentStorageConfig({
         NIHO_FINANCE_ENV: "prod",
         NIHO_FINANCE_STORAGE: "local",
         NIHO_FINANCE_DOCUMENTS_BUCKET: "example-finance-documents",
       }),
-    ).toThrow(/stores evidence/);
+    ).toEqual({ kind: "local" });
   });
 });

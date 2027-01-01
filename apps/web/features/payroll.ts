@@ -1,7 +1,6 @@
 import { AccountingExportSettings } from "@/app/(app)/settings/export/accounting";
 import { accountingDownload } from "@/app/(app)/settings/export/download/accounting";
 import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounting";
-import { payrollResource } from "@niho-finance/api";
 import {
   activePayrollNoticeIds,
   activeLaborNoticeIds,
@@ -19,8 +18,8 @@ const SECTIONS = [
 ] as const;
 
 export const payroll: Feature = {
+  routes: ["(app)/employees", "(app)/payroll", "me/payslips", "me/year-end"],
   Profile: PayrollProfile,
-  scopes: [payrollResource],
   ExportSettings: AccountingExportSettings,
   exportDownload: accountingDownload,
   CompanySettings: AccountingCompanySettings,

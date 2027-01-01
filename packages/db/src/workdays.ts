@@ -33,7 +33,7 @@ import {
   type ReviewInput,
 } from "./attendance-review";
 
-import type { ExpenseReportActor } from "./expense-reports";
+import type { ExpenseReportActor } from "./actor-types";
 import { assertLeaveAvailable, leaveCompany, leaveLimit, leaveRecords } from "./paid-leave-records";
 import { newId } from "./ids";
 

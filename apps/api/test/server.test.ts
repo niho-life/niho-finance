@@ -1,5 +1,5 @@
 import { request as httpRequest, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { Duplex, PassThrough } from "node:stream";
 import { createRequestHandler, type RequestRecord } from "@niho-finance/api";
 import type { Db } from "@niho-finance/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -17,21 +17,30 @@ describe("API のサーバー", () => {
   let server: Server;
   const records: RequestRecord[] = [];
 
-  beforeAll(async () => {
+  beforeAll(() => {
     server = createApiServer(
       createRequestHandler({ db: noDatabase, onAnswer: (record) => records.push(record) }),
       socketAddress,
     );
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   });
-  afterAll(() => new Promise((resolve) => server.close(resolve)));
+  afterAll(() => server.close());
+
+  // Exercise both HTTP parsers without requiring a listening socket.
+  function createConnection() {
+    const outgoing = new PassThrough();
+    const incoming = new PassThrough();
+    const client = Duplex.from({ readable: incoming, writable: outgoing });
+    const peer = Duplex.from({ readable: outgoing, writable: incoming });
+    client.on("close", () => peer.destroy());
+    server.emit("connection", peer);
+    return client;
+  }
 
   /** With node:http: `fetch` cleans the URL up and refuses some methods. */
   function send(method: string, path: string, headers: Record<string, string> = {}) {
-    const { port } = server.address() as AddressInfo;
     return new Promise<{ status: number | undefined; text: string; type: string | undefined }>(
       (resolve, reject) => {
-        const req = httpRequest({ port, method, path, headers, agent: false }, (res) => {
+        const req = httpRequest({ createConnection, method, path, headers }, (res) => {
           let text = "";
           res.setEncoding("utf8");
           res.on("data", (chunk: string) => (text += chunk));
@@ -68,11 +77,11 @@ describe("API のサーバー", () => {
 
   it("キーの無い要求は DB を引かずに断り、URL のクエリをログに出さない", async () => {
     records.length = 0;
-    const answer = await send("GET", "/api/v1/partners?externalId=SECRET-QUERY");
+    const answer = await send("GET", "/api/v1/changes/latest?externalId=SECRET-QUERY");
     expect([answer.status, answer.type]).toEqual([401, "application/problem+json"]);
     expect(records).toEqual([
       {
-        operation: "partners.list",
+        operation: "changes.latest",
         status: 401,
         ms: expect.any(Number) as number,
         integrationId: null,

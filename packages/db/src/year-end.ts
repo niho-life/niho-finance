@@ -71,7 +71,7 @@ import {
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { countActionEvidence } from "./documents";
 import { loadConsumptionFiling } from "./consumption-filing";
-import { countPendingWalletTransactions } from "./statements";
+import { countPendingWalletTransactions } from "./statement-pending";
 import { voidJournalEntryWithOpenDate, type EntryRef } from "./entries";
 import { SettingsError } from "./errors";
 import { loadExpenseSchedules } from "./expense-schedules";
