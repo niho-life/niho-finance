@@ -76,7 +76,7 @@ import type {
   RecordedExpensePaymentMethod,
   RecordedExpenseRow,
 } from "./expenses";
-import { isPayrollEntry } from "./payroll-privacy";
+import { isPayrollEntry, payrollEntryWhere } from "./payroll-privacy";
 import { buildReadingProposal } from "./reading";
 import { linkDocument, updateDocument } from "./documents";
 import {
@@ -748,14 +748,22 @@ export async function payablesForApi(
   today: CalendarDate,
 ) {
   const rows = await loadPayables(db, where, today);
-  return rows.map((row) => ({
-    ...toListRow(row),
-    payroll:
-      isPayrollEntry(row.row.payableEntry) ||
-      row.row.links.some((link) =>
-        isPayrollEntry(link.journalEntry ?? link.walletTransaction?.journalEntry ?? null),
-      ),
-  }));
+  return rows.map((row) => ({ ...toListRow(row), payroll: isPayrollPayable(row) }));
+}
+
+/** Registered from 給与, or its document also belongs to an entry of 給与. */
+function isPayrollPayable({ row }: LoadedPayable) {
+  return (
+    isPayrollEntry(row.payableEntry) ||
+    row.links.some((link) =>
+      isPayrollEntry(link.journalEntry ?? link.walletTransaction?.journalEntry ?? null),
+    )
+  );
+}
+
+/** What the audit row of a payable says for the change feed: without 給与 access it is not told. */
+function payrollSource(payable: LoadedPayable | null) {
+  return payable && isPayrollPayable(payable) ? payrollEntryWhere : {};
 }
 
 /** The payables that still count: documents in force, registrations in force. */
@@ -2259,6 +2267,7 @@ export async function registerPayable(
       ...(document.payableEntryId ? { before: payableSnapshot(document) } : {}),
       after: {
         ...payableSnapshot(row),
+        ...payrollSource(await loadPayable(tx, document.id, null)),
         entryNo: posted.no,
         partnerId: partner.id,
         invoiceDate: data.invoiceDate,
@@ -2660,6 +2669,7 @@ export async function postPayablePayment(
         withheld,
         remaining: split.remainingAfter,
         state,
+        ...payrollSource(payable),
       },
     });
     return {

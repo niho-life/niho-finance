@@ -280,7 +280,7 @@ defineOperation({
 - 取引先の CSV 取込は個々の登録・変更を使い、`partner.csv_import` は集計だけ。統合の見送り、振込名義の使用日時の更新は対象外。訂正は取消と新規登録で知らせる。外部番号の設定・資産の保持、請求書の下書き・破棄・送付・送付取消・承認・集約・PDF 添付・メール試行は対象外。
 
 - 支払予定は payables:read、締めは attendance:read、給与は payroll:read を要する。支払予定の対象 ID は証憑の ID、関連 ID は計上または支払の取引の ID。読める操作のある対象だけを残す。
-- `change_event` は ID・変化名・対象と関連 ID・給与区分・`pg_current_xact_id()`（xid8）・作成時刻・未採番なら空の一意な bigint の番号を持つ。氏名・金額・メールは持たない。取引は `sourceKind = payroll` なら給与区分を立てる。取消の反対仕訳も元の仕訳の出所を引き継ぐ。
+- `change_event` は ID・変化名・対象と関連 ID・給与区分・`pg_current_xact_id()`（xid8）・作成時刻・未採番なら空の一意な bigint の番号を持つ。氏名・金額・メールは持たない。取引は `sourceKind = payroll` なら給与区分を立てる。支払予定の登録・支払は、§5 の一覧と同じ判定（登録の仕訳か、証憑に紐づく仕訳が給与）で立てる。取消の反対仕訳も元の仕訳の出所を引き継ぐ。
 - 外部連携が入で、有効な連携先に対象の読み取り権限（`partners:read`・`entries:read`・`invoices:read`・`payables:read`・`attendance:read`・`payroll:read`、給与取引と給与由来の支払予定にはさらに `payroll:read`）がある場合だけ、監査と同じ SQL 文の `INSERT … SELECT … WHERE EXISTS` で記録する。一括もまとめて処理する。
 - 同じ取引内の変化名と対象 ID は一意。取引先の登録と変更は登録だけ。入金記録と完済は両方残す。
 
