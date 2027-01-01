@@ -775,6 +775,27 @@ export {
   type DealProfitList,
   type DealProfitDetail,
 } from "./deal-profit";
+export {
+  saveWorkHours,
+  saveWorkCategory,
+  saveDealHoursForm,
+  saveHourRate,
+  previewHourRate,
+  setHoursClosedThrough,
+  listHourTargets,
+  saveDealHours,
+  type WorkHoursInput,
+} from "./hours";
+export {
+  loadHoursWeek,
+  loadHoursMonth,
+  closingWarnings,
+  loadDealHours,
+  loadHoursSettings,
+  type DealHoursDetail,
+  type HoursMonth,
+  type HoursWeek,
+} from "./hours-query";
 export { saveDealOrder, saveDealItem, saveDealPlan, deleteDealRecord } from "./deal-orders";
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
 export {
@@ -993,6 +1014,10 @@ export {
   canHandlePayroll,
   canHandleCustomers,
   canHandleDealProfit,
+  canReviewHours,
+  canWriteHours,
+  canSetHourRate,
+  HOURS_ACCESS_MESSAGE,
   DEAL_PROFIT_ACCESS_MESSAGE,
   CUSTOMER_ACCESS_MESSAGE,
   roleAtLeast,

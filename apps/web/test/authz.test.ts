@@ -26,6 +26,22 @@ describe("顧客・案件", () => {
     ["viewer", true, false, false],
   ] as const)("%s の権限 %s・給与明細のみ %s", (role, customerAccess, payrollOnly, allowed) => {
     const current = { ...user(role), customerAccess, payrollOnly };
+    const review = allowed && role !== "employee";
+    expect(proxyDecision(page("/customers/hours/settings"), current)).toEqual(
+      review ? { kind: "next" } : { kind: "forbidden_page", reason: "hours", status: 403 },
+    );
+    expect(proxyDecision(action("/customers/hours"), current)).toEqual(
+      review
+        ? { kind: "next" }
+        : {
+            kind: "refuse",
+            status: 403,
+            message: "全員の工数を見る権限がありません。管理者に確認してください",
+          },
+    );
+    expect(proxyDecision(page("/me/hours"), current).kind === "next").toBe(
+      role !== "viewer" && !payrollOnly,
+    );
     for (const path of ["/customers/profit", "/customers/deals/d", "/customers/deals/d/edit"]) {
       expect(proxyDecision(page(path), current)).toEqual(
         allowed && role !== "employee"

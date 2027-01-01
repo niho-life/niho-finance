@@ -10,7 +10,7 @@ export function CustomerHeader({
   context,
   actions,
 }: {
-  current: "tasks" | "list" | "deals" | "profit";
+  current: "tasks" | "list" | "deals" | "profit" | "hours";
   context: Context;
   actions?: ReactNode;
 }) {
@@ -20,14 +20,16 @@ export function CustomerHeader({
     ["deals", "案件"],
   ] as const;
   const links = tabs.map(([key, label]) => ({ key, label, href: navigation.customers[key] }));
-  const visible = context.profit
-    ? [...links, { key: "profit", label: "粗利", href: context.profit.tab }]
-    : links;
+  const visible = [...links, ...context.tabs];
   return (
     <>
       <PageHeader
         title="顧客・案件"
-        actions={current === "profit" ? actions : (actions ?? <CustomerEditor context={context} />)}
+        actions={
+          current === "profit" || current === "hours"
+            ? actions
+            : (actions ?? <CustomerEditor context={context} />)
+        }
       />
       <nav
         aria-label="顧客・案件"

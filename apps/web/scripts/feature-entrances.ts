@@ -46,6 +46,7 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
     ],
     jobs: booksJobs,
   },
+  hours: { tabs: ["/customers/hours"], personal: "/me/hours" },
   dealProfit: { tabs: ["/customers/profit"] },
   customers: {
     nav: "/customers",

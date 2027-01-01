@@ -50,6 +50,10 @@ void test("web entries include shared routes once and only selected pages", () =
       (file) => file.includes("/customers/profit/") || file.includes("/customers/deals/[id]/"),
     ),
   );
+  assert.ok(!customers.some((file) => file.includes("/hours/")));
+  const hours = entries(["hours"]);
+  assert.ok(hours.some((file) => file.endsWith("me/hours/page.tsx")));
+  assert.ok(hours.some((file) => file.endsWith("customers/hours/settings/page.tsx")));
   const profit = entries(["deal-profit"]);
   assert.ok(profit.some((file) => file.endsWith("customers/deals/[id]/page.tsx")));
   assert.ok(profit.some((file) => file.endsWith("customers/profit/page.tsx")));

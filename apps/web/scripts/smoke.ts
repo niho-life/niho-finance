@@ -70,6 +70,8 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     year,
   } = data;
   return {
+    "/customers/hours/[userId]": `/customers/hours/${data.staff}`,
+    "/customers/hours/deals/[dealId]": `/customers/hours/deals/${data.deal}`,
     "/customers/deals/[id]": `/customers/deals/${data.deal}`,
     "/customers/[id]": `/customers/${data.prospect}?task=${data.task}`,
     "/attendance/[employeeId]": `/attendance/${employee}`,
@@ -140,6 +142,7 @@ function viewerMayRead(pattern: string) {
 }
 
 function shouldRefuse(role: Role, pattern: string) {
+  if (pattern.startsWith("/customers/hours")) return role === "viewer" || role === "employee";
   if (pattern === "/customers/profit" || pattern === "/customers/deals/[id]")
     return role === "employee" || role === "viewer";
   if (pattern.startsWith("/customers"))
@@ -276,10 +279,13 @@ async function verifyRole(
         throw new Error(`画面が開けません (HTTP ${status}, ${path})`);
       if (
         pattern.startsWith("/customers") &&
+        !pattern.startsWith("/customers/hours") &&
         pattern !== "/customers/stages" &&
         !html.includes("架空商事")
       )
         throw new Error("顧客が表示されません");
+      if (/^\/customers\/hours\/.*\[/.test(pattern) && !html.includes("架空の案件"))
+        throw new Error("工数が表示されません");
       if (pattern === "/customers/deals/[id]" && !html.includes("架空の受注"))
         throw new Error("受注が表示されません");
       if (pattern === "/imports/csv" && path !== "/books" && path !== "/imports")

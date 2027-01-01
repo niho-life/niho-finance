@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./hours-math": "./src/hours-math.ts",
     "./own": "./src/own.ts"
   },
   "scripts": {

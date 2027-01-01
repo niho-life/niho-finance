@@ -86,7 +86,7 @@ export function selectedFeatures(requested: string[]) {
 }
 
 export function entries(features: readonly string[]) {
-  const groups = [...new Set([...features, "customers", "deal-profit"])].map((name) => {
+  const groups = [...new Set([...features, "customers", "deal-profit", "hours"])].map((name) => {
     const file = ts.resolveModuleName(
       "./" + name,
       resolve(app, "../features/index.ts"),

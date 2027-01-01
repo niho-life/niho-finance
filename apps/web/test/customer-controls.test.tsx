@@ -25,6 +25,7 @@ vi.mock("@/app/customers/actions", () => actions);
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const context: Context = {
   profit: null,
+  tabs: [],
   userId: "me",
   owner: false,
   today: "2027-01-02",
@@ -268,7 +269,11 @@ it("保留は直接保存し、失注は理由と日付を受け取ってから�
 
 it("粗利タブと収支へのリンクを一緒に出し分ける", () => {
   for (const profit of [null, { tab: "/customers/profit", prefix: "/customers/deals/" }]) {
-    const ctx = { ...context, profit };
+    const ctx: Context = {
+      ...context,
+      profit,
+      tabs: profit ? [{ key: "profit", label: "粗利", href: profit.tab }] : [],
+    };
     act(() =>
       root.render(
         <>

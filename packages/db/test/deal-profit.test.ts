@@ -191,3 +191,28 @@ describe("案件の粗利", () => {
     expect(groups.get("x")).toBe(groups.get("z"));
   });
 });
+
+it("見込みは原価と人件費の予定を別々に比較する", () => {
+  const input = {
+    orders: [],
+    won: true,
+    amount: 1000n,
+    sales: 500n,
+    netSales: 500n,
+    cost: 100n,
+    purchase: 50n,
+    plannedCost: 170n,
+    completed: false,
+    exempt: false,
+    labour: 90n,
+    plannedLabour: 120n,
+  };
+  expect(profitNumbers(input)).toMatchObject({ cost: 190n, gross: 310n, forecastCost: 290n });
+  expect(profitNumbers({ ...input, plannedCost: 80n, plannedLabour: 30n })).toMatchObject({
+    forecastCost: 240n,
+  });
+  expect(profitNumbers({ ...input, completed: true })).toMatchObject({
+    forecastCost: 190n,
+    forecast: 310n,
+  });
+});

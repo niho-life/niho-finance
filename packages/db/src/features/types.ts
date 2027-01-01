@@ -21,7 +21,37 @@ import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
 import type { canHandleCustomers } from "../users";
 
+export type AttendanceRange = { from: CalendarDate; to: CalendarDate; employeeId?: string };
+export type AttendanceDays = {
+  employees: { id: string; name: string }[];
+  days: {
+    employeeId: string;
+    date: CalendarDate;
+    minutes: number | null;
+    state: "finished" | "working" | "leave" | "problem";
+  }[];
+};
+export type DealLabour = {
+  months: { dealId: string; month: string; minutes: number; cost: bigint | null }[];
+  plans: {
+    dealId: string;
+    plannedMinutes: number | null;
+    isOpen: boolean | null;
+    revision: number;
+    plannedCost: bigint | null;
+  }[];
+  currentRate: bigint | null;
+};
 export interface Feature {
+  attendanceDays?(this: void, db: Db, range: AttendanceRange): Promise<AttendanceDays>;
+  dealLabour?(this: void, db: Db): Promise<DealLabour | null>;
+  saveDealHours?(
+    this: void,
+    tx: Tx,
+    dealId: string,
+    input: unknown,
+    options: { actor: string },
+  ): Promise<void>;
   accountEtaxCode?: (db: Db, group: AccountGroup, code: string | null) => Promise<string | null>;
   partnerInvoices?: (db: Db, partnerId: string) => Promise<number>;
   payableNotices?: {

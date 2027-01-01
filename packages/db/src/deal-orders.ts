@@ -1,4 +1,5 @@
 // Requires features: deal-profit
+import { features } from "./features";
 import { z } from "zod";
 import { appendAuditLog, changedFields, type Db } from "./audit";
 import type { ActorOptions } from "./actor-types";
@@ -39,7 +40,7 @@ export function profitWrite<T>(
     if (!company?.enabled) throw new SettingsError("受注・粗利をオンにしてください");
     const [deal] = await tx.$queryRaw<
       { id: string }[]
-    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id=${dealId} AND d.deleted_at IS NULL AND c.deleted_at IS NULL FOR SHARE OF c,d`;
+    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id=${dealId} AND d.deleted_at IS NULL AND c.deleted_at IS NULL FOR SHARE OF c FOR UPDATE OF d`;
     if (!deal) throw new SettingsError("案件が見つかりません");
     await lockSettings(tx, "dealProfit");
     return run(tx, access.user.id);
@@ -159,6 +160,11 @@ export function saveDealItem(db: Db, dealId: string, input: unknown, options: Ac
 }
 export function saveDealPlan(db: Db, dealId: string, input: unknown, options: ActorOptions) {
   return profitWrite(db, dealId, options, async (tx, createdById) => {
+    if (input && typeof input === "object" && "hoursRevision" in input) {
+      const save = features.find((f) => f.saveDealHours)?.saveDealHours;
+      if (!save) throw new SettingsError("工数をオンにしてください");
+      await save(tx, dealId, input, options);
+    }
     const { expectedRevision, dueOn, plannedCost, completedOn } = planSchema.parse(input);
     if (completedOn && completedOn > todayInJapan())
       throw new SettingsError("完了日は今日以前にしてください");

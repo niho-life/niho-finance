@@ -237,10 +237,12 @@ export function profitNumbers(input: {
   cost: bigint;
   purchase: bigint;
   plannedCost: bigint | null;
+  labour?: bigint;
+  plannedLabour?: bigint;
   completed: boolean;
   exempt: boolean;
 }) {
-  const { orders, won, amount, sales, netSales, cost, completed, exempt } = input;
+  const { orders, won, amount, sales, netSales, completed, exempt } = input;
   const net = orders.length ? sum(orders.map((o) => o.amount)) : won ? amount : null;
   const tax = exempt ? sum(orders.map((o) => o.taxAmount)) : 0n;
   const order = net === null ? null : net + tax;
@@ -251,13 +253,15 @@ export function profitNumbers(input: {
       ? null
       : remaining + (net && exempt ? (remaining * tax) / net : 0n);
   const purchase = completed ? 0n : input.purchase;
+  const labour = input.labour ?? 0n;
+  const cost = input.cost + labour;
   const gross = sales - cost;
   const forecastSales = outstanding === null ? null : sales + outstanding;
+  const base = input.cost + purchase;
+  const planned = input.plannedCost !== null && input.plannedCost > base ? input.plannedCost : base;
   const forecastCost = completed
     ? cost
-    : input.plannedCost !== null && input.plannedCost > cost + purchase
-      ? input.plannedCost
-      : cost + purchase;
+    : planned + ((input.plannedLabour ?? 0n) > labour ? input.plannedLabour! : labour);
   const forecast = forecastSales === null ? null : forecastSales - forecastCost;
   return {
     order,

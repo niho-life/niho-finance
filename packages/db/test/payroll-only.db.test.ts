@@ -55,6 +55,7 @@ it.skipIf(!hasTestDatabase)("給与だけで勤怠集計の取込から明細・
       expenseRequests: false,
       customers: false,
       dealProfit: false,
+      hours: false,
       invoicing: false,
     });
     await savePayrollSettings(

@@ -116,6 +116,20 @@ export function canHandleDealProfit(user: Parameters<typeof canHandleCustomers>[
   return user.role !== "employee" && canHandleCustomers(user);
 }
 
+export const HOURS_ACCESS_MESSAGE = "全員の工数を見る権限がありません。管理者に確認してください";
+export const canReviewHours = canHandleDealProfit;
+export function canWriteHours(user: Parameters<typeof canHandleCustomers>[0]) {
+  return (
+    !user.payrollOnly &&
+    (user.role === "owner" || user.role === "accountant" || user.role === "employee")
+  );
+}
+export function canSetHourRate(
+  user: Parameters<typeof canHandleCustomers>[0] & { payrollAccess?: boolean },
+) {
+  return canReviewHours(user) && canHandlePayroll(user);
+}
+
 export interface UserRecord extends UserOrganization {
   customerAccess: boolean;
   payrollAccess: boolean;

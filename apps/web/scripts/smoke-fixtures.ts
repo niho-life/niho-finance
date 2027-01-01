@@ -9,6 +9,7 @@ import {
   createCustomerTask,
   createDeal,
   saveDealOrder,
+  saveWorkHours,
   todayInJapan,
   createEmployee,
   createIntegration,
@@ -134,6 +135,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
     const staff = await db.user.findUniqueOrThrow({ where: { email: actors.employee } });
     await setCompanyFeature(db, "customers", true, options);
     await setCompanyFeature(db, "dealProfit", true, options);
+    await setCompanyFeature(db, "hours", true, options);
     const prospect = await createCustomer(
       db,
       {
@@ -161,6 +163,23 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       prospect.id,
       { dealId: deal.id, assigneeId: staff.id, content: "見積の確認", dueOn: todayInJapan() },
       options,
+    );
+    const category = await db.workCategory.findFirstOrThrow({ where: { name: "営業" } });
+    await saveWorkHours(
+      db,
+      {
+        days: [
+          {
+            date: todayInJapan(),
+            expectedRevision: 0,
+            rows: [
+              { dealId: deal.id, minutes: 90 },
+              { categoryId: category.id, minutes: 30 },
+            ],
+          },
+        ],
+      },
+      { actor: staff.email },
     );
     const staffActor = { id: staff.id, email: staff.email, role: "employee" as const };
 
@@ -513,6 +532,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       deposit,
       document: document.id,
       editInvoice: editInvoice.id,
+      staff: staff.id,
       employee: employee.id,
       entry: receivable?.id ?? newId(),
       expense,

@@ -12,6 +12,7 @@ vi.mock("@/app/customers/actions", () => ({}));
 vi.mock("@/app/customers/profit/actions", () => ({}));
 const today = "2027-01-02";
 const context: Context = {
+  tabs: [{ key: "profit", label: "粗利", href: "/customers/profit" }],
   profit: { tab: "/customers/profit", prefix: "/customers/deals/" },
   today,
   userId: "a",

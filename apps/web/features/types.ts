@@ -49,6 +49,13 @@ export interface Feature {
   };
   hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
   notificationPaths?: readonly string[];
+  customerTab?: {
+    key: "profit" | "hours";
+    feature: "dealProfit" | "hours";
+    label: string;
+    href: string;
+    visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
+  };
   dealProfit?: {
     visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
     prefix: string;

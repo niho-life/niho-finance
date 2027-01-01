@@ -23,6 +23,9 @@ export async function customerData() {
   return {
     prisma,
     context: {
+      tabs: registry.flatMap(({ customerTab: t }) =>
+        t?.visible(enabled[t.feature], user) ? [{ key: t.key, label: t.label, href: t.href }] : [],
+      ),
       profit: profit?.visible(enabled.dealProfit, user)
         ? { tab: profit.tab, prefix: profit.prefix }
         : null,
