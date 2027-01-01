@@ -1,3 +1,4 @@
+import { CsvButton } from "../../employees/csv-sheet";
 import { wageDefaults } from "./wage-values";
 import {
   listEmployeeProfileSummaries,
@@ -85,14 +86,17 @@ export default async function EmployeesPage({
         title="給与"
         section="employees"
         actions={
-          <ButtonLink
-            href="/payroll/employees/onboarding?request=1"
-            variant="primary"
-            size="sm"
-            className="min-h-11"
-          >
-            入社の依頼
-          </ButtonLink>
+          <>
+            <CsvButton owner={user.state !== "unregistered" && user.role === "owner"} />
+            <ButtonLink
+              href="/payroll/employees/onboarding?request=1"
+              variant="primary"
+              size="sm"
+              className="min-h-11"
+            >
+              入社の依頼
+            </ButtonLink>
+          </>
         }
       />
       <EmployeesTable

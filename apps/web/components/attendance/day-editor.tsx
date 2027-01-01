@@ -30,6 +30,7 @@ export function DayEditor({
   approvalSkipped,
   active,
   onClose,
+  initialReason,
 }: {
   row: AttendanceDay;
   /** 今日の勤務中。退勤と、最後の休憩の終わりは空のまま保存できる。 */
@@ -39,6 +40,7 @@ export function DayEditor({
   paidLeave?: boolean;
   approvalSkipped?: boolean;
   onClose: () => void;
+  initialReason?: string;
 }) {
   const prefix = useId();
   const { save, pending, error } = useSave();
@@ -231,6 +233,7 @@ export function DayEditor({
           <Textarea
             id={prefix + "reason"}
             name="reason"
+            defaultValue={initialReason}
             required
             maxLength={500}
             disabled={pending}

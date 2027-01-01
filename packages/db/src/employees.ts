@@ -12,7 +12,7 @@ import { newId } from "./ids";
 import { enumField, idField, optionalDate, requiredDate, requiredText } from "./schema-fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { normalizeUserEmail, userEmailField } from "./user-schemas";
-import { createUser, updateUser } from "./users";
+import { canHandlePayroll, createUser, updateUser } from "./users";
 
 const employeeInput = z
   .strictObject({
@@ -91,14 +91,19 @@ export async function lockEmployeeDirectory(tx: Tx) {
   await lockSettings(tx, "users");
 }
 
-async function lockDirectory(tx: Tx, options: Options) {
+async function lockDirectory(tx: Tx, options: Options, csv = false) {
   await lockEmployeeDirectory(tx);
   const company = await tx.company.findFirst({ select: featureColumns });
   const { payroll, attendance, paidLeave, payables, expenseRequests } = enabledFeatures(company);
-  if (!company || payroll || !(attendance || paidLeave || payables || expenseRequests))
+  if (!company || (payroll ? !csv : !(attendance || paidLeave || payables || expenseRequests)))
     throw new SettingsError("従業員の登録先を確認してください");
   const user = await tx.user.findUnique({ where: { email: normalizeUserEmail(options.actor) } });
-  if (!user?.isActive || user.role !== options.role || !["owner", "accountant"].includes(user.role))
+  if (
+    !user?.isActive ||
+    (payroll && !canHandlePayroll(user)) ||
+    user.role !== options.role ||
+    !["owner", "accountant"].includes(user.role)
+  )
     throw new SettingsError("従業員の登録権限を確認してください");
 }
 
@@ -312,7 +317,7 @@ export async function importEmployeeCsv(
   options: Options,
 ) {
   return runInTransaction(db, async (tx) => {
-    await lockDirectory(tx, options);
+    await lockDirectory(tx, options, true);
     const preview = await previewEmployeeCsv(tx, bytes, options);
     if (preview.rows.some((row) => row.errors.length))
       throw new SettingsError("CSV の誤りを確認してください");

@@ -187,6 +187,10 @@ export function RunForm({
   const upToDate = preview.key === key && !previewing;
   const result = preview.result.ok ? preview.result.data : null;
   const attendance = result?.attendance;
+  const unclosed = attendanceEnabled
+    ? employees.filter((person) => attendance?.unclosed.includes(person.id))
+    : [];
+  const closingFirst = unclosed.length > 0 && employees.some(({ kind }) => kind === "employee");
   const mismatches = attendance?.periods?.filter((p) => p.end !== draft.wageCutoffDate).length ?? 0;
   const view = result?.kind === "complete" ? result : null;
   const partial = result?.kind === "partial" ? result : null;
@@ -504,6 +508,9 @@ export function RunForm({
         <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h3 id={itemField("name")} className="text-[15px] font-extrabold">
             {desktop ? `${employee.name}の内訳` : employee.name}
+            {!desktop && unclosed.includes(employee) && (
+              <span className="block text-sm text-muted">勤怠が未締め</span>
+            )}
           </h3>
           <span className="text-[12px] font-bold text-muted">
             {WORKER_KIND_LABELS[employee.kind]}
@@ -604,9 +611,6 @@ export function RunForm({
             />
           </FormField>
         </div>
-        {attendance?.unclosed.includes(employee.id) && (
-          <p className="text-sm text-muted">勤怠が未締め</p>
-        )}
         {result?.attendanceNotes.length ? (
           <details className="min-w-0 break-words rounded-lg border border-border p-3 text-sm">
             <summary className="min-h-11 cursor-pointer font-bold">
@@ -786,7 +790,7 @@ export function RunForm({
         <div className="flex flex-wrap items-start gap-3">
           {employees.some(({ kind }) => kind === "employee") ? (
             <>
-              {attendanceEnabled && attendance?.unclosed.length ? (
+              {closingFirst && attendance ? (
                 <ButtonLink
                   href={`/attendance?month=${attendance.month}`}
                   variant="primary"
@@ -808,7 +812,7 @@ export function RunForm({
             </Button>
           ) : null}
           <Button
-            variant="primary"
+            variant={closingFirst ? "secondary" : "primary"}
             className="ml-auto min-h-11"
             onClick={() => {
               if (confirming) return;
@@ -1023,21 +1027,21 @@ export function RunForm({
                 <th scope="col" className="p-2">
                   従業員
                 </th>
-                <th scope="col" className="p-2">
+                <th scope="col" className="p-2 text-right">
                   基本給・報酬（円）
                 </th>
                 {columns.map((column) => (
-                  <th key={column.id} scope="col" className="p-2">
+                  <th key={column.id} scope="col" className="p-2 text-right">
                     {column.name}
                   </th>
                 ))}
-                <th scope="col" className="p-2">
+                <th scope="col" className="p-2 text-right">
                   総支給
                 </th>
-                <th scope="col" className="p-2">
+                <th scope="col" className="p-2 text-right">
                   控除
                 </th>
-                <th scope="col" className="p-2">
+                <th scope="col" className="p-2 text-right">
                   差引支給
                 </th>
               </tr>
@@ -1059,6 +1063,9 @@ export function RunForm({
                         >
                           {employee.name}
                         </button>
+                        {unclosed.includes(employee) && (
+                          <span className="block text-sm text-muted">勤怠が未締め</span>
+                        )}
                         <span className="block font-normal text-muted">
                           {prorationLabel(employee, result)}
                         </span>
@@ -1240,9 +1247,14 @@ export function RunForm({
         {view ? (
           <div className="flex flex-col gap-2">
             <p className="text-sm font-bold">
-              {attendanceEnabled && attendance?.unclosed.length ? (
+              {unclosed.length ? (
                 <span className="block text-danger">
-                  勤怠が未締めの人 {attendance.unclosed.length} 人
+                  勤怠が未締め:{" "}
+                  {unclosed
+                    .slice(0, 3)
+                    .map((person) => person.name)
+                    .join("、")}
+                  {unclosed.length > 3 && ` ほか ${unclosed.length - 3} 人`}
                 </span>
               ) : null}
               {mismatches > 0 && (

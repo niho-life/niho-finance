@@ -28,6 +28,7 @@ const NEW_BOOK: FirstMonthFacts = {
   canHandlePayroll: true,
   hasInvoiceAccount: false,
   hasPayrollSettings: false,
+  hasPayrollEmployee: false,
   foundingDeadlines: [],
 };
 
@@ -49,6 +50,7 @@ const ALL_DONE: FirstMonthFacts = {
   canHandlePayroll: true,
   hasInvoiceAccount: true,
   hasPayrollSettings: true,
+  hasPayrollEmployee: true,
   foundingDeadlines: [
     { id: "d1", title: "法人設立届出書（税務署）", dueDate: "2027-01-02", completed: true },
   ],
@@ -170,6 +172,17 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
       expect(step(guide, key)).toMatchObject({ done: true, doneBy: "auto" });
     }
     expect(guide.doneCount).toBe(4);
+  });
+
+  it("keeps the payroll step until a person is ready", () => {
+    const guide = buildFirstMonthGuide({ ...NEW_BOOK, hasPayrollSettings: true }, EMPTY, today);
+    expect(step(guide, "payroll-settings")).toMatchObject({
+      title: "役員・従業員の登録",
+      description: "給与と役員報酬を払う人を登録します",
+      href: "/payroll/employees",
+      cta: "登録する",
+      done: false,
+    });
   });
 
   it("marks the import, the policy and the recurring items done from the book", () => {

@@ -113,7 +113,7 @@ export const expenses: Feature = {
           amount: request.amount,
           status: "承認待ち",
           label: "支払依頼を開く",
-          href: `/me/payment-requests/${request.id}`,
+          href: `/me/payment-requests/${request.id}?from=actions`,
         });
     }
     if (options.showExpenseReportsToPay) {

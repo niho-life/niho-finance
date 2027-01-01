@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { groupReasons, ConfirmedPay } from "@/app/(app)/attendance/closing";
 import AttendancePage from "@/app/(app)/attendance/page";
 
 import { monthSelection, overtimeLabel, type ClosingRow } from "@/components/attendance/month";
@@ -116,6 +117,30 @@ it("給与が切のときは締め月と確認に支給の案内を出さない"
   } finally {
     mocks.payroll = true;
   }
+});
+
+it("同日の重複を数えず、最初の日と休暇の承認へ結ぶ", async () => {
+  const reasons = [
+    "2026-11-08 勤務の記録がありません",
+    "2026-11-01 勤務の記録がありません",
+    "2026-11-01 勤務の記録がありません",
+    "承認待ちの休暇申請があります",
+    "2026-11-07 承認待ちの修正があります",
+  ];
+  expect(groupReasons(reasons)[0]).toEqual({ date: "2026-11-01", text: "未記録 2 日" });
+  await list({ ...candidate, reasons });
+  await click("勤怠を締める");
+  expect(host.querySelector('a[href$="#day-2026-11-01"]')?.textContent).toBe("未記録 2 日");
+  expect(host.querySelector('a[href$="#day-2026-11-07"]')?.textContent).toContain("承認待ちの修正");
+  expect(host.querySelector('a[href="/leave/requests"]')).toBeTruthy();
+});
+
+it("確定済みの締めから給与権限がある場合だけ翌月へ進む", async () => {
+  await list({ ...candidate, closed: true, confirmed: true, applied: true });
+  expect(host.textContent).toContain("差額は次回の支給で訂正します");
+  expect(host.textContent).not.toContain("次回の支給を開く");
+  act(() => root.render(<ConfirmedPay row={candidate} canOpen />));
+  expect(host.querySelector("a")?.getAttribute("href")).toBe("/payroll/runs/new?month=2027-01");
 });
 
 it("対象なし・期間内・一部締め・全員締めを区別する", async () => {
@@ -251,10 +276,18 @@ it("設定は自動の支給月と上限を保存し、範囲外は送信しな�
   act(() => root.render(<CompanySettings settings={settings} holidays={[]} offset={1} />));
   expect(host.textContent).toContain("自動（翌月）");
   const monthly = host.querySelector<HTMLInputElement>("[name=monthlyLimit]")!;
-  monthly.value = "2701";
+  monthly.value = "45.5";
   await click("保存する");
   expect(mocks.save).not.toHaveBeenCalled();
-  monthly.value = "2700";
+  monthly.value = "45";
   await click("保存する");
   expect(mocks.save).toHaveBeenCalledWith(settings, []);
+  const odd = { ...settings, overtimeSpecialClause: true, overtimeMonthlyLimitMinutes: 5999 };
+  act(() => root.render(<CompanySettings key="odd" settings={odd} holidays={[]} offset={1} />));
+  const limit = host.querySelector<HTMLInputElement>("[name=monthlyLimit]")!;
+  await click("保存する");
+  expect(mocks.save).toHaveBeenLastCalledWith(odd, []);
+  limit.value = "45.5";
+  await click("保存する");
+  expect(mocks.save).toHaveBeenLastCalledWith({ ...odd, overtimeMonthlyLimitMinutes: 2730 }, []);
 });

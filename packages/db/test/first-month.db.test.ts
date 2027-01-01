@@ -139,7 +139,7 @@ describe.skipIf(!hasTestDatabase)("first-month guide on the seeded book (10 §3.
       facts.policyEffectiveOn !== null,
       facts.activePartnerCount > 0,
       facts.hasInvoiceAccount,
-      facts.hasPayrollSettings,
+      facts.hasPayrollSettings && facts.hasPayrollEmployee,
     ];
     expect(loaded.steps.map((item) => item.done)).toEqual(expectedDone);
     expect(loaded.doneCount).toBe(expectedDone.filter(Boolean).length);

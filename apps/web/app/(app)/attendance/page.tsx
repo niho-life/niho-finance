@@ -11,7 +11,7 @@ import { loadCompanyFeatures } from "@/lib/data";
 import { payrollVisibility, requirePageRole } from "@/lib/authz";
 import { WorkforceHeader } from "@/components/attendance/workforce-header";
 import { ExportButton } from "./export-button";
-import { ClosingButton, ReopenButton } from "./closing";
+import { ConfirmedPay, ClosingButton, ReopenButton } from "./closing";
 import { attendanceMonth } from "./data";
 
 export const metadata = { title: "勤怠" };
@@ -125,6 +125,9 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
                   {row.closed ? "締め済み" : "未締め"}
                   {features.payroll && row.closed && row.payMonth !== payment && (
                     <span className="text-xs">{Number(row.payMonth.slice(5))}月支給</span>
+                  )}
+                  {features.payroll && row.closed && row.confirmed && row.applied && (
+                    <ConfirmedPay row={row} canOpen={payrollDetail} />
                   )}
                   {row.canReopen && <ReopenButton id={row.id} month={month} name={row.name} />}
                 </Td>

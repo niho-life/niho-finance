@@ -13,7 +13,7 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
 import { queueNotification } from "./notifications";
-import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
+import { loadYearEnd, getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
 import type { YearEndSubmission } from "./prisma";
 import { idField, normalizeUserEmail, requiredDate, requiredText } from "./schemas/fields";
 import { yearEndDeclarationSchema } from "./schemas/payroll";
@@ -65,9 +65,13 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
       },
       include: { user: { select: { id: true } } },
     });
+    const { rows } = await loadYearEnd(tx, year);
+    const excluded = new Set(
+      rows.filter((row) => row.notAdjustedReason).map((row) => row.employee.id),
+    );
     let count = 0;
     for (const employee of employees) {
-      if (!employee.user) continue;
+      if (!employee.user || excluded.has(employee.id)) continue;
       const key = { year_employeeId: { year, employeeId: employee.id } };
       if (await tx.payrollYearEnd.findUnique({ where: key, select: { id: true } })) continue;
       const previous = await tx.yearEndSubmission.findUnique({ where: key });

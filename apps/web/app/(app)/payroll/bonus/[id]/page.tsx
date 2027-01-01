@@ -1,6 +1,6 @@
 import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
-import { ButtonLink } from "@/components/ui/button";
+import { TransferButton } from "../../_components/transfer-button";
 import {
   getBonusRun,
   postedYearEndDelta,
@@ -79,7 +79,7 @@ function EntryRefLink({ label, entry }: { label: string; entry: BonusRunDetail["
 export default async function BonusRunPage({ params }: { params: Promise<{ id: string }> }) {
   await requirePageRole("payroll");
   const { id } = await params;
-  const { books } = await loadCompanyFeatures();
+  const { books, payables } = await loadCompanyFeatures();
   const prisma = await db();
   const run = await getBonusRun(prisma, id);
   if (!run) notFound();
@@ -100,11 +100,7 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
         title={label}
         meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
         back={{ href: "/payroll/bonus", label: "賞与" }}
-        actions={
-          <ButtonLink href={`/payables/transfers?run=${id}&bonus=1`} variant="secondary" size="sm">
-            振込ファイルを作成
-          </ButtonLink>
-        }
+        actions={<TransferButton id={id} payables={payables} bonus />}
       />
       <PayrollPeriod
         selected={{

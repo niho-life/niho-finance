@@ -81,7 +81,7 @@ const employeeFields = {
   name: requiredText("名前", 100),
   kind: enumField("区分", EMPLOYEE_KINDS),
   birthDate: requiredDate("生年月日"),
-  basePay: nonNegativeYen("課税支給"),
+  basePay: nonNegativeYen("金額"),
   commuteAllowance: nonNegativeYen("通勤手当", { emptyAs: 0n }),
   socialInsured: booleanField("社会保険"),
   insuredFrom: optionalDate("資格取得日"),

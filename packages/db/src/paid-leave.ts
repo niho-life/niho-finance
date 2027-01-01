@@ -1,4 +1,4 @@
-import { daysBetween, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
+import { displayDate, daysBetween, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import {
   fiveDayPeriods,
   leaveDayMinutes,
@@ -428,7 +428,9 @@ export function registerLeaveGrants(db: Db, actor: Actor, input: unknown) {
         if (source === "opening") {
           const hiredOn = employee.hiredOn && fromDbDate(employee.hiredOn);
           if (hiredOn && baseOn < hiredOn)
-            throw new SettingsError("入社日と基準日を確認してください");
+            throw new SettingsError(
+              `${employee.name}（入社日 ${displayDate(hiredOn)}）: 基準日を確認してください`,
+            );
           statutoryDays = hiredOn
             ? openingStatutoryDays(
                 {

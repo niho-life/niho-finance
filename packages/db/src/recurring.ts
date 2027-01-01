@@ -28,6 +28,8 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { INVOICE_LIST_LIMIT, listInvoices } from "./invoices";
 import { listPayablesForCashflow } from "./payables";
+import { PAYROLL_ACCOUNT_CODES } from "@niho-finance/payroll";
+import { getCompanyFeatures } from "./company-features";
 import { listPayrollSchedule } from "./payroll";
 import { recurringScheduleOf } from "./recurring-post";
 import {
@@ -160,11 +162,21 @@ async function requireActiveWallet(tx: Tx, walletId: string): Promise<Wallet> {
   return wallet;
 }
 
-async function requireActiveAccount(tx: Tx, accountId: string): Promise<void> {
+export const payrollRecurringCodes = new Set<string>([
+  PAYROLL_ACCOUNT_CODES.officerPay,
+  PAYROLL_ACCOUNT_CODES.salaries,
+  PAYROLL_ACCOUNT_CODES.welfare,
+]);
+
+async function requireActiveAccount(tx: Tx, accountId: string, changed: boolean): Promise<void> {
   const account = await tx.account.findUnique({ where: { id: accountId } });
   if (!account) {
     throw new SettingsError("科目が見つかりません。一覧から選んでください", { field: "accountId" });
   }
+  if (changed && payrollRecurringCodes.has(account.code) && (await getCompanyFeatures(tx)).payroll)
+    throw new SettingsError("給与で計算する科目です。給与から登録してください", {
+      field: "accountId",
+    });
   if (!account.isActive) {
     throw new SettingsError(`勘定科目「${account.name}」は無効です。有効な科目を選んでください`, {
       field: "accountId",
@@ -291,7 +303,7 @@ export async function createRecurringItem(
     if (accountId === null) {
       throw new SettingsError("科目を選んでください", { field: "accountId" });
     }
-    await requireActiveAccount(tx, accountId);
+    await requireActiveAccount(tx, accountId, true);
     if (!transfer) assertOtherAccount(wallet, accountId, "accountId");
     const monthOfYear = monthFor(data.frequency, data.monthOfYear);
     assertPeriod(data.startDate, data.endDate, "endDate");
@@ -366,7 +378,7 @@ export async function updateRecurringItem(
         const transfer = await requireTransferWallet(tx, transferWalletId, wallet);
         accountId = transfer.accountId;
       }
-      await requireActiveAccount(tx, accountId);
+      await requireActiveAccount(tx, accountId, accountId !== current.accountId);
       if (wallet && !transferWalletId) {
         assertOtherAccount(
           wallet,

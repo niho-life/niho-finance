@@ -1,5 +1,6 @@
 import {
   countDueRecurringOccurrences,
+  payrollRecurringCodes,
   listAccountOptions,
   listPartners,
   listRecurringEntries,
@@ -31,7 +32,7 @@ export default async function RecurringPage() {
   const accounts = await listAccountOptions(prisma);
   const partners = await listPartners(prisma);
   const segments = await listSegments(prisma);
-  const { segments: showSegments } = await loadCompanyFeatures();
+  const { segments: showSegments, payroll } = await loadCompanyFeatures();
   const taxOptions = await listTaxCategoryOptions(prisma);
   // 予定日の登録 n 件 (21 §10.4) and each item's 登録した取引 for its sheet (§10.8).
   const dueCount = await countDueRecurringOccurrences(prisma, today);
@@ -62,6 +63,7 @@ export default async function RecurringPage() {
     walletId: item.walletId,
     walletName: item.walletName,
     accountId: item.accountId,
+    payrollAccount: payroll && payrollRecurringCodes.has(item.accountCode),
     accountLabel: `${item.accountCode} ${item.accountName}`,
     transferWalletId: item.transferWalletId,
     transferWalletName: item.transferWalletName,
@@ -103,7 +105,7 @@ export default async function RecurringPage() {
         wallets={wallets
           .filter((wallet) => wallet.isActive)
           .map((wallet) => ({ value: wallet.id, label: wallet.name, kind: wallet.kind }))}
-        accounts={accounts}
+        accounts={accounts.filter((a) => !payroll || !payrollRecurringCodes.has(a.code))}
         partners={partners.map((partner) => ({
           value: partner.id,
           label: partner.name,

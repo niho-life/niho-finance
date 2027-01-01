@@ -7,6 +7,68 @@ const FIELDS = [
   "textarea:not(:disabled):not([readonly])",
 ].join(", ");
 
+const errors = '[aria-invalid="true"], [role="alert"]';
+
+export function useSubmitErrors(ref: RefObject<HTMLElement | null>, open: boolean) {
+  useEffect(() => {
+    if (!ref.current || !open) return;
+    const container = ref.current;
+    let observer: MutationObserver | undefined;
+    function submit(event: Event) {
+      const form = event.target;
+      if (
+        !(form instanceof HTMLFormElement) ||
+        form.closest("dialog") !== container.closest("dialog")
+      )
+        return;
+      observer?.disconnect();
+      const button = (event as SubmitEvent).submitter ?? form.querySelector('[type="submit"]');
+      const busy = () =>
+        button?.matches(':disabled,[aria-disabled="true"]') || !!form.closest("fieldset:disabled");
+      let pending = false;
+      const check = () => {
+        if (busy()) {
+          pending = true;
+          return;
+        }
+        const first = container.querySelector<HTMLElement>(errors);
+        if (!first && !pending) return;
+        observer?.disconnect();
+        if (!first) return;
+        const field = first.matches('[aria-invalid="true"]')
+          ? first
+          : Array.from(container.querySelectorAll<HTMLElement>('[aria-invalid="true"]')).find(
+              (input) =>
+                first.id && input.getAttribute("aria-describedby")?.split(" ").includes(first.id),
+            );
+        const target = field ?? first;
+        if (!field && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView?.({ block: "nearest", behavior: "instant" });
+      };
+      observer = new MutationObserver(check);
+      observer.observe(container, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["disabled", "aria-disabled", "aria-invalid", "role"],
+      });
+      queueMicrotask(() => {
+        if (busy()) pending = true;
+      });
+    }
+    const reset = () => observer?.disconnect();
+    container.addEventListener("input", reset, true);
+    container.addEventListener("submit", submit, true);
+    return () => {
+      observer?.disconnect();
+      container.removeEventListener("input", reset, true);
+      container.removeEventListener("submit", submit, true);
+    };
+  }, [ref, open]);
+}
+
 /** Any other control, the dialog's own close button (`data-dialog-close`) left for last. */
 const CONTROLS = [
   "button:not(:disabled):not([data-dialog-close])",

@@ -114,6 +114,17 @@ it("通勤手当は休日勤務を含む勤務日数を優先する", () => {
   expect(pay(input, null).commutePay).toBe(5000n);
 });
 
+it("月給の空欄は区分に応じた項目名を出す", () => {
+  for (const kind of ["officer", "employee"] as const)
+    expect(() =>
+      payForRow({ ...employee, kind, payType: "monthly" }, row, 0, "2026-12", undefined, [], {
+        mode: "calendar",
+        days: 16,
+        total: 31,
+      }),
+    ).toThrow(kind === "officer" ? "役員報酬を入力してください" : "基本給を入力してください");
+});
+
 it("勤怠の有無で手入力を排他にし、空欄と 0 円を区別する", () => {
   expect(() => pay(undefined, null)).toThrow("勤怠を取り込むか、基本給を入力してください");
   expect(() => pay(input, 0n)).toThrow("基本給は勤怠から計算しています");
