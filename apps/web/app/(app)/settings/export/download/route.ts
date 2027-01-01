@@ -1,6 +1,7 @@
 import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
+  booksEnabled,
   getSetupProgress,
   loadBackupSource,
   loadDocumentsForArchive,
@@ -129,6 +130,8 @@ export async function GET(request: Request): Promise<Response> {
 
   const params = new URL(request.url).searchParams;
   const kind = params.get("kind");
+  if (kind !== "documents" && kind !== "backup" && !(await booksEnabled(prisma)))
+    return new Response(null, { status: 404 });
   if (!isKind(kind)) redirect("/settings/export?error=kind");
   const audit = { actor: await actor() };
 

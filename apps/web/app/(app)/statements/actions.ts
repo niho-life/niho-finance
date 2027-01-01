@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   applyNihoAppCorrection,
   dismissRuleSuggestion,
@@ -85,6 +86,7 @@ export async function registerStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await write(
     async () =>
       registerWalletTransaction(
@@ -109,6 +111,7 @@ export async function registerStatementAction(
 export async function dismissRuleSuggestionAction(id: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => dismissRuleSuggestion(prisma(), parseId(id), await by()),
     () => null,
@@ -122,6 +125,7 @@ export async function transferStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       transferWalletTransaction(
@@ -141,6 +145,7 @@ export async function ignoreStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       ignoreWalletTransaction(
@@ -167,6 +172,7 @@ export async function reopenStatementAction(
 ): Promise<ActionResult<ReopenedStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       reopenWalletTransaction(
@@ -192,6 +198,7 @@ export async function noteStatementAction(
 ): Promise<ActionResult<{ note: string | null }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateWalletTransactionNote(
@@ -262,6 +269,7 @@ export async function loadStatementDocumentsAction(
 ): Promise<ActionResult<StatementDocumentsView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(() => loadStatementDocuments(prisma(), parseId(id)));
   if (!result.ok) return result;
   return {
@@ -279,6 +287,7 @@ export async function applyNihoAppCorrectionAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       applyNihoAppCorrection(
@@ -297,6 +306,7 @@ export async function setNihoAppBankMatchAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setNihoAppBankMatch(
@@ -318,6 +328,7 @@ export async function loadNihoAppSalesStatementAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof loadNihoAppSalesStatement>>>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => loadNihoAppSalesStatement(prisma(), parseId(id)));
 }
 
@@ -327,6 +338,7 @@ export async function registerNihoAppSalesStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       registerNihoAppSalesStatement(
@@ -349,6 +361,7 @@ export async function saveNihoAppSalesPayoutAction(
 ) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       saveNihoAppSalesPayout(
@@ -365,6 +378,7 @@ export async function saveNihoAppSalesPayoutAction(
 export async function prepareNihoAppSalesFeeAction(id: string, amount: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       prepareNihoAppSalesFee(

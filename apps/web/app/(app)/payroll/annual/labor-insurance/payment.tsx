@@ -1,8 +1,8 @@
 "use client";
+import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import type { LaborPaymentInput } from "@niho-finance/db";
 import { formatYen, type CalendarDate } from "@niho-finance/ledger";
 import type { LaborYear } from "@niho-finance/payroll";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ export function Payment({
   const router = useRouter();
   const toast = useToast();
   const [pending, start] = useTransition();
+  const books = useBooks();
   const [open, setOpen] = useState(!posted);
   const [date, setDate] = useState(posted?.date ?? today);
   const [walletId, setWallet] = useState(wallets[0]?.id ?? "");
@@ -57,10 +58,15 @@ export function Payment({
         第 {period} 期 · {formatYen(payment.amount)} 円
         {posted && (
           <>
-            {posted.outdated ? " · 前の版で登録済み " : " · 登録済み "}
-            <Link className="underline" href={`/entries/${posted.id}`}>
-              No.{posted.no}
-            </Link>
+            {posted.outdated ? " · 前の版で登録済み" : " · 登録済み"}
+            {books && (
+              <>
+                {" "}
+                <BooksLink className="underline" href={`/entries/${posted.id}`}>
+                  No.{posted.no}
+                </BooksLink>
+              </>
+            )}
           </>
         )}
       </h3>

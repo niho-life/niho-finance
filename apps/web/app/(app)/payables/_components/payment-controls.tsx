@@ -1,5 +1,6 @@
 "use client";
 
+import { useBooks } from "@/components/app-shell/books-context";
 import { withdrawalCancellation } from "@/app/(app)/payables/_components/withdrawal-cancellation";
 import {
   displayDate,
@@ -108,6 +109,7 @@ export function PayPayableButton({
   model: PaySheetModel;
   completedHref?: string;
 }) {
+  const books = useBooks();
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -228,62 +230,64 @@ export function PayPayableButton({
             </div>
           ) : null}
 
-          <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 text-[12px] font-bold text-muted">支払のもと</legend>
-            {model.candidates.length === 0 ? (
-              <p className="text-[13px] text-muted">未処理の出金明細がありません</p>
-            ) : null}
-            <ul className="flex flex-col">
-              {model.candidates.map((candidate) => (
-                <li key={candidate.id} className="border-b border-border">
-                  <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2">
+          {books ? (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-[12px] font-bold text-muted">支払のもと</legend>
+              {model.candidates.length === 0 ? (
+                <p className="text-[13px] text-muted">未処理の出金明細がありません</p>
+              ) : null}
+              <ul className="flex flex-col">
+                {model.candidates.map((candidate) => (
+                  <li key={candidate.id} className="border-b border-border">
+                    <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2">
+                      <input
+                        type="radio"
+                        name={`${id}-source`}
+                        value={candidate.id}
+                        checked={draft.source === candidate.id}
+                        onChange={() => choose(candidate.id)}
+                        className="mt-1 size-4 shrink-0 accent-[var(--primary)]"
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="num min-w-0 truncate text-[13px] text-muted">
+                            {displayDate(candidate.txnDate)} · {candidate.walletName}
+                          </span>
+                          <span className="num font-bold">
+                            {formatYenDisplay(BigInt(candidate.amount))}
+                          </span>
+                        </span>
+                        <span className="flex items-baseline justify-between gap-3 text-[13px]">
+                          <span className="min-w-0 truncate">{candidate.description}</span>
+                          <span className="shrink-0 text-[12px] text-muted">
+                            {differenceText(BigInt(candidate.amount), remaining)}
+                          </span>
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+                <li>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-2">
                     <input
                       type="radio"
                       name={`${id}-source`}
-                      value={candidate.id}
-                      checked={draft.source === candidate.id}
-                      onChange={() => choose(candidate.id)}
-                      className="mt-1 size-4 shrink-0 accent-[var(--primary)]"
+                      value={MANUAL}
+                      checked={!fromStatement}
+                      onChange={() => choose(MANUAL)}
+                      className="size-4 shrink-0 accent-[var(--primary)]"
                     />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className="num min-w-0 truncate text-[13px] text-muted">
-                          {displayDate(candidate.txnDate)} · {candidate.walletName}
-                        </span>
-                        <span className="num font-bold">
-                          {formatYenDisplay(BigInt(candidate.amount))}
-                        </span>
-                      </span>
-                      <span className="flex items-baseline justify-between gap-3 text-[13px]">
-                        <span className="min-w-0 truncate">{candidate.description}</span>
-                        <span className="shrink-0 text-[12px] text-muted">
-                          {differenceText(BigInt(candidate.amount), remaining)}
-                        </span>
-                      </span>
-                    </span>
+                    <span className="text-[14px] font-bold">手入力</span>
                   </label>
                 </li>
-              ))}
-              <li>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-2">
-                  <input
-                    type="radio"
-                    name={`${id}-source`}
-                    value={MANUAL}
-                    checked={!fromStatement}
-                    onChange={() => choose(MANUAL)}
-                    className="size-4 shrink-0 accent-[var(--primary)]"
-                  />
-                  <span className="text-[14px] font-bold">手入力</span>
-                </label>
-              </li>
-            </ul>
-            {fieldError("walletTransactionId") ? (
-              <p role="alert" className="text-[12px] font-bold text-danger">
-                {fieldError("walletTransactionId")}
-              </p>
-            ) : null}
-          </fieldset>
+              </ul>
+              {fieldError("walletTransactionId") ? (
+                <p role="alert" className="text-[12px] font-bold text-danger">
+                  {fieldError("walletTransactionId")}
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
 
           <FormField
             label="支払日"
@@ -388,6 +392,7 @@ export function CancelPayablePaymentButton({
   /** The rest once cancelled, formatted. */
   remainingAfter: string;
 }) {
+  const books = useBooks();
   const id = useId();
   const group = withdrawalCancellation(withdrawalPayments);
   const router = useRouter();
@@ -454,8 +459,8 @@ export function CancelPayablePaymentButton({
           group.content
         ) : (
           <p>
-            仕訳 {entryNo(entryNoValue)} を反対仕訳で取り消し、残りを{" "}
-            <span className="num font-bold">{remainingAfter}</span> 円に戻します。
+            {books ? <>仕訳 {entryNo(entryNoValue)} を反対仕訳で取り消し、</> : "支払を取り消し、"}
+            残りを <span className="num font-bold">{remainingAfter}</span> 円に戻します。
             {fromStatement ? "明細は未処理に戻ります。" : ""}
           </p>
         )}

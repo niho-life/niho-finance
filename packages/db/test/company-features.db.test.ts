@@ -45,6 +45,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           attendance: false,
           paidLeave: false,
           payroll: true,
+          books: true,
           planning: true,
           monthlyAdjustments: false,
           externalApi: false,
@@ -88,6 +89,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           attendance: false,
           paidLeave: false,
           payroll: true,
+          books: true,
           planning: true,
           monthlyAdjustments: false,
           externalApi: false,
@@ -241,6 +243,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           attendance: false,
           paidLeave: false,
           payroll: true,
+          books: true,
           planning: true,
           monthlyAdjustments: false,
           externalApi: false,
@@ -265,7 +268,10 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         await setCompanyFeature(tx, "attendance", true, { actor });
         const before = await logs();
         const enabled = await getCompanyFeatures(tx);
-        const switches = COMPANY_FEATURES.filter((feature) => !("requires" in feature));
+        // この会社には取込済みの明細と開始残高がある。帳簿の切替は books-off.db.test.ts で検査する。
+        const switches = COMPANY_FEATURES.filter(
+          (feature) => !("requires" in feature) && feature.key !== "books",
+        );
         for (const { key } of switches) {
           await setCompanyFeature(tx, key, false, { actor });
           await setCompanyFeature(tx, key, false, { actor });

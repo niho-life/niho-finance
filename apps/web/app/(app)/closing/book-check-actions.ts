@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { getPrismaClient, saveMonthlyBookCheck } from "@niho-finance/db";
 import {
   BOOK_CHECK_KINDS,
@@ -32,6 +33,7 @@ const input = z
 export async function saveMonthlyBookCheckAction(values: unknown) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () =>
     saveMonthlyBookCheck(getPrismaClient(), input.parse(values), await actor()),
   );

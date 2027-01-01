@@ -52,10 +52,12 @@ const INITIAL_ROWS: WalletRow[] = [
  * account of its kind and a sub-account with its name (10 §3).
  */
 export function WalletsStep({
+  booksOff,
   segments,
   accountNames,
   moving,
 }: {
+  booksOff: boolean;
   segments: readonly { value: string; label: string }[];
   /** `1100` → `普通預金`, for the account each kind posts to. */
   accountNames: Readonly<Record<string, string>>;
@@ -146,7 +148,7 @@ export function WalletsStep({
                   作る
                 </label>
                 <span className="text-[12px] text-muted">
-                  {code
+                  {!booksOff && code
                     ? `紐づく科目: ${code} ${accountNames[code] ?? ""} ・ 補助科目: ${row.name || "（名前）"}`
                     : ""}
                 </span>
@@ -211,12 +213,14 @@ export function WalletsStep({
           ＋ 行を追加
         </Button>
       </div>
-      <p className="text-[12px] text-muted">
-        {moving
-          ? "口座の残高は次の開始残高で登録します。"
-          : "口座の残高は仕訳から導きます。資本金の払込は次の開始仕訳で登録します。"}
-        Stripe の接続と取込形式はあとで設定します。
-      </p>
+      {!booksOff ? (
+        <p className="text-[12px] text-muted">
+          {moving
+            ? "口座の残高は次の開始残高で登録します。"
+            : "口座の残高は仕訳から導きます。資本金の払込は次の開始仕訳で登録します。"}
+          Stripe の接続と取込形式はあとで設定します。
+        </p>
+      ) : null}
       {error && !rowErrorShown ? (
         <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
           {error.error}

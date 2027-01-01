@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { getPrismaClient, saveSegmentAllocation, SettingsError } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { toActionError } from "@/lib/action-result";
@@ -13,6 +14,7 @@ export async function saveSegmentAllocationAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     const entries = [];
     for (const [id, raw] of form) {

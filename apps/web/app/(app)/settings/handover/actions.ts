@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   HANDOVER_STEP_KEYS,
@@ -20,6 +21,7 @@ const stepKey = z.enum(HANDOVER_STEP_KEYS, {
 export async function setHandoverSkippedAction(key: string, skipped: boolean) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const payrollDenied = key === "handover-payroll" ? await authorizeAction("payroll") : null;
   if (payrollDenied) return payrollDenied;
   return attempt(async () => {

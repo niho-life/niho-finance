@@ -15,7 +15,7 @@ interface ExpenseQueueOptions {
   counts: ExpenseQueueCounts;
   contractCount: number | null;
   /** 使う機能 (10 §4.9): a queue of a feature that is off stays while something is left in it. */
-  features: { payables: boolean; expenseRequests: boolean };
+  features: { books?: boolean; payables: boolean; expenseRequests: boolean };
 }
 
 export function expenseQueueLinks({
@@ -27,6 +27,8 @@ export function expenseQueueLinks({
   const countFor = (key: (typeof EXPENSE_QUEUES)[number]["key"]): number =>
     key === "missing-evidence" ? counts.missingEvidence : counts[key];
   const shown = EXPENSE_QUEUES.filter(({ key }) => {
+    if (features.books === false && (key === "recorded" || key === "missing-evidence"))
+      return false;
     if (key === filters.queue || countFor(key) > 0) return true;
     if (key === "due" || key === "overdue") return features.payables;
     return key !== "claims" || features.expenseRequests;

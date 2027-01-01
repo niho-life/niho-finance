@@ -9,7 +9,9 @@ import type { FeatureRow } from "./feature-list";
 
 export async function loadFeatureRows(prisma: PrismaClient): Promise<FeatureRow[]> {
   const [features, open] = await Promise.all([loadCompanyFeatures(), countOpenFeatureWork(prisma)]);
-  return COMPANY_FEATURES.map((feature) => {
+  return COMPANY_FEATURES.filter(
+    (feature) => features.books || requiredFeature(feature)?.key !== "books",
+  ).map((feature) => {
     const { key, label, contents } = feature;
     const required = requiredFeature(feature);
     return {

@@ -83,7 +83,15 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: true,
   },
   {
+    key: "books",
+    column: "booksEnabled",
+    label: "帳簿",
+    contents: "仕訳・取込・月次確認・決算・申告",
+    initial: true,
+  },
+  {
     key: "planning",
+    requires: "books",
     column: "planningEnabled",
     label: "資金計画・予算",
     contents: "資金繰りの計画、予算と実績の差",
@@ -98,6 +106,7 @@ export const COMPANY_FEATURES = defineFeatures([
   },
   {
     key: "monthlyAdjustments",
+    requires: "books",
     column: "monthlyAdjustmentsEnabled",
     label: "月次の決算整理",
     contents: "月次確認の減価償却・棚卸",
@@ -139,6 +148,14 @@ export function enabledFeatures(company: Record<Feature["column"], boolean> | nu
 
 export function isCompanyFeatureKey(value: unknown): value is CompanyFeatureKey {
   return COMPANY_FEATURES.some(({ key }) => key === value);
+}
+
+export async function booksEnabled(db: Db) {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { booksEnabled: true },
+  });
+  return company?.booksEnabled ?? true;
 }
 
 export async function getCompanyFeatures(db: Db) {

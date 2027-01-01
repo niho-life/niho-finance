@@ -23,6 +23,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import type { CalendarItem, CalendarItemKind, Prisma } from "./prisma";
+import { booksEnabled } from "./company-features";
 import { ASSESSMENT_KEY, calendarVisible } from "./calendar-visibility";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
@@ -1091,7 +1092,9 @@ async function setCalendarItemCompleted(
   return runInTransaction(db, async (tx) => {
     // The sync's lock: a sync that read the item as open cannot overwrite it once completed.
     await lockSettings(tx, "fiscalYears");
-    const row = await tx.calendarItem.findUnique({ where: { id } });
+    const row = (await booksEnabled(tx))
+      ? await tx.calendarItem.findUnique({ where: { id } })
+      : await tx.calendarItem.findFirst({ where: { id, AND: [await calendarVisible(tx)] } });
     if (!row) throw new SettingsError(CALENDAR_ITEM_NOT_FOUND);
     // A payroll payment is completed by registering it on the payroll screen, which posts the
     // entry (22 §7): completing or reopening it here would put the schedule and the ledger apart.

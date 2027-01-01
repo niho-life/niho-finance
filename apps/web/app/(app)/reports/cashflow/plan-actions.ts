@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   importCashPlanLines,
@@ -25,6 +26,7 @@ export async function saveCashPlanLineAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     const value = (name: string) => {
       const entry = data.get(name);
@@ -71,6 +73,7 @@ export async function deleteCashPlanLineAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     await setCashPlanLineDeleted(getPrismaClient(), id, deleted, {
       actor: await actor(),
@@ -88,6 +91,7 @@ export async function previewCashPlanImportAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof previewCashPlanImport>>>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     const data = await previewCashPlanImport(getPrismaClient(), text, {
       actor: await actor(),
@@ -102,6 +106,7 @@ export async function previewCashPlanImportAction(
 export async function importCashPlanAction(text: string, revision: number): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     await importCashPlanLines(getPrismaClient(), text, revision, {
       actor: await actor(),

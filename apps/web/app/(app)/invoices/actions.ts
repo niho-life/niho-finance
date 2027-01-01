@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   cancelInvoicePayment,
   createPartner,
@@ -345,6 +346,7 @@ export async function linkStandaloneReceiptAction(
       const target = z
         .object({ kind: z.enum(["invoice", "sale"]), id: z.string().transform(parseId) })
         .parse(source);
+      if (target.kind === "sale") await requireBooks();
       return linkStandaloneReceipt(prisma(), parseId(receiptId), target, await by());
     },
     (receipt) => savedReceipt(receipt),

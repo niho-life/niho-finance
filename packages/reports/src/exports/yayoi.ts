@@ -76,11 +76,14 @@ function memoOf(entry: ReportEntry, index: SourceIndex, row: PairedRow): string 
 export function buildYayoiJournalExport(
   source: ReportSource,
   range: { from: CalendarDate; to: CalendarDate },
-): { rows: string[][]; warnings: string[][] } {
+  selected?: ReadonlySet<string>,
+): { rows: string[][]; warnings: string[][]; excludedIds: string[] } {
   const index = indexSource(source);
   const rows: string[][] = [];
+  const excludedIds: string[] = [];
   const warnings: string[][] = [[...EXPORT_WARNING_HEADER]];
   for (const entry of index.entries) {
+    if (selected && !selected.has(entry.id)) continue;
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
     const unnamed = entry.lines.filter((line) => yayoiTaxName(line.taxCategoryCode) === undefined);
     for (const line of unnamed)
@@ -93,7 +96,10 @@ export function buildYayoiJournalExport(
           "この税率に当たる弥生会計の税区分を確認できていません",
         ),
       );
-    if (unnamed.length > 0) continue;
+    if (unnamed.length > 0) {
+      excludedIds.push(entry.id);
+      continue;
+    }
     const closing = entry.kind === "adjusting" || entry.kind === "closing" ? "本決" : "";
     const description = truncateHalfWidth(exportDescription(entry), YAYOI_DESCRIPTION_WIDTH);
     for (const row of pairLines(entry)) {
@@ -120,5 +126,5 @@ export function buildYayoiJournalExport(
       rows.push(cells);
     }
   }
-  return { rows, warnings };
+  return { rows, warnings, excludedIds };
 }

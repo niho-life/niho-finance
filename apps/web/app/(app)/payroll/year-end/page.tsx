@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
 import {
   getYearEndSettlementSetting,
@@ -273,12 +274,12 @@ export default async function YearEndListPage({
                       <Td sm="hide" className="text-[13px]">
                         {state}
                         {row.confirmed?.settlementEntry ? (
-                          <Link
+                          <BooksLink
                             href={`/entries/${row.confirmed.settlementEntry.id}`}
                             className="num ml-2 font-bold underline underline-offset-4"
                           >
                             {entryNo(row.confirmed.settlementEntry.no)}
-                          </Link>
+                          </BooksLink>
                         ) : null}
                       </Td>
                     </TableRow>

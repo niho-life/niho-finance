@@ -25,6 +25,7 @@ import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { loadActions } from "@/lib/actions";
 import { loadShell } from "@/lib/shell";
+import { loadCompanyFeatures } from "@/lib/data";
 import type { ClientStatementRow } from "../statements/_components/model";
 import { ActionList } from "./action-list";
 import { DepositEvidence } from "./deposit-evidence";
@@ -48,6 +49,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   const query = actionQuery(raw);
   const { today } = await loadShell();
   const [center, prisma, user] = await Promise.all([loadActions(today), db(), currentUser()]);
+  const { books } = await loadCompanyFeatures();
   const viewer = user.state === "registered" && user.role === "viewer";
   const categories: readonly ActionFilter[] = viewer ? ["all", "record", "deadline"] : CATEGORIES;
   const { total, counts, waiting, items } = center;
@@ -62,6 +64,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   );
   const [details, suggestions] = await Promise.all([
     loadPendingStatementDetails(prisma, statementIds),
+    books &&
     !viewer &&
     (query.category === "all" || query.category === "record") &&
     query.source !== "document"
@@ -128,36 +131,40 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           viewer ? undefined : (
             <>
               <DepositEvidence initialOpen={raw.upload === "1"} />
-              <ButtonLink href="/books?tab=statements&action=import" size="sm">
-                明細を取り込む
-              </ButtonLink>
+              {books ? (
+                <ButtonLink href="/books?tab=statements&action=import" size="sm">
+                  明細を取り込む
+                </ButtonLink>
+              ) : null}
             </>
           )
         }
       />
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <nav aria-label="絞り込み" className="flex flex-wrap items-center gap-1.5">
-          {categories.map((category) => {
-            const active = query.category === category;
-            return (
-              <Link
-                key={category}
-                href={actionHref({ category, q: query.q })}
-                aria-current={active ? "page" : undefined}
-                title={category === "waiting" ? "要対応の件数には含めません" : undefined}
-                className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold focus-visible:outline-2 focus-visible:outline-primary ${
-                  active
-                    ? "border-text bg-track text-text"
-                    : "border-border text-muted hover:border-border-2 hover:text-text"
-                } ${category === "waiting" ? "border-dashed" : ""}`}
-              >
-                {LABELS[category]}
-                <span className="num font-bold text-muted">
-                  {chips[category].toLocaleString("ja-JP")}
-                </span>
-              </Link>
-            );
-          })}
+          {categories
+            .filter((category) => books || category !== "waiting")
+            .map((category) => {
+              const active = query.category === category;
+              return (
+                <Link
+                  key={category}
+                  href={actionHref({ category, q: query.q })}
+                  aria-current={active ? "page" : undefined}
+                  title={category === "waiting" ? "要対応の件数には含めません" : undefined}
+                  className={`inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold focus-visible:outline-2 focus-visible:outline-primary ${
+                    active
+                      ? "border-text bg-track text-text"
+                      : "border-border text-muted hover:border-border-2 hover:text-text"
+                  } ${category === "waiting" ? "border-dashed" : ""}`}
+                >
+                  {LABELS[category]}
+                  <span className="num font-bold text-muted">
+                    {chips[category].toLocaleString("ja-JP")}
+                  </span>
+                </Link>
+              );
+            })}
         </nav>
         <form
           action="/actions"

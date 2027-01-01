@@ -67,7 +67,7 @@ function build(): Json {
       operationId: operation.name,
       summary: operation.summary,
       description: operation.scope
-        ? `権限: \`${operation.scope}\``
+        ? `権限: \`${operation.scope}\`${operation.feature === "books" ? "。帳簿がオフのときは feature_disabled" : ""}`
         : "読み取り権限が一つ以上必要です。変化ごとに対象の読み取り権限が必要です。給与の取引には payroll:read も必要です。",
       security: [{ key: operation.scope ? [operation.scope] : [] }],
       parameters,

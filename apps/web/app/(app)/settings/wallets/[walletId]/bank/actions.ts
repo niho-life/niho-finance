@@ -15,6 +15,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { attempt } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
+import { requireBooks } from "@/lib/books-guard";
 import { actor } from "@/lib/actor";
 import type { BankAuthorizedView, BankSyncView } from "./types";
 import { authorizeAction } from "@/lib/authz";
@@ -33,6 +34,7 @@ async function write<T, R>(
   run: () => Promise<T>,
   toData: (value: T) => R,
 ): Promise<ActionResult<R>> {
+  await requireBooks();
   const result = await attempt(run);
   if (!result.ok) return result;
   // 設定 › 口座, this page, the home's cards and やること and /imports read the connection; a

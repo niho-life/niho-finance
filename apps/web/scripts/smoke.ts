@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { booksPath } from "../lib/books-paths";
 import {
   entranceUrls,
   featureEntrances,
@@ -16,9 +17,10 @@ import { actors, prepareSmokeFixtures, turnFeaturesOff } from "./smoke-fixtures"
 
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
 const database = new URL(process.env.DATABASE_URL ?? "");
+const booksOff = database.pathname === "/niho_finance_ci_smoke_books_off";
 if (
   !["127.0.0.1", "localhost"].includes(database.hostname) ||
-  database.pathname !== "/niho_finance_ci_smoke"
+  (!booksOff && database.pathname !== "/niho_finance_ci_smoke")
 ) {
   throw new Error("煙テスト専用のローカルDB niho_finance_ci_smoke を指定してください。");
 }
@@ -228,8 +230,11 @@ async function verifyRole(
 
   function checkLinks(path: string, html: string) {
     for (const link of pageLinks(html)) {
+      if (booksOff && booksPath(new URL(link, "https://example.invalid")))
+        throw new Error(`${path}: 帳簿がオフでも ${link} が表示されました`);
       for (const { key, href, row } of entrances) {
         if (!matchesEntrance(link, href)) continue;
+        if (key === "books" && !booksOff && featuresOff) continue;
         if (featuresOff && retainedLink(row, href, path)) continue;
         if (featuresOff) throw new Error(`${path}: ${key} がオフでも ${link} が表示されました`);
         seen.add(href);
@@ -242,7 +247,9 @@ async function verifyRole(
       const { status, html, path } = await request(origin, url);
       const denied = status === 403 || html.includes(refusal);
       // A screen of a feature that is off may move, or not be found: it only must not fail.
-      if (featuresOff && status === 404) return;
+      if (booksOff && role === "owner" && pattern === "/export" && status !== 200)
+        throw new Error("書き出しを開けません");
+      if ((featuresOff || pattern === "/export") && status === 404) return;
       // ログインの方式を選ばない環境では、ログインの画面を出さない。
       if (pattern === "/sign-in" && status === 404) return;
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
@@ -278,7 +285,7 @@ async function verifyRole(
   }
   if (!featuresOff) {
     for (const { href, row } of entrances) {
-      if (row.menus?.includes(href)) continue;
+      if (row.menus?.includes(href) || row === featureEntrances.books) continue;
       // 代理申請は管理者、本人の申請・勤怠・休暇は従業員で確認する。
       const expectedRole =
         row.personal === href || row.personalActions?.includes(href) ? "employee" : "owner";
@@ -299,7 +306,7 @@ async function smoke() {
     const patterns = [...new Set(await routePatterns())].sort();
     if (!patterns.includes("/") || !patterns.includes("/me"))
       throw new Error("画面の起点が見つかりませんでした。");
-    const fixtures = await prepareSmokeFixtures(storage);
+    const fixtures = await prepareSmokeFixtures(storage, booksOff);
     const queries: Record<string, string> = {
       "/invoices/apply": `?statement=${fixtures.deposit}`,
       "/payables/apply": `?statement=${fixtures.withdrawal}`,
@@ -323,12 +330,14 @@ async function smoke() {
         return [route, path + (queries[route] ?? "")];
       });
     };
-    const results = await Promise.allSettled(
-      (Object.keys(actors) as Role[]).map(async (role, index) =>
-        verifyRole(role, 3310 + index, routesOf(role), storage),
-      ),
-    );
-    await turnFeaturesOff();
+    const results = booksOff
+      ? []
+      : await Promise.allSettled(
+          (Object.keys(actors) as Role[]).map(async (role, index) =>
+            verifyRole(role, 3310 + index, routesOf(role), storage),
+          ),
+        );
+    await turnFeaturesOff(booksOff);
     results.push(
       ...(await Promise.allSettled(
         (["owner", "employee"] as const).map(async (role, index) =>

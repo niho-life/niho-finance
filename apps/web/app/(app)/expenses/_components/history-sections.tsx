@@ -1,5 +1,6 @@
 "use client";
 
+import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import { displayDate } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -11,10 +12,12 @@ import { cancelExpensePaymentAction } from "../actions";
 import { ReasonButton } from "./reason-dialog";
 import type { PaymentView, VoidedClaimView } from "./views";
 
-const PAYMENT_COLUMNS = {
-  columns: "104px minmax(0,1.2fr) 56px 112px minmax(0,1fr) 80px 112px",
-  mobileColumns: "minmax(0,1fr) auto",
-};
+function paymentColumns(books: boolean) {
+  return {
+    columns: "104px minmax(0,1.2fr) 56px 112px minmax(0,1fr)" + (books ? " 80px" : "") + " 112px",
+    mobileColumns: "minmax(0,1fr) auto",
+  };
+}
 
 const VOIDED_COLUMNS = {
   columns: "104px minmax(0,1fr) minmax(0,1.4fr) 112px minmax(0,1.4fr)",
@@ -23,17 +26,18 @@ const VOIDED_COLUMNS = {
 
 function EntryLink({ id, no }: { id: string; no: number }) {
   return (
-    <Link href={`/entries/${id}`} className="num underline-offset-4 hover:underline">
+    <BooksLink href={`/entries/${id}`} className="num underline-offset-4 hover:underline">
       {entryNo(no)}
-    </Link>
+    </BooksLink>
   );
 }
 
 function PaymentRow({ payment }: { payment: PaymentView }) {
+  const books = useBooks();
   const router = useRouter();
   const toast = useToast();
   return (
-    <TableRow {...PAYMENT_COLUMNS} muted={payment.cancelled}>
+    <TableRow {...paymentColumns(books)} muted={payment.cancelled}>
       <Td sm="hide" className="num text-[13px]">
         {displayDate(payment.paidOn)}
       </Td>
@@ -50,7 +54,9 @@ function PaymentRow({ payment }: { payment: PaymentView }) {
         {payment.cancelled ? (
           <span className="block truncate text-[12px] text-muted">
             取消済み{payment.cancelReason ? `（${payment.cancelReason}）` : ""}
-            {payment.reversalNo !== null ? ` · 反対仕訳 ${entryNo(payment.reversalNo)}` : ""}
+            {books && payment.reversalNo !== null
+              ? ` · 反対仕訳 ${entryNo(payment.reversalNo)}`
+              : ""}
           </span>
         ) : null}
       </Td>
@@ -63,9 +69,11 @@ function PaymentRow({ payment }: { payment: PaymentView }) {
       <Td sm="hide" className="truncate text-[13px]">
         {payment.walletName}
       </Td>
-      <Td sm="hide" className="text-[13px]">
-        <EntryLink id={payment.entry.id} no={payment.entry.no} />
-      </Td>
+      {books && (
+        <Td sm="hide" className="text-[13px]">
+          <EntryLink id={payment.entry.id} no={payment.entry.no} />
+        </Td>
+      )}
       <Td sm="full" className="flex justify-end">
         {payment.cancelled ? null : (
           <ReasonButton
@@ -75,7 +83,7 @@ function PaymentRow({ payment }: { payment: PaymentView }) {
             action={(reason) => cancelExpensePaymentAction(payment.id, { reason })}
             onDone={(data) => {
               toast(
-                data.reversalNo === null
+                !books || data.reversalNo === null
                   ? "支払を取り消しました。立替精算は支払待ちに戻りました"
                   : `支払を取り消しました（反対仕訳 ${entryNo(data.reversalNo)}）。立替精算は支払待ちに戻りました`,
               );
@@ -85,11 +93,18 @@ function PaymentRow({ payment }: { payment: PaymentView }) {
             <p>
               {payment.claimantName} への{" "}
               <span className="num font-bold">{formatYenDisplay(BigInt(payment.total))}</span> 円（
-              {payment.count} 件）の支払の仕訳 {entryNo(payment.entry.no)}{" "}
-              {payment.entry.voided
-                ? "は取消済みです。支払だけを取り消します。"
-                : "を反対仕訳で取り消します。締めた月なら、反対仕訳の日付は開いている最初の日になります。"}
-              照合した明細は未処理に戻ります。
+              {payment.count} 件）の支払
+              {books ? (
+                <>
+                  の仕訳 {entryNo(payment.entry.no)}{" "}
+                  {payment.entry.voided
+                    ? "は取消済みです。支払だけを取り消します。"
+                    : "を反対仕訳で取り消します。締めた月なら、反対仕訳の日付は開いている最初の日になります。"}
+                  照合した明細は未処理に戻ります。
+                </>
+              ) : (
+                "を取り消します。"
+              )}
             </p>
           </ReasonButton>
         )}
@@ -100,9 +115,10 @@ function PaymentRow({ payment }: { payment: PaymentView }) {
 
 /** 支払済み (23 §6): one row per payment, the cancelled ones muted. */
 export function PaymentsTable({ payments }: { payments: readonly PaymentView[] }) {
+  const books = useBooks();
   return (
     <Table label="支払済み">
-      <TableHead {...PAYMENT_COLUMNS}>
+      <TableHead {...paymentColumns(books)}>
         <Th sm="hide">支払日</Th>
         <Th>立替えた人</Th>
         <Th sm="hide" align="right">
@@ -110,7 +126,7 @@ export function PaymentsTable({ payments }: { payments: readonly PaymentView[] }
         </Th>
         <Th align="right">合計（円）</Th>
         <Th sm="hide">口座</Th>
-        <Th sm="hide">仕訳</Th>
+        {books && <Th sm="hide">仕訳</Th>}
         <Th sm="hide">操作</Th>
       </TableHead>
       {payments.map((payment) => (
@@ -122,6 +138,7 @@ export function PaymentsTable({ payments }: { payments: readonly PaymentView[] }
 
 /** 取消済み n 件を表示 (23 §6): folded under the page. */
 export function VoidedClaims({ claims }: { claims: readonly VoidedClaimView[] }) {
+  const books = useBooks();
   const [open, setOpen] = useState(false);
   if (claims.length === 0) return null;
   return (
@@ -157,10 +174,12 @@ export function VoidedClaims({ claims }: { claims: readonly VoidedClaimView[] })
                 <span className="block truncate text-[12px] md:hidden">
                   {displayDate(claim.spentOn)} · {claim.claimantName}
                 </span>
-                <span className="block truncate text-[12px]">
-                  計上 <EntryLink id={claim.entry.id} no={claim.entry.no} />
-                  {claim.reversalNo !== null ? ` · 反対仕訳 ${entryNo(claim.reversalNo)}` : ""}
-                </span>
+                {books && (
+                  <span className="block truncate text-[12px]">
+                    計上 <EntryLink id={claim.entry.id} no={claim.entry.no} />
+                    {claim.reversalNo !== null ? ` · 反対仕訳 ${entryNo(claim.reversalNo)}` : ""}
+                  </span>
+                )}
               </Td>
               <Td align="right">{formatYenDisplay(BigInt(claim.amount))}</Td>
               <Td sm="hide" className="truncate text-[13px]">

@@ -3,7 +3,7 @@ import type { NavIconName } from "./icons";
 /** Sections a company can leave out (設定 › 使う機能, 10 §4.9). */
 export type NavFeature = "invoicing" | "payroll";
 export type NavFeatures = Readonly<
-  Record<NavFeature, boolean> & { attendance: boolean; paidLeave?: boolean }
+  Record<NavFeature, boolean> & { attendance: boolean; paidLeave?: boolean; books?: boolean }
 >;
 
 export interface NavItem {
@@ -72,6 +72,20 @@ const CLOSING: NavItem = {
   href: "/closing",
   match: ["/calendar"],
   railSeparator: true,
+};
+
+export const EVIDENCE_NAV: NavItem = {
+  key: "documents",
+  label: "証憑",
+  href: "/books?tab=evidence",
+  match: ["/documents"],
+  railSeparator: true,
+};
+
+export const EXPORT_NAV: NavItem = {
+  key: "export",
+  label: "仕訳の書き出し",
+  href: "/export",
 };
 
 export const CLOSING_TABS = [
@@ -154,6 +168,12 @@ export function itemsInUse<T extends NavItem | MoreGroup>(
   features: NavFeatures,
 ): readonly T[] {
   return items.flatMap((item) => {
+    if (features.books === false) {
+      if (item.key === "closing") return [];
+      if (item.key === "statements") return [{ ...item, match: [] }];
+      if (item.key === "reports") return [EVIDENCE_NAV as T, EXPORT_NAV as T];
+      if (item.key === "export") return [];
+    }
     if (item.feature === "payroll") {
       const { attendance, payroll, paidLeave } = features;
       if (!attendance && !payroll && !paidLeave) return [];

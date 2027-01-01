@@ -21,6 +21,7 @@ export interface SetupProgress {
   /** Postponed with 「あとで」 and not done since. */
   skipped: Readonly<Record<SkippableSetupStep, boolean>>;
   /** The first step that is not done, or `complete`. */
+  booksOff?: boolean;
   current: SetupStep | "complete";
   /** Company, the first fiscal year and the chart exist: the rest of the app can be used. */
   ready: boolean;
@@ -29,7 +30,7 @@ export interface SetupProgress {
 export async function getSetupProgress(db: Db): Promise<SetupProgress> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { setupWalletsSkippedAt: true, setupOpeningSkippedAt: true },
+    select: { booksEnabled: true, setupWalletsSkippedAt: true, setupOpeningSkippedAt: true },
   });
   const first = company
     ? await db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { id: true } })
@@ -50,10 +51,11 @@ export async function getSetupProgress(db: Db): Promise<SetupProgress> {
     fiscal_year: hasFiscalYear,
     accounts: hasAccounts,
     wallets: walletCount > 0 || skipped.wallets,
-    opening: openingCount > 0 || skipped.opening,
+    opening: company?.booksEnabled === false || openingCount > 0 || skipped.opening,
   };
   const current = SETUP_STEPS.find((step) => !done[step]) ?? "complete";
   return {
+    ...(company?.booksEnabled === false ? { booksOff: true } : {}),
     done,
     skipped,
     current,

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   applyRuleToPending,
   countRuleMatches,
@@ -53,6 +54,7 @@ const saved = (rule: { id: string; displayName: string }): SavedRule => ({
 export async function createRuleAction(values: unknown): Promise<ActionResult<SavedRule>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => createRule(prisma(), valuesSchema.parse(values) as RuleCreateInput, await by()),
     saved,
@@ -65,6 +67,7 @@ export async function updateRuleAction(
 ): Promise<ActionResult<SavedRule>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateRule(prisma(), parseId(id), valuesSchema.parse(values) as RuleUpdateInput, await by()),
@@ -78,6 +81,7 @@ export async function setRuleActiveAction(
 ): Promise<ActionResult<SavedRule>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => setRuleActive(prisma(), parseId(id), parseBoolean(isActive), await by()),
     saved,
@@ -99,6 +103,7 @@ export async function countRuleMatchesAction(values: {
 }): Promise<ActionResult<RuleMatchTotals>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(() => {
     const input = z.object({ walletId: z.string().max(64), match: z.unknown() }).parse(values);
     return countRuleMatches(prisma(), { walletId: input.walletId || null, match: input.match });
@@ -125,6 +130,7 @@ export interface AppliedRule {
 export async function applyRuleAction(id: string): Promise<ActionResult<AppliedRule>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => applyRuleToPending(prisma(), parseId(id), await by()),
     (result) => ({

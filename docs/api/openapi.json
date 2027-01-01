@@ -1606,7 +1606,7 @@
         ],
         "operationId": "entries.create_income_expense",
         "summary": "収入・支出の登録",
-        "description": "権限: `entries:write`",
+        "description": "権限: `entries:write`。帳簿がオフのときは feature_disabled",
         "security": [
           {
             "key": [
@@ -1764,7 +1764,7 @@
         ],
         "operationId": "entries.create_journal",
         "summary": "通常の仕訳の登録",
-        "description": "権限: `entries:write`",
+        "description": "権限: `entries:write`。帳簿がオフのときは feature_disabled",
         "security": [
           {
             "key": [
@@ -1934,7 +1934,7 @@
         ],
         "operationId": "entries.void",
         "summary": "取引の取消",
-        "description": "権限: `entries:write`",
+        "description": "権限: `entries:write`。帳簿がオフのときは feature_disabled",
         "security": [
           {
             "key": [
@@ -3652,7 +3652,7 @@
         ],
         "operationId": "reports.trial_balance",
         "summary": "試算表",
-        "description": "権限: `reports:read`",
+        "description": "権限: `reports:read`。帳簿がオフのときは feature_disabled",
         "security": [
           {
             "key": [
