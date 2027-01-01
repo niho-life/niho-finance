@@ -1,4 +1,10 @@
-import { acceptUserInvitation, getPrismaClient, resolveUserAccess } from "@niho-finance/db";
+import { booksPath } from "@/lib/books-paths";
+import {
+  booksEnabled,
+  acceptUserInvitation,
+  getPrismaClient,
+  resolveUserAccess,
+} from "@niho-finance/db";
 import { NextResponse, type NextRequest } from "next/server";
 import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
@@ -91,8 +97,23 @@ async function decide(
     user = null;
   }
 
+  const requested = new URL(request.url);
+  const path = requested.pathname;
+  const restricted =
+    booksPath(requested) ||
+    Boolean(internalTarget && booksPath(internalTarget)) ||
+    Boolean(legacyTarget && booksPath(legacyTarget));
+  const viewer = user?.state === "registered" && user.role === "viewer";
+  const externalExport = path === "/export" || path === "/export/download";
+  const booksOff = Boolean(
+    user &&
+    user.state !== "unregistered" &&
+    (restricted || viewer || externalExport) &&
+    !(await booksEnabled(getPrismaClient())),
+  );
   const decision = proxyDecision(
     {
+      booksOff,
       // Check the destination's role before redirecting an old URL. Canonical rewrites below keep
       // their requested pathname, so 閲覧 is allowed into 帳簿 while work screens stay refused.
       pathname:
@@ -110,6 +131,10 @@ async function decide(
     },
     user,
   );
+  if (decision.kind === "redirect" && decision.location === "/books?tab=reports" && booksOff)
+    return NextResponse.redirect(new URL("/actions", request.url));
+  if (decision.kind === "next" && ((restricted && booksOff) || (!booksOff && externalExport)))
+    return textResponse("この画面は開けません", 404);
   switch (decision.kind) {
     case "next": {
       if (legacyTarget) return NextResponse.redirect(legacyTarget);

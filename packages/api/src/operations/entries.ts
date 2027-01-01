@@ -24,7 +24,7 @@ const write = {
   method: "POST",
   scope: "entries:write",
   access: "accountant",
-  feature: null,
+  feature: "books",
   entity: "journal_entry",
   status: 201,
 } as const;

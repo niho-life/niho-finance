@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AccountNavIdentity } from "./account-nav";
+import { BooksProvider } from "./books-context";
 import type { NavFeatures } from "./nav-items";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
@@ -59,7 +60,9 @@ export function AppShell({
     <div className="min-h-dvh md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-surface-2 px-2 py-[18px] md:flex lg:px-3">
         <Brand companyName={companyName} fiscalYearNo={fiscalYearNo} />
-        {viewer || !CreateMenu ? null : <CreateMenu variant="sidebar" />}
+        {viewer || !CreateMenu ? null : (
+          <CreateMenu books={features.books !== false} variant="sidebar" />
+        )}
         {viewer || !SearchLauncher ? null : <SearchLauncher />}
         <SideNav
           features={features}
@@ -70,11 +73,16 @@ export function AppShell({
         />
       </aside>
       <main className="min-w-0 px-4 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] md:px-7 md:pt-[22px] md:pb-10">
-        <div className="mx-auto w-full max-w-[1080px]">{children}</div>
+        <div className="mx-auto w-full max-w-[1080px]">
+          <BooksProvider enabled={features.books !== false}>{children}</BooksProvider>
+        </div>
       </main>
       <BottomTabs
+        booksEnabled={features.books !== false}
         signOut={signOut}
-        createMenu={CreateMenu ? <CreateMenu variant="tab" /> : null}
+        createMenu={
+          CreateMenu ? <CreateMenu books={features.books !== false} variant="tab" /> : null
+        }
         viewer={viewer}
         pendingCount={pendingCount}
       />

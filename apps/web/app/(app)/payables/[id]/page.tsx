@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   getPayableDetail,
@@ -19,7 +20,7 @@ import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
 import { PayableHistory } from "../_components/payable-history";
 import { EditFeeWithholding } from "../_components/fee-withholding-fields";
@@ -48,14 +49,14 @@ function Band({ tone = "muted", children }: { tone?: "muted" | "warn"; children:
 
 function EntryLink({ entry }: { entry: { id: string; no: number } }) {
   return (
-    <Link href={`/entries/${entry.id}`} className="font-bold underline underline-offset-4">
+    <BooksLink href={`/entries/${entry.id}`} className="font-bold underline underline-offset-4">
       {entryNo(entry.no)}
-    </Link>
+    </BooksLink>
   );
 }
 
 /** The bands of the detail (25 §7.2), only the ones that apply. */
-function Bands({ detail }: { detail: PayableDetail }) {
+function Bands({ detail, books }: { detail: PayableDetail; books: boolean }) {
   const bands: ReactNode[] = [];
   const reregister = detail.actions.reregister ? (
     <Link
@@ -106,8 +107,15 @@ function Bands({ detail }: { detail: PayableDetail }) {
   if (detail.state === "cancelled") {
     bands.push(
       <Band key="cancelled" tone="warn">
-        取消（計上の仕訳 <EntryLink entry={detail.registration} /> は取消済みです
-        {detail.registration.voidReason ? `。理由: ${detail.registration.voidReason}` : ""}）
+        取消
+        {books ? (
+          <>
+            （計上の仕訳 <EntryLink entry={detail.registration} /> は取消済みです
+            {detail.registration.voidReason ? `。理由: ${detail.registration.voidReason}` : ""}）
+          </>
+        ) : (
+          detail.registration.voidReason && `（${detail.registration.voidReason}）`
+        )}
         {reregister}
       </Band>,
     );
@@ -135,7 +143,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** 事実の表 (25 §7.2). */
-function Facts({ detail }: { detail: PayableDetail }) {
+function Facts({ detail, books }: { detail: PayableDetail; books: boolean }) {
   const terms = detail.partner?.paymentTerms ?? null;
   // The registration's own description fills every line left empty: it tells the lines nothing.
   const described = new Set(detail.expenses.map((line) => line.description)).size > 1;
@@ -224,12 +232,14 @@ function Facts({ detail }: { detail: PayableDetail }) {
         </Fact>
       )}
       <Fact label="支払元の予定">{detail.plannedWallet?.name ?? "—"}</Fact>
-      <Fact label="計上の仕訳">
-        <EntryLink entry={detail.registration} />
-        {detail.registration.status === "voided" ? (
-          <span className="ml-2 text-[12px] text-muted">取消済み</span>
-        ) : null}
-      </Fact>
+      {books && (
+        <Fact label="計上の仕訳">
+          <EntryLink entry={detail.registration} />
+          {detail.registration.status === "voided" ? (
+            <span className="ml-2 text-[12px] text-muted">取消済み</span>
+          ) : null}
+        </Fact>
+      )}
       {detail.document.externalNumber ? (
         <Fact label="先方番号">{detail.document.externalNumber}</Fact>
       ) : null}
@@ -254,19 +264,19 @@ function Facts({ detail }: { detail: PayableDetail }) {
   );
 }
 
-function paymentColumns(withholding: boolean) {
+function paymentColumns(withholding: boolean, books: boolean) {
   return {
-    columns: `96px minmax(0,1fr) 104px ${withholding ? "120px " : ""}104px 88px 80px 88px`,
+    columns: `96px minmax(0,1fr) 104px ${withholding ? "120px " : ""}104px 88px ${books ? "80px " : ""}88px`,
     mobileColumns: "minmax(0,1fr) auto",
   };
 }
 
 /** 支払の表 (25 §7.2): the payments in force (cancelled ones no longer count, so they leave). */
-function Payments({ detail }: { detail: PayableDetail }) {
+function Payments({ detail, books }: { detail: PayableDetail; books: boolean }) {
   // A replacement carries the payable now: its payments are cancelled there.
   const cancellable = detail.document.replacedById === null;
   const withholding = detail.payments.some((payment) => payment.withheld > 0n);
-  const columns = paymentColumns(withholding);
+  const columns = paymentColumns(withholding, books);
   return (
     <section aria-labelledby="payable-payments" className="mt-8">
       <h2 id="payable-payments" className="mb-3 text-[15px] font-extrabold">
@@ -283,7 +293,7 @@ function Payments({ detail }: { detail: PayableDetail }) {
             {withholding ? <Th align="right">源泉所得税（円）</Th> : null}
             <Th align="right">充当額（円）</Th>
             <Th align="right">手数料（円）</Th>
-            <Th>仕訳</Th>
+            {books && <Th>仕訳</Th>}
             <Th>操作</Th>
           </TableHead>
           {detail.payments.map((payment) => (
@@ -301,15 +311,23 @@ function Payments({ detail }: { detail: PayableDetail }) {
               <Td sm="hide" align="right">
                 {formatYenDisplay(payment.amount)}
               </Td>
-              <span role="cell" className="min-w-0 text-[12px] md:hidden">
-                <EntryLink entry={{ id: payment.entryId, no: payment.no }} />
-                {payment.withheld > 0n ? (
-                  <span className="ml-2 text-muted">源泉 {formatYenDisplay(payment.withheld)}</span>
-                ) : null}
-                {payment.fee > 0n ? (
-                  <span className="ml-2 text-muted">手数料 {formatYenDisplay(payment.fee)}</span>
-                ) : null}
-              </span>
+              {books ||
+                payment.withheld > 0n ||
+                (payment.fee > 0n && (
+                  <span role="cell" className="min-w-0 text-[12px] md:hidden">
+                    <EntryLink entry={{ id: payment.entryId, no: payment.no }} />
+                    {payment.withheld > 0n ? (
+                      <span className="ml-2 text-muted">
+                        源泉 {formatYenDisplay(payment.withheld)}
+                      </span>
+                    ) : null}
+                    {payment.fee > 0n ? (
+                      <span className="ml-2 text-muted">
+                        手数料 {formatYenDisplay(payment.fee)}
+                      </span>
+                    ) : null}
+                  </span>
+                ))}
               {withholding ? (
                 <Td sm="hide" align="right">
                   {payment.withheld === 0n ? "—" : formatYenDisplay(payment.withheld)}
@@ -321,9 +339,11 @@ function Payments({ detail }: { detail: PayableDetail }) {
               <Td sm="hide" align="right">
                 {payment.fee === 0n ? "—" : formatYenDisplay(payment.fee)}
               </Td>
-              <Td sm="hide" className="text-[13px]">
-                <EntryLink entry={{ id: payment.entryId, no: payment.no }} />
-              </Td>
+              {books && (
+                <Td sm="hide" className="text-[13px]">
+                  <EntryLink entry={{ id: payment.entryId, no: payment.no }} />
+                </Td>
+              )}
               <Td sm="full" className={`text-[13px] ${cancellable ? "" : "hidden md:block"}`}>
                 {cancellable ? (
                   <CancelPayablePaymentButton
@@ -354,6 +374,7 @@ export default async function PayableDetailPage({
   const { id } = await params;
   const query = await searchParams;
   const origin = actionReturn(query.actionReturn);
+  const { books } = await loadCompanyFeatures();
   const prisma = await db();
   const today = todayInJapan();
   const detail = await getPayableDetail(prisma, id, { today });
@@ -450,8 +471,8 @@ export default async function PayableDetailPage({
           </>
         }
       />
-      <Bands detail={detail} />
-      <Facts detail={detail} />
+      <Bands detail={detail} books={books} />
+      <Facts detail={detail} books={books} />
       {actions.pay &&
       detail.remaining === detail.amount &&
       detail.hasWithholdingTarget &&
@@ -476,7 +497,7 @@ export default async function PayableDetailPage({
           }}
         />
       ) : null}
-      <Payments detail={detail} />
+      <Payments detail={detail} books={books} />
       <PayableHistory rows={history} />
     </>
   );

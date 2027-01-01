@@ -95,6 +95,8 @@ export const BACKUP_TABLES = [
   { table: "journal_import", model: "JournalImport" },
   { table: "journal_import_item", model: "JournalImportItem" },
   { table: "journal_entry", model: "JournalEntry" },
+  { table: "journal_export", model: "JournalExport" },
+  { table: "journal_export_entry", model: "JournalExportEntry" },
   { table: "retirement_payment", model: "RetirementPayment" },
   { table: "payable_withholding", model: "PayableWithholding" },
   { table: "external_document_number", model: "ExternalDocumentNumber" },

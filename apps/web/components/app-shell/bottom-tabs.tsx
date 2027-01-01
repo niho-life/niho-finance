@@ -5,7 +5,16 @@ import type { ReactNode } from "react";
 import { NavIcon, type NavIconName } from "./icons";
 import { SignOutButton } from "./sign-out-button";
 import { NavPendingHint } from "./nav-pending-hint";
-import { BOTTOM_TAB_ITEMS, isActivePath, isMorePath, VIEWER_NAV_ITEMS } from "./nav-items";
+import {
+  EXPORT_NAV,
+  itemsInUse,
+  isActiveItem,
+  EVIDENCE_NAV,
+  BOTTOM_TAB_ITEMS,
+  isActivePath,
+  isMorePath,
+  VIEWER_NAV_ITEMS,
+} from "./nav-items";
 import { useNavigationPathname } from "./use-navigation-pathname";
 
 interface TabItem {
@@ -50,21 +59,36 @@ const BAR =
 
 /** 閲覧 on phones (23 §3.4). */
 function ViewerTabs({
+  booksEnabled,
   pathname,
   pendingCount,
   signOut,
 }: {
+  booksEnabled: boolean;
   pathname: string;
   pendingCount: number;
   signOut: boolean;
 }) {
+  const items = itemsInUse(VIEWER_NAV_ITEMS, {
+    books: booksEnabled,
+    invoicing: false,
+    payroll: false,
+    attendance: false,
+  });
+  const columns = booksEnabled
+    ? signOut
+      ? "grid-cols-5"
+      : "grid-cols-4"
+    : signOut
+      ? "grid-cols-4"
+      : "grid-cols-3";
   return (
-    <nav aria-label="メイン" className={`${BAR} ${signOut ? "grid-cols-5" : "grid-cols-4"}`}>
-      {VIEWER_NAV_ITEMS.map((item) => (
+    <nav aria-label="メイン" className={`${BAR} ${columns}`}>
+      {items.map((item) => (
         <Tab
           key={item.key}
           item={item}
-          active={isActivePath(pathname, item.href)}
+          active={booksEnabled ? isActivePath(pathname, item.href) : isActiveItem(pathname, item)}
           {...(item.showCount ? { count: pendingCount } : {})}
         />
       ))}
@@ -78,11 +102,13 @@ function ViewerTabs({
  * own sections, `/search` and `/more` (`isMorePath`, 10 §1).
  */
 export function BottomTabs({
+  booksEnabled = true,
   createMenu,
   viewer = false,
   signOut = false,
   pendingCount = 0,
 }: {
+  booksEnabled?: boolean;
   createMenu: ReactNode;
   viewer?: boolean;
   signOut?: boolean;
@@ -90,15 +116,26 @@ export function BottomTabs({
 }) {
   const pathname = useNavigationPathname();
   if (viewer)
-    return <ViewerTabs signOut={signOut} pathname={pathname} pendingCount={pendingCount} />;
-  const [home, actions, books] = BOTTOM_TAB_ITEMS;
+    return (
+      <ViewerTabs
+        booksEnabled={booksEnabled}
+        signOut={signOut}
+        pathname={pathname}
+        pendingCount={pendingCount}
+      />
+    );
+  const [home, actions, ledger] = BOTTOM_TAB_ITEMS;
+  const books = booksEnabled ? ledger : { ...EXPORT_NAV, label: "書き出し" };
   return (
     <nav aria-label="メイン" className={`${BAR} grid-cols-5`}>
       <Tab item={home} active={isActivePath(pathname, home.href)} />
       <Tab item={actions} active={isActivePath(pathname, actions.href)} count={pendingCount} />
       {createMenu}
       <Tab item={books} active={isActivePath(pathname, books.href)} />
-      <Tab item={MORE_TAB} active={isMorePath(pathname)} />
+      <Tab
+        item={MORE_TAB}
+        active={isMorePath(pathname) || (!booksEnabled && isActiveItem(pathname, EVIDENCE_NAV))}
+      />
     </nav>
   );
 }

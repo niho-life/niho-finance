@@ -8,6 +8,7 @@ import { companyAccount } from "@/components/app-shell/company-shell";
 import {
   itemsInUse,
   MORE_GROUPS,
+  EVIDENCE_NAV,
   MORE_SETTINGS_ITEM,
   type MoreItem,
 } from "@/components/app-shell/nav-items";
@@ -43,13 +44,12 @@ function MoreRow({ item }: { item: MoreItem }) {
  * the side navigation (`MORE_GROUPS`), with 設定 and, for sessions, ログアウト last.
  */
 export default async function MorePage() {
-  const [{ payrollDetail }, { invoicing, payroll, attendance, paidLeave }] = await Promise.all([
-    payrollVisibility(),
-    loadCompanyFeatures(),
-  ]);
+  const [{ payrollDetail }, { invoicing, payroll, attendance, paidLeave, books }] =
+    await Promise.all([payrollVisibility(), loadCompanyFeatures()]);
   const account = companyAccount(await currentUser());
   const groups = itemsInUse(MORE_GROUPS, {
     invoicing,
+    books,
     attendance,
     paidLeave: paidLeave && !!account,
     payroll: payroll && payrollDetail,
@@ -94,7 +94,14 @@ export default async function MorePage() {
               <AccountNavLink account={account} />
             </li>
           ) : null}
-          <MoreRow item={MORE_SETTINGS_ITEM} />
+          {!books && <MoreRow item={{ ...EVIDENCE_NAV, summary: "" }} />}
+          <MoreRow
+            item={
+              books
+                ? MORE_SETTINGS_ITEM
+                : { ...MORE_SETTINGS_ITEM, summary: "事業所・口座・取引先など" }
+            }
+          />
           {signInMethods(appEnv()).kind === "session" ? (
             <li>
               <SignOutButton placement="more" />

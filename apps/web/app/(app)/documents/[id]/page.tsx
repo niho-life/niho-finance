@@ -1,3 +1,4 @@
+import { loadCompanyFeatures } from "@/lib/data";
 import { actorNames } from "@/lib/actor-names";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
@@ -239,11 +240,13 @@ export default async function DocumentDetailPage({
     }),
   ]);
   if (!detail) notFound();
+  const { books } = await loadCompanyFeatures();
   const linkedEntry = detail.links.find(
     (link) => link.kind === "journal_entry" && link.id === query.entry,
   );
   const back =
-    origin?.back ?? (linkedEntry ? { href: `/entries/${linkedEntry.id}`, label: "取引" } : null);
+    origin?.back ??
+    (books && linkedEntry ? { href: `/entries/${linkedEntry.id}`, label: "取引" } : null);
   const viewer = user.state === "registered" && user.role === "viewer";
   const comments = (
     <CommentPanel
@@ -490,7 +493,7 @@ export default async function DocumentDetailPage({
     ntaEnabled: ntaStatus().enabled,
   };
   const canRegisterEntry =
-    canRecordEmail && !hasEntry && !hasPayable && !canRegisterPayable && !expenseDraft;
+    books && canRecordEmail && !hasEntry && !hasPayable && !canRegisterPayable && !expenseDraft;
   // The payment is probably booked already: linking comes first, recording again goes to the menu.
   const recordedPayment =
     canRegisterEntry && draft.date && draft.amount
@@ -590,7 +593,7 @@ export default async function DocumentDetailPage({
             ) : undefined
           ) : (
             <>
-              {pendingStatement ? (
+              {books && pendingStatement ? (
                 <ButtonLink href={`/imports?document=${id}`} size="sm" variant="primary">
                   内容を確かめる
                 </ButtonLink>
@@ -613,7 +616,7 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               {readFirst ? <StartDocumentReading documentId={detail.id} /> : null}
-              {canRegisterEntry && !readFirst && !recordedPayment ? (
+              {books && canRegisterEntry && !readFirst && !recordedPayment ? (
                 <ButtonLink
                   href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                   size="sm"
@@ -623,7 +626,7 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               <MoreMenu>
-                {readFirst || recordedPayment ? (
+                {books && (readFirst || recordedPayment) ? (
                   <ButtonLink
                     href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                     size="sm"
@@ -637,7 +640,7 @@ export default async function DocumentDetailPage({
                   </ButtonLink>
                 ) : null}
                 <ReplaceDocumentButton documentId={detail.id} title={title} />
-                {recorded ? (
+                {books && recorded ? (
                   <CancelRecordedEvidenceButton
                     documentId={detail.id}
                     targetId={recorded.id}
@@ -860,10 +863,14 @@ export default async function DocumentDetailPage({
           {comments}
           <DocumentLinks
             documentId={detail.id}
-            links={[...detail.importBatches.map(importLinkView), ...detail.links.map(linkView)]}
+            links={
+              books
+                ? [...detail.importBatches.map(importLinkView), ...detail.links.map(linkView)]
+                : detail.links.filter((link) => link.kind === "invoice").map(linkView)
+            }
             canUnlink={!voided}
           />
-          {!isEmailOriginal && candidates && canRecordEmail ? (
+          {books && !isEmailOriginal && candidates && canRecordEmail ? (
             <LinkCandidates
               documentId={detail.id}
               basis={candidates.basis}

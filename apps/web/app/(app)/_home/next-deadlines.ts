@@ -15,6 +15,7 @@ export interface NextDeadline {
 export function nextDeadlines(
   groups: readonly CalendarGroup[],
   actions: readonly ActionItem[],
+  books = true,
 ): NextDeadline[] {
   const calendar = groups.flatMap(({ open }) =>
     open.map(({ id, title, dueDate, managedBy }) => ({
@@ -29,7 +30,12 @@ export function nextDeadlines(
       ? [{ key, title: `${title}の確定`, dueDate, href }]
       : [],
   );
-  return [...calendar, ...payroll]
+  const visible = books
+    ? calendar
+    : actions.flatMap(({ key, title, dueDate, href }) =>
+        key.startsWith("deadline:") && dueDate && href ? [{ key, title, dueDate, href }] : [],
+      );
+  return [...visible, ...payroll]
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.title.localeCompare(b.title, "ja"))
     .slice(0, 3);
 }

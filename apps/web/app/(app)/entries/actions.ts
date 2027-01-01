@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { payrollVisibility } from "@/lib/authz";
 
 import {
@@ -69,6 +70,7 @@ export async function postSimpleEntryAction(
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  if (documentId || assetDecision !== undefined) await requireBooks();
   return write(
     async () => {
       const input = valuesSchema.parse(values) as SimpleEntryFormInput;
@@ -96,6 +98,7 @@ export async function attachExpenseScheduleAction(
 ) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => attachExpenseSchedule(prisma(), parseId(id), lines, await by()),
     (result) => ({ id: result.replacement.id }),
@@ -106,6 +109,7 @@ export async function attachExpenseScheduleAction(
 export async function previewVoucherCopyTaxAction(entryId: string, date: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     if (!isCalendarDate(date)) throw new SettingsError("日付を確認してください");
     const source = await getJournalEntryDetail(
@@ -153,6 +157,7 @@ export async function postVoucherEntryAction(
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       postVoucherEntry(prisma(), valuesSchema.parse(values) as VoucherEntryFormInput, {
@@ -179,6 +184,7 @@ export async function voidEntryAction(
 ): Promise<ActionResult<VoidedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       voidJournalEntryWithOpenDate(
@@ -206,6 +212,7 @@ export async function correctEntryAction(
 ): Promise<ActionResult<CorrectedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await write(
     async () => {
       const input = valuesSchema.parse(values);
@@ -233,6 +240,7 @@ export async function previewBulkCorrectionAction(
 ): Promise<ActionResult<BulkCorrectionPreview>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => previewBulkCorrection(prisma(), values));
 }
 
@@ -242,6 +250,7 @@ export async function correctEntriesAction(
 ): Promise<ActionResult<number>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => correctJournalEntries(prisma(), values, { ...(await by()), expected }),
     (result) => result.length,
@@ -254,6 +263,7 @@ export async function saveEntryTemplateAction(
 ): Promise<ActionResult<string>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       saveEntryTemplate(prisma(), parseId(entryId), values, await by(), await payrollVisibility()),

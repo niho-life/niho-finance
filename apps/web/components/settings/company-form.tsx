@@ -37,6 +37,8 @@ const PERIOD_HELP = (
  * read-only here and change with its period (設定 › 会計期間): the periods were derived from them.
  */
 export function CompanyForm({
+  chooseBooks,
+  books = true,
   action,
   initial,
   locked,
@@ -45,6 +47,8 @@ export function CompanyForm({
   showRegisteredOn,
   savedMessage,
 }: {
+  chooseBooks?: boolean;
+  books?: boolean;
   action: (previous: ActionResult | null, formData: FormData) => Promise<ActionResult>;
   initial: CompanyFormValues;
   locked: boolean;
@@ -129,7 +133,7 @@ export function CompanyForm({
               <FormField
                 label="設立日"
                 htmlFor={field("foundedOn")}
-                help={PERIOD_HELP}
+                help={books ? PERIOD_HELP : undefined}
                 error={fieldError("foundedOn")}
               >
                 <Input
@@ -147,7 +151,7 @@ export function CompanyForm({
             <FormField
               label="決算月"
               htmlFor={field("fiscalYearEndMonth")}
-              help={PERIOD_HELP}
+              help={books ? PERIOD_HELP : undefined}
               error={fieldError("fiscalYearEndMonth")}
             >
               <Input
@@ -210,6 +214,14 @@ export function CompanyForm({
           </>
         )}
 
+        {chooseBooks && (
+          <FormField label="帳簿" htmlFor={id + "-books"}>
+            <Select id={id + "-books"} name="books">
+              <option value="niho">NIHO finance</option>
+              <option value="external">別の会計ソフト</option>
+            </Select>
+          </FormField>
+        )}
         <FormField
           label="法人番号"
           htmlFor={field("corporateNumber")}

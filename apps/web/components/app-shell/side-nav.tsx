@@ -90,7 +90,7 @@ export function SideNav({
       className="relative -mx-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-1 [scrollbar-width:thin]"
     >
       <ul className="flex grow flex-col gap-0.5">
-        {(viewer ? VIEWER_NAV_ITEMS : itemsInUse(NAV_ITEMS, features)).map((item) => (
+        {itemsInUse(viewer ? VIEWER_NAV_ITEMS : NAV_ITEMS, features).map((item) => (
           <NavLink key={item.href} item={item} pathname={pathname} pendingCount={pendingCount} />
         ))}
       </ul>

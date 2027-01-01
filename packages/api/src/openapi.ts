@@ -66,7 +66,7 @@ function build(): Json {
     return {
       operationId: operation.name,
       summary: operation.summary,
-      description: `権限: \`${operation.scope}\``,
+      description: `権限: \`${operation.scope}\`${operation.feature === "books" ? "。帳簿がオフのときは feature_disabled" : ""}`,
       security: [{ key: [operation.scope] }],
       parameters,
       ...(isWrite && {

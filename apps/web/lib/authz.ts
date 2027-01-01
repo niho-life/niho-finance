@@ -255,6 +255,7 @@ export type ProxyDecision =
   | { kind: "refuse"; status: 401 | 403; message: string };
 
 export interface ProxyRequest {
+  booksOff?: boolean;
   pathname: string;
   /** Query needed for the role-limited 帳簿 view. */
   searchParams?: URLSearchParams;
@@ -332,6 +333,12 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
     return { kind: "refuse", status: 403, message: VIEWER_CANNOT_WRITE_MESSAGE };
   }
   if (request.pathname === "/") return { kind: "redirect", location: "/books?tab=reports" };
+  if (
+    request.booksOff &&
+    (request.pathname === "/export" ||
+      (request.pathname === "/books" && request.searchParams?.get("tab") === "evidence"))
+  )
+    return { kind: "next" };
   if (viewerMayOpen(request.pathname, request.searchParams)) return { kind: "next" };
   return wantsNoPage(request)
     ? { kind: "refuse", status: 403, message: VIEWER_CANNOT_WRITE_MESSAGE }

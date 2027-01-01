@@ -1,5 +1,6 @@
 "use client";
 
+import { useBooks } from "@/components/app-shell/books-context";
 import type { ActionItem } from "@niho-finance/db";
 import { daysBetween, INVOICE_DOC_TYPE_LABELS, type CalendarDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -138,6 +139,7 @@ export function ActionList({
   const undoKey = useRef(0);
   const visible = rows.filter((item) => !removed.has(item.key));
   const current = visible.find((item) => item.key === selected)?.key ?? visible[0]?.key;
+  const books = useBooks();
   const statementById = new Map(statements.map((row) => [row.id, row]));
   const lookups = options ? buildLookups(options) : null;
   const draftOf = (row: ClientStatementRow) => drafts[row.id] ?? initialDraft(row);
@@ -653,7 +655,7 @@ export function ActionList({
                       請求書にする
                     </ButtonLink>
                   ) : null}
-                  {item.canRecordReceipt ? (
+                  {books && item.canRecordReceipt ? (
                     PAYMENTS.map(({ method, label }) => (
                       <ButtonLink
                         key={method}

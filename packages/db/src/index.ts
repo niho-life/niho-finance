@@ -231,6 +231,7 @@ export {
   type JournalEntryListRow,
   type JournalEntryPage,
 } from "./entries";
+export { lockFiscalYearOn } from "./entries";
 export {
   assertNihoFinanceDatabase,
   describeDatabaseUrl,
@@ -1463,3 +1464,13 @@ export * from "./external-references";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
+
+export {
+  createJournalExport,
+  cancelJournalExport,
+  loadJournalExports,
+  downloadJournalExport,
+  saveExportNames,
+  pendingJournalExport,
+} from "./journal-export";
+export { booksEnabled } from "./company-features";

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   createRecurringItem,
   getPrismaClient,
@@ -90,6 +91,7 @@ function accountChoice(value: unknown): { accountId: string; transferWalletId: s
 export async function createRecurringItemAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => {
       const input = formInput<RecurringItemCreateInput>(formData);
@@ -113,6 +115,7 @@ export async function updateRecurringItemAction(
 ): Promise<ActionResult<RowValues>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => {
     const { id: itemId, ...fields } = inlinePatch(id, patch, RECURRING_FIELDS);
     return updateRecurringItem(prisma(), itemId, fields, await by());
@@ -126,6 +129,7 @@ export async function setRecurringItemActiveAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateRecurringItem(prisma(), parseId(id), { isActive: parseBoolean(isActive) }, await by()),

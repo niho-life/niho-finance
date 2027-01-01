@@ -1,3 +1,4 @@
+import { loadCompanyFeatures } from "@/lib/data";
 import { payrollVisibility } from "@/lib/authz";
 import {
   isSearchKind,
@@ -114,6 +115,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
       await searchAll(prisma, q, await payrollVisibility()),
       SEARCH_KIND_LABELS,
       SEARCH_PER_KIND,
+      (await loadCompanyFeatures()).books,
     );
     body =
       view.groups.length === 0 ? (

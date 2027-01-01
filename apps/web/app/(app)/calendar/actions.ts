@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { completeCalendarItem, getPrismaClient, reopenCalendarItem } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { attempt, parseId } from "@/lib/action-result";
@@ -27,6 +28,7 @@ async function write(run: () => Promise<unknown>): Promise<ActionResult> {
 export async function completeCalendarItemAction(id: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => completeCalendarItem(prisma(), parseId(id), await by()));
 }
 
@@ -34,5 +36,6 @@ export async function completeCalendarItemAction(id: string): Promise<ActionResu
 export async function reopenCalendarItemAction(id: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => reopenCalendarItem(prisma(), parseId(id), await by()));
 }

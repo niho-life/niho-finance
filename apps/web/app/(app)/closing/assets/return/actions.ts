@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { getPrismaClient, setPropertyTaxMunicipality } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { attempt, formValues } from "@/lib/action-result";
@@ -16,6 +17,7 @@ export async function savePropertyTaxMunicipalityAction(
 ): Promise<ActionResult<{ municipality: string | null }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () =>
     setPropertyTaxMunicipality(
       getPrismaClient(),

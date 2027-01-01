@@ -16,8 +16,22 @@ const feeCalendarVisible = {
 export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereInput> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { payrollEnabled: true },
+    select: { payrollEnabled: true, booksEnabled: true },
   });
+  if (company?.booksEnabled === false)
+    return {
+      AND: [
+        feeCalendarVisible,
+        { fiscalYearId: null },
+        {
+          OR: [
+            { ruleKey: { startsWith: "payroll." } },
+            { ruleKey: { startsWith: "labor-insurance." } },
+            { ruleKey: { startsWith: "service_contract." } },
+          ],
+        },
+      ],
+    };
   return company?.payrollEnabled === false
     ? {
         AND: [

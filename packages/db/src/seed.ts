@@ -264,11 +264,20 @@ function lookup<T>(map: ReadonlyMap<string, T>, key: string, what: string): T {
  * rules, segments, the standard chart, sub-accounts, wallets, partners and sample entries
  * (posted through `postJournalEntry`, so the ledger rules and numbering apply).
  */
-export async function seedDatabase(prisma: PrismaClient): Promise<SeedResult> {
-  return prisma.$transaction((tx) => seedInTransaction(tx), { maxWait: 10_000, timeout: 120_000 });
+export async function seedDatabase(
+  prisma: PrismaClient,
+  options: { withoutEntries?: boolean } = {},
+): Promise<SeedResult> {
+  return prisma.$transaction((tx) => seedInTransaction(tx, options.withoutEntries), {
+    maxWait: 10_000,
+    timeout: 120_000,
+  });
 }
 
-async function seedInTransaction(tx: Prisma.TransactionClient): Promise<SeedResult> {
+async function seedInTransaction(
+  tx: Prisma.TransactionClient,
+  withoutEntries = false,
+): Promise<SeedResult> {
   const existing = await tx.company.findFirst({ select: { id: true } });
   if (existing) {
     const fiscalYear = await tx.fiscalYear.findFirst({
@@ -373,6 +382,7 @@ async function seedInTransaction(tx: Prisma.TransactionClient): Promise<SeedResu
       acceptedAt: new Date(),
     },
   });
+  if (withoutEntries) return { seeded: true, companyId, fiscalYearId, entryCount: 0 };
   // One deadline of 第 1 期 as the calendar job (S8, calendar.ts) generates it; the job adds the rest.
   const taxReturn = CALENDAR_RULES.find((rule) => rule.key === "annual.tax-return");
   if (!taxReturn) throw new Error("seed: the calendar rule annual.tax-return is missing");

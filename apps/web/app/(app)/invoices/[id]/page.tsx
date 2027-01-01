@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
@@ -31,7 +32,7 @@ import type { ReactNode } from "react";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { MailAttachments } from "../_components/mail-attachments";
@@ -89,9 +90,9 @@ function DocumentLink({ document, list }: { document: InvoiceRef; list: string }
 
 function EntryLink({ entry }: { entry: { id: string; no: number } }) {
   return (
-    <Link href={`/entries/${entry.id}`} className="font-bold underline underline-offset-4">
+    <BooksLink href={`/entries/${entry.id}`} className="font-bold underline underline-offset-4">
       {entryNo(entry.no)}
-    </Link>
+    </BooksLink>
   );
 }
 
@@ -117,7 +118,15 @@ function receiptRow(receipt: {
 }
 
 /** The bands of the detail (18 §9.1), only the ones that apply. */
-function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: boolean }) {
+function Bands({
+  detail,
+  blockedEdit,
+  books,
+}: {
+  detail: InvoiceDetail;
+  blockedEdit: boolean;
+  books: boolean;
+}) {
   const bands: ReactNode[] = [];
   const { actions } = detail;
   if (blockedEdit && actions.blocked.edit) {
@@ -148,7 +157,7 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
     bands.push(
       <Band key="void">
         {discarded ? "破棄した下書きです" : `無効 · 理由 ${detail.voidReason ?? "—"}`}
-        {!discarded && detail.journalEntry?.reversal ? (
+        {books && !discarded && detail.journalEntry?.reversal ? (
           <>
             反対仕訳 <EntryLink entry={detail.journalEntry.reversal} />
           </>
@@ -200,7 +209,7 @@ function Bands({ detail, blockedEdit }: { detail: InvoiceDetail; blockedEdit: bo
       </Band>,
     );
   }
-  if (detail.journalEntry && detail.status !== "void") {
+  if (books && detail.journalEntry && detail.status !== "void") {
     bands.push(
       detail.journalEntry.voided ? (
         <Band key="entry" tone="warn">
@@ -304,6 +313,7 @@ export default async function InvoiceDetailPage({
   const origin = actionReturn(query.actionReturn);
   const requestedList = listContext(query.list);
   const prisma = await db();
+  const { books } = await loadCompanyFeatures();
   const today = todayInJapan();
   const detail = await getInvoiceDetail(prisma, id, { today });
   if (!detail) notFound();
@@ -575,7 +585,7 @@ export default async function InvoiceDetailPage({
           </>
         }
       />
-      <Bands detail={detail} blockedEdit={query.blocked === "edit"} />
+      <Bands books={books} detail={detail} blockedEdit={query.blocked === "edit"} />
       {issued && detail.status !== "void" ? (
         <section
           id="invoice-sending"
@@ -598,7 +608,7 @@ export default async function InvoiceDetailPage({
               </p>
             ) : null}
           </div>
-          {remind ? (
+          {books && remind ? (
             <p className="basis-full text-sm text-muted">
               {referenceMail ? `前回の催促 ${formatDateTime(referenceMail.at)} · ` : ""}
               未処理の入金の候補 {paymentModel?.candidates.length ?? 0} 件
@@ -682,7 +692,9 @@ export default async function InvoiceDetailPage({
           <p className="mt-2 whitespace-pre-wrap text-[13px]">{detail.internalMemo}</p>
         </section>
       ) : null}
-      {detail.docType === "invoice" && issued ? <PaymentsSection detail={detail} /> : null}
+      {detail.docType === "invoice" && issued ? (
+        <PaymentsSection books={books} detail={detail} />
+      ) : null}
       {receiptModel ? <ReceiptSection model={receiptModel} showCreate={!receiptPrimary} /> : null}
       {detail.docType === "purchase_order" && issued ? (
         <section className="mt-5 space-y-2">

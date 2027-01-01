@@ -71,20 +71,22 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
   const wallets = await listWallets(prisma);
   const accounts = await listAccountOptions(prisma, { kinds: ["asset", "liability"] });
   const segments = await listSegmentOptions(prisma);
-  const { segments: showSegments } = await loadCompanyFeatures();
+  const { segments: showSegments, books = true } = await loadCompanyFeatures();
   const company = await getCompany(prisma);
   const first = (await listFiscalYears(prisma))[0];
-  const importers = await importerLabels(prisma, wallets);
+  const importers = books
+    ? await importerLabels(prisma, wallets)
+    : new Map<string, string | null>();
   // 銀行 API の接続 of bank wallets (19-bank-api §1.2): shown instead of the CSV format.
   const bankLinks = new Map(
-    (await listBankLinkStatuses(prisma)).map((link) => [link.walletId, link.status]),
+    (books ? await listBankLinkStatuses(prisma) : []).map((link) => [link.walletId, link.status]),
   );
   return (
     <>
       <PageHeader
         title="口座"
         back={
-          fromImports
+          fromImports && books
             ? { href: "/imports", label: "明細の取込" }
             : { href: "/settings", label: "設定" }
         }
@@ -94,6 +96,7 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
         className="mb-4"
       />
       <WalletsTable
+        books={books}
         wallets={wallets.map((wallet) => ({
           ...wallet,
           openingBalance: wallet.openingBalance === null ? null : String(wallet.openingBalance),
@@ -105,7 +108,7 @@ export default async function WalletsPage({ searchParams }: PageProps<"/settings
         showSegments={showSegments}
         foundedOn={first?.startDate ?? company?.foundedOn ?? null}
         carried={!!first && !!company && !isFoundingYear(first, company.foundedOn)}
-        fromImports={fromImports}
+        fromImports={books && fromImports}
       />
     </>
   );

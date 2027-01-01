@@ -25,7 +25,7 @@ describe("使う機能の一覧", () => {
         .map(({ key }) => key)
         .sort(),
       "新しい機能の既定は切にしてください",
-    ).toEqual(["expenseRequests", "invoicing", "payables", "payroll", "planning"]);
+    ).toEqual(["books", "expenseRequests", "invoicing", "payables", "payroll", "planning"]);
     expect(enabledFeatures(null)).toEqual(featureRecord("key", ({ initial }) => initial));
   });
 

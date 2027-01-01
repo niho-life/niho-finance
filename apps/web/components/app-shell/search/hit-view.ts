@@ -245,12 +245,13 @@ export function searchView(
   result: { query: ParsedSearchQuery; groups: SearchGroup[] },
   labels: Readonly<Record<SearchKind, string>>,
   perKind: number,
+  books = true,
 ): SearchView {
   const reportHits = [
     { title: "出納帳", href: "/reports/ledger?view=cash" },
     { title: "補助元帳", href: "/reports/ledger?view=aux" },
   ]
-    .filter(({ title }) => result.query.raw.includes(title))
+    .filter(({ title }) => books && result.query.raw.includes(title))
     .map(({ title, href }) => view(`report-${href}`, href, title, ["帳簿 · 元帳"], false));
   return {
     query: result.query.raw,
@@ -266,7 +267,9 @@ export function searchView(
             },
           ]
         : []),
-      ...result.groups.map((group) => groupView(group, result.query, labels[group.kind], perKind)),
+      ...result.groups
+        .filter((group) => books || !["entry", "statement"].includes(group.kind))
+        .map((group) => groupView(group, result.query, labels[group.kind], perKind)),
     ],
   };
 }

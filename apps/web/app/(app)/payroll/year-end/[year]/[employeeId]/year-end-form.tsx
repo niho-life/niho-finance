@@ -1,5 +1,6 @@
 "use client";
 
+import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, useTransition, type ReactNode } from "react";
@@ -255,13 +256,14 @@ export function YearEndForm({
       setConfirmOpen(false);
       toast(
         `${employeeName}さんの年末調整を確定しました（${result.data.settlement}${
-          result.data.entryNo === null ? "" : `・仕訳 No.${result.data.entryNo}`
+          !books || result.data.entryNo === null ? "" : `・仕訳 No.${result.data.entryNo}`
         }）`,
       );
       router.refresh();
     });
   }
 
+  const books = useBooks();
   const field = (name: string) => `${id}-${name}`;
   const optionsOf = (list: readonly { value: string; label: string }[]) =>
     list.map((option) => (
@@ -275,16 +277,16 @@ export function YearEndForm({
       {readOnly && view?.confirmed ? (
         <p className="rounded-lg bg-surface-2 px-3.5 py-2.5 text-[14px]">
           確定済み（{view.confirmed.by} が {view.confirmed.at} ）
-          {view.confirmed.entry ? (
+          {books && view.confirmed.entry ? (
             <>
               {" "}
               精算の仕訳{" "}
-              <Link
+              <BooksLink
                 href={`/entries/${view.confirmed.entry.id}`}
                 className="num font-bold underline underline-offset-4"
               >
                 No.{view.confirmed.entry.no}
-              </Link>
+              </BooksLink>
             </>
           ) : null}
         </p>

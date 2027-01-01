@@ -27,6 +27,8 @@ import {
   checkFiscalYearPeriod,
   dateParts,
   deriveFirstFiscalYear,
+  addMonthsClamped,
+  proposeFiscalYear,
   isFoundingYear,
   deriveNextFiscalYear,
   fiscalYearStartMonthFromEndMonth,
@@ -351,6 +353,19 @@ function assertFiscalYearPeriod(
 /** The proposal of Step 2: from the founding date to the end of the next 決算月. */
 export function proposeFirstFiscalYear(company: CompanySettings): FiscalYearPeriod {
   return deriveFirstFiscalYear(company.foundedOn, company.fiscalYearEndMonth);
+}
+
+export function proposeExternalFiscalYear(
+  company: Pick<CompanySettings, "foundedOn" | "fiscalYearEndMonth">,
+  today: CalendarDate,
+) {
+  // 使い始めの月には前の期の日付の経費や請求が届く。
+  const { no, startDate, endDate } = proposeFiscalYear(
+    company.foundedOn,
+    company.fiscalYearEndMonth,
+    addMonthsClamped(today, -3),
+  );
+  return { endDate, carryOver: no === 1 ? undefined : { no, startDate } };
 }
 
 /** Creates the first year of the book, including a carried period when supplied. */

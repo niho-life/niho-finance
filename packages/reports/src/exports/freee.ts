@@ -85,11 +85,13 @@ function sideCells(
 export function buildFreeeJournalExport(
   source: ReportSource,
   range: JournalExportRange,
+  selected?: ReadonlySet<string>,
 ): { rows: string[][]; warnings: string[][] } {
   const index = indexSource(source);
   const rows: string[][] = [[...FREEE_HEADER]];
   const warnings: string[][] = [[...EXPORT_WARNING_HEADER]];
   for (const entry of index.entries) {
+    if (selected && !selected.has(entry.id)) continue;
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
     // A reversal carries the original transaction's tax amounts and treatment.
     const taxDate =

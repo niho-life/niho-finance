@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { freezeBudget, getPrismaClient, previewBudget } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { toActionError } from "@/lib/action-result";
@@ -12,6 +13,7 @@ export async function previewBudgetAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof previewBudget>>>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     return { ok: true, data: await previewBudget(getPrismaClient(), yearNo) };
   } catch (error) {
@@ -22,6 +24,7 @@ export async function previewBudgetAction(
 export async function freezeBudgetAction(yearNo: number, signature: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     await freezeBudget(getPrismaClient(), yearNo, signature, { actor: await actor() });
     revalidatePath("/reports/cashflow");

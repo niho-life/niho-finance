@@ -1,4 +1,5 @@
 import {
+  booksEnabled,
   runInTransaction,
   queueChatDeadlines,
   queueChatFailure,
@@ -81,6 +82,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
     return "メールの送付結果を確認してください";
   });
   if (automation.failed) await queueChatFailure(prisma, "invoices:" + today);
+  if (!(await booksEnabled(prisma))) return { automationFailed: automation.failed, skipped: true };
   const { created, updated, removed } = await runInTransaction(prisma, async (tx) => {
     const result = await syncCalendarItems(tx, { actor: JOB_ACTOR });
     await queueChatDeadlines(tx, today);

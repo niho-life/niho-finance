@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
 import { ButtonLink } from "@/components/ui/button";
 import {
@@ -15,7 +16,7 @@ import type { ReactNode } from "react";
 import { PayrollPeriod } from "../../_components/payroll-period";
 import { PayrollHeader } from "../../_components/payroll-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { bonusTableTitles, storedBonusNotes, toBonusItemView } from "../../_lib/bonus-views";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
@@ -59,12 +60,12 @@ function EntryRefLink({ label, entry }: { label: string; entry: BonusRunDetail["
       <span className="text-[13px] font-bold text-muted">{label}</span>
       {entry ? (
         <>
-          <Link
+          <BooksLink
             href={`/entries/${entry.id}`}
             className="num font-bold underline underline-offset-4"
           >
             {entryNo(entry.no)}
-          </Link>
+          </BooksLink>
           <span className="num text-[13px] text-muted">{displayDate(entry.entryDate)}</span>
         </>
       ) : (
@@ -78,6 +79,7 @@ function EntryRefLink({ label, entry }: { label: string; entry: BonusRunDetail["
 export default async function BonusRunPage({ params }: { params: Promise<{ id: string }> }) {
   await requirePageRole("payroll");
   const { id } = await params;
+  const { books } = await loadCompanyFeatures();
   const prisma = await db();
   const run = await getBonusRun(prisma, id);
   if (!run) notFound();
@@ -245,15 +247,17 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
           </Table>
         </Section>
 
-        <Section title="仕訳">
-          <ul className="rounded-card border border-border bg-surface">
-            <EntryRefLink label="本人分（賞与）" entry={run.payEntry} />
-            <EntryRefLink
-              label={`会社負担（法定福利費 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
-              entry={run.employerEntry}
-            />
-          </ul>
-        </Section>
+        {books && (
+          <Section title="仕訳">
+            <ul className="rounded-card border border-border bg-surface">
+              <EntryRefLink label="本人分（賞与）" entry={run.payEntry} />
+              <EntryRefLink
+                label={`会社負担（法定福利費 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
+                entry={run.employerEntry}
+              />
+            </ul>
+          </Section>
+        )}
 
         <Section title="納付の予定と届出">
           {run.schedule.length === 0 && !run.filing ? (
@@ -290,15 +294,15 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
                       {row.completedAt ? (
                         <>
                           納付済み
-                          {row.paymentEntry ? (
+                          {books && row.paymentEntry ? (
                             <>
                               {" "}
-                              <Link
+                              <BooksLink
                                 href={`/entries/${row.paymentEntry.id}`}
                                 className="font-bold text-text underline underline-offset-4"
                               >
                                 {entryNo(row.paymentEntry.no)}
-                              </Link>
+                              </BooksLink>
                             </>
                           ) : null}
                         </>

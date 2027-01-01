@@ -76,11 +76,13 @@ function memoOf(entry: ReportEntry, index: SourceIndex, row: PairedRow): string 
 export function buildYayoiJournalExport(
   source: ReportSource,
   range: { from: CalendarDate; to: CalendarDate },
+  selected?: ReadonlySet<string>,
 ): { rows: string[][]; warnings: string[][] } {
   const index = indexSource(source);
   const rows: string[][] = [];
   const warnings: string[][] = [[...EXPORT_WARNING_HEADER]];
   for (const entry of index.entries) {
+    if (selected && !selected.has(entry.id)) continue;
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
     const unnamed = entry.lines.filter((line) => yayoiTaxName(line.taxCategoryCode) === undefined);
     for (const line of unnamed)

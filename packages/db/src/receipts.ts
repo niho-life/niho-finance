@@ -28,6 +28,7 @@ import {
 import type { FiscalYear, Invoice, Prisma, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
+import { booksEnabled } from "./company-features";
 import { loadTaxRules, lockFiscalYearOn, postSimpleEntry } from "./entries";
 import {
   assertApprovalIssuePeriod,
@@ -794,7 +795,9 @@ export async function issueStandaloneReceipt(
       }
       journalEntryId = entry.id;
     }
-    const year = await fiscalYearOn(tx, data.issueDate);
+    const year = (await booksEnabled(tx))
+      ? await fiscalYearOn(tx, data.issueDate)
+      : await lockFiscalYearOn(tx, data.issueDate);
     if (!year) throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
     const row = await tx.receipt.create({
       data: {

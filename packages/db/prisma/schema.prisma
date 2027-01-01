@@ -289,6 +289,7 @@ enum UserRole {
 
 /// The company (one row). Real identifiers live only in the database, never in the repository.
 model Company {
+  journalExports                JournalExport[]
   id                            String             @id
   name                          String
   nameKana                      String?            @map("name_kana")
@@ -352,6 +353,7 @@ model Company {
   chatNotificationsEnabled      Boolean            @default(false) @map("chat_notifications_enabled")
   monthlyAdjustmentsEnabled     Boolean            @default(false) @map("monthly_adjustments_enabled")
   externalApiEnabled            Boolean            @default(false) @map("external_api_enabled")
+  booksEnabled                  Boolean            @default(true) @map("books_enabled")
   planningEnabled               Boolean            @default(true) @map("planning_enabled")
   preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?            @map("preapproval_threshold")
@@ -524,6 +526,7 @@ enum PlanningRole {
 }
 
 model Account {
+  exportName             String?           @map("export_name")
   id                     String            @id
   /// 4 digits; also the sort key
   code                   String            @unique
@@ -1256,25 +1259,26 @@ model RuleSuggestionDismissal {
 
 /// Posted entries are immutable (DB triggers). Corrections: reversal + new entry.
 model JournalEntry {
-  id           String      @id
-  fiscalYearId String      @map("fiscal_year_id")
+  exports      JournalExportEntry[]
+  id           String               @id
+  fiscalYearId String               @map("fiscal_year_id")
   /// Sequential per fiscal year, no gaps (FiscalYear.nextEntryNo)
   no           Int
-  entryDate    DateTime    @map("entry_date") @db.Date
+  entryDate    DateTime             @map("entry_date") @db.Date
   description  String
   kind         EntryKind
-  sourceKind   SourceKind  @map("source_kind")
-  sourceId     String?     @map("source_id")
-  status       EntryStatus @default(posted)
+  sourceKind   SourceKind           @map("source_kind")
+  sourceId     String?              @map("source_id")
+  status       EntryStatus          @default(posted)
   /// Set on reversal entries: the cancelled entry (at most one reversal per entry)
-  reversalOfId String?     @unique @map("reversal_of_id")
+  reversalOfId String?              @unique @map("reversal_of_id")
   /// Set on a voided entry: the entry that replaces it
-  replacedById String?     @map("replaced_by_id")
-  voidReason   String?     @map("void_reason")
-  voidedAt     DateTime?   @map("voided_at") @db.Timestamptz(6)
-  createdBy    String      @map("created_by")
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  postedAt     DateTime    @default(now()) @map("posted_at") @db.Timestamptz(6)
+  replacedById String?              @map("replaced_by_id")
+  voidReason   String?              @map("void_reason")
+  voidedAt     DateTime?            @map("voided_at") @db.Timestamptz(6)
+  createdBy    String               @map("created_by")
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  postedAt     DateTime             @default(now()) @map("posted_at") @db.Timestamptz(6)
 
   fiscalYear              FiscalYear              @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   externalDocumentNumber  ExternalDocumentNumber?
@@ -4086,4 +4090,34 @@ model SignInSession {
 
   @@index([expiresAt])
   @@map("sign_in_session")
+}
+
+model JournalExport {
+  id          String               @id
+  companyId   String               @map("company_id")
+  no          Int
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor       String
+  format      String
+  count       Int
+  fileName    String               @map("file_name")
+  content     Bytes
+  cancelledAt DateTime?            @map("cancelled_at") @db.Timestamptz(6)
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  entries     JournalExportEntry[]
+
+  @@unique([companyId, no])
+  @@map("journal_export")
+}
+
+model JournalExportEntry {
+  exportId    String        @map("export_id")
+  entryId     String        @map("entry_id")
+  cancelledAt DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  batch       JournalExport @relation(fields: [exportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  entry       JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([exportId, entryId])
+  @@index([entryId])
+  @@map("journal_export_entry")
 }

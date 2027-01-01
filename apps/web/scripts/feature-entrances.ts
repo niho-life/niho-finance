@@ -1,3 +1,4 @@
+import { booksJobs } from "../lib/books-paths";
 import type { CompanyFeatureKey } from "@niho-finance/db";
 
 interface Entrances {
@@ -11,6 +12,7 @@ interface Entrances {
   actions?: string[];
   // 押して開くメニューの中。最初の HTML には出ない。
   menus?: string[];
+  createMenu?: string[];
   personalActions?: string[];
   jobs?: string[];
   // 保存済みの画面や処理の途中の記録から戻るリンクの出発点。
@@ -20,6 +22,30 @@ interface Entrances {
 // 作成メニューは共通の記録・証憑だけ。検索は既存の記録と検索条件を保持する。
 // 支払予定・期日超過・立替の未払は件数があれば残る。公開済みの給与明細も残る。
 export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
+  books: {
+    nav: "/books",
+    createMenu: ["/record?type=expense", "/record?type=income", "/record?type=transfer"],
+    more: [
+      "/closing?tab=review",
+      "/closing?tab=deadlines",
+      "/closing?tab=year-end",
+      "/closing?tab=filing",
+    ],
+    actions: [
+      "/settings/accounts",
+      "/books?tab=statements&action=import",
+      "/imports",
+      "/settings/fiscal-years",
+      "/settings/segments",
+      "/settings/rules",
+      "/settings/recurring",
+      "/settings/export/package",
+      "/settings/tax-categories",
+      "/settings/memo-tags",
+      "/settings/entry-templates",
+    ],
+    jobs: booksJobs,
+  },
   invoicing: {
     nav: "/sales",
     more: ["/sales?queue=all", "/sales?queue=receivable"],
@@ -128,6 +154,7 @@ const base = "https://example.invalid";
 export function matchesEntrance(href: string, entrance: string) {
   const target = new URL(href, base);
   const expected = new URL(entrance, base);
+  if (entrance === "/books" && target.searchParams.get("tab") === "evidence") return false;
   if (target.origin !== expected.origin || target.pathname !== expected.pathname) return false;
   if (!expected.search) return !target.search && !target.hash;
   return [...expected.searchParams].every(([key, value]) => target.searchParams.get(key) === value);

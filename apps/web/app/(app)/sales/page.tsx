@@ -1,3 +1,4 @@
+import { loadCompanyFeatures } from "@/lib/data";
 import { MoreMenu } from "@/components/ui/more-menu";
 import {
   getManualOpenTrade,
@@ -98,6 +99,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const query = parseSalesQuery(params);
   if (params.type === "all") redirect(salesHref(query));
   const { type, queue, period, q, partner } = query;
+  const { books } = await loadCompanyFeatures();
   const prisma = await db();
   const today = todayInJapan();
   const fiscal = await loadCurrentFiscalYear(prisma, today);
@@ -176,7 +178,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
     <>
       <PageHeader
         title="売上・請求"
-        meta={fiscal ? `第 ${fiscal.no} 期` : undefined}
+        meta={books && fiscal ? `第 ${fiscal.no} 期` : undefined}
         actions={
           <>
             <MoreMenu>
@@ -285,18 +287,24 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                 {queue === "overdue" ? "期日超過の未入金" : "入金待ちの合計"}{" "}
                 <strong className="num">{formatYenDisplay(documents?.queueAmount ?? 0n)} 円</strong>
               </span>
-              <ButtonLink href={salesHref({ ...query, tab: "statements", page: 1 })} size="sm">
-                入金明細を探す
-              </ButtonLink>
-              <Link
-                href="/reports/aging?side=receivable"
-                className="text-[13px] font-bold underline"
-              >
-                取引先ごとの残高を見る
-              </Link>
-              <ButtonLink href="/record?type=income&from=sales" size="sm" variant="ghost">
-                入金予定を記録
-              </ButtonLink>
+              {books ? (
+                <ButtonLink href={salesHref({ ...query, tab: "statements", page: 1 })} size="sm">
+                  入金明細を探す
+                </ButtonLink>
+              ) : null}
+              {books ? (
+                <Link
+                  href="/reports/aging?side=receivable"
+                  className="text-[13px] font-bold underline"
+                >
+                  取引先ごとの残高を見る
+                </Link>
+              ) : null}
+              {books ? (
+                <ButtonLink href="/record?type=income&from=sales" size="sm" variant="ghost">
+                  入金予定を記録
+                </ButtonLink>
+              ) : null}
             </div>
           ) : null}
           {recurring && recurring.dueCount > 0 ? (

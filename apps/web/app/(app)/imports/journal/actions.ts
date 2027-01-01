@@ -1,4 +1,5 @@
 "use server";
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   journalFileLastDate,
@@ -91,6 +92,7 @@ async function input(data: FormData) {
 export async function journalFileLastDateAction(data: FormData) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const file = data.get("file");
     if (!(file instanceof File) || file.size > MAX_CSV_FILE_BYTES) return null;
@@ -100,11 +102,13 @@ export async function journalFileLastDateAction(data: FormData) {
 export async function previewJournalImportAction(data: FormData) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => previewJournalImport(getPrismaClient(), await input(data)));
 }
 export async function registerJournalImportAction(data: FormData) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     await registerJournalImport(getPrismaClient(), await input(data), { actor: await actor() });
     revalidatePath("/", "layout");
@@ -113,6 +117,7 @@ export async function registerJournalImportAction(data: FormData) {
 export async function voidJournalImportAction(id: string, reason: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     await voidJournalImport(
       getPrismaClient(),

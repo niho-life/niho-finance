@@ -35,6 +35,7 @@ import {
   setDocumentApprovalTypes,
   toDbDate,
 } from "@niho-finance/db";
+import { seedDatabase } from "../../../packages/db/src/seed";
 import { PDFDocument } from "pdf-lib";
 
 export const actors = {
@@ -51,19 +52,21 @@ const options = { actor: actors.owner };
 const entryDate = toDbDate(date);
 
 /** 使う機能 all off: the records of the fixtures stay. */
-export async function turnFeaturesOff() {
+export async function turnFeaturesOff(booksOff: boolean) {
   const db = getPrismaClient();
   try {
-    for (const { key } of COMPANY_FEATURES) await setCompanyFeature(db, key, false, options);
+    for (const { key } of COMPANY_FEATURES)
+      if (booksOff || key !== "books") await setCompanyFeature(db, key, false, options);
   } finally {
     await db.$disconnect();
   }
 }
 
 /** The production seed supplies the chart and a booked fiscal year. Fill detail-page fixtures only. */
-export async function prepareSmokeFixtures(storage: string) {
+export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
   const db = getPrismaClient();
   try {
+    if (booksOff) await seedDatabase(db, { withoutEntries: true });
     const owner = await db.user.findUniqueOrThrow({ where: { email: actors.owner } });
     const wallet = await db.wallet.findFirstOrThrow({ where: { kind: "bank" } });
     const customer = await db.partner.findFirstOrThrow({ where: { kind: "customer" } });
@@ -223,87 +226,98 @@ export async function prepareSmokeFixtures(storage: string) {
       dueDate,
       segmentId: corporate.id,
     } as const;
-    const receivable = await postSimpleEntry(
-      db,
-      {
-        ...related,
-        type: "income",
-        description: "架空売掛",
-        taxCategoryCode: "sales_10",
-        accountId: await account("4040"),
-        partnerId: customer.id,
-      },
-      options,
-    );
-    const payable = await postSimpleEntry(
-      db,
-      {
-        ...related,
-        type: "expense",
-        description: "架空買掛",
-        taxCategoryCode: "purchase_10",
-        accountId: vendorExpenseAccount,
-        partnerId: vendor.id,
-      },
-      options,
-    );
-    const sale = await postSimpleEntry(
-      db,
-      {
-        ...related,
-        type: "income",
-        timing: "settled",
-        counterpart: `wallet:${wallet.id}`,
-        description: "架空の現金売上",
-        taxCategoryCode: "sales_10",
-        accountId: await account("4040"),
-        partnerId: customer.id,
-      },
-      options,
-    );
+    const receivable = booksOff
+      ? null
+      : await postSimpleEntry(
+          db,
+          {
+            ...related,
+            type: "income",
+            description: "架空売掛",
+            taxCategoryCode: "sales_10",
+            accountId: await account("4040"),
+            partnerId: customer.id,
+          },
+          options,
+        );
+    const payable = booksOff
+      ? null
+      : await postSimpleEntry(
+          db,
+          {
+            ...related,
+            type: "expense",
+            description: "架空買掛",
+            taxCategoryCode: "purchase_10",
+            accountId: vendorExpenseAccount,
+            partnerId: vendor.id,
+          },
+          options,
+        );
+    const sale = booksOff
+      ? null
+      : await postSimpleEntry(
+          db,
+          {
+            ...related,
+            type: "income",
+            timing: "settled",
+            counterpart: `wallet:${wallet.id}`,
+            description: "架空の現金売上",
+            taxCategoryCode: "sales_10",
+            accountId: await account("4040"),
+            partnerId: customer.id,
+          },
+          options,
+        );
     const deposit = newId();
     const withdrawal = newId();
-    await db.walletTransaction.createMany({
-      data: [
-        {
-          id: deposit,
-          walletId: wallet.id,
-          externalId: deposit,
-          txnDate: entryDate,
-          amount: 1_100n,
-          descriptionRaw: "架空の入金",
-        },
-        {
-          id: withdrawal,
-          walletId: wallet.id,
-          externalId: withdrawal,
-          txnDate: entryDate,
-          amount: -11_000n,
-          descriptionRaw: "架空の出金",
-        },
-      ],
-    });
-    const asset = await db.fixedAsset.create({
-      data: {
-        id: newId(),
-        name: "架空固定資産",
-        accountId: await account("1500"),
-        acquisitionDate: entryDate,
-        inServiceDate: entryDate,
-        cost: 240_000n,
-        method: "straight_line",
-        usefulLifeYears: 5,
-      },
-    });
-    const batch = await db.importBatch.create({
-      data: {
-        id: newId(),
-        walletId: wallet.id,
-        source: "csv",
-        originalName: "架空明細.csv",
-        executedBy: actors.owner,
-      },
-    });
+    if (!booksOff)
+      await db.walletTransaction.createMany({
+        data: [
+          {
+            id: deposit,
+            walletId: wallet.id,
+            externalId: deposit,
+            txnDate: entryDate,
+            amount: 1_100n,
+            descriptionRaw: "架空の入金",
+          },
+          {
+            id: withdrawal,
+            walletId: wallet.id,
+            externalId: withdrawal,
+            txnDate: entryDate,
+            amount: -11_000n,
+            descriptionRaw: "架空の出金",
+          },
+        ],
+      });
+    const asset = booksOff
+      ? null
+      : await db.fixedAsset.create({
+          data: {
+            id: newId(),
+            name: "架空固定資産",
+            accountId: await account("1500"),
+            acquisitionDate: entryDate,
+            inServiceDate: entryDate,
+            cost: 240_000n,
+            method: "straight_line",
+            usefulLifeYears: 5,
+          },
+        });
+    const batch = booksOff
+      ? null
+      : await db.importBatch.create({
+          data: {
+            id: newId(),
+            walletId: wallet.id,
+            source: "csv",
+            originalName: "架空明細.csv",
+            executedBy: actors.owner,
+          },
+        });
     await db.partner.update({ where: { id: vendor.id }, data: { isIndividual: true } });
     const contract = await createServiceContract(
       db,
@@ -451,12 +465,12 @@ export async function prepareSmokeFixtures(storage: string) {
       accountant: await personalDetail("accountant"),
       employee: await personalDetail("employee"),
     };
-    if (!payable.openTradeId || !receivable.openTradeId)
+    if (!booksOff && (!payable?.openTradeId || !receivable?.openTradeId))
       throw new Error("未決済の取引を登録できませんでした。");
 
     return {
-      asset: asset.id,
-      batch: batch.id,
+      asset: asset?.id ?? newId(),
+      batch: batch?.id ?? newId(),
       bonus: bonus.id,
       contract,
       correction: correction.id,
@@ -464,7 +478,7 @@ export async function prepareSmokeFixtures(storage: string) {
       document: document.id,
       editInvoice: editInvoice.id,
       employee: employee.id,
-      entry: receivable.id,
+      entry: receivable?.id ?? newId(),
       expense,
       integration,
       invoice: invoice.id,
@@ -472,15 +486,15 @@ export async function prepareSmokeFixtures(storage: string) {
       officer: officer.id,
       order: order.id,
       partner: customer.id,
-      payable: payable.openTradeId,
+      payable: payable?.openTradeId ?? newId(),
       personal,
       preapproval: preapproval.id,
       receipt: receipt.id,
-      receivable: receivable.openTradeId,
+      receivable: receivable?.openTradeId ?? newId(),
       recurring: recurring.id,
       request: request.id,
       salary: salary.id,
-      sale: sale.id,
+      sale: sale?.id ?? newId(),
       wallet: wallet.id,
       withdrawal,
       year: payMonth.slice(0, 4),

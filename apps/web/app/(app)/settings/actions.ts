@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   closeFiscalYearThrough,
   postOpeningBalance,
@@ -32,6 +33,11 @@ import {
   updateCompany,
   saveElectronicBooksNotice,
   updateFiscalYear,
+  booksEnabled,
+  lockFiscalYearOn,
+  runInTransaction,
+  todayInJapan,
+  SettingsError,
   updateFiscalYearPeriod,
   updateInvoiceBuildingName,
   updateMemoTag,
@@ -83,6 +89,27 @@ const nothing = () => null;
 
 // 事業所 ---------------------------------------------------------------------
 
+export async function saveExternalTax(form: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write(
+    () =>
+      runInTransaction(prisma(), async (tx) => {
+        if (await booksEnabled(tx)) throw new SettingsError("帳簿の設定を確認してください");
+        const consumptionTax = form.get("consumptionTax");
+        if (consumptionTax !== "general" && consumptionTax !== "exempt")
+          throw new SettingsError("消費税を選んでください", { field: "consumptionTax" });
+        const year = await lockFiscalYearOn(tx, todayInJapan());
+        return updateFiscalYear(
+          tx,
+          { id: year.id, consumptionTax, accountingMethod: "tax_inclusive" },
+          await by(),
+        );
+      }),
+    nothing,
+  );
+}
+
 export async function saveCompanyAction(
   _previous: ActionResult | null,
   formData: FormData,
@@ -95,6 +122,7 @@ export async function saveCompanyAction(
 export async function saveLocalTaxAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   const fields = formInput(formData);
   function authority(key: string) {
     const rate = /^(\d+)(?:\.(\d))?$/.exec((fields[key + "Rate"] ?? "").trim());
@@ -121,6 +149,7 @@ export async function saveLocalTaxAction(formData: FormData): Promise<ActionResu
 export async function saveElectronicBooksNoticeAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => saveElectronicBooksNotice(prisma(), formInput(formData), await by()),
     nothing,
@@ -141,6 +170,7 @@ export async function saveInvoiceBuildingNameAction(formData: FormData): Promise
 export async function savePreBookTaxAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   const fields = formInput(formData);
   const years = formData
     .getAll("year")
@@ -179,6 +209,7 @@ export async function saveFiscalYearInvoiceRegistrationAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => saveFiscalYearInvoiceRegistration(prisma(), { id: parseId(id), value }, await by()),
     nothing,
@@ -191,6 +222,7 @@ export async function updateFiscalYearAction(
 ): Promise<ActionResult<RowValues>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateFiscalYear(
@@ -225,6 +257,7 @@ export async function previewFiscalYearPeriodAction(
 ): Promise<ActionResult<FiscalYearPeriodPreview>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => previewFiscalYearPeriod(prisma(), periodInput(id, values)));
 }
 
@@ -234,6 +267,7 @@ export async function updateFiscalYearPeriodAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => updateFiscalYearPeriod(prisma(), periodInput(id, values), await by()),
     nothing,
@@ -247,6 +281,7 @@ export async function createNextFiscalYearAction(values: {
 }): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       createNextFiscalYear(
@@ -277,6 +312,7 @@ export async function previewFiscalYearCloseAction(
 ): Promise<ActionResult<ClosePreview & { bookChecks?: { count: number; amount: bigint } }>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const date = closeDateSchema.parse(lockedThrough);
     const db = prisma();
@@ -306,6 +342,7 @@ export async function closeFiscalYearAction(
 ): Promise<ActionResult<ClosedFiscalYear>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       closeFiscalYearThrough(
@@ -351,6 +388,7 @@ function accountValues(account: AccountSettings): RowValues {
 export async function addStandardAccountsAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       addStandardAccounts(prisma(), z.array(z.string()).parse(formData.getAll("code")), await by()),
@@ -361,6 +399,7 @@ export async function addStandardAccountsAction(formData: FormData): Promise<Act
 export async function createAccountAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => createAccount(prisma(), formInput(formData), await by()), nothing);
 }
 
@@ -370,6 +409,7 @@ export async function updateAccountAction(
 ): Promise<ActionResult<RowValues>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => updateAccount(prisma(), inlinePatch(id, patch, ACCOUNT_FIELDS), await by()),
     accountValues,
@@ -379,6 +419,7 @@ export async function updateAccountAction(
 export async function setAccountActiveAction(id: string, isActive: boolean): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setAccountActive(prisma(), { id: parseId(id), isActive: parseBoolean(isActive) }, await by()),
@@ -392,6 +433,7 @@ export async function createSubAccountAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       createSubAccount(
@@ -409,6 +451,7 @@ export async function updateSubAccountAction(
 ): Promise<ActionResult<RowValues>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => {
       const { id: subAccountId, name } = inlinePatch(id, patch, ["name"] as const);
@@ -424,6 +467,7 @@ export async function setSubAccountActiveAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setSubAccountActive(
@@ -443,6 +487,7 @@ export async function createTaxRateRuleAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       createTaxRateRule(
@@ -460,6 +505,7 @@ export async function setTaxRateRuleEnabledAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setTaxRateRuleEnabled(
@@ -476,6 +522,7 @@ export async function setTaxRateRuleEnabledAction(
 export async function createWalletAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  if (formData.get("openingBalance") || formData.get("openingBalanceDate")) await requireBooks();
   return write(async () => createWallet(prisma(), formInput(formData), await by()), nothing);
 }
 
@@ -493,6 +540,7 @@ export async function ensureDefaultWalletsAction(): Promise<
 export async function updateWalletAction(id: string, formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  if (formData.get("openingBalance") || formData.get("openingBalanceDate")) await requireBooks();
   return write(
     async () =>
       updateWallet(
@@ -575,6 +623,7 @@ function segmentValues(segment: SegmentSettings): RowValues {
 export async function createSegmentAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => createSegment(prisma(), formInput(formData), await by()), nothing);
 }
 
@@ -584,6 +633,7 @@ export async function updateSegmentAction(
 ): Promise<ActionResult<RowValues>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateSegment(prisma(), inlinePatch(id, patch, ["code", "name"] as const), await by()),
@@ -594,6 +644,7 @@ export async function updateSegmentAction(
 export async function setSegmentActiveAction(id: string, isActive: boolean): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setSegmentActive(prisma(), { id: parseId(id), isActive: parseBoolean(isActive) }, await by()),
@@ -608,6 +659,7 @@ function memoTagValues(tag: MemoTagSettings): RowValues {
 export async function createMemoTagAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => createMemoTag(prisma(), formInput(formData), await by()), nothing);
 }
 
@@ -617,6 +669,7 @@ export async function updateMemoTagAction(
 ): Promise<ActionResult<RowValues>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => {
     const { id: tagId, name } = inlinePatch(id, patch, ["name"] as const);
     return updateMemoTag(prisma(), { id: tagId, name }, await by());
@@ -626,6 +679,7 @@ export async function updateMemoTagAction(
 export async function setMemoTagActiveAction(id: string, isActive: boolean): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setMemoTagActive(prisma(), { id: parseId(id), isActive: parseBoolean(isActive) }, await by()),
@@ -639,6 +693,7 @@ export async function saveOpeningBalanceAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(async () => {
     const options = await by();
     return "entryId" in target

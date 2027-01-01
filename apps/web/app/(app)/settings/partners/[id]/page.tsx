@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { payrollVisibility } from "@/lib/authz";
 import {
   getPartner,
@@ -145,6 +146,7 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
     )),
   ];
 
+  const { books } = await loadCompanyFeatures();
   return (
     <>
       <PageHeader
@@ -152,14 +154,16 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
         meta={`${PARTNER_KIND_LABELS[partner.kind]}${partner.isActive ? "" : " · 無効"}`}
         back={{ href: "/settings/partners", label: "取引先" }}
         actions={
-          <ButtonLink href={`/entries?partner=${partner.id}`} variant="secondary" size="sm">
-            仕訳を見る
-          </ButtonLink>
+          books ? (
+            <ButtonLink href={`/entries?partner=${partner.id}`} variant="secondary" size="sm">
+              仕訳を見る
+            </ButtonLink>
+          ) : undefined
         }
       />
 
       <PartnerDirectoryFields id={id} data={directory} />
-      {directory.aliases.length ? (
+      {books && directory.aliases.length ? (
         <section className="mb-6" aria-labelledby="partner-aliases">
           <h2 id="partner-aliases" className="mb-1 font-bold">
             別名
@@ -167,12 +171,12 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
           <ul className="grid gap-1 text-sm">
             {directory.aliases.map((alias) => (
               <li key={alias.id}>
-                <Link
+                <BooksLink
                   className="underline underline-offset-4"
                   href={`/entries?partner=${alias.id}`}
                 >
                   {alias.name} の仕訳を見る
-                </Link>
+                </BooksLink>
               </li>
             ))}
           </ul>
@@ -222,44 +226,46 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
         </p>
       </section>
 
-      <section aria-labelledby="partner-year" className="max-w-xl">
-        <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 id="partner-year" className="text-[15px] font-extrabold">
-            {fiscalYear ? `第${fiscalYear.no}期` : "今期"}
-          </h2>
-          {fiscalYear ? (
-            <span className="text-[12px] text-muted">
-              {formatPeriod(fiscalYear.startDate, fiscalYear.endDate)}
-            </span>
-          ) : null}
-        </div>
-        <Link
-          href={`/reports/aging?${new URLSearchParams({ partner: id })}`}
-          className="mb-2 inline-block text-[13px] font-bold underline"
-        >
-          取引先ごとの残高を見る
-        </Link>
-        <Table label="今期の収益・費用・未入金・未払">
-          <TableHead {...COLUMNS}>
-            <Th>項目</Th>
-            <Th align="right">金額（円）</Th>
-          </TableHead>
-          <TableRow {...COLUMNS}>
-            <Td>収益</Td>
-            <Td align="right">
-              <Amount value={summary.revenue} href={sideHref("revenue")} />
-            </Td>
-          </TableRow>
-          <TableRow {...COLUMNS}>
-            <Td>費用</Td>
-            <Td align="right">
-              <Amount value={summary.expense} href={sideHref("expense")} />
-            </Td>
-          </TableRow>
-          {balanceRows(`未入金（${formatDate(today)} 時点）`, summary.receivables)}
-          {balanceRows(`未払（${formatDate(today)} 時点）`, summary.payables)}
-        </Table>
-      </section>
+      {books ? (
+        <section aria-labelledby="partner-year" className="max-w-xl">
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h2 id="partner-year" className="text-[15px] font-extrabold">
+              {fiscalYear ? `第${fiscalYear.no}期` : "今期"}
+            </h2>
+            {fiscalYear ? (
+              <span className="text-[12px] text-muted">
+                {formatPeriod(fiscalYear.startDate, fiscalYear.endDate)}
+              </span>
+            ) : null}
+          </div>
+          <Link
+            href={`/reports/aging?${new URLSearchParams({ partner: id })}`}
+            className="mb-2 inline-block text-[13px] font-bold underline"
+          >
+            取引先ごとの残高を見る
+          </Link>
+          <Table label="今期の収益・費用・未入金・未払">
+            <TableHead {...COLUMNS}>
+              <Th>項目</Th>
+              <Th align="right">金額（円）</Th>
+            </TableHead>
+            <TableRow {...COLUMNS}>
+              <Td>収益</Td>
+              <Td align="right">
+                <Amount value={summary.revenue} href={sideHref("revenue")} />
+              </Td>
+            </TableRow>
+            <TableRow {...COLUMNS}>
+              <Td>費用</Td>
+              <Td align="right">
+                <Amount value={summary.expense} href={sideHref("expense")} />
+              </Td>
+            </TableRow>
+            {balanceRows(`未入金（${formatDate(today)} 時点）`, summary.receivables)}
+            {balanceRows(`未払（${formatDate(today)} 時点）`, summary.payables)}
+          </Table>
+        </section>
+      ) : null}
     </>
   );
 }

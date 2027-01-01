@@ -13,7 +13,7 @@ const trialBalance = defineOperation({
   path: "/reports/trial-balance",
   scope: "reports:read",
   access: "viewer",
-  feature: null,
+  feature: "books",
   input: z
     .strictObject({
       fiscalYearNo: z.coerce.number<number>().int().positive().optional(),

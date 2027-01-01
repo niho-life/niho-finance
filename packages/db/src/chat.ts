@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
+import { booksEnabled } from "./company-features";
 import { calendarVisible } from "./calendar-visibility";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
@@ -305,6 +306,7 @@ async function deliver(tx: Tx, appUrl: string, fetcher: ChatFetch, kind?: Catego
     return;
   }
   if (!destination || settings.stoppedAt || !categories(settings.categories).includes(kind)) return;
+  if (kind === "deadline" && !(await booksEnabled(tx))) return;
   const kinds = kind === "deadline" ? ["today", "overdue"] : [kind];
   const pendingRows = await tx.chatEvent.findMany({
     where: { companyId, ...pending, kind: { in: kinds } },

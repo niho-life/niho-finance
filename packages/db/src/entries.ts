@@ -1,3 +1,4 @@
+import { createNextFiscalYear } from "./settings";
 import type { WithdrawalPayment } from "./statement-deposits";
 import {
   payrollEntrySelect,
@@ -121,7 +122,7 @@ import {
   type VoucherEntryFormInput,
 } from "./schemas";
 import { listFiscalYears } from "./settings-read";
-import { runInTransaction, type Tx } from "./transaction";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
 // Shared
@@ -150,10 +151,32 @@ function noFiscalYearMessage(date: CalendarDate): string {
  */
 export async function lockFiscalYearOn(tx: Tx, date: CalendarDate): Promise<FiscalYear> {
   const day = toDbDate(date);
-  const years = await tx.fiscalYear.findMany({
-    where: { startDate: { lte: day }, endDate: { gte: day } },
-    select: { id: true },
-  });
+  const findYears = () =>
+    tx.fiscalYear.findMany({
+      where: { startDate: { lte: day }, endDate: { gte: day } },
+      select: { id: true },
+    });
+  let years = await findYears();
+  if (!years.length) {
+    const company = await tx.company.findFirst({ select: { booksEnabled: true } });
+    if (company?.booksEnabled === false) {
+      await lockSettings(tx, "company");
+      const current = await tx.company.findFirstOrThrow();
+      let last = await tx.fiscalYear.findFirst({ orderBy: { no: "desc" } });
+      while (!current.booksEnabled && last && day > last.endDate) {
+        const next = await createNextFiscalYear(
+          tx,
+          {
+            consumptionTax: last.consumptionTax,
+            accountingMethod: last.accountingMethod,
+          },
+          { actor: "system" },
+        );
+        last = await tx.fiscalYear.findUniqueOrThrow({ where: { id: next.id } });
+      }
+      years = await findYears();
+    }
+  }
   const [only] = years;
   if (!only || years.length > 1) {
     throw new LedgerValidationError([

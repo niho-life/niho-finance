@@ -1,3 +1,5 @@
+import { pendingJournalExport } from "../journal-export";
+import { booksEnabled } from "../company-features";
 import { tradeOrigin } from "../trade-origin";
 import {
   expenseClosedPeriods,
@@ -226,12 +228,37 @@ function timestampActionItem(entry: TimestampAttention, today: CalendarDate): Ac
   };
 }
 
+export async function exportReminder(db: Db, today: CalendarDate): Promise<ActionItem[]> {
+  const previous = new Date(`${today.slice(0, 7)}-01T00:00:00+09:00`);
+  const overdue = await db.journalEntry.findFirst({
+    where: { ...pendingJournalExport, createdAt: { lt: previous } },
+    select: { id: true },
+  });
+  if (!overdue) return [];
+  const count = await db.journalEntry.count({ where: pendingJournalExport });
+  return count
+    ? [
+        {
+          key: "journal-export",
+          kind: "problem",
+          category: "record",
+          date: today,
+          title: `渡していない仕訳が ${count} 件あります`,
+          status: "未渡し",
+          label: "書き出しを開く",
+          href: "/export",
+        },
+      ]
+    : [];
+}
+
 async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
+  const enabled = await booksEnabled(db);
   const comments = options.commentRole
     ? await loadCommentActions(db, options.commentRole, options)
     : [];
   if (options.commentRole === "viewer") {
-    yield comments;
+    yield enabled ? comments : comments.filter((item) => item.href?.startsWith("/books/evidence/"));
     return;
   }
   const soon = addDays(today, PAYABLE_DUE_SOON_DAYS);
@@ -585,7 +612,20 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
   const items: ActionItem[] = [];
   // Rows stay in `items` after they are yielded: a later round looks up and amends them.
   let yielded = 0;
-  const round = () => items.slice(yielded, (yielded = items.length));
+  const round = () => {
+    const batch = items.slice(yielded, (yielded = items.length));
+    if (enabled) return batch;
+    return batch.filter(
+      (item) =>
+        !item.statementId &&
+        !item.calendarId &&
+        !item.href?.match(
+          /^\/(closing|calendar|record|imports|statements|entries|settings\/(wallets|recurring)|books\/(statements|transactions))(\/|\?|$)/u,
+        ) &&
+        !(item.kind === "document" && !item.href),
+    );
+  };
+  if (!enabled) items.push(...(await exportReminder(db, today)));
   // Keep the original insertion points for stable ties across features.
   yield;
   const sendFailures = await db.documentMailSchedule.findMany({
@@ -920,6 +960,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         : `/books/evidence/${document.id}?origin=actions`,
       documentId: document.id,
       canRecordReceipt:
+        enabled &&
         !card &&
         document.kind === "receipt" &&
         !reading?.foreignAmount &&
@@ -1096,7 +1137,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
   const byId = new Map(years.map((year) => [year.id, year]));
   const upcomingOwnerAction =
     options.commentRole === "owner" || options.commentRole === "accountant";
-  const [lastYear] = years;
+  const [lastYear] = enabled ? years : [];
   if (lastYear && upcomingOwnerAction && addDays(fromDbDate(lastYear.endDate), -30) <= today) {
     items.push({
       key: `next-year:${lastYear.id}`,
@@ -1500,7 +1541,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     waitId: wait.id,
   }));
   yield round();
-  return waiting;
+  return enabled ? waiting : [];
 }
 
 async function openWork(db: Db) {
