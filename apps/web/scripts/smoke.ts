@@ -113,6 +113,7 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/me/payment-requests/[id]": `/me/payment-requests/${request}`,
     "/me/preapprovals/[id]": `/me/preapprovals/${preapproval}`,
     "/me/payslips/[id]": `/me/payslips/${delivery}`,
+    "/own/[...path]": "/own/visits",
   };
 }
 
@@ -252,6 +253,8 @@ async function verifyRole(
       if ((featuresOff || pattern === "/export") && status === 404) return;
       // ログインの方式を選ばない環境では、ログインの画面を出さない。
       if (pattern === "/sign-in" && status === 404) return;
+      // 会社専用の部分を置いていない配備では、その画面を出さない。
+      if (["/own/[...path]", "/settings/own"].includes(pattern) && status === 404) return;
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
         throw new Error(`描画エラー (HTTP ${status})`);
       }
