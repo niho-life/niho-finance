@@ -127,6 +127,18 @@ describe.skipIf(!hasTestDatabase)("API: 取引先", () => {
       expect((await api.call("GET", "/partners?name=架空")).status).toBe(400);
     });
 
+    it("先方の番号だけの変更・解除も、更新日時の絞り込みで見つかる", async () => {
+      const { body } = await api.call("POST", "/partners", {
+        body: { name: "架空 番号", kind: "other", externalId: nextNumber() },
+      });
+      for (const externalId of [nextNumber(), null]) {
+        const since = new Date().toISOString();
+        await api.call("PATCH", `/partners/${body.id}`, { body: { externalId } });
+        const changed = await api.call("GET", `/partners?updatedFrom=${since}`);
+        expect(changed.body.items).toMatchObject([{ id: body.id, externalId }]);
+      }
+    });
+
     it("無い取引先は 404、業務の検査は画面と同じ文で断る", async () => {
       expect((await api.call("GET", "/partners/nope")).body).toMatchObject({
         status: 404,
@@ -350,6 +362,8 @@ describe.skipIf(!hasTestDatabase)("API: 取引先", () => {
       const answer = await api.call("POST", "/partners", { key: reader.key, body: "{broken" });
       expect(answer.body.code).toBe("insufficient_scope");
       expect((await api.call("GET", "/accounts", { key: reader.key })).status).toBe(403);
+      const [used] = await db.integrationKey.findMany({ where: { integrationId: reader.id } });
+      expect(used?.lastUsedAt).not.toBeNull();
     });
 
     it("キーの全文は、DB のどの表にも、記録する行にも無い", async () => {
