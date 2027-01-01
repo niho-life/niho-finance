@@ -43,7 +43,7 @@ export async function findByExternalId(
 /**
  * Serialize assignments of the same number until the transaction ends.
  */
-async function lockExternalId(
+export async function lockExternalId(
   tx: Tx,
   kind: ExternalNumberKind,
   externalId: string,

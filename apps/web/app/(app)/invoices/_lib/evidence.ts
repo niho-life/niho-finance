@@ -1,6 +1,5 @@
 import {
-  attachInvoicePdf,
-  attachReceiptPdf,
+  saveIssuedPdf,
   getInvoiceDetail,
   getReceiptPdfDataById,
   todayInJapan,
@@ -9,7 +8,7 @@ import {
 import { INVOICE_DOC_TYPE_LABELS, invoiceNumberLabel } from "@niho-finance/ledger";
 import { invoicePdfFileNames, renderInvoicePdf, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
-import { saveBytesAsDocument } from "@/lib/storage/save";
+import { prepareDocument } from "@/lib/storage/save";
 
 /**
  * Keeps the PDF of an issued document as evidence (18 §11, 03 §2.3: the copy of an issued invoice is
@@ -29,7 +28,7 @@ export async function keepInvoicePdfAsDocument(
     if (detail.pdfDocumentId) return detail.pdfDocumentId;
     const bytes = await renderInvoicePdf(toInvoicePdfData(detail));
     const typeLabel = INVOICE_DOC_TYPE_LABELS[detail.docType];
-    const saved = await saveBytesAsDocument(
+    const register = await prepareDocument(
       db,
       {
         bytes,
@@ -46,8 +45,7 @@ export async function keepInvoicePdfAsDocument(
       },
       options,
     );
-    await attachInvoicePdf(db, invoiceId, { documentId: saved.documentId }, options);
-    return saved.documentId;
+    return await saveIssuedPdf(db, "invoice", invoiceId, options, register);
   } catch (error) {
     console.error("[niho-finance] the issued PDF was not kept as a document", error);
     return null;
@@ -85,7 +83,7 @@ export async function keepReceiptPdfAsDocument(
         })
       : null;
     const bytes = await renderReceiptPdf(data);
-    const saved = await saveBytesAsDocument(
+    const register = await prepareDocument(
       db,
       {
         bytes,
@@ -108,8 +106,7 @@ export async function keepReceiptPdfAsDocument(
       },
       { ...options, outgoing: data.receipt.standalone },
     );
-    await attachReceiptPdf(db, input.receiptId, { documentId: saved.documentId }, options);
-    return saved.documentId;
+    return await saveIssuedPdf(db, "receipt", input.receiptId, options, register);
   } catch (error) {
     console.error("[niho-finance] the issued receipt PDF was not kept as a document", error);
     return null;
