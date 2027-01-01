@@ -1,6 +1,7 @@
 import { findTemplateAccount } from "./chart-template";
-import { displayDate, type CalendarDate } from "./date";
+import type { CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
+import { missingTaxRuleMessage } from "./food-tax";
 import { abs, sum, type Money } from "./money";
 import { exclusiveTaxAmount, inclusiveTaxAmount, resolveTaxRule, type TaxRateRule } from "./tax";
 import { getTaxCategory } from "./tax-categories";
@@ -47,10 +48,9 @@ export function lineTaxRate(
 }
 
 function missingRule(taxCategoryCode: string, date: CalendarDate, field?: string): LedgerError {
-  const name = getTaxCategory(taxCategoryCode)?.name ?? taxCategoryCode;
   return {
     code: "TAX_RULE_MISSING",
-    message: `税区分「${name}」の税率が ${displayDate(date)} に設定されていません。設定 › 税区分 で足してください`,
+    message: missingTaxRuleMessage(taxCategoryCode, date),
     ...(field ? { field } : {}),
   };
 }

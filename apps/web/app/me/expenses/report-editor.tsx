@@ -85,8 +85,10 @@ const RATE_LABELS: Record<(typeof EXPENSE_TAX_RATES)[number], string> = {
   "1": "1%（飲食料品）",
 };
 
+const FOOD_RATES = ["8", "1"] as const;
+
 /** The rate of food that stands beside 10% on a receipt of this date. */
-function foodRateOn(spentOn: string): "8" | "1" {
+function foodRateOn(spentOn: string): (typeof FOOD_RATES)[number] {
   return expenseTaxRateOn({ taxCategoryCode: "purchase_8r" }, spentOn) === "1" ? "1" : "8";
 }
 
@@ -536,27 +538,41 @@ export function ReportEditor({
     update({ distance, amount: distanceText(distance) });
   }
 
-  const full = reading?.rates?.find((rate) => rate.rate === 10);
-  const reduced = reading?.rates?.find((rate) => rate.rate === 8);
+  // A receipt read with several rates becomes a line of each at once: its total stays as it is.
+  const readRates = EXPENSE_TAX_RATES.flatMap((taxRate) => {
+    const rows = reading?.rates?.filter((row) => String(row.rate) === taxRate) ?? [];
+    return rows.length
+      ? [{ taxRate, amount: String(rows.reduce((sum, row) => sum + BigInt(row.amount), 0n)) }]
+      : [];
+  });
   const split =
-    full && reduced && reading?.rates?.length === 2 && line?.amount === reading.amount
-      ? { full, reduced }
-      : null;
-
-  const foodRate = foodRateOn(line?.spentOn ?? today);
+    readRates.length > 1 && !sharing.length && line?.amount === reading?.amount ? readRates : null;
+  // Otherwise the amount of one rate of food is written by hand beside the 10% line.
+  const readFood = readRates.filter((row) => FOOD_RATES.some((rate) => rate === row.taxRate));
+  const onReceipt = [line, ...sharing].map((row) => row?.taxRate);
+  const foodRate =
+    line?.taxRate !== "10" ||
+    (readRates.length > 0 && (!readFood.length || readRates.length === readFood.length))
+      ? undefined
+      : readFood.length
+        ? readFood.find((row) => !onReceipt.includes(row.taxRate))?.taxRate
+        : FOOD_RATES.some((rate) => onReceipt.includes(rate))
+          ? undefined
+          : foodRateOn(line.spentOn);
+  const splitCount = split ? split.length : foodRate ? 2 : 0;
 
   function splitRate() {
-    if (!line || withLine(line).length >= 30) return;
-    setLines(withLine(split ? { ...line, amount: split.full.amount } : line));
-    seq.current += 1;
-    setLine({
+    if (!line || !splitCount || withLine(line).length + splitCount > 31) return;
+    const part = (row: Pick<EditorLine, "taxRate" | "amount">): EditorLine => ({
       ...line,
-      key: seq.current,
-      amount: split ? split.reduced.amount : "",
-      taxRate: split ? "8" : foodRate,
+      ...row,
       taxOverride: undefined,
       touched: { ...line.touched, amount: true, taxRate: true },
     });
+    const rows = split ? split.map(part) : [line, part({ taxRate: foodRate!, amount: "" })];
+    const numbered = rows.map((row, index) => (index ? { ...row, key: (seq.current += 1) } : row));
+    setLines([...withLine(numbered[0]!), ...numbered.slice(1, -1)]);
+    setLine(numbered.at(-1)!);
     setLineChanged(true);
     setDirty(true);
     setLineError(null);
@@ -904,9 +920,7 @@ export function ReportEditor({
                       taxRate: fixedRate
                         ? nextRate
                         : wasFixed
-                          ? values?.taxRate === "8"
-                            ? "8"
-                            : nextRate
+                          ? values?.taxRate || nextRate
                           : line.touched?.taxRate || values?.taxRate
                             ? line.taxRate
                             : nextRate,
@@ -1034,20 +1048,20 @@ export function ReportEditor({
           ) : null}
           {!card &&
           kind &&
-          line.taxRate === "10" &&
+          splitCount > 0 &&
           !line.transport &&
           !line.distance &&
-          (line.receipt || line.documentId) &&
-          reading?.rates?.length !== 1 &&
-          !sharing.some((row) => row.taxRate === "8" || row.taxRate === "1") ? (
+          (line.receipt || line.documentId) ? (
             <Button
               type="button"
-              disabled={!!lineErrorFor(line) || withLine(line).length >= 30}
+              disabled={!!lineErrorFor(line) || withLine(line).length + splitCount > 31}
               onClick={splitRate}
             >
-              {split
-                ? `8% の ${yen(BigInt(split.reduced.amount))} 円を分ける`
-                : `${foodRate}% の金額を分ける`}
+              {split?.length === 2
+                ? `${split[1]!.taxRate}% の ${yen(BigInt(split[1]!.amount))} 円を分ける`
+                : split
+                  ? "税率ごとに分ける"
+                  : `${foodRate}% の金額を分ける`}
             </Button>
           ) : null}
           {asksRegistration ? (

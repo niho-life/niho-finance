@@ -1,6 +1,12 @@
 import type { ReceiptPdfData } from "@niho-finance/db";
+import {
+  computeInvoiceTotals,
+  invoiceRateLabel,
+  STANDARD_TAX_RATE_RULES,
+} from "@niho-finance/ledger";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
+import { withDocumentPdf } from "@/lib/documents/thumbnail";
 import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
 import { renderInvoicePdf } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
@@ -134,6 +140,76 @@ it("normalizes and embeds a PNG seal in invoices and receipts", async () => {
   for (const pdf of [invoicePdf, receiptPdf]) {
     expect(Buffer.from(pdf).toString("latin1")).toMatch(/\/Subtype\s+\/Image/);
   }
+}, 30_000);
+
+it("marks 8% and 1% alike on an invoice, and prints a tax of 0 yen", async () => {
+  const receipt = receiptData();
+  const line = (name: string, unitPrice: string, taxCategoryCode: string, reduced: boolean) => ({
+    kind: "amount" as const,
+    name,
+    quantity: "1",
+    unit: null,
+    unitPrice,
+    amount: BigInt(unitPrice),
+    taxCategoryCode,
+    date: null,
+    reduced,
+  });
+  const lines = [
+    line("架空の容器", "1000", "sales_10", false),
+    line("架空の新聞", "1000", "sales_8r", true),
+    line("架空の弁当", "99", "sales_1r", true),
+  ];
+  const totals = computeInvoiceTotals(
+    lines.map((item) => ({
+      quantity: 100n,
+      unitPrice: item.amount,
+      taxCategoryCode: item.taxCategoryCode,
+    })),
+    { pricesIncludeTax: false, issueDate: "2027-04-01", taxRules: STANDARD_TAX_RATE_RULES },
+  );
+  const pdf = await renderInvoicePdf({
+    docType: "invoice",
+    number: "INV-2027-0001",
+    status: "issued",
+    title: null,
+    issueDate: "2027-04-01",
+    dueDate: null,
+    pricesIncludeTax: false,
+    note: null,
+    paymentMethod: "bank_transfer",
+    issuer: { ...receipt.issuer, buildingName: null, contactName: null },
+    recipient: {
+      ...receipt.recipient,
+      honorific: "company",
+      partnerId: "fake-partner",
+      email: null,
+      partnerIsActive: true,
+    },
+    qualified: true,
+    lines,
+    rates: totals.rates.map((rate) => ({ ...rate, label: invoiceRateLabel(rate) })),
+    hasReducedRate: true,
+    total: totals.total,
+    voidReason: null,
+  });
+  const text = await withDocumentPdf(new Uint8Array(pdf), async (document) => {
+    const { items } = await (await document.getPage(1)).getTextContent();
+    return items
+      .map((item) => ("str" in item ? item.str : ""))
+      .join("")
+      .replaceAll(/\s/g, "");
+  });
+  expect(text).toContain("※は軽減税率の対象です");
+  for (const printed of [
+    "架空の弁当※",
+    "10%消費税100円",
+    "8%（軽減）消費税80円",
+    "1%（軽減）対象99円",
+    "1%（軽減）消費税0円",
+    "合計2,279円",
+  ])
+    expect(text).toContain(printed);
 }, 30_000);
 
 describe("receipt PDF (18 §15.2)", () => {

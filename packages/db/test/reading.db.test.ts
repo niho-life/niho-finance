@@ -76,7 +76,7 @@ function answer(fields: {
   documentType?: "receipt" | "invoice" | "other";
   currency?: string;
   description?: string | null;
-  rates?: { ratePercent: 10 | 8 | 0; amount: number; taxIncluded: boolean; taxAmount: null }[];
+  rates?: { ratePercent: 10 | 8 | 1 | 0; amount: number; taxIncluded: boolean; taxAmount: null }[];
 }): Record<string, unknown> {
   return {
     documentType: fields.documentType ?? "receipt",

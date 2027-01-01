@@ -174,6 +174,81 @@ it("discards a late result and splits only on request", async () => {
   ]);
 });
 
+const ofRates = (rates: readonly (readonly [10 | 8 | 1, string])[]): ReadingSummary => ({
+  ...read,
+  date: "2027-04-01",
+  amount: String(rates.reduce((sum, [, amount]) => sum + Number(amount), 0)),
+  rates: rates.map(([rate, amount]) => ({ rate, amount })),
+});
+const savedLines = () => JSON.parse(save.mock.calls[0]![0].get("lines") as string) as unknown;
+
+it.each(["10", "8"])("splits 10%%, 8%% and 1%% at once from a line at %s%%", async (from) => {
+  await user.upload(field("receipt"), photo("first"));
+  const three = ofRates([
+    [10, "1100"],
+    [8, "1080"],
+    [1, "1010"],
+  ]);
+  states.summaries.set("first", three);
+  act(() => states.notify?.(three));
+  render();
+  await user.selectOptions(field("kind"), "goods");
+  await user.selectOptions(field("rate"), from);
+  expect(field("amount").value).toBe("3190");
+  await user.click(button("税率ごとに分ける"));
+  expect(field("rate").value).toBe("1");
+  expect(host.textContent).not.toContain("分ける");
+  await user.click(button("下書きに保存"));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(savedLines()).toMatchObject([
+    { amount: "1100", taxRate: "10", documentId: "first" },
+    { amount: "1080", taxRate: "8", documentId: "first" },
+    { amount: "1010", taxRate: "1", documentId: "first" },
+  ]);
+});
+
+it("splits a receipt of 8% and 1% without leaving 10%, and only its whole amount", async () => {
+  await user.upload(field("receipt"), photo("first"));
+  const food = ofRates([
+    [8, "1080"],
+    [1, "1010"],
+  ]);
+  states.summaries.set("first", food);
+  act(() => states.notify?.(food));
+  render();
+  await user.selectOptions(field("kind"), "goods");
+  expect(field("rate").value).toBe("10");
+  await user.clear(field("amount"));
+  await user.type(field("amount"), "1080");
+  expect(host.textContent).not.toContain("分ける");
+  await user.clear(field("amount"));
+  await user.type(field("amount"), "2090");
+  await user.click(button("1% の 1,010 円を分ける"));
+  await user.click(button("下書きに保存"));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(savedLines()).toMatchObject([
+    { amount: "1080", taxRate: "8" },
+    { amount: "1010", taxRate: "1" },
+  ]);
+});
+
+it("takes the 1% read from a receipt, also after a kind without a rate", async () => {
+  await user.upload(field("receipt"), photo("first"));
+  const food: ReadingSummary = {
+    ...read,
+    date: "2027-04-01",
+    rates: [{ rate: 1, amount: "1320" }],
+  };
+  states.summaries.set("first", food);
+  act(() => states.notify?.(food));
+  render();
+  await user.selectOptions(field("kind"), "goods");
+  expect(field("rate").value).toBe("1");
+  await user.selectOptions(field("kind"), "outside");
+  await user.selectOptions(field("kind"), "goods");
+  expect(field("rate").value).toBe("1");
+});
+
 it("does not offer a split for a receipt with a single rate", async () => {
   await user.upload(field("receipt"), photo("first"));
   await user.selectOptions(field("kind"), "goods");
