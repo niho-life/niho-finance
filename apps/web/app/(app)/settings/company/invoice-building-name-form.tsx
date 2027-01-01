@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { describedBy, FormField, Input } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors } from "@/lib/action-types";
-import { saveInvoiceBuildingNameAction } from "../actions";
+import { saveInvoiceBuildingNameAction } from "../shared-actions";
 
 export function InvoiceBuildingNameForm({ initial }: { initial: string | null }) {
   const id = useId();

@@ -182,7 +182,11 @@ jobs:
           scripts/ci/upgrade.sh "${previous:-$BASE}"
 
   feature-app:
-    name: feature-app (attendance)
+    name: feature-app (${{ matrix.feature }})
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: [attendance, expenses, invoicing, payroll]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -194,7 +198,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
-            ! git diff --quiet "$BASE" HEAD -- ':(glob)**/features/**' ':(glob)**/package.json' \
+            ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ':(glob)**/features/**' ':(glob)**/package.json' \
               package-lock.json Dockerfile scripts/db packages/db/prisma packages/db/scripts/own-migrate.mjs \
               apps/web/scripts/own apps/web/samples apps/api/scripts ops/job-schedules.tsv \
               docs/integration/samples apps/web/lib/jobs apps/web/lib/sign-in packages/storage; then
@@ -208,9 +212,9 @@ jobs:
       - if: steps.changes.outputs.run == 'true'
         run: npm ci
       - if: steps.changes.outputs.run == 'true'
-        run: npm run features:build -- attendance
+        run: npm run features:build -- ${{ matrix.feature }}
       - if: steps.changes.outputs.run == 'true'
-        run: npm run features:verify -- attendance --docker
+        run: npm run features:verify -- ${{ matrix.feature }} ${{ matrix.feature == 'attendance' && '--docker' || '' }}
 
   smoke:
     name: smoke

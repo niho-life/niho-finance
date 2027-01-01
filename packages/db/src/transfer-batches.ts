@@ -1,4 +1,5 @@
-import { postedYearEndDelta } from "./year-end-self-service";
+import type { TransferCandidate } from "./transfer-types";
+import { features } from "./features";
 import {
   writeZenginTransfer,
   ZENGIN_TRANSFER_KINDS,
@@ -13,17 +14,10 @@ import { appendAuditLog, type Db } from "./audit";
 import { personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
-import { loadExpenseOverview } from "./expenses";
 import { newId } from "./ids";
-import { tradeOrigin } from "./trade-origin";
-import { listManualOpenTrades } from "./manual-trades";
 import { normalizeTransferKana, readPartnerBankAccount } from "./partner-directory";
-import { payableFeePreview } from "./payable-withholding";
-import { listPayables } from "./payables";
-import { getPayrollRun } from "./payroll";
-import { getBonusRun } from "./payroll-yearend";
 import { Prisma } from "./prisma";
-import { idField, optionalIdField, positiveYen, requiredDate } from "./schemas";
+import { idField, optionalIdField, positiveYen, requiredDate } from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 const holder = (length: number) =>
@@ -72,21 +66,6 @@ const batchInput = z.object({
 });
 export type TransferBatchInput = z.input<typeof batchInput>;
 
-interface TransferCandidate {
-  ref: string;
-  label: string;
-  title?: string;
-  dueOn: CalendarDate;
-  amount: bigint;
-  withholding?: bigint;
-  recipient: ZenginAccount | null;
-  claimantId?: string;
-  registrationId?: string;
-  gross?: bigint;
-  problem: string | null;
-  settingsHref: string;
-}
-
 const employeeBank = z.object({
   bankName: z.string(),
   bankBranch: z.string(),
@@ -104,7 +83,7 @@ const employeeBank = z.object({
 });
 
 const transferTarget = (id: string) => ({ id, field: "transfer_batch" as const });
-const employeeSettingsHref = (id: string) => `/payroll/employees/${encodeURIComponent(id)}`;
+export const employeeSettingsHref = (id: string) => `/payroll/employees/${encodeURIComponent(id)}`;
 function withZenginBankNames<T extends ZenginAccount>(account: T): T {
   const bank = banks[account.bankCode];
   const branch = bank?.branches[account.branchCode];
@@ -133,7 +112,7 @@ export function matchesTransferBankName(
   );
 }
 
-async function employeeTransferAccount(db: Db, employeeId: string | null) {
+export async function employeeTransferAccount(db: Db, employeeId: string | null) {
   if (!employeeId) return null;
   const profile = await db.employeeProfile.findUnique({
     where: { employeeId },
@@ -200,7 +179,7 @@ async function employeeTransferAccount(db: Db, employeeId: string | null) {
   }
 }
 
-async function partnerAccount(db: Db, id: string | null) {
+export async function partnerAccount(db: Db, id: string | null) {
   if (!id) return null;
   try {
     return await readPartnerBankAccount(db, id);
@@ -218,161 +197,17 @@ async function collectTransferCandidates(
   const today = todayInJapan();
   const selected = refs ? new Set(refs) : null;
   const has = (ref: string) => !selected || selected.has(ref);
-  if (kind !== "general") {
-    const run = runId
-      ? await (kind === "bonus" ? getBonusRun(db, runId) : getPayrollRun(db, runId))
-      : null;
-    if (!run) return [];
-    const rows = await Promise.all(
-      run.items.map(async (row) => {
-        const delta = await postedYearEndDelta(
-          db,
-          kind === "bonus" ? "bonus" : "monthly",
-          run.id,
-          row.employeeId,
-        );
-        return { row, amount: row.result.netPay - delta };
-      }),
-    );
-    const baseKind = kind === "bonus" ? "bonus" : "monthly";
-    const payouts = await db.payrollPayout.findMany({
-      where: { sourceKind: baseKind, sourceId: run.id, voidedAt: null },
-      select: { employeeIds: true, yearEndRefundEmployeeIds: true },
-    });
-    const paidEmployees = new Set(
-      payouts.flatMap(({ employeeIds }) =>
-        Array.isArray(employeeIds)
-          ? employeeIds.filter((id): id is string => typeof id === "string")
-          : [],
-      ),
-    );
-    const includedRefundEmployees = new Set(
-      payouts.flatMap(({ yearEndRefundEmployeeIds }) =>
-        Array.isArray(yearEndRefundEmployeeIds)
-          ? yearEndRefundEmployeeIds.filter((id): id is string => typeof id === "string")
-          : [],
-      ),
-    );
-    const candidates = await Promise.all(
-      rows
-        .filter(
-          ({ row, amount }) =>
-            amount > 0n &&
-            !paidEmployees.has(row.employeeId) &&
-            has(`${kind}:${run.id}:${row.employeeId}`),
-        )
-        .map(async ({ row, amount }) => ({
-          ref: `${kind}:${run.id}:${row.employeeId}`,
-          label: row.name,
-          dueOn: run.paymentDate,
-          amount,
-          recipient: await employeeTransferAccount(db, row.employeeId),
-          problem: null,
-          settingsHref: employeeSettingsHref(row.employeeId),
-        })),
-    );
-    const yearEnds = await db.payrollYearEnd.findMany({
-      where: {
-        employee: { payrollReady: true },
-        ...(kind === "bonus"
-          ? { settledBonusRunId: run.id }
-          : { settledRunId: run.id, settledBonusRunId: null }),
-        difference: { lt: 0n },
-        settlementEntry: { status: "posted" },
-      },
-      include: { employee: { select: { name: true } } },
-    });
-    for (const yearEnd of yearEnds) {
-      const paid = paidEmployees.has(yearEnd.employeeId);
-      const ref = `${kind}:${run.id}:${yearEnd.employeeId}:year-end:${yearEnd.id}`;
-      if (paid && !includedRefundEmployees.has(yearEnd.employeeId) && has(ref))
-        candidates.push({
-          ref,
-          label: `${yearEnd.employee.name} · 年末調整還付`,
-          dueOn: run.paymentDate,
-          amount: -yearEnd.difference,
-          recipient: await employeeTransferAccount(db, yearEnd.employeeId),
-          problem: null,
-          settingsHref: employeeSettingsHref(yearEnd.employeeId),
-        });
-    }
-    return candidates;
+  const sources = features
+    .flatMap((feature) => feature.transferSources ?? [])
+    .sort((a, b) => a.order - b.order);
+  const loaded = await Promise.all(
+    sources.map((source) => source.load({ db, kind, today, runId, has })),
+  );
+  const rows: TransferCandidate[] = [];
+  for (const read of loaded) {
+    if (read) rows.push(...(await read()));
   }
-  const [payables, manual, expense] = await Promise.all([
-    listPayables(db, { view: "due", status: "open" }, 1, { today, pageSize: 100_000 }),
-    listManualOpenTrades(db, "payable", { limit: 100_000 }),
-    loadExpenseOverview(db, { paymentsLimit: 1 }),
-  ]);
-  const payableRows = await Promise.all(
-    payables.rows
-      .filter((row) => has(`payable:${row.documentId}`))
-      .map(async (row) => {
-        const dueOn = row.dueDate ?? row.invoiceDate;
-        const fee = await payableFeePreview(
-          db,
-          row.registration.id,
-          row.amount,
-          row.remaining,
-          dueOn,
-        );
-        return {
-          ref: `payable:${row.documentId}`,
-          label: row.partnerName,
-          title: row.title,
-          registrationId: row.registration.id,
-          gross: row.remaining,
-          dueOn,
-          amount: fee?.net ?? row.remaining,
-          withholding: fee?.withheld ?? 0n,
-          recipient: await partnerAccount(db, row.partnerId),
-          problem: fee?.kind === "unknown" ? "源泉徴収を確かめる" : null,
-          settingsHref:
-            fee?.kind === "unknown"
-              ? `/payables/${row.documentId}#fee-withholding`
-              : `/settings/partners/${row.partnerId ?? ""}#partner-payment`,
-        };
-      }),
-  );
-  const manualRows = await Promise.all(
-    manual
-      .filter((row) => has(`manual:${row.id}`))
-      .map(async (row) => ({
-        ref: `manual:${row.id}`,
-        label: row.partner.name,
-        title: tradeOrigin(row).title,
-        dueOn: fromDbDate(row.dueDate),
-        amount: row.balance,
-        recipient: await partnerAccount(db, row.partnerId),
-        problem: null,
-        settingsHref: `/settings/partners/${row.partnerId}#partner-payment`,
-      })),
-  );
-  const claimRows = (
-    await Promise.all(
-      expense.unpaid.groups.map(async (group) => {
-        const claims = group.claims.filter((row) => has(`claim:${row.id}`));
-        if (!claims.length) return [];
-        const claimant = await db.user.findUnique({
-          where: { id: group.claimant.id },
-          select: { employeeId: true },
-        });
-        const recipient = await employeeTransferAccount(db, claimant?.employeeId ?? null);
-        return claims.map((row) => ({
-          ref: `claim:${row.id}`,
-          claimantId: group.claimant.id,
-          label: group.claimant.displayName,
-          dueOn: row.spentOn > today ? row.spentOn : today,
-          amount: row.amount,
-          recipient,
-          problem: null,
-          settingsHref: claimant?.employeeId
-            ? employeeSettingsHref(claimant.employeeId)
-            : "/settings/users",
-        }));
-      }),
-    )
-  ).flat();
-  return [...payableRows, ...manualRows, ...claimRows];
+  return rows;
 }
 
 function issue(row: TransferCandidate) {

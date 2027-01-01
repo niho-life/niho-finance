@@ -12,7 +12,7 @@ import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { getCompany, type CompanySettings, type FiscalYearSettings } from "./settings-read";
 import { type WriteOptions } from "./settings";
-import { idField } from "./schemas";
+import { idField } from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 type CompanyRegistration = Pick<

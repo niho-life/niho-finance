@@ -33,7 +33,7 @@ import {
   type SalesQuery,
 } from "@/lib/sales-query";
 import { detailHref, newInvoiceHref } from "../invoices/_components/list-query";
-import { DepositList } from "../receivables/deposit-list";
+import { features as appFeatures } from "@/features";
 import { DocumentCsvImport } from "./csv/import-sheet";
 import { newSaleReceiptHref, newStandaloneReceiptHref } from "./receipt-links";
 import { ReceiptPicker } from "./receipt-picker";
@@ -100,6 +100,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   if (params.type === "all") redirect(salesHref(query));
   const { type, queue, period, q, partner } = query;
   const { books } = await loadCompanyFeatures();
+  const DepositList = appFeatures.find((feature) => feature.DepositList)?.DepositList;
   const prisma = await db();
   const today = todayInJapan();
   const fiscal = await loadCurrentFiscalYear(prisma, today);
@@ -108,6 +109,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
     await Promise.all([
       type !== "recurring" && queue !== "active" && queue !== "paused"
         ? listSales(prisma, {
+            books,
             ...dates,
             type,
             queue,
@@ -119,7 +121,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           })
         : null,
       type === "recurring" ? listRecurringInvoices(prisma, { today }) : null,
-      query.registered
+      books && query.registered
         ? getManualOpenTrade(prisma, query.registered).then((row) => (row?.voidedAt ? null : row))
         : null,
       type === "receipt"
@@ -135,7 +137,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             orderBy: [{ issueDate: "desc" }, { id: "desc" }],
           })
         : [],
-      type === "receipt" ? listSaleReceiptCandidates(prisma, today) : [],
+      books && type === "receipt" ? listSaleReceiptCandidates(prisma, today) : [],
     ]);
   const matchingRecurring = (recurring?.rows ?? []).filter((row) => {
     if (partner && row.partnerId !== partner) return false;
@@ -247,7 +249,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           </Link>
         ))}
       </nav>
-      {registered?.direction === "receivable" ? (
+      {books && registered?.direction === "receivable" ? (
         <p role="status" className="mb-3 text-sm">
           入金予定を記録しました{" "}
           <Link
@@ -264,7 +266,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             title="入金明細"
             back={{ href: salesHref({ type, queue, period, q, partner }), label: "入金待ち" }}
           />
-          <DepositList prisma={prisma} query={query} />
+          {DepositList ? <DepositList prisma={prisma} query={query} /> : null}
         </>
       ) : (
         <>

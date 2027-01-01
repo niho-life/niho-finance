@@ -17,7 +17,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { PartnerDirectoryFields } from "./directory-fields";
 import type { getPartnerDirectory } from "@niho-finance/db";
-import { setPartnerActiveAction, updatePartnerAction } from "../actions";
+import { setPartnerActiveAction, updatePartnerAction } from "../shared-actions";
 
 const COLUMNS = {
   columns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)",

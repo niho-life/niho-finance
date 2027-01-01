@@ -12,6 +12,7 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { Prisma } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
+import { enabledFeatures, featureColumns } from "./company-features";
 
 const companyFields = {
   id: true,
@@ -37,7 +38,10 @@ const filingTypes = [
 ] as const;
 
 export function getLaborInsuranceSettings(db: Db) {
-  return db.company.findFirst({ orderBy: { createdAt: "asc" }, select: companyFields });
+  return db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { ...featureColumns, ...companyFields },
+  });
 }
 
 async function hires(db: Db) {
@@ -275,7 +279,7 @@ export function renewalApplies(year: number, startedOn: string | null) {
 export async function showLaborRenewals(db: Db, rows: readonly { ruleKey: string | null }[]) {
   if (!rows.some((row) => laborRenewalHref(row.ruleKey))) return false;
   const company = await getLaborInsuranceSettings(db);
-  return Boolean(company?.payrollEnabled && company.laborInsuranceNumber);
+  return Boolean(enabledFeatures(company).payroll && company?.laborInsuranceNumber);
 }
 
 export async function syncLaborRenewalDates(
@@ -289,7 +293,7 @@ export async function syncLaborRenewalDates(
     where: { fiscalYearId: null, ruleKey: { startsWith: RENEWAL_PREFIX } },
   });
   const years = new Set<number>();
-  if (company?.payrollEnabled && company.laborInsuranceNumber) {
+  if (enabledFeatures(company).payroll && company?.laborInsuranceNumber) {
     const today = todayInJapan();
     const current = Number(today.slice(0, 4)) - (today.slice(5, 7) < "04" ? 1 : 0);
     // A company that starts here after the due date has filed this year elsewhere.

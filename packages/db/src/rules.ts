@@ -48,7 +48,7 @@ import {
   ruleUpdateSchema,
   type RuleCreateInput,
   type RuleUpdateInput,
-} from "./schemas";
+} from "./schemas/statements";
 import { settlePendingLines, type AutoSettleResult } from "./statements";
 import { loadNihoAppStatementInfo } from "./niho-app-statements";
 import { runInTransaction, type Tx } from "./transaction";

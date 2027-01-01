@@ -36,7 +36,7 @@ import {
   type RecurringDirection,
   type RecurringItemCreateInput,
   type RecurringItemUpdateInput,
-} from "./schemas";
+} from "./schemas/recurring";
 import type { WriteOptions } from "./settings";
 import { runInTransaction, type Tx } from "./transaction";
 import { loadCorporateTaxEstimate } from "./year-end";

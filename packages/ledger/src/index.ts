@@ -24,9 +24,18 @@ export * from "./entry-template";
 export * from "./recurring";
 export * from "./recurring-invoice";
 export * from "./rule-types";
+export { normalizeText, descriptionKey, partnerNameKey } from "./description-key";
 export * from "./suggest";
 export * from "./statement-entry";
 export * from "./invoice-status";
+export {
+  QUANTITY_SCALE,
+  parseQuantity,
+  formatQuantity,
+  parseUnitPrice,
+  formatUnitPrice,
+  type UnitPrice,
+} from "./invoice-price";
 export * from "./invoice-math";
 export * from "./payable-audit";
 export * from "./payables";

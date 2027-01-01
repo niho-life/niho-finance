@@ -52,7 +52,7 @@ import {
   type CsvImportInput,
   type ParsedCsvImportInput,
   type WalletImporterInput,
-} from "./schemas";
+} from "./schemas/imports";
 import type { WriteOptions } from "./settings";
 import { runInTransaction, type Tx } from "./transaction";
 

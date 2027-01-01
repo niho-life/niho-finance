@@ -16,7 +16,7 @@ import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
 import { loadRuns } from "./payroll";
 import { getPayrollSettings } from "./payroll-settings-read";
-import { idField, nonNegativeYen, requiredText } from "./schemas";
+import { idField, nonNegativeYen, requiredText } from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 const yearField = z.number().int().min(1900).max(9998);

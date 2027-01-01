@@ -43,6 +43,9 @@ void test("web entries include shared routes once and only selected pages", () =
   }
   assert.ok(!files.some((file) => file.includes("/expenses/")));
   assert.throws(() => selectedFeatures(["../attendance"]));
+  const orders = "(app)/expenses/orders/[id]/payable/page.tsx";
+  assert.ok(!entries(selectedFeatures(["expenses"])).some((file) => file.endsWith(orders)));
+  assert.ok(entries(selectedFeatures(["invoicing"])).some((file) => file.endsWith(orders)));
 });
 
 void test("tests need all their imports and declared features", () => {

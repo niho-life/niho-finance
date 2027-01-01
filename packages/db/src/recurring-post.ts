@@ -47,7 +47,7 @@ import {
 } from "./entries";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { recurringPostSchema, type RecurringPostInput } from "./schemas";
+import { recurringPostSchema, type RecurringPostInput } from "./schemas/recurring";
 import { runInTransaction } from "./transaction";
 
 /** Occurrences of `today − 92 < date ≤ today` are due (§10.2); older ones go through 取引. */

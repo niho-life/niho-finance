@@ -20,6 +20,7 @@ import {
   type TaxRateRule,
 } from "@niho-finance/ledger";
 import Link from "next/link";
+import { useBooks } from "@/components/app-shell/books-context";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -169,6 +170,7 @@ export function PayableForm({
   const id = useId();
   const router = useRouter();
   const toast = useToast();
+  const books = useBooks();
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
   const [savingTerms, startSavingTerms] = useTransition();
@@ -569,9 +571,11 @@ export function PayableForm({
           required
           error={fieldError("partnerId")}
           help={
-            <Link href="/settings/partners" className="font-bold underline underline-offset-4">
-              取引先を追加
-            </Link>
+            books ? (
+              <Link href="/settings/partners" className="font-bold underline underline-offset-4">
+                取引先を追加
+              </Link>
+            ) : null
           }
         >
           <Select
@@ -903,7 +907,7 @@ export function PayableForm({
           {pending ? "登録中…" : "支払予定を登録"}
         </Button>
         <Link
-          href="/payables"
+          href={books ? "/payables" : "/expenses?queue=due"}
           className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
         >
           キャンセル

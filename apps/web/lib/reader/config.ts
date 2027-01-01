@@ -1,8 +1,9 @@
+import { getReader } from "./provider";
+export { getReader } from "./provider";
+export { getNtaLookup, ntaStatus, type NtaStatus } from "./registry";
 import { loadRootEnv } from "@niho-finance/db";
-import { createNtaLookupFromEnv, ntaConfig, type NtaLookup } from "@niho-finance/importers";
 import {
   createAnthropicReader,
-  createReader,
   readerConfig,
   type ReaderModel,
   type ReaderProvider,
@@ -23,15 +24,8 @@ export interface ReaderStatus {
   invalidReason: string | null;
 }
 
-export interface NtaStatus {
-  /** 照合する is shown and readings look up the registration number. */
-  enabled: boolean;
-}
-
 const globalForReader = globalThis as typeof globalThis & {
-  __nihoFinanceReader?: ReaderProvider;
   __nihoFinanceAutoReader?: ReaderProvider;
-  __nihoFinanceNtaLookup?: NtaLookup;
 };
 
 export function readerStatus(): ReaderStatus {
@@ -42,37 +36,6 @@ export function readerStatus(): ReaderStatus {
     return { enabled: false, model: null, invalidReason: config.reason };
   }
   return { enabled: false, model: null, invalidReason: null };
-}
-
-/**
- * The provider, one per process (like the document storage); `null` when reading is off or
- * misconfigured. A recorded provider whose file cannot be read throws its `ReaderError`.
- */
-export function getReader(): ReaderProvider | null {
-  const cached = globalForReader.__nihoFinanceReader;
-  if (cached) return cached;
-  loadRootEnv();
-  const reader = createReader(process.env);
-  if (reader) globalForReader.__nihoFinanceReader = reader;
-  return reader;
-}
-
-export function ntaStatus(): NtaStatus {
-  loadRootEnv();
-  return { enabled: ntaConfig(process.env).status === "on" };
-}
-
-/**
- * The registry lookup, one per process so that its 24-hour cache of answers and its interval
- * between requests hold across requests; `null` without the application ID.
- */
-export function getNtaLookup(): NtaLookup | null {
-  const cached = globalForReader.__nihoFinanceNtaLookup;
-  if (cached) return cached;
-  loadRootEnv();
-  const lookup = createNtaLookupFromEnv(process.env);
-  if (lookup) globalForReader.__nihoFinanceNtaLookup = lookup;
-  return lookup;
 }
 
 export function getAutoReader(): ReaderProvider | null {

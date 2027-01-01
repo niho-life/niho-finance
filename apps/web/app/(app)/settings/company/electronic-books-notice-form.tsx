@@ -6,18 +6,20 @@ import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { InfoButton } from "@/components/ui/info-button";
 import { useToast } from "@/components/ui/toast";
-import { saveElectronicBooksNoticeAction } from "../actions";
+import type { ActionResult } from "@/lib/action-types";
 
 export function ElectronicBooksNoticeForm({
+  action,
   filedOn,
   optedOut,
 }: {
+  action: (form: FormData) => Promise<ActionResult>;
   filedOn: string | null;
   optedOut: boolean;
 }) {
   const [status, setStatus] = useState(filedOn ? "filed" : optedOut ? "opted-out" : "pending");
   const toast = useToast();
-  const { onSubmit, pending, error } = useFormSubmit(saveElectronicBooksNoticeAction, {
+  const { onSubmit, pending, error } = useFormSubmit(action, {
     reset: false,
     onSuccess: () => toast("届出の状態を保存しました"),
   });

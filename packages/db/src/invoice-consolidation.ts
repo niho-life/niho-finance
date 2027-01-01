@@ -11,7 +11,7 @@ import {
 } from "./invoices";
 import { assertInvoiceBillingCapacity, loadBillingCapacity } from "./invoice-billing";
 import type { ActorOptions } from "./journal";
-import { invoiceDraftSchema, type InvoiceDocumentLineFormInput } from "./schemas";
+import { invoiceDraftSchema, type InvoiceDocumentLineFormInput } from "./schemas/invoicing";
 import { runInTransaction } from "./transaction";
 
 export async function createConsolidatedInvoice(

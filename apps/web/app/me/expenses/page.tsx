@@ -26,7 +26,7 @@ import { ApplicationSheet } from "./application-sheet";
 import { selfExpenseClaimAction } from "@/lib/expense-claim-action";
 import { NewExpenseReportForm } from "./new-report";
 import { ReportDetail } from "./report-detail";
-import { hasIssueRequestEntry } from "../issue-requests/entry";
+import { features as appFeatures } from "@/features";
 
 export const metadata = { title: "申請" };
 
@@ -61,7 +61,8 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           query.request === "new" ? "invoice" : "reimbursement",
         )
       : null,
-    hasIssueRequestEntry(user.id),
+    appFeatures.find((feature) => feature.hasIssueRequestEntry)?.hasIssueRequestEntry?.(user.id) ??
+      false,
     copyId ? getExpenseReport(prisma, copyId, user) : null,
     user.employeeId
       ? prisma.employee.findUnique({
@@ -80,7 +81,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   const claimAction = selfExpenseClaimAction({
     employeeKind: linkedEmployee?.kind,
     role: user.role,
-    ownerWalletId: ownerWallet?.id ?? null,
+    ownerWalletId: features.books ? (ownerWallet?.id ?? null) : null,
   });
   if (
     (reportId && !report) ||

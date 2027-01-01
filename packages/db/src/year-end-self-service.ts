@@ -15,13 +15,8 @@ import type { ActorOptions } from "./journal";
 import { queueNotification } from "./notifications";
 import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
 import type { YearEndSubmission } from "./prisma";
-import {
-  idField,
-  normalizeUserEmail,
-  requiredDate,
-  requiredText,
-  yearEndDeclarationSchema,
-} from "./schemas";
+import { idField, normalizeUserEmail, requiredDate, requiredText } from "./schemas/fields";
+import { yearEndDeclarationSchema } from "./schemas/payroll";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const yearInput = z.number().int().min(2000).max(2100);

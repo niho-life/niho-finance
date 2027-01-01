@@ -113,10 +113,12 @@ export function ProfileChangeFields({
   save,
   searchBank,
   employee = false,
+  bankOnly = false,
 }: {
   save: (form: FormData) => Promise<ActionResult<void>>;
   searchBank: SearchBank;
   employee?: boolean;
+  bankOnly?: boolean;
 }) {
   const prefix = useId();
   const [open, setOpen] = useState(false);
@@ -139,7 +141,7 @@ export function ProfileChangeFields({
           setOpen(true);
         }}
       >
-        {employee ? "変更を届ける" : "登録情報を変更する"}
+        {employee ? "変更を届ける" : bankOnly ? "振込先を設定する" : "登録情報を変更する"}
       </Button>
       <Sheet
         open={open}
@@ -166,25 +168,29 @@ export function ProfileChangeFields({
             });
           }}
         >
-          <FormField label="変更する項目" htmlFor={`${prefix}-kind`}>
-            <Select
-              id={`${prefix}-kind`}
-              name="kind"
-              value={kind}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "bank" || value === "name" || value === "address") {
-                  setKind(value);
-                  setBank(null);
-                  setBranch(null);
-                }
-              }}
-            >
-              <option value="bank">振込先</option>
-              <option value="address">住所</option>
-              <option value="name">氏名</option>
-            </Select>
-          </FormField>
+          {bankOnly ? (
+            <input type="hidden" name="kind" value="bank" />
+          ) : (
+            <FormField label="変更する項目" htmlFor={`${prefix}-kind`}>
+              <Select
+                id={`${prefix}-kind`}
+                name="kind"
+                value={kind}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "bank" || value === "name" || value === "address") {
+                    setKind(value);
+                    setBank(null);
+                    setBranch(null);
+                  }
+                }}
+              >
+                <option value="bank">振込先</option>
+                <option value="address">住所</option>
+                <option value="name">氏名</option>
+              </Select>
+            </FormField>
+          )}
           {kind === "bank" ? (
             <>
               <CodeSearch

@@ -77,7 +77,7 @@ import {
   type FixedAssetUpdateInput,
   type FixedAssetVoidInput,
   type PropertyTaxMunicipalityInput,
-} from "./schemas";
+} from "./schemas/closing";
 import { listAccounts } from "./settings";
 import { requireCompanyRow } from "./settings-read";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";

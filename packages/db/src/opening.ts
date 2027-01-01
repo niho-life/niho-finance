@@ -1,3 +1,5 @@
+import type { OpeningPreview, OpeningPreviewEntry } from "./opening-preview";
+export type { OpeningPreview, OpeningPreviewLine, OpeningPreviewEntry } from "./opening-preview";
 /**
  * Opening entries of the setup (10-settings-and-setup §3 Step 5, 02-accounting-rules §4.1):
  * the capital paid in, the incorporation costs (創立費) and the costs until the opening (開業費),
@@ -23,7 +25,7 @@ import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type StoredJournalEntry } from "./journal";
-import { openingInputSchema, type OpeningInput, type ParsedOpeningInput } from "./schemas";
+import { openingInputSchema, type OpeningInput, type ParsedOpeningInput } from "./schemas/entries";
 import { requireCompanyRow } from "./settings-read";
 import { runInTransaction } from "./transaction";
 
@@ -304,30 +306,6 @@ export async function loadOpeningContext(db: Db): Promise<OpeningContext> {
     accountLabels,
     subAccountLabels,
   };
-}
-
-export interface OpeningPreviewLine {
-  side: Side;
-  accountCode: string;
-  accountName: string;
-  subAccountName: string | null;
-  amount: Money;
-  taxCategoryCode: string;
-  description: string | null;
-}
-
-export interface OpeningPreviewEntry {
-  /** Set once posted. */
-  no: number | null;
-  entryDate: CalendarDate;
-  description: string;
-  lines: OpeningPreviewLine[];
-}
-
-export interface OpeningPreview {
-  entries: OpeningPreviewEntry[];
-  debitTotal: Money;
-  creditTotal: Money;
 }
 
 function summarize(entries: OpeningPreviewEntry[]): OpeningPreview {

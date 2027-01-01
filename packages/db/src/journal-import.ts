@@ -53,10 +53,9 @@ import { toFiscalYearContext } from "./fiscal-year-read";
 import {
   accountCreateSchema,
   partnerCreateSchema,
-  requiredDate,
-  requiredText,
   subAccountCreateSchema,
-} from "./schemas";
+} from "./schemas/settings";
+import { requiredDate, requiredText } from "./schemas/fields";
 import { createAccount, createPartner, createSubAccount } from "./settings";
 import { requireCompanyRow } from "./settings-read";
 import { loadTaxRules } from "./tax-rules";

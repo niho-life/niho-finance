@@ -34,7 +34,7 @@ import { listFiscalYears } from "./settings-read";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./tax-rules";
-import { optionalInvoiceRegistrationNumber } from "./schemas";
+import { optionalInvoiceRegistrationNumber } from "./schemas/fields";
 import { listExpenseItems, expenseItemMapping, expenseItemTaxOn } from "./expense-items";
 import { expenseReportHistory } from "./expense-report-history";
 import { assertExpenseClaimantMaySubmit, submitExpenseClaim, voidExpenseClaim } from "./expenses";

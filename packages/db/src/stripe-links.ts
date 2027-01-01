@@ -33,12 +33,12 @@ import {
   type ImportOptions,
   type ImportOutcome,
 } from "./imports";
+import { idField } from "./schemas/fields";
 import {
-  idField,
   STRIPE_KEY_NAME_PATTERN,
   stripeAccountLinkInputSchema,
   type StripeAccountLinkInput,
-} from "./schemas";
+} from "./schemas/imports";
 import type { WriteOptions } from "./settings";
 import { runInTransaction } from "./transaction";
 

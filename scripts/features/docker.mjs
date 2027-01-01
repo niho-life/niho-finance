@@ -1,13 +1,22 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, promisify } from "node:util";
 import { exportImage } from "./image.mjs";
 
-const project = "attendance" + process.pid;
+const feature = process.argv[2] ?? "attendance";
+const { start, title } =
+  {
+    attendance: { start: "/attendance", title: "勤怠" },
+    expenses: { start: "/expenses", title: "経費・支払" },
+    invoicing: { start: "/sales", title: "売上・請求" },
+    payroll: { start: "/payroll", title: "給与" },
+  }[feature] ?? {};
+assert.ok(start, "Unknown feature");
+const project = feature + process.pid;
 const env = {
   ...process.env,
   COMPOSE_PROJECT_NAME: project,
@@ -93,19 +102,22 @@ async function rebuild(expectFailure = false) {
   assert.equal(await task, !expectFailure, "compose up");
 }
 
-function loadVersion(version) {
-  // Never replace a real release tag in the developer's image store.
-  const image = "niho-finance-attendance:" + version + "." + process.pid;
+// Never replace a real release tag in the developer's image store.
+function nameImage(version) {
+  const image = "niho-finance-" + feature + ":" + version + "." + process.pid;
   const yaml = read("compose.yaml");
-  assert.match(yaml, /image: "niho-finance-attendance:/);
-  writeFileSync(
-    "compose.yaml",
-    yaml.replace(/image: "niho-finance-attendance:[^"]+"/, 'image: "' + image + '"'),
-  );
+  const current = /image: "niho-finance-[^"]+"/;
+  assert.match(yaml, current);
+  writeFileSync("compose.yaml", yaml.replace(current, 'image: "' + image + '"'));
+  tags.push(image);
+  return image;
+}
+
+function loadVersion(version) {
+  const image = nameImage(version);
   const file = exportImage(process.cwd(), image, arch, "../images", env);
   console.log("配布イメージ", image, "linux/" + arch);
   command(["load", "-i", file]);
-  tags.push(image);
   rmSync(file);
   return command(["image", "inspect", "--format", "{{.Id}}", image]);
 }
@@ -133,19 +145,17 @@ async function startLoaded(id, failure) {
   }
 }
 
-function report(loadedSamples) {
+function report(loadedSamples = 0) {
+  const peak = (rows, index) =>
+    rows.length ? Math.max(...rows.map((row) => row[index])).toFixed(1) : "";
   assert.ok(buildPeak > 0, "Missing BuildKit memory sample");
   const table = [];
   for (const [index, name] of [...services, "合計"].entries()) {
     table.push({
       対象: name,
       "起動直後 MiB": samples[0][index].toFixed(1),
-      "配布版の最大 MiB": Math.max(
-        ...samples.slice(0, loadedSamples).map((sample) => sample[index]),
-      ).toFixed(1),
-      "専用版の最大 MiB": Math.max(
-        ...samples.slice(loadedSamples).map((sample) => sample[index]),
-      ).toFixed(1),
+      "配布版の最大 MiB": peak(samples.slice(0, loadedSamples), index),
+      "作り直した版の最大 MiB": peak(samples.slice(loadedSamples), index),
     });
   }
   table.push({ 対象: "build 中の最大 MiB", "最大 MiB": buildPeak.toFixed(1) });
@@ -171,7 +181,7 @@ function report(loadedSamples) {
   console.table(table);
 }
 
-function http(path, headers = {}, body) {
+function http(path, headers = {}, body, method = body === undefined ? "GET" : "POST") {
   return new Promise((resolve, reject) => {
     const req = request(
       {
@@ -179,7 +189,7 @@ function http(path, headers = {}, body) {
         port: 443,
         servername: site,
         ca: read(".caddy/caddy/pki/authorities/local/root.crt"),
-        method: body === undefined ? "GET" : "POST",
+        method,
         path,
         headers: { host: site, ...headers },
         timeout: 20000,
@@ -192,6 +202,7 @@ function http(path, headers = {}, body) {
           resolve({
             status: res.statusCode,
             headers: res.headers,
+            bytes: Buffer.concat(chunks),
             text: Buffer.concat(chunks).toString(),
           }),
         );
@@ -241,6 +252,18 @@ function fixture(source) {
   );
 }
 
+function tick() {
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "--input-type=module",
+    "-e",
+    'import {tick} from "/releases/current/jobs.mjs"; if (!await tick(process.env.NIHO_FINANCE_JOB_TOKEN)) process.exitCode = 1;',
+  );
+}
+
 function register() {
   fixture(`
     import { writeFileSync } from "node:fs";
@@ -272,7 +295,7 @@ async function login(email) {
       origin: system,
       "content-type": "application/x-www-form-urlencoded",
     },
-    new URLSearchParams({ ticket, next: "/attendance" }).toString(),
+    new URLSearchParams({ ticket, next: start }).toString(),
   );
   assert.equal(result.status, 303);
   if (email !== owner) {
@@ -280,7 +303,7 @@ async function login(email) {
     for (const cookie of result.headers["set-cookie"] ?? []) assert.match(cookie, /=;.*Max-Age=0/i);
     return;
   }
-  assert.equal(result.headers.location, origin + "/attendance");
+  assert.equal(result.headers.location, origin + start);
   return result.headers["set-cookie"][0].split(";")[0];
 }
 
@@ -388,15 +411,7 @@ async function flow(key) {
   await action(cookie, review, "closeAction", [month, [{ id, version, replace: false }]]);
   // A background tick may already have claimed this slot in the disposable database.
   fixture('await book.scheduledJobSlot.deleteMany({ where: { jobName: "webhooks" } });');
-  compose(
-    "exec",
-    "-T",
-    "app",
-    "node",
-    "--input-type=module",
-    "-e",
-    'import {tick} from "/releases/current/jobs.mjs"; if (!await tick(process.env.NIHO_FINANCE_JOB_TOKEN)) process.exitCode = 1;',
-  );
+  tick();
   assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [{ month }] });
   const csv = await page("/attendance/export?kind=summary&month=" + month, cookie);
   assert.match(csv, /架空 花子/);
@@ -414,9 +429,51 @@ async function rejectMissingSettings(id) {
   assert.equal(compose("ps", "-q"), "");
 }
 
+async function checkEvidence(cookie) {
+  const bytes = Buffer.from("date,amount\n2026-12-01,1000\n");
+  const file = {
+    originalName: "sample.csv",
+    source: "upload",
+    mime: "text/csv",
+    byteSize: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  const post = async (path, body) => {
+    const result = await http(
+      path,
+      { cookie, origin, "content-type": "application/json" },
+      JSON.stringify(body),
+    );
+    assert.equal(result.status, 200, path);
+    return JSON.parse(result.text);
+  };
+  const upload = await post("/api/documents/prepare", file);
+  assert.equal(upload.kind, "upload");
+  assert.equal(upload.method, "PUT");
+  const target = new URL(upload.url, origin);
+  assert.equal(target.origin, origin);
+  assert.equal(target.pathname, "/api/documents/upload");
+  const sent = await http(
+    target.pathname + target.search,
+    { cookie, origin, ...upload.headers },
+    bytes,
+    upload.method,
+  );
+  assert.equal(sent.status, 200, "upload");
+  const saved = await post("/api/documents/complete", {
+    ...file,
+    key: upload.key,
+    mime: upload.mime,
+  });
+  assert.equal(saved.duplicate, false);
+  assert.ok(saved.documentId);
+  const result = await http(`/api/documents/${saved.documentId}/file`, { cookie });
+  assert.equal(result.status, 200, "file");
+  assert.deepEqual(result.bytes, bytes);
+}
+
 async function verify() {
-  const first = loadVersion("0.0");
-  await rejectMissingSettings(first);
+  const first = feature === "attendance" && loadVersion("0.0");
   const setup = [
     "run",
     "--rm",
@@ -434,7 +491,53 @@ async function verify() {
     "--system-url",
     system + "/start",
   ];
+  if (first) await rejectMissingSettings(first);
   compose(...setup);
+  writeFileSync("Caddyfile", read("Caddyfile").replace("{$SITE} {", "{$SITE} {\n tls internal"));
+  if (feature !== "attendance") {
+    nameImage("0.0");
+    await rebuild();
+    await ready();
+    sample();
+    const invoiceId = fixture(`
+      await db.registerFirstOwner(book, options.actor, options);
+      const company = await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
+      const today = db.todayInJapan();
+      await db.createFirstFiscalYear(book, { ...db.proposeExternalFiscalYear(company, today), consumptionTax: "exempt", accountingMethod: "tax_inclusive" }, options);
+      await book.$transaction(tx => db.ensureFiscalYears(tx, today));
+      await db.bootstrapStandardData(book, options);
+      await db.skipSetupStep(book, "wallets", options);
+      ${
+        feature === "invoicing"
+          ? `
+        const partner = await db.createPartner(book, { name: "架空取引先", kind: "customer" }, options);
+        const draft = await db.createInvoiceDraft(book, {
+          partnerId: partner.id, docType: "quote", title: "架空の品物", issueDate: today, pricesIncludeTax: false,
+          lines: [{ name: "品物", quantity: "1", unitPrice: "1000", taxCategoryCode: "sales_10" }],
+        }, options);
+        console.log(draft.id);
+      `
+          : ""
+      }
+    `);
+    const cookie = await login(owner);
+    const html = await page(start, cookie);
+    assert.ok(html.includes("<title>" + title), "Unexpected page: " + start);
+    if (feature === "expenses") {
+      await checkEvidence(cookie);
+    } else if (feature === "invoicing") {
+      const result = await http(`/invoices/${invoiceId}/pdf`, { cookie });
+      assert.equal(result.status, 200, "invoice PDF");
+      assert.match(result.headers["content-type"], /^application\/pdf/);
+      assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
+    } else {
+      assert.match(await page("/payroll/employees", cookie), /<title>従業員/);
+    }
+    tick();
+    sample();
+    report();
+    return;
+  }
   const config = settings();
   const contents = read(".env");
   writeFileSync(".env", contents.replace(/^NIHO_FINANCE_JOB_TOKEN=.*$/m, ""));
@@ -447,7 +550,6 @@ async function verify() {
   );
   compose("config", "--quiet");
   mkdirSync(".fixture", { mode: 0o700 });
-  writeFileSync("Caddyfile", read("Caddyfile").replace("{$SITE} {", "{$SITE} {\n tls internal"));
   const migrations = "packages/db/prisma/migrations";
   await startLoaded(first);
   compose(

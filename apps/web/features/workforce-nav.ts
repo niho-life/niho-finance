@@ -1,8 +1,9 @@
 import type { NavItem, NavFeatures, MoreGroup } from "@/components/app-shell/nav-paths";
+import { workforce } from "./destinations";
 const PAYROLL: NavItem = {
   key: "payroll",
   label: "給与",
-  href: "/payroll",
+  href: workforce.payroll,
   feature: "payroll",
 };
 function resolve<T extends NavItem | MoreGroup>(item: T, features: NavFeatures): readonly T[] {
@@ -18,11 +19,11 @@ function resolve<T extends NavItem | MoreGroup>(item: T, features: NavFeatures):
         : "給与"
       : "休暇";
   const paths = [
-    attendance && "/attendance",
-    payroll && "/payroll",
-    paidLeave && "/leave",
-    !payroll && "/employees",
-  ].filter((path): path is string => !!path);
+    attendance && workforce.attendance,
+    payroll && workforce.payroll,
+    paidLeave && workforce.paidLeave,
+    !payroll && workforce.employees,
+  ].filter((path) => !!path);
   const [href, ...match] = paths;
   const summary = [
     attendance && "勤務の確認",
@@ -47,6 +48,6 @@ export const workforceNav = {
     key: "payroll",
     feature: "payroll",
     label: "給与",
-    items: [{ label: "給与", href: "/payroll", summary: "給与の記録と支払" }],
+    items: [{ label: "給与", href: workforce.payroll, summary: "給与の記録と支払" }],
   },
 } as const;

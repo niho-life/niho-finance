@@ -1,7 +1,7 @@
 "use client";
-import { useState, useRef } from "react";
+import { useState, useRef, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ButtonLink } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { actionWorkHref } from "@/lib/action-center-view";
 import type { ActionDetailsProps } from "./page";
 import { ActionRow } from "./action-row";
@@ -14,9 +14,12 @@ export function CommonActions({
   query,
   nextPageItem,
   previousPageItem,
+  completeCalendarItem,
 }: ActionDetailsProps) {
   const router = useRouter();
   const [selected, setSelected] = useState(initialItem);
+  const [pending, startTransition] = useTransition();
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const rowRefs = useRef(new Map<string, HTMLLIElement>());
   if (!rows.length) return empty;
   return (
@@ -52,6 +55,7 @@ export function CommonActions({
             thisYear={thisYear}
             workHref={workHref}
             rememberReturn={rememberReturn}
+            issue={errors[item.key]}
             onKeyDown={(event) => {
               if (
                 event.target !== event.currentTarget ||
@@ -75,7 +79,22 @@ export function CommonActions({
           >
             <div />
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-              {workHref ? (
+              {!workHref && item.calendarId && completeCalendarItem ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={pending}
+                  onClick={() => {
+                    startTransition(async () => {
+                      const result = await completeCalendarItem(item.calendarId!);
+                      if (result.ok) router.refresh();
+                      else setErrors((previous) => ({ ...previous, [item.key]: result.error }));
+                    });
+                  }}
+                >
+                  {item.label}
+                </Button>
+              ) : workHref ? (
                 <ButtonLink
                   href={workHref}
                   onNavigate={rememberReturn}

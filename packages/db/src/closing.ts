@@ -43,12 +43,8 @@ import {
   type VoidJournalEntryResult,
 } from "./journal";
 import { toFiscalYearContext } from "./fiscal-year-read";
-import {
-  closeFiscalYearSchema,
-  yearEndTransitionSchema,
-  type CloseFiscalYearInput,
-  type YearEndTransitionInput,
-} from "./schemas";
+import { closeFiscalYearSchema, type CloseFiscalYearInput } from "./schemas/entries";
+import { yearEndTransitionSchema, type YearEndTransitionInput } from "./schemas/closing";
 import { runInTransaction, type Tx } from "./transaction";
 
 type ClosePeriod = Pick<FiscalYearContext, "startDate" | "endDate" | "lockedThrough">;

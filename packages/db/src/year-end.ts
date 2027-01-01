@@ -114,7 +114,7 @@ import {
   type YearEndCheckInput,
   type YearEndCheckKey,
   type YearEndVoidInput,
-} from "./schemas";
+} from "./schemas/closing";
 import { readLocalTax, readPreBookTax } from "./settings-read";
 import { runInTransaction, type Tx } from "./transaction";
 

@@ -8,6 +8,7 @@ import type { ReadingSummary } from "@/lib/documents/reading-wait";
 import { useReadingStates } from "@/lib/documents/use-reading-states";
 import { depositedRecordHref } from "@/lib/record-queue";
 import { ButtonLink } from "@/components/ui/button";
+import { useBooks } from "./books-context";
 
 export type DepositedFile = {
   id: string;
@@ -71,6 +72,7 @@ export function DepositedEvidence({
   /** The photo was cancelled (13 §4.2): the caller takes it off the list. */
   onDiscarded: (id: string) => void;
 }) {
+  const books = useBooks();
   const { summaries, timedOut } = useReadingStates(
     files.filter((file) => file.expense !== false).map(({ id }) => id),
   );
@@ -90,7 +92,9 @@ export function DepositedEvidence({
           <li key={file.id} className="flex min-h-11 items-center justify-between gap-2 py-1.5">
             <span className="min-w-0 break-all">
               <Link
-                href={`/documents/${file.id}?origin=actions`}
+                href={
+                  books ? `/documents/${file.id}?origin=actions` : `/api/documents/${file.id}/file`
+                }
                 onClick={onNavigate}
                 className="underline underline-offset-4"
               >
@@ -109,7 +113,7 @@ export function DepositedEvidence({
           </li>
         ))}
       </ul>
-      {targets.length && !saving ? (
+      {books && targets.length && !saving ? (
         <ButtonLink
           href={depositedRecordHref(targets.map(({ id }) => id))}
           onClick={onNavigate}

@@ -64,7 +64,7 @@ import {
   type DocumentUpdateInput,
   type DocumentVoidInput,
   type RecordsPolicyInput,
-} from "./schemas";
+} from "./schemas/documents";
 import { requireCompanyRow } from "./settings-read";
 import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";

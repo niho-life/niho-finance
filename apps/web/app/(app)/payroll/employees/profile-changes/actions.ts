@@ -49,7 +49,7 @@ export async function returnProfileChangeAction(id: string, reason: string) {
   return attempt(async () => {
     await returnProfileChange(getPrismaClient(), parseId(id), reason, await actor());
     revalidatePath("/payroll/employees/profile-changes");
-    revalidatePath("/payroll/action-center");
+    revalidatePath("/actions");
     revalidatePath("/me/profile");
     revalidatePath("/", "layout");
   });

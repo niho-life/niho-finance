@@ -1,3 +1,9 @@
+import { features } from "./index";
+import { listOpenPayables } from "../payables";
+import { loadClaims, payableActions, claimActions } from "./payment-actions";
+import { payableNotices } from "../payable-notices";
+import { payableTransfers } from "../payable-transfers";
+import { expenseTransfers } from "../expense-transfers";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import {
@@ -6,13 +12,19 @@ import {
   expenseReportLines,
   isExpenseDateClosed,
 } from "../expense-reports";
-import { fromDbDate, todayInJapan } from "../dates";
+import { fromDbDate, toDbDate, todayInJapan } from "../dates";
+import { addDays } from "@niho-finance/ledger";
 import type { ActionItem } from "../action-center";
 import type { Feature } from "./types";
 import { accountingSetup } from "./accounting-setup";
 import { listPayablesForCashflow } from "../payables";
 import { listManualOpenTrades } from "../manual-trades";
+import { listServiceContractActions } from "../service-contracts";
+import { serviceContractCalendarHref, NOTICE_CALENDAR_PREFIX } from "../contract-calendar";
+import { DEADLINE_WINDOW_DAYS } from "../deadline-window";
 export const expenses: Feature = {
+  payableNotices,
+  transferSources: [payableTransfers, expenseTransfers],
   keys: ["payables", "expenseRequests", "preapproval"],
   async *actions(db, today, options) {
     if (options.commentRole === "viewer") return;
@@ -153,7 +165,56 @@ export const expenses: Feature = {
         });
     }
 
+    const withoutBooks = !features.some((feature) => feature.statements);
+    const contractActions = withoutBooks
+      ? (await listServiceContractActions(db, today)).map((item) => ({
+          ...item,
+          href: `${item.href}/notice`,
+        }))
+      : [];
+    if (withoutBooks) {
+      const [payables, claims] = await Promise.all([listOpenPayables(db, today), loadClaims(db)]);
+      const outgoing = new Set<string>();
+      items.push(
+        ...(await payableActions(db, payables, outgoing)),
+        ...claimActions(claims, outgoing),
+        ...contractActions,
+      );
+    }
     yield items;
+    if (withoutBooks) {
+      const actionableContracts = new Set(
+        contractActions.map((item) => item.href.replace(/\/notice$/, "")),
+      );
+      const deadlines = await db.calendarItem.findMany({
+        where: {
+          completedAt: null,
+          fiscalYearId: null,
+          ruleKey: { startsWith: NOTICE_CALENDAR_PREFIX },
+          dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) },
+        },
+        select: { id: true, title: true, note: true, dueDate: true, ruleKey: true },
+      });
+      yield deadlines.flatMap((item) => {
+        const href = serviceContractCalendarHref(item.ruleKey);
+        if (!href || actionableContracts.has(href.split("#")[0]!)) return [];
+        const dueDate = fromDbDate(item.dueDate);
+        return [
+          {
+            key: `deadline:${item.id}`,
+            kind: "deadline" as const,
+            category: "deadline" as const,
+            date: dueDate,
+            dueDate,
+            title: item.title,
+            detail: item.note,
+            status: "未完了",
+            label: "契約を開く",
+            href: `${href.split("#")[0]}/notice`,
+          },
+        ];
+      });
+    }
   },
   setup: accountingSetup,
   seed: seedAccounting,

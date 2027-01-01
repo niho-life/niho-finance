@@ -14,7 +14,7 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { stableJson } from "./invoices";
+import { stableJson } from "./stable-json";
 import {
   getLaborInsuranceSettings,
   laborStart,
@@ -29,6 +29,7 @@ import { toStoredBonusRun } from "./payroll-yearend";
 import { loadPriorPay } from "./prior-pay";
 import { lockSettings, runInTransaction } from "./transaction";
 import type { LaborInsuranceYear } from "./prisma";
+import { enabledFeatures } from "./company-features";
 
 export const NOT_APPLICABLE = "労働保険が成立した年度の年度更新はありません";
 
@@ -250,7 +251,7 @@ function digest(value: unknown) {
 export async function loadLaborRenewal(db: Db, year: number) {
   yearField.parse(year);
   const company = await getLaborInsuranceSettings(db);
-  if (!company?.payrollEnabled || !company.laborInsuranceNumber)
+  if (!enabledFeatures(company).payroll || !company?.laborInsuranceNumber)
     throw new SettingsError("給与の機能と労働保険番号を確認してください");
   const [settings, startedOn, saved, previous, allWages] = await Promise.all([
     getPayrollSettings(db),
@@ -438,7 +439,7 @@ export async function saveLaborRenewal(
 
 export async function savedLaborYear(db: Db, year: number, version: number) {
   const company = await getLaborInsuranceSettings(db);
-  if (!company?.payrollEnabled || !company.laborInsuranceNumber)
+  if (!enabledFeatures(company).payroll || !company?.laborInsuranceNumber)
     throw new SettingsError("給与の機能と労働保険番号を確認してください");
   const row = await latest(db, year);
   if (!row || row.version !== version)

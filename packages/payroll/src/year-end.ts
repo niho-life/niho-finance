@@ -2,7 +2,8 @@ import { formatYen, type CalendarDate, type Money } from "@niho-finance/ledger";
 import { PayrollInputError, type PayrollInputIssue } from "./errors";
 import { add, ceilToYen, floorToYen, mul, ratio } from "./rational";
 import { findYearEndTable } from "./registry";
-import { PAYROLL_SUB_ACCOUNTS, type PayrollEntryPlan, type PayrollLineTarget } from "./run";
+import { PAYROLL_SUB_ACCOUNTS } from "./sub-accounts";
+import type { PayrollEntryPlan, PayrollLineTarget } from "./run";
 import { tableRef, type TableRef, type YearEndFormulaBracket, type YearEndTable } from "./tables";
 
 /**

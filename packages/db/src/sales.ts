@@ -14,11 +14,12 @@ import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { balanceOf, invoicesWhere, readRecipientSnapshot } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
-import type { InvoiceStatusFilter } from "./schemas";
+import type { InvoiceStatusFilter } from "./schemas/invoicing";
 
 export type SalesType = InvoiceDocType | "receipt" | "all";
 
 interface SalesFilters {
+  books?: boolean;
   queue: SalesQueue;
   type: SalesType;
   from?: CalendarDate;
@@ -203,7 +204,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
           },
         })
       : [],
-    !legacyStatus && (type === "all" || type === "invoice")
+    filters.books !== false && !legacyStatus && (type === "all" || type === "invoice")
       ? listManualOpenTrades(db, "receivable", { status: "all", partnerId: partner })
       : [],
   ]);

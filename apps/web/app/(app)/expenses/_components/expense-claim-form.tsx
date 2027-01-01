@@ -35,7 +35,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
-import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { formLevelErrors, withoutFieldErrors, type ActionError } from "@/lib/action-types";
 import { expenseTaxCategory, selectedEvidenceTax, type TaxSource } from "@/lib/evidence-tax";
 import { entryNo, formatYenDisplay } from "@/lib/format";
 import { accountFromReading, lateReadingPatch, type ReadingField } from "@/lib/late-reading";
@@ -309,6 +309,7 @@ export function ExpenseClaimForm({
         ? { ...draft, accountId: "" }
         : draft;
     setDraft(withDefaults({ ...base, ...patch }, nextEdited, nextTaxSource, nextSuggestion));
+    setError((current) => withoutFieldErrors(current, Object.keys(patch)));
   }
 
   /** A change typed or chosen by the person. */

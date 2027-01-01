@@ -4,6 +4,7 @@ import Link from "next/link";
 import { PageHeader, type PageHeaderProps } from "@/components/ui/page-header";
 
 import { features as declarations } from "@/features";
+import { workforce } from "@/features/destinations";
 export async function WorkforceHeader({
   section,
   ...header
@@ -61,11 +62,13 @@ export function workforceSections(
   const payroll = declarations.find((feature) => feature.nav?.payroll)?.nav?.payroll;
   const showPayroll = features.payroll && payrollDetail && !!payroll;
   const sections = [
-    ...(features.attendance ? [{ key: "attendance", href: "/attendance", label: "勤怠" }] : []),
-    ...(features.paidLeave ? [{ key: "leave", href: "/leave", label: "休暇" }] : []),
+    ...(features.attendance
+      ? [{ key: "attendance", href: workforce.attendance, label: "勤怠" }]
+      : []),
+    ...(features.paidLeave ? [{ key: "leave", href: workforce.paidLeave, label: "休暇" }] : []),
     ...(showPayroll ? (payroll?.sections ?? []) : []),
     ...(!features.payroll && (features.attendance || features.paidLeave)
-      ? [{ key: "employees", href: "/employees", label: "従業員" }]
+      ? [{ key: "employees", href: workforce.employees, label: "従業員" }]
       : []),
   ];
   return { sections, showPayroll, payroll };

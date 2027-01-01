@@ -8,7 +8,7 @@ import { lockInvoice } from "./invoices";
 import type { ActorOptions } from "./journal";
 import type { DocumentMailSchedule } from "./prisma";
 import { lockReceipt } from "./receipts";
-import type { invoiceMailSchema } from "./schemas";
+import type { invoiceMailSchema } from "./schemas/invoicing";
 import { runInTransaction, type Tx } from "./transaction";
 
 const HALF_HOUR = 30 * 60 * 1000;

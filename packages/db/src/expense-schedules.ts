@@ -32,7 +32,7 @@ import {
   type StoredJournalEntry,
 } from "./journal";
 import type { FiscalYear } from "./prisma";
-import { expenseScheduleSchema } from "./schemas";
+import { expenseScheduleSchema } from "./schemas/schedules";
 import { loadTaxRules } from "./tax-rules";
 import { runInTransaction, type Tx } from "./transaction";
 

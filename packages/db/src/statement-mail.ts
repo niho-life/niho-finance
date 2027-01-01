@@ -2,7 +2,7 @@ import { sha256Hex } from "@niho-finance/importers";
 import type { Db } from "./audit";
 import { attachImportBatchDocument } from "./documents";
 import { lockCsvImport, type ImportOptions } from "./imports";
-import { MAX_CSV_FILE_BYTES } from "./schemas";
+import { MAX_CSV_FILE_BYTES } from "./schemas/imports";
 import { inspectStatementFile, intakeStatementFile } from "./statement-intake";
 import { runInTransaction } from "./transaction";
 

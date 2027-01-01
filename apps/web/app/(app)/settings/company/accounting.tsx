@@ -1,5 +1,5 @@
+import { features } from "@/features";
 import { isFoundingYear } from "@niho-finance/ledger";
-import { FilingShareholdersForm } from "../../closing/_filing/filing-form";
 import { WORKERS_COMPENSATION_INDUSTRIES } from "@niho-finance/payroll";
 import { LaborInsuranceForm } from "./labor-insurance-form";
 import {
@@ -7,35 +7,51 @@ import {
   getLaborInsuranceSettings,
   listFiscalYears,
   todayInJapan,
-  loadFilingShareholders,
 } from "@niho-finance/db";
 
 import { CompanyForm } from "@/components/settings/company-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { toCompanyFormValues } from "@/lib/form-values";
-import { FirstMonthGuideSetting } from "@/app/(app)/_components/first-month-guide-setting";
 import { ExternalTaxForm } from "@/components/settings/external-tax-form";
-import { saveExternalTax } from "../actions";
-import { saveCompanyAction } from "../actions";
-import { LocalTaxForm } from "./local-tax-form";
+import { updateCompanyTax } from "../external-tax";
+import { authorizeAction } from "@/lib/authz";
+import type { ActionResult } from "@/lib/action-types";
+import { requireBooks } from "@/lib/books-guard";
+import { recordNotice } from "../electronic-books-notice";
+import { saveCompanyAction } from "../features/actions";
 import { ElectronicBooksNoticeForm } from "./electronic-books-notice-form";
 import { InvoiceBuildingNameForm } from "./invoice-building-name-form";
 
 /** 設定 › 事業所: company details and the line printed beneath the issuer's address (10 §4.1). */
 export async function AccountingCompanySettings() {
-  const prisma = await db();
+  async function saveExternalTax(form: FormData): Promise<ActionResult> {
+    "use server";
+    const denied = await authorizeAction("owner");
+    if (denied) return denied;
+    return updateCompanyTax(form);
+  }
+  async function saveElectronicBooksNoticeAction(formData: FormData): Promise<ActionResult> {
+    "use server";
+    const denied = await authorizeAction("owner");
+    if (denied) return denied;
+    await requireBooks();
+    return recordNotice(formData);
+  }
+  const client = await db();
   const { books } = await loadCompanyFeatures();
-  const company = await getCompany(prisma);
+  const company = await getCompany(client);
   const [fiscalYears, labor] = await Promise.all([
-    listFiscalYears(prisma),
-    getLaborInsuranceSettings(prisma),
+    listFiscalYears(client),
+    getLaborInsuranceSettings(client),
   ]);
   const today = todayInJapan();
   const current =
     fiscalYears.find((y) => y.startDate <= today && today <= y.endDate) ?? fiscalYears.at(-1);
   const initial = toCompanyFormValues(company);
-  const shareholders = await loadFilingShareholders(prisma);
+  const bookSettings = await features
+    .find((feature) => feature.companyBookSettings)
+    ?.companyBookSettings?.(client, company);
   return (
     <>
       <PageHeader title="事業所" back={{ href: "/settings", label: "設定" }} />
@@ -72,21 +88,22 @@ export async function AccountingCompanySettings() {
       </section>
       {books && company ? (
         <>
-          <LocalTaxForm initial={company.localTax} />
+          {bookSettings?.localTax}
           <ElectronicBooksNoticeForm
+            action={saveElectronicBooksNoticeAction}
             key={`${company.electronicBooksNoticeFiledOn}-${company.electronicBooksNoticeOptedOut}`}
             filedOn={company.electronicBooksNoticeFiledOn}
             optedOut={company.electronicBooksNoticeOptedOut}
           />
         </>
       ) : null}
-      {books ? <FilingShareholdersForm shareholders={shareholders} /> : null}
+      {books ? bookSettings?.filing : null}
       {labor ? (
         <section className="mt-5 border-t border-border py-5">
           <LaborInsuranceForm initial={labor} industries={WORKERS_COMPENSATION_INDUSTRIES} />
         </section>
       ) : null}
-      {books ? <FirstMonthGuideSetting /> : null}
+      {books ? bookSettings?.guide : null}
     </>
   );
 }

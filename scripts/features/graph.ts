@@ -69,7 +69,8 @@ export function walker(entries: readonly string[], options: ClosureOptions) {
             compilerOptions,
             ts.sys,
           ).resolvedModule;
-          if (!module && feature === "journal-export" && file.includes("/api/")) continue;
+          if (!module && feature === "journal-export" && file === resolve(base, registries[0]!))
+            continue;
           if (!module) throw new Error(`Missing feature ${feature} in ${dirname(file)}`);
           add(module.resolvedFileName);
         }

@@ -1,4 +1,5 @@
 import { features } from "@/features";
+import { notifications } from "@/features/destinations";
 import {
   deliverChatNotifications,
   claimNotificationDelivery,
@@ -43,6 +44,29 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   comment_received: "帳簿へのコメント",
 };
 
+function notificationTarget(
+  kind: Delivery["kind"],
+  single: string | null | undefined,
+  paymentRequest: boolean,
+) {
+  const { common, attendance, expenses, invoicing, payroll } = notifications;
+  if (kind.startsWith("leave_request_")) return single ? attendance.leaveDetail : attendance.leave;
+  if (kind.startsWith("attendance_correction_"))
+    return single ? attendance.correction : attendance.attendance;
+  if (kind === "onboarding_requested" || kind === "onboarding_returned") return payroll.onboarding;
+  if (kind === "user_invited") return common.home;
+  if (paymentRequest) return single ? expenses.payment : expenses.expenses;
+  if (kind.startsWith("preapproval_") && single) return expenses.preapproval;
+  if (kind.startsWith("document_approval_")) return single ? invoicing.issue : invoicing.issues;
+  if (kind === "payroll_published" || kind === "payroll_adjusted")
+    return single ? payroll.payslip : payroll.payslips;
+  if (kind === "year_end_requested") return payroll.yearEnd;
+  if (kind === "labor_notice_issued") return payroll.terms;
+  if (kind === "employee_profile_returned") return common.profile;
+  if (kind === "comment_received") return common.actions;
+  return single ? expenses.expense : expenses.expenses;
+}
+
 export function notificationMessage(
   kind: Delivery["kind"],
   resources: readonly (string | null)[],
@@ -53,48 +77,16 @@ export function notificationMessage(
 ) {
   const count = resources.length;
   const onboarding = kind === "onboarding_requested" || kind === "onboarding_returned";
-  const attendance = kind.startsWith("attendance_correction_");
-  const base = kind.startsWith("leave_request_")
-    ? "/me/leave"
-    : attendance
-      ? count === 1
-        ? "/me/attendance/corrections"
-        : "/me/attendance"
-      : onboarding
-        ? "/me/onboarding"
-        : kind === "user_invited"
-          ? "/me"
-          : paymentRequest
-            ? "/me/payment-requests"
-            : kind.startsWith("preapproval_") && count === 1
-              ? "/me/preapprovals"
-              : kind.startsWith("document_approval_")
-                ? "/me/issue-requests"
-                : kind === "payroll_published" || kind === "payroll_adjusted"
-                  ? "/me/payslips"
-                  : kind === "year_end_requested"
-                    ? "/me/year-end"
-                    : kind === "labor_notice_issued"
-                      ? "/me/payslips/terms"
-                      : kind === "employee_profile_returned"
-                        ? "/me/profile"
-                        : kind === "comment_received"
-                          ? "/actions"
-                          : "/me/expenses";
-  const single = resources[0];
-  const scoped =
-    (base === "/me/expenses" ||
-      base === "/me/issue-requests" ||
-      base === "/me/attendance/corrections" ||
-      base === "/me/leave" ||
-      base === "/me/preapprovals" ||
-      base === "/me/payment-requests" ||
-      base === "/me/payslips") &&
-    count === 1 &&
-    single !== null &&
-    single !== undefined;
-  const detail = scoped ? `/${encodeURIComponent(single)}` : "";
-  const url = new URL(paymentRequest && !scoped ? "/me/expenses" : base + detail, appUrl);
+  const single = count === 1 ? resources[0] : null;
+  const target = notificationTarget(kind, single, paymentRequest);
+  const { common } = notifications;
+  const enabled =
+    Object.values(common).some((path) => path === target) ||
+    features.some((feature) => feature.notificationPaths?.includes(target));
+  const url = new URL(
+    enabled ? target.replace("[id]", encodeURIComponent(single ?? "")) : common.home,
+    appUrl,
+  );
   return {
     subject: `${SUBJECTS[kind]}が ${count} 件あります`,
     text: onboarding

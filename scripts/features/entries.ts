@@ -52,6 +52,10 @@ const dirs = [
 function entriesFor(directories: readonly string[]) {
   const entries: string[] = [];
   for (const dir of directories) {
+    if (dir.endsWith("/page.tsx") || dir.endsWith("/route.ts")) {
+      entries.push(resolve(app, dir));
+      continue;
+    }
     entries.push(
       ...ts.sys.readDirectory(
         resolve(app, dir),

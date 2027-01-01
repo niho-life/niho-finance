@@ -3,7 +3,9 @@ import { CommonActions } from "./common-actions";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { ReactNode } from "react";
 import type { ActionQuery } from "@/lib/action-center-view";
+import type { ActionResult } from "@/lib/action-types";
 export interface ActionDetailsProps {
+  completeCalendarItem?: (id: string) => Promise<ActionResult>;
   rows: readonly ActionItem[];
   filtered: readonly ActionItem[];
   viewer: boolean;
@@ -58,14 +60,22 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   const { today } = await loadShell();
   const [center, user] = await Promise.all([loadActions(today), currentUser()]);
   const Details = features.find((feature) => feature.actionDetails)?.actionDetails ?? CommonActions;
+  const completeCalendarItem = features.find(
+    (feature) => feature.completeCalendarItem,
+  )?.completeCalendarItem;
   const DepositEvidence = features.find((feature) => feature.DepositEvidence)?.DepositEvidence;
   const { books } = await loadCompanyFeatures();
   const viewer = user.state === "registered" && user.role === "viewer";
-  const categories: readonly ActionFilter[] = !DepositEvidence
+  const categories: readonly ActionFilter[] = viewer
     ? ["all", "record", "deadline"]
-    : viewer
-      ? ["all", "record", "deadline"]
-      : CATEGORIES;
+    : DepositEvidence
+      ? CATEGORIES
+      : [
+          "all",
+          "record",
+          ...features.flatMap((feature) => feature.actionCategories ?? []),
+          "deadline",
+        ];
   const { total, counts, waiting, items } = center;
   const filtered = filterActionItems(query.category === "waiting" ? waiting : items, query);
   const selectedIndex = selectedActionIndex(filtered, query);
@@ -186,6 +196,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
         </p>
       ) : null}
       <Details
+        completeCalendarItem={completeCalendarItem}
         key={actionHref({ ...query, page })}
         rows={rows}
         viewer={viewer}
@@ -207,7 +218,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           href={(target) => actionHref({ ...query, item: "", page: target })}
         />
       ) : null}
-      {query.category === "waiting" && waiting.length ? (
+      {books && query.category === "waiting" && waiting.length ? (
         <Link
           className="mt-3 inline-block text-[13px] font-semibold text-muted underline underline-offset-4"
           href="/expenses/waiting"
@@ -215,7 +226,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           待機中の照合・取消を開く
         </Link>
       ) : null}
-      {hasStatements(rows) ? (
+      {books && hasStatements(rows) ? (
         <Link
           className="mt-3 ml-auto block w-fit text-[13px] font-semibold text-muted underline underline-offset-4"
           href="/actions/statements"

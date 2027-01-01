@@ -5,12 +5,16 @@ import type { SetupProgress, SetupStep } from "@niho-finance/db";
 export type WizardStep = SetupStep | "complete";
 
 export function wizardSteps(): readonly { step: WizardStep; slug: string; label: string }[] {
+  const setup = features.find((feature) => feature.setup)?.setup;
+  const books = features.find((feature) => feature.bookSetup)?.bookSetup;
+  const steps = setup?.steps ?? [];
   return [
     { step: "company", slug: "company", label: "事業所" },
-    ...(features.find((feature) => feature.setup)?.setup?.steps ?? []),
-    ...(features.some((feature) => feature.setup)
-      ? [{ step: "complete" as const, slug: "done", label: "完了" }]
-      : []),
+    ...steps.flatMap((item) =>
+      books && item.step === "fiscal_year" ? [item, books.accounts] : [item],
+    ),
+    ...(books ? [books.opening] : []),
+    ...(setup ? [{ step: "complete" as const, slug: "done", label: "完了" }] : []),
   ];
 }
 

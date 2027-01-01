@@ -1,3 +1,5 @@
+import type { StoredJournalEntry } from "./journal-types";
+export type { StoredJournalEntry, StoredJournalLine } from "./journal-types";
 import type { ActorOptions } from "./actor-types";
 export type { ActorOptions } from "./actor-types";
 import {
@@ -17,7 +19,6 @@ import {
   type CalendarDate,
   type JournalEntryInput,
   type JournalLineInput,
-  type RecordedJournalEntry,
   type ValidationContext,
 } from "@niho-finance/ledger";
 import type { FiscalYear, Prisma, PrismaClient } from "./prisma";
@@ -50,29 +51,6 @@ export interface VoidJournalEntryOptions extends ActorOptions, CarriedOpeningOpt
   monthlyAdjustment?: true;
   /** Date of the reversal. Defaults to the original date; pass the first open date when its month is closed. */
   date?: CalendarDate;
-}
-
-export interface StoredJournalLine extends JournalLineInput {
-  id: string;
-  lineNo: number;
-  subAccountId: string | null;
-  segmentId: string | null;
-  partnerId: string | null;
-  description: string | null;
-  memoTagIds: string[];
-}
-
-export interface StoredJournalEntry extends RecordedJournalEntry {
-  fiscalYearId: string;
-  sourceId: string | null;
-  reversalOfId: string | null;
-  replacedById: string | null;
-  voidReason: string | null;
-  voidedAt: Date | null;
-  createdBy: string;
-  createdAt: Date;
-  postedAt: Date;
-  lines: StoredJournalLine[];
 }
 
 export interface VoidJournalEntryResult {

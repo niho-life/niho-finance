@@ -138,8 +138,13 @@ export function sources(features: readonly string[]) {
     );
   for (const item of paths) {
     const path = resolve(root, item);
-    if (ts.sys.directoryExists(path)) listFiles(path).forEach((file) => files.add(file));
-    else if (existsSync(path)) files.add(path);
+    if (ts.sys.directoryExists(path)) {
+      // TypeScript fixtures must follow their tests, including their own imports.
+      for (const file of listFiles(path)) {
+        if (file.includes("/test/fixtures/") && /\.tsx?$/.test(file)) continue;
+        files.add(file);
+      }
+    } else if (existsSync(path)) files.add(path);
   }
   const candidates = workspaces.flatMap((dir) =>
     ts.sys.readDirectory(
@@ -151,10 +156,31 @@ export function sources(features: readonly string[]) {
   );
   const tests = selectTests(files, candidates, features);
   for (const file of tests) files.add(file);
+  if (tests.has(resolve(root, "packages/payroll/test/kenpo-table.test.ts")))
+    files.add(resolve(root, "packages/payroll/data/2026/source/kyokai-kenpo-kanagawa.csv"));
   const rewritten = new Map<string, string>();
   for (const file of files) {
     const name = relative(root, file);
-    if (registries.includes(name)) rewritten.set(name, registry(read(file), features));
+    if (name === "ops/job-schedules.tsv") {
+      const jobs = new Set([
+        "tick",
+        "backup",
+        "notifications",
+        "webhooks",
+        "integration-responses",
+      ]);
+      if (features.includes("expenses")) jobs.add("evidence-staging");
+      if (features.includes("invoicing")) jobs.add("invoice-pdfs");
+      if (files.has(join(root, "apps/web/app/api/jobs/read-document/route.ts")))
+        jobs.add("read-document");
+      rewritten.set(
+        name,
+        read(file)
+          .split("\n")
+          .filter((line, index) => !index || !line || jobs.has(line.split("\t")[0]!))
+          .join("\n"),
+      );
+    } else if (registries.includes(name)) rewritten.set(name, registry(read(file), features));
     else if (name === "apps/web/samples/own/server.ts" || name === "apps/web/samples/own/web.tsx")
       rewritten.set(
         name,

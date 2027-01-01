@@ -184,6 +184,7 @@ apps/web/components/ui/table.tsx
 apps/web/components/ui/toast.tsx
 apps/web/features/attendance.ts
 apps/web/features/books-nav.ts
+apps/web/features/destinations.ts
 apps/web/features/external-api.ts
 apps/web/features/index.ts
 apps/web/features/types.ts
@@ -312,6 +313,7 @@ apps/web/test/service-worker.test.ts
 apps/web/test/sign-in-navigation.test.tsx
 apps/web/test/sign-in-oidc.test.ts
 apps/web/test/startup.test.ts
+apps/web/test/support/attendance-export-mocks.ts
 apps/web/test/webhooks-job.test.ts
 apps/web/tsconfig.json
 apps/web/vitest.config.mts
@@ -556,8 +558,11 @@ packages/db/src/index.ts
 packages/db/src/integration-requests.ts
 packages/db/src/integrations.ts
 packages/db/src/invoice-types.ts
+packages/db/src/journal-types.ts
 packages/db/src/leave-requests.ts
 packages/db/src/notifications.ts
+packages/db/src/opening-preview.ts
+packages/db/src/outgoing-allocations.ts
 packages/db/src/own-backup.ts
 packages/db/src/own-changes.ts
 packages/db/src/own-target.ts
@@ -567,9 +572,15 @@ packages/db/src/paid-leave.ts
 packages/db/src/payroll-absences.ts
 packages/db/src/payroll-privacy.ts
 packages/db/src/prisma.ts
+packages/db/src/reopen-result.ts
 packages/db/src/rule-json.ts
 packages/db/src/scheduled-job-slots.ts
 packages/db/src/schema-fields.ts
+packages/db/src/schemas/entries.ts
+packages/db/src/schemas/expenses.ts
+packages/db/src/schemas/fields.ts
+packages/db/src/schemas/schedules.ts
+packages/db/src/schemas/statements.ts
 packages/db/src/seed.ts
 packages/db/src/settings-read.ts
 packages/db/src/setup.ts
@@ -577,6 +588,7 @@ packages/db/src/sign-in-sessions.ts
 packages/db/src/timestamp-settings.ts
 packages/db/src/trade-origin.ts
 packages/db/src/transaction.ts
+packages/db/src/transfer-types.ts
 packages/db/src/user-schemas.ts
 packages/db/src/users.ts
 packages/db/src/webhooks.ts
@@ -604,6 +616,7 @@ packages/db/test/paid-leave.test.ts
 packages/db/test/payroll-privacy.test.ts
 packages/db/test/scheduled-job-slots.db.test.ts
 packages/db/test/sign-in-sessions.db.test.ts
+packages/db/test/simple-entry-schema.test.ts
 packages/db/test/support/database.ts
 packages/db/test/support/global-setup.ts
 packages/db/test/support/prisma.ts
@@ -621,9 +634,12 @@ packages/ledger/src/csv-decode.ts
 packages/ledger/src/csv-table.ts
 packages/ledger/src/date.ts
 packages/ledger/src/depreciation-methods.ts
+packages/ledger/src/description-key.ts
 packages/ledger/src/documents.ts
 packages/ledger/src/errors.ts
+packages/ledger/src/expense-schedule.ts
 packages/ledger/src/fiscal-year.ts
+packages/ledger/src/food-tax.ts
 packages/ledger/src/identifiers.ts
 packages/ledger/src/index.ts
 packages/ledger/src/invoice-status.ts
@@ -633,6 +649,9 @@ packages/ledger/src/money.ts
 packages/ledger/src/payable-audit.ts
 packages/ledger/src/recurring.ts
 packages/ledger/src/rule-types.ts
+packages/ledger/src/simple-entry.ts
+packages/ledger/src/statement-dictionary.ts
+packages/ledger/src/suggest.ts
 packages/ledger/src/tax-categories.ts
 packages/ledger/src/tax.ts
 packages/ledger/src/types.ts
@@ -641,10 +660,14 @@ packages/ledger/src/yen-input.ts
 packages/ledger/test/chart-template.test.ts
 packages/ledger/test/consumption-tax-assessment.test.ts
 packages/ledger/test/documents.test.ts
+packages/ledger/test/expense-schedule.test.ts
 packages/ledger/test/fiscal-year.test.ts
 packages/ledger/test/identifiers.test.ts
+packages/ledger/test/master-data.test.ts
 packages/ledger/test/money.test.ts
 packages/ledger/test/recurring.test.ts
+packages/ledger/test/suggest.test.ts
+packages/ledger/test/tax.test.ts
 packages/ledger/test/withholding.test.ts
 packages/ledger/tsconfig.json
 packages/ledger/vitest.config.ts

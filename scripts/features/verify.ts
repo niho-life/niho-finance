@@ -20,8 +20,7 @@ const args = process.argv.slice(2);
 const offline = args.includes("--offline-modules");
 const docker = args.includes("--docker");
 const requested = args.filter((arg) => arg !== "--offline-modules" && arg !== "--docker");
-if (docker && (requested.length !== 1 || requested[0] !== "attendance"))
-  throw new Error("Use --docker with attendance");
+if (docker && requested.length !== 1) throw new Error("Use --docker with one feature");
 selectedFeatures(requested);
 const name = [...new Set(requested)].sort().join("-");
 const dir = mkdtempSync(join(tmpdir(), "finance-feature-"));
@@ -85,7 +84,7 @@ try {
   if (docker) {
     const project = join(dir, "compose");
     cpSync(join(dist, name), project, { recursive: true });
-    execFileSync(process.execPath, [join(import.meta.dirname, "docker.mjs")], {
+    execFileSync(process.execPath, [join(import.meta.dirname, "docker.mjs"), name], {
       cwd: project,
       stdio: "inherit",
     });

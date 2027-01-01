@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
-import { createPartnerAction } from "../actions";
+import { createPartnerAction } from "../shared-actions";
 import {
   decidePartnerDuplicateAction,
   importPartnerCsvAction,

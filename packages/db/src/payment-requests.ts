@@ -29,7 +29,7 @@ import {
   positiveYen,
   requiredDate,
   requiredText,
-} from "./schemas";
+} from "./schemas/fields";
 import type { Partner, PaymentRequest, Prisma } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
 

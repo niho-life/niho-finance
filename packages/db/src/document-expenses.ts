@@ -12,7 +12,7 @@ import {
 import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { buildReadingProposal, type ReadingProposal } from "./reading";
-import { simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
+import { simpleEntrySchema, type SimpleEntryFormInput } from "./schemas/entries";
 import { runInTransaction, type Tx } from "./transaction";
 
 type EvidencePartner =

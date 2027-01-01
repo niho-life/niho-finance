@@ -1,10 +1,10 @@
+export { withholdingSlipValueFromRuleKey } from "./withholding-key";
 import {
   FEE_WITHHOLDING_CALENDAR_PREFIX,
   PAYABLE_ACCOUNT_CODE,
   lastDayOfMonth,
 } from "@niho-finance/ledger";
 import {
-  PAYROLL_RULE_KEY_PREFIX,
   summarizeWithholdingPayments,
   withholdingSlipPeriod,
   withholdingSlipTotals,
@@ -16,8 +16,6 @@ import type { Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { loadPayrollPayments, toStoredRun } from "./payroll";
 import { toStoredBonusRun } from "./payroll-yearend";
-
-const withholdingPrefix = PAYROLL_RULE_KEY_PREFIX + "withholding.";
 
 export async function loadWithholdingSlipValues(db: Db, value: string) {
   const period = withholdingSlipPeriod(value);
@@ -168,13 +166,4 @@ export async function loadWithholdingSlipValues(db: Db, value: string) {
       toStoredBonusRun(row).items.some((item) => item.kind === "officer"),
     ),
   };
-}
-
-export function withholdingSlipValueFromRuleKey(ruleKey: string | null) {
-  if (!ruleKey) return null;
-  const prefix = [withholdingPrefix, FEE_WITHHOLDING_CALENDAR_PREFIX].find((candidate) =>
-    ruleKey.startsWith(candidate),
-  );
-  const value = prefix ? ruleKey.slice(prefix.length) : "";
-  return withholdingSlipPeriod(value)?.value ?? null;
 }

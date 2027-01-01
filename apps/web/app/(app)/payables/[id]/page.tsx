@@ -254,12 +254,14 @@ function Facts({ detail, books }: { detail: PayableDetail; books: boolean }) {
         >
           証憑を開く
         </a>
-        <Link
-          href={`/documents/${detail.document.id}`}
-          className="text-[13px] text-muted underline underline-offset-4"
-        >
-          証憑の詳細を開く
-        </Link>
+        {books && (
+          <Link
+            href={`/documents/${detail.document.id}`}
+            className="text-[13px] text-muted underline underline-offset-4"
+          >
+            証憑の詳細を開く
+          </Link>
+        )}
       </Fact>
     </dl>
   );

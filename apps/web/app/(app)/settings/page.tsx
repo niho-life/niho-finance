@@ -112,7 +112,15 @@ export default async function SettingsPage() {
   const groups = [
     { label: "会社と会計", sections: [...base("使う機能", "会社の情報"), ...rows("company")] },
     { label: "取引先と支払", sections: [...rows("partners"), ...rows("payments")] },
-    { label: "人と権限", sections: base("利用者") },
+    {
+      label: "人と権限",
+      sections: [
+        ...(!features.payroll && (features.payables || features.expenseRequests)
+          ? [{ label: "従業員", href: "/employees", summary: "従業員の登録と振込先" }]
+          : []),
+        ...base("利用者"),
+      ],
+    },
     {
       label: "記録と連携",
       sections: [

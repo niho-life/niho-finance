@@ -2,15 +2,16 @@ import { appendAuditLog, type Db } from "./audit";
 import { SettingsError } from "./errors";
 import { optionalSignedYen } from "./schema-fields";
 import { lockSettings, runInTransaction } from "./transaction";
+import { enabledFeatures, featureColumns } from "./company-features";
 
 /** 事前申請 (23 §10): the switch is in 使う機能, the amount in 設定 › 申請. */
 export async function getPreapprovalSettings(db: Db) {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { expenseRequestsEnabled: true, preapprovalEnabled: true, preapprovalThreshold: true },
+    select: { ...featureColumns, preapprovalThreshold: true },
   });
   return {
-    enabled: Boolean(company?.expenseRequestsEnabled && company.preapprovalEnabled),
+    enabled: enabledFeatures(company).preapproval,
     threshold: company?.preapprovalThreshold ?? null,
   };
 }

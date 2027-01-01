@@ -35,7 +35,7 @@ export class OwnApiError extends Error {}
 async function request<T>(path: string, init: RequestInit, input?: unknown): Promise<T> {
   try {
     if (!/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*(?:\?.*)?$/.test(path)) throw new Error();
-    const response = await fetch("/api/own" + path, {
+    const response = await fetch(`/api/own/${path.slice(1)}`, {
       ...init,
       ...(init.method === "POST" ? { body: JSON.stringify(input) } : {}),
       cache: "no-store",

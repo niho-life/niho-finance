@@ -1,3 +1,4 @@
+import { features } from "@/features";
 import { UNREGISTERED_USER_MESSAGE } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { loadBranding } from "@/lib/branding";
@@ -52,9 +53,15 @@ export default async function ForbiddenPage({ searchParams }: PageProps<"/forbid
       ) : null}
       {shown === "role" ? (
         <div className="mt-1">
-          <ButtonLink href="/books?tab=reports" variant="primary">
-            帳簿へ
-          </ButtonLink>
+          {features.some((feature) => feature.actionDetails) ? (
+            <ButtonLink href="/books?tab=reports" variant="primary">
+              帳簿へ
+            </ButtonLink>
+          ) : (
+            <ButtonLink href="/" variant="primary">
+              ホームへ
+            </ButtonLink>
+          )}
         </div>
       ) : null}
       {session ? <SignOutButton switchAccount={shown === "unregistered"} /> : null}

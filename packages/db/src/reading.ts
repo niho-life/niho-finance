@@ -96,9 +96,9 @@ import {
   READING_PROPOSAL_FIELDS,
   type DocumentReadingApplyInput,
   type DocumentReadingInput,
-  type DocumentUpdateInput,
   type ReadingProposalField,
-} from "./schemas";
+} from "./schemas/reading";
+import { type DocumentUpdateInput } from "./schemas/documents";
 import type { WriteOptions } from "./settings";
 import { runInTransaction, type Tx } from "./transaction";
 

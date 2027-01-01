@@ -1,3 +1,6 @@
+import { features } from "./index";
+import { deadlineActions, loadDeadlines } from "./deadline-actions";
+import { payrollTransfers } from "../payroll-transfers";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import { accountingSetup } from "./accounting-setup";
@@ -17,6 +20,8 @@ import type { ActionItem, ActionOptions } from "../action-center";
 import { assertLeaveAfterRuns } from "../payroll";
 import { toDbDate } from "../dates";
 import type { Feature } from "./types";
+import { enabledFeatures, featureColumns } from "../company-features";
+import { serviceContractCalendarHref } from "../contract-calendar";
 
 async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
   const items: ActionItem[] = [];
@@ -39,10 +44,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(today) } }],
       },
     });
-    if (
-      missing &&
-      (await db.company.findFirst({ select: { payrollEnabled: true } }))?.payrollEnabled !== false
-    )
+    if (missing && enabledFeatures(await db.company.findFirst({ select: featureColumns })).payroll)
       items.push({
         key: "payroll-missing-employees",
         kind: "problem",
@@ -72,6 +74,11 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     }
   }
   yield items;
+  if (!features.some((feature) => feature.statements)) {
+    const deadlines = await loadDeadlines(db, today);
+    const payrollDeadlines = deadlines.filter((item) => !serviceContractCalendarHref(item.ruleKey));
+    yield await deadlineActions(db, payrollDeadlines, options, new Map(), new Set(), new Set());
+  }
 }
 
 async function openWork(db: Db) {
@@ -87,6 +94,7 @@ async function openWork(db: Db) {
 }
 
 export const payroll: Feature = {
+  transferSources: [payrollTransfers],
   keys: ["payroll"],
   setup: accountingSetup,
   seed: seedAccounting,

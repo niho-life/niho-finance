@@ -350,6 +350,17 @@ export function AccountAutocomplete({
           setQueryState({ accountId: "", text: event.currentTarget.value });
           onChange("");
         }}
+        onKeyDown={(event) => {
+          const { key, keyCode, metaKey, ctrlKey } = event;
+          if (key !== "Enter" || event.nativeEvent.isComposing || keyCode === 229) return;
+          if (metaKey || ctrlKey || value || !query.trim()) return;
+          // Enter takes the account the search came down to, and never sends a half-typed name.
+          event.preventDefault();
+          const matches = filter(expenses);
+          const found =
+            matches.length === 1 ? matches[0] : matches.find(({ name }) => name === query.trim());
+          if (found) choose(found);
+        }}
         placeholder="科目名・使い道で検索"
       />
       {recentAccounts.length ? (

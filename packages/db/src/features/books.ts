@@ -1,3 +1,10 @@
+import { deliveryActions } from "./delivery-actions";
+import { loadClaims, payableActions, claimActions } from "./payment-actions";
+import { loadDeadlines, deadlineActions } from "./deadline-actions";
+import { bookExpenses } from "./book-expenses";
+import { accountEtaxCode } from "../account-etax";
+import { statementOperations } from "./book-statements";
+import { manualTransfers } from "../manual-transfers";
 import { seedAccounting } from "../seed-accounting";
 export { exportReminder } from "./journal-export";
 
@@ -15,23 +22,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import type { Db } from "../audit";
-import { listServiceContractActions, serviceContractCalendarHref } from "../service-contracts";
-import {
-  laborRenewalHref,
-  showLaborRenewals,
-  LABOR_INSURANCE_FILING_PATH,
-  LABOR_INSURANCE_FILING_PREFIX,
-} from "../labor-insurance";
-import {
-  ELECTRONIC_BOOKS_NOTICE_HREF,
-  ELECTRONIC_BOOKS_NOTICE_KEY,
-  DEADLINE_WINDOW_DAYS,
-  filingCalendarSection,
-  FILING_PREPARATION_KEYS,
-  visibleDeadline,
-  laborNoticeCalendarHref,
-} from "../calendar";
-import { isPayrollCalendarItem } from "../payroll-privacy";
+import { listServiceContractActions } from "../service-contracts";
 
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "../dates";
 import { loadCardReceiptDefaults } from "../card-receipts";
@@ -47,21 +38,18 @@ import { invoicePaymentStart } from "@niho-finance/ledger";
 import { listManualOpenTrades } from "../manual-trades";
 import { listOpenPayables } from "../payables";
 import { loadOutgoingMatches } from "../reconcile-outgoing";
-import { listUnresolvedFeePayables } from "../payable-withholding";
 import {
   loadReadingProposals,
   loadReadingStates,
   parseDocumentExtraction,
   type ReadingState,
 } from "../reading";
-import { canResolveReceiptMail } from "../receipt-delivery";
 
 import { listDueRecurringOccurrences } from "../recurring-post";
 import { payerDirectory } from "../partner-payer-names";
 import { listStatementDeposits, matchesDepositPartner } from "../statement-deposits";
 import { PENDING_STATEMENT_WORK_WHERE } from "../statement-pending";
 import { listPendingStatementMail } from "../statement-mail";
-import { calendarVisible, deadlinePath } from "../calendar-visibility";
 
 import type { ActionItem, ActionOptions, EvidenceCandidate } from "../action-center";
 import type { Feature } from "./types";
@@ -322,45 +310,8 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     listOpenPayables(db, today),
     enabled ? listManualOpenTrades(db, "receivable", { status: "late", today }) : [],
     enabled ? listManualOpenTrades(db, "payable") : [],
-    db.expenseClaim.findMany({
-      where: { status: "submitted", journalEntry: { status: "posted" } },
-      select: {
-        id: true,
-        spentOn: true,
-        description: true,
-        amount: true,
-        documentId: true,
-        claimant: { select: { id: true, name: true, email: true } },
-        partner: { select: { name: true } },
-        account: { select: { name: true } },
-      },
-    }),
-    db.calendarItem.findMany({
-      where: {
-        completedAt: null,
-        AND: [
-          await calendarVisible(db),
-          {
-            OR: [
-              { dueDate: { lte: toDbDate(addDays(today, DEADLINE_WINDOW_DAYS)) } },
-              { ruleKey: { startsWith: LABOR_INSURANCE_FILING_PREFIX } },
-              {
-                ruleKey: { in: FILING_PREPARATION_KEYS },
-                dueDate: { lte: toDbDate(addDays(today, 30)) },
-              },
-            ],
-          },
-        ],
-      },
-      select: {
-        id: true,
-        title: true,
-        dueDate: true,
-        note: true,
-        fiscalYearId: true,
-        ruleKey: true,
-      },
-    }),
+    loadClaims(db),
+    loadDeadlines(db, today),
     db.fiscalYear.findMany({
       orderBy: { no: "desc" },
       select: { id: true, no: true, endDate: true, status: true },
@@ -591,89 +542,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
 
   // Keep the original insertion points for stable ties across features.
   yield;
-  const sendFailures = await db.documentMailSchedule.findMany({
-    where: {
-      status: "failed",
-      OR: [
-        {
-          invoice: {
-            status: { in: ["issued", "paid"] },
-            sentAt: null,
-            mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
-          },
-        },
-        {
-          receipt: {
-            voidedAt: null,
-            OR: [{ delivery: null }, { delivery: { sentAt: null } }],
-            mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
-          },
-        },
-      ],
-    },
-    select: {
-      id: true,
-      scheduledAt: true,
-      invoice: { select: { id: true, docType: true, number: true, title: true } },
-      receipt: { select: { id: true, number: true } },
-    },
-    orderBy: { scheduledAt: "desc" },
-  });
-  const seen = new Set<string>();
-  for (const failure of sendFailures) {
-    const document = failure.invoice ?? failure.receipt;
-    if (!document || seen.has(document.id)) continue;
-    const latest = await db.documentMailSchedule.findFirst({
-      where: failure.invoice ? { invoiceId: document.id } : { receiptId: document.id },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true },
-    });
-    if (latest?.id !== failure.id) continue;
-    seen.add(document.id);
-    items.push({
-      key: `document-send:${failure.id}`,
-      category: "sales",
-      kind: "problem",
-      salesDocumentType: failure.invoice?.docType ?? "receipt",
-      date: todayInJapan(failure.scheduledAt),
-      title: failure.invoice?.title || document.number,
-      status: "予約した送付に失敗",
-      tone: "warn",
-      label: "送付結果を確認",
-      href: failure.invoice ? `/invoices/${document.id}` : `/sales/receipts/${document.id}`,
-    });
-  }
-  const unsentReceipts = await db.receipt.findMany({
-    where: {
-      voidedAt: null,
-      OR: [{ delivery: null }, { delivery: { sentAt: null } }],
-      mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
-    },
-    select: {
-      id: true,
-      issueDate: true,
-      amount: true,
-      number: true,
-      delivery: { select: { status: true, attemptedAt: true } },
-    },
-  });
-  for (const receipt of unsentReceipts) {
-    const needsResultCheck = canResolveReceiptMail(receipt.delivery);
-    if (seen.has(receipt.id) || (receipt.delivery?.status === "processing" && !needsResultCheck))
-      continue;
-    items.push({
-      key: `receipt:${receipt.id}`,
-      kind: "invoice",
-      salesDocumentType: "receipt",
-      category: "sales",
-      date: fromDbDate(receipt.issueDate),
-      title: receipt.number,
-      amount: receipt.amount,
-      status: needsResultCheck ? "結果確認中" : "送付待ち",
-      label: needsResultCheck ? "送付結果を確認" : "送付を確認",
-      href: `/sales/receipts/${receipt.id}`,
-    });
-  }
+  items.push(...(await deliveryActions(db)));
   const unlinkedReceipts = enabled
     ? await db.receipt.findMany({
         where: { standalone: true, voidedAt: null, invoiceId: null, journalEntryId: null },
@@ -976,42 +845,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       href: `/sales/invoices/apply?statement=${deposit.id}&from=actions${deposit.target ? `&target=${deposit.target}` : ""}`,
     });
   }
-  const unresolvedFees = await listUnresolvedFeePayables(db);
-  const unresolvedIds = new Set(unresolvedFees.map((row) => row.id));
-  for (const row of unresolvedFees) {
-    items.push({
-      key: `payable:${row.id}`,
-      kind: "payment",
-      category: "payment",
-      date: fromDbDateOrNull(row.txnDate),
-      dueDate: fromDbDateOrNull(row.payableDueDate),
-      title: row.originalName ?? "受領した請求書",
-      partner: row.partner?.name ?? row.partnerName,
-      status: "源泉徴収するか未定",
-      label: "報酬の種類を選ぶ",
-      href: `/payables/${row.id}#fee-withholding`,
-    });
-  }
-  for (const payable of payables) {
-    if (
-      unresolvedIds.has(payable.documentId) ||
-      outgoingTargets.has(`payable:${payable.documentId}`)
-    )
-      continue;
-    items.push({
-      key: `payable:${payable.documentId}`,
-      kind: "payment",
-      category: "payment",
-      date: payable.invoiceDate,
-      dueDate: payable.dueDate,
-      title: payable.title,
-      partner: payable.partnerName,
-      amount: -payable.remaining,
-      status: payable.paid > 0n ? "一部支払" : "支払予定",
-      label: "支払を確認",
-      href: `/expenses/payables/${payable.documentId}`,
-    });
-  }
+  items.push(...(await payableActions(db, payables, outgoingTargets)));
   for (const [category, trades] of [
     ["sales", manualSales],
     ["payment", manualPayments],
@@ -1039,22 +873,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       });
     }
   }
-  for (const claim of claims) {
-    if (outgoingTargets.has(`expense:${claim.claimant.id}`)) continue;
-    items.push({
-      key: `claim:${claim.id}`,
-      kind: "payment",
-      category: "payment",
-      date: fromDbDate(claim.spentOn),
-      title: claim.description,
-      partner: claim.partner?.name,
-      detail: claim.claimant.name ?? claim.claimant.email,
-      amount: -claim.amount,
-      status: "立替未精算",
-      label: "精算を記録",
-      href: `/expenses?tab=claims#claimant-${claim.claimant.id}`,
-    });
-  }
+  items.push(...claimActions(claims, outgoingTargets));
   items.push(...contractActions);
   yield round();
   const actionableContracts = new Set(contractActions.map((item) => item.href));
@@ -1090,65 +909,9 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       href: `/closing?tab=year-end&year=${yearToStart.no}#year-state`,
     });
   }
-  const renewals = await showLaborRenewals(db, deadlines);
-  for (const item of deadlines) {
-    if (!visibleDeadline(item, options.payrollDetail)) continue;
-    if (item.ruleKey && outgoingTargets.has(`payroll_tax:${item.id}`)) continue;
-    const contractHref = serviceContractCalendarHref(item.ruleKey);
-    if (contractHref && actionableContracts.has(contractHref.split("#")[0]!)) continue;
-    const dueDate = fromDbDate(item.dueDate);
-    const labor = item.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX);
-    const payroll = isPayrollCalendarItem(item);
-    const renewal = laborRenewalHref(item.ruleKey);
-    if (renewal && !renewals) continue;
-    const noticeHref = laborNoticeCalendarHref(item.ruleKey);
-    const company = item.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY;
-    const filing = filingCalendarSection(item.ruleKey);
-    const year = item.fiscalYearId && byId.get(item.fiscalYearId);
-    const filingHref =
-      filing && year
-        ? `/closing?tab=year-end&year=${year.no}#filing-${filing === "interim" ? "interim" : "procedure"}`
-        : null;
-    const href =
-      renewal ??
-      filingHref ??
-      (company
-        ? ELECTRONIC_BOOKS_NOTICE_HREF
-        : (noticeHref ??
-          (labor
-            ? LABOR_INSURANCE_FILING_PATH
-            : (contractHref ?? (payroll ? "/payroll#payments" : null)))));
-    items.push({
-      key: `deadline:${item.id}`,
-      kind: "deadline",
-      category: "deadline",
-      date: dueDate,
-      dueDate,
-      title: item.title,
-      detail: item.note,
-      status: "未完了",
-      label: renewal
-        ? "年度更新を開く"
-        : filingHref
-          ? "申告を開く"
-          : company
-            ? "届出を記録"
-            : noticeHref
-              ? "通知書を開く"
-              : labor
-                ? "届出を開く"
-                : payroll
-                  ? "給与を開く"
-                  : contractHref
-                    ? "契約を開く"
-                    : "完了にする",
-      ...(payroll && !options.payrollDetail
-        ? { label: "給与を扱う人が確かめます" }
-        : href
-          ? { href }
-          : { calendarId: item.id, ...(enabled ? { href: deadlinePath(enabled) } : {}) }),
-    });
-  }
+  items.push(
+    ...(await deadlineActions(db, deadlines, options, byId, actionableContracts, outgoingTargets)),
+  );
   for (const { id, originalName, emailAttachments } of statementMail) {
     const email = emailAttachments[0]?.email;
     if (!email) continue;
@@ -1252,6 +1015,10 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
 }
 
 export const books: Feature = {
+  bookExpenses,
+  accountEtaxCode,
+  statements: statementOperations,
+  transferSources: [manualTransfers],
   keys: ["books", "planning", "monthlyAdjustments"],
   actions,
   setup: accountingSetup,

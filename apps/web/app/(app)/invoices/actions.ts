@@ -37,8 +37,6 @@ import {
   type InvoiceDraftInput,
   type InvoiceDraftUpdateInput,
   type InvoiceFormOptions,
-  cancelIncomingDeposit,
-  reconcileIncomingDeposit,
   type InvoicePaymentInput,
   type InvoiceRecord,
   type InvoiceSendInput,
@@ -70,8 +68,7 @@ import {
  * bigint stays on the server.
  */
 
-const prisma = () => getPrismaClient();
-const by = async () => ({ actor: await actor() });
+import { write, prisma, by } from "./write";
 
 /** Values from the client: a plain object (the repository checks every field). */
 const valuesSchema = z.record(z.string(), z.unknown());
@@ -155,17 +152,6 @@ export async function createInvoicePartnerAction(
     },
     (partner) => partner,
   );
-}
-
-async function write<T, R>(
-  run: () => Promise<T>,
-  toData: (value: T) => R,
-): Promise<ActionResult<R>> {
-  const result = await attempt(run);
-  if (!result.ok) return result;
-  // The list, the detail, the journal (売掛金 / 入金) and the home read what changed.
-  revalidatePath("/", "layout");
-  return { ok: true, data: toData(result.data) };
 }
 
 /** 新規 / 変換 / 複製: saves a draft. */
@@ -291,6 +277,7 @@ export async function issueSaleReceiptAction(
   if (denied) return denied;
   return write(
     async () => {
+      await requireBooks();
       const id = parseId(entryId);
       const byActor = await by();
       const receipt = await issueSaleReceipt(
@@ -512,27 +499,6 @@ export async function cancelInvoicePaymentAction(
         await by(),
       ),
     saved,
-  );
-}
-
-export async function reconcileDepositAction(
-  id: string,
-  values: unknown,
-): Promise<ActionResult<{ groupId: string; remembered: string | null }>> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => reconcileIncomingDeposit(prisma(), parseId(id), values, await by()),
-    ({ groupId, remembered }) => ({ groupId, remembered }),
-  );
-}
-
-export async function cancelDepositAction(id: string, values: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => cancelIncomingDeposit(prisma(), parseId(id), values, await by()),
-    () => null,
   );
 }
 

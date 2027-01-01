@@ -51,8 +51,8 @@ import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { toFiscalYearContext } from "./fiscal-year-read";
+import { documentSearchSchema } from "./schemas/documents";
 import {
-  documentSearchSchema,
   expenseClaimSubmitSchema,
   expensePaymentSchema,
   expenseReasonSchema,
@@ -60,7 +60,7 @@ import {
   type ExpensePaymentInput,
   type ExpenseReasonInput,
   type ParsedExpenseClaimSubmit,
-} from "./schemas";
+} from "./schemas/expenses";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { userDisplayName } from "./users";

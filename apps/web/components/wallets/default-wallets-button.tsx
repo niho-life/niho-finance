@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { ensureDefaultWalletsAction } from "@/app/(app)/settings/actions";
+import { ensureDefaultWalletsAction } from "@/app/(app)/settings/shared-actions";
 
 export function DefaultWalletsButton({
   variant = "primary",

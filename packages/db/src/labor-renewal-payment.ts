@@ -5,7 +5,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { toDbDate } from "./dates";
 import { lockForReversal, replaceJournalEntry } from "./entries";
 import { SettingsError } from "./errors";
-import { stableJson } from "./invoices";
+import { stableJson } from "./stable-json";
 import { postJournalEntryInTransaction } from "./journal";
 import { RENEWAL_PREFIX } from "./labor-insurance";
 import { laborPaymentSource, loadLaborRenewal, NOT_APPLICABLE } from "./labor-renewal";
