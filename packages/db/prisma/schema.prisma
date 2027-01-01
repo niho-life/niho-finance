@@ -320,9 +320,9 @@ model Company {
   invoiceBuildingName           String?            @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
   invoiceSealImage              String?            @map("invoice_seal_image")
-  brandName String? @map("brand_name")
-  brandLogo String? @map("brand_logo")
-  brandColor String? @map("brand_color")
+  brandName                     String?            @map("brand_name")
+  brandLogo                     String?            @map("brand_logo")
+  brandColor                    String?            @map("brand_color")
   invoiceLogoImage              String?            @map("invoice_logo_image")
   documentApprovalTypes         String[]           @default([]) @map("document_approval_types")
   documentPresets               Json?              @map("document_presets")

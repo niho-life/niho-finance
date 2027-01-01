@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { integrationActor, registerFirstOwner, updateIntegration } from "@niho-finance/db";
+import {
+  createUser,
+  integrationActor,
+  registerFirstOwner,
+  setUserEmployeeLink,
+  updateIntegration,
+} from "@niho-finance/db";
 import { hasTestDatabase } from "../../db/test/support/database";
 import { testPrisma } from "../../db/test/support/prisma";
 import { newIntegration, testApi, setExternalApi } from "./support/api";
@@ -83,6 +89,26 @@ describe.skipIf(!hasTestDatabase)("API: 従業員名簿", () => {
       const other = await api.call("POST", "/employees", { body: person });
       expect(other.status).toBe(201);
       ids.push(other.body.id);
+      const accountant = await createUser(
+        db,
+        {
+          email: randomUUID() + "@example.test",
+          name: "架空の経理",
+          role: "accountant",
+          employeeId: other.body.id,
+        },
+        { actor },
+      );
+      const since = new Date().toISOString();
+      await setUserEmployeeLink(
+        db,
+        { id: accountant.id, employeeId: null, expectedEmployeeId: other.body.id },
+        { actor },
+      );
+      expect((await api.call("GET", "/employees?updatedFrom=" + since)).body.items).toEqual([
+        expect.objectContaining({ id: other.body.id, email: null }),
+      ]);
+      await db.user.update({ where: { id: accountant.id }, data: { isActive: false } });
       const audit = await db.auditLog.findMany({ where: { entityId: id, entity: "employee" } });
       expect(audit.filter((row) => row.action === "employee.create")).toHaveLength(1);
       expect(audit.length).toBeGreaterThan(1);
