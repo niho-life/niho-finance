@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildFreeeJournalExport, buildYayoiJournalExport } from "@niho-finance/reports";
 import { BOOK, FY1 } from "../../reports/test/fixtures/book";
 import { proposeExternalFiscalYear } from "../src/settings";
-import { exportRows } from "../src/journal-export";
+import type { Db } from "../src/audit";
+import { createJournalExport, exportRows } from "../src/journal-export";
 
 describe("帳簿を別のソフトに置く会社の最初の期", () => {
   it("設立したばかりなら設立日から始める", () => {
@@ -23,6 +24,19 @@ describe("帳簿を別のソフトに置く会社の最初の期", () => {
 });
 
 describe("会計ソフトへの書き出し", () => {
+  it("権限検査の直後に給与が確定したら書き出しを拒否する", async () => {
+    const db = {
+      $queryRaw: () => [],
+      company: { findFirstOrThrow: () => ({ id: "sample", booksEnabled: false }) },
+      journalEntry: {
+        findFirst: () => null,
+        findMany: () => [{ id: "sample-payroll", sourceKind: "payroll" }],
+      },
+    } as unknown as Db;
+    await expect(
+      createJournalExport(db, "freee", { actor: "accountant@example.com" }),
+    ).rejects.toThrow("給与の閲覧権限");
+  });
   for (const format of ["freee", "yayoi"] as const) {
     const convert = format === "freee" ? buildFreeeJournalExport : buildYayoiJournalExport;
     const range = { from: FY1.startDate, to: FY1.endDate };

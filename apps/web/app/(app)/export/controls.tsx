@@ -1,5 +1,8 @@
 "use client";
 
+import type { loadJournalExports } from "@niho-finance/db";
+import Link from "next/link";
+import { formatDate, formatAmountDisplay } from "@/lib/format";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
@@ -10,7 +13,27 @@ import { useToast } from "@/components/ui/toast";
 import { useFormSubmit } from "@/components/settings/inline";
 import { exportAction } from "./actions";
 
-export function ExportControls({ format }: { format: string }) {
+const pendingColumns = {
+  columns: "108px minmax(0,1fr) 140px",
+  mobileColumns: "minmax(0,1fr) auto",
+};
+
+export function ExportControls({
+  format,
+  entries,
+  viewer,
+  writable,
+  denied,
+}: {
+  format: string;
+  entries: Awaited<ReturnType<typeof loadJournalExports>>["entries"];
+  viewer: boolean;
+  writable: boolean;
+  denied: boolean;
+}) {
+  const [selected, setSelected] = useState<"freee" | "yayoi">(
+    format === "yayoi" ? "yayoi" : "freee",
+  );
   const router = useRouter();
   const toast = useToast();
   const { onSubmit, pending, error } = useFormSubmit(exportAction, {
@@ -18,22 +41,76 @@ export function ExportControls({ format }: { format: string }) {
     onSuccess: (batch) => {
       if (!batch) return;
       window.location.assign("/export/download?id=" + encodeURIComponent(batch.id));
-      toast(`${batch.count} 件を書き出しました`);
+      toast(
+        `${batch.count} 件を書き出しました` +
+          (batch.remaining ? ` · 未渡し ${batch.remaining} 件` : ""),
+      );
       router.refresh();
     },
   });
   return (
-    <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
-      <FormField label="形式" htmlFor="format" error={error?.error}>
-        <Select id="format" name="format" defaultValue={format} disabled={pending}>
-          <option value="freee">freee</option>
-          <option value="yayoi">弥生</option>
-        </Select>
-      </FormField>
-      <Button variant="primary" type="submit" disabled={pending}>
-        書き出す
-      </Button>
-    </form>
+    <>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="font-bold">未渡しの仕訳</h2>
+        {denied ? (
+          <p className="text-sm text-muted">書き出しには給与の閲覧権限が要ります</p>
+        ) : (
+          writable &&
+          entries.length > 0 && (
+            <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3">
+              <FormField label="形式" htmlFor="format" error={error?.error}>
+                <Select
+                  id="format"
+                  name="format"
+                  value={selected}
+                  onChange={(event) =>
+                    setSelected(event.target.value === "yayoi" ? "yayoi" : "freee")
+                  }
+                  disabled={pending}
+                >
+                  <option value="freee">freee</option>
+                  <option value="yayoi">弥生</option>
+                </Select>
+              </FormField>
+              <Button variant="primary" type="submit" disabled={pending}>
+                書き出す
+              </Button>
+            </form>
+          )
+        )}
+      </div>
+      {entries.length > 0 && (
+        <Table label="未渡しの仕訳">
+          <TableHead {...pendingColumns}>
+            <Th>日付</Th>
+            <Th>内容</Th>
+            <Th align="right">金額（円）</Th>
+          </TableHead>
+          {entries.map((entry) => (
+            <TableRow key={entry.id} {...pendingColumns}>
+              <Td sm="full" className="num text-muted">
+                {formatDate(entry.date)}
+              </Td>
+              <Td className="break-words">
+                {!viewer && entry.href ? (
+                  <Link href={entry.href} className="underline underline-offset-4">
+                    {entry.description}
+                  </Link>
+                ) : (
+                  entry.description
+                )}
+                {entry.reasons[selected] && (
+                  <span className="block text-sm text-muted">{entry.reasons[selected]}</span>
+                )}
+              </Td>
+              <Td align="right" className="break-all" label="円">
+                {formatAmountDisplay(entry.amount)}
+              </Td>
+            </TableRow>
+          ))}
+        </Table>
+      )}
+    </>
   );
 }
 

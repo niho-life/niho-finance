@@ -63,7 +63,7 @@ import { payerDirectory } from "../partner-payer-names";
 import { listStatementDeposits, matchesDepositPartner } from "../statement-deposits";
 import { PENDING_STATEMENT_WORK_WHERE } from "../statements";
 import { listPendingStatementMail } from "../statement-mail";
-import { calendarVisible } from "../calendar-visibility";
+import { calendarVisible, deadlinePath } from "../calendar-visibility";
 import { listPayablesForCashflow } from "../payables";
 import type { ActionItem, ActionOptions, EvidenceCandidate } from "../action-center";
 import type { Feature } from "./types";
@@ -355,8 +355,8 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     listStatementDeposits(db, {}),
     listActionInvoices(db, today),
     listOpenPayables(db, today),
-    listManualOpenTrades(db, "receivable", { status: "late", today }),
-    listManualOpenTrades(db, "payable"),
+    enabled ? listManualOpenTrades(db, "receivable", { status: "late", today }) : [],
+    enabled ? listManualOpenTrades(db, "payable") : [],
     db.expenseClaim.findMany({
       where: { status: "submitted", journalEntry: { status: "posted" } },
       select: {
@@ -618,7 +618,6 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     return batch.filter(
       (item) =>
         !item.statementId &&
-        !item.calendarId &&
         !item.href?.match(
           /^\/(closing|calendar|record|imports|statements|entries|settings\/(wallets|recurring)|books\/(statements|transactions))(\/|\?|$)/u,
         ) &&
@@ -711,10 +710,12 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       href: `/sales/receipts/${receipt.id}`,
     });
   }
-  const unlinkedReceipts = await db.receipt.findMany({
-    where: { standalone: true, voidedAt: null, invoiceId: null, journalEntryId: null },
-    select: { id: true, receivedOn: true, amount: true, number: true },
-  });
+  const unlinkedReceipts = enabled
+    ? await db.receipt.findMany({
+        where: { standalone: true, voidedAt: null, invoiceId: null, journalEntryId: null },
+        select: { id: true, receivedOn: true, amount: true, number: true },
+      })
+    : [];
   for (const receipt of unlinkedReceipts) {
     items.push({
       key: `receipt-link:${receipt.id}`,
@@ -1222,7 +1223,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         ? { label: "給与を扱う人が確かめます" }
         : href
           ? { href }
-          : { calendarId: item.id, href: "/closing?tab=deadlines" }),
+          : { calendarId: item.id, ...(enabled ? { href: deadlinePath(enabled) } : {}) }),
     });
   }
   for (const { id, originalName, emailAttachments } of statementMail) {

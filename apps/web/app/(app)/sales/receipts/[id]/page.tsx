@@ -4,6 +4,7 @@ import {
   canResolveReceiptMail,
   getReceiptPdfDataById,
   listReceiptLinkCandidates,
+  receiptSaleToReverse,
   listDocumentMailAttachments,
   documentMailScheduleSummary,
 } from "@niho-finance/db";
@@ -47,7 +48,7 @@ export default async function SalesReceiptPage({
   const { receipt } = detail;
   const { books } = await loadCompanyFeatures();
   const unlinked = books && receipt.standalone && !receipt.invoiceId && !receipt.journalEntryId;
-  const [schedule, files, sendLog, linkCandidates] = await Promise.all([
+  const [schedule, files, sendLog, linkCandidates, saleToReverse] = await Promise.all([
     documentMailScheduleSummary(prisma, { receiptId: id }),
     listDocumentMailAttachments(prisma, { receiptId: id }),
     prisma.auditLog.findFirst({
@@ -56,6 +57,7 @@ export default async function SalesReceiptPage({
       select: { after: true },
     }),
     unlinked && !receipt.voided ? listReceiptLinkCandidates(prisma, id) : [],
+    receipt.voided ? null : receiptSaleToReverse(prisma, receipt),
   ]);
   const sentDetails = sendLog?.after;
   const sentFiles =
@@ -106,6 +108,7 @@ export default async function SalesReceiptPage({
               {canSend ? <ReceiptDeliveryAction id={id} /> : null}
               {!receipt.voided && !blocked && !scheduleActive ? (
                 <VoidReceiptButton
+                  reversesSale={saleToReverse !== null}
                   receipt={{
                     id,
                     number: receipt.number,
@@ -155,34 +158,33 @@ export default async function SalesReceiptPage({
         }))}
         editable={!receipt.voided && !blocked}
       />
-      {books ||
-        (detail.invoice && (
-          <section className="mt-6 space-y-3">
-            <h2 className="font-bold">関連する取引・書類</h2>
-            {detail.invoice ? (
-              <Link
-                className="text-sm font-bold underline underline-offset-4"
-                href={detailHref(detail.invoice.id, list)}
-              >
-                請求書 {detail.invoice.number}
-              </Link>
-            ) : detail.sale ? (
-              <BooksLink
-                className="text-sm font-bold underline underline-offset-4"
-                href={`/entries/${detail.sale.id}`}
-              >
-                取引 · {detail.sale.description}
-              </BooksLink>
-            ) : (
-              <>
-                <p className="text-sm text-muted">取引未紐づけ</p>
-                {unlinked && !receipt.voided && !blocked ? (
-                  <ReceiptLinkForm receiptId={id} candidates={linkCandidates} />
-                ) : null}
-              </>
-            )}
-          </section>
-        ))}
+      {(books || detail.invoice) && (
+        <section className="mt-6 space-y-3">
+          <h2 className="font-bold">関連する取引・書類</h2>
+          {detail.invoice ? (
+            <Link
+              className="text-sm font-bold underline underline-offset-4"
+              href={detailHref(detail.invoice.id, list)}
+            >
+              請求書 {detail.invoice.number}
+            </Link>
+          ) : detail.sale ? (
+            <BooksLink
+              className="text-sm font-bold underline underline-offset-4"
+              href={`/entries/${detail.sale.id}`}
+            >
+              取引 · {detail.sale.description}
+            </BooksLink>
+          ) : (
+            <>
+              <p className="text-sm text-muted">取引未紐づけ</p>
+              {unlinked && !receipt.voided && !blocked ? (
+                <ReceiptLinkForm receiptId={id} candidates={linkCandidates} />
+              ) : null}
+            </>
+          )}
+        </section>
+      )}
       {delivery?.sentAt ? (
         <section className="mt-6 space-y-3">
           <h2 className="font-bold">送付履歴</h2>

@@ -74,30 +74,26 @@ export function PaymentsSection({ detail, books }: { detail: InvoiceDetail; book
               <Td sm="hide" align="right">
                 {payment.fee === 0n ? "—" : formatYenDisplay(payment.fee)}
               </Td>
-              {books ||
-                payment.fee > 0n ||
-                (payment.cancelled && (
-                  <span role="cell" className="min-w-0 text-[12px] md:hidden">
-                    {payment.journalEntry ? (
-                      <BooksLink
-                        href={`/entries/${payment.journalEntry.id}`}
-                        className="font-bold underline underline-offset-4"
-                      >
-                        {entryNo(payment.journalEntry.no)}
-                      </BooksLink>
-                    ) : null}
-                    {payment.fee > 0n ? (
-                      <span className="ml-2 text-muted">
-                        手数料 {formatYenDisplay(payment.fee)}
-                      </span>
-                    ) : null}
-                    {payment.cancelled ? (
-                      <span className="block text-muted">
-                        取消済み（{payment.cancelReason ?? "—"}）
-                      </span>
-                    ) : null}
-                  </span>
-                ))}
+              {(books || payment.fee > 0n || payment.cancelled) && (
+                <span role="cell" className="min-w-0 text-[12px] md:hidden">
+                  {payment.journalEntry ? (
+                    <BooksLink
+                      href={`/entries/${payment.journalEntry.id}`}
+                      className="font-bold underline underline-offset-4"
+                    >
+                      {entryNo(payment.journalEntry.no)}
+                    </BooksLink>
+                  ) : null}
+                  {payment.fee > 0n ? (
+                    <span className="ml-2 text-muted">手数料 {formatYenDisplay(payment.fee)}</span>
+                  ) : null}
+                  {payment.cancelled ? (
+                    <span className="block text-muted">
+                      取消済み（{payment.cancelReason ?? "—"}）
+                    </span>
+                  ) : null}
+                </span>
+              )}
               <Td align="right" className="font-bold">
                 {formatYenDisplay(payment.applied)}
               </Td>

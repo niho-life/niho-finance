@@ -86,9 +86,10 @@ export function buildFreeeJournalExport(
   source: ReportSource,
   range: JournalExportRange,
   selected?: ReadonlySet<string>,
-): { rows: string[][]; warnings: string[][] } {
+): { rows: string[][]; warnings: string[][]; excludedIds: string[] } {
   const index = indexSource(source);
   const rows: string[][] = [[...FREEE_HEADER]];
+  const excludedIds: string[] = [];
   const warnings: string[][] = [[...EXPORT_WARNING_HEADER]];
   for (const entry of index.entries) {
     if (selected && !selected.has(entry.id)) continue;
@@ -121,7 +122,10 @@ export function buildFreeeJournalExport(
         );
       }
     }
-    if (taxes.size !== entry.lines.length) continue;
+    if (taxes.size !== entry.lines.length) {
+      excludedIds.push(entry.id);
+      continue;
+    }
     const adjusting = entry.kind === "adjusting" || entry.kind === "closing" ? "1" : "";
     for (const row of pairLines(entry)) {
       rows.push([
@@ -135,5 +139,5 @@ export function buildFreeeJournalExport(
       ]);
     }
   }
-  return { rows, warnings };
+  return { rows, warnings, excludedIds };
 }

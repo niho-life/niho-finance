@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ensureFiscalYears } from "./settings";
+import { todayInJapan } from "./dates";
 import { appendAuditLog, type Db } from "./audit";
 import { cancelChatQueue } from "./chat";
 import {
@@ -87,6 +89,7 @@ export function setCompanyFeature(
     }
     if (key === "chatNotifications" && !value) await cancelChatQueue(tx, before.id);
     await tx.company.update({ where: { id: before.id }, data: { [feature.column]: value } });
+    if (key === "books" && !value) await ensureFiscalYears(tx, todayInJapan());
     for (const feature of features) {
       if (feature.onSwitch)
         await feature.onSwitch(tx, {

@@ -311,23 +311,19 @@ function Payments({ detail, books }: { detail: PayableDetail; books: boolean }) 
               <Td sm="hide" align="right">
                 {formatYenDisplay(payment.amount)}
               </Td>
-              {books ||
-                payment.withheld > 0n ||
-                (payment.fee > 0n && (
-                  <span role="cell" className="min-w-0 text-[12px] md:hidden">
-                    <EntryLink entry={{ id: payment.entryId, no: payment.no }} />
-                    {payment.withheld > 0n ? (
-                      <span className="ml-2 text-muted">
-                        源泉 {formatYenDisplay(payment.withheld)}
-                      </span>
-                    ) : null}
-                    {payment.fee > 0n ? (
-                      <span className="ml-2 text-muted">
-                        手数料 {formatYenDisplay(payment.fee)}
-                      </span>
-                    ) : null}
-                  </span>
-                ))}
+              {(books || payment.withheld > 0n || payment.fee > 0n) && (
+                <span role="cell" className="min-w-0 text-[12px] md:hidden">
+                  <EntryLink entry={{ id: payment.entryId, no: payment.no }} />
+                  {payment.withheld > 0n ? (
+                    <span className="ml-2 text-muted">
+                      源泉 {formatYenDisplay(payment.withheld)}
+                    </span>
+                  ) : null}
+                  {payment.fee > 0n ? (
+                    <span className="ml-2 text-muted">手数料 {formatYenDisplay(payment.fee)}</span>
+                  ) : null}
+                </span>
+              )}
               {withholding ? (
                 <Td sm="hide" align="right">
                   {payment.withheld === 0n ? "—" : formatYenDisplay(payment.withheld)}

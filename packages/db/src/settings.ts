@@ -220,10 +220,13 @@ export async function updateCompany(
     await lockSettings(tx, "fiscalYears");
     const current = await requireCompanyRow(tx);
     const first = await tx.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+    const changePeriod = current.booksEnabled
+      ? "設定 › 会計期間 の「期間を編集」で変えます"
+      : "帳簿をオンにすると変更できます";
     const foundingChanged = data.foundedOn.getTime() !== current.foundedOn.getTime();
     if (first) {
       if (data.fiscalYearStartMonth !== current.fiscalYearStartMonth) {
-        throw new SettingsError("決算月は 設定 › 会計期間 の「期間を編集」で変えます", {
+        throw new SettingsError(`決算月は ${changePeriod}`, {
           field: "fiscalYearEndMonth",
         });
       }
@@ -234,7 +237,7 @@ export async function updateCompany(
           fromDbDate(current.foundedOn),
         )
       ) {
-        throw new SettingsError("設立日は 設定 › 会計期間 の「期間を編集」で変えます", {
+        throw new SettingsError(`設立日は ${changePeriod}`, {
           field: "foundedOn",
         });
       }
@@ -460,6 +463,56 @@ export async function createNextFiscalYear(
       after: row,
     });
     return toFiscalYearSettings(row);
+  });
+}
+
+export async function ensureFiscalYears(tx: Tx, today: CalendarDate, includeNext = true) {
+  await lockSettings(tx, "company");
+  const company = await requireCompanyRow(tx);
+  if (company.booksEnabled) return;
+  await lockSettings(tx, "fiscalYears");
+  const last = await tx.fiscalYear.findFirst({ orderBy: { no: "desc" } });
+  if (!last) return;
+  let startDate = fromDbDate(last.startDate);
+  let endDate = fromDbDate(last.endDate);
+  while (endDate < today || (includeNext && startDate <= today)) {
+    const next = await createNextFiscalYear(
+      tx,
+      {
+        consumptionTax: last.consumptionTax,
+        accountingMethod: last.accountingMethod,
+      },
+      { actor: "system" },
+    );
+    startDate = next.startDate;
+    endDate = next.endDate;
+  }
+}
+
+export async function updateExternalTax(
+  db: Db,
+  consumptionTax: "general" | "exempt",
+  options: WriteOptions,
+  today = todayInJapan(),
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    if ((await requireCompanyRow(tx)).booksEnabled)
+      throw new SettingsError("帳簿の設定を確認してください");
+    await ensureFiscalYears(tx, today);
+    const day = toDbDate(today);
+    const years = await tx.fiscalYear.findMany({
+      where: { endDate: { gte: day } },
+      orderBy: { no: "asc" },
+    });
+    if (!years.length || years[0]!.startDate > day)
+      throw new SettingsError("会計期間を確認してください");
+    for (const year of years)
+      await updateFiscalYear(
+        tx,
+        { id: year.id, consumptionTax, accountingMethod: year.accountingMethod },
+        options,
+      );
   });
 }
 

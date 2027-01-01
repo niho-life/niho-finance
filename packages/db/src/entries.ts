@@ -1,4 +1,4 @@
-import { createNextFiscalYear } from "./settings";
+import { ensureFiscalYears } from "./settings";
 import type { WithdrawalPayment } from "./statement-deposits";
 import {
   payrollEntrySelect,
@@ -122,7 +122,7 @@ import {
   type VoucherEntryFormInput,
 } from "./schemas";
 import { listFiscalYears } from "./settings-read";
-import { lockSettings, runInTransaction, type Tx } from "./transaction";
+import { runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
 // Shared
@@ -160,20 +160,7 @@ export async function lockFiscalYearOn(tx: Tx, date: CalendarDate): Promise<Fisc
   if (!years.length) {
     const company = await tx.company.findFirst({ select: { booksEnabled: true } });
     if (company?.booksEnabled === false) {
-      await lockSettings(tx, "company");
-      const current = await tx.company.findFirstOrThrow();
-      let last = await tx.fiscalYear.findFirst({ orderBy: { no: "desc" } });
-      while (!current.booksEnabled && last && day > last.endDate) {
-        const next = await createNextFiscalYear(
-          tx,
-          {
-            consumptionTax: last.consumptionTax,
-            accountingMethod: last.accountingMethod,
-          },
-          { actor: "system" },
-        );
-        last = await tx.fiscalYear.findUniqueOrThrow({ where: { id: next.id } });
-      }
+      await ensureFiscalYears(tx, date, false);
       years = await findYears();
     }
   }

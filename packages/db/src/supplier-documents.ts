@@ -7,10 +7,11 @@ import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { getInvoiceDetail, insertInvoiceDraft, lockInvoice } from "./invoices";
 import type { ActorOptions } from "./journal";
+import { booksEnabled } from "./company-features";
 import { getManualOpenTrade, listManualOpenTrades, journalSummary } from "./manual-trades";
 import { getPayableDetail, listPayables } from "./payables";
 import { invoiceDraftSchema, simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
-import { runInTransaction } from "./transaction";
+import { lockSettings, runInTransaction } from "./transaction";
 
 export type PaymentNoticeSource = { kind: "document" | "manual"; id: string };
 
@@ -188,6 +189,8 @@ export async function postPurchaseOrderPayable(
 ) {
   const data = simpleEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    if (!(await booksEnabled(tx))) throw new SettingsError("受領請求書を証憑に登録してください");
     const order = await lockInvoice(tx, id);
     const existing = await tx.manualOpenTrade.findUnique({
       where: { purchaseOrderRequestKey: requestKey },

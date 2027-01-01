@@ -33,7 +33,7 @@ export async function exportAction(form: FormData) {
     }
     const format = form.get("format");
     if (format !== "freee" && format !== "yayoi") throw new SettingsError("形式を選んでください");
-    const { id, count } = await createJournalExport(db, format, options);
-    return { id, count };
+    const { id, count, remaining } = await createJournalExport(db, format, options);
+    return { id, count, remaining };
   });
 }

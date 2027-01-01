@@ -1,5 +1,7 @@
 import {
   booksEnabled,
+  ensureFiscalYears,
+  deadlinePath,
   runInTransaction,
   queueChatDeadlines,
   queueChatFailure,
@@ -38,7 +40,11 @@ const SECTIONS: readonly (readonly [CalendarNoticeStage, string])[] = [
 ];
 
 /** The mail body: one heading per stage that has items, then the screens' URL. */
-export function calendarNoticeText(notices: readonly CalendarNotice[], appUrl?: string): string {
+export function calendarNoticeText(
+  notices: readonly CalendarNotice[],
+  appUrl?: string,
+  books = true,
+): string {
   const blocks: string[] = [];
   for (const [stage, heading] of SECTIONS) {
     const lines = notices
@@ -49,11 +55,13 @@ export function calendarNoticeText(notices: readonly CalendarNotice[], appUrl?: 
       );
     if (lines.length > 0) blocks.push([heading, ...lines].join("\n"));
   }
-  if (appUrl) blocks.push(new URL("/closing?tab=deadlines", appUrl).href);
+  if (appUrl) blocks.push(new URL(deadlinePath(books), appUrl).href);
   return `${blocks.join("\n\n")}\n`;
 }
 
 export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<JobSummary> {
+  const books = await booksEnabled(prisma);
+  if (!books) await runInTransaction(prisma, (tx) => ensureFiscalYears(tx, today));
   const automation = await runRecurringInvoiceAutomation(prisma, today, async (id, key, send) => {
     const options = { actor: JOB_ACTOR };
     const pdfDocumentId = await keepInvoicePdfAsDocument(prisma, id, options);
@@ -82,9 +90,10 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
     return "メールの送付結果を確認してください";
   });
   if (automation.failed) await queueChatFailure(prisma, "invoices:" + today);
-  if (!(await booksEnabled(prisma))) return { automationFailed: automation.failed, skipped: true };
   const { created, updated, removed } = await runInTransaction(prisma, async (tx) => {
-    const result = await syncCalendarItems(tx, { actor: JOB_ACTOR });
+    const result = books
+      ? await syncCalendarItems(tx, { actor: JOB_ACTOR })
+      : { created: 0, updated: 0, removed: 0 };
     await queueChatDeadlines(tx, today);
     return result;
   });
@@ -104,7 +113,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
 
   const result = await sendMail({
     subject: `期限のお知らせ（${displayDate(today)}）`,
-    text: calendarNoticeText(notices, appEnv().NIHO_FINANCE_APP_URL),
+    text: calendarNoticeText(notices, appEnv().NIHO_FINANCE_APP_URL, books),
   });
   if (!result.ok) {
     await queueChatFailure(prisma, "calendar:" + today);

@@ -10,6 +10,7 @@ import {
   bootstrapStandardData,
   createCompany,
   createFirstFiscalYear,
+  ensureFiscalYears,
   createWallets,
   getCompany,
   getPrismaClient,
@@ -80,15 +81,17 @@ export async function startWithoutBooks(form: FormData): Promise<ActionResult> {
       const consumptionTax = form.get("consumptionTax");
       if (consumptionTax !== "general" && consumptionTax !== "exempt")
         throw new SettingsError("消費税を選んでください", { field: "consumptionTax" });
+      const today = todayInJapan();
       await createFirstFiscalYear(
         tx,
         {
-          ...proposeExternalFiscalYear(company, todayInJapan()),
+          ...proposeExternalFiscalYear(company, today),
           consumptionTax,
           accountingMethod: "tax_inclusive",
         },
         options,
       );
+      await ensureFiscalYears(tx, today);
       await bootstrapStandardData(tx, options);
     }),
   );

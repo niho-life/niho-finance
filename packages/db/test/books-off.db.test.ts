@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { buildTrialBalance } from "@niho-finance/reports";
 import {
+  completeCalendarItem,
+  ensureFiscalYears,
+  issueStandaloneReceipt,
+  loadActionCenter,
+  loadOpenCalendarItems,
+  newId,
+  postSimpleEntry,
+  voidReceipt,
+  updateExternalTax,
   cancelInvoicePayment,
   cancelJournalExport,
   cancelPayrollPayment,
@@ -32,6 +41,7 @@ import { createPrismaClient } from "../src/client";
 import { seedDatabase } from "../src/seed";
 import { describeDatabaseUrl } from "../src/env";
 import { lockFiscalYearOn } from "../src/entries";
+import { seededRefs } from "./support/refs";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
@@ -62,6 +72,25 @@ describe.skipIf(!hasTestDatabase)("帳簿を別のソフトに置く会社", () 
       await expect(toggle(false)).rejects.toThrow("締めた月 1 件");
       await db.fiscalYear.update({ where: { id: fiscalYearId }, data: { lockedThrough: null } });
       await toggle(false);
+      await db.$transaction((tx) => ensureFiscalYears(tx, "2027-02-01"));
+      const years = await db.fiscalYear.count();
+      expect(years).toBeGreaterThanOrEqual(2);
+      const created = await db.auditLog.count({ where: { action: "fiscal_year.create" } });
+      await db.$transaction((tx) => ensureFiscalYears(tx, "2027-02-01"));
+      expect(await db.auditLog.count({ where: { action: "fiscal_year.create" } })).toBe(created);
+      const rollback = new Error("rollback");
+      await expect(
+        db.$transaction(async (tx) => {
+          await updateExternalTax(tx, "general", actor, day);
+          const periods = await tx.fiscalYear.findMany({ orderBy: { no: "asc" } });
+          expect(periods[0]?.consumptionTax).toBe("exempt");
+          expect(periods.slice(1).map((year) => year.consumptionTax)).toEqual(
+            Array(periods.length - 1).fill("general"),
+          );
+          expect(periods.at(-1)!.startDate.getTime()).toBeGreaterThan(new Date(day).getTime());
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
       const invoice = await createInvoiceDraft(
         db,
         {
@@ -78,8 +107,7 @@ describe.skipIf(!hasTestDatabase)("帳簿を別のソフトに置く会社", () 
         actor,
       );
       await issueInvoice(db, invoice.id, actor);
-      expect(await db.fiscalYear.count()).toBe(2);
-      expect(await db.auditLog.count({ where: { action: "fiscal_year.create" } })).toBe(1);
+      expect(await db.fiscalYear.count()).toBe(years);
       await recordInvoicePayment(
         db,
         invoice.id,
@@ -221,6 +249,113 @@ describe.skipIf(!hasTestDatabase)("帳簿を別のソフトに置く会社", () 
       expect((await loadJournalExports(db, actor)).entries).toHaveLength(1);
       expect((await createJournalExport(db, "yayoi", actor)).no).toBe(4);
       expect(await db.journalExportEntry.count({ where: { entryId: reversed.entryId } })).toBe(2);
+      await expect(
+        db.$transaction(async (tx) => {
+          const refs = await seededRefs(tx);
+          const receipt = await issueStandaloneReceipt(
+            tx,
+            {
+              requestId: newId(),
+              title: "架空売上",
+              recipientName: "架空顧客",
+              recordSale: true,
+              walletId: wallet.id,
+              accountId: refs.account("4040"),
+              segmentId: refs.segment("corporate"),
+              recipientPartnerId: partner.id,
+              transactionDate: day,
+              receivedOn: "2027-04-02",
+              issueDate: "2027-04-02",
+              amounts: [{ amount: "1100", taxCategoryCode: "sales_10" }],
+            },
+            { ...actor, today: "2027-04-02" },
+          );
+          await voidReceipt(tx, receipt.id, { reason: "架空の取消" }, actor);
+          expect(
+            await tx.journalEntry.count({ where: { reversalOfId: receipt.journalEntryId } }),
+          ).toBe(1);
+          const trade = await tx.manualOpenTrade.findUniqueOrThrow({
+            where: { journalEntryId: receipt.journalEntryId! },
+          });
+          expect(trade.cancelEntryId).toBeTruthy();
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      await expect(
+        db.$transaction(async (tx) => {
+          const visible = newId();
+          const hidden = newId();
+          await tx.calendarItem.createMany({
+            data: [
+              {
+                id: visible,
+                kind: "filing",
+                title: "架空の届出",
+                ruleKey: "payroll.bonus_report.example",
+                dueDate: new Date(day),
+              },
+              {
+                id: hidden,
+                kind: "filing",
+                title: "架空の決算",
+                fiscalYearId,
+                ruleKey: "annual.tax-return",
+                dueDate: new Date(day),
+              },
+            ],
+          });
+          const items = (await loadActionCenter(tx, day, { payrollDetail: true })).items;
+          expect(items.find((item) => item.calendarId === visible)?.href).toBeUndefined();
+          expect(items.some((item) => item.key === "deadline:" + hidden)).toBe(false);
+          const notices = (await loadOpenCalendarItems(tx)).map((row) => row.id);
+          expect(notices).toContain(visible);
+          expect(notices).not.toContain(hidden);
+          await expect(completeCalendarItem(tx, hidden, actor)).rejects.toThrow("見つかりません");
+          expect((await completeCalendarItem(tx, visible, actor)).completedAt).toBeTruthy();
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      await expect(
+        db.$transaction(async (tx) => {
+          const refs = await seededRefs(tx);
+          const purchase = async (taxCategoryCode: string) =>
+            postSimpleEntry(
+              tx,
+              {
+                type: "expense",
+                entryDate: day,
+                description: "架空の差し入れ",
+                counterpart: "wallet:" + wallet.id,
+                accountId: refs.account("5330"),
+                amount: "10100",
+                taxCategoryCode,
+                segmentId: refs.segment("corporate"),
+              },
+              actor,
+            );
+          const skipped = await purchase("purchase_1r");
+          const included = await purchase("purchase_10");
+          for (const format of ["freee", "yayoi"] as const) {
+            const batch = await createJournalExport(tx, format, actor);
+            expect(batch).toMatchObject({ count: 1, remaining: 1 });
+            expect(
+              await tx.journalExportEntry.findMany({
+                where: { exportId: batch.id },
+                select: { entryId: true },
+              }),
+            ).toEqual([{ entryId: included.id }]);
+            const { entries } = await loadJournalExports(tx, actor);
+            expect(entries).toHaveLength(1);
+            expect(entries[0]).toMatchObject({
+              id: skipped.id,
+              reasons: { [format]: "税区分が未対応" },
+            });
+            await expect(createJournalExport(tx, format, actor)).rejects.toThrow("税区分が未対応");
+            await cancelJournalExport(tx, batch.id, actor);
+          }
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
       await toggle(true);
       const source = await loadReportSource(db, actor);
       for (const fiscalYear of source.fiscalYears) {
@@ -233,7 +368,7 @@ describe.skipIf(!hasTestDatabase)("帳簿を別のソフトに置く会社", () 
         });
         expect(trial.check.ok).toBe(true);
       }
-      await expect(db.$transaction((tx) => lockFiscalYearOn(tx, "2028-04-01"))).rejects.toThrow();
+      await expect(db.$transaction((tx) => lockFiscalYearOn(tx, "2099-04-01"))).rejects.toThrow();
     } finally {
       await Promise.all([db.$disconnect(), other.$disconnect()]);
       await admin.$executeRawUnsafe(`DROP DATABASE "${name}" WITH (FORCE)`);

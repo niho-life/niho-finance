@@ -239,7 +239,13 @@ export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
 }
 
 /** 無効にする (18 §15.1): a danger confirmation with the reason; the number stays. */
-export function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
+export function VoidReceiptButton({
+  receipt,
+  reversesSale = false,
+}: {
+  receipt: ReceiptRowModel;
+  reversesSale?: boolean;
+}) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -298,7 +304,10 @@ export function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
         onConfirm={confirm}
       >
         <p>
-          番号は残ります。発行し直すと新しい番号になります。無効にすると、入金の取消と書類の無効ができるようになります。
+          番号は残ります。発行し直すと新しい番号になります。
+          {reversesSale
+            ? "発行時に記録した売上も取り消します。"
+            : "無効にすると、入金の取消と書類の無効ができるようになります。"}
         </p>
         <div className="mt-3">
           <FormField

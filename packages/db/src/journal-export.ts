@@ -16,6 +16,8 @@ import { fromDbDate } from "./dates";
 import { payrollRedactions, payrollEntrySelect, type PayrollVisibility } from "./payroll-privacy";
 
 type Format = "freee" | "yayoi";
+const unsupportedTax = "税区分が未対応";
+const payrollRequired = "書き出しには給与の閲覧権限が要ります";
 type Writer = PayrollVisibility & { actor: string };
 export const pendingJournalExport = { exports: { none: { cancelledAt: null } } };
 const historyFields = {
@@ -37,7 +39,7 @@ async function companyForExport(db: Db, visibility: PayrollVisibility, writing =
       where: { sourceKind: "payroll" },
       select: { id: true },
     }));
-  if (writing && !canExport) throw new SettingsError("書き出しには給与の閲覧権限が要ります");
+  if (writing && !canExport) throw new SettingsError(payrollRequired);
   return { id: company.id, canExport };
 }
 
@@ -109,6 +111,19 @@ export async function loadJournalExports(db: Db, visibility: PayrollVisibility, 
     ...runs.map((row) => [row.id, `/payroll/runs/${row.id}`] as const),
     ...bonuses.map((row) => [row.id, `/payroll/bonus/${row.id}`] as const),
   ]);
+  const ids = new Set(records.map((record) => record.id));
+  const excluded = new Map<Format, Set<string>>();
+  if (records.length) {
+    const source = await loadReportSource(db, {
+      ...visibility,
+      entryIds: records.flatMap((row) =>
+        row.reversalOfId ? [row.id, row.reversalOfId] : [row.id],
+      ),
+    });
+    for (const format of ["freee", "yayoi"] as const) {
+      excluded.set(format, new Set(exportRows(source, ids, format, new Map()).excludedIds));
+    }
+  }
   const entries = records.map((entry) => {
     const original = entry.reversalOf ?? entry;
     const invoice =
@@ -141,6 +156,10 @@ export async function loadJournalExports(db: Db, visibility: PayrollVisibility, 
     return {
       id: entry.id,
       date: fromDbDate(entry.entryDate),
+      reasons: {
+        freee: excluded.get("freee")?.has(entry.id) ? unsupportedTax : null,
+        yayoi: excluded.get("yayoi")?.has(entry.id) ? unsupportedTax : null,
+      },
       description: labels.get(entry.id) ?? entry.description,
       href,
       amount:
@@ -196,14 +215,19 @@ export async function createJournalExport(db: Db, format: Format, options: Write
     const company = await companyForExport(tx, options);
     const rows = await tx.journalEntry.findMany({
       where: pendingJournalExport,
-      select: { id: true },
+      select: { id: true, sourceKind: true },
     });
+    if (!options.payrollDetail && rows.some((row) => row.sourceKind === "payroll"))
+      throw new SettingsError(payrollRequired);
     if (!rows.length) throw new SettingsError("未渡しの仕訳がありません");
     const source = await loadReportSource(tx, options);
     const names = new Map(
       (await usedAccounts(tx)).map((account) => [account.id, account.exportName]),
     );
     const converted = exportRows(source, new Set(rows.map((row) => row.id)), format, names);
+    const excluded = new Set(converted.excludedIds);
+    const included = rows.filter((row) => !excluded.has(row.id));
+    if (!included.length) throw new SettingsError(unsupportedTax);
     const last = await tx.journalExport.findFirst({
       where: { companyId: company.id },
       orderBy: { no: "desc" },
@@ -231,10 +255,10 @@ export async function createJournalExport(db: Db, format: Format, options: Write
         actor: options.actor,
         no,
         format,
-        count: rows.length,
+        count: included.length,
         fileName: zipped ? `${format}_${no}.zip` : fileName,
         content: Buffer.from(content),
-        entries: { createMany: { data: rows.map((row) => ({ entryId: row.id })) } },
+        entries: { createMany: { data: included.map((row) => ({ entryId: row.id })) } },
       },
       select: historyFields,
     });
@@ -245,7 +269,7 @@ export async function createJournalExport(db: Db, format: Format, options: Write
       entityId: batch.id,
       after: batch,
     });
-    return batch;
+    return { ...batch, remaining: excluded.size };
   });
 }
 

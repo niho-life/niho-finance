@@ -232,6 +232,8 @@ export {
   type JournalEntryPage,
 } from "./entries";
 export { lockFiscalYearOn } from "./entries";
+export { ensureFiscalYears, updateExternalTax } from "./settings";
+export { deadlinePath } from "./calendar-visibility";
 export {
   assertNihoFinanceDatabase,
   describeDatabaseUrl,
@@ -547,6 +549,7 @@ export {
   type ReceiptLinkCandidate,
   type ReceiptLinkSource,
   issueReceipt,
+  receiptSaleToReverse,
   voidReceipt,
   type InvoiceReceipts,
   type ReceiptPdfData,

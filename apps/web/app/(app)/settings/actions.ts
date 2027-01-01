@@ -33,10 +33,7 @@ import {
   updateCompany,
   saveElectronicBooksNotice,
   updateFiscalYear,
-  booksEnabled,
-  lockFiscalYearOn,
-  runInTransaction,
-  todayInJapan,
+  updateExternalTax,
   SettingsError,
   updateFiscalYearPeriod,
   updateInvoiceBuildingName,
@@ -92,22 +89,12 @@ const nothing = () => null;
 export async function saveExternalTax(form: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
-  return write(
-    () =>
-      runInTransaction(prisma(), async (tx) => {
-        if (await booksEnabled(tx)) throw new SettingsError("帳簿の設定を確認してください");
-        const consumptionTax = form.get("consumptionTax");
-        if (consumptionTax !== "general" && consumptionTax !== "exempt")
-          throw new SettingsError("消費税を選んでください", { field: "consumptionTax" });
-        const year = await lockFiscalYearOn(tx, todayInJapan());
-        return updateFiscalYear(
-          tx,
-          { id: year.id, consumptionTax, accountingMethod: "tax_inclusive" },
-          await by(),
-        );
-      }),
-    nothing,
-  );
+  return write(async () => {
+    const consumptionTax = form.get("consumptionTax");
+    if (consumptionTax !== "general" && consumptionTax !== "exempt")
+      throw new SettingsError("消費税を選んでください", { field: "consumptionTax" });
+    await updateExternalTax(prisma(), consumptionTax, await by());
+  }, nothing);
 }
 
 export async function saveCompanyAction(

@@ -7,6 +7,15 @@ import { itemsInUse, NAV_ITEMS, MORE_GROUPS } from "@/components/app-shell/nav-i
 import { exportReminder } from "../../../packages/db/src/features/books";
 import { calendarVisible } from "../../../packages/db/src/calendar-visibility";
 import { requireBooks } from "@/lib/books-guard";
+import { postSupplierOrderPayableAction } from "@/app/(app)/expenses/_components/supplier-document-actions";
+import {
+  connectBankAction,
+  chooseBankAccountAction,
+  syncBankWalletAction,
+  disconnectBankAction,
+} from "@/app/(app)/settings/wallets/[walletId]/bank/actions";
+
+vi.mock("@/lib/authz", () => ({ authorizeAction: () => null }));
 
 const company = vi.hoisted(() => ({ booksEnabled: false, payrollEnabled: true }));
 vi.mock("@niho-finance/db", async (importOriginal) => ({
@@ -50,6 +59,18 @@ describe("帳簿を使わない会社の入口", () => {
     ])
       expect(path(href), href).toBe(false);
     await expect(requireBooks()).rejects.toThrow();
+  });
+  it("発注書の支払予定と銀行連携の操作を拒否する", async () => {
+    await expect(
+      postSupplierOrderPayableAction("sample", "sample", {} as Db.SimpleEntryFormInput),
+    ).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK");
+    for (const action of [
+      connectBankAction,
+      chooseBankAccountAction,
+      syncBankWalletAction,
+      disconnectBankAction,
+    ])
+      await expect(action("sample")).rejects.toThrow("NEXT_HTTP_ERROR_FALLBACK");
   });
   it("作成メニューから仕訳入力を除く", () => {
     for (const variant of ["sidebar", "tab"] as const) {

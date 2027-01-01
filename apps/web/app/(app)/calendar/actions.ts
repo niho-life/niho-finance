@@ -28,7 +28,6 @@ async function write(run: () => Promise<unknown>): Promise<ActionResult> {
 export async function completeCalendarItemAction(id: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  await requireBooks();
   return write(async () => completeCalendarItem(prisma(), parseId(id), await by()));
 }
 

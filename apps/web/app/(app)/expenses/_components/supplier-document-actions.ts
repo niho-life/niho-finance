@@ -10,6 +10,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt } from "@/lib/action-result";
+import { requireBooks } from "@/lib/books-guard";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
@@ -41,6 +42,7 @@ export async function postSupplierOrderPayableAction(
 ) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const request = z
       .object({ id: z.string().max(64), key: z.uuid() })

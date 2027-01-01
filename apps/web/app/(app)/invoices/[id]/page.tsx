@@ -327,7 +327,7 @@ export default async function InvoiceDetailPage({
     detail.docType === "purchase_order" ? await listOrderPayments(prisma, id) : [];
   const orderRemaining = detail.total - orderPayments.reduce((sum, row) => sum + row.amount, 0n);
   const planOrder =
-    detail.docType === "purchase_order" && detail.status === "sent" && orderRemaining > 0n;
+    books && detail.docType === "purchase_order" && detail.status === "sent" && orderRemaining > 0n;
   const history = await loadInvoiceHistory(prisma, id);
   const { actions } = detail;
   const name = documentName(detail);
@@ -696,7 +696,7 @@ export default async function InvoiceDetailPage({
         <PaymentsSection books={books} detail={detail} />
       ) : null}
       {receiptModel ? <ReceiptSection model={receiptModel} showCreate={!receiptPrimary} /> : null}
-      {detail.docType === "purchase_order" && issued ? (
+      {books && detail.docType === "purchase_order" && issued ? (
         <section className="mt-5 space-y-2">
           <h2 className="font-bold">支払予定</h2>
           <p className="text-sm">

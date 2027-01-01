@@ -2,6 +2,10 @@ import { FEE_WITHHOLDING_CALENDAR_PREFIX } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { Prisma } from "./prisma";
 
+export function deadlinePath(books: boolean) {
+  return books ? "/closing?tab=deadlines" : "/actions";
+}
+
 export const ASSESSMENT_KEY = "annual.withholding-special-jul";
 
 const feeCalendarVisible = {
