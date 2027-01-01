@@ -2,6 +2,7 @@ import { books } from "./books";
 import { payroll } from "./payroll";
 import { attendance } from "./attendance";
 import { expenses } from "./expenses";
+import { hours } from "./hours";
 import { dealProfit } from "./deal-profit";
 import { customers } from "./customers";
 import { invoicing } from "./invoicing";
@@ -13,6 +14,7 @@ export const features: readonly Feature[] = [
   invoicing,
   customers,
   dealProfit,
+  hours,
   expenses,
   payroll,
   attendance,

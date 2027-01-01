@@ -239,6 +239,45 @@ export async function describeAuditTargets(
     }))
       label("deal", row.id, row.title);
   }
+  if (ids.has("work_hour")) {
+    for (const row of await db.workHour.findMany({
+      where: { id: of("work_hour") },
+      select: {
+        id: true,
+        workDate: true,
+        user: { select: { name: true, email: true } },
+        deal: { select: { title: true } },
+        category: { select: { name: true } },
+      },
+    }))
+      label(
+        "work_hour",
+        row.id,
+        [
+          row.user.name ?? row.user.email,
+          fromDbDate(row.workDate),
+          row.deal?.title ?? row.category?.name,
+        ].join(" / "),
+      );
+  }
+  if (ids.has("work_category"))
+    for (const row of await db.workCategory.findMany({
+      where: { id: of("work_category") },
+      select: { id: true, name: true },
+    }))
+      label("work_category", row.id, row.name);
+  if (ids.has("hour_rate"))
+    for (const row of await db.hourRate.findMany({
+      where: { id: of("hour_rate") },
+      select: { id: true, fromMonth: true },
+    }))
+      label("hour_rate", row.id, fromDbDate(row.fromMonth).slice(0, 7));
+  if (ids.has("deal_hours"))
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal_hours") },
+      select: { id: true, title: true },
+    }))
+      label("deal_hours", row.id, row.title);
   if (ids.has("deal_plan")) {
     for (const row of await db.deal.findMany({
       where: { id: of("deal_plan") },

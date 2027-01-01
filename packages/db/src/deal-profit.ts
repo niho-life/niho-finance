@@ -8,6 +8,8 @@ import {
   DEAL_PROFIT_EXCLUDED_CODES,
 } from "@niho-finance/ledger";
 import { z } from "zod";
+import { features } from "./features";
+import type { DealLabour } from "./features/types";
 import { optionalDate, optionalText } from "./schema-fields";
 import type { Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
@@ -518,6 +520,7 @@ export function calculateProfit(
   data: Awaited<ReturnType<typeof readProfitSources>>,
   filter: Filter = {},
   detailId?: string,
+  labour?: DealLabour | null,
 ) {
   const { deals, targets, exempt, inclusive } = data;
   const start = filter.from ? filter.from + "-01" : null;
@@ -573,7 +576,12 @@ export function calculateProfit(
     const won = d.stage.kind === "won";
     const ordered = won || !!d.dealOrders.length;
     const completed = !!plan?.completedOn;
+    const hours = labour?.plans.find((p) => p.dealId === d.id);
+    const months = labour?.months.filter((m) => m.dealId === d.id && within(m.month + "-01")) ?? [];
+    const labourCost = sum(months.map((m) => m.cost ?? 0n));
     const numbers = profitNumbers({
+      labour: labourCost,
+      plannedLabour: hours?.plannedCost ?? 0n,
       ...total,
       orders: d.dealOrders,
       won,
@@ -594,6 +602,22 @@ export function calculateProfit(
       due: plan?.dueOn ? fromDbDate(plan.dueOn) : null,
       closedOn: d.closedOn ? fromDbDate(d.closedOn) : null,
       ...numbers,
+      ...(labour && {
+        labour: {
+          minutes: months.reduce((n, m) => n + m.minutes, 0),
+          cost: labourCost,
+          missing:
+            months.some((m) => m.cost === null) ||
+            (!start &&
+              !end &&
+              !completed &&
+              !!hours?.plannedMinutes &&
+              labour.currentRate === null),
+          plannedMinutes: hours?.plannedMinutes ?? null,
+          revision: hours?.revision ?? 0,
+          isOpen: hours?.isOpen ?? null,
+        },
+      }),
     };
   });
   const query = normalizeCustomerText(filter.q ?? "");
@@ -639,14 +663,26 @@ async function snapshot<T>(
 }
 
 export function listDealProfit(db: Db, filter: Filter = {}) {
-  return snapshot(db, (data) => calculateProfit(data, filter));
+  return snapshot(db, async (data, tx) =>
+    calculateProfit(
+      data,
+      filter,
+      undefined,
+      await features.find((f) => f.dealLabour)?.dealLabour?.(tx),
+    ),
+  );
 }
 
 export function getDealProfit(db: Db, id: string) {
-  return snapshot(db, (data) => {
+  return snapshot(db, async (data, tx) => {
     const deal = data.deals.find((d) => d.id === id);
     if (!deal) return null;
-    const result = calculateProfit(data, {}, id);
+    const result = calculateProfit(
+      data,
+      {},
+      id,
+      await features.find((f) => f.dealLabour)?.dealLabour?.(tx),
+    );
     const others = data.deals
       .filter((d) => d.id !== id)
       .map(({ id, title, customer }) => ({ id, title, customer }));

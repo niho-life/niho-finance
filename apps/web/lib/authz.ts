@@ -2,6 +2,10 @@ import {
   canHandlePayroll,
   canHandleCustomers,
   canHandleDealProfit,
+  canReviewHours,
+  canWriteHours,
+  canSetHourRate,
+  HOURS_ACCESS_MESSAGE,
   DEAL_PROFIT_ACCESS_MESSAGE,
   CUSTOMER_ACCESS_MESSAGE,
   getPrismaClient,
@@ -40,13 +44,21 @@ export async function payrollVisibility() {
   return { payrollDetail: user.state !== "unregistered" && canHandlePayroll(user) };
 }
 
-export type MinimumRole = UserRole | "payroll" | "customers" | "dealProfit";
+export type MinimumRole = UserRole | "payroll" | "customers" | "dealProfit" | "hours" | "hourRate";
 
 /** Why a request was refused: the viewer's role, an 管理者-only operation, or no user at all. */
 export type ForbiddenReason =
-  "dealProfit" | "customers" | "payroll" | "viewer" | "owner_only" | "unregistered" | "employee";
+  | "hours"
+  | "dealProfit"
+  | "customers"
+  | "payroll"
+  | "viewer"
+  | "owner_only"
+  | "unregistered"
+  | "employee";
 
 const FORBIDDEN_MESSAGES: Readonly<Record<ForbiddenReason, string>> = {
+  hours: HOURS_ACCESS_MESSAGE,
   customers: CUSTOMER_ACCESS_MESSAGE,
   dealProfit: DEAL_PROFIT_ACCESS_MESSAGE,
   payroll: "給与を扱う権限がありません。管理者に確認してください",
@@ -135,7 +147,10 @@ export async function authorize(
 ): Promise<string> {
   const user = await currentUser();
   if (user.state === "unregistered") deny(minimum, null, "unregistered");
-  if (minimum === "dealProfit") {
+  if (minimum === "hours" || minimum === "hourRate") {
+    if (!canReviewHours(user)) deny(minimum, user.role, "hours");
+    if (minimum === "hourRate" && !canSetHourRate(user)) deny(minimum, user.role, "payroll");
+  } else if (minimum === "dealProfit") {
     if (!canHandleDealProfit(user)) deny(minimum, user.role, "dealProfit");
   } else if (minimum === "customers") {
     if (!canHandleCustomers(user)) deny(minimum, user.role, "customers");
@@ -193,6 +208,7 @@ export async function authorizeAction(minimum: MinimumRole): Promise<ActionError
 export function routeDenialMessage(error: ActorError): string {
   if (!(error instanceof ForbiddenError)) return error.message;
   switch (error.reason) {
+    case "hours":
     case "dealProfit":
     case "customers":
     case "payroll":
@@ -265,7 +281,14 @@ const VIEWER_ACTION_PATH = "/settings/export/package";
 
 /** Why the screen is refused (`/forbidden?reason=…`). */
 export type ForbiddenPageReason =
-  "dealProfit" | "customers" | "payroll" | "employee" | "role" | "unregistered" | "unverified";
+  | "hours"
+  | "dealProfit"
+  | "customers"
+  | "payroll"
+  | "employee"
+  | "role"
+  | "unregistered"
+  | "unverified";
 
 export type ProxyDecision =
   | { kind: "next" }
@@ -333,6 +356,13 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
   }
   if (request.pathname.startsWith("/api/own/") || request.pathname.startsWith("/own/"))
     return { kind: "next" };
+  if (/^\/customers\/hours(?:\/|$)/.test(request.pathname)) {
+    if (canReviewHours(user)) return { kind: "next" };
+    return wantsNoPage(request)
+      ? { kind: "refuse", status: 403, message: FORBIDDEN_MESSAGES.hours }
+      : { kind: "forbidden_page", reason: "hours", status: 403 };
+  }
+  if (/^\/me\/hours(?:\/|$)/.test(request.pathname) && canWriteHours(user)) return { kind: "next" };
   if (/^\/customers\/(?:profit(?:\/|$)|deals\/[^/]+)/.test(request.pathname)) {
     if (canHandleDealProfit(user)) return { kind: "next" };
     return wantsNoPage(request)

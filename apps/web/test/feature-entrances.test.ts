@@ -58,6 +58,7 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
     settings: Object.values(featureSettings(features, true)),
     queues: expenses.queues.map(({ href }) => href),
     tabs: [
+      ...(features.hours ? [routeOwner("customers/hours", registry)!.customerTab!.href] : []),
       ...(features.dealProfit ? [routeOwner("customers/profit", registry)!.dealProfit!.tab] : []),
       expenses.contracts,
       ...expenseDocumentTabs("payments", features.payables).map(([, , href]) => href),

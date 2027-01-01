@@ -56,6 +56,15 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: false,
   },
   {
+    key: "hours",
+    column: "hoursEnabled",
+    requires: "customers",
+    label: "工数",
+    contents:
+      "案件と社内業務の時間を記録します。顧客を扱わない人にも、対象の案件の件名と顧客名が見えます",
+    initial: false,
+  },
+  {
     key: "payables",
     column: "payablesEnabled",
     label: "支払予定・振込",

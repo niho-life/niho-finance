@@ -360,6 +360,16 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
               amount: 1000n,
             },
           });
+          const categoryId = newId();
+          await tx.workCategory.create({ data: { id: categoryId, name: "架空業務", position: 5 } });
+          await tx.workHourDay.create({ data: { userId: user.id, workDate: date, revision: 3 } });
+          await tx.workHour.create({
+            data: { id: newId(), userId: user.id, workDate: date, dealId, minutes: 90 },
+          });
+          await tx.hourRate.create({
+            data: { id: newId(), createdById, fromMonth: date, amount: 2500n },
+          });
+          await tx.dealHours.create({ data: { ...common, isOpen: true, plannedMinutes: 480 } });
           await tx.dealPlan.create({ data: { ...common, plannedCost: 2000n } });
           await tx.dealLink.create({
             data: {
@@ -378,6 +388,11 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
             "deal_order",
             "deal_item",
             "deal_plan",
+            "deal_hours",
+            "work_hour",
+            "work_hour_day",
+            "work_category",
+            "hour_rate",
             "deal_link",
           ]) {
             legacy.tables[name] = fixture.tables[name]!;
@@ -393,9 +408,18 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     expect(
       await target.deal.findUniqueOrThrow({
         where: { id: dealId },
-        include: { dealPlan: true, dealItems: true, dealOrders: true, dealLinks: true },
+        include: {
+          workHours: true,
+          dealHours: true,
+          dealPlan: true,
+          dealItems: true,
+          dealOrders: true,
+          dealLinks: true,
+        },
       }),
     ).toMatchObject({
+      workHours: [{ minutes: 90 }],
+      dealHours: { isOpen: true, plannedMinutes: 480 },
       dealPlan: { plannedCost: 2000n },
       dealOrders: [{ amount: 12000n }],
       dealItems: [{ amount: 1000n }],

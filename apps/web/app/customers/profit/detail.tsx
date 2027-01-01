@@ -1,4 +1,5 @@
 "use client";
+import { formatHours } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type { DealProfitDetail } from "@niho-finance/db";
@@ -50,6 +51,7 @@ function Field({
         required={required}
         max={max}
         defaultValue={value}
+        className="min-h-11"
         inputMode={type === "text" && name.toLowerCase().includes("amount") ? "numeric" : undefined}
       />
     </FormField>
@@ -232,6 +234,34 @@ function PlanEditor({ result, today, complete }: Props & { complete?: boolean })
                 label="予定の原価（円）"
                 value={plan?.plannedCost?.toString()}
               />
+              {deal.labour && (
+                <>
+                  <input type="hidden" name="hoursRevision" value={deal.labour.revision} />
+                  <Field
+                    name="plannedHours"
+                    label="予定の工数"
+                    value={
+                      deal.labour.plannedMinutes === null
+                        ? ""
+                        : formatHours(deal.labour.plannedMinutes)
+                    }
+                  />
+                  <FormField label="工数の対象" htmlFor="isOpen">
+                    <Select
+                      className="min-h-11"
+                      id="isOpen"
+                      name="isOpen"
+                      defaultValue={
+                        deal.labour.isOpen === null ? "auto" : deal.labour.isOpen ? "yes" : "no"
+                      }
+                    >
+                      <option value="auto">自動</option>
+                      <option value="yes">対象にする</option>
+                      <option value="no">対象にしない</option>
+                    </Select>
+                  </FormField>
+                </>
+              )}
               {deal.completed && (
                 <Field
                   name="completedOn"
@@ -352,7 +382,7 @@ function Line({
 }: {
   title: ReactNode;
   value: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <TableRow columns={columns} mobileColumns="minmax(0,1fr) auto">
@@ -376,6 +406,27 @@ function Actual({ result, today, kind }: Props & { kind: "sales" | "cost" }) {
         </>
       }
     >
+      {cost && result.deal.labour && (
+        <Line
+          title={
+            <>
+              <Link
+                className="inline-flex items-center min-h-11 text-primary-ink"
+                href={"/customers/hours/deals/" + result.deal.id}
+              >
+                人件費 {formatHours(result.deal.labour.minutes)}
+              </Link>
+              {result.deal.labour.missing && <p>時間単価がありません</p>}
+              <p className="text-muted text-sm">損益計算書の人件費とは合いません</p>
+            </>
+          }
+          value={
+            result.deal.labour.missing && result.deal.labour.cost === 0n
+              ? "—"
+              : yen(result.deal.labour.cost)
+          }
+        />
+      )}
       {rows.map((row) => (
         <Line
           key={row.id}
@@ -529,6 +580,14 @@ export function ProfitDetail({ result, today }: Props) {
           <Line title="納期" value={formatDate(deal.due)}>
             {deal.completed && "完了 " + formatDate(day(plan?.completedOn ?? null))}
           </Line>
+          {deal.labour && (
+            <Line
+              title="予定の工数"
+              value={
+                deal.labour.plannedMinutes === null ? "—" : formatHours(deal.labour.plannedMinutes)
+              }
+            />
+          )}
           <Line title="予定の原価" value={yen(plan?.plannedCost)}>
             発注残 {yen(deal.purchase)}
           </Line>

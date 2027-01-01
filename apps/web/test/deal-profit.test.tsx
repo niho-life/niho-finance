@@ -12,6 +12,7 @@ vi.mock("@/app/customers/actions", () => ({}));
 vi.mock("@/app/customers/profit/actions", () => ({}));
 const today = "2027-01-02";
 const context: Context = {
+  tabs: [{ key: "profit", label: "粗利", href: "/customers/profit" }],
   profit: { tab: "/customers/profit", prefix: "/customers/deals/" },
   today,
   userId: "a",
@@ -138,6 +139,27 @@ it("収支に未定の案内・下書き・取消と分け直しを表示する"
   ])
     expect(html).toContain(word);
   expect(html).not.toContain("人件費");
+});
+
+it("一覧は、時間単価の無い案件を行と合計で知らせる", () => {
+  const labour = {
+    minutes: 90,
+    cost: 0n,
+    missing: true,
+    plannedMinutes: null,
+    revision: 0,
+    isOpen: null,
+  };
+  const render = (deals: DealProfitList["deals"]) =>
+    renderToStaticMarkup(
+      <ProfitList result={{ ...result, deals }} context={context} filter={filter} />,
+    );
+  const html = render([deal, { ...deal, id: "b", labour }]);
+  expect(html).toContain("時間単価がありません");
+  expect(html).toContain("時間単価なし 1 件");
+  expect(render([deal, { ...deal, id: "b", labour: { ...labour, missing: false } }])).not.toContain(
+    "時間単価",
+  );
 });
 
 it("未受注と金額未定を区別し、分かる金額を合計する", () => {

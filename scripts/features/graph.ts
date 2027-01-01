@@ -74,7 +74,7 @@ export function walker(entries: readonly string[], options: ClosureOptions) {
           // The customers API follows in phase 3.
           if (
             !module &&
-            (feature === "customers" || feature === "deal-profit") &&
+            (feature === "customers" || feature === "deal-profit" || feature === "hours") &&
             file === resolve(base, registries[0]!)
           )
             continue;

@@ -17,6 +17,8 @@ export function createPrismaClient(options: CreatePrismaClientOptions = {}): Pri
       max: 3,
       connectionTimeoutMillis: 10_000,
       idleTimeoutMillis: 300_000,
+      // 送信の順番や期限を SQL の時刻で比べる。サーバーの時間帯が UTC でなくても同じに動かす。
+      options: "-c timezone=UTC",
     },
     { schema },
   );

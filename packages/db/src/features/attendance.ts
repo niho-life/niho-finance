@@ -5,9 +5,12 @@ import { yearMonthLabel } from "@niho-finance/payroll";
 import { listPendingCorrections } from "../workdays";
 import { type CalendarDate } from "@niho-finance/ledger";
 import type { Db } from "../audit";
-import { fromDbDate, todayInJapan } from "../dates";
+import { fromDbDate, toDbDate, todayInJapan } from "../dates";
 import type { ActionItem, ActionOptions } from "../action-center";
-import type { Feature } from "./types";
+import { employeeSelect, records, employedOn, valueOf } from "../workdays";
+import { dayProblems, workedMinutes } from "@niho-finance/payroll";
+import { SettingsError } from "../errors";
+import type { AttendanceDays, AttendanceRange, Feature } from "./types";
 
 async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
   const items: ActionItem[] = [];
@@ -131,4 +134,64 @@ async function openWork(db: Db) {
   };
 }
 
-export const attendance: Feature = { keys: ["paidLeave", "attendance"], actions, openWork };
+export async function attendanceDays(
+  db: Db,
+  { from, to, employeeId }: AttendanceRange,
+): Promise<AttendanceDays> {
+  const start = toDbDate(from),
+    end = toDbDate(to);
+  if (end < start || end.getTime() - start.getTime() >= 62 * 86400000)
+    throw new SettingsError("勤務の期間は62日以内にしてください");
+  if (
+    !(
+      await db.company.findFirst({
+        orderBy: { createdAt: "asc" },
+        select: { attendanceEnabled: true },
+      })
+    )?.attendanceEnabled
+  )
+    return { employees: [], days: [] };
+  const employees = (
+    await db.employee.findMany({
+      where: employeeId ? { id: employeeId } : {},
+      select: employeeSelect,
+    })
+  ).filter(
+    (e) =>
+      records(e) &&
+      (!e.hiredOn || e.hiredOn <= end) &&
+      (!e.leftOn || e.leftOn >= start) &&
+      (e.isActive || e.leftOn),
+  );
+  const byId = new Map(employees.map((e) => [e.id, e]));
+  const rows = await db.attendanceDay.findMany({
+    where: { employeeId: { in: [...byId.keys()] }, workDate: { gte: start, lte: end } },
+    orderBy: { workDate: "asc" },
+  });
+  const days: AttendanceDays["days"] = [];
+  const now = new Date();
+  for (const row of rows) {
+    const date = fromDbDate(row.workDate);
+    if (!employedOn(byId.get(row.employeeId)!, date)) continue;
+    const day = valueOf(row);
+    const working = !!day.start && !day.end;
+    const problem = dayProblems(day, { now }).some(
+      (p) => !working || (p !== "missing_clock_out" && p !== "missing_break_end"),
+    );
+    if (!problem && !day.start && !day.leave && !day.leaveMinutes) continue;
+    const state = problem ? "problem" : working ? "working" : day.start ? "finished" : "leave";
+    days.push({
+      employeeId: row.employeeId,
+      date,
+      state,
+      minutes: state === "finished" ? workedMinutes(day).worked : null,
+    });
+  }
+  return { employees: employees.map(({ id, name }) => ({ id, name })), days };
+}
+export const attendance: Feature = {
+  attendanceDays,
+  keys: ["paidLeave", "attendance"],
+  actions,
+  openWork,
+};

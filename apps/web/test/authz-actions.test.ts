@@ -494,6 +494,16 @@ it("受注・粗利の操作は管理者か顧客を扱う経理に限る", asyn
     if (access.state !== "registered") throw new Error();
     for (const customerAccess of [true, false]) {
       as({ ...access, user: { ...access.user, customerAccess } });
+      expect((await authorizeAction("hours")) === null).toBe(
+        role === "owner" || (role === "accountant" && customerAccess),
+      );
+      expect((await authorizeAction("hourRate")) === null).toBe(
+        role === "owner" || (role === "accountant" && customerAccess && access.user.payrollAccess),
+      );
+      if (role === "accountant" && customerAccess) {
+        as({ ...access, user: { ...access.user, customerAccess: true, payrollAccess: true } });
+        expect(await authorizeAction("hourRate")).toBeNull();
+      }
       const denied = await authorizeAction("dealProfit");
       expect(denied === null).toBe(role === "owner" || (role === "accountant" && customerAccess));
     }

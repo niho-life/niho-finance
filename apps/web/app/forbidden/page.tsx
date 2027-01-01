@@ -13,6 +13,7 @@ export const metadata: Metadata = { title: "この画面は開けません" };
 
 /** Why the screen is refused (`proxy.ts` rewrites here with the reason). */
 const REASONS = {
+  hours: "全員の工数を見る権限がありません。管理者に確認してください",
   dealProfit: "案件の収支を扱う権限がありません。管理者に確認してください",
   customers: "顧客を扱う権限がありません。管理者に確認してください",
   payroll: "給与を扱う権限がありません。管理者に確認してください",
