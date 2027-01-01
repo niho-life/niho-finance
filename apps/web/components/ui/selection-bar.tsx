@@ -21,7 +21,7 @@ export function SelectionBar({ label, children }: { label: string; children: Rea
       ref={bar}
       role="region"
       aria-label={label}
-      className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center gap-2 border-y border-border bg-surface px-3 py-2 text-[13px] shadow-float md:bottom-0 md:left-[76px] lg:left-[216px]"
+      className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center gap-1.5 border-y border-border bg-surface px-3 py-2 text-[13px] shadow-float md:bottom-0 md:gap-2 md:left-[76px] lg:left-[216px]"
     >
       {children}
     </div>

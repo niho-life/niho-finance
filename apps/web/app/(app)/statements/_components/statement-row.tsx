@@ -47,7 +47,7 @@ type ChipTone = "rule" | "guess" | "edited" | "empty";
 
 function chipClass(tone: ChipTone, invalid: boolean): string {
   return [
-    "inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[12px] whitespace-nowrap",
+    "inline-flex min-h-7 max-w-full items-center gap-1 rounded-full border px-2.5 text-left text-[12px] wrap-anywhere",
     tone === "rule" || tone === "edited" ? "border-solid" : "border-dashed",
     tone === "empty" ? "text-muted" : "text-text",
     invalid ? "border-danger" : tone === "empty" ? "border-border-2" : "border-muted-2",
@@ -160,7 +160,7 @@ function PendingChips({
       <button
         type="button"
         key="split"
-        className={`${chipClass("rule", false)} max-w-full wrap-anywhere`}
+        className={chipClass("rule", false)}
         onClick={() => handlers.onPrimary(row)}
       >
         分割: {suggestion.splitTemplate.name}
@@ -467,7 +467,7 @@ export function StatementRowView({
         {signedAmount(row.amount)}
       </span>
       <div className="statement-foot">
-        <span role="cell" data-area="chips" className="min-w-0 flex-1">
+        <span role="cell" data-area="chips" className="max-w-full min-w-0 grow">
           {pending && row.nihoAppSales ? null : pending && draft ? (
             <>
               <span className="-my-1 flex flex-wrap gap-1.5 py-1">
@@ -493,7 +493,7 @@ export function StatementRowView({
         <span
           role="cell"
           data-area="actions"
-          className="flex shrink-0 items-center justify-end gap-1"
+          className="ml-auto flex shrink-0 items-center justify-end gap-1"
         >
           {row.nihoAppSales ? (
             <Button size="sm" variant="secondary" onClick={() => handlers.onSalesDetail(row)}>

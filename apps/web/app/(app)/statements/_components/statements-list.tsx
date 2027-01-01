@@ -770,7 +770,8 @@ export function StatementsList({
       {chosen.length > 0 ? (
         <SelectionBar label="選択した明細">
           <span className="text-[13px] font-bold">
-            選択 <span className="num">{chosen.length}</span> 件
+            <span className="max-md:sr-only">選択 </span>
+            <span className="num">{chosen.length}</span> 件
           </span>
           <Button
             size="sm"

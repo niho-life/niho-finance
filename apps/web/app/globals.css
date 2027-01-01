@@ -244,10 +244,10 @@
 
 @layer components {
   /*
-   * A row of 明細 (15 §3): 2 lines under 1024px (選択・日付と摘要（口座）・金額 / チップと操作, the
-   * chips scrolling sideways inside their own line), one line of columns on PC. `.statement-foot`
-   * holds the chips and the buttons together on the narrow layout and dissolves on PC. Rows of the
-   * settled tabs (`is-settled`) have no selection column.
+   * A row of 明細 (15 §3): 2 lines under 1024px (選択・日付と摘要（口座）・金額 / チップと操作; the
+   * chips wrap, and the buttons move under them when the two do not fit), one line of columns on PC.
+   * `.statement-foot` holds the chips and the buttons together on the narrow layout and dissolves
+   * on PC. Rows of the settled tabs (`is-settled`) have no selection column.
    */
   .statement-row {
     display: grid;
@@ -292,6 +292,7 @@
   .statement-foot {
     grid-area: foot;
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: 8px;
     min-width: 0;
