@@ -628,10 +628,14 @@ describe.skipIf(!hasTestDatabase)("imports repository", () => {
     const second = cardFile("2026/11/12,テストカフェ,880,");
 
     it("asks for a format and a mapping before importing", async () => {
+      // Headings that say nothing about the columns: nothing is proposed.
+      const unreadable = new TextEncoder().encode(
+        '項目1,項目2,項目3,項目4\r\n2026/11/03,テストスーパー,"1,980",\r\n',
+      );
       const unknown = await previewCsvImport(prisma, {
         walletId: cardId,
         fileName: "card-2026-11.csv",
-        bytes: first,
+        bytes: unreadable,
       });
       expect(unknown).toMatchObject({
         format: null,
@@ -642,22 +646,35 @@ describe.skipIf(!hasTestDatabase)("imports repository", () => {
         columnCount: 4,
         warnings: [],
       });
-      expect(unknown.table[0]).toEqual(["利用日", "利用先", "利用金額", "備考"]);
+      expect(unknown.table[0]).toEqual(["項目1", "項目2", "項目3", "項目4"]);
       const unmapped = await previewCsvImport(prisma, {
         walletId: cardId,
         fileName: "card-2026-11.csv",
-        bytes: first,
+        bytes: unreadable,
         format: "generic",
       });
       expect(unmapped).toMatchObject({ format: "generic", config: null, rows: [], rowCount: 0 });
 
-      const input = { walletId: cardId, fileName: "card-2026-11.csv", bytes: first };
+      const input = { walletId: cardId, fileName: "card-2026-11.csv", bytes: unreadable };
       await expect(
         importCsv(prisma, { ...input, rememberFormat: true }, { actor }),
       ).rejects.toMatchObject({ message: "取込形式を選んでください", field: "format" });
       await expect(
         importCsv(prisma, { ...input, format: "generic", rememberFormat: true }, { actor }),
       ).rejects.toMatchObject({ message: "列の対応を指定してください", field: "config" });
+    });
+
+    it("proposes the columns of a card statement, with the amounts as spending", async () => {
+      const proposed = await previewCsvImport(prisma, {
+        walletId: cardId,
+        fileName: "card-2026-11.csv",
+        bytes: first,
+      });
+      expect(proposed).toMatchObject({
+        detectedFormat: null,
+        config: { columns: { date: 0, description: 1, amount: 2 }, invertSign: true },
+        rowCount: 2,
+      });
     });
 
     it("imports with the mapping and uses the saved mapping next time", async () => {
