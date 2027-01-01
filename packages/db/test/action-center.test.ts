@@ -3,7 +3,12 @@ import type { Feature } from "../src/features/types";
 import { describe, expect, it, vi } from "vitest";
 import { payrollUnconfirmedActions } from "../src/payroll-edit-draft";
 import type { Db } from "../src/audit";
-import { isLikelyWalletTransfer, matchActionEvidence } from "../src/features/books";
+import {
+  isDepositCandidate,
+  missingRecordedFields,
+  isLikelyWalletTransfer,
+  matchActionEvidence,
+} from "../src/features/books";
 import { expenseEvidenceDetails } from "../src/document-expenses";
 import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
 
@@ -264,4 +269,18 @@ it("keeps the original insertion order for ties and counts only actionable rows"
   expect(result.counts).toEqual({ record: 7, payment: 1, sales: 0, deadline: 0 });
   expect(result.urgent).toEqual(result.items.slice(0, 3));
   expect(result.waiting).toEqual([waiting]);
+});
+
+it("未入金の合計以内と一部照合済みの入金を候補にする", () => {
+  const targets = [{ balance: 2000n }, { balance: 3000n }];
+  expect(isDepositCandidate({ remaining: 5001n, amount: 5001n }, targets)).toBe(false);
+  expect(isDepositCandidate({ remaining: 5000n, amount: 5000n }, targets)).toBe(true);
+  expect(isDepositCandidate({ remaining: 6000n, amount: 7000n }, [])).toBe(true);
+});
+
+it("記録済みの証憑の未入力項目を保存済みの値で判定する", () => {
+  const document = { partnerId: null, partnerName: null, txnDate: null, amount: null };
+  expect(missingRecordedFields(document)).toBe("取引先・日付・金額");
+  expect(missingRecordedFields({ ...document, amount: 0n })).toBe("取引先・日付");
+  expect(missingRecordedFields({ ...document, partnerId: "a", txnDate: new Date() })).toBe("金額");
 });

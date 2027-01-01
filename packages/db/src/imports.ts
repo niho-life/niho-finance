@@ -569,12 +569,25 @@ export function readCsvFile(
   }
   if (format !== null) assertFormatFitsWallet(format, wallet.kind, "format");
   const unmappedDirection = config ? findUnmappedDirection(table, config) : null;
-  const statement =
+  let statement =
     format === null || (format === "generic" && config === null)
       ? null
       : detectedStatement?.format === format
         ? detectedStatement
         : parseStatement({ table, format, config });
+  if (suggestedColumns && wallet.kind === "card" && config && statement) {
+    const { amount, direction, deposit, withdrawal } = config.columns;
+    if (
+      amount !== undefined &&
+      direction === undefined &&
+      deposit === undefined &&
+      withdrawal === undefined &&
+      statement.rows.reduce((total, row) => total + row.amount, 0n) > 0n
+    ) {
+      config.invertSign = true;
+      statement = parseStatement({ table, format: "generic", config });
+    }
+  }
   return {
     fileSha256,
     encoding,

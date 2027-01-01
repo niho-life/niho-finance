@@ -1,3 +1,4 @@
+import { actionReturn } from "@/lib/action-center-view";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
 import { ButtonLink } from "@/components/ui/button";
@@ -76,7 +77,10 @@ function EntryRefLink({ label, entry }: { label: string; entry: BonusRunDetail["
 }
 
 /** 確定した賞与 (22-payroll §10.5): read only — the settings, the results, the entries, the payslips. */
-export default async function BonusRunPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BonusRunPage({
+  params,
+  searchParams,
+}: PageProps<"/payroll/bonus/[id]">) {
   await requirePageRole("payroll");
   const { id } = await params;
   const { books } = await loadCompanyFeatures();
@@ -99,7 +103,12 @@ export default async function BonusRunPage({ params }: { params: Promise<{ id: s
         section="monthly"
         title={label}
         meta={`確定済み · ${run.confirmedBy} が ${formatDateTime(run.confirmedAt)} に確定`}
-        back={{ href: "/payroll/bonus", label: "賞与" }}
+        back={
+          actionReturn((await searchParams).actionReturn)?.back ?? {
+            href: "/payroll/bonus",
+            label: "賞与",
+          }
+        }
         actions={
           <ButtonLink href={`/payables/transfers?run=${id}&bonus=1`} variant="secondary" size="sm">
             振込ファイルを作成

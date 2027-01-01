@@ -207,6 +207,9 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
     return target(url, `/imports/${path.slice("/books/statements/imports/".length)}`);
   }
 
+  if (path.startsWith("/payroll/bonuses/")) {
+    return target(url, `/payroll/bonus${path.slice("/payroll/bonuses".length)}`);
+  }
   if (path.startsWith("/sales/invoices/")) {
     return target(url, `/invoices${path.slice("/sales/invoices".length)}`);
   }

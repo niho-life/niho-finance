@@ -3,6 +3,7 @@
 import type { BulkCorrectionPreview } from "@niho-finance/db";
 import { offersTaxCategory } from "@niho-finance/ledger";
 import { useState, useTransition, type FormEvent } from "react";
+import { SelectionBar } from "@/components/ui/selection-bar";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/sheet";
@@ -57,7 +58,7 @@ export function SelectionActions({
   const toast = useToast();
   return (
     <>
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center gap-2 border-y border-border bg-surface px-3 py-2 text-[13px] shadow-float md:static md:z-auto md:mb-2 md:rounded-card md:border md:shadow-none">
+      <SelectionBar label="選択した取引">
         <p className="mr-auto flex flex-wrap items-baseline gap-x-2">
           <strong>{ids.length.toLocaleString("ja-JP")} 件を選択中</strong>
           <span className="num text-muted">合計 {formatYenDisplay(total)} 円</span>
@@ -73,7 +74,7 @@ export function SelectionActions({
         <Button size="sm" variant="ghost" onClick={onClear}>
           選択を外す
         </Button>
-      </div>
+      </SelectionBar>
       {open ? (
         <BulkCorrectionSheet
           ids={ids}

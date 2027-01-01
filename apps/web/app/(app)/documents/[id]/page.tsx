@@ -75,6 +75,7 @@ import {
 } from "../_components/email-evidence";
 import { CancelRecordedEvidenceButton } from "../_components/cancel-recorded-evidence";
 import { DiscardDocumentButton } from "../_components/discard-document";
+import { hasRecordedLink, registrationActions } from "../_components/registration-actions";
 import { recordedEvidenceSummary } from "../_components/recorded-evidence";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { TimestampSection } from "../_components/timestamp-section";
@@ -387,10 +388,12 @@ export default async function DocumentDetailPage({
   // 支払 (25 §5): a received invoice (or one still in the inbox) without a registration in force
   // can be registered as unpaid; a registered one opens its payable.
   const payable = await loadDocumentPayableStatus(prisma, detail.id);
-  const payableKind = detail.kind === "invoice_in" || detail.status === "inbox" || detail.unsorted;
-  const canRegisterPayable =
-    !card && Boolean(payable?.canRegister) && payableKind && canRecordEmail;
   const hasPayable = (payable?.state ?? null) !== null;
+  const hasEntry = hasRecordedLink(detail.links);
+  const booked =
+    hasEntry || (hasPayable && payable?.state !== "cancelled") || Boolean(expenseDraft);
+  const canRegisterPayable = !booked && !card && Boolean(payable?.canRegister) && canRecordEmail;
+  const primaryPayable = canRegisterPayable && detail.kind === "invoice_in";
   const partners = (await listPartners(prisma))
     .filter((partner) => partner.isActive || partner.id === detail.partnerId)
     .map((partner) => ({
@@ -482,7 +485,6 @@ export default async function DocumentDetailPage({
     }
   }
   const outbound = [...outboundById.values()];
-  const hasEntry = detail.links.some((link) => link.kind === "journal_entry");
   const reading = {
     documentId: detail.id,
     mime: detail.mime,
@@ -492,11 +494,10 @@ export default async function DocumentDetailPage({
     reader: readerStatus(),
     ntaEnabled: ntaStatus().enabled,
   };
-  const canRegisterEntry =
-    books && canRecordEmail && !hasEntry && !hasPayable && !canRegisterPayable && !expenseDraft;
+  const canRegisterEntry = books && canRecordEmail && !booked;
   // The payment is probably booked already: linking comes first, recording again goes to the menu.
   const recordedPayment =
-    canRegisterEntry && draft.date && draft.amount
+    canRegisterEntry && !primaryPayable && draft.date && draft.amount
       ? (
           await findRecordedPayments(prisma, [
             { id: detail.id, date: draft.date, amount: draft.amount },
@@ -507,16 +508,24 @@ export default async function DocumentDetailPage({
     !card &&
     !isEmailOriginal &&
     canRegisterEntry &&
+    !primaryPayable &&
     readingView(reading)?.state === "empty" &&
     readingState !== "queued" &&
     readingState !== "reading";
+  const actions = registrationActions({
+    canRegisterEntry,
+    canRegisterPayable,
+    primaryPayable,
+    readFirst,
+    recordedPayment,
+  });
   const complex = needsEntryForm(proposal, card);
   const partnerName = draft.partner.kind === "none" ? null : draft.partner.name;
   const partnerId = draft.partner.kind === "registered" ? draft.partner.id : null;
   let expenseReview: ExpenseReviewProps | null = null;
   if (
     canRecordEmail &&
-    !hasEntry &&
+    !booked &&
     !complex &&
     !hasPayable &&
     draft.date &&
@@ -606,7 +615,7 @@ export default async function DocumentDetailPage({
                   支払を開く
                 </ButtonLink>
               ) : null}
-              {canRegisterPayable ? (
+              {actions.payable ? (
                 <ButtonLink
                   href={withActionReturn(`/payables/new?document=${detail.id}`, origin?.back.href)}
                   size="sm"
@@ -616,7 +625,7 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               {readFirst ? <StartDocumentReading documentId={detail.id} /> : null}
-              {books && canRegisterEntry && !readFirst && !recordedPayment ? (
+              {actions.entry ? (
                 <ButtonLink
                   href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                   size="sm"
@@ -626,7 +635,18 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               <MoreMenu>
-                {books && (readFirst || recordedPayment) ? (
+                {actions.menuPayable ? (
+                  <ButtonLink
+                    href={withActionReturn(
+                      `/payables/new?document=${detail.id}`,
+                      origin?.back.href,
+                    )}
+                    size="sm"
+                  >
+                    支払予定を登録
+                  </ButtonLink>
+                ) : null}
+                {actions.menuEntry ? (
                   <ButtonLink
                     href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                     size="sm"

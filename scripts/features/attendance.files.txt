@@ -24,6 +24,7 @@ apps/web/app/(app)/actions/action-row.tsx
 apps/web/app/(app)/actions/common-actions.tsx
 apps/web/app/(app)/actions/page.tsx
 apps/web/app/(app)/actions/row-format.ts
+apps/web/app/(app)/actions/shortcut-button.tsx
 apps/web/app/(app)/attendance/[employeeId]/page.tsx
 apps/web/app/(app)/attendance/actions.ts
 apps/web/app/(app)/attendance/closing.tsx
@@ -183,6 +184,7 @@ apps/web/components/ui/sheet.tsx
 apps/web/components/ui/switch.tsx
 apps/web/components/ui/table.tsx
 apps/web/components/ui/toast.tsx
+apps/web/components/ui/undo-bar.tsx
 apps/web/features/attendance.ts
 apps/web/features/books-nav.ts
 apps/web/features/destinations.ts

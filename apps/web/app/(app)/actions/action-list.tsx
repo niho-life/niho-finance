@@ -11,7 +11,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { actionWorkHref, type ActionQuery } from "@/lib/action-center-view";
 import type { ActionError, ActionResult } from "@/lib/action-types";
-import { completeCalendarItemAction } from "../calendar/actions";
+import type { ActionDetailsProps } from "./page";
 import {
   ignoreStatementAction,
   registerStatementAction,
@@ -24,6 +24,8 @@ import {
   buildLookups,
   initialDraft,
   primaryPlan,
+  settlesImmediately,
+  type ChipField,
   registerInput,
   ruleIdOf,
   transferInput,
@@ -55,12 +57,13 @@ const SHORTCUTS = [
   ["↑ / ↓", "行を移動"],
   ["Enter", "主な操作"],
   ["E", "開いて編集"],
-  ["W", "明細を待つ"],
+  ["W", "明細と照合"],
   ["I", "無視"],
-  ["Z", "直前の登録を取り消す"],
+  ["Z", "直前の操作を取り消す"],
 ] as const;
 
 type StatementDialog = {
+  focus?: ChipField;
   kind: "edit" | "transfer" | "evidence" | "documents" | "ignore" | "note" | "split" | "rule";
   row: ClientStatementRow;
   item: ActionItem;
@@ -69,7 +72,7 @@ type StatementDialog = {
 const PAYMENTS = [
   { method: "cash", label: "現金" },
   { method: "owner", label: "役員立替" },
-  { method: "company", label: "明細を待つ" },
+  { method: "company", label: "明細と照合" },
 ] as const;
 
 function receiptPaymentHref(item: ActionItem, method: (typeof PAYMENTS)[number]["method"]) {
@@ -79,6 +82,8 @@ function receiptPaymentHref(item: ActionItem, method: (typeof PAYMENTS)[number][
 export function ActionList({
   rows,
   statements,
+  completeCalendarItem,
+  reopenCalendarItem,
   options,
   today,
   thisYear,
@@ -89,6 +94,8 @@ export function ActionList({
   empty,
 }: {
   rows: readonly ActionItem[];
+  completeCalendarItem: ActionDetailsProps["completeCalendarItem"];
+  reopenCalendarItem: ActionDetailsProps["reopenCalendarItem"];
   statements: readonly ClientStatementRow[];
   options: StatementOptions | null;
   today: CalendarDate;
@@ -151,8 +158,13 @@ export function ActionList({
       setShortcutsOpen(true);
     }
 
+    const open = () => setShortcutsOpen(true);
     window.addEventListener("keydown", showShortcuts);
-    return () => window.removeEventListener("keydown", showShortcuts);
+    window.addEventListener("action-shortcuts", open);
+    return () => {
+      window.removeEventListener("keydown", showShortcuts);
+      window.removeEventListener("action-shortcuts", open);
+    };
   }, []);
 
   function focus(key: string) {
@@ -266,6 +278,7 @@ export function ActionList({
   }
 
   function register(item: ActionItem, row: ClientStatementRow, draft: RowDraft) {
+    setDrafts((previous) => ({ ...previous, [row.id]: draft }));
     settle(
       item,
       () => registerStatementAction(row.id, registerInput(row, draft)),
@@ -292,14 +305,19 @@ export function ActionList({
   }
 
   function primary(item: ActionItem, row: ClientStatementRow | undefined) {
-    if (item.calendarId) {
+    if (item.calendarId && completeCalendarItem) {
       const id = item.calendarId;
       void perform(
         item,
-        () => completeCalendarItemAction(id),
+        () => completeCalendarItem(id),
         () => {
           remove(item);
-          toast(`「${item.title}」を完了にしました`);
+          setUndo({
+            key: ++undoKey.current,
+            message: `「${item.title}」を完了にしました`,
+            groups: [],
+            calendarId: id,
+          });
         },
       );
       return;
@@ -309,12 +327,17 @@ export function ActionList({
       return;
     }
     if (!row) return;
+    if (errors[item.key] && drafts[row.id]) {
+      setDialog({ kind: "edit", row, item });
+      return;
+    }
     if (item.evidence?.length) {
       setDialog({ kind: "evidence", row, item });
       return;
     }
+    if (!lookups) return;
     const draft = draftOf(row);
-    const plan = primaryPlan(row, draft);
+    const plan = primaryPlan(row, draft, lookups);
     switch (plan.kind) {
       case "split":
         setDialog({ kind: "split", row, item });
@@ -332,7 +355,7 @@ export function ActionList({
         setDialog({ kind: "transfer", row, item });
         break;
       case "edit":
-        setDialog({ kind: "edit", row, item });
+        setDialog({ kind: "edit", row, item, focus: plan.focus });
         break;
     }
   }
@@ -373,18 +396,37 @@ export function ActionList({
         event.preventDefault();
         openWork(item, receiptPaymentHref(item, "company"));
       }
-    } else if (key === "i" && row) {
+    } else if (key === "i" && row && !item.href) {
       event.preventDefault();
       ignore(item, row);
-    } else if (key === "z" && undo) {
-      event.preventDefault();
-      void undoStatement(undo);
     }
   }
 
   async function undoStatement(state: UndoState) {
     const [group] = state.groups;
-    if (!group || writing.current) return;
+    if (writing.current) return;
+    if (state.calendarId && reopenCalendarItem) {
+      const id = state.calendarId;
+      setUndo(null);
+      writing.current = true;
+      setBusy(true);
+      try {
+        const result = await reopenCalendarItem(id).catch(() => null);
+        if (!result?.ok) toast(result?.error ?? UNCERTAIN, { tone: "error" });
+        else {
+          setRemoved(
+            (previous) => new Set([...previous].filter((key) => key !== `deadline:${id}`)),
+          );
+          focus(`deadline:${id}`);
+          router.refresh();
+        }
+      } finally {
+        writing.current = false;
+        setBusy(false);
+      }
+      return;
+    }
+    if (!group) return;
     setUndo(null);
     writing.current = true;
     setBusy(true);
@@ -421,21 +463,6 @@ export function ActionList({
   return (
     <>
       {visible.length ? (
-        <div className="mb-1 flex justify-end">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="キーボード操作"
-            className="[@media(pointer:coarse)]:hidden"
-            aria-haspopup="dialog"
-            title="キーボード操作"
-            onClick={() => setShortcutsOpen(true)}
-          >
-            <span aria-hidden="true">?</span>
-          </Button>
-        </div>
-      ) : null}
-      {visible.length ? (
         <ul
           aria-label="要対応の一覧"
           className="divide-y divide-border rounded-card [&>li:first-child]:rounded-t-card [&>li:last-child]:rounded-b-card border border-border bg-surface"
@@ -445,13 +472,21 @@ export function ActionList({
             const draft = row ? draftOf(row) : null;
             const issue = errors[item.key]?.error ?? row?.error;
 
+            const immediate =
+              row &&
+              draft &&
+              lookups &&
+              !item.href &&
+              !item.evidence?.length &&
+              !errors[item.key] &&
+              settlesImmediately(primaryPlan(row, draft, lookups));
             const label =
-              draft && !item.evidence?.length
+              draft && !item.href && !item.evidence?.length
                 ? { register: "記録", transfer: "振替", ignore: "無視" }[draft.mode]
                 : item.evidence?.length && !item.documentId
                   ? "候補を確認"
                   : item.label;
-            const href = item.calendarId ? undefined : item.href;
+            const href = item.href;
             const workHref = href ? workLink(item, href) : undefined;
             return (
               <ActionRow
@@ -469,7 +504,7 @@ export function ActionList({
                 onKeyDown={(event) => onRowKey(event, item, row)}
               >
                 <div className="flex min-w-0 flex-wrap items-center gap-1">
-                  {row && draft && lookups
+                  {row && draft && lookups && !item.href
                     ? [
                         {
                           name:
@@ -515,7 +550,10 @@ export function ActionList({
                             }
                             onClick={() =>
                               setDialog({
-                                kind: primaryPlan(row, draft).kind === "split" ? "split" : "edit",
+                                kind:
+                                  primaryPlan(row, draft, lookups).kind === "split"
+                                    ? "split"
+                                    : "edit",
                                 item,
                                 row,
                               })
@@ -547,18 +585,18 @@ export function ActionList({
                         href={workLink(item, receiptPaymentHref(item, method))}
                         onNavigate={() => rememberReturn(item)}
                         size="sm"
-                        variant={method === "company" ? "ghost" : "secondary"}
+                        variant="secondary"
                         className="max-w-full whitespace-normal"
                       >
                         {label}
                       </ButtonLink>
                     ))
-                  ) : workHref ? (
+                  ) : workHref && !item.calendarId ? (
                     <ButtonLink
                       href={workHref}
                       onNavigate={() => rememberReturn(item)}
                       size="sm"
-                      variant={item.kind === "waiting" ? "secondary" : "primary"}
+                      variant="secondary"
                       className="max-w-full whitespace-normal"
                     >
                       {label}
@@ -568,7 +606,7 @@ export function ActionList({
                   ) : (
                     <Button
                       size="sm"
-                      variant="primary"
+                      variant={immediate ? "primary" : "secondary"}
                       disabled={busy}
                       onClick={() => primary(item, row)}
                       className="max-w-full whitespace-normal"
@@ -580,35 +618,52 @@ export function ActionList({
                     <RowMenu
                       label={`${item.title}のその他`}
                       items={[
-                        ...(BigInt(row.amount) > 0n
+                        ...(item.kind === "deposit"
                           ? [
                               {
-                                label: "入金を照合する",
-                                href: workLink(
-                                  item,
-                                  `/invoices/apply?statement=${row.id}&from=actions`,
-                                ),
+                                label: "ほかの入金として記録",
+                                onSelect: () => setDialog({ kind: "edit", item, row }),
                               },
                             ]
-                          : []),
-                        {
-                          label: "振替にする",
-                          onSelect: () => setDialog({ kind: "transfer", item, row }),
-                        },
-                        {
-                          label: "理由をつけて無視",
-                          onSelect: () => setDialog({ kind: "ignore", item, row }),
-                        },
-                        {
-                          label: "証憑を紐づける",
-                          onSelect: () => setDialog({ kind: "documents", item, row }),
-                        },
-                        { label: "メモ", onSelect: () => setDialog({ kind: "note", item, row }) },
-                        { label: "分割", onSelect: () => setDialog({ kind: "split", item, row }) },
-                        {
-                          label: "ルールにする",
-                          onSelect: () => setDialog({ kind: "rule", item, row }),
-                        },
+                          : BigInt(row.amount) > 0n
+                            ? [
+                                {
+                                  label: "入金を照合する",
+                                  href: workLink(
+                                    item,
+                                    `/invoices/apply?statement=${row.id}&from=actions`,
+                                  ),
+                                },
+                              ]
+                            : []),
+                        ...(item.kind === "deposit"
+                          ? []
+                          : [
+                              {
+                                label: "振替にする",
+                                onSelect: () => setDialog({ kind: "transfer", item, row }),
+                              },
+                              {
+                                label: "理由をつけて無視",
+                                onSelect: () => setDialog({ kind: "ignore", item, row }),
+                              },
+                              {
+                                label: "証憑を紐づける",
+                                onSelect: () => setDialog({ kind: "documents", item, row }),
+                              },
+                              {
+                                label: "メモ",
+                                onSelect: () => setDialog({ kind: "note", item, row }),
+                              },
+                              {
+                                label: "分割",
+                                onSelect: () => setDialog({ kind: "split", item, row }),
+                              },
+                              {
+                                label: "ルールにする",
+                                onSelect: () => setDialog({ kind: "rule", item, row }),
+                              },
+                            ]),
                       ]}
                     />
                   ) : null}
@@ -648,16 +703,13 @@ export function ActionList({
         <EditDialog
           row={dialog.row}
           draft={draftOf(dialog.row)}
-          focus="account"
+          focus={dialog.focus ?? "account"}
+          issue={errors[dialog.item.key]?.error}
           errors={errors[dialog.item.key]?.fieldErrors ?? null}
           options={options}
           lookups={lookups}
           thisYear={thisYear}
           onCancel={closeDialog}
-          onApply={(draft) => {
-            setDrafts({ ...drafts, [dialog.row.id]: draft });
-            closeDialog();
-          }}
           onRegister={(draft) => register(dialog.item, dialog.row, draft)}
           onTransfer={() => setDialog({ ...dialog, kind: "transfer" })}
           onIgnore={() => setDialog({ ...dialog, kind: "ignore" })}
@@ -732,7 +784,7 @@ export function ActionList({
             descriptionContains: dialog.row.descriptionRaw.slice(0, 100),
             sign: BigInt(dialog.row.amount) < 0n ? "out" : "in",
             mode:
-              primaryPlan(dialog.row, draftOf(dialog.row)).kind === "split"
+              primaryPlan(dialog.row, draftOf(dialog.row), buildLookups(options)).kind === "split"
                 ? "suggest"
                 : draftOf(dialog.row).mode,
             splitTemplateId: !draftOf(dialog.row).edited

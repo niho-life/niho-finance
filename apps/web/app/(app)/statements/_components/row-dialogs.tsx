@@ -17,6 +17,7 @@ import { noteStatementAction } from "../actions";
 import { DialogLink, Modal } from "./modal";
 import {
   accountChoices,
+  needsSegment,
   accountReason,
   amountOf,
   directionOf,
@@ -45,6 +46,7 @@ export function EditDialog({
   draft: initial,
   focus,
   errors,
+  issue,
   options,
   lookups,
   thisYear,
@@ -63,12 +65,13 @@ export function EditDialog({
   focus: ChipField;
   /** The server's problems of the last attempt (`lines.0.accountId` …). */
   errors: FieldErrors | null;
+  issue?: string | undefined;
   options: StatementOptions;
   lookups: Lookups;
   thisYear: number;
   onCancel: () => void;
-  /** 下書きに残す: keep as the row's draft. */
-  onApply: (draft: RowDraft) => void;
+  /** 一覧に反映: keep as the row's draft. */
+  onApply?: (draft: RowDraft) => void;
   onRegister: (draft: RowDraft) => void;
   onSplit?: (draft: RowDraft) => void;
   onRule?: (draft: RowDraft) => void;
@@ -80,6 +83,12 @@ export function EditDialog({
   const direction = directionOf(row);
   const [draft, setDraft] = useState<RowDraft>(initial);
   const [problem, setProblem] = useState<string | null>(null);
+  const segmentRequired = needsSegment(lookups, draft.accountId);
+  const [missingSegment, setMissingSegment] = useState(false);
+  const segmentError =
+    missingSegment && segmentRequired && !draft.segmentId
+      ? "セグメントを選んでください"
+      : errors?.["lines.0.segmentId"];
   const groups = accountChoices(direction, options);
   const reason = accountReason(row, draft);
   const wallet = lookups.wallets.get(row.walletId);
@@ -130,6 +139,11 @@ export function EditDialog({
           document.getElementById(`${id}-account`)?.focus();
           return;
         }
+        if (segmentRequired && !draft.segmentId) {
+          setMissingSegment(true);
+          document.getElementById(`${id}-segment`)?.focus();
+          return;
+        }
         onRegister(result());
       }}
       footer={
@@ -148,15 +162,22 @@ export function EditDialog({
           <Button variant="ghost" onClick={onCancel}>
             キャンセル
           </Button>
-          <Button variant="secondary" onClick={() => onApply(result())}>
-            下書きに残す
-          </Button>
+          {onApply ? (
+            <Button variant="secondary" onClick={() => onApply(result())}>
+              一覧に反映
+            </Button>
+          ) : null}
           <Button type="submit" variant="primary">
             登録
           </Button>
         </>
       }
     >
+      {issue ? (
+        <p role="alert" className="text-sm text-danger">
+          {issue}
+        </p>
+      ) : null}
       {onTransfer && onIgnore ? (
         <div className="mb-3 flex flex-wrap gap-2" aria-label="処理の種類">
           <Button size="sm" type="button" aria-pressed="true">
@@ -282,14 +303,15 @@ export function EditDialog({
           {options.showSegments ? (
             <FormField
               label="セグメント"
+              required={segmentRequired}
               htmlFor={`${id}-segment`}
-              error={fieldError("lines.0.segmentId")}
+              error={segmentError}
             >
               <Select
                 id={`${id}-segment`}
                 value={draft.segmentId}
                 {...autofocus("segment")}
-                {...describedBy(`${id}-segment`, { error: fieldError("lines.0.segmentId") })}
+                {...describedBy(`${id}-segment`, { error: segmentError })}
                 onChange={(event) =>
                   setDraft({
                     ...draft,

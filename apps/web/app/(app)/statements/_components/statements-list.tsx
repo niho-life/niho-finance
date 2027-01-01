@@ -37,6 +37,7 @@ import {
   initialDraft,
   transferInput,
   primaryPlan,
+  settlesImmediately,
   registerInput,
   reversalDateOf,
   ruleKeyText,
@@ -52,6 +53,7 @@ import { SplitDialog } from "./split-dialog";
 import { NihoAppSalesDialog } from "./niho-app-sales-dialog";
 import { StatementDocumentsSheet } from "./statement-documents";
 import { StatementRowView, type RowHandlers } from "./statement-row";
+import { SelectionBar } from "@/components/ui/selection-bar";
 import { UndoBar, undoGroup, skippedUndoMessage, type UndoState } from "./undo-bar";
 
 type DialogState =
@@ -311,7 +313,7 @@ export function StatementsList({
   /** Enter / the primary button (15 §5). */
   function primary(row: ClientStatementRow) {
     const draft = draftOf(row);
-    const plan = primaryPlan(row, draft);
+    const plan = primaryPlan(row, draft, lookups);
     switch (plan.kind) {
       case "split":
         setDialog({ kind: "split", rowId: row.id, draft });
@@ -500,11 +502,8 @@ export function StatementsList({
   // -------------------------------------------------------------------------
 
   const chosen = visible.filter((row) => selected.has(row.id));
-  const bulk = chosen.map((row) => ({ row, plan: primaryPlan(row, draftOf(row)) }));
-  const runnable = bulk.filter(
-    (item) =>
-      item.plan.kind === "register" || item.plan.kind === "transfer" || item.plan.kind === "ignore",
-  );
+  const bulk = chosen.map((row) => ({ row, plan: primaryPlan(row, draftOf(row), lookups) }));
+  const runnable = bulk.filter((item) => settlesImmediately(item.plan));
   const skipped = bulk.length - runnable.length;
   const generalCount = runnable.filter(
     ({ row, plan }) =>
@@ -769,11 +768,7 @@ export function StatementsList({
   return (
     <>
       {chosen.length > 0 ? (
-        <div
-          role="region"
-          aria-label="選択した明細"
-          className="mb-2 flex flex-wrap items-center gap-2 rounded-card border border-border px-3 py-2"
-        >
+        <SelectionBar label="選択した明細">
           <span className="text-[13px] font-bold">
             選択 <span className="num">{chosen.length}</span> 件
           </span>
@@ -807,7 +802,7 @@ export function StatementsList({
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
             解除
           </Button>
-        </div>
+        </SelectionBar>
       ) : null}
 
       {visible.length === 0 ? (
@@ -892,6 +887,7 @@ export function StatementsList({
           draft={draftOf(dialogRow)}
           focus={dialog.focus}
           errors={errors[dialogRow.id]?.fieldErrors ?? null}
+          issue={errors[dialogRow.id]?.error}
           options={options}
           lookups={lookups}
           thisYear={thisYear}
@@ -1168,6 +1164,7 @@ export function StatementsList({
         />
       ) : null}
 
+      {chosen.length > 0 ? <div aria-hidden className="h-[var(--selection-height)]" /> : null}
       <UndoBar undo={undo} onUndo={performUndo} onExpire={() => setUndo(null)} />
     </>
   );

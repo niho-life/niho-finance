@@ -41,6 +41,7 @@ apps/web/components/ui/sheet.tsx
 apps/web/components/ui/switch.tsx
 apps/web/components/ui/table.tsx
 apps/web/components/ui/toast.tsx
+apps/web/components/ui/undo-bar.tsx
 apps/web/features/index.ts
 apps/web/features/workforce-nav.ts
 apps/web/lib/action-center-view.ts
@@ -169,6 +170,7 @@ packages/importers/src/nta/config.ts
 packages/importers/src/nta/errors.ts
 packages/importers/src/nta/fixture.ts
 packages/importers/src/nta/parse.ts
+packages/ledger/src/account-search.ts
 packages/ledger/src/brand.ts
 packages/ledger/src/chart-template.ts
 packages/ledger/src/csv-content.ts

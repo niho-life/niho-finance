@@ -1,3 +1,4 @@
+import { columnsOfTable } from "../app/(app)/imports/_components/mapping-fields";
 import { describe, expect, it } from "vitest";
 import { genericCsvConfigSchema } from "@niho-finance/db";
 import { mappingDraftOf, mappingPayload } from "../app/(app)/imports/_lib/mapping";
@@ -15,4 +16,18 @@ describe("汎用の列対応", () => {
     const saved = genericCsvConfigSchema.parse(input);
     expect(genericCsvConfigSchema.parse(mappingPayload(mappingDraftOf(saved)))).toEqual(saved);
   });
+});
+
+it("ヘッダの最後の行を優先し、空欄は最初の値を使う", () => {
+  expect(
+    columnsOfTable(
+      [
+        ["口座名", "摘要"],
+        ["日付", ""],
+        ["2026/12/01", "利用"],
+      ],
+      2,
+      2,
+    ).map((column) => column.label),
+  ).toEqual(["1 列目: 日付", "2 列目: 摘要"]);
 });

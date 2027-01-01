@@ -127,6 +127,7 @@ function open(gross: keyof typeof entries) {
           memoTagIds: [],
           lines: rows.march.map((item, index) => ({
             ...blankLine(`line-${index + 1}`, item.side),
+            edited: { taxCategoryCode: true, segmentId: true },
             accountId: item.accountId,
             amount: item.amount,
             taxCategoryCode: item.taxCategoryCode,
@@ -207,4 +208,18 @@ it("keeps a tax category chosen by hand, even the one that was copied", async ()
   expect(amounts()).toEqual(["100", "8", "108"]);
   expect(tax().value).toBe("purchase_8r");
   expect(host.textContent).toContain(CHECK_SPLIT);
+});
+
+it("コピーの科目を替えても税区分を保ち、既定を選べる", async () => {
+  const user = userEvent.setup();
+  open(108);
+  expect(host.textContent).not.toContain("科目の既定:");
+  await user.selectOptions(fields("account")[0]!, "bank");
+  expect(taxes()[0]).toBe("purchase_8r");
+  expect(host.textContent).toContain("科目の既定: 対象外");
+  await user.click(
+    [...host.querySelectorAll("button")].find((button) => button.textContent === "既定にする")!,
+  );
+  expect(taxes()[0]).toBe("na");
+  expect(host.textContent).not.toContain("科目の既定:");
 });

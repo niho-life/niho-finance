@@ -55,6 +55,8 @@ export interface ActionItem {
   calendarId?: string;
   walletId?: string;
   canRecordReceipt?: boolean;
+  /** The statement line of this item can also be recorded as something else. */
+  canRecordStatement?: boolean;
   evidence?: EvidenceCandidate[];
 }
 

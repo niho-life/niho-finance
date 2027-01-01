@@ -6,6 +6,7 @@ import type {
 } from "@niho-finance/db";
 import {
   addDays,
+  SEGMENT_REQUIRED_KINDS,
   allowedStatementAccount,
   descriptionKey,
   displayDate,
@@ -210,6 +211,7 @@ export function withAccount(
 /** Names for the chips and the dialogs. */
 export interface Lookups {
   accounts: Map<string, Account>;
+  showSegments: boolean;
   taxCategories: Map<string, string>;
   partners: Map<string, string>;
   segments: Map<string, string>;
@@ -218,6 +220,7 @@ export interface Lookups {
 
 export function buildLookups(options: StatementOptions): Lookups {
   return {
+    showSegments: options.showSegments,
     accounts: new Map(options.accounts.map((account) => [account.id, account])),
     taxCategories: new Map(options.taxCategories.map((category) => [category.code, category.name])),
     partners: new Map(options.partners.map((partner) => [partner.id, partner.name])),
@@ -230,12 +233,22 @@ export function buildLookups(options: StatementOptions): Lookups {
 export type PrimaryPlan =
   | { kind: "register" }
   | { kind: "split" }
-  | { kind: "edit"; focus: "account" | "taxCategory" }
+  | { kind: "edit"; focus: "account" | "taxCategory" | "segment" }
   | { kind: "transfer"; counterpart: string }
   | { kind: "transferDialog" }
   | { kind: "ignore" };
 
-export function primaryPlan(row: ClientStatementRow, draft: RowDraft): PrimaryPlan {
+export function needsSegment(lookups: Lookups, accountId: string) {
+  return (
+    lookups.showSegments && SEGMENT_REQUIRED_KINDS.has(lookups.accounts.get(accountId)?.kind ?? "")
+  );
+}
+
+export function primaryPlan(
+  row: ClientStatementRow,
+  draft: RowDraft,
+  lookups: Lookups,
+): PrimaryPlan {
   if (amountOf(row) === 0n || draft.mode === "ignore") return { kind: "ignore" };
   if (draft.mode === "transfer") {
     if (draft.counterpart) return { kind: "transfer", counterpart: draft.counterpart };
@@ -250,7 +263,14 @@ export function primaryPlan(row: ClientStatementRow, draft: RowDraft): PrimaryPl
   }
   if (!draft.edited && row.suggestion?.splitTemplate) return { kind: "split" };
   if (!draft.accountId) return { kind: "edit", focus: "account" };
-  return draft.taxCategoryCode ? { kind: "register" } : { kind: "edit", focus: "taxCategory" };
+  if (!draft.taxCategoryCode) return { kind: "edit", focus: "taxCategory" };
+  if (!draft.segmentId && needsSegment(lookups, draft.accountId))
+    return { kind: "edit", focus: "segment" };
+  return { kind: "register" };
+}
+
+export function settlesImmediately(plan: PrimaryPlan) {
+  return plan.kind === "register" || plan.kind === "transfer" || plan.kind === "ignore";
 }
 
 export const PRIMARY_LABELS: Readonly<Record<DraftMode, string>> = {

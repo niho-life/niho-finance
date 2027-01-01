@@ -1,4 +1,9 @@
 // @vitest-environment jsdom
+import { ActionList } from "../app/(app)/actions/action-list";
+import { actionQuery } from "@/lib/action-center-view";
+import { EditDialog } from "../app/(app)/statements/_components/row-dialogs";
+import { EntriesFilter } from "../app/(app)/entries/_components/entries-filter";
+import type { ActionItem } from "@niho-finance/db";
 import { suggest } from "@niho-finance/ledger";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -25,7 +30,8 @@ import { StatementsList } from "../app/(app)/statements/_components/statements-l
 import { periodPresets } from "@/lib/period-presets";
 
 vi.mock("../app/(app)/entries/actions", () => ({}));
-vi.mock("../app/(app)/statements/actions", () => ({}));
+const register = vi.hoisted(() => vi.fn());
+vi.mock("../app/(app)/statements/actions", () => ({ registerStatementAction: register }));
 vi.mock("../app/(app)/settings/rules/actions", () => ({}));
 vi.mock("../app/(app)/documents/actions", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -33,6 +39,13 @@ vi.mock("@/components/ui/toast", () => ({ useToast: () => vi.fn() }));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -260,10 +273,12 @@ it("科目の根拠をチップと登録の内容に表示し、科目を変え�
       )!;
       await act(async () => user.click(button));
     };
+    expect(container.querySelector("dialog[open]")?.textContent).toContain("一覧に反映");
     await click("dialog button", "キャンセル");
     await act(async () =>
       user.click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!),
     );
+    expect(container.querySelector('[aria-label="選択した明細"]')).not.toBeNull();
     await click('[role="region"] button', "登録");
     expect(container.querySelector("dialog[open]")?.textContent).toContain(
       "うち 2 件は一般的な摘要からの候補です",
@@ -456,11 +471,13 @@ it("分割の候補は科目の代わりに表示し、Enter から金額を入�
   );
   expect(suggestion.autoPost).toBe(false);
   const item = row("one", { suggestion });
-  expect(primaryPlan(item, initialDraft(item))).toEqual({ kind: "split" });
-  expect(primaryPlan(item, { ...initialDraft(item), edited: true })).toEqual({
-    kind: "edit",
-    focus: "account",
-  });
+  expect(primaryPlan(item, initialDraft(item), buildLookups(options))).toEqual({ kind: "split" });
+  expect(primaryPlan(item, { ...initialDraft(item), edited: true }, buildLookups(options))).toEqual(
+    {
+      kind: "edit",
+      focus: "account",
+    },
+  );
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -524,5 +541,221 @@ it("候補の分割テンプレートと科目を切り替え、自動登録は�
   } finally {
     act(() => root.unmount());
     container.remove();
+  }
+});
+
+it("必須のセグメントを選ぶまで個別確認にし、登録を止める", async () => {
+  const item = row("one");
+  const draft = { ...initialDraft(item), accountId: "supplies", taxCategoryCode: "purchase_10" };
+  const required = {
+    ...options,
+    showSegments: true,
+    segments: [{ id: "shop", code: "shop", name: "架空店舗", isActive: true }],
+  };
+  const lookups = buildLookups(required);
+  expect(primaryPlan(item, draft, lookups)).toEqual({ kind: "edit", focus: "segment" });
+  expect(primaryPlan(item, draft, buildLookups(options))).toEqual({ kind: "register" });
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const submit = vi.fn();
+  const user = userEvent.setup();
+  try {
+    act(() =>
+      root.render(
+        <EditDialog
+          row={item}
+          draft={draft}
+          focus="segment"
+          errors={null}
+          options={required}
+          lookups={lookups}
+          thisYear={2026}
+          onCancel={vi.fn()}
+          onRegister={submit}
+        />,
+      ),
+    );
+    expect(host.textContent).toContain("セグメント必須");
+    expect(host.textContent).not.toContain("一覧に反映");
+    const segment = host.querySelector<HTMLSelectElement>("select[id$='-segment']")!;
+    await user.click(host.querySelector<HTMLButtonElement>("button[type=submit]")!);
+    expect(submit).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("セグメントを選んでください");
+    expect(document.activeElement).toBe(segment);
+    await user.selectOptions(segment, "shop");
+    await user.click(host.querySelector<HTMLButtonElement>("button[type=submit]")!);
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({ segmentId: "shop" }));
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+function actionList(item: ActionItem, complete = vi.fn(), reopen = vi.fn()) {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  act(() =>
+    root.render(
+      <ActionList
+        rows={[item]}
+        statements={[row("one")]}
+        options={options}
+        today="2027-01-02"
+        thisYear={2027}
+        initialItem={item.key}
+        query={actionQuery({})}
+        nextPageItem=""
+        previousPageItem=""
+        empty={null}
+        completeCalendarItem={complete}
+        reopenCalendarItem={reopen}
+      />,
+    ),
+  );
+  return {
+    host,
+    close: () => {
+      act(() => root.unmount());
+      host.remove();
+    },
+  };
+}
+
+it("期限は題から開き、完了を Z で取り消せる", async () => {
+  const complete = vi.fn().mockResolvedValue({ ok: true, data: null });
+  const reopen = vi.fn().mockResolvedValue({ ok: true, data: null });
+  const { host, close } = actionList(
+    {
+      key: "deadline:a",
+      kind: "deadline",
+      category: "deadline",
+      date: "2026-12-25",
+      title: "架空の届出",
+      status: "未完了",
+      label: "完了にする",
+      calendarId: "a",
+      href: "/closing?tab=deadlines#deadline-a",
+    },
+    complete,
+    reopen,
+  );
+  try {
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("/closing?tab=deadlines#deadline-a");
+    expect(host.querySelector(".num")?.textContent).toBe("2026/12/25");
+    await act(() => userEvent.click(host.querySelector("li button")!));
+    expect(complete).toHaveBeenCalledWith("a");
+    expect(host.textContent).toContain("「架空の届出」を完了にしました");
+    await act(() => userEvent.keyboard("z"));
+    expect(reopen).toHaveBeenCalledWith("a");
+    expect(host.textContent).toContain("完了にする");
+  } finally {
+    close();
+  }
+});
+
+it("要対応で登録に失敗しても主操作と E で入力と理由を再表示する", async () => {
+  register.mockResolvedValue({ ok: false, error: "締め済み", fieldErrors: {} });
+  const { host, close } = actionList({
+    key: "statement:one",
+    kind: "statement",
+    category: "record",
+    date: "2026-05-01",
+    title: "明細",
+    status: "証憑なし",
+    label: "記録",
+    statementId: "one",
+  });
+  const user = userEvent.setup();
+  const main = () => host.querySelector<HTMLButtonElement>("li button")!;
+  const description = () => host.querySelector<HTMLInputElement>("dialog [id$='-description']")!;
+  try {
+    await user.click(main());
+    await user.selectOptions(
+      host.querySelector<HTMLSelectElement>("dialog select[id$='-account']")!,
+      "supplies",
+    );
+    await user.clear(description());
+    await user.type(description(), "架空の備品");
+    await user.click(host.querySelector<HTMLButtonElement>("dialog button[type=submit]")!);
+    expect(host.querySelector("li [role=alert]")?.textContent).toBe("締め済み");
+    await user.click(main());
+    expect(description().value).toBe("架空の備品");
+    expect(host.querySelector("dialog[open]")?.textContent).toContain("締め済み");
+    await user.click(
+      [...host.querySelectorAll("dialog button")].find(
+        (button) => button.textContent === "キャンセル",
+      )!,
+    );
+    act(() => host.querySelector("li")!.focus());
+    await user.keyboard("e");
+    expect(description().value).toBe("架空の備品");
+    expect(host.querySelector("dialog[open]")?.textContent).toContain("締め済み");
+  } finally {
+    close();
+  }
+});
+
+it("取引の絞り込みは期間と検索以外の選択を数える", () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    act(() =>
+      root.render(
+        <EntriesFilter
+          values={{
+            from: "",
+            to: "",
+            q: "架空",
+            account: "a",
+            partner: "",
+            segment: "",
+            tag: "",
+            status: "all",
+          }}
+          presets={{
+            this_month: { from: "", to: "" },
+            last_month: { from: "", to: "" },
+            this_year: null,
+          }}
+          accounts={[]}
+          partners={[]}
+          segments={[]}
+          tags={[]}
+          filtered
+        />,
+      ),
+    );
+    expect(host.querySelector("details")?.open).toBe(true);
+    expect(host.querySelector("summary")?.textContent).toBe("絞り込み（2）");
+    expect(host.querySelector("details [name=q]")).toBeNull();
+    expect(host.querySelector("details [name=status]")).not.toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("入金候補の照合リンクを保ち、その他から明細を編集する", async () => {
+  const { host, close } = actionList({
+    key: "deposit:one",
+    kind: "deposit",
+    category: "sales",
+    title: "架空の入金",
+    date: "2026-12-25",
+    label: "入金に充てる",
+    status: "売掛金の入金候補",
+    statementId: "one",
+    href: "/sales/invoices/apply?statement=one",
+  });
+  try {
+    expect(host.querySelector("li a")?.textContent).toBe("入金に充てる");
+    await act(() => userEvent.click(host.querySelector("li button[aria-haspopup=menu]")!));
+    const edit = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === "ほかの入金として記録",
+    )!;
+    await act(() => userEvent.click(edit));
+    expect(host.querySelector("dialog[open]")?.textContent).toContain("登録の内容");
+  } finally {
+    close();
   }
 });

@@ -3,6 +3,7 @@
 import { displayDate, getTaxCategory } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useState, useTransition, type KeyboardEvent, type Ref } from "react";
+import { shortDateParts } from "../../actions/row-format";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -17,6 +18,8 @@ import {
   PRIMARY_LABELS,
   ROW_ERROR_LABELS,
   shortDate,
+  primaryPlan,
+  settlesImmediately,
   signedAmount,
   type ChipField,
   type ClientStatementRow,
@@ -393,7 +396,7 @@ export function StatementRowView({
 }) {
   const pending = row.status === "pending" && draft !== null;
   const date = shortDate(row.txnDate, thisYear);
-  const [year, monthDay] = date.length > 5 ? [date.slice(0, 4), date.slice(5)] : [null, date];
+  const { year, monthDay } = shortDateParts(row.txnDate, thisYear);
   const primary = draft ? (amountOf(row) === 0n ? "ignore" : draft.mode) : null;
   const sourceCategory = row.nihoAppHint?.categoryName;
   const sourceTaxCode = row.nihoAppHint?.taxCategoryCode;
@@ -467,7 +470,7 @@ export function StatementRowView({
         <span role="cell" data-area="chips" className="min-w-0 flex-1">
           {pending && row.nihoAppSales ? null : pending && draft ? (
             <>
-              <span className="-my-1 flex gap-1.5 overflow-x-auto py-1 lg:flex-wrap lg:overflow-visible">
+              <span className="-my-1 flex flex-wrap gap-1.5 py-1">
                 <PendingChips
                   row={row}
                   draft={draft}
@@ -493,19 +496,23 @@ export function StatementRowView({
           className="flex shrink-0 items-center justify-end gap-1"
         >
           {row.nihoAppSales ? (
-            <Button
-              size="sm"
-              variant={pending ? "primary" : "secondary"}
-              onClick={() => handlers.onSalesDetail(row)}
-            >
+            <Button size="sm" variant="secondary" onClick={() => handlers.onSalesDetail(row)}>
               内訳を確認
             </Button>
           ) : pending && primary ? (
             <>
-              <Button size="sm" variant="primary" onClick={() => handlers.onPrimary(row)}>
+              <Button
+                size="sm"
+                variant={
+                  draft && settlesImmediately(primaryPlan(row, draft, lookups))
+                    ? "primary"
+                    : "secondary"
+                }
+                onClick={() => handlers.onPrimary(row)}
+              >
                 {PRIMARY_LABELS[primary]}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => handlers.onSecondary(row)}>
+              <Button size="sm" variant="secondary" onClick={() => handlers.onSecondary(row)}>
                 {primary === "ignore" ? "登録" : "無視"}
               </Button>
             </>
