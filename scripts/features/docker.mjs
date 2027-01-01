@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { request } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, promisify } from "node:util";
@@ -53,7 +61,14 @@ const owner = "owner@example.com";
 const site = "finance.example.test";
 const origin = "https://" + site;
 const system = "https://system.example.test";
-const services = ["db", "app", "api", "backup", "proxy"];
+const services = [
+  "db",
+  "app",
+  "api",
+  "backup",
+  "proxy",
+  ...(feature === "attendance" ? ["offsite"] : []),
+];
 const stats = () =>
   command(["stats", "--no-stream", "--format", "{{json .}}"])
     .split("\n")
@@ -73,6 +88,7 @@ function sample() {
   const rows = stats();
   const values = services.map((name) => {
     const row = rows.find((item) => item.Name === project + "-" + name + "-1");
+    if (!row && name === "offsite" && !settings().COMPOSE_PROFILES) return 0;
     assert.ok(row, "Missing service: " + name);
     return mib(row.MemUsage);
   });
@@ -106,9 +122,9 @@ async function rebuild(expectFailure = false) {
 function nameImage(version) {
   const image = "niho-finance-" + feature + ":" + version + "." + process.pid;
   const yaml = read("compose.yaml");
-  const current = /image: "niho-finance-[^"]+"/;
+  const current = /image: "niho-finance-[^"]+"/g;
   assert.match(yaml, current);
-  writeFileSync("compose.yaml", yaml.replace(current, 'image: "' + image + '"'));
+  writeFileSync("compose.yaml", yaml.replaceAll(current, 'image: "' + image + '"'));
   tags.push(image);
   return image;
 }
@@ -181,6 +197,7 @@ function report(loadedSamples = 0) {
   console.table(table);
 }
 
+let caddy = ".caddy";
 function http(path, headers = {}, body, method = body === undefined ? "GET" : "POST") {
   return new Promise((resolve, reject) => {
     const req = request(
@@ -188,7 +205,7 @@ function http(path, headers = {}, body, method = body === undefined ? "GET" : "P
         host: "127.0.0.1",
         port: 443,
         servername: site,
-        ca: read(".caddy/caddy/pki/authorities/local/root.crt"),
+        ca: read(caddy + "/caddy/pki/authorities/local/root.crt"),
         method,
         path,
         headers: { host: site, ...headers },
@@ -423,6 +440,199 @@ async function flow(key) {
 }
 
 const backups = () => readdirSync("backups").filter((name) => name.endsWith(".dump"));
+const bucket = ".fixture/store";
+const storage = project + "-store";
+const recovery = project + "recovery";
+const scratch = "../" + recovery;
+const credentials = [randomUUID(), randomUUID()];
+const endpoint = "https://store.example.test:9000";
+const ca = "/certs/store.pem";
+let serving = false;
+
+function startStorage() {
+  mkdirSync(bucket + "/backups", { recursive: true });
+  command([
+    "run",
+    "--rm",
+    "--user",
+    settings().FINANCE_UID + ":" + settings().FINANCE_GID,
+    "-v",
+    process.cwd() + "/certs:/certs",
+    "node:22-bookworm",
+    "openssl",
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=store.example.test",
+    "-addext",
+    "subjectAltName=DNS:store.example.test",
+    "-keyout",
+    "/certs/store.key",
+    "-out",
+    ca,
+  ]);
+  command([
+    "run",
+    "-d",
+    "--name",
+    storage,
+    "--network",
+    project + "_default",
+    "--network-alias",
+    "store.example.test",
+    "--user",
+    settings().FINANCE_UID + ":" + settings().FINANCE_GID,
+    "-v",
+    process.cwd() + "/" + bucket + ":/data",
+    "-v",
+    process.cwd() + "/certs:/certs:ro",
+    "rclone/rclone:1",
+    "serve",
+    "s3",
+    "/data",
+    "--addr",
+    ":9000",
+    "--auth-key",
+    credentials.join(","),
+    "--cert",
+    ca,
+    "--key",
+    "/certs/store.key",
+  ]);
+  serving = true;
+  writeFileSync(".env", read(".env") + "NODE_EXTRA_CA_CERTS=" + ca + "\n");
+  writeFileSync(".fixture/secret", credentials[1], { mode: 0o600 });
+}
+
+async function waitOffsite(check) {
+  for (let n = 0; n < 75; n++) {
+    const state = JSON.parse(compose("exec", "-T", "app", "cat", "/storage/status/offsite.json"));
+    if (check(state)) return;
+    await sleep(1000);
+  }
+  throw new Error("Offsite status timeout");
+}
+
+function recovered(...args) {
+  return command(["compose", "-p", recovery, "--project-directory", scratch, ...args]);
+}
+
+async function fetchOffsite(snapshot) {
+  startStorage();
+  const options = [
+    "--yes",
+    "--endpoint",
+    endpoint,
+    "--region",
+    "us-east-1",
+    "--bucket",
+    "backups",
+    "--access-key",
+    credentials[0],
+    "--secret-key-file",
+    "/project/.fixture/secret",
+  ];
+  compose("run", "--rm", "-T", "offsite-setup", ...options);
+  compose("run", "--rm", "-T", "setup", "--yes");
+  assert.equal(settings().COMPOSE_PROFILES, "offsite");
+  assert.ok(settings().OFFSITE_RECIPIENT);
+  compose("up", "-d");
+  await waitOffsite((state) => state.lastName === snapshot && state.keyOnServer);
+  const state = JSON.parse(compose("exec", "-T", "app", "cat", "/storage/status/offsite.json"));
+  assert.equal(state.protected, false);
+  assert.equal(state.keyConfirmed, false);
+  sample();
+  const stored = bucket + "/backups/" + site;
+  const names = readdirSync(stored);
+  for (const kind of ["files", "env", "dump"]) {
+    const name = names.find((n) => n.startsWith(snapshot + "." + kind + ".") && n.endsWith(".age"));
+    assert.ok(name);
+    const bytes = readFileSync(stored + "/" + name);
+    assert.ok(bytes.includes("age-encryption.org/v1"));
+    for (const text of ["架空 花子", "sample evidence", settings().NIHO_FINANCE_PERSONAL_DATA_KEYS])
+      assert.ok(!bytes.includes(text));
+  }
+  mkdirSync(scratch, { mode: 0o700 });
+  for (const path of [
+    "compose.yaml",
+    "Caddyfile",
+    "backup.sh",
+    "apps/web/own",
+    ".fixture/secret",
+    "certs/store.pem",
+  ])
+    cpSync(path, scratch + "/" + path, { recursive: true });
+  // The later checks rebuild the image under the same name.
+  const image = tags.at(-1) + ".recovery";
+  command(["tag", tags.at(-1), image]);
+  writeFileSync(
+    scratch + "/compose.yaml",
+    read("compose.yaml").replaceAll('"' + tags.at(-1) + '"', '"' + image + '"'),
+  );
+  tags.push(image);
+  mkdirSync(scratch + "/backups");
+  mkdirSync(scratch + "/.caddy");
+  cpSync("offsite-key.txt", scratch + "/offsite-key.txt");
+  cpSync("offsite-key.txt", ".fixture/saved");
+  compose(
+    "run",
+    "--rm",
+    "-T",
+    "offsite-setup",
+    "--confirm",
+    "--key-file",
+    "/project/.fixture/saved",
+  );
+  rmSync(".fixture/saved");
+  assert.ok(!existsSync("offsite-key.txt"));
+  await waitOffsite((state) => state.keyConfirmed && !state.keyOnServer);
+  recovered("create", "--no-build", "offsite-fetch");
+  command(["network", "connect", "--alias", "store.example.test", recovery + "_default", storage]);
+  const output = recovered(
+    "run",
+    "--rm",
+    "-T",
+    "-e",
+    "NODE_EXTRA_CA_CERTS=" + ca,
+    "offsite-fetch",
+    "--yes",
+    ...options.slice(-4),
+  );
+  assert.ok(output.endsWith("docker compose run --rm restore " + snapshot));
+  assert.equal(
+    parseEnv(read(scratch + "/.env")).NIHO_FINANCE_PERSONAL_DATA_KEYS,
+    settings().NIHO_FINANCE_PERSONAL_DATA_KEYS,
+  );
+  rmSync(scratch + "/offsite-key.txt");
+  command(["rm", "-f", storage]);
+  serving = false;
+  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  compose("restart", "offsite");
+  await waitOffsite((state) => state.failure === "unreachable" && !state.keyOnServer);
+  await ready();
+  assert.match(await page("/attendance", await login(owner)), /架空 花子/);
+  assert.ok(backups().some((name) => name > snapshot));
+}
+
+async function checkRecovery(snapshot, key) {
+  compose("down", "--volumes", "--remove-orphans");
+  caddy = scratch + "/.caddy";
+  recovered("up", "-d");
+  await ready();
+  recovered("run", "--rm", "-T", "restore", snapshot);
+  await ready();
+  assert.equal((await api(key, "employees")).items[0].name, "架空 花子");
+  assert.equal(
+    recovered("exec", "-T", "app", "cat", "/storage/documents/sample"),
+    "sample evidence",
+  );
+}
+
 const release = () => compose("exec", "-T", "app", "readlink", "/releases/current");
 async function rejectMissingSettings(id) {
   await startLoaded(id, { service: "prepare", reason: /先に setup を動かす/ });
@@ -625,6 +835,14 @@ async function verify() {
   const custom = command(["image", "inspect", "--format", "{{.Id}}", tags.at(-1)]);
   assert.notEqual(custom, next);
   const employee = await flow(key);
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "-e",
+    'require("node:fs").writeFileSync("/storage/documents/sample", "sample evidence")',
+  );
   const prior = backups();
   compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
   const snapshot = backups().find((name) => !prior.includes(name));
@@ -634,6 +852,7 @@ async function verify() {
   compose("run", "--rm", "-T", "restore", snapshot);
   await ready();
   assert.equal((await api(key, "employees")).items.length, 1);
+  await fetchOffsite(snapshot);
   const current = release();
   const beforeRestart = backups();
   // Finder and tools leave files that the image does not hold.
@@ -658,6 +877,7 @@ async function verify() {
   assert.match(await page("/attendance", await login(owner)), /架空 花子/);
   sample();
   report(loadedSamples);
+  await checkRecovery(snapshot, key);
 }
 
 try {
@@ -671,12 +891,16 @@ try {
   try {
     console.error(compose("ps", "-a"));
     console.error(compose("logs", "--no-color", "--tail", "60"));
+    if (existsSync(scratch + "/compose.yaml"))
+      console.error(recovered("logs", "--no-color", "--tail", "60"));
   } catch {
     // Nothing was started.
   }
   process.exitCode = 1;
 } finally {
   try {
+    if (serving) command(["rm", "-f", storage]);
+    if (existsSync(scratch + "/compose.yaml")) recovered("down", "--volumes", "--remove-orphans");
     compose("down", "--volumes", "--remove-orphans", "--rmi", "local");
   } finally {
     command(["buildx", "rm", project]);

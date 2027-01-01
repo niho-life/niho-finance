@@ -52,6 +52,7 @@ const environmentSchema = z.object({
   NIHO_FINANCE_BACKUP_BUCKET: optionalText,
   /** … or a local folder (development). */
   NIHO_FINANCE_BACKUP_DIR: optionalText,
+  NIHO_FINANCE_BACKUP_STATUS_DIR: optionalText,
   /** The screens' URL, put in mails. */
   NIHO_FINANCE_APP_URL: optionalText,
   NIHO_FINANCE_EMBED_ORIGINS: optionalText,

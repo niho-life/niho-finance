@@ -61,6 +61,10 @@ test("local defaults, private secrets and repeated setup", (t) => {
   assert.equal(env().NIHO_FINANCE_ENV, "prod");
   for (const key of [...keys, "NIHO_FINANCE_PERSONAL_DATA_KEYS"])
     assert.equal(env()[key], local[key]);
+  writeFileSync(
+    file,
+    readFileSync(file, "utf8") + "COMPOSE_PROFILES=offsite\nOFFSITE_BUCKET=example\n",
+  );
   const current = env();
   run(["--yes"]);
   assert.deepEqual(env(), current);
@@ -123,6 +127,9 @@ test("compose publishes only Caddy and waits for successful migration", () => {
     "backup",
     "db",
     "migrate",
+    "offsite",
+    "offsite-fetch",
+    "offsite-setup",
     "prepare",
     "proxy",
     "restore",
@@ -141,13 +148,19 @@ test("compose publishes only Caddy and waits for successful migration", () => {
     assert.ok(service.mem_limit && service.healthcheck && !service.user.startsWith("0"));
     assert.equal(
       service.restart,
-      ["setup", "restore", "migrate"].includes(name) ? "no" : "unless-stopped",
+      ["setup", "restore", "migrate", "offsite-setup", "offsite-fetch"].includes(name)
+        ? "no"
+        : "unless-stopped",
     );
   }
-  for (const name of ["app", "api", "backup"]) {
+  for (const name of ["app", "api", "backup", "offsite"]) {
     assert.equal(services[name].depends_on.migrate.condition, "service_completed_successfully");
   }
   assert.equal(services.app.image, services.api.image);
+  assert.deepEqual(services.offsite.profiles, ["offsite"]);
+  assert.equal(services["offsite-fetch"].depends_on, undefined);
+  assert.equal(services["offsite-fetch"].image, services.migrate.image);
+  assert.ok(services["offsite-setup"].volumes.includes("documents:/storage"));
   const { environment, volumes } = services.app;
   assert.equal(
     environment.NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS,
@@ -165,6 +178,7 @@ test("compose publishes only Caddy and waits for successful migration", () => {
   assert.doesNotMatch(read("Dockerfile"), /READY|FINANCE_UID|FINANCE_GID/);
   assert.match(read("Caddyfile"), /respond 404/);
   assert.match(read(".dockerignore"), /^\.env$/m);
+  assert.match(read(".dockerignore"), /^offsite-key\.txt$/m);
 });
 
 test(
