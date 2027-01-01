@@ -7,13 +7,14 @@ import { accountingDownload } from "@/app/(app)/settings/export/download/account
 import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounting";
 import { accountingSetup } from "./accounting-setup";
 import { invoicingNav } from "./invoicing-nav";
+import { notifications } from "./destinations";
 import type { Feature } from "./types";
 import { invoicePdfsJob } from "./invoice-pdfs";
 export const invoicing: Feature = {
   supplierDocuments: { SupplierDocumentsPage, ExpenseDocumentTabs, NewPurchasePayablePage },
   hasIssueRequestEntry,
   actionCategories: ["sales"],
-  notificationPaths: ["/me/issue-requests"],
+  notificationPaths: Object.values(notifications.invoicing),
   routes: [
     "(app)/expenses/orders",
     "(app)/expenses/page.tsx",

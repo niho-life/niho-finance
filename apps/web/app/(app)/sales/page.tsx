@@ -109,6 +109,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
     await Promise.all([
       type !== "recurring" && queue !== "active" && queue !== "paused"
         ? listSales(prisma, {
+            books,
             ...dates,
             type,
             queue,

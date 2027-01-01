@@ -1,4 +1,5 @@
 import { workforceNav } from "./workforce-nav";
+import { notifications, workforce } from "./destinations";
 import type { Feature } from "./types";
 import { listPendingCorrections, listPendingLeaveRequests } from "@niho-finance/db";
 import { cache } from "react";
@@ -25,12 +26,12 @@ const hasLeaveApprovals = cache(async () => {
 });
 
 export const attendance: Feature = {
-  notificationPaths: ["/me/attendance", "/me/attendance/corrections", "/me/leave"],
+  notificationPaths: Object.values(notifications.attendance),
   routes: ["(app)/employees", "(app)/attendance", "(app)/leave", "me/attendance", "me/leave"],
   nav: {
     ...workforceNav,
     personFirst: true,
-    morePaths: ["/attendance", "/leave", "/employees"],
+    morePaths: [workforce.attendance, workforce.paidLeave, workforce.employees],
     selfService: [
       { href: "/me/attendance", label: "勤怠", enabled: true },
       { href: "/me/leave", label: "休暇", enabled: true },

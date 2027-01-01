@@ -312,7 +312,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
         <Section
           title="報酬の改定"
           action={
-            <ButtonLink className={link} href={href + "/officer"}>
+            <ButtonLink className={link} href={`${href}/officer`}>
               報酬の改定を開く
             </ButtonLink>
           }
@@ -332,7 +332,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
         <Section
           title="労働条件"
           action={
-            <ButtonLink className={link} href={href + "/terms"}>
+            <ButtonLink className={link} href={`${href}/terms`}>
               労働条件を開く
             </ButtonLink>
           }
@@ -352,7 +352,7 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
       <Section
         title="休業"
         action={
-          <ButtonLink className={link} href={href + "/leave"}>
+          <ButtonLink className={link} href={`${href}/leave`}>
             休業を開く
           </ButtonLink>
         }

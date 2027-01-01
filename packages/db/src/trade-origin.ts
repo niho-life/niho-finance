@@ -39,7 +39,10 @@ export function tradeOrigin<T extends OriginTrade>(trade: T) {
   return {
     date: fromDbDate(trade.occurredOn),
     title: [trade.sourceNumber, trade.title].filter(Boolean).join(" "),
-    href: `/${trade.direction === "receivable" ? "receivables" : "payables"}/manual/${trade.id}`,
+    href:
+      trade.direction === "receivable"
+        ? `/receivables/manual/${trade.id}`
+        : `/payables/manual/${trade.id}`,
     accountId: trade.accountId,
     entry: null,
     active,

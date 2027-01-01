@@ -1,4 +1,5 @@
 import type { NavIconName } from "./icons";
+import { navigation } from "../../features/destinations";
 export type NavFeature = "invoicing" | "payroll";
 export type NavFeatures = Readonly<
   Record<NavFeature, boolean> & { attendance: boolean; paidLeave?: boolean; books?: boolean }
@@ -45,4 +46,4 @@ export function isActiveItem(pathname: string, item: { href: string; match?: rea
 }
 
 /** その他 itself, search, and every section it lists. */
-export const SELF_SERVICE_PATH = "/me";
+export const SELF_SERVICE_PATH = navigation.common.selfService;

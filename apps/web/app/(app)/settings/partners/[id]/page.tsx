@@ -1,7 +1,6 @@
 import { features as declarations } from "@/features";
 import { OwnDetail } from "@/lib/own/detail";
-import { payrollVisibility } from "@/lib/authz";
-import { getPartner, getPartnerDirectory, loadReportSource } from "@niho-finance/db";
+import { getPartner, getPartnerDirectory } from "@niho-finance/db";
 import { PARTNER_KIND_LABELS } from "@niho-finance/ledger";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -38,20 +37,22 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
   ]);
   if (!partner || !directory) notFound();
   if (directory.mergedIntoId) redirect(`/settings/partners/${directory.mergedIntoId}`);
-  const [source, features] = await Promise.all([
-    loadReportSource(prisma, await payrollVisibility()),
-    loadCompanyFeatures(),
+  const features = await loadCompanyFeatures();
+  const [details, account, tax, segments] = await Promise.all([
+    features.books
+      ? declarations
+          .find((feature) => feature.partnerBookDetails)
+          ?.partnerBookDetails?.({ id, aliases: directory.aliases })
+      : null,
+    partner.defaultAccountId
+      ? prisma.account.findUnique({ where: { id: partner.defaultAccountId } })
+      : null,
+    partner.defaultTaxCategoryCode
+      ? prisma.taxCategory.findUnique({ where: { code: partner.defaultTaxCategoryCode } })
+      : null,
+    features.segments && partner.defaultSegmentId ? prisma.segment.findMany() : [],
   ]);
   const { books } = features;
-  const details = books
-    ? await declarations
-        .find((feature) => feature.partnerBookDetails)
-        ?.partnerBookDetails?.({ source, directory, partner })
-    : null;
-  const account = source.accounts.find((candidate) => candidate.id === partner.defaultAccountId);
-  const tax = source.taxCategories.find(
-    (candidate) => candidate.code === partner.defaultTaxCategoryCode,
-  );
   return (
     <>
       <PageHeader
@@ -82,9 +83,7 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
           <Field label="既定の科目">{account ? `${account.code} ${account.name}` : "—"}</Field>
           {features.segments ? (
             <Field label="既定のセグメント">
-              {partner.defaultSegmentId
-                ? segmentName(source.segments, partner.defaultSegmentId)
-                : "—"}
+              {partner.defaultSegmentId ? segmentName(segments, partner.defaultSegmentId) : "—"}
             </Field>
           ) : null}
           <Field label="既定の税区分">{tax?.name ?? "—"}</Field>

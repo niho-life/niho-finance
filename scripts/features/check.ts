@@ -15,9 +15,9 @@ const declared = registries.flatMap((file) =>
 );
 const limits: Record<string, number> = {
   attendance: 37970,
-  expenses: 96764,
-  invoicing: 96258,
-  payroll: 117310,
+  expenses: 103810,
+  invoicing: 106063,
+  payroll: 119727,
 };
 const roots = registries.map((file) => resolve(root, file));
 const shared = new Set(

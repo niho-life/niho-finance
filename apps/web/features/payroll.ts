@@ -10,6 +10,7 @@ import {
 import { PayrollProfile } from "@/app/me/profile/payroll";
 import { accountingSetup } from "./accounting-setup";
 import { workforceNav } from "./workforce-nav";
+import { navigation, notifications } from "./destinations";
 import { completeCalendarItemAction } from "@/app/(app)/calendar/actions";
 import type { Feature } from "./types";
 const SECTIONS = [
@@ -19,7 +20,7 @@ const SECTIONS = [
 ] as const;
 
 export const payroll: Feature = {
-  notificationPaths: ["/me/payslips", "/me/payslips/terms", "/me/year-end", "/me/onboarding"],
+  notificationPaths: Object.values(notifications.payroll),
   routes: [
     "(app)/employees",
     "(app)/payroll",
@@ -37,7 +38,7 @@ export const payroll: Feature = {
   completeCalendarItem: completeCalendarItemAction,
   nav: {
     ...workforceNav,
-    payroll: { sections: SECTIONS, settings: "/payroll/settings" },
+    payroll: { sections: SECTIONS, settings: navigation.payroll.settings },
     selfService: [
       { href: "/me/payslips", label: "給与明細", enabled: true, requiresEmployee: true },
       {

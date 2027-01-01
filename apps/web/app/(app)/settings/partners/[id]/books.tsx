@@ -1,5 +1,6 @@
 import { BooksLink } from "@/components/app-shell/books-context";
-import { listServiceContracts, todayInJapan } from "@niho-finance/db";
+import { listServiceContracts, loadReportSource, todayInJapan } from "@niho-finance/db";
+import { payrollVisibility } from "@/lib/authz";
 import type { CalendarDate, Money } from "@niho-finance/ledger";
 import {
   buildPartnerSummary,
@@ -47,32 +48,33 @@ function Amount({ value, href }: { value: Money; href?: string | null }) {
   );
 }
 
-export async function partnerBookDetails({ source, directory, partner }: PartnerBookProps) {
-  const id = partner.id;
-  const contracts = await listServiceContracts(await db(), id);
+export async function partnerBookDetails({ id, aliases: merged }: PartnerBookProps) {
+  const prisma = await db();
+  const [source, contracts] = await Promise.all([
+    loadReportSource(prisma, await payrollVisibility()),
+    listServiceContracts(prisma, id),
+  ]);
   const today = todayInJapan();
-  const aliases = new Set(directory.aliases.map((alias) => alias.id));
+  const aliases = new Set(merged.map((alias) => alias.id));
   const partnerSource = aliases.size
     ? {
         ...source,
         entries: source.entries.map((entry) => ({
           ...entry,
           lines: entry.lines.map((line) =>
-            line.partnerId && aliases.has(line.partnerId)
-              ? { ...line, partnerId: partner.id }
-              : line,
+            line.partnerId && aliases.has(line.partnerId) ? { ...line, partnerId: id } : line,
           ),
         })),
       }
     : source;
-  const summary = buildPartnerSummary(partnerSource, partner.id, { today });
+  const summary = buildPartnerSummary(partnerSource, id, { today });
   const fiscalYear = summary.fiscalYear;
 
   const year = fiscalYear ? yearPeriod(fiscalYear) : null;
   const balances = fiscalYear ? balancePeriod(fiscalYear, today) : null;
   const sideHref = (side: "revenue" | "expense") =>
     year && !aliases.size
-      ? reportHref("breakdown", year, { axis: "account", side, partner: partner.id })
+      ? reportHref("breakdown", year, { axis: "account", side, partner: id })
       : null;
 
   const balanceRows = (label: string, value: PartnerBalances) => [
@@ -90,7 +92,7 @@ export async function partnerBookDetails({ source, directory, partner }: Partner
             value={row.balance}
             href={
               balances && !aliases.size
-                ? reportHref("ledger", balances, { account: row.account.id, partner: partner.id })
+                ? reportHref("ledger", balances, { account: row.account.id, partner: id })
                 : null
             }
           />
@@ -102,13 +104,13 @@ export async function partnerBookDetails({ source, directory, partner }: Partner
   return {
     before: (
       <>
-        {directory.aliases.length ? (
+        {merged.length ? (
           <section className="mb-6" aria-labelledby="partner-aliases">
             <h2 id="partner-aliases" className="mb-1 font-bold">
               別名
             </h2>
             <ul className="grid gap-1 text-sm">
-              {directory.aliases.map((alias) => (
+              {merged.map((alias) => (
                 <li key={alias.id}>
                   <BooksLink
                     className="underline underline-offset-4"

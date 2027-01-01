@@ -1,5 +1,6 @@
 import type { CLOSING_TABS as BookTabs } from "@/features/books-nav";
 import { features } from "@/features";
+import { navigation } from "@/features/destinations";
 import {
   isActivePath,
   SELF_SERVICE_PATH,
@@ -100,9 +101,9 @@ export function sectionTabs(inUse: NavFeatures): readonly NavItem[] {
 }
 
 export const MORE_PATHS: readonly string[] = [
-  "/more",
+  navigation.common.more,
   ...nav.flatMap((item) => item.morePaths ?? []),
-  ...(features.some((feature) => feature.search) ? ["/search"] : []),
+  ...(features.some((feature) => feature.search) ? [navigation.common.search] : []),
   SELF_SERVICE_PATH,
   ...MORE_GROUPS.flatMap((group) => group.items.map((item) => item.href)),
   MORE_SETTINGS_ITEM.href,

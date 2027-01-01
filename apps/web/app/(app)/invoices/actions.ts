@@ -277,6 +277,7 @@ export async function issueSaleReceiptAction(
   if (denied) return denied;
   return write(
     async () => {
+      await requireBooks();
       const id = parseId(entryId);
       const byActor = await by();
       const receipt = await issueSaleReceipt(

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { BooksLink } from "@/components/app-shell/books-context";
 import type { ActionError } from "@/lib/action-types";
 import { FormField, Input } from "./form";
 
@@ -29,13 +29,13 @@ export function NumberedEvidenceFields({
         />
       </FormField>
       {error?.relatedEntryId ? (
-        <Link
+        <BooksLink
           href={`/entries/${encodeURIComponent(error.relatedEntryId)}`}
           target="_blank"
           className="text-sm font-semibold underline"
         >
           記録済みの取引を開く
-        </Link>
+        </BooksLink>
       ) : null}
       {error?.relatedEntryId || reason ? (
         <FormField label="別取引として記録する理由" htmlFor={`${id}-duplicate-reason`}>

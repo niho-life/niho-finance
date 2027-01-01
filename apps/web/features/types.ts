@@ -10,9 +10,6 @@ import type {
   todayInJapan,
   getCompanyFeatures,
   getCompany,
-  getPartner,
-  getPartnerDirectory,
-  loadReportSource,
 } from "@niho-finance/db";
 import type { NavItem, NavFeatures, MoreGroup, MoreItem } from "@/components/app-shell/nav-paths";
 import type { loadActions } from "@/lib/actions";
@@ -28,11 +25,8 @@ type SearchPageProps = {
 };
 
 export type PartnerBookProps = {
-  source: Awaited<ReturnType<typeof loadReportSource>>;
-  directory: NonNullable<
-    Awaited<ReturnType<typeof getPartnerDirectory>>
-  >;
-  partner: NonNullable<Awaited<ReturnType<typeof getPartner>>>;
+  id: string;
+  aliases: readonly { id: string; name: string }[];
 };
 
 export interface Feature {

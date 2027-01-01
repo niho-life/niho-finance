@@ -15,7 +15,7 @@ export function allowed(user: CurrentUser | undefined, access: Access = "owner")
 export function ownNav(user: CurrentUser | undefined) {
   return declaration.pages
     .filter((p) => p.nav && allowed(user, p.access))
-    .map((p) => ({ key: "link" as const, label: p.title, href: "/own" + p.path }));
+    .map((p) => ({ key: "link" as const, label: p.title, href: `/own/${p.path.slice(1)}` }));
 }
 export function publicUser(user: CurrentUser) {
   if (user.state !== "registered" || !user.id) return null;

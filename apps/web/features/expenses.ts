@@ -4,13 +4,14 @@ import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounti
 import { queueOverdueExpenseApprovals } from "@niho-finance/db";
 import { accountingSetup } from "./accounting-setup";
 import { expensesNav } from "./expenses-nav";
+import { notifications } from "./destinations";
 import { expensesSettings } from "./expenses-settings";
 import { EmployeeBankSettings } from "./employee-bank-settings";
 import { PaymentsPage } from "@/app/(app)/expenses/payments";
 import type { Feature } from "./types";
 import { evidenceStagingJob } from "@/lib/jobs/evidence-staging";
 export const expenses: Feature = {
-  notificationPaths: ["/me/expenses", "/me/preapprovals", "/me/payment-requests"],
+  notificationPaths: Object.values(notifications.expenses),
   PaymentsPage,
   routes: [
     "(app)/employees",
