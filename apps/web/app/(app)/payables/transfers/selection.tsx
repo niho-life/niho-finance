@@ -2,6 +2,7 @@
 
 import type { loadTransferOptions, TransferBatchInput } from "@niho-finance/db";
 import type { ZenginTransferKind } from "@niho-finance/importers";
+import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createContext, useContext, useId, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -34,11 +35,17 @@ export function TransferToggle({
 }) {
   const context = useContext(Selection);
   const hint = useId();
+  const path = usePathname();
+  const search = useSearchParams();
   if (!context || !refs.length) return null;
   const { options, chosen, change } = context;
   const items = refs.map((ref) => options.get(ref)).filter((row) => row !== undefined);
   const unavailable = items.find((row) => row.problem);
   const previous = items.find((row) => row.previous)?.previous;
+  const params = new URLSearchParams(search);
+  params.delete("selectedTransfer");
+  for (const ref of chosen) params.append("selectedTransfer", ref);
+  const back = `${path}?${params}`;
   const disabled = items.length !== refs.length || Boolean(unavailable);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -56,7 +63,15 @@ export function TransferToggle({
       ) : null}
       {part === "pick" ? null : disabled ? (
         <span id={hint} className="min-w-0 text-muted">
-          {unavailable?.settingsHref ? (
+          {unavailable?.settingsHref && unavailable.problem === "振込先を登録" ? (
+            <Link
+              className="inline-flex min-h-6 items-center break-words underline"
+              href={unavailable.settingsHref.replace("#", `?from=${encodeURIComponent(back)}#`)}
+            >
+              振込先を登録
+            </Link>
+          ) : unavailable?.settingsHref &&
+            !unavailable.settingsHref.startsWith("/settings/partners/") ? (
             <Link className="break-words underline" href={unavailable.settingsHref}>
               {unavailable.problem}
             </Link>
@@ -108,7 +123,8 @@ export function TransferSelection({
   selectAllInTable?: boolean;
 }) {
   const toast = useToast();
-  const [chosen, setChosen] = useState(new Set<string>());
+  const search = useSearchParams();
+  const [chosen, setChosen] = useState(() => new Set(search.getAll("selectedTransfer")));
   const [requestKey, setRequestKey] = useState("");
   const rows = new Map(options.rows.map((row) => [row.ref, row]));
   const selected = options.rows.filter((row) => chosen.has(row.ref) && !row.problem);

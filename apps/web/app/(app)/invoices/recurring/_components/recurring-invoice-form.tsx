@@ -23,8 +23,8 @@ import {
   type RecurringInvoiceFrequency,
   type RecurringInvoiceSchedule,
 } from "@niho-finance/ledger";
-import Link from "next/link";
-import { useBooks } from "@/components/app-shell/books-context";
+import { PartnerPicker } from "@/components/partners/partner-picker";
+
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -131,7 +131,8 @@ export function RecurringInvoiceForm({
   const id = useId();
   const router = useRouter();
   const toast = useToast();
-  const books = useBooks();
+  const [added, setAdded] = useState<InvoiceFormOptions["partners"]>([]);
+  const partners = [...options.partners, ...added];
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
   const [confirm, setConfirm] = useState(false);
@@ -191,7 +192,7 @@ export function RecurringInvoiceForm({
     : [];
   const totalsDate = nextDates[0] ?? pastDates.at(-1) ?? null;
   const rounding =
-    options.partners.find((p) => p.id === draft.partnerId)?.invoiceRounding ??
+    partners.find((p) => p.id === draft.partnerId)?.invoiceRounding ??
     options.billing?.invoiceRounding;
   // As the draft of that date has them once the template is saved today (18 §14.4).
   const linesOnDate = draft.lines.map((line) => ({
@@ -208,7 +209,7 @@ export function RecurringInvoiceForm({
     taxRules: options.taxRules,
   });
 
-  const partner = options.partners.find((item) => item.id === draft.partnerId);
+  const partner = partners.find((item) => item.id === draft.partnerId);
   const email = partner?.email;
   const sendProblem = !senderReady
     ? "発行・送付を選ぶには、メールの差出の設定が必要です"
@@ -311,27 +312,18 @@ export function RecurringInvoiceForm({
           htmlFor={field("partner")}
           required
           error={fieldError("partnerId")}
-          help={
-            books ? (
-              <Link href="/settings/partners" className="font-bold underline underline-offset-4">
-                取引先を追加
-              </Link>
-            ) : null
-          }
         >
-          <Select
+          <PartnerPicker
             id={field("partner")}
-            value={draft.partnerId}
-            aria-invalid={fieldError("partnerId") ? true : undefined}
-            onChange={(event) => changePartner(event.currentTarget.value)}
-          >
-            <option value="">選んでください</option>
-            {options.partners.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.isActive ? item.name : `${item.name}（無効）`}
-              </option>
-            ))}
-          </Select>
+            partners={partners}
+            selectedId={draft.partnerId}
+            invalid={Boolean(fieldError("partnerId"))}
+            onSelect={changePartner}
+            onCreated={(created) => {
+              setAdded([...added, created]);
+              changePartner(created.id);
+            }}
+          />
         </FormField>
         <FormField
           label="件名"

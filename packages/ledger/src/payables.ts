@@ -832,3 +832,7 @@ export function statementNamesPartner(
     return key.length >= 3 && texts.some((text) => text.includes(key));
   });
 }
+
+/** The accounts whose lines are the payments (標準の勘定科目). */
+export const FEE_ACCOUNT_CODES = ["5410", "5110"] as const;
+export const PAYABLE_FEE_ACCOUNT_CODES: readonly string[] = [...FEE_ACCOUNT_CODES, "5100"];

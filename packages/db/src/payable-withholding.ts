@@ -10,9 +10,51 @@ import { PAYROLL_SUB_ACCOUNTS } from "@niho-finance/payroll";
 import { appendAuditLog, type Db } from "./audit";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
-import { createSubAccount, setSubAccountActive } from "./settings";
+import { updatePartner, createSubAccount, setSubAccountActive } from "./settings";
 import { getPayrollSettings } from "./payroll-settings-read";
 import type { Tx } from "./transaction";
+
+export async function confirmPartnerType(
+  tx: Tx,
+  partner: { id: string; isIndividual: boolean | null },
+  isIndividual: boolean | undefined,
+  actor: string,
+) {
+  if (isIndividual === undefined) return;
+  if (partner.isIndividual !== null && partner.isIndividual !== isIndividual)
+    throw new SettingsError("法人・個人を確認してください", { field: "isIndividual" });
+  if (partner.isIndividual === null) {
+    await updatePartner(tx, { id: partner.id, isIndividual }, { actor });
+    partner.isIndividual = isIndividual;
+  }
+}
+
+export async function recentFeeKinds(db: Db, partnerIds: string[]) {
+  const entries = await db.journalLine.findMany({
+    where: {
+      partnerId: { in: partnerIds },
+      side: "credit",
+      journalEntry: {
+        status: "posted",
+        reversal: null,
+        payableWithholding: { isNot: null },
+        payables: { some: { status: { not: "voided" } } },
+      },
+    },
+    select: {
+      partnerId: true,
+      journalEntry: { select: { payableWithholding: { select: { kind: true } } } },
+    },
+    orderBy: [{ journalEntry: { postedAt: "desc" } }, { id: "desc" }],
+  });
+  const kinds = new Map<string, FeeWithholdingInput["kind"]>();
+  for (const entry of entries) {
+    const kind = entry.journalEntry.payableWithholding?.kind;
+    if (!entry.partnerId || kinds.has(entry.partnerId)) continue;
+    kinds.set(entry.partnerId, kind === "none" ? kind : (feeKind(kind) ?? "unknown"));
+  }
+  return kinds;
+}
 
 export function feeKind(value: string | null | undefined): FeeWithholdingKind | null {
   return FEE_WITHHOLDING_KINDS.find((kind) => kind === value) ?? null;
@@ -41,8 +83,8 @@ export function payableFeePlan(
   const defaultKind = feeKind(partner.withholdingKind);
   const kind = input?.kind ?? defaultKind ?? "none";
   const withholdingKind = feeKind(kind);
-  if (kind === "none" && !defaultKind) return null;
-  if (kind === "none" && !input?.reason) {
+  if (kind === "none" && !defaultKind && !input) return null;
+  if (kind === "none" && defaultKind && !input?.reason) {
     throw new SettingsError("今回は源泉徴収しない理由を入力してください", {
       field: "withholding.reason",
     });
@@ -118,7 +160,7 @@ export async function payableFeePreview(
   plannedOn: CalendarDate,
 ) {
   const plan = await db.payableWithholding.findUnique({ where: { registrationEntryId } });
-  if (!plan) return null;
+  if (!plan || plan.kind === "none") return null;
   const kind = feeKind(plan.kind);
   const [headcount, settings] = await Promise.all([
     feePayeeHeadcount(db, plannedOn),

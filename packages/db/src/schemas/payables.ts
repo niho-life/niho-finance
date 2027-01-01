@@ -53,6 +53,7 @@ const payableLineSchema = z.object({
   withholding: z.boolean().default(false),
 });
 const payableHeaderSchema = z.object({
+  isIndividual: z.boolean().optional(),
   externalNumber: optionalText("先方番号", 100).optional(),
   externalIssuer: optionalText("採番者", 200).optional(),
   duplicateReason: optionalText("別取引として記録する理由", 300).optional(),

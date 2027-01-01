@@ -19,10 +19,11 @@ function documentHref(row: SalesRow, list: string): string {
 
 function statusLabel(row: SalesRow, today: CalendarDate): string {
   if (row.approvalPending) return "申請中";
+  const partial = row.total !== undefined && row.amount > 0n && row.amount < row.total;
   if (row.queue === "overdue" && row.dueDate)
-    return `期日超過 ${daysBetween(row.dueDate, today)} 日`;
+    return `期日超過 ${daysBetween(row.dueDate, today)} 日${partial ? " · 一部入金" : ""}`;
   if (row.type === "receipt" && row.queue === "sent") return "送付済み";
-  if (row.queue === "receivable") return "入金待ち";
+  if (row.queue === "receivable") return partial ? "一部入金" : "入金待ち";
   if ("mailAttemptStatus" in row && row.mailAttemptStatus === "processing") return "送付処理中";
   if ("mailAttemptStatus" in row && row.mailAttemptStatus === "uncertain") return "結果確認中";
   if (row.queue === "ordered") return "受注済み";
@@ -181,6 +182,9 @@ export function SalesRows({
             ) : null}
             <Td key="amount" align="right" className="font-bold">
               {formatYenDisplay(row.amount)}
+              {row.total !== undefined && row.amount > 0n && row.amount < row.total
+                ? ` / ${formatYenDisplay(row.total)}`
+                : null}
               <span className="block text-xs font-normal text-muted md:hidden">{status}</span>
             </Td>
             {receipts ? (

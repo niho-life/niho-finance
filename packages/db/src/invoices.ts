@@ -1332,6 +1332,7 @@ export interface InvoiceDetail {
   mailAttemptStartedAt: Invoice["mailAttemptStartedAt"];
   sentAt: Date | null;
   sentTo: string | null;
+  lastPartnerSentTo?: string | null;
   voidedAt: Date | null;
   voidReason: string | null;
   /** The stored copy of the issued PDF (証憑 `invoice_out`, 18 §11); `null` until it is saved. */
@@ -1530,6 +1531,17 @@ function invoiceActions(input: {
   };
 }
 
+/** 取引先ごとに、直近に送付した書類の宛先 (18 §11). */
+export async function lastPartnerMail(db: Db, partnerIds: string[]) {
+  const rows = await db.invoice.findMany({
+    where: { partnerId: { in: partnerIds }, sentAt: { not: null }, sentTo: { not: null } },
+    orderBy: [{ sentAt: "desc" }, { id: "desc" }],
+    distinct: ["partnerId"],
+    select: { partnerId: true, sentTo: true },
+  });
+  return new Map(rows.map((row) => [row.partnerId, row.sentTo]));
+}
+
 /**
  * One document with everything the detail draws (18 §9): the document itself (issuer and recipient
  * from the copies once issued, from the current settings for a draft; the stored totals), its state,
@@ -1539,7 +1551,7 @@ function invoiceActions(input: {
 export async function getInvoiceDetail(
   db: Db,
   id: string,
-  options: { today: CalendarDate },
+  options: { today: CalendarDate; partnerMail?: Map<string, string | null> },
 ): Promise<InvoiceDetail | null> {
   const row = await db.invoice.findUnique({ where: { id }, include: detailInclude });
   if (!row) return null;
@@ -1779,6 +1791,9 @@ export async function getInvoiceDetail(
     mailAttemptStartedAt: row.mailAttemptStartedAt,
     sentAt: row.sentAt,
     sentTo: row.sentTo,
+    lastPartnerSentTo:
+      (options.partnerMail ?? (await lastPartnerMail(db, [row.partnerId]))).get(row.partnerId) ??
+      null,
     voidedAt: row.voidedAt,
     voidReason: row.voidReason,
     pdfDocumentId: row.pdfDocumentId,

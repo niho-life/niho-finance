@@ -3,6 +3,7 @@ import {
   expenseReportHistory,
   EXPENSE_REPORT_LABELS,
   getPaymentRequest,
+  paymentRequestPartners,
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -77,7 +78,7 @@ export default async function PaymentRequestDetailPage({
           <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-muted">取引先</dt>
-              <dd className="break-words">{request.preset.partnerName}</dd>
+              <dd className="break-words">{request.preset.partnerName || "—"}</dd>
             </div>
             <div>
               <dt className="text-muted">請求額</dt>
@@ -97,6 +98,12 @@ export default async function PaymentRequestDetailPage({
       {approver || canCancel ? (
         <PaymentRequestDecision
           fromActions={fromActions}
+          name={request.preset.partnerName}
+          choices={
+            approver && !request.partnerId
+              ? await paymentRequestPartners(prisma, request.preset.partnerName, request.accountId)
+              : null
+          }
           id={id}
           approver={approver}
           canCancel={canCancel}

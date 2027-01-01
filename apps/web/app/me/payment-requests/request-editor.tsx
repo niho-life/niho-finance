@@ -62,6 +62,7 @@ export async function PaymentRequestEditor({
         id={request.id}
         values={{ ...request.preset, description: request.description }}
         partners={partners}
+        skipped={approval?.kind === "skipped"}
         approvalStatus={
           approval?.kind === "skipped"
             ? APPROVAL_SKIPPED_LABEL

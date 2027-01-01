@@ -106,3 +106,20 @@ export function defaultSegmentId(
   }
   return options.defaults.segmentId ?? "";
 }
+
+export function lineAmountErrors(quantity: string, price: string) {
+  return {
+    quantity:
+      parseQuantity(quantity) !== null
+        ? undefined
+        : quantity.trim()
+          ? "数量を確認してください（0 より大きく、小数 2 桁まで）"
+          : "数量を入力してください",
+    unitPrice:
+      parseUnitPrice(price) !== null
+        ? undefined
+        : price.trim()
+          ? "単価は小数 2 桁までで入力してください"
+          : "単価を入力してください",
+  };
+}
