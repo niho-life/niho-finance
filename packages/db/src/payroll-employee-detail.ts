@@ -34,7 +34,7 @@ export async function loadEmployeeDetail(
 ) {
   const month = yearMonthOf(today);
   const row = await db.employee.findUnique({
-    where: { id },
+    where: { payrollReady: true, id },
     include: {
       profile: {
         select: {

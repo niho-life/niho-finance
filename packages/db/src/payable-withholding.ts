@@ -75,6 +75,7 @@ export type PayableFeePlan = NonNullable<ReturnType<typeof payableFeePlan>>;
 export async function feePayeeHeadcount(db: Db, on: CalendarDate): Promise<number> {
   return db.employee.count({
     where: {
+      payrollReady: true,
       isActive: true,
       AND: [
         { OR: [{ hiredOn: null }, { hiredOn: { lte: toDbDate(on) } }] },

@@ -486,7 +486,7 @@ async function overtimeByMonth(db: Db, settings: Required<WorkSettings>, targets
 
 export async function payrollClosings(db: Db, payMonth: YearMonth) {
   const rows = await db.attendanceClosing.findMany({
-    where: { payMonth, reopenedAt: null },
+    where: { payMonth, reopenedAt: null, employee: { payrollReady: true } },
     orderBy: [{ endsOn: "desc" }, { employeeId: "asc" }],
     select: { employeeId: true, month: true, startsOn: true, endsOn: true, applied: true },
   });

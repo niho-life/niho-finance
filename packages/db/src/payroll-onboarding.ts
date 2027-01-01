@@ -455,7 +455,9 @@ export async function updateEmployeeProfile(
   const profile = input.profile;
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUnique({ where: { id: employeeId } });
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
+    });
     if (!employee) throw new SettingsError("従業員が見つかりません");
     if (
       input.defaultSegmentId &&
@@ -620,7 +622,9 @@ export async function requestEmployeeOnboarding(db: Db, values: unknown, { actor
     await lockSettings(tx, "payroll");
     await lockSettings(tx, "users");
     const employee = input.employeeId
-      ? await tx.employee.findFirst({ where: { id: input.employeeId, isActive: true } })
+      ? await tx.employee.findFirst({
+          where: { payrollReady: true, id: input.employeeId, isActive: true },
+        })
       : null;
     if (input.employeeId && !employee) throw new SettingsError("有効な従業員を選んでください");
     if (employee && employee.kind !== input.workerKind) {
@@ -763,7 +767,7 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
     const hiredOn = fromDbDate(row.hiredOn);
     const year = dateParts(hiredOn).year;
     const existingEmployee = row.employeeId
-      ? await tx.employee.findUniqueOrThrow({ where: { id: row.employeeId } })
+      ? await tx.employee.findUniqueOrThrow({ where: { payrollReady: true, id: row.employeeId } })
       : null;
     // The person states a monthly amount, which must never become the amount of one day.
     if (input.payroll.commuteDaily === true && input.payroll.commuteAllowance === undefined)
@@ -890,7 +894,7 @@ export async function employeeFilingSource(
 ) {
   return runInTransaction(db, async (tx) => {
     const row = await tx.employee.findUnique({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       include: { profile: true },
     });
     if (!row) throw new SettingsError("従業員が見つかりません");
@@ -1248,7 +1252,7 @@ async function applyProfileChange(
   actor: string,
 ) {
   const employee = await tx.employee.findUnique({
-    where: { id: employeeId },
+    where: { payrollReady: true, id: employeeId },
     include: { profile: true },
   });
   if (!employee) throw new SettingsError("従業員を選び直してください");
@@ -1318,7 +1322,7 @@ export function requestOwnProfileChange(db: Db, employeeId: string, input: unkno
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const employee = await tx.employee.findUniqueOrThrow({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       include: { profile: true },
     });
     const changeRequestId = newId();
@@ -1480,7 +1484,7 @@ export async function listOwnProfileChanges(db: Db, employeeId: string, actor: s
 
 export async function listProfileChanges(db: Db) {
   const rows = await db.employeeProfileChangeRequest.findMany({
-    where: { status: "pending" },
+    where: { status: "pending", employee: { payrollReady: true } },
     select: { id: true, employeeId: true, createdAt: true, employee: { select: { name: true } } },
     orderBy: [{ employee: { name: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
   });

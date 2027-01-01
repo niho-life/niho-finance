@@ -131,7 +131,10 @@ export async function savePayrollAllowance(db: Db, input: unknown, { actor }: Ac
         : await tx.allowance.create({ data: { id: newId(), ...data } });
       if (employeeAllowances.length > 0) {
         const employees = await tx.employee.count({
-          where: { id: { in: employeeAllowances.map((row) => row.employeeId) } },
+          where: {
+            payrollReady: true,
+            id: { in: employeeAllowances.map((row) => row.employeeId) },
+          },
         });
         if (employees !== employeeAllowances.length)
           throw new SettingsError("従業員が見つかりません");

@@ -23,6 +23,7 @@ function fixture(
           id: "worker",
           commuteKm: { toNumber: () => 0 },
           name: "架空 花子",
+          payrollReady: true,
           birthDate: new Date("1990-04-01"),
           insuredFrom: null,
           hiredOn: null,

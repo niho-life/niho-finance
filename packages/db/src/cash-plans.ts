@@ -434,7 +434,9 @@ export async function loadCashPlan(
     opening: forecast.opening.total,
     // Asked only when a payroll or a planned hire is left out of the plan.
     insuranceSettingsMissing:
-      !insurance && (lines.some((line) => line.kind === "hire") || (await db.employee.count()) > 0),
+      !insurance &&
+      (lines.some((line) => line.kind === "hire") ||
+        (await db.employee.count({ where: { payrollReady: true } })) > 0),
     suppressed: suppressed?.names ?? [],
     contractOverlap: overlappingContracts?.names ?? [],
     planId: plan?.id ?? null,

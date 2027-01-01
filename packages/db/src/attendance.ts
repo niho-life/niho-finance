@@ -119,6 +119,7 @@ async function employeesOf(db: Db, month: YearMonth) {
         name: true,
         hiredOn: true,
         leftOn: true,
+        payrollReady: true,
         payType: true,
         unitPay: true,
         dailyWorkMinutes: true,
@@ -126,9 +127,11 @@ async function employeesOf(db: Db, month: YearMonth) {
         commuteAllowance: true,
       },
     })
-  ).filter(({ hiredOn, leftOn }) =>
-    monthlyPayStatus(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn), "csv"),
-  );
+  )
+    .map((row) => (row.payrollReady === false ? { ...row, payType: "monthly" as const } : row))
+    .filter(({ hiredOn, leftOn }) =>
+      monthlyPayStatus(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn), "csv"),
+    );
 }
 
 /** What a person's hours are multiplied by; monthly pay does not depend on the import. */
@@ -588,7 +591,7 @@ export async function saveAttendance(
     });
     const ids = rows.map(({ employeeId }) => employeeId);
     const employees = await tx.employee.findMany({
-      where: { id: { in: ids.filter((id) => id !== null) } },
+      where: { payrollReady: true, id: { in: ids.filter((id) => id !== null) } },
     });
     const amounts = employees.map((row) => {
       const { calculatedBase, calculatedCommute } = calculatedAmounts(

@@ -5,6 +5,7 @@ import { filingRemuneration } from "../src/payroll-filings";
 describe("payroll filing remuneration", () => {
   it("uses coverage in the pay month and excludes the pension after age 70", async () => {
     const base = {
+      payrollReady: true,
       kind: "employee",
       socialInsured: true,
       insuredFrom: new Date("2026-05-01T00:00:00Z"),

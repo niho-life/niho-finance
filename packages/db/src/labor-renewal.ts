@@ -175,7 +175,10 @@ async function wageTable(db: Db, year: number) {
     }),
     loadPriorPay(db),
     db.wagePeriod.findMany({ select: { employeeId: true, payMonth: true, endsOn: true } }),
-    db.employee.findMany({ select: { id: true, name: true, kind: true, employmentInsured: true } }),
+    db.employee.findMany({
+      where: { payrollReady: true },
+      select: { id: true, name: true, kind: true, employmentInsured: true },
+    }),
   ]);
   const closing = new Map(
     periods.map((row) => [`${row.employeeId}:${row.payMonth}`, fromDbDate(row.endsOn)]),

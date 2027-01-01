@@ -90,6 +90,7 @@ export const employeeSelect = {
   id: true,
   name: true,
   kind: true,
+  payrollReady: true,
   payType: true,
   hiredOn: true,
   leftOn: true,
@@ -1179,7 +1180,7 @@ export async function workMonths(
     return {
       employeeId: employee.id,
       name: employee.name,
-      payType: employee.payType,
+      payType: employee.payrollReady === false ? ("monthly" as const) : employee.payType,
       period,
       month,
       terms,

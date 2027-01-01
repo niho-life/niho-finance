@@ -140,7 +140,7 @@ function draftOf(employee: EmployeeRow | null, firstPerson: boolean): Draft {
       pensionSmr: employee.pensionSmr,
       employmentInsured: employee.employmentInsured,
       taxColumn: employee.taxColumn,
-      dependents: String(employee.dependents),
+      dependents: employee.birthDate ? String(employee.dependents) : "",
       residentTax: employee.residentTax,
       leftOn: employee.leftOn,
     };
@@ -324,7 +324,7 @@ export function EmployeeSheet({
       }
       footer={
         <>
-          {employee ? (
+          {employee?.birthDate ? (
             <Button
               variant="ghost"
               className="mr-auto min-h-11"
@@ -721,6 +721,7 @@ export function EmployeeEditor({
   children,
   history,
   retirementStatus,
+  missing = false,
 }: {
   employee: EmployeeRow;
   gradeTool: GradeTool;
@@ -728,8 +729,9 @@ export function EmployeeEditor({
   children: ReactNode;
   history: ReactNode;
   retirementStatus: string;
+  missing?: boolean;
 }) {
-  const [open, setOpen] = useState<"edit" | "retirement" | null>(null);
+  const [open, setOpen] = useState<"edit" | "retirement" | null>(missing ? "edit" : null);
   const [notice, setNotice] = useState(() =>
     addedNotice?.id === employee.id ? addedNotice : null,
   );
@@ -744,7 +746,7 @@ export function EmployeeEditor({
         back={{ href: "/payroll/employees", label: "従業員" }}
         actions={
           <Button className="min-h-11" onClick={() => setOpen("edit")}>
-            編集
+            {missing ? "給与の情報を登録する" : "編集"}
           </Button>
         }
       />
@@ -763,80 +765,86 @@ export function EmployeeEditor({
           }}
         />
       ) : null}
-      {notice ? (
-        <div
-          role="status"
-          className="mb-3 flex items-start gap-3 rounded-lg border border-border px-3.5 py-2.5 text-[13px]"
-        >
-          <div className="min-w-0 flex-1 break-words">
-            {notice.warnings.length > 0 ? (
-              <>
-                <p className="font-bold">「{notice.name}」の確認事項</p>
-                <ul className="mt-1 list-disc pl-5">
-                  {notice.warnings.map((warning) => (
-                    <li key={warning}>{warning}</li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-            {notice.filings.length > 0 ? (
-              <>
-                <p className="mt-1 font-bold">「{notice.name}」の退職・交付の期限</p>
-                <ul className="mt-1 list-disc pl-5">
-                  {notice.filings.map((filing) => (
-                    <li key={filing.title}>
-                      {filing.title}: <span className="num">{filing.dueDate}</span> まで
-                      {filing.state === "completed" ? "（完了済み）" : ""}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-            {notice.leftOnCleared ? <p className="mt-1">退職日を解除 · 期限は登録済み</p> : null}
-          </div>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="size-11 shrink-0 font-bold"
-            aria-label="お知らせを閉じる"
-          >
-            ×
-          </button>
-        </div>
-      ) : null}
-
-      <div className="flex min-w-0 flex-col gap-8">
-        {children}
-        <Section
-          title="退職"
-          action={
-            employee.leftOn ? (
-              <ButtonLink
-                className="min-h-11"
-                href={`/payroll/employees/${employee.id}/retirement`}
+      {!missing && (
+        <>
+          {notice ? (
+            <div
+              role="status"
+              className="mb-3 flex items-start gap-3 rounded-lg border border-border px-3.5 py-2.5 text-[13px]"
+            >
+              <div className="min-w-0 flex-1 break-words">
+                {notice.warnings.length > 0 ? (
+                  <>
+                    <p className="font-bold">「{notice.name}」の確認事項</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {notice.warnings.map((warning) => (
+                        <li key={warning}>{warning}</li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+                {notice.filings.length > 0 ? (
+                  <>
+                    <p className="mt-1 font-bold">「{notice.name}」の退職・交付の期限</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {notice.filings.map((filing) => (
+                        <li key={filing.title}>
+                          {filing.title}: <span className="num">{filing.dueDate}</span> まで
+                          {filing.state === "completed" ? "（完了済み）" : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : null}
+                {notice.leftOnCleared ? (
+                  <p className="mt-1">退職日を解除 · 期限は登録済み</p>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="size-11 shrink-0 font-bold"
+                aria-label="お知らせを閉じる"
               >
-                退職金を開く
-              </ButtonLink>
-            ) : employee.isActive ? (
-              <Button className="min-h-11" onClick={() => setOpen("retirement")}>
-                退職を記録
-              </Button>
-            ) : null
-          }
-        >
-          <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div>
-              <dt className="text-muted">{officer ? "退任日" : "退職日"}</dt>
-              <dd>{employee.leftOn ? displayDate(employee.leftOn) : "—"}</dd>
+                ×
+              </button>
             </div>
-            <div>
-              <dt className="text-muted">退職金</dt>
-              <dd>{retirementStatus}</dd>
-            </div>
-          </dl>
-        </Section>
-        {history}
-      </div>
+          ) : null}
+
+          <div className="flex min-w-0 flex-col gap-8">
+            {children}
+            <Section
+              title="退職"
+              action={
+                employee.leftOn ? (
+                  <ButtonLink
+                    className="min-h-11"
+                    href={`/payroll/employees/${employee.id}/retirement`}
+                  >
+                    退職金を開く
+                  </ButtonLink>
+                ) : employee.isActive ? (
+                  <Button className="min-h-11" onClick={() => setOpen("retirement")}>
+                    退職を記録
+                  </Button>
+                ) : null
+              }
+            >
+              <dl className="grid grid-cols-2 gap-3 text-sm">
+                <div>
+                  <dt className="text-muted">{officer ? "退任日" : "退職日"}</dt>
+                  <dd>{employee.leftOn ? displayDate(employee.leftOn) : "—"}</dd>
+                </div>
+                <div>
+                  <dt className="text-muted">退職金</dt>
+                  <dd>{retirementStatus}</dd>
+                </div>
+              </dl>
+            </Section>
+            {history}
+          </div>
+        </>
+      )}
     </>
   );
 }

@@ -60,6 +60,7 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
     const last = toDbDate(`${year}-12-31`);
     const employees = await tx.employee.findMany({
       where: {
+        payrollReady: true,
         id: employeeId,
         isActive: true,
         taxColumn: "kou",
@@ -110,7 +111,7 @@ async function prepareDeclaration(db: Db, year: number, employeeId: string) {
     getYearEndDeclaration(db, year, employeeId),
     getYearEndDeclaration(db, year - 1, employeeId),
     db.employee.findUniqueOrThrow({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       select: { hiredOn: true, profile: { select: { detailsEncrypted: true } } },
     }),
   ]);
@@ -596,6 +597,7 @@ export async function queueYearEndReminders(db: Db, now: Date) {
     const rows = await tx.yearEndSubmission.findMany({
       where: {
         status: { in: ["requested", "draft", "returned"] },
+        employee: { payrollReady: true },
         reminderAt: null,
         dueDate: { gte: toDbDate(todayInJapan(now)), lte: toDbDate(addDays(todayInJapan(now), 3)) },
       },

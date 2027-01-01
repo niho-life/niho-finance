@@ -1,8 +1,10 @@
+import { listDirectoryEmployees } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { getPayrollEditDraft, listWallets, loadPayrollDraft, todayInJapan } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import {
   isYearMonth,
+  employedInPayMonth,
   PREMIUM_TIMING_LABELS,
   PREMIUM_TIMINGS,
   premiumMonthFor,
@@ -38,11 +40,30 @@ export default async function NewPayrollRunPage({
   const payMonth =
     typeof month === "string" && isYearMonth(month) ? month : yearMonthOf(todayInJapan());
   const prisma = await db();
-  const draft = await loadPayrollDraft(prisma, payMonth);
+  const [draft, missing] = await Promise.all([
+    loadPayrollDraft(prisma, payMonth),
+    listDirectoryEmployees(prisma, true),
+  ]);
+  const unregistered = missing.filter(
+    (row) => row.isActive && employedInPayMonth(row.leftOn, payMonth, row.hiredOn),
+  );
   if (draft.confirmedRunId) redirect(`/payroll/runs/${draft.confirmedRunId}`);
   const header = (
     <>
       <PayrollHeader section="monthly" title="給与" />
+      {unregistered.length > 0 && (
+        <section className="mb-4 space-y-2 text-sm">
+          <h2 className="font-bold">給与の情報が未登録</h2>
+          {unregistered.map((row) => (
+            <div key={row.id} className="flex flex-wrap items-center gap-2">
+              <span className="break-all">{row.name}</span>
+              <ButtonLink href={`/payroll/employees/${row.id}`} size="sm">
+                給与の情報を登録する
+              </ButtonLink>
+            </div>
+          ))}
+        </section>
+      )}
       <PayrollPeriod
         selected={{
           month: draft.payMonth,
@@ -60,9 +81,11 @@ export default async function NewPayrollRunPage({
         <EmptyState
           title="支給する従業員がいません"
           action={
-            <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
-              従業員を追加
-            </ButtonLink>
+            unregistered.length === 0 && (
+              <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
+                従業員を追加
+              </ButtonLink>
+            )
           }
         />
       </>

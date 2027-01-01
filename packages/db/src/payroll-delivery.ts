@@ -112,7 +112,7 @@ export async function getPayrollDeliveryPlan(
   const plannedAt = `${source.date}T09:00`;
   const [employees, deliveries, settings] = await Promise.all([
     db.employee.findMany({
-      where: { id: { in: source.employeeIds } },
+      where: { payrollReady: true, id: { in: source.employeeIds } },
       select: recipientFields,
       orderBy: { name: "asc" },
     }),
@@ -220,7 +220,7 @@ export async function setPayrollDeliveryConsent(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const employee = await tx.employee.findUnique({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       select: recipientFields,
     });
     if (!employee) throw new SettingsError("本人の登録を確かめてください");
@@ -245,7 +245,10 @@ export async function setPayrollDeliveryConsent(
 
 async function readOwnContext(db: Db, employeeId: string, now: Date) {
   const [employee, settings] = await Promise.all([
-    db.employee.findUnique({ where: { id: employeeId }, select: recipientFields }),
+    db.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
+      select: recipientFields,
+    }),
     getPayrollSettings(db),
   ]);
   const consentAt = employee?.profile?.electronicConsentAt ?? null;
@@ -353,7 +356,7 @@ export async function recordPayrollHandoff(db: Db, value: unknown, { actor }: Ac
     await lockSettings(tx, "payroll");
     const now = new Date();
     const delivery = await tx.payrollDelivery.findUnique({
-      where: { id },
+      where: { id, employee: { payrollReady: true } },
       select: {
         electronic: true,
         availableAt: true,
@@ -435,6 +438,7 @@ async function eligibleNotice(
       electronic: true,
       revokedAt: null,
       availableAt: { lte: now },
+      employee: { payrollReady: true },
       ...(unread ? { seenAt: null } : {}),
     },
     include: { employee: { select: recipientFields } },
@@ -529,7 +533,7 @@ export async function payrollDeliveryActionItems(db: Db): Promise<ActionItem[]> 
       select: { id: true, payEntryId: true, title: true, paymentDate: true },
     }),
     db.payrollDelivery.findMany({
-      where: { revokedAt: null },
+      where: { revokedAt: null, employee: { payrollReady: true } },
       include: { employee: { select: recipientFields } },
     }),
     getPayrollSettings(db),

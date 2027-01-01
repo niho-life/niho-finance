@@ -18,7 +18,7 @@ type WorkerKind = EmployeeRow["kind"];
 export type ListRow = Pick<
   EmployeeRow,
   "id" | "name" | "kind" | "hiredOn" | "isActive" | "leftOn" | "payType" | "unitPay"
-> & { segment: string };
+> & { segment: string; missing?: boolean };
 
 const columns = (showSegments: boolean) => ({
   columns: showSegments
@@ -109,6 +109,9 @@ export function EmployeesTable({
                 >
                   {employee.name}
                 </Link>
+                {employee.missing && (
+                  <span className="block text-xs text-muted">給与の情報が未登録</span>
+                )}
                 {employee.payType !== "monthly" && (
                   <span className="block text-xs font-normal text-muted">
                     {employee.payType === "hourly" ? "時給" : "日給"} {employee.unitPay} 円

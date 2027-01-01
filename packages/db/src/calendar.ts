@@ -533,7 +533,7 @@ export async function syncCalendarItems(
     const company = await getCompany(tx);
     if (!company) return { created: 0, updated: 0, removed: 0 };
     const firstSocialInsured = await tx.employee.findFirst({
-      where: { socialInsured: true, insuredFrom: { not: null } },
+      where: { payrollReady: true, socialInsured: true, insuredFrom: { not: null } },
       select: { insuredFrom: true },
       orderBy: { insuredFrom: "asc" },
     });

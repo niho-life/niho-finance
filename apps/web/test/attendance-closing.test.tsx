@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   reopen: vi.fn(),
   save: vi.fn(),
 }));
+vi.mock("@/lib/data", () => ({ loadCompanyFeatures: () => ({ payroll: false }) }));
 vi.mock("@/lib/authz", () => ({
   requirePageRole: vi.fn(),
   payrollVisibility: () => ({ payrollDetail: false }),

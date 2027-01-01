@@ -128,7 +128,10 @@ export async function importResidentTaxNotices(
   }
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employees = await tx.employee.findMany({ select: { id: true, name: true } });
+    const employees = await tx.employee.findMany({
+      where: { payrollReady: true },
+      select: { id: true, name: true },
+    });
     const imports = rows.map(([name, municipality, annual, ...amounts], i) => {
       const matches = employees.filter(
         (employee) => employee.name.normalize("NFKC").trim() === name?.normalize("NFKC").trim(),
@@ -209,6 +212,7 @@ export async function loadResidentTaxYear(db: Db, year: number) {
     db.residentTaxYear.findMany({ where: { year } }),
     db.residentTaxMunicipality.findMany(),
     db.employee.findMany({
+      where: { payrollReady: true },
       select: { id: true, name: true, isActive: true, leftOn: true, hiredOn: true },
       orderBy: { name: "asc" },
     }),
@@ -306,6 +310,7 @@ export async function residentTaxActionItems(
   const [missing, june] = await Promise.all([
     db.employee.count({
       where: {
+        payrollReady: true,
         isActive: true,
         residentTax: { gt: 0n },
         residentTaxYears: { none: { year } },

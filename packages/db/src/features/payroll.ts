@@ -11,6 +11,8 @@ import { payrollDeliveryActionItems } from "../payroll-delivery";
 import { listProfileChanges, onboardingActionItems } from "../payroll-onboarding";
 import { syncLaborRenewalDates } from "../labor-insurance";
 import type { ActionItem, ActionOptions } from "../action-center";
+import { assertLeaveAfterRuns } from "../payroll";
+import { toDbDate } from "../dates";
 import type { Feature } from "./types";
 
 async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
@@ -19,13 +21,35 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
   if (options.payrollDetail) {
     const [settings, employeeCount, ...work] = await Promise.all([
       getPayrollSettings(db),
-      db.employee.count(),
+      db.employee.count({ where: { payrollReady: true } }),
       onboardingActionItems(db),
       payrollDeliveryActionItems(db),
       residentTaxActionItems(db),
       payrollRevisionActionItems(db, today),
       yearEndReviewActionItems(db),
     ]);
+    const missing = await db.employee.count({
+      where: {
+        payrollReady: false,
+        isActive: true,
+        hiredOn: { lte: toDbDate(today) },
+        OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(today) } }],
+      },
+    });
+    if (
+      missing &&
+      (await db.company.findFirst({ select: { payrollEnabled: true } }))?.payrollEnabled !== false
+    )
+      items.push({
+        key: "payroll-missing-employees",
+        kind: "problem",
+        category: "record",
+        date: null,
+        title: "給与の情報が未登録",
+        status: missing + " 人",
+        label: "給与の情報を登録する",
+        href: "/payroll/employees",
+      });
     items.push(...work.flat(), ...payrollTableActionItems(today, settings, employeeCount > 0));
   }
   yield items.splice(0);
@@ -62,6 +86,10 @@ async function openWork(db: Db) {
 export const payroll: Feature = {
   actions,
   openWork,
+  async beforeEmployeeSave(tx, { before, after }) {
+    if (before && after.leftOn && before.leftOn !== after.leftOn)
+      await assertLeaveAfterRuns(tx, after.id, after.leftOn);
+  },
   async onSwitch(tx, { key, actor }) {
     if (key === "payroll") await syncLaborRenewalDates(tx, actor);
   },
