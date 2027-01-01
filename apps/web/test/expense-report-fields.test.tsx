@@ -10,6 +10,21 @@ vi.mock("../app/me/expenses/actions", () => ({ saveExpenseReportAction: save }))
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => vi.fn() }));
 
+it("申請で明細がないときだけエラーに移る", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<ReportEditor today="2026-12-01" types={[]} allowSubmit />));
+    const submit = host.querySelector<HTMLButtonElement>('button[value="submit"]')!;
+    await userEvent.click(submit);
+    expect(document.activeElement?.textContent).toContain("明細を入れてください");
+    expect(document.activeElement?.getAttribute("role")).toBe("alert");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
 it("splits one saved receipt into two rates without replacing the first line", async () => {
   const host = document.createElement("div");
   document.body.append(host);

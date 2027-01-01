@@ -11,10 +11,19 @@ import { description, period, status } from "../requests";
 import { Cancel } from "./cancel";
 
 export const metadata = { title: "休暇申請" };
-export default async function LeaveRequestPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function LeaveRequestPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ from?: string }>;
+}) {
   if (!(await loadCompanyFeatures()).paidLeave) redirect("/me");
   const actor = await selfServiceIdentity();
   const { id } = await params;
+  const fromActions =
+    (await searchParams)?.from === "actions" &&
+    (actor.role === "owner" || actor.role === "accountant");
   const row = await getLeaveRequest(await db(), actor, id);
   const own = row.requestedBy === actor.id;
   const review = row.approverId === actor.id;
@@ -27,11 +36,13 @@ export default async function LeaveRequestPage({ params }: { params: Promise<{ i
         title={title}
         meta={status[row.status]}
         back={
-          !company || own
-            ? { href: "/me/leave", label: "休暇" }
-            : row.status === "pending"
-              ? { href: "/leave/requests", label: "承認待ち" }
-              : { href: "/leave/" + row.employeeId, label: row.employee.name }
+          fromActions
+            ? { href: "/actions?category=payment", label: "要対応" }
+            : !company || own
+              ? { href: "/me/leave", label: "休暇" }
+              : row.status === "pending"
+                ? { href: "/leave/requests", label: "承認待ち" }
+                : { href: "/leave/" + row.employeeId, label: row.employee.name }
         }
       />
       <dl className="mb-5 grid grid-cols-2 gap-4 text-sm">
@@ -81,6 +92,7 @@ export default async function LeaveRequestPage({ params }: { params: Promise<{ i
       </dl>
       {row.status === "pending" && (own || review) && (
         <Controls
+          fromActions={fromActions}
           id={id}
           revision={row.revision}
           review={review}

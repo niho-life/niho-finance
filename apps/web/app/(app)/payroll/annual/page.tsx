@@ -2,6 +2,7 @@ import { requirePageRole } from "@/lib/authz";
 import {
   fromDbDate,
   loadLaborRenewal,
+  loadYearEnd,
   loadPayrollFilings,
   listBonusRuns,
   listYearEndSubmissions,
@@ -11,7 +12,11 @@ import {
   todayInJapan,
 } from "@niho-finance/db";
 import { dateParts } from "@niho-finance/ledger";
-import { annualReportDueDate, laborDueDates } from "@niho-finance/payroll";
+import {
+  PayrollTableMissingError,
+  annualReportDueDate,
+  laborDueDates,
+} from "@niho-finance/payroll";
 import Link from "next/link";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db, loadCompanyFeatures } from "@/lib/data";
@@ -34,7 +39,7 @@ export default async function PayrollAnnualPage() {
   const prisma = await db();
   const priorPending = await pendingPriorYearEnd(prisma, year);
   const adjustmentYear = priorPending ? year - 1 : year;
-  const [submissions, features, filings, bonuses, residentYearData, deadlines] = await Promise.all([
+  const [requests, features, filings, bonuses, residentYearData, deadlines] = await Promise.all([
     listYearEndSubmissions(prisma, adjustmentYear),
     loadCompanyFeatures(),
     loadPayrollFilings(prisma, year),
@@ -52,6 +57,16 @@ export default async function PayrollAnnualPage() {
       orderBy: { dueDate: "asc" },
     }),
   ]);
+  const overview = requests.length
+    ? await loadYearEnd(prisma, adjustmentYear).catch((error) => {
+        if (!(error instanceof PayrollTableMissingError)) throw error;
+        return null;
+      })
+    : null;
+  const excluded = new Set(
+    overview?.rows.filter((row) => row.notAdjustedReason).map((row) => row.employee.id),
+  );
+  const submissions = requests.filter((row) => !excluded.has(row.employeeId));
   const confirmed = submissions.filter(({ status }) => status === "accepted").length;
   const intakeDue = submissions
     .filter(({ status }) => status !== "accepted")

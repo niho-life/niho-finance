@@ -40,7 +40,9 @@ export function payForRow(
         ? "勤怠を取り込むか、基本給を入力してください"
         : afterLeave
           ? "退職後の支給です。未払いの基本給を入力してください（無ければ 0）"
-          : "課税支給を入力してください",
+          : employee.kind === "officer"
+            ? "役員報酬を入力してください"
+            : "基本給を入力してください",
       { field },
     );
   const corrected = base + row.salaryCorrection;

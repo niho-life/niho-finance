@@ -229,7 +229,12 @@ export async function setPayrollDeliveryConsent(
     const electronicConsentAt = value ? new Date() : null;
     await tx.employeeProfile.upsert({
       where: { employeeId },
-      create: { employeeId, electronicConsentAt, employmentType: employee.kind, checklist: {} },
+      create: {
+        employeeId,
+        electronicConsentAt,
+        employmentType: employee.kind === "officer" ? "officer" : "permanent",
+        checklist: {},
+      },
       update: { electronicConsentAt },
     });
     await appendAuditLog(tx, {

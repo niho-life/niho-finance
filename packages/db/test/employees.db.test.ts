@@ -211,6 +211,25 @@ describe.skipIf(!hasTestDatabase)("給与を使わない会社の従業員", () 
       ).rejects.toThrow("入社日");
     }));
 
+  it("給与が入でも CSV で未登録者を追加できる", () =>
+    withDirectory(async (tx) => {
+      await setCompanyFeature(tx, "payroll", true, options);
+      const bytes = new TextEncoder().encode("名前,区分,入社日\n架空 三郎,役員,2027/1/1");
+      const preview = await previewEmployeeCsv(tx, bytes, options);
+      await importEmployeeCsv(tx, bytes, preview.version, [2], options);
+      expect(await tx.employee.findFirstOrThrow({ where: { name: "架空 三郎" } })).toMatchObject({
+        payrollReady: false,
+      });
+      await expect(saveDirectoryEmployee(tx, null, person, options)).rejects.toThrow("登録先");
+      const email = newId().toLowerCase() + "@example.com";
+      await tx.user.create({
+        data: { id: newId(), role: "accountant", email, payrollAccess: false },
+      });
+      await expect(
+        importEmployeeCsv(tx, bytes, preview.version, [2], { actor: email, role: "accountant" }),
+      ).rejects.toThrow("権限");
+    }));
+
   it("本人の給与明細と変更届は給与の情報を登録してから扱う", () =>
     withDirectory(async (tx) => {
       const email = newId().toLowerCase() + "@example.com";

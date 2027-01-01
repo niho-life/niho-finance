@@ -1,4 +1,11 @@
-import { monthSummary, totals } from "@niho-finance/db";
+import { isCalendarDate } from "@niho-finance/ledger";
+import {
+  getAttendanceCorrection,
+  SettingsError,
+  userDisplayName,
+  monthSummary,
+  totals,
+} from "@niho-finance/db";
 import {
   fromDbDate,
   loadOwnAttendance,
@@ -8,7 +15,12 @@ import {
   todayInJapan,
 } from "@niho-finance/db";
 import { DayList } from "@/components/attendance/day-list";
-import { monthSelection, requestedMonth, type MonthQuery } from "@/components/attendance/month";
+import {
+  returnedCorrection,
+  monthSelection,
+  requestedMonth,
+  type MonthQuery,
+} from "@/components/attendance/month";
 import { MonthHeader } from "@/components/attendance/month-header";
 import { duration, shortDate } from "@/components/attendance/time";
 import { ButtonLink } from "@/components/ui/button";
@@ -51,7 +63,11 @@ function Approvals({ rows }: { rows: Awaited<ReturnType<typeof listPendingCorrec
   );
 }
 
-export default async function AttendancePage({ searchParams }: MonthQuery) {
+export default async function AttendancePage({
+  searchParams,
+}: {
+  searchParams: Promise<Awaited<MonthQuery["searchParams"]> & { edit?: string }>;
+}) {
   const features = await loadCompanyFeatures();
   if (!features.attendance) redirect("/me");
   const actor = await selfServiceIdentity();
@@ -67,7 +83,8 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
     );
   const now = new Date();
   const today = todayInJapan(now);
-  const month = requestedMonth((await searchParams).month);
+  const { month: requested, edit } = await searchParams;
+  const month = requestedMonth(requested);
   const [clock, row, approval] = await Promise.all([
     loadPunchClock(prisma, { employeeId, actor, now }),
     loadOwnAttendance(prisma, { employeeId, actor, month, today }),
@@ -76,6 +93,35 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
   const selection = monthSelection(row.month, today, row.terms.wageClosingDay);
 
   const { days, attendance } = monthSummary({ days: row.records, details: row.days }, today);
+  const target =
+    typeof edit === "string" &&
+    isCalendarDate(edit) &&
+    days.find((day) => day.workDate === edit && day.editable);
+  const returned = target && returnedCorrection(target);
+  const previous = returned && (await getAttendanceCorrection(prisma, returned.id, actor));
+  const initialEdit =
+    target &&
+    previous &&
+    previous.editMonth === row.month &&
+    previous.dayRevision === target.revision
+      ? {
+          row: { ...target, day: previous.after, source: "correction" as const },
+          reason: previous.reason,
+        }
+      : undefined;
+  const contact = row.closed
+    ? (approval ??
+      (await resolveRequestApproval(prisma, actor.id).catch((error) => {
+        if (!(error instanceof SettingsError)) throw error;
+        return null;
+      })))
+    : null;
+  const approver =
+    contact?.approverId &&
+    (await prisma.user.findUnique({
+      where: { id: contact.approverId },
+      select: { name: true, email: true },
+    }));
   const { workedMinutes, overtimeMinutes } = totals(row.days);
   return (
     <div className="max-w-2xl">
@@ -87,8 +133,20 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
         href="/me/attendance"
         meta={`出勤 ${attendance} 日・労働 ${duration(workedMinutes)}・時間外 ${duration(overtimeMinutes)}`}
       />
-      {row.closed && <p className="mb-3 text-sm font-bold">締め済みのため修正を申請できません</p>}
+      {row.closed && (
+        <p className="mb-3 text-sm font-bold">
+          締め済みのため修正を申請できません
+          {approver && (
+            <>
+              <br />
+              直す所があるときは {userDisplayName(approver)} に連絡してください
+            </>
+          )}
+        </p>
+      )}
       <DayList
+        key={edit && initialEdit ? edit : row.month}
+        initialEdit={initialEdit}
         paidLeave={features.paidLeave}
         details={row.days}
         days={days}

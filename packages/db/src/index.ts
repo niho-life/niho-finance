@@ -501,6 +501,7 @@ export {
 export {
   CASHFLOW_PAYMENT_RULE_KEYS,
   countActiveRecurringItems,
+  payrollRecurringCodes,
   createRecurringItem,
   listRecurringItems,
   loadCashflowInputs,

@@ -1,8 +1,9 @@
 "use client";
 
-import { addDays, type CalendarDate } from "@niho-finance/ledger";
-import type { YearMonth } from "@niho-finance/payroll";
+import { isCalendarDate, addDays, type CalendarDate } from "@niho-finance/ledger";
+import { parseYearMonth, shiftYearMonth, type YearMonth } from "@niho-finance/payroll";
 import Link from "next/link";
+import { workforce } from "@/features/destinations";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Textarea } from "@/components/ui/form";
@@ -33,6 +34,45 @@ function replaces(row: Candidate) {
 /** The problems start with the date they are about. */
 function problemText(text: string) {
   return text.replace(/^\d{4}-\d{2}-\d{2}/, (date) => shortDate(date as CalendarDate));
+}
+
+export function groupReasons(reasons: string[]) {
+  const groups = new Map<string, { text: string; dates: Set<CalendarDate> }>();
+  for (const reason of reasons) {
+    const date = reason.slice(0, 10);
+    const dated = isCalendarDate(date) && reason[10] === " ";
+    const key = dated ? reason.slice(11) : reason;
+    const group = groups.get(key) ?? { text: reason, dates: new Set<CalendarDate>() };
+    if (dated) group.dates.add(date);
+    groups.set(key, group);
+  }
+  return Array.from(groups, ([kind, { text, dates }]) => {
+    const date = [...dates].sort()[0];
+    const label = kind === "勤務の記録がありません" ? "未記録" : kind;
+    return { date, text: dates.size > 1 ? `${label} ${dates.size} 日` : problemText(text) };
+  });
+}
+
+export function ConfirmedPay({
+  row,
+  canOpen,
+}: {
+  row: Pick<ClosingRow, "payMonth">;
+  canOpen: boolean;
+}) {
+  return (
+    <p className="text-sm">
+      支給が確定済みです。差額は次回の支給で訂正します
+      {canOpen && (
+        <Link
+          className="block underline"
+          href={`${workforce.payroll}/runs/new?month=${shiftYearMonth(parseYearMonth(row.payMonth), 1)}`}
+        >
+          次回の支給を開く
+        </Link>
+      )}
+    </p>
+  );
 }
 
 function Review({
@@ -107,21 +147,31 @@ function Review({
               />
             )}
             <Summary summary={row.summary} />
-            {row.reasons.map((reason) => {
+            {groupReasons(row.reasons).map(({ text: reason, date: first }) => {
+              if (reason === "承認待ちの休暇申請があります")
+                return (
+                  <Link
+                    key={reason}
+                    className="flex min-h-11 items-center text-danger underline"
+                    href="/leave/requests"
+                  >
+                    {reason}
+                  </Link>
+                );
               const prior = reason === "前の月に未締めの勤務記録があります" ? row.prior : null;
-              const date = prior?.date ?? reason.slice(0, 10);
-              return prior || (date >= row.period.start && date <= row.period.end) ? (
+              const date = prior?.date ?? first;
+              return prior || (date && date >= row.period.start && date <= row.period.end) ? (
                 <Link
                   key={reason}
                   className="flex min-h-11 items-center text-danger underline"
                   href={`/attendance/${row.id}?month=${prior?.month ?? month}#day-${date}`}
                 >
                   {prior && shortDate(prior.date) + " "}
-                  {problemText(reason)}
+                  {reason}
                 </Link>
               ) : (
                 <p key={reason} className="text-danger">
-                  {problemText(reason)}
+                  {reason}
                 </p>
               );
             })}

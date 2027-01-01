@@ -1045,12 +1045,48 @@ export async function getAttendanceCorrection(db: Db, id: string, actor: Actor) 
     include: { employee: { select: { name: true } } },
   });
   if (!row) throw forbidden();
-  const current = await getDay(db, row.employeeId, fromDbDate(row.workDate));
+  const date = fromDbDate(row.workDate);
+  const current = await getDay(db, row.employeeId, date);
+  const today = todayInJapan();
+  let editMonth: YearMonth | undefined;
+  if (
+    row.requestedBy === actor.id &&
+    row.status === "returned" &&
+    row.dayRevision === (current?.revision ?? 0) &&
+    date <= today &&
+    !(date === today && current?.startAt && !current.endAt)
+  ) {
+    const [employee, settings, history, latest] = await Promise.all([
+      db.employee.findUnique({
+        where: { id: row.employeeId },
+        select: { ...employeeSelect, user: { select: { id: true } } },
+      }),
+      settingsOf(db),
+      db.attendanceClosing.findMany({
+        where: { employeeId: row.employeeId, reopenedAt: null },
+        select: { month: true, startsOn: true, endsOn: true },
+      }),
+      db.attendanceCorrection.findFirst({
+        where: { employeeId: row.employeeId, workDate: row.workDate },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true },
+      }),
+    ]);
+    if (
+      employee?.user?.id === actor.id &&
+      records(employee) &&
+      employedOn(employee, date) &&
+      latest?.id === id &&
+      !history.some((c) => c.startsOn <= row.workDate && row.workDate <= c.endsOn)
+    )
+      editMonth = periodMonth(date, settings.wageClosingDay, history);
+  }
   return {
     ...row,
     before: workdaySchema.parse(row.before),
     after: workdaySchema.parse(row.after),
     current: valueOf(current),
+    editMonth,
     currentRevision: current?.revision ?? 0,
   };
 }
@@ -1160,7 +1196,14 @@ export async function workMonths(
     }),
     db.attendanceCorrection.findMany({
       where: { ...filter, workDate: range },
-      select: { id: true, employeeId: true, workDate: true, status: true, revision: true },
+      select: {
+        id: true,
+        employeeId: true,
+        workDate: true,
+        status: true,
+        revision: true,
+        dayRevision: true,
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
     db.attendanceDayOverride.findMany({ where: { ...filter, workDate: range } }),

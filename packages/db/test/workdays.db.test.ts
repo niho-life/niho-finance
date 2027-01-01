@@ -483,7 +483,12 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
       );
       expect(
         (await loadActionCenter(tx, todayInJapan(), { expenseApprovalActorId: owner.id })).items,
-      ).toContainEqual(expect.objectContaining({ href: "/me/leave/" + original.id }));
+      ).toContainEqual(
+        expect.objectContaining({
+          category: "payment",
+          href: "/me/leave/" + original.id + "?from=actions",
+        }),
+      );
       expect(
         await tx.notification.findFirst({
           where: { resourceId: original.id, kind: "leave_request_requested" },
@@ -1654,9 +1659,13 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
       );
       await setCompanyFeature(tx, "attendance", true, { actor: owner.email });
       const inbox = await loadActionCenter(tx, workDate, { expenseApprovalActorId: owner.id });
-      expect(inbox.items.some((item) => item.href === `/me/attendance/corrections/${row.id}`)).toBe(
-        true,
-      );
+      expect(
+        inbox.items.some(
+          (item) =>
+            item.category === "payment" &&
+            item.href === `/me/attendance/corrections/${row.id}?from=actions`,
+        ),
+      ).toBe(true);
       await punch(tx, { employeeId, actor, kind: "clock_in", now: new Date(start) });
       await expect(decideCorrection(tx, review)).rejects.toThrow("勤務が変わりました");
       expect(await withdrawCorrection(tx, { ...review, actor })).toMatchObject({
@@ -1693,7 +1702,18 @@ describe.skipIf(!hasTestDatabase)("勤怠", () => {
       expect(await decideCorrection(tx, { ...review, reason: "日付を確認" })).toMatchObject({
         status: "returned",
       });
+      expect(await getAttendanceCorrection(tx, row.id, actor)).toMatchObject({
+        editMonth: "2026-12",
+        reason: input.reason,
+        after,
+      });
+      expect(
+        (await listOwnMonth(tx, { employeeId, actor, month: "2026-12" })).days.find(
+          (day) => day.workDate === workDate,
+        )?.corrections[0],
+      ).toMatchObject({ dayRevision: 0, status: "returned" });
       await enterWorkday(tx, { ...input, actor: owner, after: noWork });
+      expect((await getAttendanceCorrection(tx, row.id, actor)).editMonth).toBeUndefined();
       const own = await listOwnMonth(tx, { employeeId, actor, month: "2026-12" });
       expect(own.days.find((day) => day.workDate === workDate)).toMatchObject({
         scheduled: false,

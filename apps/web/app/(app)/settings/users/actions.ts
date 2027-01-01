@@ -48,7 +48,9 @@ export async function registerFirstOwnerAction(): Promise<ActionResult> {
 }
 
 /** 追加: メール・名前・役割 (default 閲覧). */
-export async function createUserAction(values: unknown): Promise<ActionResult<{ email: string }>> {
+export async function createUserAction(
+  values: unknown,
+): Promise<ActionResult<{ email: string; name: string | null }>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(
@@ -67,7 +69,7 @@ export async function createUserAction(values: unknown): Promise<ActionResult<{ 
         await by(),
       );
     },
-    (user) => ({ email: user.email }),
+    (user) => ({ email: user.email, name: user.name }),
   );
 }
 

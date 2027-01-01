@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useId } from "react";
 import { fieldText } from "@/components/attendance/time";
 import { useSave } from "@/components/attendance/use-save";
@@ -12,14 +13,20 @@ export function Controls({
   revision,
   review,
   stale,
+  fromActions,
   submit = reviewCorrectionAction,
 }: {
   id: string;
   revision: number;
   review: boolean;
   stale: boolean;
+  fromActions?: boolean;
   submit?: typeof reviewCorrectionAction;
 }) {
+  const router = useRouter();
+  function back() {
+    if (fromActions) router.push("/actions?category=payment");
+  }
   const reasonId = useId();
   const { pending, save, error } = useSave();
   return (
@@ -35,7 +42,7 @@ export function Controls({
             variant="primary"
             className="min-h-11"
             disabled={pending || stale}
-            onClick={() => save(() => submit(id, revision, "approve", ""))}
+            onClick={() => save(() => submit(id, revision, "approve", ""), back)}
           >
             承認する
           </Button>
@@ -44,7 +51,7 @@ export function Controls({
             onSubmit={(event) => {
               event.preventDefault();
               const reason = new FormData(event.currentTarget).get("reason");
-              save(() => submit(id, revision, "return", fieldText(reason)));
+              save(() => submit(id, revision, "return", fieldText(reason)), back);
             }}
           >
             <FormField htmlFor={reasonId} label="差戻しの理由" required>

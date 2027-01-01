@@ -89,9 +89,11 @@ export default async function YearEndListPage({
   }
 
   const rows = overview?.rows ?? [];
+  const eligible = rows.filter((row) => !row.notAdjustedReason);
   const stateOf = (employeeId: string) => byEmployee.get(employeeId)?.status ?? "unrequested";
   const filteredRows = rows.filter(
-    ({ employee }) => activeFilter === "all" || stateOf(employee.id) === activeFilter,
+    ({ employee, notAdjustedReason }) =>
+      activeFilter === "all" || (!notAdjustedReason && stateOf(employee.id) === activeFilter),
   );
 
   return (
@@ -143,13 +145,13 @@ export default async function YearEndListPage({
               dueDefault={addDays(todayInJapan(), 14)}
               target={settlement.target}
               approved={settlement.januaryApproved}
-              people={overview.rows
+              people={eligible
                 .filter(({ employee }) => employee.isActive && employee.taxColumn === "kou")
                 .map(({ employee }) => ({ id: employee.id, name: employee.name }))}
             />
             <p className="text-sm">
               {yearEndSelfService
-                ? `確認済み ${rows.filter(({ employee }) => stateOf(employee.id) === "accepted").length} 人 · `
+                ? `確認済み ${eligible.filter(({ employee }) => stateOf(employee.id) === "accepted").length} 人 · `
                 : null}
               反映する支給 {settlement.label}
             </p>
@@ -163,7 +165,7 @@ export default async function YearEndListPage({
                   const count =
                     key === "all"
                       ? rows.length
-                      : rows.filter(({ employee }) => stateOf(employee.id) === key).length;
+                      : eligible.filter(({ employee }) => stateOf(employee.id) === key).length;
                   return (
                     <Link
                       key={key}
@@ -207,15 +209,19 @@ export default async function YearEndListPage({
                   <Th sm="hide">状態</Th>
                 </TableHead>
                 {filteredRows.map((row) => {
-                  const request = byEmployee.get(row.employee.id);
+                  const request = row.notAdjustedReason
+                    ? undefined
+                    : byEmployee.get(row.employee.id);
                   const selfStatus = request?.status;
-                  const declared = row.declaredDependents;
+                  const declared = row.notAdjustedReason ? null : row.declaredDependents;
                   const href = `/payroll/year-end/${year}/${row.employee.id}`;
-                  const state = row.confirmed
-                    ? `確定済み · ${formatDateTime(row.confirmed.confirmedAt)}`
-                    : row.blockers.length === 0
-                      ? "確定できます"
-                      : (row.blockers[0] ?? "");
+                  const state =
+                    row.notAdjustedReason ??
+                    (row.confirmed
+                      ? `確定済み · ${formatDateTime(row.confirmed.confirmedAt)}`
+                      : row.blockers.length === 0
+                        ? "確定できます"
+                        : (row.blockers[0] ?? ""));
                   return (
                     <TableRow key={row.employee.id} {...COLUMNS}>
                       <Td className="font-bold">
@@ -251,13 +257,15 @@ export default async function YearEndListPage({
                         ) : null}
                       </Td>
                       <Td sm="hide" className="text-[13px]">
-                        {selfStatus
-                          ? labels[selfStatus]
-                          : row.declaration
-                            ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
-                            : yearEndSelfService
-                              ? "依頼前"
-                              : "—"}
+                        {row.notAdjustedReason
+                          ? "—"
+                          : selfStatus
+                            ? labels[selfStatus]
+                            : row.declaration
+                              ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
+                              : yearEndSelfService
+                                ? "依頼前"
+                                : "—"}
                       </Td>
                       <Td align="right" sm="hide">
                         {formatYenDisplay(row.result.annualTax)}

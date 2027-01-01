@@ -11,6 +11,12 @@ import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { saveSettingsAction } from "../actions";
 import { HoursFields, WeekdaySelect } from "./fields";
 
+function limitMinutes(value: FormDataEntryValue | null, original?: number) {
+  const hours = Number(value);
+  if (original !== undefined && hours === original / 60) return original;
+  return Number.isInteger(hours * 2) ? hours * 60 : NaN;
+}
+
 export function CompanySettings({
   settings,
   holidays,
@@ -47,8 +53,14 @@ export function CompanySettings({
                   : Number(form.get("offset")),
               overtimeStartMonth: Number(form.get("startMonth")),
               overtimeSpecialClause: form.has("special"),
-              overtimeMonthlyLimitMinutes: Number(form.get("monthlyLimit")),
-              overtimeYearlyLimitMinutes: Number(form.get("yearlyLimit")),
+              overtimeMonthlyLimitMinutes: limitMinutes(
+                form.get("monthlyLimit"),
+                settings.overtimeMonthlyLimitMinutes,
+              ),
+              overtimeYearlyLimitMinutes: limitMinutes(
+                form.get("yearlyLimit"),
+                settings.overtimeYearlyLimitMinutes,
+              ),
               wageClosingDay: Number(form.get("closing")),
               workStartMinutes: hours.startMinutes,
               workEndMinutes: hours.endMinutes,
@@ -173,19 +185,28 @@ export function CompanySettings({
           ).map(([key, label, value, max]) => (
             <FormField
               key={key}
-              label={label + "の上限（分）"}
+              label={label + "の上限（時間）"}
               htmlFor={id + key}
               required
-              help={max % 60 ? "上限 " + max + " 分" : "上限 " + max / 60 + " 時間"}
+              help={"上限 " + Math.floor(max / 30) / 2 + " 時間"}
             >
               <Input
                 type="number"
                 name={key}
                 id={id + key}
-                defaultValue={value}
+                defaultValue={value === undefined ? undefined : value / 60}
                 className="min-h-11 min-w-0"
-                min={1}
-                max={max}
+                min={value && value < 30 ? value / 60 : 0.5}
+                step={value && value % 30 ? "any" : 0.5}
+                onInput={(event) => {
+                  const input = event.currentTarget;
+                  input.setCustomValidity(
+                    Number.isNaN(limitMinutes(input.value, value))
+                      ? "0.5 時間単位で入力してください"
+                      : "",
+                  );
+                }}
+                max={max / 60}
                 required
               />
             </FormField>
