@@ -119,7 +119,7 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
           「{query}」の結果 {partners.filter((partner) => showInactive || partner.isActive).length}{" "}
           件
           <Link
-            href={`/settings/partners${showInactive ? "?inactive=1" : ""}`}
+            href={showInactive ? "/settings/partners?inactive=1" : "/settings/partners"}
             className="hit-target ml-3 inline-block font-bold underline underline-offset-4"
           >
             検索語を消す

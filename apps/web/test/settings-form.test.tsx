@@ -84,3 +84,45 @@ it("行を削除しただけでも保存できる", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+function Stored() {
+  const [stored, setStored] = useState("架空商会");
+  const form = useSettingsForm(
+    (data) => {
+      const typed = data.get("name") as string;
+      data.set("shown", stored);
+      setStored(typed.trim());
+      return Promise.resolve({ ok: true, data: null } as const);
+    },
+    { onSuccess: () => {}, formKey: stored },
+  );
+  return (
+    <form key={stored} {...form.props}>
+      <input name="name" defaultValue={stored} />
+      <button disabled={!form.dirty}>保存</button>
+    </form>
+  );
+}
+
+it("保存した値で作り直したフォームは、変更なしから始まる", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const user = userEvent.setup();
+  const input = () => host.querySelector("input")!;
+  const save = () => host.querySelector("button")!;
+  try {
+    act(() => root.render(<Stored />));
+    await user.type(input(), "東京 ");
+    expect(save().disabled).toBe(false);
+    await user.click(save());
+    await vi.waitFor(() => expect(input().value).toBe("架空商会東京"));
+    expect(save().disabled).toBe(true);
+    await user.type(input(), "支店");
+    expect(save().disabled).toBe(false);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

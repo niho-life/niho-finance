@@ -66,22 +66,24 @@ export function CompanyForm({
 }) {
   const id = useId();
   const toast = useToast();
-  const { props, pending, error, dirty } = useSettingsForm((formData) => action(null, formData), {
-    onSuccess: () => {
-      if (savedMessage) toast(savedMessage);
+  const shown = JSON.stringify({ ...initial, buildingName });
+  const { props, pending, error, dirty } = useSettingsForm(
+    (formData) => {
+      formData.set("shown", shown);
+      return action(null, formData);
     },
-  });
+    {
+      formKey: shown,
+      onSuccess: () => {
+        if (savedMessage) toast(savedMessage);
+      },
+    },
+  );
   const fieldError = (name: string) => error?.fieldErrors[name];
   const field = (name: keyof CompanyFormValues) => `${id}-${name}`;
 
   return (
-    <form
-      key={JSON.stringify([initial, buildingName])}
-      {...props}
-      noValidate
-      className="flex flex-col gap-5"
-    >
-      <input type="hidden" name="shown" value={JSON.stringify({ ...initial, buildingName })} />
+    <form key={shown} {...props} noValidate className="flex flex-col gap-5">
       <div className="grid gap-4 md:grid-cols-2">
         <FormField label="商号" htmlFor={field("name")} required error={fieldError("name")}>
           <Input
