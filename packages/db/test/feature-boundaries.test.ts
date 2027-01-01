@@ -4,7 +4,7 @@ import type { Db } from "../src/audit";
 import type { Tx } from "../src/transaction";
 import { featureRecord } from "../src/company-features";
 import { loadLaborRenewal } from "../src/labor-renewal";
-import { showLaborRenewals } from "../src/labor-insurance";
+import { RENEWAL_PREFIX, showLaborRenewals } from "../src/labor-insurance";
 import { previewPriorPay } from "../src/prior-pay";
 import { getPreapprovalSettings } from "../src/preapproval-settings";
 import { runRecurringInvoiceAutomation } from "../src/recurring-invoices";
@@ -164,7 +164,7 @@ it("列が入でも宣言が無い給与・定期請求・事前申請を使わ�
   const db = { company: { findFirst: () => company } } as unknown as Db;
   await expect(previewPriorPay(db, { csv: Buffer.from("") })).rejects.toThrow("給与の設定");
   await expect(loadLaborRenewal(db, 2026)).rejects.toThrow("給与の機能");
-  expect(await showLaborRenewals(db, [{ ruleKey: "payroll.labor_renewal.2026" }])).toBe(false);
+  expect(await showLaborRenewals(db, [{ ruleKey: `${RENEWAL_PREFIX}2026` }])).toBe(false);
   expect(await runRecurringInvoiceAutomation(db, "2026-12-25", vi.fn())).toEqual({ failed: 0 });
   selected.expenses = false;
   expect((await getPreapprovalSettings(db)).enabled).toBe(false);

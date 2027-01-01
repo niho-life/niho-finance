@@ -15,6 +15,7 @@ export function NoticeEditor({
   today,
   subject,
   renewal,
+  terminationOn,
   documents,
 }: {
   id: string;
@@ -22,11 +23,13 @@ export function NoticeEditor({
   today: string;
   subject: boolean | null;
   renewal: string;
+  terminationOn: string | null;
   documents: Document[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
+  const [policy, setPolicy] = useState(renewal);
   const form = (operation: Operation, label: string, children: React.ReactNode) => (
     <form
       className="grid max-w-xl gap-3 border-t border-border py-4"
@@ -119,15 +122,27 @@ export function NoticeEditor({
         "更新方針を保存する",
         <>
           <FormField label="更新方針" htmlFor={`${id}-renewal`}>
-            <Select id={`${id}-renewal`} name="renewal" defaultValue={renewal}>
+            <Select
+              id={`${id}-renewal`}
+              name="renewal"
+              value={policy}
+              onChange={(event) => setPolicy(event.currentTarget.value)}
+            >
               <option value="undecided">未定</option>
               <option value="renew">更新する</option>
               <option value="end">更新しない</option>
             </Select>
           </FormField>
-          <FormField label="中途解除日（任意）" htmlFor={`${id}-termination`}>
-            <Input id={`${id}-termination`} name="terminationOn" type="date" />
-          </FormField>
+          {policy === "end" ? (
+            <FormField label="中途解除日（任意）" htmlFor={`${id}-termination`}>
+              <Input
+                id={`${id}-termination`}
+                name="terminationOn"
+                type="date"
+                defaultValue={terminationOn ?? ""}
+              />
+            </FormField>
+          ) : null}
         </>,
       )}
       {subject &&

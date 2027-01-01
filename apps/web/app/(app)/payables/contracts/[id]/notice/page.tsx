@@ -40,6 +40,7 @@ export default async function ContractNoticePage({ params }: { params: Promise<{
         today={today}
         subject={contract.subject}
         renewal={contract.renewal}
+        terminationOn={contract.terminationOn}
         documents={documents.map((row) => ({
           id: row.id,
           name: row.originalName ?? "ファイル名のない証憑",
