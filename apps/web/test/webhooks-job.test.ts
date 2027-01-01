@@ -6,10 +6,12 @@ const db = vi.hoisted(() => ({
   queueWebhooks: vi.fn(),
   claimWebhook: vi.fn(),
   deliverWebhook: vi.fn(),
+  stopOwnChanges: vi.fn(),
 }));
 vi.mock("@niho-finance/db", () => db);
 const ownSend = vi.hoisted(() => vi.fn());
-vi.mock("@/.own/runtime", () => ({ sender: () => ownSend }));
+const own = vi.hoisted(() => ({ present: true }));
+vi.mock("@/.own/runtime", () => ({ sender: () => (own.present ? ownSend : undefined) }));
 const context = () => ({
   prisma: {} as JobContext["prisma"],
   today: "2027-01-01" as const,
@@ -24,6 +26,16 @@ it("外部連携が切または送信先なしなら取得しない", async () =
   db.queueWebhooks.mockResolvedValue(false);
   expect(await webhooksJob(context())).toEqual({ sent: 0, failed: 0 });
   expect(db.claimWebhook).not.toHaveBeenCalled();
+});
+
+it("会社専用の部分が無いときだけ、残った専用の処理を止める", async () => {
+  db.queueWebhooks.mockResolvedValue(false);
+  own.present = false;
+  await webhooksJob(context());
+  own.present = true;
+  expect(db.stopOwnChanges).toHaveBeenCalledBefore(db.queueWebhooks);
+  await webhooksJob(context());
+  expect(db.stopOwnChanges).toHaveBeenCalledTimes(1);
 });
 
 it("失敗した送信先は飛ばし、別の送信先は待たせない", async () => {

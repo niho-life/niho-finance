@@ -75,3 +75,12 @@ export async function syncOwnChanges(
     });
   });
 }
+
+/** Once the company's part is removed, nothing runs its changes: stop collecting them. */
+export async function stopOwnChanges(db: Db) {
+  const endpoint = await db.webhookEndpoint.findUnique({
+    where: { integrationId: id },
+    select: { enabled: true },
+  });
+  if (endpoint?.enabled) await syncOwnChanges(db, {});
+}

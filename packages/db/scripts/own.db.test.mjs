@@ -25,6 +25,7 @@ import {
   deliverWebhook,
   webhookHistory,
   retryWebhook,
+  stopOwnChanges,
   syncOwnChanges,
   exportBackup,
   eraseIntegrationResponses,
@@ -259,7 +260,7 @@ test("own: migrations, privileges and user operations", async (t) => {
   assert.equal(await send(), "done");
   assert.equal(await db.partner.count({ where: { name: "架空の再試行先" } }), 1);
   assert.equal((await webhookHistory(db, "own")).stoppedCount, 0);
-  await syncOwnChanges(db, {});
+  await stopOwnChanges(db);
   assert.equal(
     (await db.webhookEndpoint.findUniqueOrThrow({ where: { integrationId: "own" } })).enabled,
     false,
