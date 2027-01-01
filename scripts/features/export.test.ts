@@ -79,7 +79,7 @@ void test("lock keeps nested versions, transitive dependencies and optional plat
 void test("forbidden references fail even in comments and filenames", () => {
   for (const value of [
     "NIHO アプリ",
-    "https://finance.niho.life",
+    "books.niho.life",
     "niho-finance-prod",
     "niho-finance-core",
     "github.com/example/niho-finance",
