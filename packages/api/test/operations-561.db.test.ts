@@ -23,6 +23,7 @@ import {
   postJournalEntryInTransaction,
   createWallet,
   linkDocument,
+  payPayable,
   registerDocument,
   type Tx,
 } from "@niho-finance/db";
@@ -291,6 +292,20 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
         (await api.call("POST", path + "/payments", { body: { ...payment, amount: 10500 } }))
           .status,
       ).toBe(422);
+      const start = (await api.call("GET", "/changes/latest")).body.next;
+      await payPayable(
+        tx,
+        id,
+        { paidOn: payment.paidOn, walletId: payment.walletId, amount: 10500n },
+        { actor: "system" },
+      );
+      const paid = (key?: string) =>
+        api
+          .call("GET", "/changes?after=" + start, key ? { key } : {})
+          .then(({ body }) => (body as unknown as { data: { name: string }[] }).data)
+          .then((data) => data.filter(({ name }) => name === "payable.paid"));
+      expect(await paid()).toEqual([]);
+      expect(await paid(payroll)).toMatchObject([{ entityId: id }]);
     }));
   it("支払予定の更新時刻に支払の紐づけ・登録・支払取消・計上取消を含める", () =>
     scenario(async (tx, api) => {
