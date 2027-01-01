@@ -275,6 +275,7 @@ function PartnerListRow({
 }
 
 export function PartnersTable({
+  searching = false,
   partners,
   accounts,
   segments,
@@ -287,6 +288,7 @@ export function PartnersTable({
   ntaEnabled = false,
   showInactive = false,
 }: {
+  searching?: boolean;
   partners: PartnerSettings[];
   bankPartners: ReadonlyMap<string, string>;
   opened: { partner: PartnerSettings; directory: Directory } | null;
@@ -315,7 +317,9 @@ export function PartnersTable({
           <Th>振込先</Th>
         </TableHead>
         {shown.length === 0 ? (
-          <p className="px-4 py-5 text-sm text-muted">取引先はまだありません</p>
+          <p className="px-4 py-5 text-sm text-muted">
+            {searching ? "条件に合う取引先がありません" : "取引先はまだありません"}
+          </p>
         ) : null}
         {shown.map((partner) => (
           <PartnerListRow
