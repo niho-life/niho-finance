@@ -161,9 +161,7 @@ export function PartnerPicker({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void create()}
               >
-                {creating
-                  ? "追加中…"
-                  : `「${query.trim()}」を取引先に追加`}
+                {creating ? "追加中…" : `「${query.trim()}」を取引先に追加`}
               </li>
             ) : null}
           </ul>
