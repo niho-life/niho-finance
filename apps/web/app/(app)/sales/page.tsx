@@ -311,7 +311,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
               {books ? (
                 <Link
                   href="/reports/aging?side=receivable"
-                  className="text-[13px] font-bold underline"
+                  className="hit-target inline-block text-[13px] font-bold underline"
                 >
                   取引先ごとの残高を見る
                 </Link>

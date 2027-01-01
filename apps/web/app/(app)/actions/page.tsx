@@ -235,7 +235,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
       ) : null}
       {books && hasStatements(rows) ? (
         <Link
-          className="mt-3 ml-auto block w-fit text-[13px] font-semibold text-muted underline underline-offset-4"
+          className="hit-target mt-3 ml-auto block w-fit text-[13px] font-semibold text-muted underline underline-offset-4"
           href="/actions/statements"
         >
           口座ごとにまとめて処理

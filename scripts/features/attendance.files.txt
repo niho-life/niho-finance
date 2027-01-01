@@ -321,6 +321,7 @@ apps/web/test/pwa-manifest.test.ts
 apps/web/test/pwa-resume.test.ts
 apps/web/test/security-headers.test.ts
 apps/web/test/service-worker.test.ts
+apps/web/test/settings-form.test.tsx
 apps/web/test/sign-in-navigation.test.tsx
 apps/web/test/sign-in-oidc.test.ts
 apps/web/test/startup.test.ts

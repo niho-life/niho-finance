@@ -13,6 +13,7 @@ apps/web/app/(app)/invoices/write.ts
 apps/web/app/(app)/payables/_lib/transfer-groups.ts
 apps/web/app/(app)/payables/transfers/actions.ts
 apps/web/app/(app)/payables/transfers/selection.tsx
+apps/web/app/(app)/settings/company/company-details.tsx
 apps/web/app/(app)/settings/export/_components/daily-backups.tsx
 apps/web/app/(app)/settings/feature-settings.ts
 apps/web/app/(app)/settings/features/actions.ts
