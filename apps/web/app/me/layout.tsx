@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { CompanyShell } from "@/components/app-shell/company-shell";
 import { BrandMark } from "@/components/app-shell/brand-mark";
+import { appEnv } from "@/lib/env";
+import { signInMethods } from "@/lib/sign-in/config";
 import { ActorError } from "@/lib/actor";
 import { selfServiceIdentity } from "@/lib/authz";
 import { loadSelfServiceAccess } from "@/lib/self-service";
@@ -30,6 +32,7 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
         </div>
       </header>
       <SelfServiceNav
+        signOut={signInMethods(appEnv()).kind === "session"}
         access={await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true)}
       />
       <main className="min-w-0 px-4 pt-5 pb-[calc(72px+env(safe-area-inset-bottom))] md:rounded-b-card md:border-x md:border-b md:border-border md:px-5 md:pb-6">

@@ -44,7 +44,7 @@
 
 ## 2. 利用者の解決
 
-- actor（`apps/web/lib/actor.ts`、S8）は IAP の署名を検証したメール（小文字）。ローカルは `NIHO_FINANCE_ACTOR`（既定 `owner@example.com`。S1 の seed が作る架空の管理者と同じ。seed していない DB では §2 の最初の管理者になる）。この文字列を `User.email` と突き合わせる。監査ログの actor は従来どおりこのメール（[01 §8](01-domain-model.md)）。
+- actor（`apps/web/lib/actor.ts`、S8）は IAP の署名を検証したメール（小文字）。ローカルは `NIHO_FINANCE_ACTOR`（既定 `owner@example.com`。S1 の seed が作る架空の管理者と同じ。seed していない DB では §2 の最初の管理者になる）。自社運用では [27 §7.2](27-platform.md#72-機能の部品) のログインで確認したメールを使う。この文字列を `User.email` と突き合わせる。監査ログの actor は従来どおりこのメール（[01 §8](01-domain-model.md)）。
 - `currentUser()`（`apps/web/lib/authz.ts`）は 1 要求に 1 回（React の `cache`）、次のどれかを返す。
 
 | 状態 | 条件 | 扱い |
@@ -53,6 +53,7 @@
 | 最初の管理者 | `User` に行が 1 つもない（v3 を配備した直後・新しい DB） | 管理者として扱う。最初の書き込み（`authorize` が通った時）に `User { email, role: owner }` を足し、監査ログ `user.create`（理由「最初の利用者を管理者として登録」）を残す |
 | 未登録 | 行はあるが、このメールの行がない、または無効 | 画面も書き込みも拒む（§3.3） |
 
+- OpenID Connect・引き継ぎでは `NIHO_FINANCE_FIRST_OWNER` のメールだけを最初の管理者として扱う。設定が無いときと一致しないときは未登録。proxy と authorize の両方で同じ判定を使う。
 - 最初の管理者を DB の migration で作らないのは、公開リポにメールを書けず、migration からは誰が使うか分からないため。いまの IAP の許可リストは代表 1 人なので、最初に書いた人が代表になる。
 - 有効な管理者は常に 1 人以上いる（§4）ので、行があって全員が無効という状態は起きない。
 - ローカルで役割を試すには、設定 › 利用者 で足したメールを `NIHO_FINANCE_ACTOR` に入れて開発サーバを起動し直す。`.env` に v1 の `NIHO_FINANCE_ACTOR=owner` が残っている worktree は、seed した DB では未登録になる（権限の画面に直し方を出す。`.env` を `owner@example.com` にする）。
