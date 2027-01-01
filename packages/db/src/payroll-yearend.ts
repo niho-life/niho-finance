@@ -382,7 +382,7 @@ async function planBonus(db: Db, data: ParsedPayrollBonusRun): Promise<BonusPlan
   }
 
   // 退職した月より後の賞与には出さない (§12.3); 資格喪失月の賞与には保険料をかけない (coverage).
-  const employees = (await db.employee.findMany({ where: { isActive: true } }))
+  const employees = (await db.employee.findMany({ where: { payrollReady: true, isActive: true } }))
     .sort(employeeOrder)
     .map(toEmployeeRecord)
     .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth, employee.hiredOn));
@@ -910,7 +910,7 @@ export async function loadBonusDraft(db: Db, payMonth: string): Promise<BonusDra
     wallets.some((wallet) => wallet.id === latest.row.payFromWalletId)
       ? latest.row.payFromWalletId
       : null;
-  const employees = (await db.employee.findMany({ where: { isActive: true } }))
+  const employees = (await db.employee.findMany({ where: { payrollReady: true, isActive: true } }))
     .sort(employeeOrder)
     .map(toEmployeeRecord)
     .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
@@ -1276,7 +1276,9 @@ export async function saveYearEndDeclaration(
   findYearEndTable(data.year);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUnique({ where: { id: data.employeeId } });
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: data.employeeId },
+    });
     if (!employee) {
       throw new SettingsError("従業員が見つかりません。画面を読み込み直してください", {
         field: "employeeId",
@@ -1780,7 +1782,7 @@ export async function loadYearEnd(
 ): Promise<YearEndOverview> {
   const context = await loadYearEndContext(db, year);
   const [employees, declarations, confirmedRows, submissions] = await Promise.all([
-    db.employee.findMany(),
+    db.employee.findMany({ where: { payrollReady: true } }),
     db.payrollYearEndDeclaration.findMany({ where: { year } }),
     db.payrollYearEnd.findMany({ where: { year } }),
     reviewer
@@ -1914,7 +1916,7 @@ export async function previewYearEnd(
   const context = await loadYearEndContext(db, year);
   const row =
     typeof employeeId === "string" && employeeId !== ""
-      ? await db.employee.findUnique({ where: { id: employeeId } })
+      ? await db.employee.findUnique({ where: { payrollReady: true, id: employeeId } })
       : null;
   if (!row) {
     throw new SettingsError("従業員が見つかりません。画面を読み込み直してください", {
@@ -2047,7 +2049,9 @@ export async function confirmYearEnd(
     await lockSettings(tx, "payroll");
     await lockPayrollEmployees(tx, [data.employeeId]);
     const context = await loadYearEndContext(tx, data.year);
-    const row = await tx.employee.findUnique({ where: { id: data.employeeId } });
+    const row = await tx.employee.findUnique({
+      where: { payrollReady: true, id: data.employeeId },
+    });
     if (!row) {
       throw new SettingsError("従業員が見つかりません。画面を読み込み直してください", {
         field: "employeeId",
@@ -2345,7 +2349,7 @@ export async function loadWithholdingLedger(
   if (!Number.isSafeInteger(year) || typeof employeeId !== "string" || employeeId === "") {
     return null;
   }
-  const row = await db.employee.findUnique({ where: { id: employeeId } });
+  const row = await db.employee.findUnique({ where: { payrollReady: true, id: employeeId } });
   if (!row) return null;
   const [prior, runs, bonusRuns, company] = await Promise.all([
     loadPriorPay(db, { year, employeeId }),
@@ -2567,7 +2571,7 @@ async function statementRecipients(
   const wanted =
     onlyEmployeeId === null ? [...paid] : paid.has(onlyEmployeeId) ? [onlyEmployeeId] : [];
   const [rows, declarations, confirmedRows, payer] = await Promise.all([
-    db.employee.findMany({ where: { id: { in: wanted } } }),
+    db.employee.findMany({ where: { payrollReady: true, id: { in: wanted } } }),
     db.payrollYearEndDeclaration.findMany({ where: { year, employeeId: { in: wanted } } }),
     db.payrollYearEnd.findMany({ where: { year, employeeId: { in: wanted } } }),
     loadPayer(db),
@@ -2712,7 +2716,9 @@ export async function saveStatementFields(
   const data = yearEndStatementSaveSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUnique({ where: { id: data.employeeId } });
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: data.employeeId },
+    });
     if (!employee) {
       throw new SettingsError("従業員が見つかりません。画面を読み込み直してください", {
         field: "employeeId",

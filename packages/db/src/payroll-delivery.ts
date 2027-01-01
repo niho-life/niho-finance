@@ -112,7 +112,7 @@ export async function getPayrollDeliveryPlan(
   const plannedAt = `${source.date}T09:00`;
   const [employees, deliveries, settings] = await Promise.all([
     db.employee.findMany({
-      where: { id: { in: source.employeeIds } },
+      where: { payrollReady: true, id: { in: source.employeeIds } },
       select: recipientFields,
       orderBy: { name: "asc" },
     }),
@@ -220,10 +220,10 @@ export async function setPayrollDeliveryConsent(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const employee = await tx.employee.findUnique({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       select: recipientFields,
     });
-    if (!employee) throw new SettingsError("本人の登録を確かめてください");
+    if (!employee) throw new SettingsError("給与の情報が未登録です");
     const before = employee.profile?.electronicConsentAt ?? null;
     if (Boolean(before) === value) return;
     const electronicConsentAt = value ? new Date() : null;
@@ -245,16 +245,18 @@ export async function setPayrollDeliveryConsent(
 
 async function readOwnContext(db: Db, employeeId: string, now: Date) {
   const [employee, settings] = await Promise.all([
-    db.employee.findUnique({ where: { id: employeeId }, select: recipientFields }),
+    db.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
+      select: recipientFields,
+    }),
     getPayrollSettings(db),
   ]);
-  const consentAt = employee?.profile?.electronicConsentAt ?? null;
+  if (!employee) throw new SettingsError("給与の情報が未登録です");
+  const consentAt = employee.profile?.electronicConsentAt ?? null;
   return {
     consentAt,
-    canRead: Boolean(employee && mayRead(employee, settings.retiredPaperOnly, now)),
-    withinWindow: Boolean(
-      employee && withinDeliveryWindow(employee, settings.retiredPaperOnly, now),
-    ),
+    canRead: mayRead(employee, settings.retiredPaperOnly, now),
+    withinWindow: withinDeliveryWindow(employee, settings.retiredPaperOnly, now),
   };
 }
 
@@ -299,7 +301,7 @@ export async function loadOwnPayrollDelivery(
   const row = await db.payrollDelivery.findFirst({
     where: { id, employeeId, electronic: true, revokedAt: null },
   });
-  if (!row || !(await readOwnContext(db, employeeId, now)).canRead) return null;
+  if (!(await readOwnContext(db, employeeId, now)).canRead || !row) return null;
   if (row.availableAt > now) return { state: "scheduled" } as const;
   if (!(await sourceStillAvailable(db, row))) return null;
   if (row.kind === "monthly") {
@@ -353,7 +355,7 @@ export async function recordPayrollHandoff(db: Db, value: unknown, { actor }: Ac
     await lockSettings(tx, "payroll");
     const now = new Date();
     const delivery = await tx.payrollDelivery.findUnique({
-      where: { id },
+      where: { id, employee: { payrollReady: true } },
       select: {
         electronic: true,
         availableAt: true,
@@ -435,6 +437,7 @@ async function eligibleNotice(
       electronic: true,
       revokedAt: null,
       availableAt: { lte: now },
+      employee: { payrollReady: true },
       ...(unread ? { seenAt: null } : {}),
     },
     include: { employee: { select: recipientFields } },
@@ -529,7 +532,7 @@ export async function payrollDeliveryActionItems(db: Db): Promise<ActionItem[]> 
       select: { id: true, payEntryId: true, title: true, paymentDate: true },
     }),
     db.payrollDelivery.findMany({
-      where: { revokedAt: null },
+      where: { revokedAt: null, employee: { payrollReady: true } },
       include: { employee: { select: recipientFields } },
     }),
     getPayrollSettings(db),

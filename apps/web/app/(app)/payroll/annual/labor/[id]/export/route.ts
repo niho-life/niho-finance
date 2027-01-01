@@ -34,7 +34,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   )
     return new Response("書類を選び直してください", { status: 404 });
   const prisma = getPrismaClient();
-  const employee = await prisma.employee.findFirst({ where: { id, kind: "employee" } });
+  const employee = await prisma.employee.findFirst({
+    where: { payrollReady: true, id, kind: "employee" },
+  });
   if (!employee) return new Response("労働者が見つかりません", { status: 404 });
   const by = await actor();
   let data;

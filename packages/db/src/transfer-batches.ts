@@ -273,6 +273,7 @@ async function collectTransferCandidates(
     );
     const yearEnds = await db.payrollYearEnd.findMany({
       where: {
+        employee: { payrollReady: true },
         ...(kind === "bonus"
           ? { settledBonusRunId: run.id }
           : { settledRunId: run.id, settledBonusRunId: null }),

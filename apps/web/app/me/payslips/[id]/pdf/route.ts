@@ -1,4 +1,9 @@
-import { getPrismaClient, loadOwnPayrollDelivery, markPayrollDeliverySeen } from "@niho-finance/db";
+import {
+  SettingsError,
+  getPrismaClient,
+  loadOwnPayrollDelivery,
+  markPayrollDeliverySeen,
+} from "@niho-finance/db";
 import { createElement } from "react";
 import {
   bonusPayslipData,
@@ -35,7 +40,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!user?.employeeId) return plainResponse("資料が見つかりません。", 404);
   const { id } = await params;
   const prisma = getPrismaClient();
-  const item = await loadOwnPayrollDelivery(prisma, user.employeeId, id);
+  const item = await loadOwnPayrollDelivery(prisma, user.employeeId, id).catch((error: unknown) => {
+    if (error instanceof SettingsError) return error;
+    throw error;
+  });
+  if (item instanceof SettingsError) return plainResponse(item.message, 403);
   if (!item) return plainResponse("資料が見つかりません。", 404);
   if (item.state === "scheduled") return plainResponse("まだ公開されていません。", 409);
   let response: Response;

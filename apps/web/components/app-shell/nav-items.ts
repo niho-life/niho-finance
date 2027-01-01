@@ -170,6 +170,7 @@ export function itemsInUse<T extends NavItem | MoreGroup>(
         attendance && "/attendance",
         payroll && "/payroll",
         paidLeave && "/leave",
+        !payroll && "/employees",
       ].filter((path): path is string => !!path);
       const [href, ...match] = paths;
       const summary = [
@@ -208,6 +209,7 @@ const MORE_PATHS: readonly string[] = [
   "/more",
   "/attendance",
   "/leave",
+  "/employees",
   "/search",
   SELF_SERVICE_PATH,
   ...MORE_GROUPS.flatMap((group) => group.items.map((item) => item.href)),

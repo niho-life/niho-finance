@@ -81,7 +81,10 @@ export async function pendingPayrollMonths(db: Db, today: CalendarDate) {
       select: { payMonth: true, paymentDate: true },
     }),
     db.payrollEditDraft.findMany({ select: { payMonth: true, input: true } }),
-    db.employee.findMany({ where: { isActive: true }, select: { hiredOn: true, leftOn: true } }),
+    db.employee.findMany({
+      where: { payrollReady: true, isActive: true },
+      select: { hiredOn: true, leftOn: true },
+    }),
     db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { startDate: true } }),
   ]);
   if (!employees.length) return [];

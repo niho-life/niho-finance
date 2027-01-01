@@ -11,8 +11,20 @@ export interface Feature {
     options: ActionOptions,
   ): AsyncGenerator<ActionItem[] | undefined, ActionItem[] | void>;
   openWork(db: Db): Promise<Partial<Record<CompanyFeatureKey, number>>>;
+  beforeEmployeeSave?(
+    tx: Tx,
+    change: { before: EmployeeDates | null; after: EmployeeDates; actor: string },
+  ): Promise<void>;
   onSwitch?(
     tx: Tx,
     change: { companyId: string; key: CompanyFeatureKey; enabled: boolean; actor: string },
   ): Promise<void>;
 }
+
+type EmployeeDates = {
+  id: string;
+  name: string;
+  kind: "employee" | "officer";
+  hiredOn: CalendarDate | null;
+  leftOn: CalendarDate | null;
+};

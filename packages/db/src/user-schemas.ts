@@ -26,7 +26,7 @@ export function normalizeUserEmail(email: string): string {
 }
 
 /** メール: trimmed and lower-cased, then checked for the `name@example.com` shape. */
-const userEmailField = fromText("メール", (text): Conversion<string> => {
+export const userEmailField = fromText("メール", (text): Conversion<string> => {
   const email = normalizeUserEmail(text);
   if (email === "") return problem("メールを入力してください");
   if (email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email)) {

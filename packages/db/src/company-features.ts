@@ -147,7 +147,7 @@ export async function getCompanyFeatures(db: Db) {
     isActive: true,
     OR: [{ leftOn: null }, { leftOn: { gte: today } }],
   };
-  const [company, segments, employee, linkedAccounting] = await Promise.all([
+  const [company, segments, employee, payrollEmployee, linkedAccounting] = await Promise.all([
     db.company.findFirst({
       orderBy: { createdAt: "asc" },
       select: { ...featureColumns, laborInsuranceNumber: true },
@@ -157,11 +157,15 @@ export async function getCompanyFeatures(db: Db) {
       where: { ...activeEmployment, kind: "employee" },
       select: { id: true },
     }),
+    db.employee.findFirst({
+      where: { ...activeEmployment, kind: "employee", payrollReady: true },
+      select: { id: true },
+    }),
     db.user.findFirst({
       where: {
         isActive: true,
         role: { in: ["owner", "accountant"] },
-        employee: activeEmployment,
+        employee: { ...activeEmployment, payrollReady: true },
       },
       select: { id: true },
     }),
@@ -170,8 +174,8 @@ export async function getCompanyFeatures(db: Db) {
     segments: usesSegments(segments),
     ...enabledFeatures(company),
     employeeSelfService: employee !== null,
-    yearEndSelfService: employee !== null || linkedAccounting !== null,
-    laborRegisters: employee !== null,
+    yearEndSelfService: payrollEmployee !== null || linkedAccounting !== null,
+    laborRegisters: payrollEmployee !== null,
     annualLaborRenewal: Boolean(company?.laborInsuranceNumber),
   };
 }

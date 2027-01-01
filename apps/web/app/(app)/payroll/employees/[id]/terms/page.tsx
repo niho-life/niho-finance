@@ -24,7 +24,7 @@ export default async function TermsPage({ params }: PageProps<"/payroll/employee
   const { id } = await params;
   const prisma = await db();
   const employee = await prisma.employee.findFirst({
-    where: { id, kind: "employee" },
+    where: { payrollReady: true, id, kind: "employee" },
     select: { name: true, hiredOn: true },
   });
   if (!employee) notFound();

@@ -1,3 +1,4 @@
+import { fromDbDateOrNull } from "@niho-finance/db";
 import {
   getPayrollSettings,
   loadEmployeeDetail,
@@ -35,7 +36,42 @@ export default async function EmployeePage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const prisma = await db();
   const detail = await loadEmployeeDetail(prisma, id, actor);
-  if (!detail) notFound();
+  if (!detail) {
+    const missing = await prisma.employee.findUnique({
+      where: { id, payrollReady: false },
+      select: { id: true, name: true, kind: true, hiredOn: true, leftOn: true, isActive: true },
+    });
+    if (!missing) notFound();
+    return (
+      <EmployeeEditor
+        key={id}
+        gradeTool={gradeTool((await getPayrollSettings(prisma)).kenpoPrefecture)}
+        employee={{
+          ...missing,
+          hiredOn: fromDbDateOrNull(missing.hiredOn) ?? "",
+          leftOn: fromDbDateOrNull(missing.leftOn) ?? "",
+          ...wageDefaults(),
+          birthDate: "",
+          basePay: "",
+          commuteAllowance: "",
+          socialInsured: true,
+          insuredFrom: "",
+          healthSmr: "",
+          pensionSmr: "",
+          employmentInsured: missing.kind === "employee",
+          taxColumn: "kou",
+          dependents: 0,
+          residentTax: "",
+        }}
+        meta="給与の情報が未登録"
+        history={null}
+        retirementStatus="—"
+        missing
+      >
+        {null}
+      </EmployeeEditor>
+    );
+  }
   const [settings, features] = await Promise.all([
     getPayrollSettings(prisma),
     loadCompanyFeatures(),

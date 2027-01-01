@@ -61,7 +61,7 @@ async function retirementDraft(db: Db, employeeId: string, raw: unknown) {
   const { from, through, paidOn, amount, reviewed, history, declared, disability } = values;
   const [employee, company] = await Promise.all([
     db.employee.findUnique({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       select: { name: true, kind: true, leftOn: true },
     }),
     db.company.findFirst({ select: { name: true, address: true } }),
