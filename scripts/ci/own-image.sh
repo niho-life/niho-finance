@@ -21,5 +21,9 @@ docker run --rm --network own-ci -e DATABASE_URL -e NIHO_FINANCE_APP_DATABASE_UR
 docker exec own-db psql -U niho_finance_migrate -d niho_finance -v ON_ERROR_STOP=1 -c "INSERT INTO app_user(id,email,updated_at,accepted_at) VALUES ('user-1','owner@example.com',now(),now())"
 export DATABASE_URL="$NIHO_FINANCE_APP_DATABASE_URL"
 docker run -d --name own-web --network own-ci -p 127.0.0.1:8080:8080 -e DATABASE_URL -e OWN_DATABASE_URL own-web:ci
-curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://localhost:8080/api/health | grep -q '"db":true'
+# Docker opens the port before the app listens, so an empty reply is retried too.
+if ! curl --retry 30 --retry-all-errors --retry-delay 1 -fsS http://localhost:8080/api/health | grep -q '"db":true'; then
+  docker logs own-web
+  exit 1
+fi
 curl -fsS 'http://localhost:8080/api/own/visits?partnerId=partner-1' | grep -q '"items":\[\]'
