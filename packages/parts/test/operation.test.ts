@@ -65,3 +65,20 @@ describe("the JSON form of a part", () => {
     expect(() => runOperation(part, "broken", {})).toThrow(TypeError);
   });
 });
+
+describe("不具合の判定", () => {
+  it("does not turn a range defect into an input error", () => {
+    const broken = {
+      ...part,
+      operations: [
+        {
+          ...part.operations[0]!,
+          run: () => {
+            throw new RangeError("broken");
+          },
+        },
+      ],
+    };
+    expect(() => runOperation(broken, "double", { amount: 1 })).toThrow(RangeError);
+  });
+});

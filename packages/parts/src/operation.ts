@@ -52,6 +52,18 @@ export interface OperationProblem {
   message: string;
 }
 
+export class InputError extends Error {
+  readonly errors: readonly OperationProblem[];
+  constructor(
+    problem: string | readonly OperationProblem[],
+    field?: string,
+    code = "INVALID_INPUT",
+  ) {
+    super(typeof problem === "string" ? problem : "入力を確かめてください");
+    this.errors = typeof problem === "string" ? [{ message: problem, field, code }] : problem;
+  }
+}
+
 export type OperationOutput =
   | { part: string; version: string; operation: string; result: unknown; basis: readonly Basis[] }
   | { error: { code: string; message: string; errors: OperationProblem[] } };
@@ -60,7 +72,7 @@ export type OperationOutput =
 function toJson(value: unknown): unknown {
   if (typeof value === "bigint") {
     const number = Number(value);
-    if (!Number.isSafeInteger(number)) throw new RangeError("計算した金額が扱える範囲を超えました");
+    if (!Number.isSafeInteger(number)) throw new InputError("計算した金額が扱える範囲を超えました");
     return number;
   }
   if (Array.isArray(value)) return value.map(toJson);
@@ -77,7 +89,11 @@ function toJson(value: unknown): unknown {
 /** The problems the calculations name themselves (`issues` of 給与, `errors` of 帳簿). */
 function problemsOf(error: Error): OperationProblem[] {
   const { issues, errors } = error as { issues?: unknown; errors?: unknown };
-  const list = Array.isArray(issues) ? issues : Array.isArray(errors) ? errors : [];
+  const list = (
+    Array.isArray(issues) ? issues : Array.isArray(errors) ? errors : []
+  ) as OperationProblem[];
+  if (!list.every((row) => row && typeof row.code === "string" && typeof row.message === "string"))
+    return [];
   return list.map((row: OperationProblem) => ({
     ...(row.field ? { field: row.field } : {}),
     code: row.code,
@@ -91,7 +107,7 @@ export function runOperation(part: Part, name: string, input: unknown): Operatio
     return {
       error: {
         code: "UNKNOWN_OPERATION",
-        message: `操作「${name}」はありません（${part.operations.map((row) => row.name).join("・")}）`,
+        message: `操作がありません（${part.operations.map((row) => row.name).join("・")}）`,
         errors: [],
       },
     };
@@ -102,11 +118,13 @@ export function runOperation(part: Part, name: string, input: unknown): Operatio
       error: {
         code: "INVALID_INPUT",
         message: "入力を確かめてください",
-        errors: parsed.error.issues.map((issue) => ({
-          field: issue.path.join("."),
-          code: issue.code.toUpperCase(),
-          message: issue.message,
-        })),
+        errors: parsed.error.issues.flatMap((issue) =>
+          (issue.code === "unrecognized_keys" ? issue.keys : [undefined]).map((key) => ({
+            field: [...issue.path, ...(key === undefined ? [] : [key])].join("."),
+            code: issue.code.toUpperCase(),
+            message: key === undefined ? issue.message : "知らない項目です",
+          })),
+        ),
       },
     };
   }
@@ -121,14 +139,16 @@ export function runOperation(part: Part, name: string, input: unknown): Operatio
     };
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    const errors = problemsOf(error);
-    const missing = error.name === "PayrollTableMissingError";
+    const errors = error instanceof InputError ? [...error.errors] : problemsOf(error);
+    const missing =
+      error.name === "PayrollTableMissingError" ||
+      errors.some((row) => row.code === "TAX_RULE_MISSING" || row.code === "UNSUPPORTED_PERIOD");
     // Anything else is a defect of the part, not of the input.
-    if (!errors.length && !missing && !(error instanceof RangeError)) throw error;
+    if (!errors.length && !missing) throw error;
     return {
       error: {
         code: missing ? "UNSUPPORTED_PERIOD" : "INVALID_INPUT",
-        message: errors.length ? "入力を確かめてください" : error.message,
+        message: missing ? "この期間の表がありません" : "入力を確かめてください",
         errors,
       },
     };

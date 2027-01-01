@@ -4,6 +4,7 @@
   },
   "paymentDate": "2026-07-10",
   "worker": "employee",
+  "priorHealthStandardBonus": 0,
   "bonus": 450000,
   "coverage": {
     "health": true,

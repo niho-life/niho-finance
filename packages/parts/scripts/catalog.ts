@@ -7,7 +7,7 @@ import { zenginPart } from "../src/zengin/part";
 export interface PartExport {
   part: Part;
   /** Test files of the calculations, relative to `packages/`. */
-  tests: { dir: string; only?: readonly string[] }[];
+  tests: { dir: string; only?: readonly string[]; exclude?: readonly string[] }[];
   /** Files read by path rather than imported: rate tables and test fixtures, relative to `packages/`. */
   assets: readonly string[];
 }
@@ -31,7 +31,23 @@ export const PARTS: readonly PartExport[] = [
   },
   {
     part: reportsPart,
-    tests: [{ dir: "reports/test" }, own("reports")],
+    tests: [
+      {
+        dir: "reports/test",
+        exclude: [
+          "backup.test.ts",
+          "handover-package.test.ts",
+          "csv.test.ts",
+          "exports.test.ts",
+          "beancount.test.ts",
+          "financial-statements/hot010.test.ts",
+          "financial-statements/etax.test.ts",
+          "financial-statements/documents.test.ts",
+          "financial-statements/consumption-tax.test.ts",
+        ],
+      },
+      own("reports"),
+    ],
     assets: ["reports/test", "reports/data"],
   },
 ];

@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  addDays,
+  bookOnlyPurchase,
+  bookValueFloor,
+  isDepreciableAccount,
   ACCOUNT_KINDS,
   ACCOUNTING_METHODS,
   checkDepreciationChoice,
@@ -24,9 +28,27 @@ import {
   validateEntry,
   type CalendarDate,
   type TaxRateRule,
+  type LedgerError,
 } from "@niho-finance/ledger";
-import { date, defineOperation, text, yen, type Basis, type Part } from "../operation";
+import { InputError, date, defineOperation, text, yen, type Basis, type Part } from "../operation";
 
+const entryFields: Partial<Record<LedgerError["code"], string>> = {
+  INVALID_REVERSAL_LINK: "kind",
+  DESCRIPTION_REQUIRED: "description",
+  TOO_FEW_LINES: "lines",
+  NON_POSITIVE_AMOUNT: "amount",
+  INVALID_TAX_AMOUNT: "taxAmount",
+  TAX_AMOUNT_NOT_ALLOWED: "taxAmount",
+  UNKNOWN_ACCOUNT: "account",
+  ACCOUNT_INACTIVE: "account",
+  SEGMENT_REQUIRED: "segment",
+  OUT_OF_FISCAL_YEAR: "entryDate",
+  PERIOD_LOCKED: "entryDate",
+  FISCAL_YEAR_CLOSED: "entryDate",
+  FISCAL_YEAR_CLOSING: "kind",
+  UNBALANCED: "lines",
+  INTERNAL_UNBALANCED: "lines",
+};
 const taxCategory = z.enum(TAX_CATEGORY_CODES).describe("税区分");
 const rounding = z.enum(INVOICE_ROUNDINGS).default("truncate").describe("1 円未満の端数");
 const fiscalYear = z
@@ -121,7 +143,10 @@ const validate = defineOperation({
               code,
               message,
               ...(lineIndex === undefined ? {} : { line: lineIndex }),
-              ...(field === undefined ? {} : { field }),
+              field:
+                "entry." +
+                (lineIndex === undefined ? "" : `lines.${lineIndex}.`) +
+                (field ?? entryFields[code] ?? "lines"),
             })),
       },
     };
@@ -139,8 +164,13 @@ const tax = defineOperation({
     rounding,
   }),
   run(input) {
+    if (bookOnlyPurchase(input.taxCategoryCode))
+      throw new InputError(
+        "帳簿のみ特例の控除には金額・日付・事業者の条件の確認が必要です",
+        "taxCategoryCode",
+      );
     const rule = resolveTaxRule(input.taxCategoryCode, input.date, STANDARD_TAX_RATE_RULES);
-    if (!rule) throw new RangeError(`この税区分の税率は ${input.date} に定めがありません`);
+    if (!rule) throw new InputError("取引日の税率がありません", "date", "UNSUPPORTED_PERIOD");
     const taxAmount = (input.includesTax ? inclusiveTaxAmount : exclusiveTaxAmount)(
       input.amount,
       rule.ratePercent,
@@ -164,6 +194,7 @@ const tax = defineOperation({
   },
 });
 
+const decimal = /^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?$/;
 const invoice = defineOperation({
   name: "invoice-totals",
   title: "請求書の税率ごとの合計",
@@ -177,20 +208,20 @@ const invoice = defineOperation({
         z.strictObject({
           quantity: text
             .transform((value, context) => {
-              const parsed = parseQuantity(value);
+              const parsed = decimal.test(value) ? parseQuantity(value) : null;
               if (parsed !== null) return parsed;
               context.addIssue("数量は 0 より大きい数で、小数は 2 桁までにしてください");
               return z.NEVER;
             })
-            .describe("数量（文字。小数 2 桁まで）"),
+            .describe("数量（半角。小数 2 桁まで、カンマは 3 桁ごと）"),
           unitPrice: text
             .transform((value, context) => {
-              const parsed = parseUnitPrice(value);
+              const parsed = decimal.test(value.replace(/^-/, "")) ? parseUnitPrice(value) : null;
               if (parsed !== null) return parsed;
               context.addIssue("単価は円で、小数は 2 桁までにしてください");
               return z.NEVER;
             })
-            .describe("単価（文字。小数 2 桁まで。値引きは負）"),
+            .describe("単価（半角。小数 2 桁まで、カンマは 3 桁ごと。値引きは負）"),
           taxCategoryCode: z.enum(SALES_TAX_CATEGORY_CODES),
         }),
       )
@@ -240,17 +271,48 @@ const depreciation = defineOperation({
   }),
   run({ asset: { account, ...asset }, periods, project }) {
     if (asset.acquisitionDate < DEPRECIATION.from)
-      throw new RangeError("2012-04-01 より前に取得した資産の償却率はありません");
+      throw new InputError(
+        "取得日の償却率がありません",
+        "asset.acquisitionDate",
+        "UNSUPPORTED_PERIOD",
+      );
+    const template = findTemplateAccount(account);
+    if (!template || !isDepreciableAccount({ ...template, standardChart: true }))
+      throw new InputError("償却できる科目を選んでください", "asset.account");
+    if (asset.disposedOn && asset.disposedOn < asset.acquisitionDate)
+      throw new InputError("除却日は取得日以降にしてください", "asset.disposedOn");
     const problems = checkDepreciationChoice({
       ...asset,
       accountCode: account,
+      standardChart: true,
     });
     if (problems.length)
-      throw Object.assign(new RangeError("償却方法を確かめてください"), { errors: problems });
+      throw new InputError(problems.map((row) => ({ ...row, field: "asset." + row.field })));
     if (asset.acquisitionDate < periods[0]!.startDate)
-      throw new RangeError("会計期間は、取得した日を含む期から指定してください");
+      throw new InputError("取得日を含む期から指定してください", "periods.0.startDate");
+    periods.forEach((period, index) => {
+      const previous = periods[index - 1];
+      if (period.endDate < period.startDate)
+        throw new InputError("終了日は開始日以降にしてください", `periods.${index}.endDate`);
+      if (previous && addDays(previous.endDate, 1) !== period.startDate)
+        throw new InputError("前期の翌日から始めてください", `periods.${index}.startDate`);
+    });
+    const rows = planDepreciation(asset, periods, { project });
+    const floor = bookValueFloor(asset.method);
+    periods.forEach(({ posted }, index) => {
+      const row = rows[index];
+      if (
+        posted !== null &&
+        posted !== undefined &&
+        (posted < 0n || (posted > 0n && (!row || posted > row.opening - floor)))
+      )
+        throw new InputError(
+          "計上額は 0 円以上、期首簿価から残す簿価を引いた額までです",
+          `periods.${index}.posted`,
+        );
+    });
     return {
-      result: { rows: planDepreciation(asset, periods, { project }) },
+      result: { rows },
       basis: [DEPRECIATION],
     };
   },

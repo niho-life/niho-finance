@@ -4,7 +4,7 @@
   "lines": [
     {
       "quantity": "1.5",
-      "unitPrice": "8000",
+      "unitPrice": "8,000",
       "taxCategoryCode": "sales_10"
     },
     {

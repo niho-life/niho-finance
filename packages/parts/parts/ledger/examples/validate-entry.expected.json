@@ -9,6 +9,7 @@
     "errors": [
       {
         "code": "UNBALANCED",
+        "field": "entry.lines",
         "message": "借方合計と貸方合計が一致しません（借方 11,000 円 / 貸方 10,000 円）"
       }
     ]

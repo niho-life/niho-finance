@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { runOperation } from "../src/operation";
 import { payrollPart } from "../src/payroll/part";
 
@@ -44,5 +44,50 @@ it("names the field of a standard remuneration that is not in the table", () => 
     error: {
       errors: [{ code: "UNKNOWN_STANDARD_REMUNERATION", field: "standardRemuneration.health" }],
     },
+  });
+});
+
+describe("賞与・年末調整・社会保険", () => {
+  const salary = { pay: 3600000, socialInsurance: 500000, withheld: 80000 };
+  it("requires the prior health bonus total", () => {
+    expect(
+      runOperation(payrollPart, "bonus", {
+        insurance: monthly.insurance,
+        paymentDate: monthly.paymentDate,
+        worker: monthly.worker,
+        coverage: monthly.coverage,
+        taxColumn: monthly.taxColumn,
+        bonus: 300000,
+        previousMonth: null,
+      }),
+    ).toMatchObject({ error: { errors: [{ field: "priorHealthStandardBonus" }] } });
+  });
+  it("returns no settlement for an ineligible employee", () => {
+    expect(
+      runOperation(payrollPart, "year-end", { year: 2026, salary, taxColumn: "otsu" }),
+    ).toMatchObject({ result: { eligible: false, settlement: null } });
+  });
+  it("points inside the declaration", () => {
+    expect(
+      runOperation(payrollPart, "year-end", {
+        year: 2026,
+        salary,
+        taxColumn: "kou",
+        declaration: { insurance: { newGeneral: -1 } },
+      }),
+    ).toMatchObject({ error: { errors: [{ field: "declaration.insurance.newGeneral" }] } });
+  });
+  it("points to the person with an invalid grade", () => {
+    const person = {
+      standardRemuneration: monthly.standardRemuneration,
+      coverage: { health: true, pension: true, care: false },
+    };
+    expect(
+      runOperation(payrollPart, "office-insurance", {
+        ...monthly.insurance,
+        premiumMonth: monthly.premiumMonth,
+        people: [person, { ...person, standardRemuneration: { health: 321000, pension: 320000 } }],
+      }),
+    ).toMatchObject({ error: { errors: [{ field: "people.1.standardRemuneration.health" }] } });
   });
 });

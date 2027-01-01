@@ -85,6 +85,18 @@ export function collectSources(packagesDir: string, entries: readonly string[]):
     const edits: { start: number; end: number; text: string }[] = [];
     for (const statement of source.statements) {
       if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+      if (ts.isImportDeclaration(statement)) {
+        const clause = statement.importClause;
+        const bindings = clause?.namedBindings;
+        if (bindings && ts.isNamedImports(bindings)) {
+          if (clause?.name)
+            throw new Error(`${key}: default と名前つきの混在は扱えません (import)`);
+          if (!bindings.elements.length)
+            throw new Error(`${key}: 空の名前つき import は扱えません`);
+        }
+        if (indexes.has(path) && !clause)
+          throw new Error(`${key}: 入口の副作用 import は扱えません`);
+      }
       const specifier = statement.moduleSpecifier;
       if (!specifier || !ts.isStringLiteral(specifier)) continue;
       const target = ts.resolveModuleName(specifier.text, path, config.options, ts.sys)
@@ -102,6 +114,13 @@ export function collectSources(packagesDir: string, entries: readonly string[]):
         bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))
           ? bindings.elements
           : null;
+      if (
+        indexes.has(real) &&
+        program
+          .getSourceFile(real)
+          ?.statements.some((item) => ts.isImportDeclaration(item) && !item.importClause)
+      )
+        throw new Error(`${real}: 入口の副作用 import は扱えません`);
       if (!indexes.has(real) || !names) {
         queue.push(real);
         edits.push({

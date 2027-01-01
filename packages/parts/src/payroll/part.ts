@@ -15,6 +15,7 @@ import {
   isYearMonth,
   KENPO_BRANCHES,
   REGISTERED_TABLES,
+  PayrollInputError,
   SELF_DISABILITY_KINDS,
   socialInsurancePremiums,
   WIDOW_STATUSES,
@@ -132,7 +133,9 @@ const bonus = defineOperation({
       .nullable()
       .describe("前月の給与が無ければ null"),
     calcPeriodOver6Months: z.boolean().default(false),
-    priorHealthStandardBonus: amount.describe("同じ年度の前回までの標準賞与額（健康保険）の合計"),
+    priorHealthStandardBonus: yen.describe(
+      "同じ年度（4 月〜）の、免除された月も含めた標準賞与額の合計（前回まで）",
+    ),
   }),
   run({ insurance: settings, ...input }) {
     const { tables, socialInsurance, employmentInsurance, withholding, ...rest } = calculateBonus(
@@ -175,15 +178,22 @@ const officeInsurance = defineOperation({
     const pension = findPensionTable(premiumMonth);
     return {
       result: aggregateSocialInsurance(
-        people.map((person) =>
-          socialInsurancePremiums(
-            kenpo,
-            pension,
-            premiumMonth,
-            person.standardRemuneration,
-            person.coverage,
-          ),
-        ),
+        people.map((person, index) => {
+          try {
+            return socialInsurancePremiums(
+              kenpo,
+              pension,
+              premiumMonth,
+              person.standardRemuneration,
+              person.coverage,
+            );
+          } catch (error) {
+            if (!(error instanceof PayrollInputError)) throw error;
+            throw new PayrollInputError(
+              error.issues.map((issue) => ({ ...issue, field: `people.${index}.${issue.field}` })),
+            );
+          }
+        }),
       ),
       basis: basisOf([kenpo, pension]),
     };
@@ -260,8 +270,23 @@ const yearEnd = defineOperation({
       .default(nothing),
   }),
   run(input) {
-    const { table, ...result } = calculateYearEnd(input);
-    return { result, basis: basisOf([table]) };
+    try {
+      const { table, ...result } = calculateYearEnd(input);
+      return {
+        result: { ...result, settlement: result.eligible ? result.settlement : null },
+        basis: basisOf([table]),
+      };
+    } catch (error) {
+      if (!(error instanceof PayrollInputError)) throw error;
+      throw new PayrollInputError(
+        error.issues.map((issue) => ({
+          ...issue,
+          field: /^(year|taxColumn|salary\.)/.test(issue.field)
+            ? issue.field
+            : "declaration." + issue.field,
+        })),
+      );
+    }
   },
 });
 

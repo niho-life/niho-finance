@@ -34,9 +34,14 @@ it("refuses a name the bank cannot read", () => {
   expect(
     runOperation(zenginPart, "write-transfer", {
       ...transfer,
-      transfers: [{ recipient: { ...account, holderKana: "架空" }, amount: 1 }],
+      transfers: [
+        transfer.transfers[0],
+        { recipient: { ...account, holderKana: "架空" }, amount: 1 },
+      ],
     }),
-  ).toMatchObject({ error: { code: "INVALID_INPUT" } });
+  ).toMatchObject({
+    error: { code: "INVALID_INPUT", errors: [{ field: "transfers.1.recipient.holderKana" }] },
+  });
 });
 
 it("refuses a file that is not a statement of the 全銀 form", () => {

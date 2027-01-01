@@ -7,6 +7,7 @@ import {
   CONSUMPTION_TAX_METHODS,
   ENTRY_KINDS,
   LedgerValidationError,
+  isAccountGroupOf,
   SIDES,
   TAX_CATEGORIES,
   TAX_CATEGORY_CODES,
@@ -23,7 +24,7 @@ import {
   type ReportSource,
   type StatementRow,
 } from "@niho-finance/reports";
-import { date, defineOperation, text, yen, type Part } from "../operation";
+import { InputError, date, defineOperation, text, yen, type Part } from "../operation";
 
 const account = z.strictObject({
   code: text,
@@ -55,6 +56,10 @@ const book = z
         date,
         description: text,
         kind: z.enum(ENTRY_KINDS).default("normal"),
+        reversalOf: z
+          .strictObject({ fiscalYear: z.int().min(1), no: z.int().min(1) })
+          .optional()
+          .describe("反対仕訳の取消元"),
         lines: z.array(
           z.strictObject({
             side: z.enum(SIDES),
@@ -71,6 +76,17 @@ const book = z
   })
   .describe("帳簿");
 
+const entryFields: Partial<Record<LedgerError["code"], string>> = {
+  INVALID_REVERSAL_LINK: "reversalOf",
+  DESCRIPTION_REQUIRED: "description",
+  TOO_FEW_LINES: "lines",
+  NON_POSITIVE_AMOUNT: "amount",
+  INVALID_TAX_AMOUNT: "taxAmount",
+  TAX_AMOUNT_NOT_ALLOWED: "taxAmount",
+  UNKNOWN_ACCOUNT: "account",
+  ACCOUNT_INACTIVE: "account",
+  SEGMENT_REQUIRED: "segment",
+};
 const standardAccounts = CHART_TEMPLATE.map(({ code, name, kind, group, isCashLike }) => ({
   code,
   name,
@@ -82,7 +98,14 @@ const standardAccounts = CHART_TEMPLATE.map(({ code, name, kind, group, isCashLi
 /** The ids inside a book are the codes the caller uses. Every entry has to pass the ledger's rules. */
 function toSource(input: z.output<typeof book>): ReportSource {
   const accounts = new Map<string, ReportAccount>();
-  for (const row of input.accounts ?? standardAccounts) {
+  for (const [index, row] of (input.accounts ?? standardAccounts).entries()) {
+    if (accounts.has(row.code))
+      throw new InputError("科目コードが重複しています", `book.accounts.${index}.code`);
+    if (!isAccountGroupOf(row.kind, row.group))
+      throw new InputError(
+        "科目の種類に合う表示区分を選んでください",
+        `book.accounts.${index}.group`,
+      );
     accounts.set(row.code, {
       ...row,
       id: row.code,
@@ -91,7 +114,26 @@ function toSource(input: z.output<typeof book>): ReportSource {
       standardChart: !input.accounts,
     });
   }
-  const segments = new Set(input.segments.map((row) => row.code));
+  const segments = new Set<string>();
+  input.segments.forEach(({ code }, index) => {
+    if (segments.has(code))
+      throw new InputError("部門コードが重複しています", `book.segments.${index}.code`);
+    segments.add(code);
+  });
+  const years = new Set<number>();
+  input.fiscalYears.forEach((year, index) => {
+    const field = `book.fiscalYears.${index}`;
+    if (years.has(year.no)) throw new InputError("期の番号が重複しています", field + ".no");
+    years.add(year.no);
+    if (year.endDate < year.startDate)
+      throw new InputError("終了日は開始日以降にしてください", field + ".endDate");
+    if (
+      input.fiscalYears
+        .slice(0, index)
+        .some((other) => other.startDate <= year.endDate && year.startDate <= other.endDate)
+    )
+      throw new InputError("会計期間が重なっています", field + ".startDate");
+  });
   const errors: LedgerError[] = [];
   const fiscalYears = [...input.fiscalYears]
     .sort((a, b) => a.no - b.no)
@@ -101,10 +143,38 @@ function toSource(input: z.output<typeof book>): ReportSource {
       lockedThrough: null,
       status: "open" as const,
     }));
-  const entries = input.entries.map((entry, index) => {
+  const ids = new Map<string, string>();
+  const entryYears = input.entries.map((entry, index) => {
     const year = fiscalYears.find(
       (row) => row.startDate <= entry.date && entry.date <= row.endDate,
     );
+    if (year) {
+      const key = `${year.no}:${entry.no}`;
+      if (ids.has(key))
+        throw new InputError("同じ期の仕訳番号が重複しています", `book.entries.${index}.no`);
+      ids.set(key, String(index));
+    }
+    return year;
+  });
+  const entries = input.entries.map((entry, index) => {
+    const year = entryYears[index];
+    const ref = entry.reversalOf;
+    if (entry.kind === "reversal" && !ref)
+      throw new InputError(
+        "反対仕訳には取消元を指定してください",
+        `book.entries.${index}.reversalOf`,
+      );
+    const reversalOfId = ref ? (ids.get(`${ref.fiscalYear}:${ref.no}`) ?? null) : null;
+    if (
+      ref &&
+      (entry.kind !== "reversal" || reversalOfId === null || reversalOfId === String(index))
+    )
+      throw new InputError(
+        entry.kind === "reversal"
+          ? "取消元の仕訳を確かめてください"
+          : "取消元は反対仕訳だけに指定してください",
+        `book.entries.${index}.reversalOf`,
+      );
     const lines = entry.lines.map((line, lineIndex) => {
       if (line.segment !== undefined && !segments.has(line.segment))
         errors.push({
@@ -138,6 +208,7 @@ function toSource(input: z.output<typeof book>): ReportSource {
           entryDate: entry.date,
           description: entry.description,
           kind: entry.kind,
+          reversalOfId,
           sourceKind: "import",
           // A book without segments is added up as a whole.
           lines: lines.map((line) => ({
@@ -153,7 +224,8 @@ function toSource(input: z.output<typeof book>): ReportSource {
             ...error,
             field:
               `book.entries.${index}` +
-              (error.lineIndex === undefined ? "" : `.lines.${error.lineIndex}`),
+              (error.lineIndex === undefined ? "" : `.lines.${error.lineIndex}`) +
+              (entryFields[error.code] ? "." + entryFields[error.code] : ""),
             message: `No.${entry.no}: ${error.message}`,
           })),
         );
@@ -167,7 +239,7 @@ function toSource(input: z.output<typeof book>): ReportSource {
       kind: entry.kind,
       sourceKind: "import" as const,
       status: "posted" as const,
-      reversalOfId: null,
+      reversalOfId,
       replacedById: null,
       voidReason: null,
       lines,
@@ -211,12 +283,15 @@ function periodOf(
   },
 ): ReportPeriod {
   const year = source.fiscalYears.find((row) => row.no === input.fiscalYear);
-  if (!year) throw new RangeError(`第 ${input.fiscalYear} 期が fiscalYears にありません`);
+  if (!year) throw new InputError("会計期間がありません", "fiscalYear");
   const { from = year.startDate, to = year.endDate, segment } = input;
   if (from > to || from < year.startDate || to > year.endDate)
-    throw new RangeError("from と to は、会計期間の中で、順に指定してください");
+    throw new InputError(
+      "会計期間内の日付を順に指定してください",
+      from < year.startDate || from > year.endDate ? "from" : "to",
+    );
   if (segment !== undefined && !source.segments.some((row) => row.id === segment))
-    throw new RangeError(`部門「${segment}」は segments にありません`);
+    throw new InputError("部門がありません", "segment");
   return resolveReportPeriod(
     { fy: year.no, period: "custom", from, to, segment: segment ?? null },
     source.fiscalYears,
@@ -263,7 +338,7 @@ const generalLedger = defineOperation({
     const source = toSource(input.book);
     const period = periodOf(source, input);
     if (!source.accounts.some((row) => row.id === input.account))
-      throw new RangeError(`勘定科目「${input.account}」がありません`);
+      throw new InputError("勘定科目がありません", "account");
     const report = buildGeneralLedger(source, period, { accountId: input.account });
     return {
       result: {

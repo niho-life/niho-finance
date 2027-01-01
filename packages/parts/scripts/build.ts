@@ -17,7 +17,8 @@ import {
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build, type BuildOptions } from "esbuild";
+import type { BuildOptions } from "esbuild";
+import { bundle, checkPure } from "./bundle.mjs";
 import prettier from "prettier";
 import type { Basis } from "../src/operation";
 import { PARTS, type PartExport } from "./catalog";
@@ -30,12 +31,9 @@ const require = createRequire(import.meta.url);
 /** Only for changing a part: what runs has no dependency. */
 const TOOLS = ["@types/node", "esbuild", "typescript", "vitest"];
 /**
- * Node modules a calculation may use. None reads a file, the network or the environment. (`module`:
- * fflate looks up a worker with it, for functions no part calls.)
+ * Node modules a calculation may use. None reads a file, the network or the environment.
  */
 const PURE_MODULES = new Set(["buffer", "crypto", "module", "stream", "string_decoder"]);
-const IMPURE = /\bprocess\.env\b|(?<![.\w])fetch\(|\bnew Date\(\)|\bDate\.now\(|\bMath\.random\(/;
-
 const manifestOf = (name: string) => {
   const path = join(root, "node_modules", name, "package.json");
   return JSON.parse(readFileSync(path, "utf8")) as {
@@ -64,10 +62,11 @@ async function exportPart({ part, tests, assets }: PartExport) {
   };
 
   const home = `parts/src/${part.name}`;
-  const testFiles = tests.flatMap(({ dir, only }) =>
+  const testFiles = tests.flatMap(({ dir, only, exclude }) =>
     listFiles(join(packagesDir, dir)).filter(
       (path) =>
         path.endsWith(".test.ts") &&
+        !exclude?.includes(relative(join(packagesDir, dir), path)) &&
         (!only || only.includes(relative(join(packagesDir, dir), path))),
     ),
   );
@@ -75,11 +74,7 @@ async function exportPart({ part, tests, assets }: PartExport) {
     packagesDir,
     ["index.ts", "cli.ts"].map((file) => join(packagesDir, home, file)),
   );
-  for (const [path, content] of shipped.files) {
-    const line = content.split("\n").findIndex((text) => IMPURE.test(text));
-    if (line >= 0)
-      throw new Error(`${path}:${line + 1} reads the environment, the time or the net`);
-  }
+  for (const [path, content] of shipped.files) checkPure(path, content);
   const all = collectSources(packagesDir, [
     ...testFiles,
     ...["index.ts", "cli.ts"].map((file) => join(packagesDir, home, file)),
@@ -184,23 +179,25 @@ async function exportPart({ part, tests, assets }: PartExport) {
   // The bundle names the packages by path: the same path as in the buyer's own rebuild.
   const modules = join(out, "node_modules");
   symlinkSync(join(root, "node_modules"), modules);
-  const bundle = await build({ ...options, absWorkingDir: out, metafile: true }).finally(() =>
-    unlinkSync(modules),
-  );
+  const built = await bundle({ ...options, absWorkingDir: out }).finally(() => unlinkSync(modules));
+  for (const file of built.outputFiles) writeFileSync(file.path, file.contents);
   const bundled = new Set<string>();
-  for (const [path, input] of Object.entries(bundle.metafile.inputs)) {
+  for (const [path, input] of Object.entries(built.metafile.inputs)) {
     const [, name] = /node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(path) ?? [];
     if (name) bundled.add(name);
     for (const { path: module, external } of input.imports)
       if (external && !PURE_MODULES.has(module.replace(/^node:/, "")))
         throw new Error(`${path} uses ${module}`);
   }
+  cpSync(join(packagesDir, "parts/scripts/bundle.mjs"), join(out, "bundle.mjs"));
   write(
     "build.mjs",
     `// source/ を直したら npm run build で index.js・cli.js・types/ を作り直す.
-import { build } from "esbuild";
+import { writeFileSync } from "node:fs";
+import { bundle } from "./bundle.mjs";
 
-await build(${JSON.stringify(options, null, 2)});
+const result = await bundle(${JSON.stringify(options, null, 2)});
+for (const file of result.outputFiles) writeFileSync(file.path, file.contents);
 `,
   );
   execFileSync(
