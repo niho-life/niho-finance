@@ -15,6 +15,7 @@ import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
+import { PayableUploader } from "./payable-uploader";
 import { PayableForm, type PayableFormModel } from "../_components/payable-form";
 
 export const metadata: Metadata = { title: "支払予定を登録" };
@@ -85,15 +86,27 @@ function ChosenDocument({
 }
 
 /** 候補 (25 §7.1): 要対応の証憑か受領した請求書で、支払の登録がないもの, newest first. */
-function Candidates({ options, backHref }: { options: PayableFormOptions; backHref?: string }) {
+function Candidates({
+  options,
+  backHref,
+  books,
+}: {
+  options: PayableFormOptions;
+  backHref?: string;
+  books: boolean;
+}) {
   if (options.candidates.length === 0) {
     return (
       <EmptyState
         title="登録できる証憑がありません"
         action={
-          <ButtonLink href="/documents" size="sm">
-            証憑を開く
-          </ButtonLink>
+          books ? (
+            <ButtonLink href="/documents" size="sm">
+              証憑を開く
+            </ButtonLink>
+          ) : (
+            <PayableUploader />
+          )
         }
       />
     );
@@ -143,13 +156,19 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
   const origin = actionReturn(query.actionReturn);
   const documentId = param(query.document);
   const prisma = await db();
+  const { books, segments } = await loadCompanyFeatures();
   const options = await loadPayableFormOptions(prisma, { documentId });
   if (documentId && !options.document) notFound();
   const { document, values } = options;
 
   let body;
   if (!document) {
-    body = <Candidates options={options} backHref={origin?.back.href} />;
+    body = (
+      <>
+        <Candidates options={options} backHref={origin?.back.href} books={books} />
+        {!books && options.candidates.length > 0 ? <PayableUploader /> : null}
+      </>
+    );
   } else if (document.problem || !values) {
     body = (
       <>
@@ -179,7 +198,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
       partners: options.partners,
       accounts: options.accounts,
       taxCategories: options.taxCategories,
-      segments: (await loadCompanyFeatures()).segments ? options.segments : [],
+      segments: segments ? options.segments : [],
       wallets: options.wallets.map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) })),
       fiscalYears: options.fiscalYears,
       taxRules: options.taxRules,

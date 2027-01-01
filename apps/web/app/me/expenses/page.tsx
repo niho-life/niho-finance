@@ -81,7 +81,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   const claimAction = selfExpenseClaimAction({
     employeeKind: linkedEmployee?.kind,
     role: user.role,
-    ownerWalletId: ownerWallet?.id ?? null,
+    ownerWalletId: features.books ? (ownerWallet?.id ?? null) : null,
   });
   if (
     (reportId && !report) ||

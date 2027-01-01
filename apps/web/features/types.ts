@@ -10,6 +10,9 @@ import type {
   todayInJapan,
   getCompanyFeatures,
   getCompany,
+  getPartner,
+  getPartnerDirectory,
+  loadReportSource,
 } from "@niho-finance/db";
 import type { NavItem, NavFeatures, MoreGroup, MoreItem } from "@/components/app-shell/nav-paths";
 import type { loadActions } from "@/lib/actions";
@@ -24,7 +27,19 @@ type SearchPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
+export type PartnerBookProps = {
+  source: Awaited<ReturnType<typeof loadReportSource>>;
+  directory: NonNullable<
+    Awaited<ReturnType<typeof getPartnerDirectory>>
+  >;
+  partner: NonNullable<Awaited<ReturnType<typeof getPartner>>>;
+};
+
 export interface Feature {
+  partnerBookDetails?: (
+    props: PartnerBookProps,
+  ) => Promise<{ before: ReactNode; after: ReactNode }>;
+  PaymentsPage?: ComponentType<SearchPageProps>;
   supplierDocuments?: {
     SupplierDocumentsPage: ComponentType<{
       type: "purchase-order" | "payment-notice";
@@ -38,6 +53,7 @@ export interface Feature {
     >;
   };
   hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
+  notificationPaths?: readonly string[];
   routes?: readonly string[];
   actionCategories?: readonly ActionFilter[];
   companyBookSettings?: (

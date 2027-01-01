@@ -218,7 +218,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           href={(target) => actionHref({ ...query, item: "", page: target })}
         />
       ) : null}
-      {query.category === "waiting" && waiting.length ? (
+      {books && query.category === "waiting" && waiting.length ? (
         <Link
           className="mt-3 inline-block text-[13px] font-semibold text-muted underline underline-offset-4"
           href="/expenses/waiting"
@@ -226,7 +226,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           待機中の照合・取消を開く
         </Link>
       ) : null}
-      {hasStatements(rows) ? (
+      {books && hasStatements(rows) ? (
         <Link
           className="mt-3 ml-auto block w-fit text-[13px] font-semibold text-muted underline underline-offset-4"
           href="/actions/statements"

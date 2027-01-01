@@ -25,6 +25,7 @@ const hasLeaveApprovals = cache(async () => {
 });
 
 export const attendance: Feature = {
+  notificationPaths: ["/me/attendance", "/me/attendance/corrections", "/me/leave"],
   routes: ["(app)/employees", "(app)/attendance", "(app)/leave", "me/attendance", "me/leave"],
   nav: {
     ...workforceNav,

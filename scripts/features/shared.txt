@@ -6,9 +6,13 @@ apps/web/app/(app)/documents/_components/discard-document.tsx
 apps/web/app/(app)/documents/_components/uploader.tsx
 apps/web/app/(app)/documents/actions.ts
 apps/web/app/(app)/entries/_components/form-kit.tsx
+apps/web/app/(app)/expenses/_lib/queue.ts
 apps/web/app/(app)/invoices/_lib/evidence.ts
 apps/web/app/(app)/invoices/_lib/mail-draft.ts
 apps/web/app/(app)/invoices/write.ts
+apps/web/app/(app)/payables/_lib/transfer-groups.ts
+apps/web/app/(app)/payables/transfers/actions.ts
+apps/web/app/(app)/payables/transfers/selection.tsx
 apps/web/app/(app)/settings/feature-settings.ts
 apps/web/app/(app)/settings/features/actions.ts
 apps/web/app/(app)/settings/features/feature-list.tsx
@@ -23,6 +27,7 @@ apps/web/components/app-shell/section-tab-links.tsx
 apps/web/components/settings/action-button.tsx
 apps/web/components/settings/company-form.tsx
 apps/web/components/settings/inline.tsx
+apps/web/components/ui/auto-submit-select.tsx
 apps/web/components/ui/button.tsx
 apps/web/components/ui/confirm-dialog.tsx
 apps/web/components/ui/empty-state.tsx
@@ -95,6 +100,7 @@ packages/api/src/operation.ts
 packages/api/src/operations/books.ts
 packages/api/src/operations/employees.ts
 packages/api/src/resources.ts
+packages/db/src/api-usage.ts
 packages/db/src/attendance-closing.ts
 packages/db/src/attendance-review.ts
 packages/db/src/audit-filter.ts
@@ -128,6 +134,7 @@ packages/db/src/employees.ts
 packages/db/src/env.ts
 packages/db/src/errors.ts
 packages/db/src/expense-approver.ts
+packages/db/src/expense-category.ts
 packages/db/src/expense-report-history.ts
 packages/db/src/export-log.ts
 packages/db/src/external-references.ts
@@ -138,11 +145,15 @@ packages/db/src/invoice-pdfs.ts
 packages/db/src/notifications.ts
 packages/db/src/own-backup.ts
 packages/db/src/paid-leave-records.ts
+packages/db/src/partner-directory.ts
 packages/db/src/payroll-absences.ts
 packages/db/src/payroll-privacy.ts
 packages/db/src/prisma.ts
+packages/db/src/reading.ts
+packages/db/src/registry-check.ts
 packages/db/src/rule-json.ts
 packages/db/src/schema-fields.ts
+packages/db/src/schemas/reading.ts
 packages/db/src/settings-read.ts
 packages/db/src/setup.ts
 packages/db/src/sign-in-sessions.ts
@@ -155,7 +166,9 @@ packages/db/src/workdays.ts
 packages/db/src/year-end-labels.ts
 packages/importers/src/nta/client.ts
 packages/importers/src/nta/config.ts
+packages/importers/src/nta/errors.ts
 packages/importers/src/nta/fixture.ts
+packages/importers/src/nta/parse.ts
 packages/ledger/src/brand.ts
 packages/ledger/src/chart-template.ts
 packages/ledger/src/csv-content.ts
@@ -193,5 +206,8 @@ packages/payroll/src/table-versions.ts
 packages/payroll/src/workday.ts
 packages/reader/src/anthropic.ts
 packages/reader/src/config.ts
+packages/reader/src/pricing.ts
 packages/reader/src/recorded.ts
+packages/reader/src/tax-estimate.ts
+packages/reader/src/validate.ts
 packages/reports/src/csv.ts

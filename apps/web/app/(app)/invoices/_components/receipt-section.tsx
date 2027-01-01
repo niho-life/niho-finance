@@ -9,6 +9,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import Link from "next/link";
+import { useBooks } from "@/components/app-shell/books-context";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
 import { ReceiptStampInfo } from "@/components/documents/receipt-stamp-info";
@@ -376,6 +377,7 @@ export function ReceiptSection({
   model: ReceiptSectionModel;
   showCreate?: boolean;
 }) {
+  const books = useBooks();
   const { current } = model;
   return (
     <section aria-labelledby="invoice-receipt" className="mt-8">
@@ -409,7 +411,11 @@ export function ReceiptSection({
             <p className="text-[13px] text-muted">
               控えを証憑に保存しました（
               <Link
-                href={`/documents/${current.pdfDocumentId}`}
+                href={
+                  books
+                    ? `/documents/${current.pdfDocumentId}`
+                    : `/api/documents/${current.pdfDocumentId}/file`
+                }
                 className="font-bold underline underline-offset-4"
               >
                 証憑を開く

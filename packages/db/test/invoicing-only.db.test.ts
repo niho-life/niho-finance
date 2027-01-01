@@ -33,7 +33,7 @@ vi.mock("../src/features", () => ({
 
 it.skipIf(!hasTestDatabase)("請求だけで見積から混合税率の請求・入金・領収書・仕訳を扱う", () =>
   withFeatureDatabase("invoicing_only", async (db) => {
-    const registration = "T9999999999999";
+    const registration = `T${"9".repeat(13)}`;
     await registerCompany(db, registration);
     const wallet = await setupAccounting(db);
     expect(await getCompanyFeatures(db)).toMatchObject({

@@ -907,7 +907,7 @@ export function PayableForm({
           {pending ? "登録中…" : "支払予定を登録"}
         </Button>
         <Link
-          href="/payables"
+          href={books ? "/payables" : "/expenses?queue=due"}
           className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
         >
           キャンセル

@@ -1,4 +1,5 @@
 import { listEmployees, loadPriorPay, loadPriorPayPeople, todayInJapan } from "@niho-finance/db";
+import { features as declarations } from "@/features";
 import { redirect } from "next/navigation";
 import { requirePageRole } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
@@ -16,7 +17,8 @@ export default async function PriorPayPage({
 }) {
   await requirePageRole("payroll");
   const prisma = await db();
-  if (!(await loadCompanyFeatures()).payroll) redirect("/settings/features");
+  const { payroll } = await loadCompanyFeatures();
+  if (!payroll) redirect("/settings/features");
   const { employee: id } = await searchParams;
   const person = id ? (await listEmployees(prisma)).find((e) => e.id === id) : undefined;
   if (!person) {
@@ -25,7 +27,11 @@ export default async function PriorPayPage({
         <PayrollHeader
           section="settings"
           title="導入前の給与"
-          back={{ href: "/settings/handover", label: "引き継ぎ" }}
+          back={
+            declarations.some((feature) => feature.bookSetup)
+              ? { href: "/settings/handover", label: "引き継ぎ" }
+              : { href: "/payroll/settings", label: "設定" }
+          }
         />
         <div className="space-y-8">
           <PriorPayImport />

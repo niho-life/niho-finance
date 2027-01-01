@@ -19,10 +19,13 @@ const SECTIONS = [
 ] as const;
 
 export const payroll: Feature = {
+  notificationPaths: ["/me/payslips", "/me/payslips/terms", "/me/year-end", "/me/onboarding"],
   routes: [
     "(app)/employees",
     "(app)/payroll",
     "(app)/payables/transfers",
+    "me/onboarding",
+    "api/documents/upload",
     "me/payslips",
     "me/year-end",
   ],

@@ -17,7 +17,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PayrollHeader } from "../../_components/payroll-header";
 import { PayrollPeriod } from "../../_components/payroll-period";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { walletLabel } from "@/lib/format";
 import { attemptPayroll } from "../../_lib/errors";
 import { coverageNotes, loadRunPreview } from "../../_lib/views";
@@ -164,6 +164,7 @@ export default async function NewPayrollRunPage({
     <>
       {header}
       <RunForm
+        attendanceEnabled={(await loadCompanyFeatures()).attendance}
         payMonth={draft.payMonth}
         payMonthLabel={yearMonthLabel(draft.payMonth)}
         employees={employees}

@@ -98,6 +98,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
  * latest calculation showed (its table versions and totals).
  */
 export function RunForm({
+  attendanceEnabled = true,
   payMonth,
   payMonthLabel,
   employees,
@@ -111,6 +112,7 @@ export function RunForm({
   savedRevision,
   initialPreview,
 }: {
+  attendanceEnabled?: boolean;
   payMonth: string;
   /** 「2026 年 12 月」 */
   payMonthLabel: string;
@@ -784,7 +786,7 @@ export function RunForm({
         <div className="flex flex-wrap items-start gap-3">
           {employees.some(({ kind }) => kind === "employee") ? (
             <>
-              {attendance?.unclosed.length ? (
+              {attendanceEnabled && attendance?.unclosed.length ? (
                 <ButtonLink
                   href={`/attendance?month=${attendance.month}`}
                   variant="primary"
@@ -1238,7 +1240,7 @@ export function RunForm({
         {view ? (
           <div className="flex flex-col gap-2">
             <p className="text-sm font-bold">
-              {attendance?.unclosed.length ? (
+              {attendanceEnabled && attendance?.unclosed.length ? (
                 <span className="block text-danger">
                   勤怠が未締めの人 {attendance.unclosed.length} 人
                 </span>

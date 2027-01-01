@@ -161,7 +161,26 @@ export function sources(features: readonly string[]) {
   const rewritten = new Map<string, string>();
   for (const file of files) {
     const name = relative(root, file);
-    if (registries.includes(name)) rewritten.set(name, registry(read(file), features));
+    if (name === "ops/job-schedules.tsv") {
+      const jobs = new Set([
+        "tick",
+        "backup",
+        "notifications",
+        "webhooks",
+        "integration-responses",
+      ]);
+      if (features.includes("expenses")) jobs.add("evidence-staging");
+      if (features.includes("invoicing")) jobs.add("invoice-pdfs");
+      if (files.has(join(root, "apps/web/app/api/jobs/read-document/route.ts")))
+        jobs.add("read-document");
+      rewritten.set(
+        name,
+        read(file)
+          .split("\n")
+          .filter((line, index) => !index || !line || jobs.has(line.split("\t")[0]!))
+          .join("\n"),
+      );
+    } else if (registries.includes(name)) rewritten.set(name, registry(read(file), features));
     else if (name === "apps/web/samples/own/server.ts" || name === "apps/web/samples/own/web.tsx")
       rewritten.set(
         name,

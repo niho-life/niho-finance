@@ -7,6 +7,7 @@ import {
   CSV_CONTENT_TYPES,
   type ReportSource,
 } from "@niho-finance/reports";
+import { features } from "./features";
 import { effectiveBooks } from "./company-features";
 import { appendAuditLog, type Db } from "./audit";
 import { SettingsError } from "./errors";
@@ -125,6 +126,7 @@ export async function loadJournalExports(db: Db, visibility: PayrollVisibility, 
       excluded.set(format, new Set(exportRows(source, ids, format, new Map()).excludedIds));
     }
   }
+  const installed = new Set(features.flatMap((feature) => feature.keys ?? []));
   const entries = records.map((entry) => {
     const original = entry.reversalOf ?? entry;
     const invoice =
@@ -162,7 +164,17 @@ export async function loadJournalExports(db: Db, visibility: PayrollVisibility, 
         yayoi: excluded.get("yayoi")?.has(entry.id) ? unsupportedTax : null,
       },
       description: labels.get(entry.id) ?? entry.description,
-      href,
+      href:
+        !href ||
+        features.some((feature) => feature.statements) ||
+        (href.startsWith("/payroll") && installed.has("payroll")) ||
+        (href.startsWith("/sales/") && installed.has("invoicing")) ||
+        (href.startsWith("/invoices/") && installed.has("invoicing")) ||
+        (href.startsWith("/payables/") && installed.has("payables")) ||
+        (href.startsWith("/me/expenses/") && installed.has("expenseRequests")) ||
+        (href === "/expenses" && installed.has("expenseRequests"))
+          ? href
+          : null,
       amount:
         payroll && !visibility.payrollDetail
           ? null

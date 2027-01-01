@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -131,7 +131,7 @@ function report() {
   console.table(table);
 }
 
-function http(path, headers = {}, body) {
+function http(path, headers = {}, body, method = body === undefined ? "GET" : "POST") {
   return new Promise((resolve, reject) => {
     const req = request(
       {
@@ -139,7 +139,7 @@ function http(path, headers = {}, body) {
         port: 443,
         servername: site,
         ca: read(".caddy/caddy/pki/authorities/local/root.crt"),
-        method: body === undefined ? "GET" : "POST",
+        method,
         path,
         headers: { host: site, ...headers },
         timeout: 20000,
@@ -152,6 +152,7 @@ function http(path, headers = {}, body) {
           resolve({
             status: res.statusCode,
             headers: res.headers,
+            bytes: Buffer.concat(chunks),
             text: Buffer.concat(chunks).toString(),
           }),
         );
@@ -393,6 +394,49 @@ async function rejectMissingSettings() {
   assert.equal(compose("ps", "-q"), "");
 }
 
+async function checkEvidence(cookie) {
+  const bytes = Buffer.from("date,amount\n2026-12-01,1000\n");
+  const file = {
+    originalName: "sample.csv",
+    source: "upload",
+    mime: "text/csv",
+    byteSize: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  const post = async (path, body) => {
+    const result = await http(
+      path,
+      { cookie, origin, "content-type": "application/json" },
+      JSON.stringify(body),
+    );
+    assert.equal(result.status, 200, path);
+    return JSON.parse(result.text);
+  };
+  const upload = await post("/api/documents/prepare", file);
+  assert.equal(upload.kind, "upload");
+  assert.equal(upload.method, "PUT");
+  const target = new URL(upload.url, origin);
+  assert.equal(target.origin, origin);
+  assert.equal(target.pathname, "/api/documents/upload");
+  const sent = await http(
+    target.pathname + target.search,
+    { cookie, origin, ...upload.headers },
+    bytes,
+    upload.method,
+  );
+  assert.equal(sent.status, 200, "upload");
+  const saved = await post("/api/documents/complete", {
+    ...file,
+    key: upload.key,
+    mime: upload.mime,
+  });
+  assert.equal(saved.duplicate, false);
+  assert.ok(saved.documentId);
+  const result = await http(`/api/documents/${saved.documentId}/file`, { cookie });
+  assert.equal(result.status, 200, "file");
+  assert.deepEqual(result.bytes, bytes);
+}
+
 async function verify() {
   const setup = [
     "run",
@@ -417,7 +461,7 @@ async function verify() {
   if (feature !== "attendance") {
     await build();
     await ready();
-    fixture(`
+    const invoiceId = fixture(`
       await db.registerFirstOwner(book, options.actor, options);
       const company = await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
       const today = db.todayInJapan();
@@ -425,9 +469,32 @@ async function verify() {
       await book.$transaction(tx => db.ensureFiscalYears(tx, today));
       await db.bootstrapStandardData(book, options);
       await db.skipSetupStep(book, "wallets", options);
+      ${
+        feature === "invoicing"
+          ? `
+        const partner = await db.createPartner(book, { name: "架空取引先", kind: "customer" }, options);
+        const draft = await db.createInvoiceDraft(book, {
+          partnerId: partner.id, docType: "quote", title: "架空の品物", issueDate: today, pricesIncludeTax: false,
+          lines: [{ name: "品物", quantity: "1", unitPrice: "1000", taxCategoryCode: "sales_10" }],
+        }, options);
+        console.log(draft.id);
+      `
+          : ""
+      }
     `);
-    const html = await page(start, await login(owner));
+    const cookie = await login(owner);
+    const html = await page(start, cookie);
     assert.ok(html.includes("<title>" + title), "Unexpected page: " + start);
+    if (feature === "expenses") {
+      await checkEvidence(cookie);
+    } else if (feature === "invoicing") {
+      const result = await http(`/invoices/${invoiceId}/pdf`, { cookie });
+      assert.equal(result.status, 200, "invoice PDF");
+      assert.match(result.headers["content-type"], /^application\/pdf/);
+      assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
+    } else {
+      assert.match(await page("/payroll/employees", cookie), /<title>従業員/);
+    }
     tick();
     return;
   }

@@ -1,3 +1,4 @@
+import { features } from "./features";
 import { createHash } from "node:crypto";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
@@ -228,7 +229,12 @@ function message(kind: Category, count: number, overdue: number, books: boolean)
         path: deadlinePath(books),
       };
     case "deposit":
-      return { subject: `入金が ${count} 件あります`, path: "/sales" };
+      return {
+        subject: `入金が ${count} 件あります`,
+        path: features.some((feature) => feature.keys?.includes("invoicing"))
+          ? "/sales"
+          : "/actions",
+      };
     case "failure":
       return { subject: `処理の失敗が ${count} 件あります`, path: "/actions" };
   }

@@ -172,7 +172,11 @@ function Bands({
       <Band key="pdf">
         発行した PDF を証憑に保存しました（
         <Link
-          href={`/documents/${detail.pdfDocumentId}`}
+          href={
+            books
+              ? `/documents/${detail.pdfDocumentId}`
+              : `/api/documents/${detail.pdfDocumentId}/file`
+          }
           className="font-bold underline underline-offset-4"
         >
           証憑を開く
@@ -314,7 +318,7 @@ export default async function InvoiceDetailPage({
   const origin = actionReturn(query.actionReturn);
   const requestedList = listContext(query.list);
   const prisma = await db();
-  const { books } = await loadCompanyFeatures();
+  const { books, payables } = await loadCompanyFeatures();
   const today = todayInJapan();
   const detail = await getInvoiceDetail(prisma, id, { today });
   if (!detail) notFound();
@@ -721,7 +725,8 @@ export default async function InvoiceDetailPage({
           </ul>
         </section>
       ) : null}
-      {detail.supplierDetails?.kind === "notice" ? (
+      {detail.supplierDetails?.kind === "notice" &&
+      (books || (detail.supplierDetails.source.kind !== "manual" && payables)) ? (
         <p className="mt-5 text-sm">
           <Link
             href={

@@ -1,3 +1,4 @@
+import { partnerBookDetails } from "@/app/(app)/settings/partners/[id]/books";
 import { postOpeningEntries, previewOpeningEntries } from "@niho-finance/db";
 import { BookSetupContent } from "@/app/setup/book-setup";
 import { DepositList } from "@/app/(app)/receivables/deposit-list";
@@ -112,6 +113,7 @@ async function runHandler(
 }
 
 export const books: Feature = {
+  partnerBookDetails,
   actionDetails: BooksActions,
   DepositEvidence,
   nav: booksNav,

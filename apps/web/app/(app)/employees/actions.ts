@@ -7,6 +7,7 @@ import {
   saveDirectoryEmployee,
   SettingsError,
 } from "@niho-finance/db";
+import { features } from "@/features";
 import { revalidatePath } from "next/cache";
 import { attempt, formValues } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
@@ -33,8 +34,10 @@ async function bytes(form: FormData) {
 
 function refresh() {
   revalidatePath("/employees");
-  revalidatePath("/attendance");
-  revalidatePath("/leave");
+  if (features.some((feature) => feature.hasAttendanceApprovals)) {
+    revalidatePath("/attendance");
+    revalidatePath("/leave");
+  }
   revalidatePath("/settings/users");
 }
 

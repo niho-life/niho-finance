@@ -3,8 +3,10 @@ import { relative, resolve } from "node:path";
 import { closure, registries } from "./graph.ts";
 import { entries, names, root, selectedFeatures } from "./entries.ts";
 
+import { checkPaths, unusedExceptions } from "./paths.ts";
 import { prepare, inventory } from "./build.ts";
-if (readFileSync(inventory, "utf8") !== prepare(["attendance"]).inventory)
+const attendance = prepare(["attendance"]);
+if (readFileSync(inventory, "utf8") !== attendance.inventory)
   throw new Error("Run npm run features:build -- attendance");
 const declared = registries.flatMap((file) =>
   [
@@ -23,8 +25,14 @@ const shared = new Set(
     .trim()
     .split("\n"),
 );
+const used = new Set<string>();
 for (const name of names) {
   const selected = selectedFeatures([name]);
+  const plan = name === "attendance" ? attendance : prepare([name]);
+  for (const error of checkPaths(plan, used)) {
+    console.error(name, error);
+    process.exitCode = 1;
+  }
   const graph = closure(entries(selected), { features: selected });
   const own = closure(roots, { features: selected });
   const excluded = declared.filter((feature) => !selected.includes(feature));
@@ -46,4 +54,8 @@ for (const name of names) {
     console.error(name, "exceeded line limit", limits[name]);
     process.exitCode = 1;
   }
+}
+for (const key of unusedExceptions(used)) {
+  console.error("Unused path exception:", key);
+  process.exitCode = 1;
 }

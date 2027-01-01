@@ -39,7 +39,10 @@ async function runHandler(
   context: JobContext,
   principal: string,
 ): Promise<JobSummary> {
-  for (const feature of [...features, externalApi]) {
+  // The full version's books handler also covers timestamps.
+  const books = features.find((feature) => feature.bookSetup);
+  for (const feature of [books, ...features.filter((feature) => feature !== books), externalApi]) {
+    if (!feature) continue;
     const result = await feature.runHandler?.(route, context, principal);
     if (result) return result;
   }

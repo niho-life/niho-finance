@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
+import { features } from "@/features";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { TransferSelection, TransferToggle } from "./selection";
 
@@ -16,7 +17,7 @@ export default async function PayrollTransferPage({
   const kind = params.bonus === "1" ? "bonus" : "payroll";
   if (!runId) {
     await authorize("accountant", { registerFirstOwner: false });
-    redirect("/expenses?queue=due");
+    redirect(features.some((feature) => feature.PaymentsPage) ? "/expenses?queue=due" : "/payroll");
   }
   await authorize("payroll", { registerFirstOwner: false });
   if (!/^[A-Z0-9]{26}$/.test(runId)) notFound();

@@ -54,7 +54,7 @@ export function notificationMessage(
   const count = resources.length;
   const onboarding = kind === "onboarding_requested" || kind === "onboarding_returned";
   const attendance = kind.startsWith("attendance_correction_");
-  const base = kind.startsWith("leave_request_")
+  const target = kind.startsWith("leave_request_")
     ? "/me/leave"
     : attendance
       ? count === 1
@@ -81,6 +81,13 @@ export function notificationMessage(
                         : kind === "comment_received"
                           ? "/actions"
                           : "/me/expenses";
+  const base =
+    target === "/me" ||
+    target === "/actions" ||
+    target === "/me/profile" ||
+    features.some((feature) => feature.notificationPaths?.includes(target))
+      ? target
+      : "/me";
   const single = resources[0];
   const scoped =
     (base === "/me/expenses" ||
@@ -94,7 +101,10 @@ export function notificationMessage(
     single !== null &&
     single !== undefined;
   const detail = scoped ? `/${encodeURIComponent(single)}` : "";
-  const url = new URL(paymentRequest && !scoped ? "/me/expenses" : base + detail, appUrl);
+  const url = new URL(
+    base === "/me/payment-requests" && !scoped ? "/me/expenses" : base + detail,
+    appUrl,
+  );
   return {
     subject: `${SUBJECTS[kind]}が ${count} 件あります`,
     text: onboarding

@@ -1,6 +1,6 @@
 "use client";
 
-import { BillingFields } from "../../invoices/settings/billing-settings-form";
+import { BillingFields } from "../../invoices/settings/billing-fields";
 import type { getPartnerDirectory } from "@niho-finance/db";
 import { FEE_WITHHOLDING_KINDS, FEE_WITHHOLDING_LABELS } from "@niho-finance/ledger";
 import { cloneElement, useId, useState, useTransition, type ReactElement } from "react";

@@ -1,3 +1,4 @@
+import { features } from "@/features";
 import Link from "next/link";
 import { loadCompanyFeatures } from "@/lib/data";
 
@@ -16,7 +17,7 @@ export async function ExpenseDocumentTabs({ active }: { active: (typeof TABS)[nu
   const tabs = expenseDocumentTabs(
     active,
     active !== "payments" || (await loadCompanyFeatures()).payables,
-  );
+  ).filter(([key]) => key !== "payments" || features.some((feature) => feature.PaymentsPage));
   if (!tabs.length) return null;
   return (
     <nav aria-label="経費・支払の種類" className="mb-4 flex flex-wrap border-b border-border">

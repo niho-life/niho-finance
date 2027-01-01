@@ -120,7 +120,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           })
         : null,
       type === "recurring" ? listRecurringInvoices(prisma, { today }) : null,
-      query.registered
+      books && query.registered
         ? getManualOpenTrade(prisma, query.registered).then((row) => (row?.voidedAt ? null : row))
         : null,
       type === "receipt"
@@ -136,7 +136,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             orderBy: [{ issueDate: "desc" }, { id: "desc" }],
           })
         : [],
-      type === "receipt" ? listSaleReceiptCandidates(prisma, today) : [],
+      books && type === "receipt" ? listSaleReceiptCandidates(prisma, today) : [],
     ]);
   const matchingRecurring = (recurring?.rows ?? []).filter((row) => {
     if (partner && row.partnerId !== partner) return false;
@@ -248,7 +248,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           </Link>
         ))}
       </nav>
-      {registered?.direction === "receivable" ? (
+      {books && registered?.direction === "receivable" ? (
         <p role="status" className="mb-3 text-sm">
           入金予定を記録しました{" "}
           <Link
