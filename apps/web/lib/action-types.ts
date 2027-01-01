@@ -37,5 +37,18 @@ export function formLevelErrors(
   return [...new Set(messages)];
 }
 
+/** What is left of an error once `fields` were corrected; `null` when nothing is. */
+export function withoutFieldErrors(
+  error: ActionError | null,
+  fields: readonly string[],
+): ActionError | null {
+  if (!error || !fields.some((field) => field in error.fieldErrors)) return error;
+  const fieldErrors = Object.fromEntries(
+    Object.entries(error.fieldErrors).filter(([field]) => !fields.includes(field)),
+  );
+  if (!error.formError && Object.keys(fieldErrors).length === 0) return null;
+  return { ...error, fieldErrors };
+}
+
 /** The edited fields of a row after a save, as the inputs show them. */
 export type RowValues = Record<string, string | boolean>;
