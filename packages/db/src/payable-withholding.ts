@@ -72,16 +72,24 @@ export function payableFeePlan(
 
 export type PayableFeePlan = NonNullable<ReturnType<typeof payableFeePlan>>;
 
+function payeesOn(on: CalendarDate) {
+  return {
+    isActive: true,
+    AND: [
+      { OR: [{ hiredOn: null }, { hiredOn: { lte: toDbDate(on) } }] },
+      { OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(on) } }] },
+    ],
+  };
+}
+
+/** 納期の特例 counts everyone who is paid, wherever the payroll is calculated. */
 export async function feePayeeHeadcount(db: Db, on: CalendarDate): Promise<number> {
-  return db.employee.count({
-    where: {
-      isActive: true,
-      AND: [
-        { OR: [{ hiredOn: null }, { hiredOn: { lte: toDbDate(on) } }] },
-        { OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(on) } }] },
-      ],
-    },
-  });
+  return db.employee.count({ where: payeesOn(on) });
+}
+
+/** The ones a 支給 leaves out because their 給与の情報 is not registered. */
+export async function unregisteredPayeeCount(db: Db, on: CalendarDate): Promise<number> {
+  return db.employee.count({ where: { ...payeesOn(on), payrollReady: false } });
 }
 
 export function feeWithheldForPayment(

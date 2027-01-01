@@ -2440,8 +2440,9 @@ model Employee {
   /// 表示名 on the payslip and the screens
   name              String
   kind              EmployeeKind
+  payrollReady      Boolean           @default(true) @map("payroll_ready")
   /// Only for the age rules of 介護・厚年・健保 (22-payroll §2.9)
-  birthDate         DateTime          @map("birth_date") @db.Date
+  birthDate         DateTime?         @map("birth_date") @db.Date
   payType           PayType           @default(monthly) @map("pay_type")
   unitPay           BigInt?           @map("unit_pay")
   dailyWorkMinutes  Int?              @map("daily_work_minutes")

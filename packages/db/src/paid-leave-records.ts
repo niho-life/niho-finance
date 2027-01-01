@@ -11,7 +11,7 @@ import { displayDate, type CalendarDate } from "@niho-finance/ledger";
 import { z } from "zod";
 import type { LeaveGrant } from "./prisma";
 import type { Db } from "./audit";
-import { fromDbDate, todayInJapan } from "./dates";
+import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 
 export async function leaveCompany(db: Db) {
@@ -216,4 +216,46 @@ export function assertNoNewShortage(
 ) {
   const [missing] = increasedLeaveShortages(before, after);
   if (missing) throw new SettingsError(shortageMessage(missing) + hint);
+}
+
+export async function assertEmployeeLeave(
+  tx: Db,
+  before: { id: string; kind: string; leftOn: CalendarDate | null },
+  next: { kind: string; leftOn: CalendarDate | null },
+) {
+  // Leave after the last day as an employee is settled first; the leave taken until then stays.
+  const kindChanged = next.kind !== before.kind;
+  const leftOnChanged = before.leftOn !== next.leftOn;
+  const id = before.id;
+  if (
+    ((leftOnChanged && next.leftOn) || kindChanged) &&
+    (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
+  ) {
+    await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
+    const last = toDbDate(next.kind === "employee" && next.leftOn ? next.leftOn : todayInJapan());
+    const [requests, taken] = await Promise.all([
+      tx.leaveRequest.findMany({
+        where: { employeeId: id, cancelOf: null, status: { in: ["approved", "pending"] } },
+        select: { dates: true },
+      }),
+      tx.attendanceDay.count({
+        where: {
+          employeeId: id,
+          workDate: { gt: last },
+          OR: [
+            {
+              leave: {
+                in: ["paid_leave", "half_paid_leave", "special_leave", "compensatory_leave"],
+              },
+            },
+            { leaveMinutes: { gt: 0 } },
+          ],
+        },
+      }),
+    ]);
+    if (taken || requests.some((row) => row.dates.some((day) => day > last)))
+      throw new SettingsError(
+        displayDate(fromDbDate(last)) + " より後の休暇があります。先に取り消してください",
+      );
+  }
 }

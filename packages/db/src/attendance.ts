@@ -112,7 +112,11 @@ const inputSchema = z.strictObject({
 async function employeesOf(db: Db, month: YearMonth) {
   return (
     await db.employee.findMany({
-      where: { kind: "employee", OR: [{ isActive: true }, { leftOn: { not: null } }] },
+      where: {
+        payrollReady: true,
+        kind: "employee",
+        OR: [{ isActive: true }, { leftOn: { not: null } }],
+      },
       orderBy: { name: "asc" },
       select: {
         id: true,
@@ -314,7 +318,7 @@ export async function previewAttendance(
     throw new SettingsError("見出しの長さと列数を確かめてください");
   const [employees, storedAliases, settings] = await Promise.all([
     employeesOf(db, month),
-    db.attendanceAlias.findMany(),
+    db.attendanceAlias.findMany({ where: { employee: { payrollReady: true } } }),
     db.payrollSettings.findUnique({ where: { id: 1 } }),
   ]);
   const decisions = decisionHeaders(headers, data);
@@ -588,7 +592,7 @@ export async function saveAttendance(
     });
     const ids = rows.map(({ employeeId }) => employeeId);
     const employees = await tx.employee.findMany({
-      where: { id: { in: ids.filter((id) => id !== null) } },
+      where: { payrollReady: true, id: { in: ids.filter((id) => id !== null) } },
     });
     const amounts = employees.map((row) => {
       const { calculatedBase, calculatedCommute } = calculatedAmounts(

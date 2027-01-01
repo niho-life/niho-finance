@@ -56,7 +56,7 @@ export async function filingRemuneration(
   const [corrections, periods, employees] = await Promise.all([
     db.assessmentDays.findMany({ where: { payMonth } }),
     db.wagePeriod.findMany({ where: { payMonth } }),
-    db.employee.findMany(),
+    db.employee.findMany({ where: { payrollReady: true } }),
   ]);
   const key = (row: { payMonth: string; employeeId: string }) =>
     `${row.payMonth}:${row.employeeId}`;
@@ -204,7 +204,7 @@ export async function payrollRevisionCandidates(
     ? []
     : prior.filter((row) => row.payMonth === month && !names.has(row.employeeId));
   for (const row of await db.employee.findMany({
-    where: { id: { in: before.map(({ employeeId }) => employeeId) } },
+    where: { payrollReady: true, id: { in: before.map(({ employeeId }) => employeeId) } },
     select: { id: true, name: true },
   }))
     names.set(row.id, row.name);
@@ -236,6 +236,7 @@ export async function loadPayrollFilings(db: Db, year: number, today = todayInJa
     [...unpaid].some((key) => key.startsWith(`${quarter[2]}:`));
   const employees = await db.employee.findMany({
     where: {
+      payrollReady: true,
       socialInsured: true,
       insuredFrom: { lte: toDbDate(`${year}-07-01` as CalendarDate) },
       OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(`${year}-04-01` as CalendarDate) } }],
@@ -258,9 +259,12 @@ export async function loadPayrollFilings(db: Db, year: number, today = todayInJa
     all.flatMap(({ payMonth, items }) => items.map((item) => `${payMonth}:${item.employeeId}`)),
   );
   const registered = new Map(
-    (await db.employee.findMany({ select: { id: true, healthSmr: true, pensionSmr: true } })).map(
-      (row) => [row.id, row],
-    ),
+    (
+      await db.employee.findMany({
+        where: { payrollReady: true },
+        select: { id: true, healthSmr: true, pensionSmr: true },
+      })
+    ).map((row) => [row.id, row]),
   );
   const paidMonths = new Set(
     [...all, ...(await loadPriorPay(db)).filter(({ kind }) => kind === "monthly")]
@@ -469,7 +473,11 @@ export async function saveAssessmentDays(db: Db, input: unknown, options: { acto
       const unpaid = correction.unpaid ?? false;
       if (unpaid) {
         if (row) throw new SettingsError("支給の記録があります。画面を読み込み直してください");
-        if (!(await tx.employee.count({ where: { id: employeeId, socialInsured: true } })))
+        if (
+          !(await tx.employee.count({
+            where: { payrollReady: true, id: employeeId, socialInsured: true },
+          }))
+        )
           throw new SettingsError("社会保険の対象者を確認してください");
       } else if (!row) throw new SettingsError("支給の記録がありません");
       const days = unpaid ? 0 : correction.days;
@@ -517,7 +525,7 @@ export async function saveRevisionNotice(db: Db, input: unknown, options: { acto
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const employee = await tx.employee.findFirst({
-      where: { id: employeeId, socialInsured: true },
+      where: { payrollReady: true, id: employeeId, socialInsured: true },
     });
     if (!employee) throw new SettingsError("社会保険の対象者を確認してください");
     const key = { employeeId, year };

@@ -8,7 +8,13 @@ const app = resolve(root, "apps/web/app");
 const entries = ["layout.tsx", "(app)/layout.tsx", "me/layout.tsx"].map((file) =>
   resolve(app, file),
 );
-for (const dir of ["(app)/attendance", "(app)/leave", "me/attendance", "me/leave"]) {
+for (const dir of [
+  "(app)/employees",
+  "(app)/attendance",
+  "(app)/leave",
+  "me/attendance",
+  "me/leave",
+]) {
   entries.push(...ts.sys.readDirectory(resolve(app, dir), [".ts", ".tsx"], ["**/*.test.*"]));
 }
 const graph = closure(entries, { features: ["attendance"] });

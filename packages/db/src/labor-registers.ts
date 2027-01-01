@@ -45,10 +45,10 @@ export async function workerRosterFields(
   mode: "view" | "export",
 ) {
   const row = await db.employee.findFirst({
-    where: { id: employeeId, kind: "employee" },
+    where: { payrollReady: true, id: employeeId, kind: "employee" },
     include: { laborRoster: true, profile: { select: { addressEncrypted: true } } },
   });
-  if (!row) throw new SettingsError("労働者を選んでください");
+  if (!row?.birthDate) throw new SettingsError("労働者を選んでください");
   const target = { field: "labor_roster" as const, id: employeeId };
   const details = row.laborRoster
     ? storedRoster.parse(
@@ -112,7 +112,9 @@ export async function saveLaborRoster(db: Db, employeeId: string, raw: unknown, 
   const { separationRequested, ...details } = rosterInput.parse(raw);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findFirst({ where: { id: employeeId, kind: "employee" } });
+    const employee = await tx.employee.findFirst({
+      where: { payrollReady: true, id: employeeId, kind: "employee" },
+    });
     if (!employee) throw new SettingsError("労働者を選んでください");
     const encrypted = personalDataCipher().encrypt(JSON.stringify(details), {
       id: employeeId,
@@ -268,7 +270,10 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
   const to = parseYearMonth(`${year}-12`);
   const [prior, employee, monthly, bonuses] = await Promise.all([
     loadPriorPay(db, { employeeId, year }),
-    db.employee.findUnique({ where: { id: employeeId }, select: { name: true, kind: true } }),
+    db.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
+      select: { name: true, kind: true },
+    }),
     wageRows(db, employeeId, from, to),
     db.payrollBonusRun.findMany({ where: { payMonth: { gte: from, lte: to } } }),
   ]);

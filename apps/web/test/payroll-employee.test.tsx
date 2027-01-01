@@ -7,7 +7,10 @@ import { EmployeesTable } from "@/app/(app)/payroll/employees/employees-table";
 
 const read = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/authz", () => ({ requirePageRole: vi.fn(), authorize: () => "reviewer" }));
-vi.mock("@/lib/data", () => ({ db: () => ({}), loadCompanyFeatures: () => ({ segments: false }) }));
+vi.mock("@/lib/data", () => ({
+  db: () => ({ employee: { findUnique: () => null } }),
+  loadCompanyFeatures: () => ({ segments: false }),
+}));
 vi.mock("@niho-finance/db", async (load) => ({
   ...(await load<typeof Db>()),
   loadEmployeeDetail: read,

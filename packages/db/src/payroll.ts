@@ -112,7 +112,7 @@ import {
   type InsuranceAbsence,
 } from "@niho-finance/payroll";
 import type { CalendarItem, FiscalYear, PayrollRun, Prisma } from "./prisma";
-import { leaveRecordsByEmployee } from "./paid-leave-records";
+import { assertEmployeeLeave, leaveRecordsByEmployee } from "./paid-leave-records";
 import { attendanceInput } from "./attendance";
 import { payrollClosings } from "./attendance-closing";
 import { payForRow } from "./payroll-wage";
@@ -154,6 +154,7 @@ import {
   requireInsuranceSettings,
   checkPreviewInsurance,
 } from "./payroll-settings";
+import { unregisteredPayeeCount } from "./payable-withholding";
 import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
 import { toFiscalYearContext } from "./fiscal-year-read";
 import {
@@ -380,7 +381,7 @@ async function ensureFiling(
 /**
  * A confirmed payment after leaving requires attendance in the stored breakdown.
  */
-async function assertLeaveAfterRuns(
+export async function assertLeaveAfterRuns(
   tx: Tx,
   employeeId: string,
   leftOn: CalendarDate | null,
@@ -506,8 +507,18 @@ export async function updateEmployee(
     await assertGradeAmounts(tx, data, today);
     const current = await tx.employee.findUnique({ where: { id } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
-    const before = toEmployeeRecord(current);
+    const before = current.payrollReady
+      ? toEmployeeRecord(current)
+      : {
+          id,
+          name: current.name,
+          kind: current.kind,
+          hiredOn: fromDbDateOrNull(current.hiredOn),
+          leftOn: fromDbDateOrNull(current.leftOn),
+          payrollReady: false,
+        };
     if (
+      "basePay" in before &&
       before.kind === "officer" &&
       data.kind === "officer" &&
       before.hiredOn &&
@@ -530,10 +541,10 @@ export async function updateEmployee(
         field: "hiredOn",
       });
     }
-    const changed = (Object.keys(data) as (keyof typeof data)[]).some(
-      (key) => before[key] !== next[key],
-    );
-    if (!changed) {
+    if (
+      "basePay" in before &&
+      (Object.keys(data) as (keyof typeof data)[]).every((key) => before[key] === next[key])
+    ) {
       return {
         employee: before,
         warnings: employeeWarnings(before),
@@ -541,39 +552,7 @@ export async function updateEmployee(
       };
     }
     const leftOnChanged = before.leftOn !== data.leftOn;
-    // Leave after the last day as an employee is settled first; the leave taken until then stays.
-    const kindChanged = next.kind !== before.kind;
-    if (
-      ((leftOnChanged && next.leftOn) || kindChanged) &&
-      (await tx.company.findFirst({ select: { paidLeaveEnabled: true } }))?.paidLeaveEnabled
-    ) {
-      await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
-      const last = toDbDate(next.kind === "employee" && next.leftOn ? next.leftOn : todayInJapan());
-      const [requests, taken] = await Promise.all([
-        tx.leaveRequest.findMany({
-          where: { employeeId: id, cancelOf: null, status: { in: ["approved", "pending"] } },
-          select: { dates: true },
-        }),
-        tx.attendanceDay.count({
-          where: {
-            employeeId: id,
-            workDate: { gt: last },
-            OR: [
-              {
-                leave: {
-                  in: ["paid_leave", "half_paid_leave", "special_leave", "compensatory_leave"],
-                },
-              },
-              { leaveMinutes: { gt: 0 } },
-            ],
-          },
-        }),
-      ]);
-      if (taken || requests.some((row) => row.dates.some((day) => day > last)))
-        throw new SettingsError(
-          displayDate(fromDbDate(last)) + " より後の休暇があります。先に取り消してください",
-        );
-    }
+    await assertEmployeeLeave(tx, before, next);
     const runs = leftOnChanged ? await assertLeaveAfterRuns(tx, id, data.leftOn) : [];
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     if (current.healthSmr !== row.healthSmr || current.pensionSmr !== row.pensionSmr) {
@@ -593,9 +572,12 @@ export async function updateEmployee(
       });
     }
     const employee = toEmployeeRecord(row);
-    const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee, options.actor) : [];
+    const leaveFilings =
+      leftOnChanged || !current.payrollReady
+        ? await ensureLeaveFilings(tx, employee, options.actor)
+        : [];
     if (
-      (!leftOnChanged && before.employmentInsured !== employee.employmentInsured) ||
+      (!leftOnChanged && current.employmentInsured !== employee.employmentInsured) ||
       (leftOnChanged && !employee.leftOn)
     ) {
       await syncSeparationReminder(tx, employee, options.actor);
@@ -608,9 +590,10 @@ export async function updateEmployee(
       action: "employee.update",
       entity: "employee",
       entityId: id,
-      before,
+      before: { ...before, payrollReady: current.payrollReady },
       after: {
         ...employee,
+        payrollReady: row.payrollReady,
         ...(leftOnChanged ? { leaveFilings: leaveFilings.map((filing) => filing.ruleKey) } : {}),
       },
     });
@@ -634,7 +617,7 @@ export async function setEmployeeActive(
   const data = activeToggleSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const current = await tx.employee.findUnique({ where: { id: data.id } });
+    const current = await tx.employee.findUnique({ where: { id: data.id, payrollReady: true } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
     if (current.isActive === data.isActive) return toEmployeeRecord(current);
     if (!data.isActive) {
@@ -1530,7 +1513,9 @@ async function planRun(
       getPayrollSettings(db),
       listPayrollAllowances(db),
       officerAmountsAt(db, entered.payMonth),
-      db.attendanceSummary.findMany({ where: { payMonth: entered.payMonth } }),
+      db.attendanceSummary.findMany({
+        where: { payMonth: entered.payMonth, employee: { payrollReady: true } },
+      }),
       residentTaxDefaults(db, entered.payMonth),
       payrollClosings(db, entered.payMonth),
     ]);
@@ -1566,7 +1551,10 @@ async function planRun(
   const remuneration = new Map(remunerationRows.map((row) => [row.employeeId, row]));
 
   const activeRows = await db.employee.findMany({
-    where: { OR: [{ isActive: true }, { id: { in: [...attendanceById.keys()] } }] },
+    where: {
+      payrollReady: true,
+      OR: [{ isActive: true }, { id: { in: [...attendanceById.keys()] } }],
+    },
   });
   const employees = monthlyEmployees(
     activeRows.sort(employeeOrder).map(toEmployeeRecord),
@@ -1581,7 +1569,7 @@ async function planRun(
   const previousTaxSchedule = [...runs].reverse().find((row) => row.payMonth < data.payMonth)
     ?.row.residentTaxSpecialDue;
   const residentTaxApprovalLost =
-    employees.length >= 10 &&
+    employees.length + (await unregisteredPayeeCount(db, data.paymentDate)) >= 10 &&
     (requestedSpecialDue ||
       (settings.residentTaxSpecialDue === null && previousTaxSchedule === true));
   data.residentTaxSpecialDue = requestedSpecialDue && !residentTaxApprovalLost;
@@ -2147,7 +2135,7 @@ export async function confirmPayrollRun(
       for (const id of ids) await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
       const settings = await settingsOf(tx);
       const employees = await tx.employee.findMany({
-        where: { id: { in: ids } },
+        where: { payrollReady: true, id: { in: ids } },
         select: { id: true, workTerms: true },
       });
       const records = await leaveRecordsByEmployee(tx, ids);
@@ -2348,17 +2336,21 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     previous?.payFromWalletId && wallets.some((wallet) => wallet.id === previous.payFromWalletId)
       ? previous.payFromWalletId
       : null;
-  const [summaries, settings, allowances, rows, officerAmounts, residentTax] = await Promise.all([
-    db.attendanceSummary.findMany({ where: { payMonth: month } }),
-    getPayrollSettings(db),
-    listPayrollAllowances(db),
-    db.employee.findMany({
-      where: { OR: [{ isActive: true }, { leftOn: { not: null } }] },
-      include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
-    }),
-    officerAmountsAt(db, month),
-    residentTaxDefaults(db, month),
-  ]);
+  const [summaries, settings, allowances, rows, officerAmounts, residentTax, unregistered] =
+    await Promise.all([
+      db.attendanceSummary.findMany({
+        where: { payMonth: month, employee: { payrollReady: true } },
+      }),
+      getPayrollSettings(db),
+      listPayrollAllowances(db),
+      db.employee.findMany({
+        where: { payrollReady: true, OR: [{ isActive: true }, { leftOn: { not: null } }] },
+        include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
+      }),
+      officerAmountsAt(db, month),
+      residentTaxDefaults(db, month),
+      unregisteredPayeeCount(db, paymentDate),
+    ]);
   const summaryById = new Map(summaries.map((row) => [row.employeeId, attendanceInput(row)]));
   const employees = monthlyEmployees(
     rows.sort(employeeOrder).map((row) => {
@@ -2395,7 +2387,7 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
       withholdingSpecialDue:
         settings.withholdingSpecialDue ?? previous?.withholdingSpecialDue ?? false,
       residentTaxSpecialDue:
-        employees.length < 10 &&
+        employees.length + unregistered < 10 &&
         (settings.residentTaxSpecialDue ?? previous?.residentTaxSpecialDue ?? false),
       items: employees.map((employee) => ({
         employeeId: employee.id,
@@ -2957,7 +2949,9 @@ export async function saveStandardRemuneration(
       if (!findKenpoTable(month, kenpoPrefecture).grades.some((grade) => grade.smr === health))
         throw new SettingsError("健康保険の標準報酬月額を確かめてください");
     }
-    const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: input.employeeId },
+    });
     if (!employee || !employee.socialInsured)
       throw new SettingsError("社会保険の対象者を確認してください");
     const existing = await tx.employeeStandardRemuneration.findUnique({
@@ -3064,7 +3058,11 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
       },
     }),
     db.payrollYearEnd.findMany({
-      where: { difference: { lt: 0n }, settlementEntry: { status: "posted" } },
+      where: {
+        employee: { payrollReady: true },
+        difference: { lt: 0n },
+        settlementEntry: { status: "posted" },
+      },
       include: { employee: { select: { name: true } } },
     }),
   ]);

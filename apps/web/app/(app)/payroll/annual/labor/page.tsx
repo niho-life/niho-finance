@@ -57,7 +57,7 @@ export default async function LaborRegistersPage({
     typeof query.year === "string" && /^[2-9]\d{3}$/.test(query.year) ? Number(query.year) : now;
   const prisma = await db();
   const employees = await prisma.employee.findMany({
-    where: { kind: "employee" },
+    where: { payrollReady: true, kind: "employee" },
     orderBy: [{ hiredOn: "asc" }, { id: "asc" }],
     select: { id: true, name: true, leftOn: true, employmentInsured: true },
   });

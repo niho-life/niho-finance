@@ -40,7 +40,16 @@ export interface EmployeeRecord extends Commuting {
   leftOn: CalendarDate | null;
 }
 
+export async function assertPayrollReady(db: Db, employeeId: string) {
+  const employee = await db.employee.findUnique({
+    where: { id: employeeId },
+    select: { payrollReady: true },
+  });
+  if (!employee?.payrollReady) throw new SettingsError("給与の情報が未登録です");
+}
+
 export function toEmployeeRecord(row: Employee): EmployeeRecord {
+  if (!row.payrollReady || !row.birthDate) throw new SettingsError("給与の情報が未登録です");
   return {
     id: row.id,
     name: row.name,
@@ -76,6 +85,7 @@ export function employeeData(data: ParsedEmployeeInput) {
   return {
     name: data.name,
     kind: data.kind,
+    payrollReady: true,
     birthDate: toDbDate(data.birthDate),
     payType: data.payType,
     unitPay: data.unitPay,
@@ -111,9 +121,9 @@ export function employeeOrder(a: Employee, b: Employee): number {
   return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
 }
 
-/** Every employee, active ones first (the screen folds the inactive ones). */
+/** Employees with payroll information, active ones first (the screen folds the inactive ones). */
 export async function listEmployees(db: Db): Promise<EmployeeRecord[]> {
-  const rows = await db.employee.findMany();
+  const rows = await db.employee.findMany({ where: { payrollReady: true } });
   return rows.sort(employeeOrder).map(toEmployeeRecord);
 }
 

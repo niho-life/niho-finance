@@ -600,7 +600,9 @@ export async function savePriorPay(
       tx,
       "cells" in source
         ? [source.employeeId]
-        : (await tx.employee.findMany({ select: { id: true } })).map((e) => e.id),
+        : (await tx.employee.findMany({ where: { payrollReady: true }, select: { id: true } })).map(
+            (e) => e.id,
+          ),
     );
     const preview = await previewPriorPay(tx, source);
     if (preview.version !== version)

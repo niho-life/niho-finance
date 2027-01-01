@@ -17,8 +17,10 @@ export function EmployeeSettings({
   individual,
   recordsAttendance,
   leaveOnly = false,
+  payroll = true,
 }: Pick<AttendanceMonth, "employeeId" | "terms" | "individual" | "recordsAttendance"> & {
   leaveOnly?: boolean;
+  payroll?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(individual);
@@ -95,7 +97,8 @@ export function EmployeeSettings({
                     defaultChecked={terms.overtimeExempt}
                   />
                   <InfoButton label="管理監督者">
-                    給与には総労働時間と深夜の時間を反映します。時間外と休日の実績は勤怠に残ります。
+                    {payroll && "給与には総労働時間と深夜の時間を反映します。"}
+                    時間外と休日の実績は勤怠に残ります。
                   </InfoButton>
                 </div>
               </>
