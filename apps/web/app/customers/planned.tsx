@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { formatDate } from "@/lib/format";
 import type { listCustomerTasks } from "@niho-finance/db";
 import type { Context } from "./data";
@@ -32,8 +33,21 @@ export function Planned({
     ["7 日以内", groups.withinWeek],
     ["それより後", groups.later],
   ] as const;
+  const empty = !groups.withoutTasks.length && sections.every(([, rows]) => !rows.length);
   return (
     <>
+      {empty && (
+        <EmptyState
+          title="予定はありません"
+          action={
+            assigneeId && context.handlers.length > 1 ? (
+              <ButtonLink size="sm" href={customerUrl("/customers", { assigneeId: "" })}>
+                全員の予定を見る
+              </ButtonLink>
+            ) : null
+          }
+        />
+      )}
       {sections.map(
         ([title, rows]) =>
           rows.length > 0 && (
