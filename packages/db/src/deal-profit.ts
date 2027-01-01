@@ -32,6 +32,21 @@ import type { DealLink, Prisma } from "./prisma";
 
 const active = { deletedAt: null, customer: { deletedAt: null } };
 const party = { select: { id: true, name: true } } as const;
+const customerSelect = {
+  select: {
+    id: true,
+    name: true,
+    partner: {
+      select: { id: true, isActive: true, mergedInto: { select: { id: true, isActive: true } } },
+    },
+  },
+} as const;
+type Customer = Prisma.CustomerGetPayload<typeof customerSelect>;
+/** 顧客とつながっている、使える取引先。統合されていれば統合先。 */
+export function customerPartnerId({ partner }: Customer) {
+  const current = partner?.mergedInto ?? partner;
+  return current?.isActive ? current.id : null;
+}
 const entrySelect = {
   id: true,
   entryDate: true,
@@ -220,13 +235,18 @@ async function readJournals(db: Db, seeds: string[]) {
   return { entries, connections };
 }
 
-export async function readProfitSources(db: Db, today = todayInJapan(), extra: string[] = []) {
+export async function readProfitSources(
+  db: Db,
+  today = todayInJapan(),
+  extra: string[] = [],
+  documentsOnly = false,
+) {
   const day = toDbDate(today);
   const [deals, links, invoices, recurring, periods, trades] = await Promise.all([
     db.deal.findMany({
       where: active,
       include: {
-        customer: party,
+        customer: customerSelect,
         stage: { select: { name: true, kind: true } },
         assignee: { select: { id: true, name: true, email: true } },
         dealOrders: { where: { deletedAt: null }, orderBy: { orderedOn: "desc" } },
@@ -243,16 +263,18 @@ export async function readProfitSources(db: Db, today = todayInJapan(), extra: s
     db.fiscalYear.findMany({
       select: { startDate: true, endDate: true, consumptionTax: true, accountingMethod: true },
     }),
-    db.manualOpenTrade.findMany({
-      where: { purchaseOrderId: { not: null } },
-      select: {
-        journalEntryId: true,
-        cancelEntryId: true,
-        purchaseOrderId: true,
-        amount: true,
-        voidedAt: true,
-      },
-    }),
+    documentsOnly
+      ? []
+      : db.manualOpenTrade.findMany({
+          where: { purchaseOrderId: { not: null } },
+          select: {
+            journalEntryId: true,
+            cancelEntryId: true,
+            purchaseOrderId: true,
+            amount: true,
+            voidedAt: true,
+          },
+        }),
   ]);
   const periodOn = (date: Date) => periods.find((y) => y.startDate <= date && date <= y.endDate);
   const period = periodOn(day);
@@ -268,14 +290,16 @@ export async function readProfitSources(db: Db, today = todayInJapan(), extra: s
     (l) => l.invoiceId ?? l.recurringInvoiceId!,
   );
   const splits = documentSplits(docs, directMarks, (d) => byInvoice.get(d.id)!.exempt);
-  const seeds = [
-    ...extra,
-    ...links.map((l) => l.journalEntryId),
-    ...docs
-      .filter((i) => splits.get(i.id)?.shares.some((s) => s.dealId !== null))
-      .map((i) => i.journalEntryId),
-    ...trades.flatMap((t) => [t.journalEntryId, t.cancelEntryId]),
-  ].filter((id): id is string => !!id);
+  const seeds = documentsOnly
+    ? []
+    : [
+        ...extra,
+        ...links.map((l) => l.journalEntryId),
+        ...docs
+          .filter((i) => splits.get(i.id)?.shares.some((s) => s.dealId !== null))
+          .map((i) => i.journalEntryId),
+        ...trades.flatMap((t) => [t.journalEntryId, t.cancelEntryId]),
+      ].filter((id): id is string => !!id);
   const { entries, connections } = await readJournals(db, seeds);
   const groups = journalGroups(entries, [
     ...connections,
@@ -293,6 +317,8 @@ export async function readProfitSources(db: Db, today = todayInJapan(), extra: s
 
   const reversals = new Map(entries.map((e) => [e.reversalOfId, e]));
   const targets = new Map<string, ProfitTarget>();
+  const via = new Map<string, string>();
+  const receivedBills = new Set<string>();
   for (const i of docs) {
     const purchase = i.docType === "purchase_order";
     if (i.docType !== "invoice" && i.docType !== "quote" && !purchase && i.docType !== "delivery")
@@ -322,7 +348,8 @@ export async function readProfitSources(db: Db, today = todayInJapan(), extra: s
       entries: related,
       split: splits.get(i.id)!,
       marks: marks.get(i.id) ?? [],
-      candidate: purchase ? i.status === "sent" : i.status !== "void" && i.docType !== "delivery",
+      candidate: i.status !== "void" && i.docType !== "delivery",
+      listed: purchase ? i.status === "sent" : i.status !== "void" && i.docType !== "delivery",
       quote: i.docType === "quote" && (i.status === "issued" || i.status === "sent"),
       tax: i.total - i.net,
       number,
@@ -344,7 +371,8 @@ export async function readProfitSources(db: Db, today = todayInJapan(), extra: s
       entries: [],
       split: splitAmount(links, 0n),
       marks: links,
-      candidate: r.isActive,
+      candidate: true,
+      listed: r.isActive,
       quote: false,
       tax: 0n,
       number: "",
@@ -368,6 +396,12 @@ export async function readProfitSources(db: Db, today = todayInJapan(), extra: s
     const trade = purchaseTrades.get(first.id)?.[0];
     const direct = marks.get(first.id) ?? [];
     const purchase = trade?.purchaseOrderId;
+    const invoiceId = extra.length
+      ? (purchase ??
+        group.find((e) => e.sourceKind === "invoice" && e.sourceId)?.sourceId ??
+        docs.find((i) => i.journalEntryId && root(i.journalEntryId) === first.id)?.id)
+      : undefined;
+    if (invoiceId) via.set(first.id, invoiceId);
     const { target, gross } = journalTarget(
       group,
       direct,
@@ -398,7 +432,17 @@ export async function readProfitSources(db: Db, today = todayInJapan(), extra: s
       exempt,
     );
   }
+  if (extra.length) {
+    const ids = extra.flatMap((id) => groups.get(id)?.map((e) => e.id) ?? []);
+    const documents = await db.document.findMany({
+      where: { kind: "invoice_in", payableEntryId: { in: ids } },
+      select: { payableEntryId: true },
+    });
+    for (const d of documents) if (d.payableEntryId) receivedBills.add(root(d.payableEntryId));
+  }
   return {
+    via,
+    receivedBills,
     deals,
     entries,
     targets,
@@ -443,6 +487,7 @@ function journalTarget(group: Entry[], direct: DealLink[], purchase: Split | nul
     split,
     marks: direct,
     candidate: !blocked && !cancelled && (hasCost || hasSales),
+    listed: false,
     quote: false,
     tax: 0n,
     number: String(latest.no),
@@ -481,7 +526,10 @@ export type ProfitTarget = {
   entries: Entry[];
   split: Split;
   marks: DealLink[];
+  /** 案件を付けられる。 */
   candidate: boolean;
+  /** 「請求書を付ける」「原価を付ける」の候補に出す書類。 */
+  listed: boolean;
   quote: boolean;
   tax: bigint;
   number: string;
@@ -593,7 +641,7 @@ export function calculateProfit(
     return {
       id: d.id,
       title: d.title,
-      customer: d.customer,
+      customer: { id: d.customer.id, name: d.customer.name },
       stage: d.stage.name,
       assigneeId: d.assigneeId,
       assignee: d.assignee ? userDisplayName(d.assignee) : "—",
@@ -640,9 +688,11 @@ export function calculateProfit(
   };
 }
 
-async function snapshot<T>(
+export async function snapshot<T>(
   db: Db,
-  read: (data: Awaited<ReturnType<typeof readProfitSources>>, tx: Db) => T,
+  read: (data: Awaited<ReturnType<typeof readProfitSources>>, tx: Db) => T | Promise<T>,
+  extra: string[] = [],
+  documentsOnly = false,
 ) {
   async function load(tx: Db) {
     const company = await tx.company.findFirst({
@@ -651,7 +701,7 @@ async function snapshot<T>(
     });
     if (!company?.customersEnabled || !company.dealProfitEnabled)
       throw new SettingsError("受注・粗利をオンにしてください");
-    return read(await readProfitSources(tx), tx);
+    return read(await readProfitSources(tx, undefined, extra, documentsOnly), tx);
   }
   return "$transaction" in db
     ? db.$transaction(load, { isolationLevel: "RepeatableRead", timeout: 30_000 })
@@ -681,10 +731,11 @@ export function getDealProfit(db: Db, id: string) {
     );
     const others = data.deals
       .filter((d) => d.id !== id)
-      .map(({ id, title, customer }) => ({ id, title, customer }));
+      .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
     return {
       ...result,
       others,
+      partnerId: customerPartnerId(deal.customer),
       deal: result.deals[0]!,
       orders: deal.dealOrders.map((o) => ({
         ...o,
@@ -719,12 +770,7 @@ export function searchDealTargets(
     const word = q?.normalize("NFKC").toLowerCase();
     if (!replacement)
       for (const t of data.targets.values()) {
-        if (
-          t.kind === "journal" ||
-          !t.candidate ||
-          t.purchase !== cost ||
-          t.split.shares.some((s) => s.dealId !== null)
-        )
+        if (!t.listed || t.purchase !== cost || t.split.shares.some((s) => s.dealId !== null))
           continue;
         if ((from && t.date < from) || (to && t.date > to)) continue;
         if (

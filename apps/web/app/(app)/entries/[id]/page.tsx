@@ -1,3 +1,4 @@
+import { DocumentDealPanel } from "@/lib/document-deals";
 import { OwnDetail } from "@/lib/own/detail";
 import { AttachExpenseSchedule } from "../_components/expense-schedule-fields";
 import { payrollVisibility } from "@/lib/authz";
@@ -296,6 +297,7 @@ export default async function EntryDetailPage({
       <h2 className="mb-3 text-[17px] font-bold break-words">{detail.description}</h2>
       <Bands {...await payrollVisibility()} detail={detail} blocked={query.blocked === "correct"} />
       <EntryLinesTable detail={detail} showSegments={(await loadCompanyFeatures()).segments} />
+      <DocumentDealPanel kind="journal" id={id} />
       <EntryDocuments entryId={detail.id} canWrite={canWrite} />
       <p className="mt-2 text-[12px] text-muted">
         第 {detail.fiscalYear.no} 期 · 生成元{" "}

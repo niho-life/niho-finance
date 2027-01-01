@@ -1,6 +1,11 @@
 "use client";
+import { DealField } from "../../_components/deal-field";
 
-import type { InvoiceFormOptions, RecurringInvoiceFormValues } from "@niho-finance/db";
+import type {
+  DocumentDeal,
+  InvoiceFormOptions,
+  RecurringInvoiceFormValues,
+} from "@niho-finance/db";
 import {
   addDays,
   INVOICE_AUTOMATION_LABELS,
@@ -106,6 +111,8 @@ function scheduleOf(draft: FormDraft): RecurringInvoiceSchedule | null {
  * first one: the same pure functions the server runs when it makes a draft.
  */
 export function RecurringInvoiceForm({
+  deal = null,
+  copiedFrom,
   mode,
   options,
   senderReady,
@@ -116,6 +123,8 @@ export function RecurringInvoiceForm({
   dueWindowDays,
   sourceNote,
 }: {
+  deal?: DocumentDeal | null;
+  copiedFrom?: string;
   mode: RecurringInvoiceFormMode;
   options: InvoiceFormOptions;
   senderReady: boolean;
@@ -128,6 +137,7 @@ export function RecurringInvoiceForm({
   /** 「請求書 INV-… を雛形にします」 for `from`. */
   sourceNote?: string | null;
 }) {
+  const [selection, setSelection] = useState<string>();
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -255,8 +265,8 @@ export function RecurringInvoiceForm({
     startTransition(async () => {
       const result =
         mode.kind === "edit"
-          ? await updateRecurringInvoiceAction(mode.id, values)
-          : await createRecurringInvoiceAction(values);
+          ? await updateRecurringInvoiceAction(mode.id, values, selection)
+          : await createRecurringInvoiceAction(values, selection, copiedFrom);
       if (!result.ok) {
         setError(result);
         return;
@@ -340,6 +350,12 @@ export function RecurringInvoiceForm({
             onChange={(event) => change({ title: event.currentTarget.value })}
           />
         </FormField>
+        <DealField
+          deal={deal}
+          partnerId={draft.partnerId}
+          value={selection ?? deal?.value ?? ""}
+          onChange={setSelection}
+        />
         <FormField
           label="単価の税"
           htmlFor={field("prices")}

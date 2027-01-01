@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import {
   canReviseQuote,
   getInvoiceDetail,
@@ -91,6 +92,11 @@ export default async function EditInvoicePage({
       />
       <InvoiceForm
         mode={revise ? { kind: "revision", sourceId: id } : { kind: "edit", id }}
+        deal={
+          source.docType === "payment_notice"
+            ? null
+            : await documentDeal(prisma, revise ? { from: id } : { kind: "invoice", id })
+        }
         revisionSource={revisionSource}
         docType={source.docType}
         options={options}

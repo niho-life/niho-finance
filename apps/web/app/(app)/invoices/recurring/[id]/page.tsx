@@ -1,3 +1,4 @@
+import { DocumentDealPanel } from "@/lib/document-deals";
 import { actionReturn } from "@/lib/action-center-view";
 import {
   getRecurringInvoiceDetail,
@@ -163,6 +164,7 @@ export default async function RecurringInvoiceDetailPage({
         </dl>
       </Section>
 
+      <DocumentDealPanel kind="recurring" id={id} />
       <Section title="雛形">
         <div className="rounded-card border border-border px-4 py-3">
           <p className="text-[15px] font-bold">{detail.partner.name} 御中</p>

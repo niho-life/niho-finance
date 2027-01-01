@@ -10,22 +10,16 @@ import { Table, TableRow } from "@/components/ui/table";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { CustomerSheet, Remove, Revision } from "../fields";
 import { day } from "../view";
-import {
-  orderAction,
-  itemAction,
-  planAction,
-  deleteRecordAction,
-  detachAction,
-  divideAction,
-} from "./actions";
+import { orderAction, itemAction, planAction, deleteRecordAction } from "./actions";
 import { Meta, rate, TaxLabel } from "./numbers";
 import { Attach } from "./attach";
+import { CreateDocument, type DocumentOptions } from "./create-document";
+import { LinkActions } from "./link-actions";
 
 type Result = DealProfitDetail;
-type Row = Result["rows"][number];
 type Order = Result["orders"][number];
 type Item = Result["items"][number];
-type Props = { result: Result; today: string };
+type Props = { result: Result; today: string; quoteId?: string; documents?: DocumentOptions };
 const columns = "minmax(0,1fr) 9rem 15rem";
 function Field({
   name,
@@ -57,9 +51,9 @@ function Field({
     </FormField>
   );
 }
-function OrderEditor({ result, today, order }: Props & { order?: Order }) {
-  const [open, setOpen] = useState(false);
-  const [quoteId, setQuoteId] = useState("");
+function OrderEditor({ result, today, order, quoteId: initialQuote }: Props & { order?: Order }) {
+  const [open, setOpen] = useState(!!initialQuote);
+  const [quoteId, setQuoteId] = useState(initialQuote ?? "");
   const quote = result.quotes.find((q) => q.id === quoteId);
   const label = order ? "受注を変更" : "受注を追加";
   return (
@@ -301,61 +295,6 @@ function RecordRemove({
     </Remove>
   );
 }
-function LinkActions({ result, row }: { result: Result; row: Row }) {
-  const [mode, setMode] = useState<"divide" | "detach" | null>(null);
-  if (!row.linkId) return <span className="text-muted">引き継ぎ</span>;
-  const label = mode === "divide" ? "額を分ける" : "外す";
-  return (
-    <>
-      {!row.mixed && row.kind !== "recurring" && row.basis > 0n && (
-        <Button className="min-h-11" variant="ghost" onClick={() => setMode("divide")}>
-          額を分ける
-        </Button>
-      )}
-      <Button className="min-h-11" variant="ghost" onClick={() => setMode("detach")}>
-        外す
-      </Button>
-      {mode && (
-        <CustomerSheet
-          title={label}
-          label={label}
-          close={() => setMode(null)}
-          save={mode === "divide" ? divideAction : detachAction}
-        >
-          <input type="hidden" name="dealId" value={result.deal.id} />
-          <input type="hidden" name="id" value={row.linkId} />
-          <p>
-            {row.title} {yen(row.basis)} 円
-          </p>
-          {mode === "divide" && (
-            <>
-              <Field
-                name="amount"
-                label={row.exempt ? "この案件の額（税込・円）" : "この案件の額（税抜・円）"}
-                value={row.amount?.toString()}
-                required
-              />
-              <FormField label="分ける案件" htmlFor="otherDealId">
-                <Select id="otherDealId" name="otherDealId">
-                  <option value="">残りは案件なし</option>
-                  {result.others.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.customer.name} {d.title}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <Field
-                name="otherAmount"
-                label={row.exempt ? "分ける額（税込・円）" : "分ける額（税抜・円）"}
-              />
-            </>
-          )}
-        </CustomerSheet>
-      )}
-    </>
-  );
-}
 function Section({
   title,
   actions,
@@ -459,7 +398,7 @@ function Actual({ result, today, kind }: Props & { kind: "sales" | "cost" }) {
           }
         >
           {row.status === "取消済み" && <Attach result={result} cost={cost} replacement />}
-          <LinkActions result={result} row={row} />
+          <LinkActions dealId={result.deal.id} others={result.others} row={row} />
         </Line>
       ))}
       {items.map((item) => (
@@ -481,7 +420,7 @@ function Actual({ result, today, kind }: Props & { kind: "sales" | "cost" }) {
     </Section>
   );
 }
-export function ProfitDetail({ result, today }: Props) {
+export function ProfitDetail({ result, today, quoteId, documents }: Props) {
   const { deal, orders, plan } = result;
   const late = !deal.completed && deal.due && deal.due < today;
   return (
@@ -506,7 +445,10 @@ export function ProfitDetail({ result, today }: Props) {
         }
         actions={
           <>
-            <OrderEditor result={result} today={today} />
+            <OrderEditor result={result} today={today} quoteId={quoteId} />
+            {documents && (
+              <CreateDocument dealId={deal.id} customer={deal.customer.name} options={documents} />
+            )}
             {!deal.completed && <PlanEditor result={result} today={today} complete />}
           </>
         }

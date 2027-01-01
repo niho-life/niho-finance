@@ -1,4 +1,5 @@
-import { canHandleDealProfit } from "@niho-finance/db";
+import { DealPanel } from "@/app/customers/profit/panel";
+import { canHandleDealProfit, loadDocumentDeal, saveWithDeal } from "@niho-finance/db";
 import type { Feature } from "./types";
 
 export const dealProfit: Feature = {
@@ -11,6 +12,9 @@ export const dealProfit: Feature = {
     visible: (enabled, user) => enabled && canHandleDealProfit(user),
   },
   dealProfit: {
+    loadDocumentDeal,
+    saveWithDeal,
+    DealPanel,
     visible: (enabled, user) => enabled && canHandleDealProfit(user),
     prefix: "/customers/deals/",
     tab: "/customers/profit",

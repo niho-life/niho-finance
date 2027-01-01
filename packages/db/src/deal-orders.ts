@@ -17,8 +17,38 @@ import {
   nonNegativeYen,
 } from "./schema-fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
-import { canHandleDealProfit, DEAL_PROFIT_ACCESS_MESSAGE, resolveUserAccess } from "./users";
+import {
+  canHandleDealProfit,
+  DEAL_PROFIT_ACCESS_MESSAGE,
+  resolveUserAccess,
+  roleAtLeast,
+} from "./users";
 import { invoiceNet } from "./deal-profit";
+
+export async function lockProfitWrite(tx: Tx, dealId: string, options: ActorOptions, copy = false) {
+  const [company] = await tx.$queryRaw<
+    { enabled: boolean }[]
+  >`SELECT customers_enabled AND deal_profit_enabled AS enabled FROM company ORDER BY created_at LIMIT 1 FOR SHARE`;
+  await tx.$queryRaw`SELECT id FROM app_user WHERE email = ${options.actor.trim().toLowerCase()} FOR SHARE`;
+  if (copy && !company?.enabled) return null;
+  const access = await resolveUserAccess(tx, options.actor);
+  if (
+    access.state !== "registered" ||
+    (copy
+      ? !roleAtLeast(access.user.role, "accountant")
+      : !canHandleDealProfit({ ...access.user, payrollOnly: access.payrollOnly }))
+  )
+    throw new SettingsError(DEAL_PROFIT_ACCESS_MESSAGE);
+  if (!company?.enabled) throw new SettingsError("受注・粗利をオンにしてください");
+  if (dealId) {
+    const [deal] = await tx.$queryRaw<
+      { id: string }[]
+    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id=${dealId} AND d.deleted_at IS NULL AND c.deleted_at IS NULL FOR SHARE OF c FOR UPDATE OF d`;
+    if (!deal) throw new SettingsError("案件が見つかりません");
+  }
+  await lockSettings(tx, "dealProfit");
+  return access.user.id;
+}
 
 export function profitWrite<T>(
   db: Db,
@@ -27,23 +57,9 @@ export function profitWrite<T>(
   run: (tx: Tx, userId: string) => Promise<T>,
 ) {
   return runInTransaction(db, async (tx) => {
-    const [company] = await tx.$queryRaw<
-      { enabled: boolean }[]
-    >`SELECT customers_enabled AND deal_profit_enabled AS enabled FROM company ORDER BY created_at LIMIT 1 FOR SHARE`;
-    await tx.$queryRaw`SELECT id FROM app_user WHERE email = ${options.actor.trim().toLowerCase()} FOR SHARE`;
-    const access = await resolveUserAccess(tx, options.actor);
-    if (
-      access.state !== "registered" ||
-      !canHandleDealProfit({ ...access.user, payrollOnly: access.payrollOnly })
-    )
-      throw new SettingsError(DEAL_PROFIT_ACCESS_MESSAGE);
-    if (!company?.enabled) throw new SettingsError("受注・粗利をオンにしてください");
-    const [deal] = await tx.$queryRaw<
-      { id: string }[]
-    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id=${dealId} AND d.deleted_at IS NULL AND c.deleted_at IS NULL FOR SHARE OF c FOR UPDATE OF d`;
-    if (!deal) throw new SettingsError("案件が見つかりません");
-    await lockSettings(tx, "dealProfit");
-    return run(tx, access.user.id);
+    if (!dealId) throw new SettingsError("案件が見つかりません");
+    const userId = await lockProfitWrite(tx, dealId, options);
+    return run(tx, userId!);
   });
 }
 

@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import {
   loadRecurringInvoiceFormOptions,
   RECURRING_DUE_DAYS,
@@ -33,6 +34,7 @@ export default async function EditRecurringInvoicePage({
       />
       <RecurringInvoiceForm
         mode={{ kind: "edit", id }}
+        deal={await documentDeal(prisma, { kind: "recurring", id })}
         options={form.options}
         senderReady={invoiceSenderReady()}
         approvalRequired={form.approvalRequired}

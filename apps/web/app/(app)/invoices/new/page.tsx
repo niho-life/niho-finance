@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import { actionReturn } from "@/lib/action-center-view";
 import {
   loadInvoiceDraftInput,
@@ -181,13 +182,37 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   }
 
   if (!fromId && !copyId) initial.note = (await listDocumentPresets(prisma))[docType]?.note ?? "";
+  const dealId = param(query.deal);
+  const deal =
+    docType === "payment_notice"
+      ? null
+      : await documentDeal(
+          prisma,
+          fromId
+            ? { from: fromId }
+            : copyId
+              ? { copy: copyId }
+              : dealId && docType !== "delivery"
+                ? { dealId }
+                : {},
+        );
+  const fromDeal = !!deal?.title;
+  if (fromDeal && deal) {
+    initial.title = deal.title!;
+    if (docType !== "purchase_order") initial.partnerId = deal.partnerId ?? "";
+  }
   const options = await loadInvoiceFormOptions(prisma, {
     supplier: isSupplierDocument(docType),
     includeIds: [initial.partnerId, initial.revenueAccountId, initial.segmentId].filter(Boolean),
   });
+  const recipient = fromDeal && options.partners.find((p) => p.id === initial.partnerId);
+  if (recipient) {
+    initial.recipientContactName = recipient.contactName ?? "";
+    initial.recipientHonorific = recipient.recipientHonorific ?? "company";
+  }
   const { segments: showSegments } = await loadCompanyFeatures();
   const supplier = isSupplierDocument(docType);
-  const plain = !fromId && !copyId && !supplier;
+  const plain = !fromDeal && !fromId && !copyId && !supplier;
   if (supplier) {
     back = {
       href: listQuery
@@ -197,9 +222,13 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     };
   }
 
+  if (fromDeal) back = { href: deal.prefix + deal.value, label: "案件の収支" };
   return (
     <>
-      <PageHeader title={`${INVOICE_DOC_TYPE_LABELS[docType]}の作成`} back={origin?.back ?? back} />
+      <PageHeader
+        title={`${INVOICE_DOC_TYPE_LABELS[docType]}の作成`}
+        back={fromDeal ? back : (origin?.back ?? back)}
+      />
       {plain ? <DocTypeSwitch current={docType} list={listQuery} /> : null}
       {billingLimit !== null && fromId ? (
         <form
@@ -241,7 +270,13 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       ) : null}
       {!billingError ? (
         <InvoiceForm
-          key={`${docType}-${fromId ?? ""}-${copyId ?? ""}-${param(query.mode)}-${param(query.billing)}`}
+          key={`${fromDeal ? deal?.value : ""}-${docType}-${fromId ?? ""}-${copyId ?? ""}-${param(query.mode)}-${param(query.billing)}`}
+          deal={deal}
+          copiedFrom={
+            docType !== "payment_notice" && docType !== "delivery"
+              ? (copyId ?? undefined)
+              : undefined
+          }
           mode={{ kind: "new" }}
           docType={docType}
           options={options}

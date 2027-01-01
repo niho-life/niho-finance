@@ -24,7 +24,7 @@ const targetSchema = z.object({
 type Target = z.output<typeof targetSchema>;
 type Sources = Awaited<ReturnType<typeof readProfitSources>>;
 
-async function lockTargets(tx: Tx, targets: Target[]) {
+export async function lockTargets(tx: Tx, targets: Target[]) {
   const byKind = (kind: Target["kind"]) => targets.filter((t) => t.kind === kind).map((t) => t.id);
   const invoices = [
     ...byKind("invoice"),
@@ -40,7 +40,7 @@ async function lockTargets(tx: Tx, targets: Target[]) {
     await tx.$queryRaw`SELECT id FROM journal_entry WHERE id=ANY(${entries}::text[]) ORDER BY id FOR UPDATE`;
 }
 
-function targetOf(data: Sources, input: Target) {
+export function targetOf(data: Sources, input: Target) {
   const target = data.targets.get(input.kind === "journal" ? data.root(input.id) : input.id);
   if (target?.blocked) throw new SettingsError(target.blocked);
   if (!target || target.kind !== input.kind || !target.candidate)
@@ -63,7 +63,7 @@ function checkAllocation(
   if (sum(others.map((l) => l.amount!)) + amount > target.basis)
     throw new SettingsError("合計が対象の金額を超えています");
 }
-async function add(
+export async function addDealLink(
   tx: Tx,
   data: Sources,
   target: ProfitTarget,
@@ -85,7 +85,7 @@ async function add(
       !target.purchase ||
       !order?.purchase ||
       order.kind !== "invoice" ||
-      !order.candidate ||
+      !order.listed ||
       !order.split.shares.some((s) => s.dealId === dealId)
     )
       throw new SettingsError("この案件の送付済みの発注書を選んでください");
@@ -123,12 +123,14 @@ export function attachDealTargets(db: Db, dealId: string, input: unknown, option
     );
     const rows = [];
     for (const target of targets) {
-      rows.push(await add(tx, data, targetOf(data, target), dealId, target, options.actor, userId));
+      rows.push(
+        await addDealLink(tx, data, targetOf(data, target), dealId, target, options.actor, userId),
+      );
     }
     return rows;
   });
 }
-async function remove(tx: Tx, link: DealLink, actor: string, deletedById: string) {
+export async function removeDealLink(tx: Tx, link: DealLink, actor: string, deletedById: string) {
   const row = await tx.dealLink.update({
     where: { id: link.id },
     data: { deletedAt: new Date(), deletedById },
@@ -150,7 +152,7 @@ async function currentLink(tx: Tx, dealId: string, id: string) {
 export function detachDealTarget(db: Db, dealId: string, id: string, options: ActorOptions) {
   return profitWrite(db, dealId, options, async (tx, userId) => {
     const { link } = await currentLink(tx, dealId, id);
-    await remove(tx, link, options.actor, userId);
+    await removeDealLink(tx, link, options.actor, userId);
   });
 }
 
@@ -185,7 +187,7 @@ export function divideDealTarget(db: Db, dealId: string, input: unknown, options
       Object.assign(mark, row);
     }
     if (otherDealId)
-      await add(
+      await addDealLink(
         tx,
         data,
         target,
@@ -221,7 +223,7 @@ export async function restoreProfitLinks(
       const conflict =
         kept.some((l) => l.dealId === link.dealId || l.amount === null || link.amount === null) ||
         (kept.length > 0 && sum([...kept, link].map((l) => l.amount ?? 0n)) > target.basis);
-      if (conflict) await remove(tx, link, change.actor, change.userId);
+      if (conflict) await removeDealLink(tx, link, change.actor, change.userId);
       else kept.push(link);
     }
   }

@@ -1,4 +1,5 @@
 "use server";
+import { saveDocument } from "@/lib/document-deals";
 
 import { requireBooks } from "@/lib/books-guard";
 import {
@@ -116,51 +117,73 @@ function saved(record: InvoiceRecord): SavedInvoice {
 /** 新規 / 変換 / 複製: saves a draft. */
 export async function createInvoiceDraftAction(
   values: unknown,
+  dealId?: string,
+  copiedFrom?: string,
 ): Promise<ActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      createInvoiceDraft(prisma(), valuesSchema.parse(values) as InvoiceDraftInput, await by()),
-    saved,
-  );
+  return write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      (tx) => createInvoiceDraft(tx, valuesSchema.parse(values) as InvoiceDraftInput, options),
+      "invoice",
+      options,
+      dealId,
+      copiedFrom,
+    );
+  }, saved);
 }
 
 export async function createQuoteRevisionDraftAction(
   sourceId: string,
   values: unknown,
+  dealId?: string,
 ): Promise<ActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      createQuoteRevisionDraft(
-        prisma(),
-        parseId(sourceId),
-        valuesSchema.parse(values) as InvoiceDraftUpdateInput,
-        await by(),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        createQuoteRevisionDraft(
+          tx,
+          parseId(sourceId),
+          valuesSchema.parse(values) as InvoiceDraftUpdateInput,
+          options,
+        ),
+      "invoice",
+      options,
+      dealId,
+    );
+  }, saved);
 }
 
 /** 編集 of a draft. */
 export async function updateInvoiceDraftAction(
   id: string,
   values: unknown,
+  dealId?: string,
 ): Promise<ActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      updateInvoiceDraft(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as InvoiceDraftInput,
-        await by(),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        updateInvoiceDraft(
+          tx,
+          parseId(id),
+          valuesSchema.parse(values) as InvoiceDraftInput,
+          options,
+        ),
+      "invoice",
+      options,
+      dealId,
+    );
+  }, saved);
 }
 
 const attachmentIdSchema = z.array(z.string().transform(parseId)).max(5).optional();

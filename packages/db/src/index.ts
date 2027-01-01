@@ -798,6 +798,20 @@ export {
   type HoursWeek,
 } from "./hours-query";
 export { saveDealOrder, saveDealItem, saveDealPlan, deleteDealRecord } from "./deal-orders";
+export {
+  loadDocumentDeal,
+  saveWithDeal,
+  getTargetDeals,
+  linkCustomerPartner,
+} from "./deal-documents";
+export type {
+  DocumentDeal,
+  DocumentDealInput,
+  DealTarget,
+  SaveDealInput,
+  ReadDocumentDeal,
+  SaveWithDeal,
+} from "./document-deal-types";
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
 export {
   listCustomerHandlers,

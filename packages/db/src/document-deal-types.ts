@@ -1,0 +1,31 @@
+import type { Db } from "./audit";
+import type { Tx } from "./transaction";
+import type { ActorOptions } from "./actor-types";
+
+export type DealTarget = { kind: "invoice" | "recurring" | "journal"; id: string };
+export type DocumentRef = { kind: "invoice" | "recurring"; id: string };
+export type DocumentDealInput =
+  DocumentRef | { from: string } | { copy: string } | { dealId: string } | Record<string, never>;
+export type SaveDealInput = { kind: DocumentRef["kind"]; dealId?: string; copiedFrom?: string };
+export type DocumentDealOption = {
+  id: string;
+  title: string;
+  customer: string;
+  partnerId: string | null;
+};
+export type DocumentDeal = {
+  options: DocumentDealOption[];
+  value: string;
+  inherited: { source: string; deals: string[] } | null;
+  split: DocumentDealOption[] | null;
+  title?: string;
+  partnerId?: string | null;
+};
+
+export type ReadDocumentDeal = (db: Db, input: DocumentDealInput) => Promise<DocumentDeal>;
+export type SaveWithDeal = <T extends { id: string }>(
+  db: Db,
+  run: (tx: Tx) => Promise<T>,
+  input: SaveDealInput,
+  options: ActorOptions,
+) => Promise<T>;
