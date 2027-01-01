@@ -1,0 +1,28 @@
+{
+  "kenpoPrefecture": "14",
+  "premiumMonth": "2026-06",
+  "people": [
+    {
+      "standardRemuneration": {
+        "health": 320000,
+        "pension": 320000
+      },
+      "coverage": {
+        "health": true,
+        "care": false,
+        "pension": true
+      }
+    },
+    {
+      "standardRemuneration": {
+        "health": 410000,
+        "pension": 410000
+      },
+      "coverage": {
+        "health": true,
+        "care": true,
+        "pension": true
+      }
+    }
+  ]
+}

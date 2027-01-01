@@ -1,0 +1,22 @@
+{
+  "insurance": {
+    "kenpoPrefecture": "14"
+  },
+  "paymentDate": "2026-07-10",
+  "worker": "employee",
+  "bonus": 450000,
+  "coverage": {
+    "health": true,
+    "care": false,
+    "pension": true,
+    "employment": true
+  },
+  "taxColumn": {
+    "column": "kou",
+    "dependents": 1
+  },
+  "previousMonth": {
+    "pay": 255000,
+    "incomeTax": 5000
+  }
+}

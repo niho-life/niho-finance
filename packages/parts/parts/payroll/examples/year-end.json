@@ -1,0 +1,21 @@
+{
+  "year": 2026,
+  "taxColumn": "kou",
+  "salary": {
+    "pay": 3600000,
+    "bonus": 900000,
+    "socialInsurance": 660000,
+    "withheld": 98000
+  },
+  "declaration": {
+    "dependents": [
+      {
+        "category": "general"
+      }
+    ],
+    "insurance": {
+      "newGeneral": 80000,
+      "earthquake": 12000
+    }
+  }
+}

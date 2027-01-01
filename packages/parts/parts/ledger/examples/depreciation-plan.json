@@ -1,0 +1,14 @@
+{
+  "asset": {
+    "method": "straight_line",
+    "cost": 480000,
+    "acquisitionDate": "2026-07-10",
+    "usefulLifeYears": 4
+  },
+  "periods": [
+    {
+      "startDate": "2026-04-01",
+      "endDate": "2027-03-31"
+    }
+  ]
+}

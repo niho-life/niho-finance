@@ -1,0 +1,16 @@
+{
+  "issueDate": "2026-10-31",
+  "pricesIncludeTax": false,
+  "lines": [
+    {
+      "quantity": "1.5",
+      "unitPrice": "8000",
+      "taxCategoryCode": "sales_10"
+    },
+    {
+      "quantity": "12",
+      "unitPrice": "248",
+      "taxCategoryCode": "sales_8r"
+    }
+  ]
+}

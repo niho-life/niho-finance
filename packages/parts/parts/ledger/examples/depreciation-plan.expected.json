@@ -1,0 +1,72 @@
+{
+  "part": "ledger",
+  "version": "1.0.0",
+  "operation": "depreciation-plan",
+  "result": {
+    "rows": [
+      {
+        "startDate": "2026-04-01",
+        "endDate": "2027-03-31",
+        "projected": false,
+        "months": 9,
+        "opening": 480000,
+        "amount": 90000,
+        "closing": 390000,
+        "posted": null,
+        "revised": false
+      },
+      {
+        "startDate": "2027-04-01",
+        "endDate": "2028-03-31",
+        "projected": true,
+        "months": 12,
+        "opening": 390000,
+        "amount": 120000,
+        "closing": 270000,
+        "posted": null,
+        "revised": false
+      },
+      {
+        "startDate": "2028-04-01",
+        "endDate": "2029-03-31",
+        "projected": true,
+        "months": 12,
+        "opening": 270000,
+        "amount": 120000,
+        "closing": 150000,
+        "posted": null,
+        "revised": false
+      },
+      {
+        "startDate": "2029-04-01",
+        "endDate": "2030-03-31",
+        "projected": true,
+        "months": 12,
+        "opening": 150000,
+        "amount": 120000,
+        "closing": 30000,
+        "posted": null,
+        "revised": false
+      },
+      {
+        "startDate": "2030-04-01",
+        "endDate": "2031-03-31",
+        "projected": true,
+        "months": 12,
+        "opening": 30000,
+        "amount": 29999,
+        "closing": 1,
+        "posted": null,
+        "revised": false
+      }
+    ]
+  },
+  "basis": [
+    {
+      "id": "depreciation-2012-04",
+      "title": "減価償却の償却率（平成 24 年 4 月 1 日以後に取得した資産）",
+      "from": "2012-04-01",
+      "to": null
+    }
+  ]
+}

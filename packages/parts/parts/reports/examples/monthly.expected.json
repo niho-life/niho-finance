@@ -1,0 +1,96 @@
+{
+  "part": "reports",
+  "version": "1.0.0",
+  "operation": "monthly",
+  "result": {
+    "months": [
+      {
+        "month": "2026-04",
+        "from": "2026-04-01",
+        "to": "2026-04-30"
+      },
+      {
+        "month": "2026-05",
+        "from": "2026-05-01",
+        "to": "2026-05-31"
+      },
+      {
+        "month": "2026-06",
+        "from": "2026-06-01",
+        "to": "2026-06-30"
+      }
+    ],
+    "rows": [
+      {
+        "kind": "group",
+        "group": "sales",
+        "label": "売上高",
+        "level": 1,
+        "amounts": [220000, 0, 0],
+        "total": 220000
+      },
+      {
+        "kind": "account",
+        "code": "4000",
+        "group": "sales",
+        "label": "売上高",
+        "level": 2,
+        "amounts": [220000, 0, 0],
+        "total": 220000
+      },
+      {
+        "kind": "group",
+        "group": "cost_of_sales",
+        "label": "売上原価",
+        "level": 1,
+        "amounts": [0, 88000, 0],
+        "total": 88000
+      },
+      {
+        "kind": "account",
+        "code": "5000",
+        "group": "cost_of_sales",
+        "label": "仕入高",
+        "level": 2,
+        "amounts": [0, 88000, 0],
+        "total": 88000
+      },
+      {
+        "kind": "subtotal",
+        "label": "売上総利益",
+        "level": 1,
+        "amounts": [220000, -88000, 0],
+        "total": 132000
+      },
+      {
+        "kind": "subtotal",
+        "label": "営業利益",
+        "level": 1,
+        "amounts": [220000, -88000, 0],
+        "total": 132000
+      },
+      {
+        "kind": "subtotal",
+        "label": "経常利益",
+        "level": 1,
+        "amounts": [220000, -88000, 0],
+        "total": 132000
+      },
+      {
+        "kind": "subtotal",
+        "label": "税引前当期純利益",
+        "level": 1,
+        "amounts": [220000, -88000, 0],
+        "total": 132000
+      },
+      {
+        "kind": "total",
+        "label": "当期純利益",
+        "level": 0,
+        "amounts": [220000, -88000, 0],
+        "total": 132000
+      }
+    ]
+  },
+  "basis": []
+}
