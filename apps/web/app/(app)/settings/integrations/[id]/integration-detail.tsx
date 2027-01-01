@@ -214,7 +214,15 @@ function Keys({
   );
 }
 
-function IssuedKey({ value, onDone }: { value: string; onDone: () => void }) {
+export function IssuedKey({
+  value,
+  onDone,
+  title = "発行したキー（この画面を離れると表示できません）",
+}: {
+  value: string;
+  onDone: () => void;
+  title?: string;
+}) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);
   async function copy() {
@@ -227,7 +235,7 @@ function IssuedKey({ value, onDone }: { value: string; onDone: () => void }) {
   }
   return (
     <div role="status" className="mb-3 rounded-card border border-border-2 bg-surface p-4">
-      <p className="text-[13px] font-bold">発行したキー（この画面を離れると表示できません）</p>
+      <p className="text-[13px] font-bold">{title}</p>
       <p className="mt-2 select-all break-all rounded-lg bg-surface-2 px-3 py-2 font-mono text-[13px]">
         {value}
       </p>

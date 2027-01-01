@@ -97,6 +97,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | `document-mail` / `evidence-mail` | 5 分ごと | 書類送付、設定時の証憑メール取込 |
 | `invoice-pdfs` | 5 分ごと | 発行済みの書類のうち PDF の控えが未保存のものを証憑に保管する（[27 §4](27-platform.md)） |
 | `integration-responses` | 毎日 04:00 JST | 外部連携の書き込みに返した応答のうち、30 日を過ぎた物の本文を消す（[27 §5.3](27-platform.md)） |
+| `webhooks` | 5 分ごと | 変化の配信（[27 §6](27-platform.md)） |
 | `niho-app-sync` | 毎日 06:00 JST | 直営拠点の会計記録と証憑を同期 |
 | `notifications` | 5 分ごと | 利用者への通知 |
 | `invoice-registry-verify`（v2） | 毎月 1 日 06:35 JST | 取引先の登録番号を国税庁 API で照合（照合設定時） |

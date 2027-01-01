@@ -1458,6 +1458,7 @@ export * from "./statement-intake";
 export * from "./statement-mail";
 
 export * from "./integrations";
+export * from "./webhooks";
 export * from "./integration-requests";
 export * from "./external-references";
 export { lockInvoice } from "./invoices";

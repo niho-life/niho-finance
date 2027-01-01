@@ -22,6 +22,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/chat/actions.ts": "all",
   "(app)/settings/features/actions.ts": "all",
   "(app)/settings/integrations/actions.ts": "all",
+  "(app)/settings/integrations/[id]/webhook-actions.ts": "all",
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
