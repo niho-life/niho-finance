@@ -352,8 +352,8 @@ model Company {
   specialLeaveTypes             SpecialLeaveType[]
   paidLeaveMonthDay             String?            @map("paid_leave_month_day")
   attendanceEnabled             Boolean            @default(false) @map("attendance_enabled")
-  hoursEnabled Boolean @default(false) @map("hours_enabled")
-  hoursClosedThrough DateTime? @map("hours_closed_through") @db.Date
+  hoursEnabled                  Boolean            @default(false) @map("hours_enabled")
+  hoursClosedThrough            DateTime?          @map("hours_closed_through") @db.Date
   dealProfitEnabled             Boolean            @default(false) @map("deal_profit_enabled")
   customersEnabled              Boolean            @default(false) @map("customers_enabled")
   payrollEnabled                Boolean            @default(true) @map("payroll_enabled")
@@ -2418,27 +2418,27 @@ model ScheduledJobSlot {
 }
 
 model User {
- workHours WorkHour[]
- workHourDays WorkHourDay[]
- hourRates HourRate[]
- dealHours DealHours[]
-  dealPlanDeleted  DealPlan[]  @relation("DealPlanDeleted")
-  dealPlanCreated  DealPlan[]  @relation("DealPlanCreated")
-  dealItemDeleted  DealItem[]  @relation("DealItemDeleted")
-  dealItemCreated  DealItem[]  @relation("DealItemCreated")
-  dealLinkDeleted  DealLink[]  @relation("DealLinkDeleted")
-  dealLinkCreated  DealLink[]  @relation("DealLinkCreated")
-  dealOrderDeleted DealOrder[] @relation("DealOrderDeleted")
-  dealOrderCreated DealOrder[] @relation("DealOrderCreated")
-  id               String      @id
-  email            String      @unique
+  workHours        WorkHour[]
+  workHourDays     WorkHourDay[]
+  hourRates        HourRate[]
+  dealHours        DealHours[]
+  dealPlanDeleted  DealPlan[]    @relation("DealPlanDeleted")
+  dealPlanCreated  DealPlan[]    @relation("DealPlanCreated")
+  dealItemDeleted  DealItem[]    @relation("DealItemDeleted")
+  dealItemCreated  DealItem[]    @relation("DealItemCreated")
+  dealLinkDeleted  DealLink[]    @relation("DealLinkDeleted")
+  dealLinkCreated  DealLink[]    @relation("DealLinkCreated")
+  dealOrderDeleted DealOrder[]   @relation("DealOrderDeleted")
+  dealOrderCreated DealOrder[]   @relation("DealOrderCreated")
+  id               String        @id
+  email            String        @unique
   name             String?
-  customerAccess   Boolean     @default(false) @map("customer_access")
-  payrollAccess    Boolean     @default(false) @map("payroll_access")
-  role             UserRole    @default(owner)
-  isActive         Boolean     @default(true) @map("is_active")
-  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  customerAccess   Boolean       @default(false) @map("customer_access")
+  payrollAccess    Boolean       @default(false) @map("payroll_access")
+  role             UserRole      @default(owner)
+  isActive         Boolean       @default(true) @map("is_active")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
 
@@ -4405,8 +4405,8 @@ model CustomerTask {
 }
 
 model Deal {
- workHours WorkHour[]
- dealHours DealHours?
+  workHours   WorkHour[]
+  dealHours   DealHours?
   dealPlan    DealPlan?
   dealItems   DealItem[]
   dealLinks   DealLink[]
@@ -4560,61 +4560,70 @@ model DealPlan {
 }
 
 model WorkCategory {
- id String @id
- name String
- position Int
- isActive Boolean @default(true) @map("is_active")
- revision Int @default(1)
- workHours WorkHour[]
- @@map("work_category")
+  id        String     @id
+  name      String
+  position  Int
+  isActive  Boolean    @default(true) @map("is_active")
+  revision  Int        @default(1)
+  workHours WorkHour[]
+
+  @@map("work_category")
 }
+
 model WorkHour {
- id String @id
- userId String @map("user_id")
- user User @relation(fields:[userId], references:[id], onDelete:Restrict)
- workDate DateTime @map("work_date") @db.Date
- dealId String? @map("deal_id")
- deal Deal? @relation(fields:[dealId], references:[id], onDelete:Restrict)
- categoryId String? @map("category_id")
- category WorkCategory? @relation(fields:[categoryId], references:[id], onDelete:Restrict)
- minutes Int
- note String?
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
- updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
- deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
- @@unique([userId,workDate,dealId])
- @@unique([userId,workDate,categoryId])
- @@index([dealId])
- @@index([workDate])
- @@map("work_hour")
+  id         String        @id
+  userId     String        @map("user_id")
+  user       User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workDate   DateTime      @map("work_date") @db.Date
+  dealId     String?       @map("deal_id")
+  deal       Deal?         @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  categoryId String?       @map("category_id")
+  category   WorkCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  minutes    Int
+  note       String?
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt  DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  @@unique([userId, workDate, dealId])
+  @@unique([userId, workDate, categoryId])
+  @@index([dealId])
+  @@index([workDate])
+  @@map("work_hour")
 }
+
 model WorkHourDay {
- userId String @map("user_id")
- user User @relation(fields:[userId], references:[id], onDelete:Restrict)
- workDate DateTime @map("work_date") @db.Date
- revision Int @default(0)
- @@id([userId,workDate])
- @@map("work_hour_day")
+  userId   String   @map("user_id")
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workDate DateTime @map("work_date") @db.Date
+  revision Int      @default(0)
+
+  @@id([userId, workDate])
+  @@map("work_hour_day")
 }
+
 model HourRate {
- id String @id
- fromMonth DateTime @map("from_month") @db.Date
- amount BigInt
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
- createdById String @map("created_by_id")
- createdBy User @relation(fields:[createdById], references:[id], onDelete:Restrict)
- deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
- @@map("hour_rate")
+  id          String    @id
+  fromMonth   DateTime  @map("from_month") @db.Date
+  amount      BigInt
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String    @map("created_by_id")
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@map("hour_rate")
 }
+
 model DealHours {
- dealId String @id @map("deal_id")
- deal Deal @relation(fields:[dealId], references:[id], onDelete:Restrict)
- isOpen Boolean? @map("is_open")
- plannedMinutes Int? @map("planned_minutes")
- revision Int @default(1)
- createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
- createdById String @map("created_by_id")
- createdBy User @relation(fields:[createdById], references:[id], onDelete:Restrict)
- deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
- @@map("deal_hours")
+  dealId         String    @id @map("deal_id")
+  deal           Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  isOpen         Boolean?  @map("is_open")
+  plannedMinutes Int?      @map("planned_minutes")
+  revision       Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById    String    @map("created_by_id")
+  createdBy      User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@map("deal_hours")
 }
