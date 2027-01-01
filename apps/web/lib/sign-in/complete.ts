@@ -34,9 +34,8 @@ export async function signIn(
       new URL("/forbidden?reason=unregistered", config.origin),
       303,
     );
-    if (previous) {
-      response.cookies.set({ ...sessionCookie(config), value: "", maxAge: 0 });
-    }
+    // A POST from the company's own site does not carry our Lax cookie, so it may be there unseen.
+    response.cookies.set({ ...sessionCookie(config), value: "", maxAge: 0 });
     return response;
   }
   if (!session) return failure(config, "reused");
