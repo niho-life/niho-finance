@@ -324,6 +324,10 @@ export async function describeAuditTargets(
     });
     for (const user of users) label("user", user.id, user.name ?? user.email);
   }
+  if (ids.has("integration")) {
+    for (const row of await db.integration.findMany({ where: { id: of("integration") }, select }))
+      label("integration", row.id, row.name);
+  }
   if (ids.has("personal_data")) {
     const where = { id: of("personal_data") };
     const [employees, partners] = await Promise.all([

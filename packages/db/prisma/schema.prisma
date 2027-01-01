@@ -351,6 +351,7 @@ model Company {
   payrollEnabled                Boolean            @default(true) @map("payroll_enabled")
   chatNotificationsEnabled      Boolean            @default(false) @map("chat_notifications_enabled")
   monthlyAdjustmentsEnabled     Boolean            @default(false) @map("monthly_adjustments_enabled")
+  externalApiEnabled            Boolean            @default(false) @map("external_api_enabled")
   planningEnabled               Boolean            @default(true) @map("planning_enabled")
   preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?            @map("preapproval_threshold")
@@ -2213,6 +2214,85 @@ model AuditLog {
   @@index([entity, entityId])
   @@index([at])
   @@map("audit_log")
+}
+
+/// 連携先 (27-platform §5.1): another system of the company that calls the API.
+model Integration {
+  id        String   @id
+  name      String
+  /// `<resource>:<read|write>` (packages/api, scopes.ts)
+  scopes    String[]
+  isActive  Boolean  @default(true) @map("is_active")
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  keys       IntegrationKey[]
+  requests   IntegrationRequest[]
+  references ExternalReference[]
+
+  @@map("integration")
+}
+
+/// A key of an 連携先. The whole key is shown once and is stored nowhere: only its SHA-256.
+model IntegrationKey {
+  id            String    @id
+  integrationId String    @map("integration_id")
+  /// The first characters, which tell the keys apart on the screen and in the audit log
+  prefix        String
+  sha256        String    @unique
+  createdBy     String    @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+
+  @@index([integrationId])
+  @@map("integration_key")
+}
+
+/// One write of an 連携先 by its Idempotency-Key (27-platform §5.3). Rows are never deleted; after
+/// 30 days only `response` is erased.
+model IntegrationRequest {
+  id             String   @id
+  integrationId  String   @map("integration_id")
+  idempotencyKey String   @map("idempotency_key")
+  /// The operation's name, e.g. `partners.create`
+  operation      String
+  /// The operation, the values in the path and the body together: the same body for another
+  /// target is another request
+  requestSha256  String   @map("request_sha256")
+  /// What the request made or changed. These three are filled in the request's own transaction.
+  entity         String?
+  entityId       String?  @map("entity_id")
+  /// The HTTP status of the answer
+  status         Int?
+  response       Json?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+
+  @@unique([integrationId, idempotencyKey])
+  @@map("integration_request")
+}
+
+/// 先方の番号 (27-platform §5.4): the number an 連携先 has for something in the book. Unique per
+/// 連携先 and kind while `removed_at` is null (partial indexes in the migration).
+model ExternalReference {
+  id            String    @id
+  integrationId String    @map("integration_id")
+  /// The audit log's entity name, e.g. `partner`
+  entity        String
+  externalId    String    @map("external_id")
+  entityId      String    @map("entity_id")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  removedAt     DateTime? @map("removed_at") @db.Timestamptz(6)
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+
+  @@index([entity, entityId])
+  @@map("external_reference")
 }
 
 /// Last successfully claimed slot for each scheduled job (399-single-scheduler-tick).

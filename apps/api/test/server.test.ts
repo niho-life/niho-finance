@@ -1,0 +1,120 @@
+import { request as httpRequest, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createRequestHandler, type RequestRecord } from "@niho-finance/api";
+import type { Db } from "@niho-finance/db";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readEnv } from "../src/env";
+import { createApiServer, forwardedAddress, socketAddress } from "../src/server";
+
+/** Nothing here may reach the database. */
+const noDatabase = new Proxy({} as Db, {
+  get: () => {
+    throw new Error("The database must not be used");
+  },
+});
+
+describe("API のサーバー", () => {
+  let server: Server;
+  const records: RequestRecord[] = [];
+
+  beforeAll(async () => {
+    server = createApiServer(
+      createRequestHandler({ db: noDatabase, onAnswer: (record) => records.push(record) }),
+      socketAddress,
+    );
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  });
+  afterAll(() => new Promise((resolve) => server.close(resolve)));
+
+  /** With node:http: `fetch` cleans the URL up and refuses some methods. */
+  function send(method: string, path: string, headers: Record<string, string> = {}) {
+    const { port } = server.address() as AddressInfo;
+    return new Promise<{ status: number | undefined; text: string; type: string | undefined }>(
+      (resolve, reject) => {
+        const req = httpRequest({ port, method, path, headers, agent: false }, (res) => {
+          let text = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => (text += chunk));
+          res.on("end", () =>
+            resolve({ status: res.statusCode, text, type: res.headers["content-type"] }),
+          );
+        });
+        req.on("error", reject);
+        req.end();
+      },
+    );
+  }
+
+  it("/api/health は DB を使わずに答える", async () => {
+    expect(await send("GET", "/api/health")).toMatchObject({ status: 200, text: '{"ok":true}' });
+  });
+
+  it("API の外は、本文の無い 404", async () => {
+    for (const path of [
+      "/",
+      "/settings",
+      "/api/jobs/tick",
+      "/api/v1",
+      "/api/v1/../jobs/tick",
+      "/api/v2/partners",
+      "//api/v1/partners",
+      "http://[",
+    ]) {
+      expect(await send("GET", path), path).toEqual({ status: 404, text: "", type: undefined });
+    }
+    expect(await send("POST", "/api/health")).toMatchObject({ status: 404, text: "" });
+    expect(await send("TRACE", "/api/v1/partners")).toMatchObject({ status: 404, text: "" });
+  });
+
+  it("キーの無い要求は DB を引かずに断り、URL のクエリをログに出さない", async () => {
+    records.length = 0;
+    const answer = await send("GET", "/api/v1/partners?externalId=SECRET-QUERY");
+    expect([answer.status, answer.type]).toEqual([401, "application/problem+json"]);
+    expect(records).toEqual([
+      {
+        operation: "partners.list",
+        status: 401,
+        ms: expect.any(Number) as number,
+        integrationId: null,
+      },
+    ]);
+  });
+});
+
+describe("送信元", () => {
+  const from = (header?: string) =>
+    ({
+      headers: header === undefined ? {} : { "x-forwarded-for": header },
+      socket: { remoteAddress: "10.0.0.1" },
+    }) as unknown as IncomingMessage;
+
+  it("Cloud Run では、呼び出し元が書いた値でなく最後に足された値を使う", () => {
+    expect(forwardedAddress(from("198.51.100.9, 203.0.113.5"))).toBe("203.0.113.5");
+    expect(forwardedAddress(from())).toBe("10.0.0.1");
+    expect(socketAddress(from("198.51.100.9"))).toBe("10.0.0.1");
+  });
+});
+
+describe("環境変数", () => {
+  const DATABASE_URL = "postgresql://app:example@localhost/niho_finance";
+
+  it("本番だけ外からの接続を受ける", () => {
+    expect(
+      readEnv({ DATABASE_URL, NODE_ENV: "production", K_SERVICE: "api", PORT: "9000" }),
+    ).toEqual({ databaseUrl: DATABASE_URL, host: "0.0.0.0", port: 9000, onCloudRun: true });
+    expect(readEnv({ DATABASE_URL, NODE_ENV: "development" })).toEqual({
+      databaseUrl: DATABASE_URL,
+      host: "127.0.0.1",
+      port: 8080,
+      onCloudRun: false,
+    });
+  });
+
+  it("足りない・おかしい値では起動しない", () => {
+    expect(() => readEnv({ NODE_ENV: "production" })).toThrow("DATABASE_URL");
+    expect(() => readEnv({ NODE_ENV: "production", DATABASE_URL, PORT: "http" })).toThrow("PORT");
+    expect(() =>
+      readEnv({ NODE_ENV: "production", DATABASE_URL: "postgresql://a:b@localhost/other" }),
+    ).toThrow();
+  });
+});

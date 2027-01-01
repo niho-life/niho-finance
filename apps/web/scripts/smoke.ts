@@ -45,6 +45,7 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     employee,
     entry,
     expense,
+    integration,
     invoice,
     officer,
     order,
@@ -95,6 +96,7 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/payroll/year-end/[year]/[employeeId]/ledger": `/payroll/year-end/${year}/${employee}/ledger`,
     "/receivables/manual/[id]": `/receivables/manual/${receivable}`,
     "/sales/receipts/[id]": `/sales/receipts/${receipt}`,
+    "/settings/integrations/[id]": `/settings/integrations/${integration}`,
     "/settings/partners/[id]": `/settings/partners/${partner}`,
     "/settings/wallets/[walletId]/bank": `/settings/wallets/${wallet}/bank`,
     "/me/expenses/[id]": `/me/expenses/${expense}`,
@@ -131,6 +133,7 @@ function shouldRefuse(role: Role, pattern: string) {
     return (
       pattern === "/settings/audit-log" ||
       pattern === "/settings/chat" ||
+      pattern.startsWith("/settings/integrations") ||
       pattern === "/payables/transfers" ||
       pattern === "/payroll" ||
       pattern.startsWith("/payroll/")

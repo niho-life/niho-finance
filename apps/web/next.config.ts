@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
   headers: () => Promise.resolve([{ source: "/:path*", headers: securityHeaders }]),
   // Workspace packages ship TypeScript source.
   transpilePackages: [
+    "@niho-finance/api",
     "@niho-finance/db",
     "@niho-finance/importers",
     "@niho-finance/ledger",

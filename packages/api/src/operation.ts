@@ -1,0 +1,77 @@
+import type { CompanyFeatureKey, Db, Tx, UserRole } from "@niho-finance/db";
+import type { z } from "zod";
+
+/** What an 連携先 may be allowed to do: `<resource>:read` or `<resource>:write`. */
+export type Scope = `${string}:${"read" | "write"}`;
+
+export interface OperationContext {
+  /** Recorded in the audit log. */
+  actor: string;
+  /** Whose 先方の番号 (`externalId`) the input and the output mean. */
+  integrationId: string;
+}
+
+interface Declaration<Input extends z.ZodObject, Output extends z.ZodType> {
+  /** `<resource>.<verb>`: in the OpenAPI document, the log and `integration_request`. Never changes. */
+  name: string;
+  summary: string;
+  /** Below `/api/v1`. `{name}` is a property of `input`. */
+  path: string;
+  scope: Scope;
+  /** The least role that may call it as a user (27 §3.2), or `payroll`. */
+  access: UserRole | "payroll";
+  /** Refused while the company has this feature off. */
+  feature: CompanyFeatureKey | null;
+  /** A `z.strictObject`, at every depth: a misspelled key must not be dropped silently. */
+  input: Input;
+  output: Output;
+}
+
+interface ReadDeclaration<Input extends z.ZodObject, Output extends z.ZodType> extends Declaration<
+  Input,
+  Output
+> {
+  method: "GET";
+  run(db: Db, input: z.output<Input>, context: OperationContext): Promise<z.input<Output>>;
+}
+
+interface WriteDeclaration<
+  Input extends z.ZodObject,
+  Output extends z.ZodType<{ id: string }>,
+> extends Declaration<Input, Output> {
+  method: "POST" | "PUT" | "PATCH";
+  /** 201 when it always makes something new. */
+  status: 200 | 201;
+  /** What the output's `id` is, by the audit log's name. Kept with the request (§5.3). */
+  entity: string;
+  /**
+   * Everything happens in `tx`, which also holds the request's Idempotency-Key. To refuse, throw:
+   * nothing stays.
+   */
+  run(tx: Tx, input: z.output<Input>, context: OperationContext): Promise<z.input<Output>>;
+}
+
+/** A declared operation. `run` takes what `input` returned; only `runOperation` calls it. */
+export type ReadOperation = ReadDeclaration<z.ZodObject, z.ZodType>;
+export type WriteOperation = WriteDeclaration<z.ZodObject, z.ZodType<{ id: string }>>;
+export type Operation = ReadOperation | WriteOperation;
+
+export function defineOperation<Input extends z.ZodObject, Output extends z.ZodType>(
+  operation: ReadDeclaration<Input, Output>,
+): Operation;
+export function defineOperation<
+  Input extends z.ZodObject,
+  Output extends z.ZodType<{ id: string }>,
+>(operation: WriteDeclaration<Input, Output>): Operation;
+export function defineOperation(operation: unknown): Operation {
+  return operation as Operation;
+}
+
+/** The operations on one kind of thing. `label` names its permission in 設定 › 連携. */
+export interface OperationGroup {
+  resource: string;
+  label: string;
+  /** The names of what it covers, when the label does not say it. */
+  contents?: string;
+  operations: readonly Operation[];
+}

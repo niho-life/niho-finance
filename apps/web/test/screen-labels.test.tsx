@@ -13,6 +13,7 @@ describe("screen labels", () => {
     expect(accountLabel(account, [account, { ...account, code: "5340" }])).toBe("消耗品費（5330）");
     expect(displayActor("system")).toBe("自動");
     expect(displayActor("owner@example.test")).toBe("owner@example.test");
+    expect(displayActor("integration:01K0")).toBe("外部連携");
   });
 
   it("names every operation of an entry's history without the internal action", () => {

@@ -23,6 +23,7 @@ export const FEATURE_TEXT: Readonly<
   payroll: { label: "給与", contents: "給与計算・明細の公開・年末調整・労働保険" },
   chatNotifications: { label: "チャットへの通知", contents: "承認の依頼・期限・入金・処理の失敗" },
   monthlyAdjustments: { label: "月次の決算整理", contents: "月次確認の減価償却・棚卸" },
+  externalApi: { label: "外部連携", contents: "自社のシステムからの読み取り・登録（API）" },
   planning: { label: "資金計画・予算", contents: "資金繰りの計画、予算と実績の差" },
 };
 

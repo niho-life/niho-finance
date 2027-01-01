@@ -176,15 +176,22 @@ export const BACKUP_TABLES = [
   { table: "expense_claim", model: "ExpenseClaim" },
   { table: "payment_request", model: "PaymentRequest" },
   { table: "scheduled_job_slot", model: "ScheduledJobSlot" },
+  { table: "integration", model: "Integration" },
+  { table: "integration_key", model: "IntegrationKey" },
+  { table: "integration_request", model: "IntegrationRequest" },
+  { table: "external_reference", model: "ExternalReference" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
 
 /**
  * Columns written as null, by table. The exports are kept for 10 years and cannot be deleted
  * sooner, so the bank API's sealed tokens and the bank's account ID never go in (19-bank-api
  * §2.3). A restored connection has to be made again: see `restoreBackupSnapshot`.
+ * The answers kept for the API (27-platform §5.3) are erased after 30 days: they stay out too. A
+ * request sent again after a restore gets the ID of what it made.
  */
 export const WITHHELD_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   wallet: ["bank_api_tokens", "bank_api_account_id"],
+  integration_request: ["response"],
 };
 
 /**

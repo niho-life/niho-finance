@@ -66,6 +66,9 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
   startDate: "開始日",
   endDate: "終了日",
   lockedThrough: "締め日",
+  externalId: "先方の番号",
+  scopes: "権限",
+  prefix: "キーの先頭",
   description: "摘要",
   note: "メモ",
   originalName: "ファイル名",
@@ -111,7 +114,15 @@ const VALUES: Readonly<Record<string, string>> = {
   yearly: "毎年",
   audit_log_export: "監査ログの機微な値",
 };
-const TEXT_FIELDS = new Set(["name", "description", "note", "originalName", "reason"]);
+const TEXT_FIELDS = new Set([
+  "name",
+  "description",
+  "note",
+  "originalName",
+  "reason",
+  "externalId",
+  "prefix",
+]);
 const SENSITIVE_FIELDS = new Set([
   "email",
   "birthDate",
@@ -144,7 +155,7 @@ function displayValue(
   if (typeof value === "boolean") return value ? "はい" : "いいえ";
   if (typeof value === "number") return String(value);
   if (typeof value !== "string") return "変更あり";
-  if (key === "id" || key.endsWith("Id"))
+  if (key === "id" || (key.endsWith("Id") && !TEXT_FIELDS.has(key)))
     return value === row.entityId && row.target ? row.target : "参照先";
   return (
     getTaxCategory(value)?.name ??

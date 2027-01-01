@@ -21,9 +21,11 @@ NIHO株式会社の自社用の会計システムです。複式簿記の台帳�
 
 ```
 apps/web           Next.js（画面・API route・ジョブの入口）
+apps/api           自社の他のシステムから呼ぶ API のサーバー（呼び方は [docs/api](docs/api/README.md)）
 packages/ledger    複式簿記のコア（仕訳の検証・残高と試算表・税計算・取消・連番）。DB やフレームワークに依存しない
 packages/importers 銀行・カードの CSV パーサと Stripe 同期（S4 で実装）
 packages/reports   試算表・月次推移・決算書・各種エクスポート（S7 で実装）
+packages/api       API で約束する操作の一覧
 packages/db        Prisma schema と migration、仕訳の登録・取消と監査ログ（[packages/db/README.md](packages/db/README.md)）
 ```
 

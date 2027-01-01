@@ -17,7 +17,8 @@ case "${1:-}" in
   niho-app-sync) job=niho-app-sync ;;
   evidence-mail) job=evidence-mail ;;
   evidence-staging) job=evidence-staging ;;
-  *) die "usage: $0 mail-check|backup|calendar|stripe-sync|niho-app-sync|evidence-mail|evidence-staging|notifications" ;;
+  integration-responses) job=integration-responses ;;
+  *) die "usage: $0 mail-check|backup|calendar|stripe-sync|niho-app-sync|evidence-mail|evidence-staging|integration-responses|notifications" ;;
 esac
 path="$1"
 jobs_url="$(service_url "$JOBS_SERVICE")"

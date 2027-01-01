@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # NIHO finance on Cloud Run. Built by Cloud Build (cloudbuild.yaml) into two images from this file:
-#   runtime  — the web app and the jobs service (`node apps/web/server.js`, Next.js standalone)
+#   runtime  — the web app and the jobs service (`node apps/web/server.js`, Next.js standalone), and
+#              the API (`node apps/api/server.mjs`, one file) for a company that deploys it
 #   migrate  — `prisma migrate deploy` + scripts/db/grants.sql (Cloud Run job, run before each deploy)
 # Local check (arm64 Mac): docker build --target runtime -t niho-finance:dev .
 
@@ -17,7 +18,9 @@ WORKDIR /app
 # ---------------------------------------------------------------------------
 FROM base AS deps
 COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
+COPY packages/api/package.json packages/api/
 COPY packages/db/package.json packages/db/
 COPY packages/ledger/package.json packages/ledger/
 COPY packages/importers/package.json packages/importers/
@@ -32,14 +35,14 @@ COPY packages/db/src/env.ts ./packages/db/src/env.ts
 RUN npm ci
 
 # ---------------------------------------------------------------------------
-# build: next build (standalone output, see apps/web/next.config.ts)
+# build: next build (standalone output, see apps/web/next.config.ts) and the API in one file
 # ---------------------------------------------------------------------------
 FROM deps AS build
 COPY . .
-RUN npm -C apps/web run build
+RUN npm -C apps/web run build && npm -C apps/api run build
 
 # ---------------------------------------------------------------------------
-# runtime: web + jobs
+# runtime: web + jobs, and the API
 # ---------------------------------------------------------------------------
 FROM base AS runtime
 ENV NODE_ENV=production PORT=8080 HOSTNAME=0.0.0.0
@@ -52,6 +55,7 @@ COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/
 # The standalone output leaves out public/: the home-screen app's manifest, icons, service worker
 # and offline page (10 §1.1).
 COPY --from=build --chown=node:node /app/apps/web/public ./apps/web/public
+COPY --from=build --chown=node:node /app/apps/api/dist/server.mjs ./apps/api/server.mjs
 USER node
 EXPOSE 8080
 CMD ["node", "apps/web/server.js"]

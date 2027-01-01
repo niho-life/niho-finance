@@ -365,6 +365,12 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "expense_claim.pay": "支払",
   "expense_claim.unpay": "支払の取消",
   "expense_claim.void": "取消",
+  // 外部連携 (27-platform §5.1): 追加 / 変更 come from the shared verbs.
+  "integration.activate": "連携の再開",
+  "integration.deactivate": "連携の停止",
+  "integration.issue_key": "キーの発行",
+  "integration.revoke_key": "キーの失効",
+  "partner.external_id": "先方の番号の変更",
   // 読み取りと照合 (20-reader §1)
   "document.read": "証憑の読み取り",
   "partner.registry_check": "登録番号の照合",
@@ -411,7 +417,7 @@ export function auditOperationOf(action: string): AuditOperation {
   if (/\.(?:correct|void|cancel|undo|unpay|discard|replace|unlink)(?:[._]|$)/.test(action))
     return "correction";
   if (
-    /^(?:company|account|sub_account|tax_rate_rule|wallet|partner|segment|memo_tag|rule|entry_template|user|setup|standard_data|records_policy|fiscal_year)\./.test(
+    /^(?:company|account|sub_account|tax_rate_rule|wallet|partner|segment|memo_tag|rule|entry_template|user|integration|setup|standard_data|records_policy|fiscal_year)\./.test(
       action,
     ) ||
     /^(?:document\.retention\.update|review_check\.(?:hide|show))$/.test(action)
@@ -469,6 +475,7 @@ export const AUDIT_ENTITIES = [
   "payable",
   "manual_open_trade",
   "user",
+  "integration",
   "personal_data",
   "notification",
   "card_receipt",
@@ -518,6 +525,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   payable: "支払",
   manual_open_trade: "後日入出金",
   user: "利用者",
+  integration: "連携先",
   personal_data: "個人情報",
   notification: "通知",
   card_receipt: "会社のカードの領収書",
