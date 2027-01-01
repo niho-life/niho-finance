@@ -8,6 +8,7 @@ evidence-mail	evidence-mail	niho-finance-evidence-mail	*/5 * * * *
 evidence-staging	tick	niho-finance-evidence-staging	*/5 * * * *
 handover-package	task	-	-
 integration-responses	tick	niho-finance-integration-responses	0 4 * * *
+invoice-pdfs	tick	niho-finance-invoice-pdfs	*/5 * * * *
 mail-check	manual	-	-
 niho-app-sync	tick	niho-finance-niho-app-sync	0 6 * * *
 notifications	tick	niho-finance-notifications	*/5 * * * *

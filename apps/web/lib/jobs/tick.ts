@@ -16,6 +16,7 @@ const JOB_LOG_NAMES: Record<string, string> = {
   "evidence-staging": "evidence-staging",
   "integration-responses": "integration-responses",
   "niho-app-sync": "niho-app-sync",
+  "invoice-pdfs": "invoice-pdfs",
   notifications: "notifications",
   "registry-check": "registry-check",
   "stripe-sync": "stripe-sync",

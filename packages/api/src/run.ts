@@ -46,7 +46,7 @@ export async function runOperation(
   assertText(raw);
   const input = operation.input.parse(raw, { error: inputMessage });
   const { integrationId } = caller;
-  const context = { actor: integrationActor(integrationId), integrationId };
+  const context = { actor: integrationActor(integrationId), integrationId, scopes: caller.scopes };
 
   if (operation.method === "GET") {
     const body = checkedOutput(operation, await operation.run(db, input, context));

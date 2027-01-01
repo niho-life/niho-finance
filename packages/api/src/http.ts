@@ -187,6 +187,37 @@ function decodePathValue(field: string, value: string): string {
   }
 }
 
+/** Node 22 passes the original token, before conversion to a double. Track the parent
+ * of each object so a bad number in an array can be reported at e.g. lines.0.amount. */
+export function parseJson(text: string): unknown {
+  const parents = new WeakMap<object, { parent: object; key: string }>();
+  const invalid: { parent: object; key: string }[] = [];
+  const value: unknown = JSON.parse(
+    text,
+    function (this: object, key: string, item: unknown, context?: { source: string }) {
+      if (
+        typeof item === "number" &&
+        (!Number.isSafeInteger(item) || !/^-?(0|[1-9][0-9]*)$/.test(context?.source ?? ""))
+      )
+        invalid.push({ parent: this, key });
+      if (item && typeof item === "object") parents.set(item, { parent: this, key });
+      return item;
+    },
+  );
+  if (invalid.length) {
+    const message = "数は安全な範囲の整数で入力してください";
+    const errors = invalid.map((item) => {
+      const path: string[] = [];
+      for (let node: typeof item | undefined = item; node; node = parents.get(node.parent)) {
+        if (node.key) path.push(safeFieldName(node.key));
+      }
+      return { field: path.reverse().join("."), message };
+    });
+    throw new ApiError("invalid_request", message, { errors });
+  }
+  return value;
+}
+
 async function readJsonObject(request: Request): Promise<object> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") {
@@ -195,8 +226,9 @@ async function readJsonObject(request: Request): Promise<object> {
   const bytes = await readBytes(request);
   let body: unknown;
   try {
-    body = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
+    body = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError("invalid_request", "本文を JSON（UTF-8）として読めません");
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) {

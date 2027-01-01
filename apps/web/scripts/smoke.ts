@@ -142,6 +142,8 @@ function shouldRefuse(role: Role, pattern: string) {
       pattern === "/settings/chat" ||
       pattern.startsWith("/settings/integrations") ||
       pattern === "/payables/transfers" ||
+      // 給与が入の会社では、給与の従業員へ移る。
+      pattern === "/employees" ||
       pattern === "/payroll" ||
       pattern.startsWith("/payroll/")
     );

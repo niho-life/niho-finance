@@ -29,6 +29,8 @@ const state = vi.hoisted(
 vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   getPrismaClient: () => ({}),
+  findDocumentBySha256: vi.fn().mockResolvedValue(null),
+  registerDocument: vi.fn().mockResolvedValue({ document: { id: "doc" }, duplicate: false }),
   listStagedFiles: (_db: unknown, staging: string, limit: number) =>
     Promise.resolve(state.files.filter((file) => file.staging === staging).slice(0, limit)),
   getStagedFile: (_db: unknown, id: string) =>
@@ -57,7 +59,7 @@ vi.mock("@/lib/storage", async (importOriginal) => ({
 }));
 
 const { composeDocumentStorage } = await import("@/lib/storage/compose");
-const { sha256Hex } = await import("@/lib/storage/save");
+const { prepareDocument, sha256Hex } = await import("@/lib/storage/save");
 const { deleteDiscardedPhoto, removeUnusedPhoto, settleStagedPhotos } =
   await import("@/lib/documents/staging");
 const { evidenceStagingJob } = await import("@/lib/jobs/evidence-staging");
@@ -412,4 +414,39 @@ describe("仮置きにするファイル", () => {
   ] as const)("%s from %s %o: %s", (mime, source, extra, expected) => {
     expect(isStagedUpload({ mime, source, ...extra })).toBe(expected);
   });
+});
+
+it("控えの PDF は先に別々のキーで書き、登録を実行した側のキーとハッシュだけを使う", async () => {
+  const { registerDocument } = await import("@niho-finance/db");
+  const write = vi.fn<LocalDocumentStorage["write"]>().mockResolvedValue(undefined);
+  const storage = { write } as unknown as LocalDocumentStorage;
+  const db = {} as Db.Db;
+  const prepare = (bytes: Uint8Array) =>
+    prepareDocument(
+      db,
+      {
+        bytes,
+        mime: "application/pdf",
+        source: "generated",
+        originalName: "架空の控え.pdf",
+      },
+      { actor: "system", storage },
+    );
+  const bytes = new TextEncoder().encode("%PDF-1.7\n架空の控え");
+  const register = await prepare(bytes);
+  await prepare(new TextEncoder().encode("%PDF-1.7\n別の控え"));
+  const writes = write.mock.calls;
+  expect(writes).toHaveLength(2);
+  expect(writes[0]![0]).not.toEqual(writes[1]![0]);
+  expect(registerDocument).not.toHaveBeenCalled();
+  await register(db);
+  expect(registerDocument).toHaveBeenCalledWith(
+    db,
+    expect.objectContaining({
+      storageKey: writes[0]![0],
+      sha256: sha256Hex(bytes),
+    }),
+    expect.anything(),
+  );
+  expect(write).toHaveBeenCalledTimes(2);
 });

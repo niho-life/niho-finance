@@ -207,6 +207,7 @@ export {
   isInventoryEntry,
   isMonthlyAdjustmentEntry,
   listJournalEntries,
+  listJournalEntriesAfter,
   loadEntryCandidates,
   loadEntryFormOptions,
   loadEntryHistory,
@@ -350,6 +351,8 @@ export {
   invoiceAuditName,
   issueInvoice,
   listInvoices,
+  listInvoiceDocumentsAfter,
+  checkDraftAmounts,
   loadDepositCandidates,
   loadInvoiceDraftInput,
   partialBillingLines,
@@ -1457,5 +1460,6 @@ export * from "./statement-mail";
 export * from "./integrations";
 export * from "./integration-requests";
 export * from "./external-references";
-
+export { lockInvoice } from "./invoices";
+export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";

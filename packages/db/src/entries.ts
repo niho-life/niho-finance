@@ -1950,11 +1950,52 @@ export async function listJournalEntries(
   const total = await db.journalEntry.count({ where });
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Math.trunc(page)), pageCount);
+  const rows = await journalListRows(db, where, pageSize, options, (current - 1) * pageSize);
+  return { rows, total, page: current, pageSize, pageCount };
+}
+
+/** The API cursor must still match the same filters, including visibility. */
+export async function listJournalEntriesAfter(
+  db: Db,
+  filters: JournalEntryFilters,
+  options: PayrollVisibility & { ids?: string[]; after?: string; take: number },
+) {
+  const where = await entriesWhere(db, filters, options);
+  if (options.ids) where.id = { in: options.ids };
+  if (
+    !options.payrollDetail &&
+    (filters.account !== undefined || filters.partner !== undefined || options.ids)
+  )
+    where.sourceKind = { not: "payroll" };
+  if (options.after !== undefined) {
+    const cursor = await db.journalEntry.findFirst({
+      where: { AND: [where, { id: options.after }] },
+      select: { entryDate: true, no: true, id: true },
+    });
+    if (!cursor) return null;
+    const { entryDate, no, id } = cursor;
+    const before = [
+      { entryDate: { lt: entryDate } },
+      { entryDate, no: { lt: no } },
+      { entryDate, no, id: { lt: id } },
+    ];
+    return journalListRows(db, { ...where, OR: before }, options.take, options);
+  }
+  return journalListRows(db, where, options.take, options);
+}
+
+async function journalListRows(
+  db: Db,
+  where: Prisma.JournalEntryWhereInput,
+  take: number,
+  options: PayrollVisibility,
+  skip?: number,
+) {
   const rows = await db.journalEntry.findMany({
     where,
     orderBy: [{ entryDate: "desc" }, { no: "desc" }, { id: "desc" }],
-    skip: (current - 1) * pageSize,
-    take: pageSize,
+    skip,
+    take,
     include: listInclude,
   });
   const labels = await payrollRedactions(db, rows, options);
@@ -1967,7 +2008,7 @@ export async function listJournalEntries(
       if (row.kind === "opening" && row.entryDate === fromDbDate(opening.entryDate))
         row.bulkBlockedReason = CARRIED_OPENING_CORRECTION;
   }
-  return { rows: results, total, page: current, pageSize, pageCount };
+  return results;
 }
 
 // ---------------------------------------------------------------------------

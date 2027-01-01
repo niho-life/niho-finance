@@ -90,7 +90,7 @@ export interface SavedDocument {
  * with the same file exists, nothing is written and that one is returned; it can no longer be
  * cancelled as a staged photo (§4.2).
  */
-export async function saveBytesAsDocument(
+export async function prepareDocument(
   db: Db,
   input: SaveBytesAsDocumentInput,
   options: {
@@ -100,7 +100,7 @@ export async function saveBytesAsDocument(
     outgoing?: boolean;
     expenseUploaderId?: string;
   },
-): Promise<SavedDocument> {
+): Promise<(tx: Db) => Promise<SavedDocument>> {
   const { bytes, mime: declared, ...items } = input;
   const mime = normalizeDocumentMime(declared, input.originalName);
   if (mime === null) {
@@ -120,9 +120,12 @@ export async function saveBytesAsDocument(
   const sha256 = sha256Hex(bytes);
   const existing = await findDocumentBySha256(db, sha256);
   if (existing) {
-    if (!options.expenseUploaderId) await keepStagedDocument(db, existing.id);
     const document = await getDocumentDetail(db, existing.id);
-    if (document) return { documentId: document.id, duplicate: true, document };
+    if (document)
+      return async (tx) => {
+        if (!options.expenseUploaderId) await keepStagedDocument(tx, existing.id);
+        return { documentId: document.id, duplicate: true, document };
+      };
   }
 
   const staging =
@@ -132,23 +135,30 @@ export async function saveBytesAsDocument(
   const storage = staging ?? options.storage ?? getDocumentStorage();
   const key = newDocumentKey(mime, options.now);
   await storage.write(key, bytes, mime);
-  let registered = false;
-  try {
-    const { document, duplicate } = await registerDocument(
-      db,
-      { ...items, storageKey: key, sha256, mime, byteSize: bytes.byteLength },
-      {
-        actor: options.actor,
-        outgoing: options.outgoing,
-        expenseUploaderId: options.expenseUploaderId,
-        ...(staging ? { staging: "staged" as const } : {}),
-      },
-    );
-    registered = !duplicate;
-    if (duplicate && !options.expenseUploaderId) await keepStagedDocument(db, document.id);
-    return { documentId: document.id, duplicate, document };
-  } finally {
-    if (staging && !registered)
-      await removeIfUnregistered(db, key, () => staging.remove(key)).catch(() => {});
-  }
+  return async (tx) => {
+    let registered = false;
+    try {
+      const { document, duplicate } = await registerDocument(
+        tx,
+        { ...items, storageKey: key, sha256, mime, byteSize: bytes.byteLength },
+        {
+          actor: options.actor,
+          outgoing: options.outgoing,
+          expenseUploaderId: options.expenseUploaderId,
+          ...(staging ? { staging: "staged" as const } : {}),
+        },
+      );
+      registered = !duplicate;
+      if (duplicate && !options.expenseUploaderId) await keepStagedDocument(tx, document.id);
+      return { documentId: document.id, duplicate, document };
+    } finally {
+      if (staging && !registered)
+        await removeIfUnregistered(tx, key, () => staging.remove(key)).catch(() => {});
+    }
+  };
+}
+
+export async function saveBytesAsDocument(...args: Parameters<typeof prepareDocument>) {
+  const register = await prepareDocument(...args);
+  return register(args[0]);
 }

@@ -8,6 +8,16 @@ export const externalIdField = z
   .regex(EXTERNAL_ID_PATTERN, "先方の番号は半角の英数字と . _ : - で 100 文字以内にしてください")
   .describe("先方の番号。連携先ごとに重ならない");
 
+export const yen = z.int();
+
+export function safeYen(value: bigint): number {
+  const result = Number(value);
+  if (!Number.isSafeInteger(result)) throw new RangeError("JPY outside the safe integer range");
+  return result;
+}
+
+export const dates = { from: z.iso.date().optional(), to: z.iso.date().optional() };
+
 export const pageInput = {
   limit: z.coerce.number<number>().int().min(1).max(100).default(50),
   after: z.string().optional().describe("前の応答の next"),

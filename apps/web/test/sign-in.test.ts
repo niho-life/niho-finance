@@ -225,7 +225,8 @@ describe("handoff", () => {
     db.resolveUserAccess.mockResolvedValueOnce({ state: "first_owner" });
     const denied = await post({ origin: systemOrigin });
     expect(denied.headers.get("location")).toBe(origin + "/forbidden?reason=unregistered");
-    expect(denied.headers.has("set-cookie")).toBe(false);
+    // よそのサイトからの POST では以前のクッキーが届かないので、届かなくても消す。
+    expect(denied.headers.get("set-cookie")).toContain("__Host-niho_session=; Path=/; Max-Age=0");
     const previous = "x".repeat(43);
     db.resolveUserAccess.mockResolvedValueOnce({ state: "unregistered" });
     const switched = await post({

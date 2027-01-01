@@ -151,16 +151,22 @@ defineOperation({
 | 1 | 科目・税区分・セグメント・口座・会計期間 | 一覧 | `settings:read` |
 | 1 | 取引先 | 一覧・1 件・登録・変更・先方の番号で登録か変更 | `partners:read` `partners:write` |
 | 1 | 取引 | 一覧・1 件・収入か支出の登録・伝票の登録・取消 | `entries:read` `entries:write` |
-| 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録・PDF | `invoices:read` `invoices:write` |
+| 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録 | `invoices:read` `invoices:write` |
 | 1 | 試算表 | 期間を指定して読む | `reports:read` |
-| 2 | 証憑 | 預ける・1 件・先方の番号で探す | `documents:read` `documents:write` |
+| 2 | 証憑 | 預ける・1 件・先方の番号で探す・請求書の PDF の取得 | `documents:read` `documents:write` |
 | 2 | 支払予定 | 一覧・登録（預けた証憑が要る）・支払の記録 | `payables:read` `payables:write` |
 | 2 | 従業員・勤怠 | 従業員の番号と氏名、機器からの打刻の登録、月の集計 | `attendance:read` `attendance:write` |
 | 2 | 経費 | 申請の一覧・状態 | `expenses:read` |
 | 2 | 給与 | 確定した月の従業員別の金額 | `payroll:read` |
 
+- 領収書は専用の下書きに税込金額を税区分ごとに保存し、発行時に単独の領収書として登録する。
 - 取引の変更は作らない。取消と新しい登録で直す（[02](02-accounting-rules.md)）。
-- 給与・賞与・年末調整・退職金から作られた取引は、`payroll:read` の無い連携先には日付と番号だけを返し、摘要と明細を伏せる（`restricted: true`）。一覧の件数は変えないので、受け取る側は欠けに気づける。
+- 給与・賞与・年末調整・退職金から作られた取引は、`payroll:read` の無い連携先には日付・番号・状態だけを返し、摘要と明細を伏せる（`restricted: true`）。一覧の件数は変えないので、受け取る側は欠けに気づける。
+- `payroll:read` の無い連携先から給与に関わる取引の取消を求められたら、状態にかかわらず同じ文で断る。
+- `reports:read` だけで給与に関わる科目の合計も画面と同じ額で読める。内訳と摘要は出ない。
+- 証憑を指定した収入・支出は画面と同じ検査を通し、証憑の日付・金額・取引先・メモを更新して紐づける。
+- 請求書類の下書きは行の金額と合計を円の整数で 15 桁以内に収める。領収書の下書きの形を変えるときは移行で直す。
+- 発行した控えは新しいキーで PDF を保存し、短い取引で発行元をロックして控えが無ければ証憑を登録して紐づける。ジョブは発行から 2 分以上たった未保管の請求書類と領収書から無作為に最大 20 件を選ぶ。
 - 機器からの打刻は、本人の打刻とは別の入口にする。受け付ける従業員・打刻した時刻・機器側の記録の番号を確かめ、勤務の状態の検査は本人の打刻と同じ物を使う（[26](26-attendance.md)）。
 
 ## 5. API（`/api/v1`）
@@ -208,6 +214,7 @@ defineOperation({
 
 - JSON。金額は円の整数の数で、±9,007,199,254,740,991 の外は受けない。日付は `YYYY-MM-DD`、時刻は UTC の ISO 8601。キーは camelCase。知らないキーは 400 で断る（書き間違いを黙って捨てないため）。
 - 一覧は `limit`（最大 100）と `after`（前の応答の `next`）。
+- 取引は日付・番号・ID、請求書類は領収書とその下書きも含めて発行日・ID の降順で読む。絞り込み後の最後の行の ID を `next` に返し、続きはその行の次から読む。指定した行が見つからなければ 400 で断る。
 - エラーは [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) の形に、`code` と、項目ごとの `errors` を足す。文は画面と同じ日本語。
 
 | 状態 | `code` の例 |
@@ -230,7 +237,7 @@ defineOperation({
 
 - `GET /api/v1/openapi.json` を操作の一覧から作る。同じ物を `docs/api/openapi.json` に置き、CI が差分を確かめる。
 - `docs/api/README.md` に、最初の 1 件を登録するまでと、よくある組み込みの例（基幹システムの受注から請求書、給与の仕訳の登録、試算表の取得）を、curl・TypeScript・PHP・Python で書く。
-- v1 の中では、項目を足すことだけを行う。消す・意味を変えるときは v2 を並べる。CI が、前の版の文書と比べて消えた物を見つけて止める。
+- v1 の中では、項目を足すことだけを行う。消す・意味を変えるときは v2 を並べる。CI は origin/main の文書があるとき、操作・項目・応答・エラーの code の削除、型・参照先・見分けに使う固定値の変更、入力の必須項目の追加を検出して止める。
 
 ## 6. 変化の知らせ
 
@@ -354,7 +361,7 @@ defineOperation({
 - OpenID Connect は NIHO_FINANCE_OIDC_ISSUER・NIHO_FINANCE_OIDC_CLIENT_ID・NIHO_FINANCE_OIDC_CLIENT_SECRET の 3 つをそろえる。NIHO_FINANCE_OIDC_NAME の既定は Google。openid-client で GET /sign-in/oidc から認可コード、PKCE、state、nonce を使う。途中の値は HttpOnly・SameSite=Lax の state ごとのクッキーに 10 分だけ置き、GET /sign-in/callback で戻った state の分だけを読み、成否を問わず消す。発行元の設定はプロセスごとに初回の成功を覚える。email_verified が true の email を使う。NIHO_FINANCE_OIDC_EMAIL_CLAIM（email または preferred_username）は https://login.microsoftonline.com/<テナントの GUID>/v2.0 に限り設定でき、tid と GUID の一致を必須とする。preferred_username を選んだ場合はその値を使う。Microsoft の common・organizations・consumers・{tenantid} は拒否。
 - 引き継ぎは自社システムの**サーバー**が API キーとは別の NIHO_FINANCE_HANDOFF_SECRET（32 文字以上）で署名した JWT をフォームの POST /sign-in/handoff に渡す。NIHO_FINANCE_HANDOFF_SYSTEM_URL は必須。フォームの Origin がその origin と完全一致する場合だけ受け付ける。本文は 8 KiB まで、項目は ticket と任意の next。GET は 405。HS256 の署名、aud と画面の origin の一致、iat・exp（寿命は正の 60 秒以内、時計のずれは 5 秒まで）、16 文字以上の jti、email を確認。札は URL に載せず、札・鍵・トークン・メールはエラーやログに出さない。
 - sign_in_session は id、token_sha256（一意）、email、method（oidc / handoff）、ticket_sha256（jti の SHA-256、一意、空可）、created_at、expires_at、ended_at を持つ。重複は拒否。乱数 32 バイトの札だけを __Host-niho_session（HttpOnly・Secure・SameSite=Lax・Path=/）に置く。http://localhost だけ Secure と __Host- を外す。作成から 7 日で失効し、次のログインで期限切れを消す。台帳外のため監査・控えの対象外。
-- actor はメール。両方式ともセッション作成前に resolveUserAccess と toCurrentUser で判定する。未登録・無効なら以前のセッションを終了し、新しい札を出さず /forbidden?reason=unregistered へ送る。利用者の無効化と同じ取引でそのメールのセッションをすべて終了する。毎回 resolveUserAccess で有効状態と役割を確認し、未登録は /forbidden?reason=unregistered。札や ID トークンから利用者・役割は追加しない。空の DB の最初の管理者は NIHO_FINANCE_FIRST_OWNER のメールに一致する人だけ。未設定・不一致は未登録。proxy と authorize が toCurrentUser で共通判定する。IAP・local は従来どおり。
+- actor はメール。両方式ともセッション作成前に resolveUserAccess と toCurrentUser で判定する。未登録・無効なら以前のセッションを終了し、クッキーを消し（よそのサイトからの POST では届かないので、有無によらず）、新しい札を出さず /forbidden?reason=unregistered へ送る。利用者の無効化と同じ取引でそのメールのセッションをすべて終了する。毎回 resolveUserAccess で有効状態と役割を確認し、未登録は /forbidden?reason=unregistered。札や ID トークンから利用者・役割は追加しない。空の DB の最初の管理者は NIHO_FINANCE_FIRST_OWNER のメールに一致する人だけ。未設定・不一致は未登録。proxy と authorize が toCurrentUser で共通判定する。IAP・local は従来どおり。
 - 未ログインの画面 GET は /sign-in?next=元のパス へ。Server Action・API は 401 の 1 行。next は / で始まり、//・バックスラッシュ・制御文字を含まない同一アプリのパスに限る。ルーター内部のクエリを除き、正規化したパスが /api・/_next・/sign-in・/sign-out またはその配下なら拒否する。UTF-8 で 1,024 バイトまで。不正なら /。
 - /sign-in は権限の画面と同じ枠で「ログイン」「Google でログイン」（名前は設定に従う）。引き継ぎだけなら「自社のシステムから開いてください」と「自社のシステムへ」。失敗は期限切れ・使い回し・確認できない理由を 1 文で示す。応答は no-store。
 - 同一 origin からの POST /sign-out で ended_at を記録し、行は期限まで残す。クッキーを消して /sign-in へ。本人の画面のナビ、その他とサイドバーの最下行、閲覧の人のスマホの下部ナビ、権限の画面に「ログアウト」を置く。未登録にはセッションなしでも使える「別のアカウントでログイン」。IAP・local では表示しない。

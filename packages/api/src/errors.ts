@@ -122,6 +122,29 @@ const PERIOD_CODES: readonly LedgerErrorCode[] = [
   "FISCAL_YEAR_CLOSING",
 ];
 
+/** The repository reports the form's fields. Keep the row index, translate the leaf. */
+export function apiField(field: string): string {
+  const parts = field.split(".").map((part) => (part === "detailLines" ? "lines" : part));
+  const leaf = parts.pop()!;
+  const names: Record<string, string> = {
+    accountId: "accountCode",
+    revenueAccountId: "revenueAccountCode",
+    segmentId: "segmentCode",
+    counterpart: "walletId",
+    recipientPartnerId: "partnerId",
+    defaultAccountId: "defaultAccountCode",
+    defaultSegmentId: "defaultSegmentCode",
+  };
+  if (
+    leaf === "subAccountId" ||
+    leaf === "kind" ||
+    leaf === "sourceInvoiceId" ||
+    leaf === "memoTagIds"
+  )
+    return parts.join(".");
+  return [...parts, Object.hasOwn(names, leaf) ? names[leaf] : leaf].join(".");
+}
+
 /** What the functions of packages/db throw, as the API answers it; `null` when it is a bug. */
 export function toApiError(error: unknown): ApiError | null {
   if (error instanceof ApiError) return error;
@@ -130,14 +153,16 @@ export function toApiError(error: unknown): ApiError | null {
     return new ApiError("duplicate_external_id", error.message, { existingId: error.entityId });
   }
   if (error instanceof SettingsError) {
-    const errors = error.field ? [{ field: error.field, message: error.message }] : undefined;
+    const errors = error.field
+      ? [{ field: apiField(error.field), message: error.message }]
+      : undefined;
     return new ApiError("rejected", error.message, errors && { errors });
   }
   if (error instanceof LedgerValidationError) {
     const code = PERIOD_CODES.some((item) => error.has(item)) ? "period_closed" : "rejected";
     const messages = [...new Set(error.errors.map((item) => item.message))];
     const errors = error.errors.flatMap(({ field, message }) =>
-      field ? [{ field, message }] : [],
+      field ? [{ field: apiField(field), message }] : [],
     );
     return new ApiError(code, messages.join(" / "), errors.length > 0 ? { errors } : {});
   }
