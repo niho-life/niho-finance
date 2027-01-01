@@ -91,7 +91,7 @@ export function webhookTransport(resolveName: typeof lookup, post: typeof reques
         if (controller.signal.aborted) return;
         const message = await prepare();
         if (controller.signal.aborted) return;
-        if (!message) return finish("excluded");
+        if (typeof message === "string") return finish(message);
         const body = Buffer.from(JSON.stringify(message.body));
         const timestamp = String(Math.floor(Date.now() / 1000));
         const outgoing = post(

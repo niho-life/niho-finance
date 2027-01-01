@@ -49,12 +49,14 @@ export function WebhookPanel({
   id,
   active,
   endpoint,
+  stoppedCount,
   names,
   rows,
 }: {
   id: string;
   active: boolean;
   endpoint: { url: string; names: string[]; enabled: boolean } | null;
+  stoppedCount: number;
   names: readonly string[];
   rows: {
     id: string;
@@ -63,7 +65,6 @@ export function WebhookPanel({
     state: string;
     result: string | null;
     attempts: number;
-    retryable: boolean;
   }[];
 }) {
   const field = useId();
@@ -76,12 +77,12 @@ export function WebhookPanel({
   function run(command: Parameters<typeof webhookAction>[1]) {
     setError("");
     setTested("");
-    setIssued(null);
     startTransition(async () => {
       const answer = await webhookAction(id, command);
       if (!answer.ok) return setError(answer.error);
       setConfirm(false);
-      setIssued(answer.data.key ?? null);
+      // Shown once: a test right after registering must not take the key off the screen.
+      if (answer.data.key || command.type === "remove") setIssued(answer.data.key ?? null);
       if (answer.data.result) setTested("試験送信 " + resultLabel(answer.data.result));
       else toast(done[command.type]);
     });
@@ -180,7 +181,12 @@ export function WebhookPanel({
         pending={pending}
         error={error}
       />
-      <h2 className="text-[15px] font-bold">送信結果</h2>
+      {rows.length > 0 && <h2 className="pt-4 text-[15px] font-bold">送信結果</h2>}
+      {active && endpoint?.enabled && stoppedCount > 0 && (
+        <Button size="sm" disabled={pending} onClick={() => run({ type: "retry" })}>
+          止まった {stoppedCount} 件を送り直す
+        </Button>
+      )}
       <ul className="divide-y divide-border">
         {rows.map((row) => (
           <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-[13px]">
@@ -190,16 +196,6 @@ export function WebhookPanel({
               {states[row.state]} {resultLabel(row.result)}
             </span>
             <span>試行 {row.attempts} 回</span>
-            {row.retryable && active && (
-              <Button
-                size="sm"
-                className="ml-auto"
-                disabled={pending}
-                onClick={() => run({ type: "retry", id: row.id })}
-              >
-                送り直す
-              </Button>
-            )}
           </li>
         ))}
       </ul>

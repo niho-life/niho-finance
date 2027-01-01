@@ -55,20 +55,21 @@ it("100 件で終了", async () => {
   expect(db.deliverWebhook).toHaveBeenCalledTimes(100);
 });
 
-it("残り時間を渡し、60 秒を過ぎたら新しく取らない", async () => {
+it("50 秒の直前に取った行も送信し、50 秒以降は新しく取らない", async () => {
   vi.useFakeTimers();
   db.queueWebhooks.mockResolvedValue(true);
   db.claimWebhook.mockReturnValue({ endpointId: "a" });
   const start = context();
+  vi.advanceTimersByTime(49_999);
   db.deliverWebhook.mockImplementation(() => {
-    vi.advanceTimersByTime(60_000);
-    return Promise.resolve("timeout");
+    vi.advanceTimersByTime(1);
+    return Promise.resolve("204");
   });
-  expect(await webhooksJob(start)).toEqual({ sent: 0, failed: 1 });
+  expect(await webhooksJob(start)).toEqual({ sent: 1, failed: 0 });
+  expect(db.claimWebhook).toHaveBeenCalledTimes(1);
   expect(db.deliverWebhook).toHaveBeenCalledWith(
     start.prisma,
     { endpointId: "a" },
     expect.any(Function),
-    start.startedAt.getTime() + 60_000,
   );
 });

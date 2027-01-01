@@ -42,6 +42,7 @@ export default async function IntegrationPage({
         active={integration.isActive}
         names={webhookNames}
         endpoint={history.endpoint}
+        stoppedCount={history.stoppedCount}
         rows={history.rows.map((row) => ({
           ...row,
           date: formatDateTime(row.attemptedAt ?? row.occurredAt),

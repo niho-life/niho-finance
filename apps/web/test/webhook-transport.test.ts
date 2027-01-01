@@ -123,7 +123,8 @@ it("候補一つだけが非公開、名前解決失敗、直前の権限失効"
     .mockRejectedValueOnce(new Error("dns"));
   expect(await send(url, prepare, 10000)).toBe("blocked");
   expect(await send(url, prepare, 10000)).toBe("error");
-  expect(await send(url, () => Promise.resolve(null), 10000)).toBe("excluded");
+  expect(await send(url, () => Promise.resolve("excluded" as const), 10000)).toBe("excluded");
+  expect(await send(url, () => Promise.resolve("paused" as const), 10000)).toBe("paused");
   expect(post).not.toHaveBeenCalled();
 });
 
@@ -165,11 +166,20 @@ describe("受信例", () => {
     const raw = '{"name":"架空の取引先"}';
     const ts = String(Math.floor(Date.now() / 1000));
     const sign = (time: string) => signWebhook(key, message.id, time, Buffer.from(raw));
+    const invalidKeys = ["", "whsec_AQ==", "whsec_", "wrong_" + key.slice(6), key + "!"];
     const samples = [
       [message.id, ts, "v1,invalid " + sign(ts), raw, key],
       [message.id, ts, sign(ts), raw + " ", key],
       [message.id, "100", sign("100"), raw, key],
       [message.id, ts, "v2," + sign(ts).slice(3), raw, key],
+      ...invalidKeys.map((invalid) => [
+        message.id,
+        ts,
+        signWebhook(invalid, message.id, ts, Buffer.from(raw)),
+        raw,
+        invalid,
+      ]),
+      [message.id, "1".repeat(5000), sign("1".repeat(5000)), raw, key],
     ];
     const input = JSON.stringify(samples);
     const command =
@@ -196,6 +206,6 @@ describe("受信例", () => {
             ];
     expect(
       JSON.parse(execFileSync(command[0]!, command.slice(1), { input, encoding: "utf8" })),
-    ).toEqual([true, false, false, false]);
+    ).toEqual([true, ...samples.slice(1).map(() => false)]);
   });
 });

@@ -269,13 +269,17 @@ curl -sS "$FINANCE_URL/api/v1/changes?after=$NEXT" -H "Authorization: Bearer $FI
 - `webhook-id` は変化の ID です。再送でも同じです。署名を確認してからこの ID で重複を除き、対象の現在の値を読み直してください。順番が前後することがあります。
 - 登録時の署名鍵 `whsec_…` を安全に保管します。更新後 24 時間は `webhook-signature` に新旧の署名が空白区切りで並びます。手元の鍵で一つでも一致すれば受け付けます。
 - 受理したら 10 秒以内に 2xx を返します。失敗時は最大 8 回試行します。410 は送信先の停止です。
+- 休止が 30 日を超えると、配信の準備ができる前に保存期限を過ぎた変化は送られないので、受け取る側は全件を読み直してください。
 - 以下の例は `id`、`ts`、`signatures` に順に `webhook-id`、`webhook-timestamp`（送信時刻の Unix 秒）、`webhook-signature` を渡します。JSON を解析する前の本文のバイト列を `raw`、署名鍵を `key` に渡します。時刻の許容差は 5 分です。
 
 ```ts
 import { createHmac, timingSafeEqual } from "node:crypto";
 function verify(id: string, ts: string, signatures: string, raw: Buffer, key: string) {
   if (!/^\d+$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
-  const mac = createHmac("sha256", Buffer.from(key.slice(6), "base64"));
+  if (!key.startsWith("whsec_")) return false;
+  const secret = Buffer.from(key.slice(6), "base64");
+  if (secret.length !== 32 || secret.toString("base64") !== key.slice(6)) return false;
+  const mac = createHmac("sha256", secret);
   const expected = Buffer.from("v1," + mac.update(id + "." + ts + ".").update(raw).digest("base64"));
   return signatures.split(" ").some(s => {
     const actual = Buffer.from(s);
@@ -287,7 +291,9 @@ function verify(id: string, ts: string, signatures: string, raw: Buffer, key: st
 ```php
 function verify($id, $ts, $signatures, $raw, $key) {
     if (!ctype_digit($ts) || abs(time() - (int)$ts) > 300) return false;
+    if (!str_starts_with($key, "whsec_")) return false;
     $secret = base64_decode(substr($key, 6), true);
+    if ($secret === false || strlen($secret) !== 32 || base64_encode($secret) !== substr($key, 6)) return false;
     $mac = hash_hmac("sha256", "$id.$ts." . $raw, $secret, true);
     $expected = "v1," . base64_encode($mac);
     foreach (explode(" ", $signatures) as $s) {
@@ -301,9 +307,15 @@ function verify($id, $ts, $signatures, $raw, $key) {
 import base64, hmac, time
 
 def verify(id, ts, signatures, raw, key):
-    if not ts.isascii() or not ts.isdigit() or abs(time.time() - int(ts)) > 300:
+    if len(ts) > 20 or not ts.isascii() or not ts.isdigit() or abs(time.time() - int(ts)) > 300:
         return False
-    secret = base64.b64decode(key[6:])
+    if not key.startswith("whsec_"): return False
+    try:
+        secret = base64.b64decode(key[6:], validate=True)
+    except ValueError:
+        return False
+    if len(secret) != 32 or base64.b64encode(secret).decode() != key[6:]:
+        return False
     mac = hmac.digest(secret, f"{id}.{ts}.".encode() + raw, "sha256")
     expected = b"v1," + base64.b64encode(mac)
     return any(hmac.compare_digest(expected, s.encode()) for s in signatures.split(" "))

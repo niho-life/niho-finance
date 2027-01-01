@@ -19,13 +19,13 @@ function issue(id: string) {
   return { key, secret: personalDataCipher().encrypt(key, target(id)) };
 }
 
-function audit(tx: Tx, actor: string, id: string, action: string, url: string) {
+function audit(tx: Tx, actor: string, id: string, action: string, url: string, count?: number) {
   return appendAuditLog(tx, {
     actor,
     action: "integration.webhook_" + action,
     entity: "integration",
     entityId: id,
-    after: { host: new URL(url).hostname },
+    after: { host: new URL(url).hostname, ...(count === undefined ? {} : { count }) },
   });
 }
 
@@ -75,7 +75,10 @@ export async function rotateWebhook(db: Db, id: string, actor: string, now = new
       where: { integrationId: id },
       data: {
         secret,
-        previousSecret: endpoint.secret,
+        previousSecret:
+          endpoint.previousSecret && endpoint.previousUntil && endpoint.previousUntil > now
+            ? endpoint.previousSecret
+            : endpoint.secret,
         previousUntil: new Date(now.getTime() + 86_400_000),
       },
     });
@@ -109,6 +112,16 @@ export async function removeWebhook(db: Db, id: string, actor: string) {
   });
 }
 
+function stoppedDeliveries(id: string, startPosition: bigint) {
+  return {
+    endpointId: id,
+    position: { gt: startPosition },
+    state: "stopped",
+    name: { not: "test" },
+    OR: [{ result: { not: "excluded" } }, { result: null }],
+  };
+}
+
 export async function webhookHistory(db: Db, id: string) {
   const endpoint = await db.webhookEndpoint.findUnique({
     where: { integrationId: id },
@@ -130,43 +143,33 @@ export async function webhookHistory(db: Db, id: string) {
       attempts: true,
       attemptedAt: true,
       occurredAt: true,
-      position: true,
     },
   });
   return {
     endpoint: endpoint?.url
       ? { url: endpoint.url, enabled: endpoint.enabled, names: endpoint.names }
       : null,
-    rows: rows.map(({ position, ...row }) => ({
-      ...row,
-      retryable:
-        !!endpoint?.enabled &&
-        position > endpoint.startPosition &&
-        row.state === "stopped" &&
-        row.name !== "test",
-    })),
+    rows,
+    stoppedCount: endpoint?.url
+      ? await db.webhookDelivery.count({ where: stoppedDeliveries(id, endpoint.startPosition) })
+      : 0,
   };
 }
 
-export async function retryWebhook(db: Db, id: string, deliveryId: string, actor: string) {
-  await runInTransaction(db, async (tx) => {
+export async function retryWebhook(db: Db, id: string, actor: string) {
+  return runInTransaction(db, async (tx) => {
     await requireExternalApi(tx);
     const integration = await lockIntegration(tx, id);
     const endpoint = await tx.webhookEndpoint.findUnique({ where: { integrationId: id } });
     if (!integration.isActive || !endpoint?.url || !endpoint.enabled)
       throw new SettingsError(unavailable);
     const { count } = await tx.webhookDelivery.updateMany({
-      where: {
-        id: deliveryId,
-        endpointId: id,
-        position: { gt: endpoint.startPosition },
-        state: "stopped",
-        name: { not: "test" },
-      },
+      where: stoppedDeliveries(id, endpoint.startPosition),
       data: { state: "waiting", attempts: 0, nextAt: new Date() },
     });
     if (!count) throw new SettingsError("再送対象を確認してください");
-    await audit(tx, actor, id, "retry", endpoint.url);
+    await audit(tx, actor, id, "retry", endpoint.url, count);
+    return count;
   });
 }
 
@@ -240,6 +243,7 @@ export async function finishWebhook(
   claim: WebhookClaim,
   result: string,
   now: Date,
+  sentUrl: string | null,
 ) {
   return runInTransaction(db, async (tx) => {
     const { endpointId, id, token } = claim;
@@ -250,17 +254,25 @@ export async function finishWebhook(
             { url: string }[]
           >`SELECT url FROM webhook_endpoint WHERE integration_id=${endpointId} FOR UPDATE`
         : [];
-    const outcome = webhookOutcome(claim.name === "test" ? 8 : claim.attempts, result, now);
+    const gone = sentUrl && endpoint[0]?.url === sentUrl;
+    const outcome = webhookOutcome(
+      claim.name === "test" ? 8 : claim.attempts,
+      result === "410" && !gone ? "error" : result,
+      now,
+    );
     const { count } = await tx.webhookDelivery.updateMany({
       where: { id, token, state: "sending" },
-      data: outcome,
+      data:
+        result === "paused" && claim.name !== "test"
+          ? { state: "waiting", token: null, attempts: { decrement: 1 }, nextAt: now }
+          : { ...outcome, result },
     });
-    if (count && endpoint[0]?.url) {
+    if (count && gone) {
       await tx.webhookEndpoint.update({
         where: { integrationId: endpointId },
         data: { enabled: false },
       });
-      await audit(tx, "system", endpointId, "gone", endpoint[0].url);
+      await audit(tx, "system", endpointId, "gone", sentUrl);
     }
     return count === 1;
   });
@@ -275,9 +287,10 @@ export interface WebhookMessage {
     data: { entity: string; id: string; externalId: string | null; relatedId: string | null };
   };
 }
+type PreparedWebhook = WebhookMessage | "paused" | "excluded";
 export type WebhookSend = (
   url: string,
-  prepare: () => Promise<WebhookMessage | null>,
+  prepare: () => Promise<PreparedWebhook>,
   timeoutMs: number,
 ) => Promise<string>;
 
@@ -286,7 +299,7 @@ async function prepare(
   row: WebhookDelivery,
   url: string,
   token: string,
-): Promise<WebhookMessage | null> {
+): Promise<PreparedWebhook> {
   const [change] = await changeData(db, row.endpointId, [
     { ...row, id: row.changeId, createdAt: row.occurredAt },
   ]);
@@ -306,13 +319,13 @@ async function prepare(
     WHERE d.id=${row.id} AND d.token=${token} AND d.state='sending' AND d.next_at>clock_timestamp()
       AND e.url=${url} AND e.enabled AND i.is_active AND EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
   `;
-  if (!endpoint?.secret || !change) return null;
+  if (!endpoint?.secret || !change) return "paused";
   if (
     row.name !== "test" &&
     (!canReadChange(row, endpoint.scopes) ||
       (endpoint.names.length && !endpoint.names.includes(row.name)))
   )
-    return null;
+    return "excluded";
   const cipher = personalDataCipher();
   const keys = [cipher.decrypt(endpoint.secret, target(row.endpointId))];
   if (
@@ -333,27 +346,21 @@ async function prepare(
   };
 }
 
-export async function deliverWebhook(
-  db: PrismaClient,
-  claim: WebhookClaim,
-  send: WebhookSend,
-  deadline = Date.now() + 10_000,
-) {
+export async function deliverWebhook(db: PrismaClient, claim: WebhookClaim, send: WebhookSend) {
   const row = await db.webhookDelivery.findFirst({
     where: { id: claim.id, token: claim.token },
     include: { endpoint: { select: { url: true } } },
   });
-  const url = row?.endpoint.url;
-  const timeoutMs = Math.min(10_000, deadline - Date.now());
-  let result = timeoutMs > 0 ? "excluded" : "timeout";
-  if (row && url && timeoutMs > 0) {
+  const url = row?.endpoint.url ?? null;
+  let result = "paused";
+  if (row && url) {
     try {
-      result = await send(url, () => prepare(db, row, url, claim.token), timeoutMs);
+      result = await send(url, () => prepare(db, row, url, claim.token), 10_000);
     } catch {
       result = "error";
     }
   }
-  await finishWebhook(db, claim, result, new Date());
+  await finishWebhook(db, claim, result, new Date(), url);
   return result;
 }
 

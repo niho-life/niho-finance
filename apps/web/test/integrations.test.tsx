@@ -105,17 +105,17 @@ describe("設定 › 連携", () => {
         attempts: 8,
         state: "stopped",
         result: "503",
-        retryable: true,
       },
     ];
-    const render = (saved: boolean) =>
+    const render = (saved: boolean, stoppedCount = 21, active = true, enabled = true) =>
       act(() =>
         root.render(
           <WebhookPanel
             id="i"
             names={names}
-            active
-            endpoint={saved ? { url, names: [names[0]!], enabled: true } : null}
+            active={active}
+            stoppedCount={stoppedCount}
+            endpoint={saved ? { url, names: [names[0]!], enabled } : null}
             rows={saved ? rows : []}
           />,
         ),
@@ -141,10 +141,18 @@ describe("設定 › 連携", () => {
     webhookAction.mockResolvedValueOnce({ ok: true, data: { result: "204" } });
     await click("試しに送る");
     expect(host.textContent).toContain("HTTP 204");
-    expect(host.textContent).not.toContain(key);
+    expect(host.textContent).toContain(key);
     webhookAction.mockResolvedValueOnce({ ok: true, data: {} });
-    await click("送り直す");
-    expect(webhookAction).toHaveBeenLastCalledWith("i", { type: "retry", id: "delivery" });
+    await click("止まった 21 件を送り直す");
+    expect(webhookAction).toHaveBeenLastCalledWith("i", { type: "retry" });
+    for (const [count, active, enabled] of [
+      [0, true, true],
+      [21, false, true],
+      [21, true, false],
+    ] as const) {
+      render(true, count, active, enabled);
+      expect(host.textContent).not.toContain("送り直す");
+    }
     expect(host.textContent).not.toContain("partner.created");
   });
 

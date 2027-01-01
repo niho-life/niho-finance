@@ -16,10 +16,7 @@ import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { sendWebhook, webhookUrl } from "@/lib/jobs/webhook-transport";
 
-type Command =
-  | { type: "save"; form: FormData }
-  | { type: "rotate" | "remove" | "test" }
-  | { type: "retry"; id: string };
+type Command = { type: "save"; form: FormData } | { type: "rotate" | "remove" | "test" | "retry" };
 
 export async function webhookAction(
   id: string,
@@ -56,7 +53,7 @@ export async function webhookAction(
         data.result = await testWebhook(db, integrationId, owner, sendWebhook);
         break;
       case "retry":
-        await retryWebhook(db, integrationId, parseId(command.id), owner);
+        await retryWebhook(db, integrationId, owner);
     }
     revalidatePath(`/settings/integrations/${integrationId}`);
     return data;

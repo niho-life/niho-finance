@@ -3,7 +3,7 @@ import { sendWebhook } from "./webhook-transport";
 import type { JobContext } from "./run";
 
 export async function webhooksJob({ prisma, startedAt }: JobContext) {
-  const deadline = startedAt.getTime() + 60_000;
+  const claimUntil = startedAt.getTime() + 50_000;
   const skipped = new Set<string>();
   const running = new Map<string, Promise<void>>();
   let sent = 0;
@@ -12,7 +12,7 @@ export async function webhooksJob({ prisma, startedAt }: JobContext) {
   let internalError = false;
   try {
     if (!(await queueWebhooks(prisma))) return { sent, failed };
-    while (claimed < 100 && Date.now() < deadline) {
+    while (claimed < 100 && Date.now() < claimUntil) {
       // One in flight per endpoint. A failed endpoint sits out the rest of this tick.
       const claim =
         running.size < 4
@@ -24,11 +24,11 @@ export async function webhooksJob({ prisma, startedAt }: JobContext) {
         continue;
       }
       claimed++;
-      const task = deliverWebhook(prisma, claim, sendWebhook, deadline)
+      const task = deliverWebhook(prisma, claim, sendWebhook)
         .then((result) => {
           if (/^2\d\d$/.test(result)) sent++;
           else {
-            failed++;
+            if (result !== "paused") failed++;
             skipped.add(claim.endpointId);
           }
         })
