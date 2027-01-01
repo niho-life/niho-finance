@@ -1,5 +1,6 @@
 export { exportReminder } from "./journal-export";
 
+import { trialBalancesForBackup } from "../backup-trial-balance";
 import { ensureFiscalYears } from "../settings";
 import { accountingSetup } from "./accounting-setup";
 
@@ -1253,6 +1254,7 @@ export const books: Feature = {
   keys: ["books", "planning", "monthlyAdjustments"],
   actions,
   setup: accountingSetup,
+  trialBalances: trialBalancesForBackup,
   async onSwitch(tx, { key, enabled }) {
     if (key === "books" && !enabled) await ensureFiscalYears(tx, todayInJapan());
   },

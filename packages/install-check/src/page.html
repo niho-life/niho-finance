@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>取り付け前の診断</title>
+    <style>
+      :root {
+        --bg: #ffffff;
+        --surface: #ffffff;
+        --surface-2: #f7f7f5;
+        --text: #1f1f1f;
+        --muted: #6b6b6b;
+        --border: #e9e9e7;
+        --border-2: #d6d6d3;
+        --primary: #4b9e5e;
+        --primary-ink: #2f7a41;
+        --primary-soft: #e9f4ec;
+        --danger: #bc3c33;
+        --warn: #925e15;
+        --radius-s: 8px;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+        max-width: 720px;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          15px/1.75 system-ui,
+          sans-serif;
+        overflow-wrap: anywhere;
+      }
+      h1 {
+        font-size: 26px;
+        margin: 0 0 24px;
+      }
+      h2 {
+        font-size: 21px;
+        margin: 32px 0 16px;
+      }
+      h3,
+      legend {
+        font-size: 16px;
+        font-weight: bold;
+        padding: 0;
+      }
+      fieldset {
+        border: 0;
+        min-width: 0;
+        padding: 0;
+        margin: 0 0 20px;
+      }
+      legend {
+        margin-bottom: 6px;
+      }
+      fieldset label {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 40px;
+        padding: 6px 8px;
+        border-radius: var(--radius-s);
+        cursor: pointer;
+      }
+      fieldset label:has(:checked) {
+        background: var(--primary-soft);
+      }
+      input {
+        accent-color: var(--primary-ink);
+        margin: 0;
+        flex: none;
+        width: 18px;
+        height: 18px;
+      }
+      :focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 3px;
+      }
+      textarea,
+      button {
+        font: inherit;
+        color: inherit;
+        border: 1px solid var(--border-2);
+        border-radius: var(--radius-s);
+        background: var(--surface);
+        padding: 8px 12px;
+      }
+      textarea {
+        display: block;
+        width: 100%;
+        margin-top: 6px;
+        resize: vertical;
+      }
+      small {
+        color: var(--muted);
+        font-size: 14px;
+      }
+      section,
+      article {
+        border-top: 1px solid var(--border);
+      }
+      article {
+        padding: 12px 0;
+        break-inside: avoid;
+      }
+      article h3,
+      article p {
+        margin: 0;
+      }
+      article strong {
+        font-size: 14px;
+        display: inline-block;
+        margin-left: 12px;
+      }
+      .ready,
+      .setting {
+        color: var(--primary-ink);
+      }
+      .work,
+      .unknown {
+        color: var(--warn);
+      }
+      .blocked,
+      #error {
+        color: var(--danger);
+      }
+      [role="status"] {
+        font-size: 22px;
+        font-weight: bold;
+        margin: 0;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin: 24px 0 12px;
+      }
+      button {
+        min-height: 44px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: var(--surface-2);
+      }
+      #copy {
+        color: white;
+        background: var(--primary-ink);
+        border-color: var(--primary-ink);
+      }
+      [hidden] {
+        display: none;
+      }
+      @media print {
+        form,
+        #controls {
+          display: none;
+        }
+        body {
+          max-width: none;
+          padding: 0;
+        }
+        section {
+          border: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>取り付け前の診断</h1>
+      <form autocomplete="off">
+        <section>
+          <h2>置き場所</h2>
+          <fieldset>
+            <legend>どこに置きますか</legend>
+            <label
+              ><input
+                type="radio"
+                name="place"
+                value="server"
+              />自社のサーバー・VPS・クラウドのサーバー</label
+            >
+            <label><input type="radio" name="place" value="shared" />共用のレンタルサーバー</label>
+            <label><input type="radio" name="place" value="none" />まだ無い</label>
+          </fieldset>
+          <div id="server" hidden>
+            <label for="report">サーバーの確認の結果</label>
+            <textarea id="report" rows="4" aria-describedby="hint error"></textarea>
+            <small id="hint">check-server.sh の出力</small>
+            <p id="error"></p>
+          </div>
+          <fieldset>
+            <legend>画面の URL</legend>
+            <label><input type="radio" name="url" value="yes" />https の URL を用意できる</label>
+            <label><input type="radio" name="url" value="no" />まだ無い</label>
+          </fieldset>
+        </section>
+        <section>
+          <h2>つなぎ方</h2>
+          <fieldset>
+            <legend>ログイン</legend>
+            <label><input type="radio" name="signIn" value="google" />Google</label>
+            <label><input type="radio" name="signIn" value="microsoft" />Microsoft 365</label>
+            <label
+              ><input type="radio" name="signIn" value="system" />自社のシステムのログイン</label
+            >
+            <label
+              ><input type="radio" name="signIn" value="iap" />手前の認証（Google Cloud の
+              IAP）</label
+            >
+            <label><input type="radio" name="signIn" value="undecided" />決めていない</label>
+          </fieldset>
+          <fieldset>
+            <legend>従業員の名簿</legend>
+            <label><input type="radio" name="roster" value="screen" />画面で登録する</label>
+            <label><input type="radio" name="roster" value="csv" />CSV で渡す</label>
+            <label
+              ><input type="radio" name="roster" value="api" />自社のシステムから自動で渡す</label
+            >
+          </fieldset>
+          <fieldset>
+            <legend>データの受け取り</legend>
+            <label><input type="radio" name="data" value="none" />受け取らない</label>
+            <label><input type="radio" name="data" value="csv" />CSV で受け取る</label>
+            <label><input type="radio" name="data" value="api" />自社のシステムへ自動で渡す</label>
+          </fieldset>
+          <fieldset>
+            <legend>画面の置き方</legend>
+            <label><input type="radio" name="screen" value="link" />リンクで開く</label>
+            <label
+              ><input
+                type="radio"
+                name="screen"
+                value="embed-same-site"
+              />自社の画面に埋め込む（同じドメイン）</label
+            >
+            <label
+              ><input
+                type="radio"
+                name="screen"
+                value="embed-other-site"
+              />自社の画面に埋め込む（別のドメイン）</label
+            >
+          </fieldset>
+          <fieldset>
+            <legend>自社のシステムを直す人</legend>
+            <label><input type="radio" name="engineer" value="inside" />社内にいる</label>
+            <label><input type="radio" name="engineer" value="vendor" />今の開発会社</label>
+            <label><input type="radio" name="engineer" value="none" />いない</label>
+          </fieldset>
+        </section>
+      </form>
+      <section>
+        <h2>結果</h2>
+        <p id="empty">質問に答えると、ここに結果が出ます。</p>
+        <p id="overall" role="status"></p>
+        <div id="details"></div>
+        <div id="controls" hidden>
+          <div class="actions">
+            <button id="copy">結果をコピーする</button>
+            <span id="message"></span>
+            <button id="save">ファイルに保存する</button>
+            <button id="reset">最初からやり直す</button>
+          </div>
+          <textarea id="fallback" readonly hidden rows="8" aria-labelledby="message"></textarea>
+        </div>
+      </section>
+    </main>
+    <script>
+      PAGE_SCRIPT;
+    </script>
+  </body>
+</html>
