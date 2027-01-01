@@ -34,6 +34,7 @@ import {
   saveExportNames,
   savePayrollSettings,
   setCompanyFeature,
+  syncCalendarItems,
   transitionExpenseReport,
   voidInvoice,
 } from "../src";
@@ -312,6 +313,18 @@ describe.skipIf(!hasTestDatabase)("帳簿を別のソフトに置く会社", () 
           expect(notices).not.toContain(hidden);
           await expect(completeCalendarItem(tx, hidden, actor)).rejects.toThrow("見つかりません");
           expect((await completeCalendarItem(tx, visible, actor)).completedAt).toBeTruthy();
+          await syncCalendarItems(tx, actor);
+          const keys = new Set(
+            (
+              await tx.calendarItem.findMany({
+                where: { id: { in: (await loadOpenCalendarItems(tx)).map((row) => row.id) } },
+                select: { ruleKey: true },
+              })
+            ).map((row) => row.ruleKey),
+          );
+          expect(keys).toContain("annual.withholding-special-jul");
+          expect(keys).toContain("annual.legal-records");
+          expect(keys).not.toContain("annual.tax-return");
           throw rollback;
         }),
       ).rejects.toBe(rollback);
