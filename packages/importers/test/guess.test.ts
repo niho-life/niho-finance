@@ -128,6 +128,7 @@ describe("見出しの推定", () => {
       "利用日,利用店名,金額,依頼人\n2026/1/1,a,-20,b",
       { date: 0, description: 1, amount: 2, counterparty: 3 },
     ],
+    ["ご利用日,ご利用先,ご利用金額\n2026/1/1,a,1100", { date: 0, description: 1, amount: 2 }],
     [
       "お取引日,取引内容,取引金額,入出金区分\n2026/1/1,a,3000,出金",
       { date: 0, description: 1, amount: 2, direction: 3 },

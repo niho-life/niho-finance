@@ -7,16 +7,25 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SimpleEntryForm } from "../app/(app)/entries/_components/simple-entry-form";
 
-const post = vi.hoisted(() => vi.fn());
+const { post, save, candidates, push, toast } = vi.hoisted(() => ({
+  post: vi.fn(),
+  save: vi.fn(),
+  candidates: vi.fn(),
+  push: vi.fn(),
+  toast: vi.fn(),
+}));
 vi.mock("../app/(app)/expenses/actions", () => ({ loadExpenseEvidenceAction: vi.fn() }));
 vi.mock("../app/(app)/entries/actions", () => ({ postSimpleEntryAction: post }));
-vi.mock("../app/(app)/expenses/waiting/actions", () => ({}));
+vi.mock("../app/(app)/expenses/waiting/actions", () => ({
+  saveExpenseWaitAction: save,
+  loadExpenseWaitCandidatesAction: candidates,
+}));
 vi.mock("../app/(app)/documents/_components/uploader", () => ({ Uploader: () => null }));
 vi.mock("@/components/wallets/default-wallets-button", () => ({
   DefaultWalletsButton: () => null,
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
-vi.mock("@/components/ui/toast", () => ({ useToast: () => vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
+vi.mock("@/components/ui/toast", () => ({ useToast: () => toast }));
 
 const options: EntryFormOptions = {
   fiscalYears: [
@@ -70,6 +79,13 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  vi.clearAllMocks();
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -77,6 +93,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+  Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
   vi.unstubAllGlobals();
 });
 
@@ -146,4 +164,62 @@ it("shows a 税区分 error above the form in an exempt year, which has no 税�
   );
   expect(alert).toBeDefined();
   expect(alert?.closest("details")).toBeNull();
+});
+
+it("明細候補がなければ保存後に待機中へ移る", async () => {
+  render("company");
+  save.mockResolvedValue({ ok: true, data: { id: "wait" } });
+  candidates.mockResolvedValue({ ok: true, data: { candidates: [] } });
+  const button = host.querySelector<HTMLButtonElement>("[data-entry-continue]")!;
+  expect(button.textContent).toBe("保存して明細と照合");
+  await act(() => userEvent.click(button));
+  expect(push).toHaveBeenCalledWith("/actions?category=waiting");
+  expect(toast).toHaveBeenCalledWith("明細待ちとして保存しました");
+});
+
+it("候補の日付を整え、候補が一つならその明細で記録を主操作にする", async () => {
+  render("company");
+  save.mockResolvedValue({ ok: true, data: { id: "wait" } });
+  const candidate = { id: "one", txnDate: "2026-12-20", description: "架空の備品", amount: "1100" };
+  candidates
+    .mockResolvedValueOnce({ ok: true, data: { candidates: [candidate] } })
+    .mockResolvedValueOnce({
+      ok: true,
+      data: { candidates: [candidate, { ...candidate, id: "two" }] },
+    });
+  const button = host.querySelector<HTMLButtonElement>("[data-entry-continue]")!;
+  await act(() => userEvent.click(button));
+  expect(host.textContent).toContain("2026/12/20");
+  expect(button.textContent).toBe("候補を更新");
+  const actions = () =>
+    [...host.querySelectorAll("button")].filter((item) => item.textContent === "この明細で記録");
+  expect(actions()[0]?.className).toContain("bg-primary");
+  await act(() => userEvent.click(button));
+  expect(actions()).toHaveLength(2);
+  expect(actions().every((item) => !item.className.includes("bg-primary"))).toBe(true);
+});
+
+it("入力後に別画面へ移るときだけ確認する", async () => {
+  render("unpaid");
+  const link = host.appendChild(document.createElement("a"));
+  link.href = "/entries";
+  const follow = () => {
+    const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+    act(() => {
+      link.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  const prevent = (event: Event) => event.preventDefault();
+  link.addEventListener("click", prevent);
+  follow();
+  expect(host.querySelector("dialog[open]")).toBeNull();
+  await act(() =>
+    userEvent.selectOptions(
+      host.querySelector<HTMLSelectElement>("select[id$='-segment']")!,
+      "shop",
+    ),
+  );
+  expect(follow()).toBe(true);
+  expect(host.querySelector("dialog[open]")?.textContent).toContain("未保存の入力があります");
 });

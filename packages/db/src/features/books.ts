@@ -190,6 +190,31 @@ const TIMESTAMP_PROBLEMS: Record<
   rejected: "タイムスタンプを確認できません",
 };
 
+export function isDepositCandidate(
+  deposit: { remaining: bigint; amount: bigint },
+  targets: readonly { balance: bigint | null }[],
+) {
+  return (
+    deposit.remaining < deposit.amount ||
+    targets.reduce((total, item) => total + (item.balance ?? 0n), 0n) >= deposit.amount
+  );
+}
+
+export function missingRecordedFields(document: {
+  partnerId: string | null;
+  partnerName: string | null;
+  txnDate: Date | null;
+  amount: bigint | null;
+}) {
+  return [
+    !document.partnerId && !document.partnerName?.trim() ? "取引先" : "",
+    !document.txnDate ? "日付" : "",
+    document.amount === null ? "金額" : "",
+  ]
+    .filter(Boolean)
+    .join("・");
+}
+
 function timestampActionItem(entry: TimestampAttention, today: CalendarDate): ActionItem {
   const item = { kind: "problem", category: "record", tone: "warn" } as const;
   if (entry.kind === "quota") {
@@ -272,6 +297,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         status: true,
         txnDate: true,
         amount: true,
+        partnerId: true,
         partnerName: true,
         partner: { select: { name: true } },
         originalName: true,
@@ -279,6 +305,16 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         note: true,
         payableDueDate: true,
         payableEntry: { select: { status: true } },
+        links: {
+          where: {
+            OR: [
+              { journalEntry: { status: "posted" } },
+              { walletTransaction: { status: "registered", cancelledAt: null } },
+            ],
+          },
+          take: 1,
+          select: { id: true },
+        },
         evidenceDisposition: true,
         expenseDecision: true,
         relatedEvidenceId: true,
@@ -440,7 +476,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       );
       const target = targets[0];
       const partial = deposit.remaining < deposit.amount;
-      return target || partial
+      return isDepositCandidate(deposit, targets)
         ? [
             [
               deposit.id,
@@ -716,7 +752,10 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     const expenseProblem = expenseEvidenceProblem(document);
     const ready = state === "proposed" || state === "saved";
     const needsInput = !date || amount === null || !partner;
+    const recorded = document.links.length > 0 || document.payableEntry?.status === "posted";
+    const missing = recorded ? missingRecordedFields(document) : "";
     const canSetPayable =
+      !recorded &&
       receive &&
       !mailGroup?.paid &&
       !mailReview &&
@@ -752,19 +791,20 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
               .filter(Boolean)
               .join(" · ")
           : null,
-      status:
-        expenseProblem ??
-        (mailReview
-          ? "証憑ではないかもしれません"
-          : candidateDocuments.has(document.id)
-            ? "明細の候補を確認"
-            : recordedDocuments.has(document.id) && ready
-              ? "登録済みの取引の候補を確認"
-              : state
-                ? READING_LABELS[state]
-                : needsInput
-                  ? "未整理"
-                  : "未紐づけ"),
+      status: missing
+        ? `${missing}が未入力`
+        : (expenseProblem ??
+          (mailReview
+            ? "証憑ではないかもしれません"
+            : candidateDocuments.has(document.id)
+              ? "明細の候補を確認"
+              : recordedDocuments.has(document.id) && ready
+                ? "登録済みの取引の候補を確認"
+                : state
+                  ? READING_LABELS[state]
+                  : needsInput
+                    ? "未整理"
+                    : "未紐づけ")),
       ...(expenseProblem || mailReview || state === "failed" || state === "needs_review"
         ? { tone: "warn" }
         : {}),
@@ -779,8 +819,9 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       amount: amount !== null && (receive || document.kind === "receipt") ? -amount : amount,
       foreignAmount: reading?.foreignAmount ?? null,
       estimated: reading?.estimated,
-      label:
-        expenseProblem || mailReview
+      label: missing
+        ? "入力する"
+        : expenseProblem || mailReview
           ? "証憑を確認"
           : canSetPayable
             ? "支払予定を登録"
@@ -793,22 +834,26 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         ? `/expenses/payables/new?document=${document.id}`
         : `/books/evidence/${document.id}?origin=actions`,
       documentId: document.id,
-      canRecordReceipt:
-        enabled &&
-        !card &&
-        document.kind === "receipt" &&
-        !reading?.foreignAmount &&
-        !expenseProblem &&
-        !mailReview &&
-        (!document.emailReception?.readAsMessage || ready) &&
-        document.status === "inbox" &&
-        (!needsInput || state === "proposed") &&
-        !candidateDocuments.has(document.id) &&
-        !recordedDocuments.has(document.id) &&
-        !isReading &&
-        state !== "awaiting_original" &&
-        state !== "failed" &&
-        state !== "needs_review",
+      ...(!recorded
+        ? {
+            canRecordReceipt:
+              enabled &&
+              !card &&
+              document.kind === "receipt" &&
+              !reading?.foreignAmount &&
+              !expenseProblem &&
+              !mailReview &&
+              (!document.emailReception?.readAsMessage || ready) &&
+              document.status === "inbox" &&
+              (!needsInput || state === "proposed") &&
+              !candidateDocuments.has(document.id) &&
+              !recordedDocuments.has(document.id) &&
+              !isReading &&
+              state !== "awaiting_original" &&
+              state !== "failed" &&
+              state !== "needs_review",
+          }
+        : {}),
     });
   }
   for (const original of dueOriginals) {
@@ -841,6 +886,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       amount: deposit.remaining,
       ...(pendingIds.has(deposit.id) ? { statementId: deposit.id } : {}),
       status: deposit.partial ? "一部照合" : "売掛金の入金候補",
+      canRecordStatement: !deposit.partial,
       label: "入金に充てる",
       href: `/sales/invoices/apply?statement=${deposit.id}&from=actions${deposit.target ? `&target=${deposit.target}` : ""}`,
     });

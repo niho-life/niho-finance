@@ -48,7 +48,7 @@ export function voucherDraft(
       partnerId: line.partnerId ?? "",
       description: line.description ?? "",
       memoTagIds: (line.memoTagIds ?? []).filter((id) => !memoTagIds.includes(id)),
-      edited: { taxCategoryCode: false, segmentId: false },
+      edited: { taxCategoryCode: true, segmentId: true },
     })),
   };
   const original = {

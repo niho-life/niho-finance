@@ -1,4 +1,5 @@
 import { features } from "@/features";
+import { ShortcutButton } from "./shortcut-button";
 import { CommonActions } from "./common-actions";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { ReactNode } from "react";
@@ -6,6 +7,7 @@ import type { ActionQuery } from "@/lib/action-center-view";
 import type { ActionResult } from "@/lib/action-types";
 export interface ActionDetailsProps {
   completeCalendarItem?: (id: string) => Promise<ActionResult>;
+  reopenCalendarItem?: (id: string) => Promise<ActionResult>;
   rows: readonly ActionItem[];
   filtered: readonly ActionItem[];
   viewer: boolean;
@@ -63,6 +65,9 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   const completeCalendarItem = features.find(
     (feature) => feature.completeCalendarItem,
   )?.completeCalendarItem;
+  const reopenCalendarItem = features.find(
+    (feature) => feature.reopenCalendarItem,
+  )?.reopenCalendarItem;
   const DepositEvidence = features.find((feature) => feature.DepositEvidence)?.DepositEvidence;
   const { books } = await loadCompanyFeatures();
   const viewer = user.state === "registered" && user.role === "viewer";
@@ -175,6 +180,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
             maxLength={200}
             className="w-full min-w-0 sm:w-56"
           />
+          {rows.length && Details !== CommonActions ? <ShortcutButton /> : null}
           <button type="submit" className="sr-only focus:not-sr-only">
             検索
           </button>
@@ -197,7 +203,9 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
       ) : null}
       <Details
         completeCalendarItem={completeCalendarItem}
-        key={actionHref({ ...query, page })}
+        reopenCalendarItem={reopenCalendarItem}
+        // The address, not the page shown: finishing the last row of a page must keep its undo.
+        key={actionHref(query)}
         rows={rows}
         viewer={viewer}
         books={books}

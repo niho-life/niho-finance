@@ -131,6 +131,7 @@ export interface Feature {
   DepositEvidence?: ComponentType<{ initialOpen: boolean }>;
   actionDetails?: ComponentType<ActionDetailsProps>;
   completeCalendarItem?: ActionDetailsProps["completeCalendarItem"];
+  reopenCalendarItem?: ActionDetailsProps["reopenCalendarItem"];
   search?: ComponentType<PageProps<"/search">>;
   fiscalYearNo?: (
     db: PrismaClient,

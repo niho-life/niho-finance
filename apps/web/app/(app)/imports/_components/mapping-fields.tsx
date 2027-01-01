@@ -32,9 +32,15 @@ export function numberedColumns(count: number): ColumnOption[] {
 const HEADER_LABEL_LENGTH = 14;
 
 /** `1 列目: 日付` from the first non-empty cell of each column (the CSV screen). */
-export function columnsOfTable(table: readonly string[][], columnCount: number): ColumnOption[] {
+export function columnsOfTable(
+  table: readonly string[][],
+  columnCount: number,
+  headerRows = 1,
+): ColumnOption[] {
   return Array.from({ length: columnCount }, (_, index) => {
-    const cell = table.map((row) => row[index]?.trim() ?? "").find((text) => text !== "");
+    const cell =
+      table[headerRows - 1]?.[index]?.trim() ||
+      table.map((row) => row[index]?.trim() ?? "").find((text) => text !== "");
     const name =
       cell === undefined
         ? ""

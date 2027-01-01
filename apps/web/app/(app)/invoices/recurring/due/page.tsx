@@ -1,3 +1,4 @@
+import { actionReturn } from "@/lib/action-center-view";
 import { listDueRecurringInvoices, todayInJapan } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { ButtonLink } from "@/components/ui/button";
@@ -23,7 +24,12 @@ export default async function DueRecurringInvoicesPage({
   const rows = await listDueRecurringInvoices(prisma, { today: todayInJapan() });
   return (
     <>
-      <PageHeader title="定期請求の下書き" back={{ href: back, label: "定期請求" }} />
+      <PageHeader
+        title="定期請求の下書き"
+        back={
+          actionReturn((await searchParams).actionReturn)?.back ?? { href: back, label: "定期請求" }
+        }
+      />
       {rows.length === 0 ? (
         <EmptyState
           title="下書きを作る定期請求はありません"

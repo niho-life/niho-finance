@@ -128,6 +128,13 @@ export function EntriesFilter({
   /** Something other than the default is chosen: offer to clear it. */
   filtered: boolean;
 }) {
+  const count = [
+    values.account,
+    values.partner,
+    values.segment,
+    values.tag,
+    values.status !== "posted",
+  ].filter(Boolean).length;
   const select = (
     name: keyof FilterValues,
     label: string,
@@ -151,29 +158,6 @@ export function EntriesFilter({
     <Form action="/entries" role="search" aria-label="取引の絞り込み" className="mb-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-[140px_150px_150px_repeat(2,minmax(0,1fr))]">
         <PeriodFields values={values} presets={presets} />
-        {select("account", "科目", accounts, "すべての科目")}
-        {select("partner", "取引先", partners, "すべての取引先")}
-        {segments.length ? (
-          select("segment", "セグメント", segments, "すべて")
-        ) : values.segment ? (
-          <input type="hidden" name="segment" value={values.segment} />
-        ) : null}
-        {tags.length > 0 ? select("tag", "タグ", tags, "すべて") : null}
-        <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-[12px] font-bold text-muted">状態</span>
-          <select
-            name="status"
-            defaultValue={values.status}
-            onChange={submitOnChange}
-            className="control"
-          >
-            {STATUS_CHOICES.map((choice) => (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            ))}
-          </select>
-        </label>
         <label className="col-span-2 flex min-w-0 flex-col gap-1 md:col-span-1 lg:col-span-1">
           <span className="text-[12px] font-bold text-muted">検索</span>
           <input
@@ -185,6 +169,36 @@ export function EntriesFilter({
           />
         </label>
       </div>
+      <details open={count > 0} className="mt-3 text-sm">
+        <summary className="cursor-pointer text-muted">
+          絞り込み{count ? `（${count}）` : ""}
+        </summary>
+        <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
+          {select("account", "科目", accounts, "すべての科目")}
+          {select("partner", "取引先", partners, "すべての取引先")}
+          {segments.length ? (
+            select("segment", "セグメント", segments, "すべて")
+          ) : values.segment ? (
+            <input type="hidden" name="segment" value={values.segment} />
+          ) : null}
+          {tags.length > 0 ? select("tag", "タグ", tags, "すべて") : null}
+          <label className="flex min-w-0 flex-col gap-1">
+            <span className="text-[12px] font-bold text-muted">状態</span>
+            <select
+              name="status"
+              defaultValue={values.status}
+              onChange={submitOnChange}
+              className="control"
+            >
+              {STATUS_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </details>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button type="submit" size="sm">
           絞り込む

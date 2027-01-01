@@ -1,3 +1,4 @@
+import { actionReturn } from "@/lib/action-center-view";
 import {
   getServiceContract,
   getPayableDetail,
@@ -425,7 +426,10 @@ function Payments({
   );
 }
 
-export default async function ContractPage({ params }: PageProps<"/payables/contracts/[id]">) {
+export default async function ContractPage({
+  params,
+  searchParams,
+}: PageProps<"/payables/contracts/[id]">) {
   await authorize("accountant", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();
@@ -498,7 +502,12 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
             )}
           </>
         }
-        back={{ href: "/payables/contracts", label: "業務委託の契約" }}
+        back={
+          actionReturn((await searchParams).actionReturn)?.back ?? {
+            href: "/payables/contracts",
+            label: "業務委託の契約",
+          }
+        }
       />
       <Renewal row={row} today={today} documents={documents} />
       <Details row={row} today={today} documents={documents} />

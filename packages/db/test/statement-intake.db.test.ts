@@ -111,6 +111,15 @@ describe.skipIf(!hasTestDatabase)("statement intake", () => {
   const take = (tx: Db, input: StatementFileInput) =>
     intakeStatementFile(tx, { ...input, section: 0 }, options);
 
+  it("カードの符号を推定しても確認で止める", async () => {
+    const { id } = await wallet("card");
+    const bytes = Buffer.from("日付,摘要,金額\n2026/12/01,利用,1000\n2026/12/02,返金,-200\n");
+    const result = await intake({ bytes, walletId: id, fileName: "card.csv" });
+    expect(result.inspection).toMatchObject({ status: "review", reason: "列の対応を推定しました" });
+    expect(result.outcome).toBeNull();
+    expect(await count(id)).toBe(0);
+  });
+
   it("orders six files by period and finds each wallet by its own balance then source key", async () => {
     await alone(async (tx) => {
       const files = [];

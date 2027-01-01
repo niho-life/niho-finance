@@ -17,6 +17,8 @@ import { Checkbox, FormField, Select } from "@/components/ui/form";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { formatAmountDisplay, formatDate, formatDateTime } from "@/lib/format";
+import { WalletSheet } from "../../settings/wallets/wallets-table";
+import type { ComponentProps } from "react";
 import { importCsvAction, previewCsvImportAction } from "../actions";
 import { columnsOfTable, MappingFields } from "../_components/mapping-fields";
 import { FailuresTable, WarningsList } from "../_components/results";
@@ -204,6 +206,8 @@ function Counts({ preview }: { preview: CsvPreviewView }) {
  */
 export function CsvImportForm({
   wallets,
+  walletOptions,
+  onCreated,
   formats,
   initialWalletId,
   section,
@@ -215,6 +219,8 @@ export function CsvImportForm({
   onBack,
 }: {
   wallets: CsvWalletOption[];
+  walletOptions: Omit<ComponentProps<typeof WalletSheet>, "onClose" | "wallet">;
+  onCreated: (wallet: Pick<CsvWalletOption, "id" | "name" | "kind">) => void;
   formats: CsvFormatOption[];
   initialWalletId: string;
   section: number;
@@ -230,6 +236,7 @@ export function CsvImportForm({
   const id = useId();
   /** Only the latest preview request may update the screen. */
   const latestRequest = useRef(0);
+  const [adding, setAdding] = useState(false);
   const [walletId, setWalletId] = useState(initialWalletId);
   const [preview, setPreview] = useState<CsvPreviewView | null>(null);
   const [previewError, setPreviewError] = useState<ActionError | null>(null);
@@ -287,6 +294,10 @@ export function CsvImportForm({
   const walletFormats = formats.filter((format) => format.walletKinds.includes(wallet.kind));
 
   function changeWallet(next: string) {
+    if (next === "add") {
+      setAdding(true);
+      return;
+    }
     setWalletId(next);
     setPreview(null);
     setPreviewError(null);
@@ -347,8 +358,15 @@ export function CsvImportForm({
     });
   }
 
+  const collapse =
+    !!preview?.config &&
+    preview.rowCount > 0 &&
+    !preview.unmappedDirection &&
+    !preview.directionError;
+  const mappingError = !!previewError || !!Object.keys(importError?.fieldErrors ?? {}).length;
   const generic = preview?.format === "generic" || !!preview?.suggestedColumns;
-  const configError = (path: string) => previewError?.fieldErrors[`config.${path}`];
+  const configError = (path: string) =>
+    previewError?.fieldErrors[`config.${path}`] ?? importError?.fieldErrors[`config.${path}`];
   const previewAlerts = formLevelErrors(
     previewError,
     (field) => generic && MAPPING_FIELDS.has(field),
@@ -380,6 +398,51 @@ export function CsvImportForm({
     !previewing &&
     !importing;
 
+  const fields = preview ? (
+    <>
+      {generic || preview.format === null ? (
+        <div className="flex min-w-0 flex-col gap-2">
+          <h3 className="text-[13px] font-bold text-muted">
+            ファイルの先頭 {preview.table.length} 行
+          </h3>
+          <RawTable table={preview.table} columnCount={preview.columnCount} />
+        </div>
+      ) : null}
+
+      {generic ? (
+        <fieldset
+          disabled={previewing || importing}
+          className="flex min-w-0 flex-col gap-3 border-y border-border py-4"
+        >
+          <legend className="sr-only">列の対応</legend>
+          <h3 aria-hidden="true" className="text-[13px] font-bold text-muted">
+            列の対応
+          </h3>
+          <MappingFields
+            directionWords={
+              preview.config?.columns.direction === Number(draft.columns.direction)
+                ? preview.directionValues
+                : []
+            }
+            onDirectionChange={readMapping}
+            idPrefix={`${id}-mapping`}
+            draft={draft}
+            onChange={setDraft}
+            columns={columnsOfTable(preview.table, preview.columnCount, Number(draft.headerRows))}
+            errorOf={configError}
+          />
+          <div>
+            <Button onClick={() => readMapping(draft)} disabled={previewing || importing}>
+              この対応で読む
+            </Button>
+          </div>
+          {mappingEdited ? (
+            <p className="text-[13px] font-bold text-warn">列の対応 · 読み直し待ち</p>
+          ) : null}
+        </fieldset>
+      ) : null}
+    </>
+  ) : null;
   const status = previewing ? (
     <p role="status" className="text-[13px] text-muted">
       読み込み中…
@@ -433,6 +496,7 @@ export function CsvImportForm({
                   {item.name}（{item.kindLabel}）
                 </option>
               ))}
+              <option value="add">口座を追加</option>
             </Select>
           </FormField>
         </div>
@@ -506,48 +570,7 @@ export function CsvImportForm({
             </p>
           ) : null}
 
-          {generic || preview.format === null ? (
-            <div className="flex min-w-0 flex-col gap-2">
-              <h3 className="text-[13px] font-bold text-muted">
-                ファイルの先頭 {preview.table.length} 行
-              </h3>
-              <RawTable table={preview.table} columnCount={preview.columnCount} />
-            </div>
-          ) : null}
-
-          {generic ? (
-            <fieldset
-              disabled={previewing || importing}
-              className="flex min-w-0 flex-col gap-3 border-y border-border py-4"
-            >
-              <legend className="sr-only">列の対応</legend>
-              <h3 aria-hidden="true" className="text-[13px] font-bold text-muted">
-                列の対応
-              </h3>
-              <MappingFields
-                directionWords={
-                  preview.config?.columns.direction === Number(draft.columns.direction)
-                    ? preview.directionValues
-                    : []
-                }
-                onDirectionChange={readMapping}
-                idPrefix={`${id}-mapping`}
-                draft={draft}
-                onChange={setDraft}
-                columns={columnsOfTable(preview.table, preview.columnCount)}
-                errorOf={configError}
-              />
-              <div>
-                <Button onClick={() => readMapping(draft)} disabled={previewing || importing}>
-                  この対応で読む
-                </Button>
-              </div>
-              {mappingEdited ? (
-                <p className="text-[13px] font-bold text-warn">列の対応 · 読み直し待ち</p>
-              ) : null}
-            </fieldset>
-          ) : null}
-
+          {!collapse ? fields : null}
           {preview.directionError && <Alerts messages={[preview.directionError]} />}
           {preview.config || (!generic && preview.format) ? (
             <p className="num text-[14px] font-bold">
@@ -605,7 +628,13 @@ export function CsvImportForm({
             </div>
           ) : null}
 
-          <div className="flex flex-col gap-3 border-t border-border pt-4">
+          {collapse && generic ? (
+            <details open={mappingError} className="text-sm">
+              <summary className="cursor-pointer text-muted">列の対応を変える</summary>
+              <div className="mt-2 flex min-w-0 flex-col gap-4">{fields}</div>
+            </details>
+          ) : null}
+          <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 flex flex-col gap-3 border-t border-border bg-surface py-4 md:bottom-0">
             <Checkbox
               id={`${id}-remember`}
               label="この形式と列対応を口座に保存し、次回から使う"
@@ -623,6 +652,17 @@ export function CsvImportForm({
             </div>
           </div>
         </section>
+      ) : null}
+      {adding ? (
+        <WalletSheet
+          {...walletOptions}
+          wallet={null}
+          onClose={() => setAdding(false)}
+          onCreated={(created) => {
+            onCreated(created);
+            changeWallet(created.id);
+          }}
+        />
       ) : null}
     </div>
   );
