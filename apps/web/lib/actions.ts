@@ -1,4 +1,9 @@
-import { countNotificationFailures, loadActionCenter, type todayInJapan } from "@niho-finance/db";
+import {
+  canHandleCustomers,
+  countNotificationFailures,
+  loadActionCenter,
+  type todayInJapan,
+} from "@niho-finance/db";
 import { cache } from "react";
 import { currentUser, payrollVisibility } from "./authz";
 import { timestampConfig } from "./timestamp/config";
@@ -14,6 +19,10 @@ export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) 
   return loadActionCenter(prisma, today, {
     ...(await payrollVisibility()),
     ...(user.state === "registered" ? { commentRole: user.role } : {}),
+    customerActorId:
+      user.state === "registered" && user.role !== "employee" && canHandleCustomers(user)
+        ? user.id
+        : undefined,
     expenseApprovalActorId: user.state === "registered" ? user.id : undefined,
     showExpenseReportsToPay:
       user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant"),

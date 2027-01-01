@@ -23,6 +23,7 @@ export function SelfServiceNav({
     items.find(({ href }) => isActivePath(pathname, href)) ??
     items.find((item) => isActiveItem(pathname, item));
   const active = selected?.href ?? "";
+  const hasCustomers = items.some((item) => item.href === "/customers");
   if (inline) {
     return (
       <SectionTabLinks
@@ -39,11 +40,16 @@ export function SelfServiceNav({
       aria-label="本人の画面"
       className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:static md:border-x md:border-t-0 md:border-b"
     >
-      <ul className="flex md:px-2">
+      <ul className={hasCustomers ? "flex overflow-x-auto md:px-2" : "flex md:px-2"}>
         {items.map(({ href, label }) => {
           const current = href === active;
           return (
-            <li key={href} className="min-w-0 flex-1 md:flex-none">
+            <li
+              key={href}
+              className={
+                hasCustomers ? "min-w-11 flex-1 md:flex-none" : "min-w-0 flex-1 md:flex-none"
+              }
+            >
               <Link
                 href={href}
                 aria-current={current ? "page" : undefined}
@@ -55,7 +61,7 @@ export function SelfServiceNav({
           );
         })}
         {signOut ? (
-          <li className="flex items-center">
+          <li className="flex items-center max-md:[&_button]:min-h-11">
             <SignOutButton />
           </li>
         ) : null}

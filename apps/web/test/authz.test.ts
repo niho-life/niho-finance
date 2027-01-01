@@ -15,6 +15,32 @@ function user(
 }
 const unregistered: CurrentUser = { email: "someone@example.com", state: "unregistered" };
 
+describe("顧客・案件", () => {
+  it.each([
+    ["owner", false, false, true],
+    ["accountant", true, false, true],
+    ["accountant", false, false, false],
+    ["employee", true, false, true],
+    ["employee", false, false, false],
+    ["employee", true, true, false],
+    ["viewer", true, false, false],
+  ] as const)("%s の権限 %s・給与明細のみ %s", (role, customerAccess, payrollOnly, allowed) => {
+    const current = { ...user(role), customerAccess, payrollOnly };
+    expect(proxyDecision(page("/customers"), current)).toEqual(
+      allowed ? { kind: "next" } : { kind: "forbidden_page", reason: "customers", status: 403 },
+    );
+    expect(proxyDecision(action("/customers/list"), current)).toEqual(
+      allowed
+        ? { kind: "next" }
+        : {
+            kind: "refuse",
+            status: 403,
+            message: "顧客を扱う権限がありません。管理者に確認してください",
+          },
+    );
+  });
+});
+
 describe("viewerMayOpen", () => {
   it("opens the reports tab in 帳簿, 書き出し and the refusal page", () => {
     for (const path of [

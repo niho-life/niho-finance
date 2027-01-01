@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from "./prisma";
 import { features } from "./features";
+import type { FeatureUser } from "./features/types";
 import type { Db } from "./audit";
 import {
   BACKUP_TRANSACTION,
@@ -10,6 +11,15 @@ import {
 export async function trialBalancesForBackup(db: Db): Promise<BackupTrialBalance[]> {
   const balances = features.find((feature) => feature.trialBalances)?.trialBalances;
   return balances ? balances(db) : [];
+}
+
+/** The first feature that keeps the full backup from this user (30 §3), in its own words. */
+export async function featureBackupDenial(db: Db, user: FeatureUser): Promise<string | null> {
+  for (const feature of features) {
+    const denial = await feature.backupDenial?.(db, user);
+    if (denial) return denial;
+  }
+  return null;
 }
 
 export interface BackupExport<Extra = undefined> {

@@ -25,7 +25,7 @@ const declared = registries.flatMap((file) =>
   ].map((match) => match[1]!),
 );
 const limits: Record<string, number> = {
-  attendance: 37970,
+  attendance: 38983,
   expenses: 103810,
   invoicing: 106063,
   payroll: 119727,

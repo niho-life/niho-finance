@@ -8,6 +8,7 @@ vi.mock("./backup/status", () => ({ readBackupStatus: vi.fn() }));
 vi.mock("./timestamp/config", () => ({ timestampConfig: () => null }));
 vi.mock("./data", () => ({ db: () => ({}) }));
 vi.mock("@niho-finance/db", () => ({
+  canHandleCustomers: () => true,
   countNotificationFailures: () => 0,
   loadActionCenter: vi.fn(),
 }));

@@ -5,6 +5,10 @@ import {
   COMPANY_FEATURES,
   confirmBonusRun,
   confirmPayrollRun,
+  createCustomer,
+  createCustomerTask,
+  createDeal,
+  todayInJapan,
   createEmployee,
   createIntegration,
   createInvoiceDraft,
@@ -120,12 +124,36 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
           email: actors[role],
           name: `架空 ${role}`,
           role,
+          customerAccess: role !== "viewer",
           employeeId: employees[role],
           acceptedAt: entryDate,
         },
       });
     }
     const staff = await db.user.findUniqueOrThrow({ where: { email: actors.employee } });
+    await setCompanyFeature(db, "customers", true, options);
+    const prospect = await createCustomer(
+      db,
+      {
+        kind: "company",
+        name: "架空商事",
+        assigneeId: staff.id,
+        firstRecord: { content: "初回相談" },
+      },
+      options,
+    );
+    const deal = await createDeal(
+      db,
+      prospect.id,
+      { title: "架空の案件", assigneeId: staff.id },
+      options,
+    );
+    const task = await createCustomerTask(
+      db,
+      prospect.id,
+      { dealId: deal.id, assigneeId: staff.id, content: "見積の確認", dueOn: todayInJapan() },
+      options,
+    );
     const staffActor = { id: staff.id, email: staff.email, role: "employee" as const };
 
     await savePayrollSettings(
@@ -485,6 +513,8 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       leave: leave.id,
       officer: officer.id,
       order: order.id,
+      prospect: prospect.id,
+      task: task.id,
       partner: customer.id,
       payable: payable?.openTradeId ?? newId(),
       personal,

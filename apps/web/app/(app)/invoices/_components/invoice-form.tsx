@@ -41,7 +41,7 @@ import { InvoiceLivePreview } from "./invoice-live-preview";
 import { InvoiceRecipientPicker } from "./recipient-picker";
 import type { CreatedInvoicePartner } from "../actions";
 import { detailHref } from "./list-query";
-import { useDraftNavigation } from "./use-draft-navigation";
+import { useDraftNavigation } from "@/lib/use-draft-navigation";
 import {
   blankEditorLine,
   InvoiceLinesEditor,

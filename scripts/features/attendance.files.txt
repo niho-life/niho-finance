@@ -130,6 +130,7 @@ apps/web/app/me/nav.tsx
 apps/web/app/me/not-found.tsx
 apps/web/app/me/page.tsx
 apps/web/app/me/profile/page.tsx
+apps/web/app/me/shell.tsx
 apps/web/app/not-found.tsx
 apps/web/app/own/[...path]/page.tsx
 apps/web/app/setup/company-step.tsx
@@ -200,6 +201,7 @@ apps/web/lib/actions.test.ts
 apps/web/lib/actions.ts
 apps/web/lib/actor.ts
 apps/web/lib/authz.ts
+apps/web/lib/backup/access.ts
 apps/web/lib/backup/sink.ts
 apps/web/lib/backup/status.ts
 apps/web/lib/books-paths.ts
@@ -514,6 +516,7 @@ packages/db/prisma/migrations/20270101080000_557_webhook/migration.sql
 packages/db/prisma/migrations/20270101090000_561_operations/migration.sql
 packages/db/prisma/migrations/20270101110000_company_branding/migration.sql
 packages/db/prisma/migrations/20270101120000_559_own_value/migration.sql
+packages/db/prisma/migrations/20270102090000_603_customers/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts

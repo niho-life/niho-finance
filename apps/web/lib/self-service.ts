@@ -1,5 +1,6 @@
 import { features as declarations } from "@/features";
-import { recordsAttendanceToday } from "@niho-finance/db";
+import { canHandleCustomers, recordsAttendanceToday } from "@niho-finance/db";
+import { currentUser } from "./authz";
 import { cache } from "react";
 import { db, loadCompanyFeatures } from "./data";
 
@@ -44,6 +45,13 @@ export const loadSelfServiceAccess = cache(
           select: { id: true },
         })) !== null);
     return {
+      customers:
+        features.customers &&
+        !payrollOnly &&
+        (await currentUser().then(
+          (user) =>
+            user.state === "registered" && user.role === "employee" && canHandleCustomers(user),
+        )),
       payrollReady,
       payrollOnly,
       hasEmployee: Boolean(employeeId),

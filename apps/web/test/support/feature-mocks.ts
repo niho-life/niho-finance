@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
     paidLeave: false,
     books: false,
     payroll: false,
+    customers: false,
     invoicing: false,
     payables: false,
     expenseRequests: false,
