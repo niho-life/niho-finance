@@ -545,8 +545,11 @@ export function ReportEditor({
       ? [{ taxRate, amount: String(rows.reduce((sum, row) => sum + BigInt(row.amount), 0n)) }]
       : [];
   });
+  const hasRate = !!kind && expenseTaxRate(kind.taxCategoryCode) !== "none";
   const split =
-    readRates.length > 1 && !sharing.length && line?.amount === reading?.amount ? readRates : null;
+    hasRate && readRates.length > 1 && !sharing.length && line?.amount === reading?.amount
+      ? readRates
+      : null;
   // Otherwise the amount of one rate of food is written by hand beside the 10% line.
   const readFood = readRates.filter((row) => FOOD_RATES.some((rate) => rate === row.taxRate));
   const onReceipt = [line, ...sharing].map((row) => row?.taxRate);
@@ -1017,10 +1020,7 @@ export function ReportEditor({
               ) : null}
             </div>
           </div>
-          {kind &&
-          expenseTaxRate(kind.taxCategoryCode) !== "none" &&
-          !line.transport &&
-          !line.distance ? (
+          {kind && hasRate && !line.transport && !line.distance ? (
             <FormField label="税率" htmlFor={prefix + "-rate"}>
               <Select
                 id={prefix + "-rate"}

@@ -207,6 +207,22 @@ it.each(["10", "8"])("splits 10%%, 8%% and 1%% at once from a line at %s%%", asy
   ]);
 });
 
+it("does not split a receipt by rate for a kind without one", async () => {
+  await user.upload(field("receipt"), photo("first"));
+  const two = ofRates([
+    [10, "1100"],
+    [8, "1080"],
+  ]);
+  states.summaries.set("first", two);
+  act(() => states.notify?.(two));
+  render();
+  await user.selectOptions(field("kind"), "outside");
+  expect(field("amount").value).toBe("2180");
+  expect(host.textContent).not.toContain("分ける");
+  await user.selectOptions(field("kind"), "goods");
+  expect(button("8% の 1,080 円を分ける")).toBeDefined();
+});
+
 it("splits a receipt of 8% and 1% without leaving 10%, and only its whole amount", async () => {
   await user.upload(field("receipt"), photo("first"));
   const food = ofRates([
