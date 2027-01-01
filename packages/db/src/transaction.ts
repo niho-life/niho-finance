@@ -44,6 +44,7 @@ const LOCK_KEYS = {
   paymentRequests: 7_301_230,
   transferBatches: 7_301_211,
   changes: 7_301_013,
+  dealProfit: 7_301_015,
   dealStages: 7_301_014,
 } as const;
 

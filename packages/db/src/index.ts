@@ -770,6 +770,15 @@ export * from "./company-schema";
 export * from "./user-schemas";
 export * from "./customer-schemas";
 export {
+  listDealProfit,
+  searchDealTargets,
+  getDealProfit,
+  type DealProfitList,
+  type DealProfitDetail,
+} from "./deal-profit";
+export { saveDealOrder, saveDealItem, saveDealPlan, deleteDealRecord } from "./deal-orders";
+export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
+export {
   listCustomerHandlers,
   listCustomers,
   listDeletedCustomers,
@@ -984,6 +993,8 @@ export {
   resolveUserAccess,
   canHandlePayroll,
   canHandleCustomers,
+  canHandleDealProfit,
+  DEAL_PROFIT_ACCESS_MESSAGE,
   CUSTOMER_ACCESS_MESSAGE,
   roleAtLeast,
   setUserActive,

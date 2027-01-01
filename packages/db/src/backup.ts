@@ -159,6 +159,11 @@ export const BACKUP_TABLES = [
   { table: "deal_stage", model: "DealStage" },
   { table: "deal", model: "Deal" },
   { table: "deal_stage_change", model: "DealStageChange" },
+  { table: "deal_order", model: "DealOrder" },
+  { table: "deal_link", model: "DealLink" },
+  { table: "deal_item", model: "DealItem" },
+  { table: "deal_plan", model: "DealPlan" },
+
   { table: "customer_record", model: "CustomerRecord" },
   { table: "customer_record_version", model: "CustomerRecordVersion" },
   { table: "customer_task", model: "CustomerTask" },

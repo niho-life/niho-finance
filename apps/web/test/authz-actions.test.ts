@@ -430,6 +430,10 @@ it("顧客の操作は顧客を扱う権限で判定する", async () => {
   });
   as({ ...employee, user: { ...employee.user, customerAccess: true } });
   expect(await authorizeAction("customers")).toBeNull();
+  expect(await authorizeAction("dealProfit")).toMatchObject({
+    ok: false,
+    error: "案件の収支を扱う権限がありません。管理者に確認してください",
+  });
   as({ ...employee, user: { ...employee.user, customerAccess: true }, payrollOnly: true });
   expect(await authorizeAction("customers")).toMatchObject({ ok: false });
 });
@@ -481,4 +485,17 @@ it("給与を扱えても、顧客を扱わない経理には控えを渡さな�
   expect(response.status).toBe(403);
   expect(await response.text()).toBe("全データの控えには顧客を扱う権限が必要です");
   expect(db.recordExport).not.toHaveBeenCalled();
+});
+
+it("受注・粗利の操作は管理者か顧客を扱う経理に限る", async () => {
+  const { authorizeAction } = await import("@/lib/authz");
+  for (const role of ["owner", "accountant", "employee", "viewer"] as const) {
+    const access = registered(role);
+    if (access.state !== "registered") throw new Error();
+    for (const customerAccess of [true, false]) {
+      as({ ...access, user: { ...access.user, customerAccess } });
+      const denied = await authorizeAction("dealProfit");
+      expect(denied === null).toBe(role === "owner" || (role === "accountant" && customerAccess));
+    }
+  }
 });

@@ -70,6 +70,7 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     year,
   } = data;
   return {
+    "/customers/deals/[id]": `/customers/deals/${data.deal}`,
     "/customers/[id]": `/customers/${data.prospect}?task=${data.task}`,
     "/attendance/[employeeId]": `/attendance/${employee}`,
     "/leave/[employeeId]": `/leave/${employee}`,
@@ -139,6 +140,8 @@ function viewerMayRead(pattern: string) {
 }
 
 function shouldRefuse(role: Role, pattern: string) {
+  if (pattern === "/customers/profit" || pattern === "/customers/deals/[id]")
+    return role === "employee" || role === "viewer";
   if (pattern.startsWith("/customers"))
     return role === "viewer" || (role !== "owner" && pattern === "/customers/stages");
   if (role === "viewer") return !viewerMayRead(pattern);
@@ -277,6 +280,8 @@ async function verifyRole(
         !html.includes("架空商事")
       )
         throw new Error("顧客が表示されません");
+      if (pattern === "/customers/deals/[id]" && !html.includes("架空の受注"))
+        throw new Error("受注が表示されません");
       if (pattern === "/imports/csv" && path !== "/books" && path !== "/imports")
         throw new Error("明細の取込へ移動しませんでした。");
       if (

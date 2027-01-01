@@ -158,7 +158,7 @@ export function CustomerSheet<T>({
       }}
       wide={wide}
       footer={
-        <Button form={id} type="submit" variant="primary" disabled={pending}>
+        <Button form={id} type="submit" variant="primary" disabled={pending} className="min-h-11">
           {label}
         </Button>
       }
@@ -167,7 +167,7 @@ export function CustomerSheet<T>({
         id={id}
         onSubmit={onSubmit}
         onChange={onChange}
-        className="grid min-w-0 gap-3 [overflow-wrap:anywhere] [&_input]:min-w-0 [&_input]:max-w-full [&_select]:max-w-full max-md:[&_input]:min-h-11 max-md:[&_select]:min-h-11 max-md:[&_button]:min-h-11"
+        className="grid min-w-0 gap-3 [overflow-wrap:anywhere] [&_input]:min-w-0 [&_input]:max-w-full [&_select]:max-w-full [&_select]:min-w-0 [&_input:not([type=checkbox])]:min-h-11 [&_select]:min-h-11 max-md:[&_button]:min-h-11"
       >
         <fieldset disabled={pending} className="grid min-w-0 gap-3">
           {children}
@@ -201,13 +201,14 @@ export function Remove({
   const { pending, track, status } = useRowStatus();
   return (
     <>
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
+      <Button size="sm" variant="ghost" className="min-h-11" onClick={() => setOpen(true)}>
         削除
       </Button>
       <ConfirmDialog
         open={open}
         title={name + "を削除"}
         confirmLabel="削除"
+        buttonClassName="min-h-11"
         variant="danger"
         onCancel={() => setOpen(false)}
         pending={pending}

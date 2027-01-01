@@ -1,5 +1,6 @@
 import { attendance } from "./attendance";
 import { books } from "./books";
+import { dealProfit } from "./deal-profit";
 import { customers } from "./customers";
 import { expenses } from "./expenses";
 import { invoicing } from "./invoicing";
@@ -9,6 +10,7 @@ import type { Feature } from "./types";
 export const features: readonly Feature[] = [
   invoicing,
   customers,
+  dealProfit,
   expenses,
   attendance,
   payroll,

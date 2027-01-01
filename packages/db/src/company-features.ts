@@ -48,6 +48,14 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: false,
   },
   {
+    key: "dealProfit",
+    column: "dealProfitEnabled",
+    requires: "customers",
+    label: "受注・粗利",
+    contents: "案件ごとの受注、売上、原価、粗利と見込み",
+    initial: false,
+  },
+  {
     key: "payables",
     column: "payablesEnabled",
     label: "支払予定・振込",

@@ -44,6 +44,7 @@ describe.skipIf(!hasTestDatabase)("勤怠だけの会社", () => {
         books: false,
         payroll: false,
         customers: false,
+        dealProfit: false,
         invoicing: false,
       });
       await registerFirstOwner(db, owner.actor, owner);
