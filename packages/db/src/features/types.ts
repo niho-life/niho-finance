@@ -150,6 +150,7 @@ export interface Feature {
     tx: Tx,
     change: { before: EmployeeDates | null; after: EmployeeDates; actor: string },
   ): Promise<void>;
+  onCompanyCreated?(tx: Tx, actor: string): Promise<void>;
   onSwitch?(
     tx: Tx,
     change: { companyId: string; key: CompanyFeatureKey; enabled: boolean; actor: string },

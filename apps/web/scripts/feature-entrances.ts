@@ -46,6 +46,7 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
     ],
     jobs: booksJobs,
   },
+  customers: {},
   invoicing: {
     nav: "/sales",
     more: ["/sales?queue=all", "/sales?queue=receivable"],

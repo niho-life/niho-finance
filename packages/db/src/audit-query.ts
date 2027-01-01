@@ -221,6 +221,56 @@ export async function describeAuditTargets(
     for (const row of await db.wallet.findMany({ where: { id: of("wallet") }, select }))
       label("wallet", row.id, row.name);
   }
+  if (ids.has("customer")) {
+    for (const row of await db.customer.findMany({ where: { id: of("customer") }, select }))
+      label("customer", row.id, row.name);
+  }
+  if (ids.has("customer_contact")) {
+    for (const row of await db.customerContact.findMany({
+      where: { id: of("customer_contact") },
+      select,
+    }))
+      label("customer_contact", row.id, row.name);
+  }
+  if (ids.has("deal")) {
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal") },
+      select: { id: true, title: true },
+    }))
+      label("deal", row.id, row.title);
+  }
+  if (ids.has("deal_stage")) {
+    for (const row of await db.dealStage.findMany({ where: { id: of("deal_stage") }, select }))
+      label("deal_stage", row.id, row.name);
+  }
+  if (ids.has("customer_record")) {
+    for (const row of await db.customerRecord.findMany({
+      where: { id: of("customer_record") },
+      select: { id: true, customer: { select: { name: true } } },
+    }))
+      label("customer_record", row.id, row.customer.name);
+  }
+  if (ids.has("customer_task")) {
+    for (const row of await db.customerTask.findMany({
+      where: { id: of("customer_task") },
+      select: { id: true, customer: { select: { name: true } } },
+    }))
+      label("customer_task", row.id, row.customer.name);
+  }
+  if (ids.has("customer_record_version")) {
+    for (const row of await db.customerRecordVersion.findMany({
+      where: { id: of("customer_record_version") },
+      select: { id: true, record: { select: { customer: { select: { name: true } } } } },
+    }))
+      label("customer_record_version", row.id, row.record.customer.name);
+  }
+  if (ids.has("deal_stage_change")) {
+    for (const row of await db.dealStageChange.findMany({
+      where: { id: of("deal_stage_change") },
+      select: { id: true, deal: { select: { title: true } } },
+    }))
+      label("deal_stage_change", row.id, row.deal.title);
+  }
   if (ids.has("partner")) {
     for (const row of await db.partner.findMany({ where: { id: of("partner") }, select }))
       label("partner", row.id, row.name);

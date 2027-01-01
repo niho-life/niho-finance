@@ -73,6 +73,7 @@ function registered(role: "owner" | "accountant" | "viewer" | "employee"): UserA
       email: EMAIL,
       name: null,
       role,
+      customerAccess: false,
       payrollAccess: false,
       isActive: true,
       employeeId: null,
@@ -415,6 +416,21 @@ it("給与機能がオフなら導入前の給与を開けず、確認も拒む"
   db.company.findFirst.mockReset();
   features.mockRestore();
   mock.mockRestore();
+});
+
+it("顧客の操作は顧客を扱う権限で判定する", async () => {
+  const { authorizeAction } = await import("@/lib/authz");
+  const employee = registered("employee");
+  if (employee.state !== "registered") throw new Error();
+  as(employee);
+  expect(await authorizeAction("customers")).toMatchObject({
+    ok: false,
+    error: "顧客を扱う権限がありません。管理者に確認してください",
+  });
+  as({ ...employee, user: { ...employee.user, customerAccess: true } });
+  expect(await authorizeAction("customers")).toBeNull();
+  as({ ...employee, user: { ...employee.user, customerAccess: true }, payrollOnly: true });
+  expect(await authorizeAction("customers")).toMatchObject({ ok: false });
 });
 
 it("denies payroll and backup before reading input for an accountant without access", async () => {
