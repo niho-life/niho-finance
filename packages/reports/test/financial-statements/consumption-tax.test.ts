@@ -351,32 +351,70 @@ it("credits books-only purchases like qualified purchases and keeps the reason i
   );
 });
 
-it("shows the 1% lines by category and no estimate without them", () => {
-  const food = entry({
-    id: "food",
+it("computes 1% in the estimates, with a column of its own only where it is used", () => {
+  const bought = (no: number, paid: bigint, net: bigint, tax: bigint, credited: bigint) =>
+    entry({
+      id: `food-${no}`,
+      fy: FY2,
+      no,
+      date: "2027-06-15",
+      description: "架空の飲み物",
+      lines: [
+        {
+          side: "debit",
+          account: "5330",
+          amount: paid - credited,
+          tax: "purchase_1r_ni",
+          taxAmount: tax,
+        },
+        ...(credited ? [{ side: "debit" as const, account: "1400", amount: credited }] : []),
+        { side: "credit", account: "1100", amount: paid, sub: "bank" },
+      ],
+    });
+  const sold = entry({
+    id: "food-sale",
     fy: FY2,
-    no: 95,
-    date: "2027-06-15",
-    description: "来客用の飲み物",
+    no: 80,
+    date: "2027-06-20",
+    description: "架空の弁当の売上",
     lines: [
-      { side: "debit", account: "5330", amount: 10_000n, tax: "purchase_1r_ni", taxAmount: 100n },
-      { side: "debit", account: "1400", amount: 70n },
-      { side: "credit", account: "1100", amount: 10_070n, sub: "bank" },
+      { side: "debit", account: "1100", amount: 50_500n, sub: "bank" },
+      { side: "credit", account: "4010", amount: 50_000n, tax: "sales_1r", taxAmount: 500n },
+      { side: "credit", account: "2310", amount: 500n },
     ],
   });
   const summary = buildConsumptionTaxSummary(
-    withSource({ entries: [...BOOK.entries, food] }),
+    withSource({
+      entries: [
+        bought(70, 10_100n, 10_000n, 100n, 70n),
+        // Too small for a tax, or for a creditable share, of its own: still in the total.
+        bought(71, 90n, 90n, 0n, 0n),
+        bought(72, 101n, 100n, 1n, 0n),
+        bought(73, 709n, 702n, 7n, 4n),
+        sold,
+      ],
+    }),
     FY2.id,
   );
-  expect(category(summary, "purchase_1r_ni")).toMatchObject({ lineCount: 1, taxAmount: 70n });
-  for (const estimate of [summary.general, summary.simplified])
-    expect(estimate).toMatchObject({ rows: [], note: "1%（飲食料品）を含むため計算できません" });
-  expect(summary.issues).toEqual([
-    "1%（飲食料品）の取引があるため、納付税額の概算と申告書の税額は計算できません",
-  ]);
-  expect(
-    consumptionTaxCsvRows(summary)
-      .filter((row) => row[1] === summary.general.note)
-      .map((row) => row[0]),
-  ).toEqual(["本則課税（一般課税）の概算", "簡易課税の概算（第5種（サービス業等））"]);
+  expect(category(summary, "purchase_1r_ni")).toMatchObject({ lineCount: 4, taxAmount: 74n });
+  expect(summary.rates).toEqual(["standard", "reduced", "food"]);
+  expect(summary.issues).toEqual([]);
+  const food = (estimate: ConsumptionTaxEstimate) =>
+    Object.fromEntries(
+      estimate.rows.flatMap((row) => (row.byRate ? [[row.key, row.byRate.food]] : [])),
+    );
+  expect(food(summary.general)).toEqual({
+    taxableBase: 50_000n, // 50,500 × 100/101
+    consumptionTax: 390n, // × 0.78%
+    deductibleTax: 59n, // 11,000 × 0.78/101 × 70%, rounded down once
+  });
+  // 簡易: the tax on sales of 1% is all credited, whatever the 事業区分.
+  expect(food(summary.simplified)).toMatchObject({ consumptionTax: 390n, deductibleTax: 390n });
+  expect(rows(summary.simplified).payable).toBe(0n);
+  const [header, ...body] = consumptionTaxCsvRows(summary);
+  expect(header).toContain("飲食料品 1%");
+  expect(body.every((row) => row.length === header!.length)).toBe(true);
+  const without = buildConsumptionTaxSummary(BOOK, FY2.id);
+  expect(without.rates).toEqual(["standard", "reduced"]);
+  expect(consumptionTaxCsvRows(without)[0]).not.toContain("飲食料品 1%");
 });

@@ -1251,7 +1251,7 @@ export interface InvoiceDetail {
   lines: InvoiceDocLine[];
   /** Per tax category, as stored (never recomputed). */
   rates: InvoiceRateRow[];
-  /** A line is 軽減税率 (「※ 軽減税率対象」 under the table). */
+  /** A line is 軽減税率 (「※ は軽減税率の対象です」 under the table). */
   hasReducedRate: boolean;
   amountExclusive: Money;
   taxTotal: Money;

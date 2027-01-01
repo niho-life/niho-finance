@@ -17,7 +17,10 @@ const options: InvoiceFormOptions = {
   revenueAccounts: [],
   segments: [],
   wallets: [],
-  taxCategories: [{ code: "sales_10", name: "課税売上 10%", isActive: true }],
+  taxCategories: [
+    { code: "sales_10", name: "課税売上 10%", isActive: true },
+    { code: "sales_1r", name: "課税売上 1%（飲食料品）", isActive: true },
+  ],
   taxRules: [...STANDARD_TAX_RATE_RULES],
   fiscalYears: [],
   issuer: {
@@ -106,4 +109,25 @@ it("defaults to standalone issue and submits without invoice, source entry or bo
   );
   expect(spies.issue.mock.calls[0]![0]).not.toHaveProperty("walletId");
   expect(spies.replace).toHaveBeenCalledWith("/sales/receipts/receipt");
+});
+
+it("offers 1% from 2027-04-01 and keeps it once chosen", async () => {
+  const user = userEvent.setup();
+  const tax = host.querySelector<HTMLSelectElement>("#tax-0")!;
+  const codes = () => [...tax.options].map(({ value }) => value);
+  const date = (value: string) => {
+    const input = host.querySelector<HTMLInputElement>("#transactionDate")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  expect(codes()).toEqual(["sales_10"]);
+  date("2027-04-01");
+  expect(codes()).toEqual(["sales_10", "sales_1r"]);
+  await act(() => user.selectOptions(tax, "sales_1r"));
+  date("2027-03-31");
+  expect(tax.value).toBe("sales_1r");
+  await act(() => user.selectOptions(tax, "sales_10"));
+  expect(codes()).toEqual(["sales_10"]);
 });

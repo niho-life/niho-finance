@@ -10,6 +10,7 @@ import {
 } from "@niho-finance/db";
 import {
   canConvertInvoice,
+  copiedDocumentLines,
   defaultDueDate,
   INVOICE_CONVERSIONS,
   INVOICE_DOC_TYPE_LABELS,
@@ -151,6 +152,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       sourceInvoiceId: source.id,
       ...(partial ? { lines: partial, pricesIncludeTax: true } : {}),
     };
+    initial.lines = copiedDocumentLines(initial.lines, { to: initial, from: source.values });
     sourceNote = `${documentName(source)} から${INVOICE_DOC_TYPE_LABELS[to]}を作ります`;
   } else if (copyId) {
     const source = await loadInvoiceDraftInput(prisma, copyId);
@@ -168,6 +170,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       sourceInvoiceId: "",
       note,
     };
+    initial.lines = copiedDocumentLines(initial.lines, { to: initial, from: source.values });
     back = { href: detailHref(source.id, listQuery), label: documentName(source) };
     sourceNote = `${documentName(source)} を複製します`;
   }

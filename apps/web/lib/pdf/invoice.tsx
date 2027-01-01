@@ -324,7 +324,6 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
   const number = invoiceNumberLabel(invoice.number);
   const { issuer, recipient } = invoice;
   const dated = invoice.lines.some((line) => line.date !== null);
-  const reducedRate = invoice.rates.find((rate) => rate.reduced)?.ratePercent;
 
   return (
     <Document
@@ -451,9 +450,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
               </PdfRow>
             ))}
           </PdfTable>
-          {invoice.hasReducedRate ? (
-            <Small muted>※ は軽減税率（{reducedRate ?? 8}%）の対象です</Small>
-          ) : null}
+          {invoice.hasReducedRate ? <Small muted>※ は軽減税率の対象です</Small> : null}
           {!invoice.pricesIncludeTax ? null : <Small muted>単価は税込です</Small>}
         </View>
 

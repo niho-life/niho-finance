@@ -8,6 +8,7 @@ import {
   isSalesTaxCategoryCode,
   isSupplierDocument,
   LedgerValidationError,
+  SALES_TAX_CATEGORY_CHOICES,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
 import { z } from "zod";
@@ -52,13 +53,14 @@ export const DOCUMENT_CSV_MAX_BYTES = 512 * 1024;
 const MAX_ROWS = 500;
 const MAX_DOCUMENTS = 100;
 
+/** As the documents name them, NFKC; the rates of food also without 軽減 and as 税区分 has them. */
 const TAX_CODE: Record<string, string> = {
-  "10%": "sales_10",
+  ...Object.fromEntries(
+    SALES_TAX_CATEGORY_CHOICES.map(({ code, label }) => [label.normalize("NFKC"), code]),
+  ),
   "8%": "sales_8r",
-  "8%(軽減)": "sales_8r",
-  非課税: "sales_exempt",
-  不課税: "sales_out",
-  輸出免税: "sales_export",
+  "1%": "sales_1r",
+  "1%(飲食料品)": "sales_1r",
 };
 
 type Column = (typeof DOCUMENT_CSV_COLUMNS)[number];

@@ -1,6 +1,7 @@
 import { DEFERRED_REVENUE_CODE } from "./year-end";
 import { addDays, dateParts, daysBetween, displayDate, type CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
+import { missingTaxRuleMessage } from "./food-tax";
 import { CORPORATE_SEGMENT_CODE } from "./master-data";
 import { formatYen, type Money } from "./money";
 import {
@@ -21,7 +22,7 @@ import {
   resolveTaxRule,
   type TaxRateRule,
 } from "./tax";
-import { getTaxCategory } from "./tax-categories";
+import { getTaxCategory, STANDARD_TAX_RATE_RULES } from "./tax-categories";
 import type { JournalEntryInput, JournalLineInput } from "./types";
 
 /**
@@ -110,6 +111,7 @@ export function canConvertInvoice(from: InvoiceDocType, to: InvoiceDocType): boo
 export const SALES_TAX_CATEGORY_CODES = [
   "sales_10",
   "sales_8r",
+  "sales_1r",
   "sales_exempt",
   "sales_out",
   "sales_export",
@@ -123,7 +125,7 @@ export function isSalesTaxCategoryCode(value: unknown): value is SalesTaxCategor
 }
 
 /** 軽減税率: marked ※ on the document (03 §2.3). */
-export const REDUCED_TAX_CATEGORY_CODES: readonly SalesTaxCategoryCode[] = ["sales_8r"];
+export const REDUCED_TAX_CATEGORY_CODES: readonly SalesTaxCategoryCode[] = ["sales_8r", "sales_1r"];
 
 /** The short names of the categories outside the tax, on the documents. */
 const NON_TAXABLE_LABELS: Readonly<Record<string, string>> = {
@@ -308,6 +310,18 @@ export function invoiceRateLabel(
   return `${rate.ratePercent}%${rate.reduced ? "（軽減）" : ""}`;
 }
 
+/** The categories of a line with their `invoiceRateLabel`, as the short choices and the CSV have them. */
+export const SALES_TAX_CATEGORY_CHOICES = SALES_TAX_CATEGORY_CODES.map((code) => ({
+  code,
+  label: invoiceRateLabel({
+    taxCategoryCode: code,
+    ratePercent:
+      STANDARD_TAX_RATE_RULES.find((rule) => rule.taxCategoryCode === code)?.ratePercent ?? 0,
+    reduced: REDUCED_TAX_CATEGORY_CODES.includes(code),
+    taxable: getTaxCategory(code)?.kind === "taxable",
+  }),
+}));
+
 /**
  * The totals of a document (18 §3.2, 03 §2.3): the line amounts are summed per tax category and the
  * tax is computed once on each sum, so that the tax of the document is never the sum of
@@ -342,7 +356,7 @@ export function computeInvoiceTotals(
       if (!rule) {
         errors.push({
           code: "TAX_RULE_MISSING",
-          message: `税区分「${category.name}」の税率が ${displayDate(date)} に設定されていません。設定 › 税区分 で足してください`,
+          message: missingTaxRuleMessage(code, date),
           field,
           lineIndex: index,
         });
