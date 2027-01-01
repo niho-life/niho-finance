@@ -5,7 +5,7 @@ import {
   getPrismaClient,
   todayInJapan,
 } from "@niho-finance/db";
-import { CSV_CONTENT_TYPES } from "@niho-finance/reports";
+import { CSV_CONTENT_TYPES } from "@niho-finance/ledger";
 import { actor } from "@/lib/actor";
 import { authorizeRoute } from "@/lib/authz";
 import { csvResponse } from "@/lib/pdf/download";

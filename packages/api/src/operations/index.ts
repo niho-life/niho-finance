@@ -2,13 +2,11 @@ import type { OperationGroup } from "../operation";
 import { features } from "../features";
 import * as resources from "../resources";
 import { changeOperations } from "./changes";
-import { settingsOperations } from "./settings";
 
 const order = new Map<string, number>(
   Object.values(resources).map(({ resource, order }) => [resource, order]),
 );
 const groups = [
-  settingsOperations,
   ...new Set(features.flat()),
   changeOperations,
 ] as const satisfies readonly OperationGroup[];

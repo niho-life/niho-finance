@@ -1,4 +1,3 @@
-// Requires features: books
 import { sha256Hex } from "@niho-finance/importers";
 import { describe, expect, it, vi } from "vitest";
 import {

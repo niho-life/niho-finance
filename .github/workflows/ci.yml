@@ -34,10 +34,12 @@ jobs:
           npm run own:check
           npm run own:link
           test "$(cat apps/web/.own/server.ts)" = 'export default { api: [] };'
-          export OWN_DIR=apps/web/samples/own
-          npm run own:check
-          npm -C apps/web run typecheck
-          npm -C apps/web run test:unit
+          for sample in own own-employees; do
+            export OWN_DIR=apps/web/samples/$sample
+            npm run own:check
+            npm -C apps/web run typecheck
+            npm -C apps/web run test:unit
+          done
       - name: Check public API compatibility
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main

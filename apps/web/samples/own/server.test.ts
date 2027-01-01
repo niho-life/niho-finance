@@ -2,7 +2,7 @@ import { type Finance } from "#finance/server";
 import { expect, test } from "vitest";
 import own from "./server";
 
-test("会計期間を読み取って訪問を登録し、一覧に出す", async () => {
+test("取引先を確認して訪問を登録し、一覧に出す", async () => {
   const calls: string[] = [];
   const sql = (parts: TemplateStringsArray, ...values: unknown[]) => {
     calls.push(parts.join("?").trim().split(" ")[0]!);
@@ -10,9 +10,9 @@ test("会計期間を読み取って訪問を登録し、一覧に出す", async
     return Promise.resolve([{ id: "visit-1" }]);
   };
   const finance = {
-    call: (name: string, input: Record<string, unknown>) => {
+    call: (name: string, input: { id: string }) => {
       calls.push(name);
-      expect(input).toEqual({});
+      if (input.id !== "partner-1") throw new Error("Wrong partner");
       return Promise.resolve();
     },
     sql,
@@ -24,5 +24,5 @@ test("会計期間を読み取って訪問を登録し、一覧に出す", async
   const visits = await list!.run(finance, list!.input.parse({ partnerId: input.partnerId }));
   expect(result).toEqual({ id: "visit-1" });
   expect(visits).toEqual({ items: [{ id: "visit-1" }] });
-  expect(calls).toEqual(["fiscal_years.list", "INSERT", "SELECT"]);
+  expect(calls).toEqual(["partners.get", "INSERT", "SELECT"]);
 });

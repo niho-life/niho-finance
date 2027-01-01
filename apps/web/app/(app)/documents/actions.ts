@@ -11,7 +11,6 @@ import {
   setEmailAttachmentDisposition,
   getPrismaClient,
   linkDocument,
-  postStatementWithDocument,
   unlinkDocument,
   updateDocument,
   voidDocument,
@@ -181,13 +180,6 @@ export async function unlinkDocumentAction(values: DocumentLinkValues): Promise<
   if (denied) return denied;
   if (values.kind !== "invoice") await requireBooks();
   return write(async () => unlinkDocument(prisma(), values, await by()), nothing);
-}
-
-export async function postEvidenceStatementAction(values: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  await requireBooks();
-  return write(async () => postStatementWithDocument(prisma(), values, await by()), nothing);
 }
 
 export async function attachEmailDocumentAction(

@@ -5,7 +5,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Select as FormSelect } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
-import { postEvidenceStatementAction } from "../actions";
+import { postEvidenceStatementAction } from "../statement-action";
 
 interface Option {
   value: string;

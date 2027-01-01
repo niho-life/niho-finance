@@ -1,4 +1,3 @@
-// Requires features: books
 import { buildConsumptionTaxSummary } from "@niho-finance/reports";
 import { describe, expect, it } from "vitest";
 import {

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { todayInJapan, toDbDate, fromDbDate } from "./dates";
 import { SettingsError } from "./errors";
-import type { ExpenseReportActor as Actor } from "./expense-reports";
+import type { ExpenseReportActor as Actor } from "./actor-types";
 import { expenseReportHistory } from "./expense-report-history";
 import { newId } from "./ids";
 import {

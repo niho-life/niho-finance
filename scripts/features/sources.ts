@@ -3,19 +3,9 @@ import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 import { listFiles } from "../../packages/parts/scripts/source-graph.ts";
 import { entries, root } from "./entries.ts";
-import { closure, registries, visitImports } from "./graph.ts";
+import { closure, registries, walker, entrance } from "./graph.ts";
 
 const read = (file: string) => readFileSync(file, "utf8");
-const config = ts.readConfigFile(join(root, "apps/web/tsconfig.json"), (path) =>
-  ts.sys.readFile(path),
-);
-const options = ts.parseJsonConfigFileContent(
-  config.config,
-  ts.sys,
-  join(root, "apps/web"),
-).options;
-const cache = ts.createModuleResolutionCache(root, (path) => path, options);
-
 export function registry(source: string, features: readonly string[]) {
   const imports = [...source.matchAll(/^import \{ (\w+) \} from "\.\/(.+)";$/gm)];
   const retained = imports.filter((match) => features.includes(match[2]!));
@@ -28,50 +18,40 @@ export function registry(source: string, features: readonly string[]) {
 
 export function selectTests(files: Set<string>, candidates: string[], features: readonly string[]) {
   const tests = new Set<string>();
+  const walk = walker(candidates, { features, all: true });
   for (const test of candidates) {
-    const queue = new Set([test]);
-    let allowed = true;
-    for (const file of queue) {
-      const content = read(file);
-      const required = content.match(/^\/\/ Requires features: (.+)$/m)?.[1];
-      if (required && !required.split(" ").every((name) => features.includes(name))) {
-        allowed = false;
-        break;
-      }
-      const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest);
-      visitImports(
-        source,
-        (specifier) => {
-          const module = ts.resolveModuleName(
-            specifier,
-            file,
-            options,
-            ts.sys,
-            cache,
-          ).resolvedModule;
-          if (!module) {
-            if (specifier.startsWith(".") || specifier.startsWith("@/")) allowed = false;
-            return;
-          }
-          const path = module.resolvedFileName;
-          if (files.has(path) || path.includes("/node_modules/")) return;
-          if (path.includes("/test/") && !path.includes(".test.")) queue.add(path);
-          else allowed = false;
-        },
-        { all: true },
-      );
-      if (!allowed) break;
-    }
-    if (allowed) for (const file of queue) tests.add(file);
+    const paths = [...walk([test], files).keys()].filter((file) => !files.has(file));
+    if (
+      paths.some((file) => {
+        if (file !== test && (!file.includes("/test/") || file.includes(".test."))) return true;
+        const required = read(file).match(/^\/\/ Requires features: (.+)$/m)?.[1];
+        return required && !required.split(" ").every((name) => features.includes(name));
+      })
+    )
+      continue;
+    for (const file of paths) tests.add(file);
   }
   return tests;
 }
 
+export function sampleDirs(features: readonly string[]) {
+  const dirs = [];
+  if (features.some((name) => ["books", "expenses", "invoicing"].includes(name)))
+    dirs.push("apps/web/samples/own");
+  if (features.some((name) => ["attendance", "payroll"].includes(name)))
+    dirs.push("apps/web/samples/own-employees");
+  return dirs;
+}
+
 export function sources(features: readonly string[]) {
+  const samples = sampleDirs(features);
   const roots = [
+    ...samples.flatMap((dir) => [dir + "/server.ts", dir + "/server.test.ts"]),
     ...entries(features),
     ...registries,
-    "apps/web/app/(app)/settings/partners/zengin-code.d.ts",
+    ...(features.includes("attendance") && features.length === 1
+      ? []
+      : ["apps/web/app/(app)/settings/partners/zengin-code.d.ts"]),
     "apps/web/next.config.ts",
     "apps/web/postcss.config.mjs",
     "apps/api/src/main.ts",
@@ -83,8 +63,6 @@ export function sources(features: readonly string[]) {
     "packages/db/test/support/global-setup.ts",
     "apps/web/scripts/own/link.mjs",
     "apps/web/scripts/own/link.test.mjs",
-    "apps/web/samples/own/server.ts",
-    "apps/web/samples/own/server.test.ts",
     "apps/web/lib/own/server.ts",
     "apps/web/lib/own/contract.ts",
     "eslint.config.mjs",
@@ -116,14 +94,16 @@ export function sources(features: readonly string[]) {
     "scripts/features/tsconfig.json",
     "packages/db/prisma",
     "apps/web/public",
-    "apps/web/samples/own",
+    "apps/web/samples/AGENTS.md",
+    ...samples,
     "apps/web/lib/pdf/fonts",
-    "packages/reader/fixtures",
-    "packages/importers/test/fixtures",
-    "packages/payroll/data/2026/source",
-    "packages/payroll/data/2027/source",
-    "packages/reports/test/golden",
     "apps/web/test/fixtures",
+    ...(workspaces.includes("packages/reader") ? ["packages/reader/fixtures"] : []),
+    ...(workspaces.includes("packages/importers") ? ["packages/importers/test/fixtures"] : []),
+    ...(workspaces.includes("packages/reports") ? ["packages/reports/test/golden"] : []),
+    ...(features.includes("payroll")
+      ? ["packages/payroll/data/2026/source", "packages/payroll/data/2027/source"]
+      : []),
   ];
   for (const dir of workspaces)
     paths.push(
@@ -149,7 +129,18 @@ export function sources(features: readonly string[]) {
   );
   const tests = selectTests(files, candidates, features);
   for (const file of tests) files.add(file);
+  const rewritten = new Map<string, string>();
+  for (const file of files) {
+    const name = relative(root, file);
+    if (registries.includes(name)) rewritten.set(name, registry(read(file), features));
+    else if (/^packages\/[^/]+\/src\/index\.ts$/.test(name))
+      rewritten.set(
+        name,
+        entrance(ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest), files),
+      );
+  }
   return {
+    rewritten,
     files: [...files].map((file) => relative(root, file)).sort(),
     workspaces: workspaces.sort(),
   };

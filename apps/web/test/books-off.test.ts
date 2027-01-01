@@ -1,7 +1,8 @@
 import type * as Db from "@niho-finance/db";
 import { describe, expect, it, vi } from "vitest";
 import { createItems } from "@/components/app-shell/create-menu";
-import { booksPath, booksJob } from "@/lib/books-paths";
+import { booksPath } from "@/lib/books-paths";
+import { booksJob } from "@/lib/books-jobs";
 import { featureEntrances, entranceUrls } from "../scripts/feature-entrances";
 import { itemsInUse, NAV_ITEMS, MORE_GROUPS } from "@/components/app-shell/nav-items";
 import { exportReminder } from "../../../packages/db/src/features/books";

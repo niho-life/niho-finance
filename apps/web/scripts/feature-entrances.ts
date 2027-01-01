@@ -1,4 +1,4 @@
-import { booksJobs } from "../lib/books-paths";
+import { booksJobs } from "../lib/books-jobs";
 import type { CompanyFeatureKey } from "@niho-finance/db";
 
 interface Entrances {

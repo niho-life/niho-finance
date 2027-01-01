@@ -1,27 +1,15 @@
 import { Prisma, type PrismaClient } from "./prisma";
-import { loadTrialBalance } from "./queries";
-import { fromDbDate } from "./dates";
+import { features } from "./features";
 import type { Db } from "./audit";
 import {
   BACKUP_TRANSACTION,
   exportBackupSnapshot,
-  toBackupJson,
   type BackupTrialBalance,
   type BackupSnapshot,
 } from "./backup";
-/** The trial balance of every fiscal year (by 第 n 期), JSON-safe: what a restore must reproduce. */
 export async function trialBalancesForBackup(db: Db): Promise<BackupTrialBalance[]> {
-  const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
-  const result: BackupTrialBalance[] = [];
-  for (const fiscalYear of fiscalYears) {
-    result.push({
-      fiscalYearNo: fiscalYear.no,
-      startDate: fromDbDate(fiscalYear.startDate),
-      endDate: fromDbDate(fiscalYear.endDate),
-      trialBalance: toBackupJson(await loadTrialBalance(db, fiscalYear.id)),
-    });
-  }
-  return result;
+  const balances = features.find((feature) => feature.trialBalances)?.trialBalances;
+  return balances ? balances(db) : [];
 }
 
 export interface BackupExport<Extra = undefined> {

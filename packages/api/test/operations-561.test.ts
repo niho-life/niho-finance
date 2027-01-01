@@ -1,11 +1,11 @@
-// Requires features: books expenses payroll
 import { describe, expect, it, vi } from "vitest";
 import { type Db } from "@niho-finance/db";
 import { createRequestHandler, openApiDocument } from "../src";
 import { OPERATION_GROUPS } from "../src/operations";
+import { documentsOperations } from "../src/operations/documents";
 
 const operations = OPERATION_GROUPS.flatMap((group) => group.operations);
-const upload = operations.find((op) => op.name === "documents.create")!;
+const upload = documentsOperations.operations.find((op) => op.name === "documents.create")!;
 const input = {
   fileName: "invoice.pdf",
   mime: "application/pdf",

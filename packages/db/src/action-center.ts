@@ -1,7 +1,7 @@
 import type { CalendarDate, InvoiceDocType } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { UserRole } from "./prisma";
-import type { TimestampSettings } from "./document-timestamps";
+import type { TimestampSettings } from "./timestamp-settings";
 import { externalApi } from "./features/external-api";
 import { loadCommentActions } from "./comments";
 import { booksEnabled } from "./company-features";

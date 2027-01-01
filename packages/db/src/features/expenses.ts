@@ -1,3 +1,5 @@
+import { trialBalancesForBackup } from "../backup-trial-balance";
+import { seedAccounting } from "../seed-accounting";
 import {
   expenseClosedPeriods,
   expenseReportHistory,
@@ -154,6 +156,8 @@ export const expenses: Feature = {
     yield items;
   },
   setup: accountingSetup,
+  seed: seedAccounting,
+  trialBalances: trialBalancesForBackup,
   async openWork(db) {
     const [payables, manual, reports, requests, preapproval] = await Promise.all([
       listPayablesForCashflow(db),

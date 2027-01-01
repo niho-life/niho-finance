@@ -24,7 +24,7 @@ import { runInTransaction } from "./transaction";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
 import { listOpenExpenseReports } from "./expense-reports";
-import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
+import { PENDING_STATEMENT_WORK_WHERE } from "./statement-pending";
 import { listStatementCoverage } from "./statement-gaps";
 import { loadExpenseSchedules } from "./expense-schedules";
 import { loadMonthlyAdjustments } from "./monthly-adjustments";

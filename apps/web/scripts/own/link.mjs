@@ -101,4 +101,13 @@ export function link(
     rmSync(join(targetDir, "source"), { recursive: true, force: true });
   writeFileSync(join(targetDir, "server.ts"), source);
 }
-if (process.argv[1] === import.meta.filename) link(undefined, process.argv.includes("--check"));
+if (process.argv[1] === import.meta.filename) {
+  const checkOnly = process.argv.includes("--check");
+  link(undefined, checkOnly);
+  if (checkOnly) {
+    for (const sample of ["own", "own-employees"]) {
+      const dir = join(web, "samples", sample);
+      if (existsSync(dir)) link(dir, true);
+    }
+  }
+}

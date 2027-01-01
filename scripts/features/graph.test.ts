@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
-import { closure } from "./graph.ts";
+import ts from "typescript";
+import { closure, entrance } from "./graph.ts";
 
-function files(sources: Record<string, string>) {
+function files(sources: Record<string, string>, all = false) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "features-"));
   try {
     for (const [name, content] of Object.entries({
@@ -21,7 +22,7 @@ function files(sources: Record<string, string>) {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, content);
     }
-    const graph = closure(["apps/web/page.ts"], { root, features: ["attendance"] });
+    const graph = closure(["apps/web/page.ts"], { root, features: ["attendance"], all });
     return [...graph.keys()].map((path) => relative(root, path));
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -89,5 +90,28 @@ void test("follows every literal import form and refuses a computed one", () => 
   assert.throws(
     () => files({ "apps/web/page.ts": 'const name = "./a"; void import(name);' }),
     /computed import in apps\/web\/page\.ts/,
+  );
+});
+
+void test("export follows only the named type and retains whole declarations", () => {
+  const source =
+    'export * from "./unused"; export { type A, B } from "./actual"; export * from "./data.json";';
+  assert.deepEqual(
+    files(
+      {
+        "apps/web/page.ts": 'import type { A as Local } from "@example/core";',
+        "packages/core/src/index.ts": source,
+        "packages/core/src/actual.ts": "export type A = string; export const B = 1;",
+        "packages/core/src/unused.ts": "export const C = 2;",
+        "packages/core/src/data.json": "{}",
+      },
+      true,
+    ),
+    ["apps/web/page.ts", "packages/core/src/index.ts", "packages/core/src/actual.ts"],
+  );
+  const index = ts.createSourceFile("/src/index.ts", source, ts.ScriptTarget.Latest);
+  assert.equal(
+    entrance(index, new Set(["/src/actual.ts", "/src/data.json"])).trim(),
+    'export { type A, B } from "./actual"; export * from "./data.json";',
   );
 });

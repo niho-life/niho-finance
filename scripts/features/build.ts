@@ -12,15 +12,19 @@ import { dirname, join } from "node:path";
 import { listFiles } from "../../packages/parts/scripts/source-graph.ts";
 import { licenseText, manifestOf } from "../../packages/parts/scripts/notices.ts";
 import { root, selectedFeatures } from "./entries.ts";
-import { registries } from "./graph.ts";
 import { manifests } from "./manifest.ts";
-import { registry, sources } from "./sources.ts";
+import { sources } from "./sources.ts";
 
 export const inventory = join(import.meta.dirname, "attendance.files.txt");
 export const dist = join(root, "dist/features");
 const forbidden =
   /\b(?:projects\/|project[_ -]?id[=: ]+|gcp_project[=: ]+)niho[-\w]*\b|\bniho\.(?:jp|co\.jp|com|net|io|app|dev|cloud|tokyo|life)\b|\bniho-(?:finance-)?(?:dev|prod|prd|stg|core|internal|private|infra|ops|service|stage|production|test|sandbox|[0-9]{4,})\b|\bniho-[\w-]+(?:\.run\.app|\.iam\.gserviceaccount\.com)|github\.com[/:][^/\s]+\/niho-finance\b|NIHO株式会社|株式会社NIHO|\bniho-life\b/iu;
 export function inspect(file: string, content: string) {
+  if (
+    !/^packages\/db\/prisma\/(?:schema\.prisma|migrations\/.*\.sql)$/.test(file) &&
+    /NIHO\s*アプリ/iu.test(content)
+  )
+    throw new Error("Forbidden reference: " + file);
   if (forbidden.test(file) || forbidden.test(content))
     throw new Error("Forbidden reference: " + file);
 }
@@ -28,10 +32,10 @@ export function inspect(file: string, content: string) {
 export function prepare(requested: string[]) {
   const features = selectedFeatures(requested);
   const name = [...new Set(requested)].sort().join("-");
-  const { files, workspaces } = sources(features);
-  const { output, lock } = manifests(files, workspaces);
+  const { files, workspaces, rewritten } = sources(features);
+  const { output, lock } = manifests(files, workspaces, rewritten);
   const paths = [...files, ...output.keys(), "package-lock.json", "THIRD_PARTY_NOTICES.txt"].sort();
-  return { name, features, files, output, lock, inventory: paths.join("\n") + "\n" };
+  return { name, features, files, rewritten, output, lock, inventory: paths.join("\n") + "\n" };
 }
 
 export function build(requested: string[]) {
@@ -47,8 +51,7 @@ export function build(requested: string[]) {
   try {
     for (const file of plan.files) {
       const path = join(root, file);
-      if (registries.includes(file))
-        write(file, registry(readFileSync(path, "utf8"), plan.features));
+      if (plan.rewritten.has(file)) write(file, plan.rewritten.get(file)!);
       else {
         const target = join(dir, file);
         mkdirSync(dirname(target), { recursive: true });

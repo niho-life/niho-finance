@@ -1,4 +1,4 @@
-import type { ExpenseReportActor as Actor } from "./expense-reports";
+import type { ExpenseReportActor as Actor } from "./actor-types";
 import { APPROVAL_SKIPPED_LABEL, resolveRequestApproval } from "./expense-approver";
 import { expenseReportHistory } from "./expense-report-history";
 import { SettingsError } from "./errors";

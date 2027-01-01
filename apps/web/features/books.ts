@@ -1,3 +1,6 @@
+import { BookVisibility } from "@/lib/niho-app/book-visibility";
+import { getCompany, loadBackupSource } from "@niho-finance/db";
+import { buildBackupFiles } from "@niho-finance/reports";
 import { AccountingExportSettings } from "@/app/(app)/settings/export/accounting";
 import { accountingDownload } from "@/app/(app)/settings/export/download/accounting";
 import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounting";
@@ -32,7 +35,7 @@ import { handleStripeSyncJob, type StripeSyncJobBody } from "@/lib/jobs/stripe-s
 import { invoicePdfsJob } from "./invoice-pdfs";
 import { CreateMenu } from "@/components/app-shell/create-menu";
 import { SearchLauncher } from "@/components/app-shell/search/search-launcher";
-import { booksJob } from "@/lib/books-paths";
+import { booksJob } from "@/lib/books-jobs";
 
 async function runHandler(
   route: string,
@@ -118,7 +121,11 @@ export const books: Feature = {
   setup: accountingSetup,
   search: BooksSearch,
   fiscalYearNo: async (db, today) => (await loadCurrentFiscalYear(db, today))?.no,
+  Visibility: BookVisibility,
   captureCashPlanMonthStart,
+  async backupBook(tx, now) {
+    return (await getCompany(tx)) ? buildBackupFiles(await loadBackupSource(tx), { now }) : [];
+  },
   jobs: [
     "invoice-pdfs",
     "backup",

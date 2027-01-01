@@ -6,11 +6,11 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
-import { type PayrollFilingSlot } from "./bonus";
+import { type PayrollFilingSlot } from "./premium-timing";
 import { premiumDueForMonth, socialInsuranceLossDate } from "./employment";
 import { yearMonthOf, type YearMonth } from "./month";
 import { PAYROLL_RULE_KEY_PREFIX } from "./payment-keys";
-import { type PremiumTiming } from "./run";
+import { type PremiumTiming } from "./premium-timing";
 
 /**
  * 退職 (22-payroll §12.3・§12.4) as pure rules: the second premium month of a final pay under

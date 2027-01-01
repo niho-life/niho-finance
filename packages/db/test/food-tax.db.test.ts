@@ -1,4 +1,3 @@
-// Requires features: books
 import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";

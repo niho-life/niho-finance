@@ -1,6 +1,7 @@
+export { CORPORATE_SEGMENT_CODE } from "./chart-template";
 import { SEGMENT_CODES, type SegmentCode } from "./chart-template";
-import type { DepreciationMethod } from "./depreciation";
-import { PAYABLE_AUDIT_ACTION_LABELS } from "./payables";
+import type { DepreciationMethod } from "./depreciation-methods";
+import { PAYABLE_AUDIT_ACTION_LABELS } from "./payable-audit";
 import type { TaxDirection } from "./tax-categories";
 import type {
   AccountGroup,
@@ -168,7 +169,6 @@ export function isStandardSegmentCode(code: string): code is SegmentCode {
 }
 
 /** Segment of the company as a whole (共通): opening entries and company-wide costs. */
-export const CORPORATE_SEGMENT_CODE: SegmentCode = "corporate";
 
 // ---------------------------------------------------------------------------
 // Journal entries and the audit log (11-transactions §3, §5, §8)

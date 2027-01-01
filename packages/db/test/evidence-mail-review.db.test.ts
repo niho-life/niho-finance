@@ -1,4 +1,3 @@
-// Requires features: books
 import { createHash } from "node:crypto";
 import type { ProviderInput } from "@niho-finance/reader";
 import { describe, expect, it, vi } from "vitest";

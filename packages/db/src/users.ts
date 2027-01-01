@@ -11,7 +11,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
-import type { ActorOptions } from "./journal";
+import type { ActorOptions } from "./actor-types";
 import { idField } from "./schema-fields";
 import {
   normalizeUserEmail,

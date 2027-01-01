@@ -6,10 +6,10 @@ import { inspect } from "./build.ts";
 import { entries, root, selectedFeatures } from "./entries.ts";
 import { registries } from "./graph.ts";
 import { pruneLock } from "./lock.ts";
-import { registry, selectTests } from "./sources.ts";
+import { registry, selectTests, sampleDirs } from "./sources.ts";
 import { attendance } from "../../packages/api/src/features/attendance.ts";
 import { payroll } from "../../packages/api/src/features/payroll.ts";
-import { settingsOperations } from "../../packages/api/src/operations/settings.ts";
+import { OPERATION_GROUPS } from "../../packages/api/src/operations/index.ts";
 import { changeOperations } from "../../packages/api/src/operations/changes.ts";
 
 void test("registry order follows the application, not the command line", () => {
@@ -45,8 +45,8 @@ void test("web entries include shared routes once and only selected pages", () =
 void test("tests need all their imports and declared features", () => {
   const file = join(root, "packages/api/test/employees.test.ts");
   const files = new Set(
-    ["../db/src/index.ts", "src/operations/employees.ts", "src/run.ts"].map((path) =>
-      join(root, "packages/api", path),
+    ["../db/src/index.ts", "../db/src/audit.ts", "src/operations/employees.ts", "src/run.ts"].map(
+      (path) => join(root, "packages/api", path),
     ),
   );
   const full = join(root, "packages/api/test/operations.test.ts");
@@ -76,6 +76,7 @@ void test("lock keeps nested versions, transitive dependencies and optional plat
 
 void test("forbidden references fail even in comments and filenames", () => {
   for (const value of [
+    "NIHO アプリ",
     "https://finance.niho.life",
     "niho-finance-prod",
     "niho-finance-core",
@@ -84,14 +85,43 @@ void test("forbidden references fail even in comments and filenames", () => {
     assert.throws(() => inspect("file.ts", "// " + value));
   }
   assert.throws(() => inspect("niho-finance-core/config.json", ""));
+  inspect("packages/db/prisma/schema.prisma", "NIHO アプリ");
+  inspect("packages/db/prisma/migrations/001/migration.sql", "NIHO アプリ");
   inspect("file.ts", "NIHO finance Copyright (c) NIHO. Google Cloud");
 });
 
 void test("attendance operations and shared employees", () => {
-  const groups = [settingsOperations, ...attendance, changeOperations];
+  const groups = [...attendance, changeOperations];
   assert.deepEqual(
     groups.map((group) => group.resource),
-    ["settings", "attendance", "employees", "changes"],
+    ["attendance", "employees", "changes"],
   );
-  assert.equal(new Set([...attendance, ...payroll]).size, 3);
+  assert.equal(new Set([...attendance, ...payroll]).size, 4);
+  assert.deepEqual(
+    OPERATION_GROUPS.map((group) => group.resource),
+    [
+      "settings",
+      "partners",
+      "entries",
+      "invoices",
+      "reports",
+      "documents",
+      "payables",
+      "attendance",
+      "employees",
+      "expenses",
+      "payroll",
+      "changes",
+    ],
+  );
+});
+
+void test("samples depend on the available reads", () => {
+  assert.deepEqual(sampleDirs(["attendance"]), ["apps/web/samples/own-employees"]);
+  assert.deepEqual(sampleDirs(["payroll"]), ["apps/web/samples/own-employees"]);
+  assert.deepEqual(sampleDirs(["invoicing"]), ["apps/web/samples/own"]);
+  assert.deepEqual(sampleDirs(["expenses", "attendance"]), [
+    "apps/web/samples/own",
+    "apps/web/samples/own-employees",
+  ]);
 });

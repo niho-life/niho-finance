@@ -1,4 +1,3 @@
-// Requires features: books payroll
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {

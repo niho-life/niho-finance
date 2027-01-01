@@ -1,33 +1,21 @@
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import ts from "typescript";
 import { closure, registries } from "./graph.ts";
 import { entries, names, root, selectedFeatures } from "./entries.ts";
 
 import { prepare, inventory } from "./build.ts";
 if (readFileSync(inventory, "utf8") !== prepare(["attendance"]).inventory)
   throw new Error("Run npm run features:build -- attendance");
-const declared = new Set(
-  registries.flatMap((file) => {
-    const source = ts.createSourceFile(
-      file,
-      readFileSync(resolve(root, file), "utf8"),
-      ts.ScriptTarget.Latest,
-    );
-    return source.statements.flatMap((node) =>
-      ts.isImportDeclaration(node) &&
-      !node.importClause?.isTypeOnly &&
-      ts.isStringLiteral(node.moduleSpecifier)
-        ? [node.moduleSpecifier.text.slice(2)]
-        : [],
-    );
-  }),
+const declared = registries.flatMap((file) =>
+  [
+    ...readFileSync(resolve(root, file), "utf8").matchAll(/^import \{ \w+ \} from "\.\/(.+)";$/gm),
+  ].map((match) => match[1]!),
 );
 for (const name of names) {
   const selected = selectedFeatures([name]);
   const graph = closure(entries(selected), { features: selected });
   if (name === "attendance") {
-    const excluded = [...declared].filter((feature) => !selected.includes(feature));
+    const excluded = declared.filter((feature) => !selected.includes(feature));
     const roots = registries.map((file) => resolve(root, file));
     const other = closure(roots, { features: excluded });
     // The intersection records reviewed shared dependencies, including DB reads and UI primitives.

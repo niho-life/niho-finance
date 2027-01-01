@@ -12,7 +12,7 @@ import type { ActorOptions } from "./journal";
 import { listManualOpenTrades, postManualTradeSettlementInTransaction } from "./manual-trades";
 import { listOpenPaymentMatches, payPayable, postPayablePayment } from "./payables";
 import { feeWithheldForPayment, payableFeePreview } from "./payable-withholding";
-import { settleWalletTransactionWithEntry } from "./statements";
+import { settleWalletTransactionWithEntry } from "./statement-settlement";
 import { todayInJapan } from "./dates";
 import {
   listPayrollSchedule,

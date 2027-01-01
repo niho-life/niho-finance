@@ -1,4 +1,3 @@
-// Requires features: books
 import type * as Database from "@niho-finance/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -12,7 +11,8 @@ import { LedgerValidationError } from "@niho-finance/ledger";
 import { toApiError } from "../src/errors";
 import { safeYen } from "../src/fields";
 import { parseJson } from "../src/http";
-import { OPERATION_GROUPS } from "../src/operations";
+import { entryOperations } from "../src/operations/entries";
+import { invoiceOperations } from "../src/operations/invoices";
 
 const books = vi.hoisted(() => ({
   detail: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock("@niho-finance/db", async (original) => ({
 }));
 
 const operation = (name: string) =>
-  OPERATION_GROUPS.flatMap((group) => group.operations).find((op) => op.name === name)!;
+  [...entryOperations.operations, ...invoiceOperations.operations].find((op) => op.name === name)!;
 const input = (name: string) => operation(name).input;
 describe("取引と請求書の入力", () => {
   it("通常の仕訳だけを受け、明細の未知の項目を断る", () => {

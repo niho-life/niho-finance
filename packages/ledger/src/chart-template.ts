@@ -307,3 +307,5 @@ export function findTemplateAccount(code: string): ChartTemplateAccount | undefi
     LEGACY_CHART_TEMPLATE.find((account) => account.code === code)
   );
 }
+
+export const CORPORATE_SEGMENT_CODE: SegmentCode = "corporate";

@@ -1,4 +1,3 @@
-// Requires features: payroll
 import {
   assertSequence,
   assertTrialBalanceIdentity,

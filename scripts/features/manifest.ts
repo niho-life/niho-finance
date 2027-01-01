@@ -12,7 +12,7 @@ type Manifest = Package & {
 };
 const json = (file: string): unknown => JSON.parse(readFileSync(join(root, file), "utf8"));
 
-export function manifests(files: string[], workspaces: string[]) {
+export function manifests(files: string[], workspaces: string[], rewritten: Map<string, string>) {
   const lock = json("package-lock.json") as { packages: Packages; lockfileVersion: number };
   const packages: Packages = {};
   const output = new Map<string, Manifest>();
@@ -28,7 +28,7 @@ export function manifests(files: string[], workspaces: string[]) {
         continue;
       const source = ts.createSourceFile(
         file,
-        readFileSync(join(root, file), "utf8"),
+        rewritten.get(file) ?? readFileSync(join(root, file), "utf8"),
         ts.ScriptTarget.Latest,
       );
       visitImports(

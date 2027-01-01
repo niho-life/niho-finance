@@ -21,7 +21,6 @@ const JOB_LOG_NAMES: Record<string, string> = {
   "evidence-mail": "evidence-mail",
   "evidence-staging": "evidence-staging",
   "integration-responses": "integration-responses",
-  "niho-app-sync": "niho-app-sync",
   "invoice-pdfs": "invoice-pdfs",
   notifications: "notifications",
   "registry-check": "registry-check",
@@ -58,7 +57,8 @@ async function executeScheduledJob(
   const startedAt = new Date();
   const jobName = JOB_LOG_NAMES[job.route] ?? job.route;
   try {
-    if (!JOB_LOG_NAMES[job.route]) throw new Error(`Unknown scheduled job route: ${job.route}`);
+    if (!JOB_LOG_NAMES[job.route] && !features.some((feature) => feature.jobs?.includes(job.route)))
+      throw new Error(`Unknown scheduled job route: ${job.route}`);
     const context: JobContext = {
       prisma: getPrismaClient(),
       today: todayInJapan(startedAt),

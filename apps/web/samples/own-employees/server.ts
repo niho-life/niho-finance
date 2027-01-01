@@ -1,0 +1,40 @@
+import { defineOwn, defineOwnApi } from "#finance/server";
+import { z } from "zod";
+
+const employeeId = z.string().min(1);
+const register = defineOwnApi({
+  method: "POST",
+  path: "/trainings",
+  access: "accountant",
+  input: z.strictObject({
+    employeeId,
+    on: z.iso.date(),
+    name: z.string().trim().min(1).max(500),
+    expiresOn: z.iso.date(),
+  }),
+  run: async ({ call, sql }, input) => {
+    await call("employees.get", { id: input.employeeId });
+    const [training] = await sql<{ id: string }>`
+      INSERT INTO trainings (employee_id, trained_on, name, expires_on)
+      VALUES (${input.employeeId}, ${input.on}, ${input.name}, ${input.expiresOn})
+      RETURNING id
+    `;
+    return { id: training!.id };
+  },
+});
+
+const list = defineOwnApi({
+  method: "GET",
+  path: "/trainings",
+  access: "accountant",
+  input: z.strictObject({ employeeId }),
+  run: async ({ sql }, input) => ({
+    items: await sql<{ id: string; on: string; name: string; expiresOn: string }>`
+      SELECT id, trained_on::text AS "on", name, expires_on::text AS "expiresOn" FROM trainings
+      WHERE employee_id = ${input.employeeId}
+      ORDER BY trained_on DESC, id LIMIT 100
+    `,
+  }),
+});
+
+export default defineOwn({ api: [register, list] });

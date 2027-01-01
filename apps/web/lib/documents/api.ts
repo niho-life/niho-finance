@@ -1,3 +1,5 @@
+import { ApiError } from "./origin";
+export { ApiError, assertSameOrigin } from "./origin";
 import {
   documentFileSchema,
   enumField,
@@ -18,17 +20,6 @@ import { isSafeDocumentKey } from "@niho-finance/storage/keys";
  * with the repository's Zod parts, and `{ error }` responses with owner-facing Japanese.
  */
 
-/** A failure with an owner-facing message and its HTTP status. */
-export class ApiError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-  }
-}
-
 const SHAPE_ERROR =
   "送信の形式が正しくありません。画面を読み込み直してから、もう一度試してください";
 const UNEXPECTED_ERROR =
@@ -38,13 +29,6 @@ export const NO_STORE: Readonly<Record<string, string>> = { "Cache-Control": "no
 
 export function jsonError(status: number, error: string): Response {
   return Response.json({ error }, { status, headers: NO_STORE });
-}
-
-/** Refuses requests from another site (`Sec-Fetch-Site: cross-site`): only the app's own pages. */
-export function assertSameOrigin(request: Request): void {
-  if (request.headers.get("sec-fetch-site") === "cross-site") {
-    throw new ApiError(403, "ほかのサイトからは操作できません。アプリの画面から操作してください");
-  }
 }
 
 function mediaType(request: Request): string | undefined {

@@ -1,4 +1,3 @@
-// Requires features: books
 import { randomBytes } from "node:crypto";
 import {
   GmoApiError,

@@ -1,6 +1,17 @@
+import {
+  isBlank,
+  describeRuleMatch,
+  type RuleSign,
+  type RuleMatch,
+  type SuggestRule,
+  type RuleAction,
+  type RuleNames,
+  RULE_MODE_LABELS,
+} from "./rule-types";
+export * from "./rule-types";
 import { addDays, daysBetween, type CalendarDate } from "./date";
 import { differsOnlyInFoodRate, taxCategoryCodeOn, type TaxCategoryOnInput } from "./food-tax";
-import { abs, formatYen, type Money } from "./money";
+import { abs, type Money } from "./money";
 import { recurringMonth, recurringOccurrences, type RecurringSchedule } from "./recurring";
 import { isReservedAccount, TAX_LINE_ACCOUNT_CODES, walletAccountIdsOf } from "./simple-entry";
 import { getTaxCategory } from "./tax-categories";
@@ -16,47 +27,6 @@ import type { AccountGroup, AccountKind, SourceKind, Side } from "./types";
 // ---------------------------------------------------------------------------
 // States and modes
 // ---------------------------------------------------------------------------
-
-export const WALLET_TRANSACTION_STATUSES = [
-  "pending",
-  "registered",
-  "transfer",
-  "ignored",
-] as const;
-export type WalletTransactionStatus = (typeof WALLET_TRANSACTION_STATUSES)[number];
-
-export const WALLET_TRANSACTION_STATUS_LABELS: Readonly<Record<WalletTransactionStatus, string>> = {
-  pending: "未処理",
-  registered: "登録済み",
-  transfer: "振替",
-  ignored: "無視",
-};
-
-/** What a rule does with the lines it matches (01 §2 Rule.action.mode). */
-export const RULE_MODES = ["register", "transfer", "ignore", "suggest"] as const;
-export type RuleMode = (typeof RULE_MODES)[number];
-
-export const RULE_MODE_LABELS: Readonly<Record<RuleMode, string>> = {
-  register: "登録",
-  transfer: "振替",
-  ignore: "無視",
-  suggest: "候補",
-};
-
-/** `in`: money into the wallet (amount > 0). `out`: money out of it (amount < 0). */
-export type RuleSign = "in" | "out";
-
-/** The conditions of a rule (15 §10); `null` = not set. All set conditions must hold (AND). */
-export interface RuleMatch {
-  descriptionContains: string | null;
-  descriptionRegex: string | null;
-  counterpartyContains: string | null;
-  nihoAppCategory?: string | null;
-  /** Bounds of |amount|, inclusive. */
-  amountMin: Money | null;
-  amountMax: Money | null;
-  sign: RuleSign | null;
-}
 
 /** The lines other than the wallet's. A split computes the tax lines itself, so stored ones go. */
 export function splitTemplateLines<T extends { accountId: string; side: Side }>(
@@ -75,31 +45,6 @@ export function splitTemplateLines<T extends { accountId: string; side: Side }>(
       !TAX_LINE_ACCOUNT_CODES.includes(accounts.get(line.accountId)?.code ?? ""),
   );
   return rest.some((line) => line.side !== side) ? rest : null;
-}
-
-export interface RuleAction {
-  splitTemplateId?: string;
-  mode: RuleMode;
-  accountId: string | null;
-  taxCategoryCode: string | null;
-  partnerId: string | null;
-  segmentId: string | null;
-  /** The entry's 摘要; empty → the line's own description. */
-  descriptionTemplate: string | null;
-  transferToWalletId: string | null;
-  ignoredReason: string | null;
-}
-
-export interface SuggestRule {
-  splitTemplate?: { name: string; lines: readonly { accountId: string; side: Side }[] };
-  name?: string | null;
-  id: string;
-  /** `null` = every wallet. */
-  walletId: string | null;
-  match: RuleMatch;
-  action: RuleAction;
-  autoPost: boolean;
-  priority: number;
 }
 
 /** One statement line (明細) as `suggest` and `matchesRule` see it. */
@@ -174,10 +119,6 @@ export function isValidRuleRegex(source: string): boolean {
 // ---------------------------------------------------------------------------
 // Rules
 // ---------------------------------------------------------------------------
-
-function isBlank(value: string | null): boolean {
-  return value === null || value.trim() === "";
-}
 
 /** Whether a rule has at least one condition (a rule without any never matches). */
 export function hasRuleCondition(match: RuleMatch): boolean {
@@ -1001,30 +942,6 @@ function draftSuggestion(line: StatementLine, context: SuggestContext): Suggesti
 // ---------------------------------------------------------------------------
 // Summaries of a rule (the table of 設定 › ルール and the display name, 15 §10)
 // ---------------------------------------------------------------------------
-
-/** Names of the rows a rule refers to (id → name). Unknown ids are shown as 「不明」. */
-export interface RuleNames {
-  splitTemplates?: ReadonlyMap<string, string>;
-  accounts: ReadonlyMap<string, string>;
-  partners: ReadonlyMap<string, string>;
-  segments: ReadonlyMap<string, string>;
-  wallets: ReadonlyMap<string, string>;
-}
-
-/** 「摘要に「カクウフドウサン」 · 出金 · 50,000〜100,000」. */
-export function describeRuleMatch(match: RuleMatch): string {
-  const parts: string[] = [];
-  if (!isBlank(match.descriptionContains)) parts.push(`摘要に「${match.descriptionContains}」`);
-  if (!isBlank(match.descriptionRegex)) parts.push(`摘要が /${match.descriptionRegex}/`);
-  if (match.nihoAppCategory) parts.push(`NIHO アプリの区分「${match.nihoAppCategory}」`);
-  if (!isBlank(match.counterpartyContains)) parts.push(`振込人に「${match.counterpartyContains}」`);
-  if (match.sign) parts.push(match.sign === "in" ? "入金" : "出金");
-  const { amountMin: min, amountMax: max } = match;
-  if (min !== null && max !== null) parts.push(`${formatYen(min)}〜${formatYen(max)}`);
-  else if (min !== null) parts.push(`${formatYen(min)} 以上`);
-  else if (max !== null) parts.push(`${formatYen(max)} 以下`);
-  return parts.length > 0 ? parts.join(" · ") : "条件なし";
-}
 
 /** 「登録: 地代家賃 / 課税仕入 10% / 架空不動産 / 鎌倉」「振替 → 現金」「無視」「候補: 通信費」. */
 export function describeRuleAction(action: RuleAction, names: RuleNames): string {

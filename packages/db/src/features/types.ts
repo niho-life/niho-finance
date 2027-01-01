@@ -1,4 +1,6 @@
-import type { listActionInvoices } from "../invoices";
+import type { BackupTrialBalance } from "../backup";
+import type { InvoiceListRow } from "../invoice-types";
+import type { SeedResult } from "../seed";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { ActionItem, ActionOptions } from "../action-center";
 import type { Db } from "../audit";
@@ -8,7 +10,15 @@ import type { Tx } from "../transaction";
 
 export interface Feature {
   keys?: readonly CompanyFeatureKey[];
-  invoices?: typeof listActionInvoices;
+  connectedWalletLabel?: string;
+  trialBalances?: (db: Db) => Promise<BackupTrialBalance[]>;
+  seed?: (
+    tx: Tx,
+    companyId: string,
+    existing: boolean,
+    withoutEntries: boolean,
+  ) => Promise<SeedResult>;
+  invoices?: (db: Db, today: CalendarDate) => Promise<InvoiceListRow[]>;
   setup?: (
     db: Db,
     company: {

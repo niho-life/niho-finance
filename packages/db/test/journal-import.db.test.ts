@@ -1,4 +1,3 @@
-// Requires features: books
 import { buildSubsidiaryLedger } from "@niho-finance/reports";
 import type { CalendarDate } from "@niho-finance/ledger";
 import {
