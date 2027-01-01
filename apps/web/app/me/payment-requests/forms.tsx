@@ -284,11 +284,15 @@ export function PaymentRequestDecision({
   id,
   approver,
   canCancel,
+  fromActions,
 }: {
   id: string;
   approver: boolean;
   canCancel: boolean;
+  fromActions?: boolean;
 }) {
+  const router = useRouter();
+  const toast = useToast();
   const key = useId();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
@@ -297,7 +301,13 @@ export function PaymentRequestDecision({
     startTransition(async () => {
       const result = await decidePaymentRequestAction(id, command, reason);
       setMessage(result.ok ? "" : result.error);
-      if (result.ok) setReason("");
+      if (result.ok) {
+        setReason("");
+        if (fromActions && (command === "approve" || command === "return")) {
+          toast(command === "approve" ? "承認しました" : "差し戻しました");
+          router.push("/actions?category=payment");
+        }
+      }
     });
   };
   return (

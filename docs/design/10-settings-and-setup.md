@@ -129,7 +129,7 @@
 | `records-policy` | 証憑の規程 | 規程の施行日がある（[13 §5](13-documents.md)） | `/settings/documents-policy` |
 | `partners` | 取引先の登録 | 有効な取引先が 1 件以上 | `/settings/partners` |
 | `invoice-account` | 請求書の振込先（請求書・見積書を使う会社だけ） | 請求書に印字する振込先がある | `/invoices/settings` |
-| `payroll-settings` | 給与の設定（給与を使う会社だけ） | 健康保険の支部を保存済み | `/payroll/settings` |
+| `payroll-settings` | 給与の設定、続けて 役員・従業員の登録（給与を使う会社だけ） | 健康保険の支部を保存済みで、給与の情報を登録した在籍中の役員・従業員が 1 人以上 | 支部が無ければ `/payroll/settings`、人がいなければ `/payroll/employees` |
 
 - 移ってきた会社は `handover` を先頭に置く。続けて最初の 4 項目を口座・支払元・証憑・経費の順に置き、その後に法定期限と 07 §1 の残りを置く。初期状態では最初の 4 項目を見せ、残りの未完了項目は「そのほかの設定 n 件」に折り畳む。最初の未完了手順の CTA を主ボタンにする。
 - 判定は各レーンの読み出しを使い、結果は保存しない（描画のたびに導出）: 有効な `Wallet` の種類、無効でない領収書（`Document.kind = receipt`）の件数、費用科目を含む posted `JournalEntry` の有無、取込は `ImportBatch` の件数（取込の履歴 `listImportBatches` は Stripe と失敗した同期も含むため）、`listImportableWallets`（`stripe.connected`）、`countActiveRecurringItems`、`getRecordsPolicy().effectiveOn`、`listPartners`（有効）、`listCalendarItems`（第 1 期の `founding.*`）。

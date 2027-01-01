@@ -8,6 +8,7 @@ import { FormError } from "@/components/settings/row-parts";
 import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { InvitationUrl } from "@/components/settings/invitation-url";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Sheet } from "@/components/ui/sheet";
@@ -94,6 +95,7 @@ function userStatus(user: UserRowView): string {
 }
 
 function EditUserSheet({
+  invitation,
   user,
   roleOptions,
   organization,
@@ -104,6 +106,7 @@ function EditUserSheet({
   showPayroll,
   onClose,
 }: {
+  invitation?: { appUrl: string; iap: boolean };
   user: UserRowView;
   roleOptions: readonly RoleOption[];
   organization: Record<OrganizationKey, Option[]>;
@@ -182,6 +185,7 @@ function EditUserSheet({
           </>
         }
       >
+        {invitation && <InvitationUrl name={displayName(user)} {...invitation} />}
         {canEdit ? (
           <form id={id} onSubmit={onSubmit} className="flex flex-col gap-4">
             <FormField label="名前" htmlFor={`${id}-name`} error={error?.fieldErrors.name}>
@@ -301,6 +305,7 @@ function AddUserSheet({
   mailMode,
   appUrl,
   showCustomers,
+  iap,
   showPayroll,
   onClose,
   onAdded,
@@ -310,22 +315,29 @@ function AddUserSheet({
   mailMode: "log" | "smtp";
   appUrl: string;
   showCustomers: boolean;
+  iap: boolean;
   showPayroll: boolean;
   onClose: () => void;
   onAdded: (email: string) => void;
 }) {
   const id = useId();
   const [role, setRole] = useState<UserRole>("viewer");
-  const [url, setUrl] = useState(appUrl);
-  const [urlInformed, setUrlInformed] = useState(false);
-  const [iapAllowed, setIapAllowed] = useState(false);
-  function showCurrentUrl() {
-    if (!url) setUrl(window.location.origin);
-  }
+  const [added, setAdded] = useState<string>();
   const { onSubmit, pending, error } = useFormSubmit(
     (formData: FormData) => createUserAction(Object.fromEntries(formData)),
-    { onSuccess: (data) => onAdded(data.email) },
+    {
+      onSuccess: (data) => {
+        if (mailMode === "log") setAdded(data.name ?? data.email);
+        else onAdded(data.email);
+      },
+    },
   );
+  if (added)
+    return (
+      <Sheet open onClose={onClose} title="本人に渡す URL">
+        <InvitationUrl name={added} appUrl={appUrl} iap={iap} onClose={onClose} />
+      </Sheet>
+    );
   return (
     <Sheet
       open
@@ -336,46 +348,13 @@ function AddUserSheet({
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             キャンセル
           </Button>
-          <Button
-            type="submit"
-            form={`${id}-form`}
-            variant="primary"
-            disabled={pending || (mailMode === "log" && (!urlInformed || !iapAllowed))}
-          >
+          <Button type="submit" form={`${id}-form`} variant="primary" disabled={pending}>
             {pending ? "登録中…" : mailMode === "log" ? "登録する" : "招待する"}
           </Button>
         </>
       }
     >
       <form id={`${id}-form`} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        {mailMode === "log" ? (
-          <div className="rounded-lg bg-surface-2 p-3 text-[13px]">
-            <p>
-              メールは送らず送信内容をログに記録します。登録後に本人へ画面の URL を案内し、Google
-              Cloud の IAP でアクセスを許可してください。
-            </p>
-            <p className="mt-1 break-all font-mono">
-              {url || "画面の URL は現在のブラウザーと同じです"}
-            </p>
-            {!url ? (
-              <Button variant="ghost" size="sm" onClick={showCurrentUrl}>
-                接続先 URL を表示
-              </Button>
-            ) : null}
-            <Checkbox
-              id={`${id}-url-informed`}
-              label="本人への URL 案内を確認"
-              checked={urlInformed}
-              onChange={(event) => setUrlInformed(event.currentTarget.checked)}
-            />
-            <Checkbox
-              id={`${id}-iap-allowed`}
-              label="IAP のアクセス許可を確認"
-              checked={iapAllowed}
-              onChange={(event) => setIapAllowed(event.currentTarget.checked)}
-            />
-          </div>
-        ) : null}
         <FormField
           label="メール"
           htmlFor={`${id}-email`}
@@ -464,6 +443,7 @@ export function UsersTable({
   canEdit,
   mailMode,
   appUrl,
+  iap,
 }: {
   users: UserRowView[];
   segments: OrganizationChoice[];
@@ -478,6 +458,7 @@ export function UsersTable({
   canEdit: boolean;
   mailMode: "log" | "smtp";
   appUrl: string;
+  iap: boolean;
 }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -532,7 +513,7 @@ export function UsersTable({
           利用者の追加と役割の変更は管理者だけができます
         </p>
       )}
-      {notice ? (
+      {iap && notice ? (
         <div
           role="status"
           className="mb-3 flex items-start gap-3 rounded-lg bg-primary-soft px-3.5 py-2.5 text-[13px] text-primary-ink"
@@ -653,6 +634,7 @@ export function UsersTable({
         <EditUserSheet
           key={selected.id}
           user={selected}
+          invitation={selected.invited && mailMode === "log" ? { appUrl, iap } : undefined}
           organization={optionsFor(selected)}
           organizationFields={organizationFields}
           roleOptions={roleOptions}
@@ -683,6 +665,7 @@ export function UsersTable({
               option.value === "viewer" ||
               (showCustomers && option.value === "employee"),
           )}
+          iap={iap}
           mailMode={mailMode}
           appUrl={appUrl}
           showCustomers={showCustomers}
@@ -690,12 +673,8 @@ export function UsersTable({
           onClose={() => setAdding(false)}
           onAdded={(email) => {
             setAdding(false);
-            setNotice(true);
-            toast(
-              mailMode === "log"
-                ? `${email} を登録しました。本人への URL 案内と IAP 許可を確認してください`
-                : `${email} に招待を登録しました`,
-            );
+            setNotice(iap);
+            toast(`${email} に招待を登録しました`);
           }}
         />
       ) : null}

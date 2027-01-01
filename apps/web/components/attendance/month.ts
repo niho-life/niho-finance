@@ -15,6 +15,11 @@ export type Overtime = Awaited<ReturnType<typeof loadOvertimeLimits>>[number];
 export type AttendanceDay = Awaited<ReturnType<typeof loadOwnAttendance>>["records"][number];
 export type Detail = ClosingRow["days"][number];
 
+export function returnedCorrection(row: AttendanceDay) {
+  const latest = row.corrections[0];
+  return latest?.status === "returned" && latest.dayRevision === row.revision ? latest : undefined;
+}
+
 export function requestedMonth(value: unknown) {
   return isYearMonth(value) && value >= "0002-01" ? value : undefined;
 }

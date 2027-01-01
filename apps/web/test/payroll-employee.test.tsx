@@ -2,18 +2,36 @@ import type * as Db from "@niho-finance/db";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import EmployeePage from "@/app/(app)/payroll/employees/[id]/page";
+import { TransferButton } from "@/app/(app)/payroll/_components/transfer-button";
+import OnboardingPage from "@/app/(app)/payroll/employees/onboarding/page";
 import EmployeesPage from "@/app/(app)/payroll/employees/page";
 import { EmployeesTable } from "@/app/(app)/payroll/employees/employees-table";
 
 const read = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/authz", () => ({ requirePageRole: vi.fn(), authorize: () => "reviewer" }));
 vi.mock("@/lib/data", () => ({
-  db: () => ({ employee: { findUnique: () => null } }),
+  db: () => ({
+    employee: { findUnique: () => null },
+    calendarItem: {
+      findMany: () => [
+        {
+          ruleKey: "payroll.leave.person.employment_insurance_loss",
+          completedAt: new Date(),
+          dueDate: new Date("2026-12-11"),
+        },
+      ],
+    },
+  }),
   loadCompanyFeatures: () => ({ segments: false }),
 }));
 vi.mock("@niho-finance/db", async (load) => ({
   ...(await load<typeof Db>()),
   loadEmployeeDetail: read,
+  listEmployees: () => [{ ...employee, leftOn: "2026-11-30" }],
+  listEmployeeProfileSummaries: () => [{ employeeId: employee.id, employmentType: "employee" }],
+  listSegments: () => [],
+  listOnboardingRequests: () => [],
+  loadInitialLaborFilings: () => null,
   getPayrollSettings: () => ({ kenpoPrefecture: null }),
 }));
 vi.mock("next/navigation", () => ({
@@ -25,7 +43,12 @@ vi.mock("next/navigation", () => ({
   },
   useRouter: () => ({ push: vi.fn() }),
 }));
+vi.mock("@/app/(app)/payroll/_components/payroll-header", () => ({
+  PayrollHeader: ({ actions }: { actions: React.ReactNode }) => actions,
+}));
 vi.mock("@/app/(app)/payroll/actions", () => ({}));
+vi.mock("@/app/(app)/payroll/employees/onboarding/actions", () => ({}));
+vi.mock("@/lib/env", () => ({ appEnv: () => ({ NIHO_FINANCE_MAIL: "log" }) }));
 vi.mock("@/app/(app)/payroll/employees/profile-changes/actions", () => ({
   changeProfileAction: vi.fn(),
   searchEmployeeBankAction: vi.fn(),
@@ -60,6 +83,27 @@ const employee = {
   taxColumn: "kou",
   dependents: 1,
 };
+
+it("支払が入のときだけ支給の種類に応じた振込を開く", () => {
+  expect(renderToStaticMarkup(<TransferButton id="pay" payables={false} />)).toBe("");
+  expect(renderToStaticMarkup(<TransferButton id="pay" payables />)).toContain(
+    'href="/payables/transfers?run=pay"',
+  );
+  expect(renderToStaticMarkup(<TransferButton id="pay" payables bonus />)).toContain(
+    'href="/payables/transfers?run=pay&amp;bonus=1"',
+  );
+});
+
+it("退職の届出を先に出し、期限と完了を示す", async () => {
+  const html = renderToStaticMarkup(
+    await OnboardingPage({ searchParams: Promise.resolve({ employee: "person" }) }),
+  );
+  expect(html.indexOf("雇用保険 資格喪失届")).toBeLessThan(html.indexOf("雇用保険 資格取得届"));
+  expect(html).toContain("2026/12/11");
+  expect(html).toContain("完了");
+  expect(html).not.toContain(">employee<");
+  expect(html).not.toContain("期限 2026/12/10");
+});
 
 it.each([
   ["employee", "労働条件", "報酬の改定"],

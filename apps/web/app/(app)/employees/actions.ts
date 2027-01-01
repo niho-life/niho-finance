@@ -1,6 +1,7 @@
 "use server";
 
 import {
+  canHandlePayroll,
   getPrismaClient,
   importEmployeeCsv,
   previewEmployeeCsv,
@@ -13,12 +14,18 @@ import { attempt, formValues } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 import { loadCompanyFeatures } from "@/lib/data";
 
-async function options(): Promise<{ actor: string; role: "owner" | "accountant" }> {
+async function options(csv = false): Promise<{ actor: string; role: "owner" | "accountant" }> {
   const user = await selfServiceIdentity();
   const features = await loadCompanyFeatures();
   if (
-    features.payroll ||
-    !(features.attendance || features.paidLeave || features.payables || features.expenseRequests) ||
+    (features.payroll
+      ? !csv || !canHandlePayroll(user)
+      : !(
+          features.attendance ||
+          features.paidLeave ||
+          features.payables ||
+          features.expenseRequests
+        )) ||
     (user.role !== "owner" && user.role !== "accountant")
   )
     throw new SettingsError("従業員の登録先を確認してください");
@@ -34,6 +41,10 @@ async function bytes(form: FormData) {
 
 function refresh() {
   revalidatePath("/employees");
+  const employees = features
+    .find((feature) => feature.nav?.payroll)
+    ?.nav?.payroll?.sections.find((section) => section.key === "employees");
+  if (employees) revalidatePath(employees.href);
   if (features.some((feature) => feature.hasAttendanceApprovals)) {
     revalidatePath("/attendance");
     revalidatePath("/leave");
@@ -54,7 +65,7 @@ export async function previewAction(form: FormData) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () =>
-    previewEmployeeCsv(getPrismaClient(), await bytes(form), await options()),
+    previewEmployeeCsv(getPrismaClient(), await bytes(form), await options(true)),
   );
 }
 
@@ -67,7 +78,7 @@ export async function importAction(form: FormData, version: string, lines: numbe
       await bytes(form),
       version,
       lines,
-      await options(),
+      await options(true),
     );
     refresh();
     return count;

@@ -73,7 +73,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
       : [
           "all",
           "record",
-          ...features.flatMap((feature) => feature.actionCategories ?? []),
+          ...new Set(features.flatMap((feature) => feature.actionCategories ?? [])),
           "deadline",
         ];
   const { total, counts, waiting, items } = center;

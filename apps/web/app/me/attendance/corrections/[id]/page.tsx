@@ -2,6 +2,7 @@ import { expenseReportHistory, fromDbDate, getAttendanceCorrection } from "@niho
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { Workday } from "@niho-finance/payroll";
 import { leaveLabels, shortDate, timeLabel } from "@/components/attendance/time";
+import { ButtonLink } from "@/components/ui/button";
 import { SelfServiceHeader } from "../../../header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { selfServiceIdentity } from "@/lib/authz";
@@ -76,10 +77,19 @@ function Comparison({
   );
 }
 
-export default async function CorrectionPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CorrectionPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams?: Promise<{ from?: string }>;
+}) {
   if (!(await loadCompanyFeatures()).attendance) redirect("/me");
   const actor = await selfServiceIdentity();
   const { id } = await params;
+  const fromActions =
+    (await searchParams)?.from === "actions" &&
+    (actor.role === "owner" || actor.role === "accountant");
   const row = await getAttendanceCorrection(await db(), id, actor);
   const date = fromDbDate(row.workDate);
   const own = row.requestedBy === actor.id;
@@ -91,11 +101,13 @@ export default async function CorrectionPage({ params }: { params: Promise<{ id:
         title="勤怠の修正申請"
         meta={statuses[row.status]}
         back={
-          own
-            ? { href: "/me/attendance", label: "勤怠" }
-            : actor.role === "employee"
+          fromActions
+            ? { href: "/actions?category=payment", label: "要対応" }
+            : own
               ? { href: "/me/attendance", label: "勤怠" }
-              : { href: "/actions", label: "要対応" }
+              : actor.role === "employee"
+                ? { href: "/me/attendance", label: "勤怠" }
+                : { href: "/actions", label: "要対応" }
         }
       />
       <dl className="mb-5 grid max-w-xl grid-cols-2 gap-4 text-sm">
@@ -118,8 +130,22 @@ export default async function CorrectionPage({ params }: { params: Promise<{ id:
         date={date}
         unrecorded={row.dayRevision === 0}
       />
+      {own && row.editMonth && (
+        <ButtonLink
+          variant="primary"
+          href={`/me/attendance?month=${row.editMonth}&edit=${date}#day-${date}`}
+        >
+          直して申請する
+        </ButtonLink>
+      )}
       {row.status === "pending" && (own || review) && (
-        <Controls id={id} revision={row.revision} review={review} stale={stale} />
+        <Controls
+          fromActions={fromActions}
+          id={id}
+          revision={row.revision}
+          review={review}
+          stale={stale}
+        />
       )}
       <section className="mt-5 max-w-xl text-sm">
         <h2 className="font-bold">履歴</h2>

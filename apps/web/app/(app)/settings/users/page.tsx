@@ -12,6 +12,7 @@ import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { registerFirstOwnerAction } from "./actions";
 import { UsersTable } from "./users-table";
+import { signInMethods } from "@/lib/sign-in/config";
 import { appEnv } from "@/lib/env";
 
 export const metadata: Metadata = { title: "利用者" };
@@ -90,6 +91,7 @@ export default async function UsersPage() {
       roleOptions={USER_ROLES.map((role) => ({ value: role, label: USER_ROLE_LABELS[role] }))}
       currentEmail={user.email}
       canEdit={isOwner}
+      iap={signInMethods(appEnv()).kind === "iap"}
       mailMode={appEnv().NIHO_FINANCE_MAIL}
       appUrl={appEnv().NIHO_FINANCE_APP_URL ?? ""}
     />

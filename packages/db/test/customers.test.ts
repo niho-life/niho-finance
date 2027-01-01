@@ -83,7 +83,7 @@ describe("顧客・案件", () => {
       dealStageChangeSchema.safeParse({ stageId: "s", lossNote: "a".repeat(501) }).success,
     ).toBe(false);
     expect(dealSchema.safeParse({ title: "a".repeat(101) }).success).toBe(false);
-    for (const amount of ["-1", "1.5", "1000000000000"])
+    for (const amount of ["-1", "1.5", "1" + "0".repeat(12)])
       expect(dealSchema.safeParse({ title: "案件", amount }).success).toBe(false);
     expect(dealSchema.parse({ title: "案件", amount: "999999999999" }).amount).toBe(999999999999n);
     expect(dealSchema.parse({ title: "案件", amount: "0" }).amount).toBe(0n);

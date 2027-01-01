@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { DayEditor } from "./day-editor";
+import { returnedCorrection } from "./month";
 import type { Detail, AttendanceDay, AttendanceMonth } from "./month";
 import { dayLabels, leaveLabels, duration, shortDate, timeLabel } from "./time";
 
@@ -32,6 +33,7 @@ export function DayList({
   employeeId,
   paidLeave,
   approvalSkipped,
+  initialEdit,
 }: {
   days: AttendanceDay[];
   details: Detail[];
@@ -40,8 +42,9 @@ export function DayList({
   employeeId?: string;
   paidLeave?: boolean;
   approvalSkipped?: boolean;
+  initialEdit?: { row: AttendanceDay; reason: string };
 }) {
-  const [selected, setSelected] = useState<AttendanceDay | null>(null);
+  const [selected, setSelected] = useState<typeof initialEdit>(initialEdit);
   return (
     <>
       <Table label="日別の勤務">
@@ -55,19 +58,23 @@ export function DayList({
           const { workDate, day, minutes, source } = row;
           const detail = details.find((d) => d.date === workDate);
           const pending = row.corrections.find((item) => item.status === "pending");
-          const href = pending && `/me/attendance/corrections/${pending.id}`;
+          const returned = !employeeId && returnedCorrection(row);
+          const correction = pending || returned;
+          const href = correction && `/me/attendance/corrections/${correction.id}`;
           const active = working(row, today);
           // 本人は退勤してから申請する。会社は誤った出勤をその場で直せる。
           const editable = row.editable && (!active || !!employeeId) && (!href || !!employeeId);
           const carry = row.type === "workday" && !day.start && !!detail?.workedMinutes;
           const missing = !carry && !source && row.scheduled && workDate < today;
-          const quiet = !source && !missing && !pending && !row.override && !detail?.workedMinutes;
+          const quiet =
+            !source && !missing && !correction && !row.override && !detail?.workedMinutes;
           const date = shortDate(workDate, true);
           const trigger =
             "flex min-h-11 items-center text-left font-bold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary";
           const status = active
             ? [day.breaks.at(-1)?.end === null ? "休憩中" : "勤務中"]
             : row.problems.map((item) => problems[item]);
+          if (returned) status.push("差戻し");
           if (missing) status.push("未記録");
           if (carry) status.push("前日から続く勤務だけです");
           if (day.leaveMinutes) status.push("有給休暇・" + day.leaveMinutes / 60 + " 時間");
@@ -93,7 +100,7 @@ export function DayList({
                   <button
                     type="button"
                     aria-label={date + (employeeId ? "の勤務を修正する" : "の修正を申請する")}
-                    onClick={() => setSelected(row)}
+                    onClick={() => setSelected({ row, reason: "" })}
                     className={trigger}
                   >
                     {date}
@@ -103,7 +110,7 @@ export function DayList({
                 )}
               </Td>
               {quiet ? (
-                <Td className="text-muted">
+                <Td className="text-muted max-md:text-right">
                   {row.scheduled ? "未出勤" : "休み"}
                   {editable && (
                     <span className="block text-xs underline">
@@ -172,7 +179,7 @@ export function DayList({
                           申請中
                         </Link>
                       ) : (
-                        <span className="block">申請中</span>
+                        pending && <span className="block">申請中</span>
                       ))}
                   </Td>
                 </>
@@ -183,13 +190,14 @@ export function DayList({
       </Table>
       {selected && (
         <DayEditor
-          row={selected}
-          active={working(selected, today)}
+          row={selected.row}
+          initialReason={selected.reason}
+          active={working(selected.row, today)}
           terms={terms}
           employeeId={employeeId}
           paidLeave={paidLeave}
           approvalSkipped={approvalSkipped}
-          onClose={() => setSelected(null)}
+          onClose={() => setSelected(undefined)}
         />
       )}
     </>

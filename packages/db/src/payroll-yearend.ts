@@ -1495,6 +1495,7 @@ interface YearEndPlan {
   input: YearEndInput;
   result: YearEndResult;
   inDecemberRun: boolean;
+  notAdjustedReason: string | null;
   /** Why 確定 is not possible (empty: it is). */
   blockers: string[];
 }
@@ -1532,34 +1533,27 @@ function planFor(
   };
   const result = calculateYearEnd(input);
   const blockers: string[] = [];
-  // 年の中途の退職者 (§12.3) first: the reason the person is out, whatever else is missing.
-  const retired = yearEndRetirementReason(
-    employee.leftOn,
-    context.year,
-    context.decemberRun?.paymentDate ?? null,
-  );
-  if (retired !== null) blockers.push(retired);
+  const inDecemberRun = decemberItem !== null;
+  const reason = notAdjustedReason({ employee, result, inDecemberRun }, context);
+  if (reason) blockers.push(reason);
   const december = `${context.year} 年 12 月の支給`;
   if (!context.decemberRun) {
     blockers.push(
       `${december}がまだ確定していません。年末調整は 12 月の支給を確定した後に行います`,
     );
-  } else if (!decemberItem) {
-    blockers.push(
-      `${december}に${employee.name}さんが入っていません。年末調整は最後の給与の支払時に在職している人が対象です`,
-    );
   }
   if (!declaration?.declared) {
     blockers.push("申告をまだ保存していません。申告を保存してから確定します");
   }
-  for (const reason of result.ineligible) blockers.push(reason.message);
+  for (const item of result.ineligible) if (item.message !== reason) blockers.push(item.message);
   return {
     employee,
     declaration,
     totals,
     input,
     result,
-    inDecemberRun: decemberItem !== null,
+    inDecemberRun,
+    notAdjustedReason: reason,
     blockers,
   };
 }
@@ -1746,6 +1740,7 @@ export interface YearEndListRow {
   ledgerDependents: number;
   declaredDependents: number | null;
   inDecemberRun: boolean;
+  notAdjustedReason: string | null;
   /** The confirmed result, or the preview's (概算) when not confirmed. */
   result: YearEndResult;
   /** Why 確定 is not possible yet (empty when confirmed or ready). */
@@ -1838,6 +1833,7 @@ export async function loadYearEnd(
         ? { updatedAt: declaration.updatedAt, updatedBy: declaration.updatedBy }
         : null,
       inDecemberRun: plan.inDecemberRun,
+      notAdjustedReason: record ? null : plan.notAdjustedReason,
       result: record?.result ?? plan.result,
       blockers: record ? [] : plan.blockers,
       confirmed: record
@@ -2535,16 +2531,20 @@ function lastTaxColumn(employee: EmployeeRecord, context: YearEndContext): "kou"
 }
 
 /** Why a person paid in the year has no 年末調整 (`null`: they should have one). */
-function notAdjustedReason(plan: YearEndPlan, context: YearEndContext): string | null {
+function notAdjustedReason(
+  plan: Pick<YearEndPlan, "employee" | "result" | "inDecemberRun">,
+  context: YearEndContext,
+): string | null {
   const retired = yearEndRetirementReason(
     plan.employee.leftOn,
     context.year,
     context.decemberRun?.paymentDate ?? null,
   );
   if (retired !== null) return retired;
+  if (!context.decemberRun) return null;
   const [ineligible] = plan.result.ineligible;
   if (ineligible) return ineligible.message;
-  if (context.decemberRun && !plan.inDecemberRun) {
+  if (!plan.inDecemberRun) {
     return `${context.year} 年 12 月の支給に入っていないので、年末調整の対象外です（最後の給与の支払時に在職していない）`;
   }
   return null;
@@ -2579,7 +2579,9 @@ async function statementRecipients(
     const declaration = declared.get(employee.id) ?? null;
     const record = confirmed.get(employee.id) ?? null;
     const plan = planFor(context, employee, declaration, null);
-    const reason = record ? null : notAdjustedReason(plan, context);
+    const reason = record
+      ? null
+      : (plan.notAdjustedReason ?? plan.result.ineligible[0]?.message ?? null);
     const state: StatementState = record
       ? "adjusted"
       : reason !== null
@@ -2989,7 +2991,7 @@ export async function pendingPriorYearEnd(db: Db, year: number) {
   if (!hasRun && !(await loadPriorPay(db, { year: prior })).length) return 0;
   try {
     const overview = await loadYearEnd(db, prior);
-    return overview.rows.filter(({ result, confirmed }) => result.eligible && !confirmed).length;
+    return overview.rows.filter((row) => !row.notAdjustedReason && !row.confirmed).length;
   } catch (error) {
     if (error instanceof PayrollTableMissingError) return 0;
     throw error;
