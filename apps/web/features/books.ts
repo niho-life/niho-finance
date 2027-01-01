@@ -27,7 +27,6 @@ import { runAllNihoAppSync } from "@/lib/niho-app/sync";
 import { getNtaLookup } from "@/lib/reader/config";
 import { importEvidenceMailInbox } from "@/lib/evidence-mail/inbox";
 import { createRegistryCheckJob } from "@/lib/registry/job";
-import { backupExportJob } from "@/lib/jobs/backup-export";
 import { bankSyncFinished, handleBankSyncJob, type BankSyncJobBody } from "@/lib/jobs/bank-sync";
 import { calendarNotifyJob } from "@/lib/jobs/calendar-notify";
 import { scheduledDocumentMailJob } from "@/lib/jobs/document-mail";
@@ -50,8 +49,6 @@ async function runHandler(
   switch (route) {
     case "invoice-pdfs":
       return invoicePdfsJob(context);
-    case "backup":
-      return backupExportJob(context);
     case "calendar":
       return calendarNotifyJob(context);
     case "document-mail":
@@ -129,7 +126,6 @@ export const books: Feature = {
   captureCashPlanMonthStart,
   jobs: [
     "invoice-pdfs",
-    "backup",
     "calendar",
     "document-mail",
     "evidence-mail",
