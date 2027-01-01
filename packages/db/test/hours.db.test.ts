@@ -219,6 +219,14 @@ describe.skipIf(!hasTestDatabase)("工数", () => {
           (d) => d.id === dealId,
         )?.cost,
       ).toBe(600n);
+      // 一覧でも、単価の無い月に時間があれば知らせる。期間に入らない月は数えない。
+      await saveWorkHours(tx, { days: [{ ...day(dealId, 60), date: "2025-12-01" }] }, owner);
+      const missing = async (month: string) =>
+        (await listDealProfit(tx, { status: "all", from: month, to: month })).deals.find(
+          (d) => d.id === dealId,
+        )?.labour?.missing;
+      expect([await missing("2025-12"), await missing("2026-02")]).toEqual([true, false]);
+      await saveWorkHours(tx, { days: [{ ...day(dealId, 0, 1), date: "2025-12-01" }] }, owner);
       await setCompanyFeature(tx, "hours", false, owner);
       expect((await profit()).cost).toBe(0n);
       await setCompanyFeature(tx, "hours", true, owner);
