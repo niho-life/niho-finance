@@ -1,3 +1,4 @@
+import { canHandleCustomers } from "@niho-finance/db";
 import { features } from "@/features";
 import { payrollVisibility } from "@/lib/authz";
 import type { Metadata } from "next";
@@ -47,11 +48,12 @@ function MoreRow({ item }: { item: MoreItem }) {
  * the side navigation (`MORE_GROUPS`), with 設定 and, for sessions, ログアウト last.
  */
 export default async function MorePage() {
-  const [{ payrollDetail }, { invoicing, payroll, attendance, paidLeave, books }] =
+  const [{ payrollDetail }, { customers, invoicing, payroll, attendance, paidLeave, books }] =
     await Promise.all([payrollVisibility(), loadCompanyFeatures()]);
   const user = await currentUser();
   const account = companyAccount(user);
   const inUse = {
+    customers: customers && user.state !== "unregistered" && canHandleCustomers(user),
     invoicing,
     books,
     attendance,

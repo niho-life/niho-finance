@@ -770,6 +770,9 @@ export * from "./customer-schemas";
 export {
   listCustomerHandlers,
   listCustomers,
+  listDeletedCustomers,
+  listDeletedDeals,
+  listDealCustomers,
   getCustomer,
   findDuplicateCustomers,
   updateCustomer,
@@ -791,6 +794,7 @@ export {
   reopenCustomerTask,
   deleteCustomerTask,
   listCustomerTasks,
+  hasNextCustomerTask,
 } from "./customer-records";
 export {
   createDeal,
@@ -1588,7 +1592,12 @@ export { type YearEndStepKey } from "./year-end-labels";
 
 export { invoiceAuditName, payableAuditName, formatStatementAmount } from "./audit-labels";
 
-export { exportBackup, trialBalancesForBackup, type BackupExport } from "./backup-export";
+export {
+  exportBackup,
+  featureBackupDenial,
+  trialBalancesForBackup,
+  type BackupExport,
+} from "./backup-export";
 export { submitExpenseClaimForWait } from "./book-expenses";
 export { updateInvoiceBuildingName } from "./invoice-building";
 export { postSimpleEntryWithDocument } from "./book-expenses";

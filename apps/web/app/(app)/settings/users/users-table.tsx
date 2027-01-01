@@ -25,6 +25,7 @@ export interface UserRowView {
   email: string;
   name: string | null;
   role: UserRole;
+  customerAccess: boolean;
   payrollAccess: boolean;
   isActive: boolean;
   invited: boolean;
@@ -99,6 +100,7 @@ function EditUserSheet({
   organizationFields,
   isSelf,
   canEdit,
+  showCustomers,
   showPayroll,
   onClose,
 }: {
@@ -108,12 +110,14 @@ function EditUserSheet({
   organizationFields: (typeof ORGANIZATION_FIELDS)[number][];
   isSelf: boolean;
   canEdit: boolean;
+  showCustomers: boolean;
   showPayroll: boolean;
   onClose: () => void;
 }) {
   const id = useId();
   const toast = useToast();
   const [role, setRole] = useState<UserRole>(user.role);
+  const [initialCustomerAccess, setInitialCustomerAccess] = useState(user.customerAccess);
   const [initialAccess, setInitialAccess] = useState(user.payrollAccess);
   const [confirming, setConfirming] = useState(false);
   const [activeError, setActiveError] = useState<string | null>(null);
@@ -131,7 +135,8 @@ function EditUserSheet({
       return updateUserAction(user.id, {
         name: text("name"),
         role,
-        // Left as it is while 給与 is not in use (10 §4.9): the box is not on the form.
+        // Keep hidden permissions when a feature is off.
+        ...(showCustomers ? { customerAccess: data.get("customerAccess") === "on" } : {}),
         ...(showPayroll ? { payrollAccess: data.get("payrollAccess") === "on" } : {}),
         ...(data.has("defaultSegmentId") ? { defaultSegmentId: text("defaultSegmentId") } : {}),
         managerId: text("managerId", user.managerId ?? ""),
@@ -189,6 +194,7 @@ function EditUserSheet({
                 value={role}
                 onChange={(event) => {
                   setInitialAccess(false);
+                  setInitialCustomerAccess(false);
                   setRole(event.target.value as UserRole);
                 }}
               >
@@ -200,6 +206,7 @@ function EditUserSheet({
               </Select>
             </FormField>
             {showPayroll ? <PayrollAccess role={role} checked={initialAccess} /> : null}
+            {showCustomers && <CustomerAccess role={role} checked={initialCustomerAccess} />}
             {isSelf && user.role === "owner" ? (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" name="confirmRole" />
@@ -253,6 +260,7 @@ function EditUserSheet({
                 {showPayroll && user.role === "accountant" && user.payrollAccess
                   ? "経理・給与"
                   : roleOptions.find((option) => option.value === user.role)?.label}
+                {showCustomers && user.customerAccess && "・顧客"}
               </dd>
             </div>
             {organizationFields.map(({ key, label }) => (
@@ -288,16 +296,20 @@ function EditUserSheet({
 
 /** 追加 (23 §4): メール・名前・役割 (default 閲覧). */
 function AddUserSheet({
+  employees,
   roleOptions,
   mailMode,
   appUrl,
+  showCustomers,
   showPayroll,
   onClose,
   onAdded,
 }: {
+  employees: EmployeeLinkChoice[];
   roleOptions: readonly RoleOption[];
   mailMode: "log" | "smtp";
   appUrl: string;
+  showCustomers: boolean;
   showPayroll: boolean;
   onClose: () => void;
   onAdded: (email: string) => void;
@@ -389,9 +401,11 @@ function AddUserSheet({
           required
           error={error?.fieldErrors.role}
           info={
-            <InfoButton label="役割">
-              従業員を本人の画面に招待するには、給与の従業員一覧から「入社の依頼」を出します。
-            </InfoButton>
+            showCustomers ? undefined : (
+              <InfoButton label="役割">
+                従業員を本人の画面に招待するには、給与の従業員一覧から「入社の依頼」を出します。
+              </InfoButton>
+            )
           }
         >
           <Select
@@ -407,7 +421,25 @@ function AddUserSheet({
             ))}
           </Select>
         </FormField>
+        {role === "employee" && (
+          <FormField
+            label="従業員"
+            htmlFor={id + "-employee"}
+            required
+            error={error?.fieldErrors.employeeId}
+          >
+            <Select name="employeeId" id={id + "-employee"} required>
+              <option value="">選択</option>
+              {employees.map((employee) => (
+                <option key={employee.id} value={employee.id}>
+                  {employee.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        )}
         {showPayroll ? <PayrollAccess role={role} checked={false} /> : null}
+        {showCustomers && <CustomerAccess role={role} checked={false} />}
         {error && Object.keys(error.fieldErrors).length === 0 ? <FormError error={error} /> : null}
       </form>
     </Sheet>
@@ -422,6 +454,7 @@ export function UsersTable({
   users,
   segments,
   showSegments,
+  showCustomers,
   showPayroll,
   employees,
   defaultApprover,
@@ -435,6 +468,7 @@ export function UsersTable({
   users: UserRowView[];
   segments: OrganizationChoice[];
   showSegments: boolean;
+  showCustomers: boolean;
   showPayroll: boolean;
   employees: EmployeeLinkChoice[];
   defaultApprover: { id: string; name: string } | null;
@@ -585,6 +619,7 @@ export function UsersTable({
                 {showPayroll && user.role === "accountant" && user.payrollAccess
                   ? "経理・給与"
                   : roleOptions.find((option) => option.value === user.role)?.label}
+                {showCustomers && user.customerAccess && "・顧客"}
               </Td>
               {organizationFields.map(({ key, label }) => (
                 <Td key={key} label={label} sm="hide">
@@ -622,6 +657,7 @@ export function UsersTable({
           organizationFields={organizationFields}
           roleOptions={roleOptions}
           isSelf={selected.email === currentEmail}
+          showCustomers={showCustomers}
           showPayroll={showPayroll}
           canEdit={canEdit}
           onClose={() => setEditing(null)}
@@ -640,11 +676,16 @@ export function UsersTable({
       ) : null}
       {adding ? (
         <AddUserSheet
+          employees={availableEmployees}
           roleOptions={roleOptions.filter(
-            (option) => option.value === "accountant" || option.value === "viewer",
+            (option) =>
+              option.value === "accountant" ||
+              option.value === "viewer" ||
+              (showCustomers && option.value === "employee"),
           )}
           mailMode={mailMode}
           appUrl={appUrl}
+          showCustomers={showCustomers}
           showPayroll={showPayroll}
           onClose={() => setAdding(false)}
           onAdded={(email) => {
@@ -707,6 +748,18 @@ function DefaultApproverSheet({
         {error ? <FormError error={error} /> : null}
       </form>
     </Sheet>
+  );
+}
+
+function CustomerAccess({ role, checked }: { role: UserRole; checked: boolean }) {
+  if (role !== "employee" && role !== "accountant") return null;
+  return (
+    <Checkbox
+      className="min-h-11"
+      name="customerAccess"
+      defaultChecked={checked}
+      label="顧客を扱う"
+    />
   );
 }
 

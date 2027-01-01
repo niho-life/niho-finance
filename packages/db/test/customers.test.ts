@@ -1,5 +1,6 @@
 // Requires features: customers
 import { describe, expect, it } from "vitest";
+import { taskGroup } from "../src/customer-records";
 import { customerAuditFields, customerSearchText } from "../src/customers";
 import {
   customerContactSchema,
@@ -11,6 +12,15 @@ import {
   dealStageName,
   normalizeCustomerText,
 } from "../src/customer-schemas";
+
+it("予定は今日を含めず翌日から7日後までを同じ区切りにする", () => {
+  const today = "2027-01-02";
+  expect(taskGroup("2027-01-01", today)).toBe("overdue");
+  expect(taskGroup(today, today)).toBe("today");
+  expect(taskGroup("2027-01-03", today)).toBe("withinWeek");
+  expect(taskGroup("2027-01-09", today)).toBe("withinWeek");
+  expect(taskGroup("2027-01-10", today)).toBe("later");
+});
 
 describe("顧客・案件", () => {
   it("表記の違いを吸収し、検索記号を文字として残す", () => {

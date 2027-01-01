@@ -3,6 +3,8 @@
 import {
   createUser,
   getPrismaClient,
+  getCompanyFeatures,
+  SettingsError,
   setUserActive,
   setUserEmployeeLink,
   setDefaultExpenseApprover,
@@ -55,13 +57,22 @@ export async function createUserAction(values: unknown): Promise<ActionResult<{ 
     async () => {
       const valuesRecord = valuesSchema.parse(values);
       const input = valuesRecord as UserCreateInput;
-      const role = z.enum(["accountant", "viewer"]).default("viewer").parse(input.role);
+      const role = z.enum(["accountant", "viewer", "employee"]).default("viewer").parse(input.role);
+      const customerAccess =
+        valuesRecord.customerAccess === "on" || valuesRecord.customerAccess === true;
+      if (
+        (customerAccess || role === "employee") &&
+        !(await getCompanyFeatures(prisma())).customers
+      )
+        throw new SettingsError("顧客・案件をオンにしてください");
       return createUser(
         prisma(),
         {
           email: input.email,
           name: input.name,
           role,
+          customerAccess,
+          employeeId: role === "employee" ? input.employeeId : null,
           payrollAccess: valuesRecord.payrollAccess === "on" || valuesRecord.payrollAccess === true,
         },
         await by(),
@@ -79,21 +90,26 @@ export async function updateUserAction(
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   return write(
-    async () =>
-      updateUser(
+    async () => {
+      if (patch.customerAccess !== undefined && !(await getCompanyFeatures(prisma())).customers)
+        throw new SettingsError("顧客・案件をオンにしてください");
+      return updateUser(
         prisma(),
         {
           ...inlinePatch(id, patch, [
             "name",
             "role",
+            "customerAccess",
             "payrollAccess",
             "defaultSegmentId",
             "managerId",
           ]),
+          customerAccess: z.boolean().optional().parse(patch.customerAccess),
           payrollAccess: z.boolean().optional().parse(patch.payrollAccess),
         },
         await by(),
-      ),
+      );
+    },
     (user) => ({
       name: user.name ?? "",
       role: user.role,

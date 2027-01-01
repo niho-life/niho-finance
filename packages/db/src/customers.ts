@@ -363,6 +363,35 @@ export function dealTotals(deals: { amount: bigint | null }[]) {
   };
 }
 
+export function listDeletedCustomers(db: Db) {
+  return db.customer.findMany({
+    where: { deletedAt: { not: null } },
+    orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
+    take: 200,
+    select: { id: true, name: true, revision: true },
+  });
+}
+
+export function listDeletedDeals(db: Db, customerId: string) {
+  return db.deal.findMany({
+    where: { customerId, customer: active, deletedAt: { not: null } },
+    orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
+    select: { id: true, title: true, revision: true },
+  });
+}
+
+/** The customers to choose from when adding a deal; `more` when the rest must be searched for. */
+export async function listDealCustomers(db: Db, search = "") {
+  const q = normalizeCustomerText(search);
+  const rows = await db.customer.findMany({
+    where: { ...active, ...(q && { searchText: { contains: q } }) },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    take: 51,
+    select: { id: true, name: true },
+  });
+  return { rows: rows.slice(0, 50), more: rows.length > 50 };
+}
+
 export function getCustomer(db: Db, id: string) {
   return db.customer.findFirst({
     where: { id, ...active },

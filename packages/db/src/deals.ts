@@ -280,9 +280,7 @@ export async function listDeals(
       include: {
         deals: {
           where,
-          orderBy: start
-            ? [{ closedOn: "desc" }, { id: "desc" }]
-            : [{ expectedOn: "asc" }, { id: "asc" }],
+          orderBy: [{ expectedOn: "asc" }, { id: "asc" }],
           take: limit,
           include: {
             customer: {

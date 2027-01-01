@@ -15,11 +15,16 @@ import {
   deleteCustomerRecord,
   deleteCustomerTask,
   deleteDeal,
+  featureBackupDenial,
   findDuplicateCustomers,
   getCustomer,
   listCustomerHandlers,
   listCustomerHistory,
   listCustomers,
+  listDealCustomers,
+  listDeletedCustomers,
+  listDeletedDeals,
+  hasNextCustomerTask,
   listCustomerTasks,
   listDealStages,
   listDeals,
@@ -387,7 +392,7 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       const deal = await createDeal(
         tx,
         row.id,
-        { title: "案件", stageId: of("open")[2]!.id },
+        { title: "案件", stageId: of("open")[2]!.id, expectedOn: "2026-12-15" },
         owner,
       );
       expect(deal.stageId).toBe(of("open")[2]!.id);
@@ -410,7 +415,18 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       );
       expect(fixed).toMatchObject({ lossReason: "timing", closedOn: lost.closedOn, revision: 3 });
       expect(await tx.dealStageChange.count({ where: { dealId: deal.id } })).toBe(2);
+      const earlier = await createDeal(
+        tx,
+        row.id,
+        { title: "先の案件", expectedOn: "2026-12-10" },
+        owner,
+      );
+      await changeDealStage(tx, { ...revision(earlier), stageId, closedOn: "2026-12-01" }, owner);
       const board = (filters: object) => listDeals(tx, { kind: "lost", ...filters });
+      const ordered = (await board({ closedMonth: "2026-12", limit: 1000 }))[0]!.deals.filter(
+        (d) => d.customerId === row.id,
+      );
+      expect(ordered.map((d) => d.id)).toEqual([earlier.id, deal.id]);
       expect((await board({ closedMonth: "2026-12" }))[0]!.deals.map((d) => d.id)).toContain(
         deal.id,
       );
@@ -432,11 +448,27 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
         (await listDeals(tx)).flatMap((group) => group.deals).find((d) => d.id === deal.id);
       expect((await card())!.nextTask!.id).toBe(shared.id);
       const tasks = async () => (await getCustomer(tx, row.id))!.tasks.map((t) => t.id);
+      expect(await hasNextCustomerTask(tx, row.id, deal.id)).toBe(true);
       const removed = await deleteDeal(tx, revision(deal), owner);
+      expect(await listDeletedDeals(tx, row.id)).toEqual([
+        { id: removed.id, title: removed.title, revision: removed.revision },
+      ]);
+      expect(await hasNextCustomerTask(tx, row.id, null)).toBe(true);
       expect(await tasks()).toEqual([shared.id]);
       expect((await listCustomerHistory(tx, row.id, { kind: "change" })).rows).toEqual([]);
       await restoreDeal(tx, revision(removed), owner);
       expect(await tasks()).toEqual([shared.id, own.id]);
+      expect(await listDeletedDeals(tx, row.id)).toEqual([]);
+      const deleted = await deleteCustomer(tx, revision(row), owner);
+      expect(await listDeletedCustomers(tx)).toContainEqual({
+        id: row.id,
+        name: row.name,
+        revision: deleted.revision,
+      });
+      expect((await listDealCustomers(tx)).rows).not.toContainEqual({ id: row.id, name: row.name });
+      expect(await hasNextCustomerTask(tx, row.id, null)).toBe(false);
+      await restoreCustomer(tx, revision(deleted), owner);
+      expect((await listDealCustomers(tx)).rows).toContainEqual({ id: row.id, name: row.name });
     }));
 
   it("変わらない保存は何も残さず、担当は顧客を扱う人だけにする", () =>
@@ -472,6 +504,36 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       expect((await listCustomerHandlers(tx)).map((item) => item.id)).not.toContain(user.id);
     }));
 
+  it("顧客の登録があれば、機能が切でも、顧客を扱わない人に控えを渡さない", () =>
+    withCustomers(async (tx) => {
+      const accountant = { role: "accountant", payrollAccess: true } as const;
+      await tx.customer.updateMany({ data: { deletedAt: new Date() } });
+      const before = await tx.customer.count();
+      if (!before) expect(await featureBackupDenial(tx, accountant)).toBeNull();
+      await createCustomer(tx, { ...customer, name: newId() }, owner);
+      await setCompanyFeature(tx, "customers", false, owner);
+      expect(await featureBackupDenial(tx, accountant)).toContain("顧客を扱う権限");
+      expect(await featureBackupDenial(tx, { ...accountant, customerAccess: true })).toBeNull();
+      expect(await featureBackupDenial(tx, { role: "owner" })).toBeNull();
+    }));
+  it("完了の後の予定の有無は、案件を選んでいない予定も数え、案件の候補は言葉で絞る", () =>
+    withCustomers(async (tx, userId) => {
+      const name = newId();
+      const row = await createCustomer(tx, { ...customer, name }, owner);
+      const deal = await createDeal(tx, row.id, { title: "架空の案件" }, owner);
+      expect(await hasNextCustomerTask(tx, row.id, deal.id)).toBe(false);
+      await createCustomerTask(
+        tx,
+        row.id,
+        { content: "連絡", dueOn: "2027-01-10", assigneeId: userId },
+        owner,
+      );
+      expect(await hasNextCustomerTask(tx, row.id, deal.id)).toBe(true);
+      expect(await listDealCustomers(tx, name.toLowerCase())).toEqual({
+        rows: [{ id: row.id, name }],
+        more: false,
+      });
+    }));
   it("控えに8表を含める", () => {
     expect(BACKUP_TABLES.map(({ table }) => table)).toEqual(
       expect.arrayContaining([

@@ -257,6 +257,25 @@ export function deleteCustomerTask(db: Db, input: unknown, options: ActorOptions
   return editTask(db, input, options, "delete");
 }
 
+export async function hasNextCustomerTask(db: Db, customerId: string, dealId: string | null) {
+  return (
+    (await db.customerTask.count({
+      where: {
+        ...pending,
+        customerId,
+        customer: active,
+        ...(dealId && { OR: [{ dealId }, { dealId: null }] }),
+      },
+    })) > 0
+  );
+}
+
+export function taskGroup(due: CalendarDate, today: CalendarDate) {
+  if (due < today) return "overdue";
+  if (due === today) return "today";
+  return due <= addDays(today, 7) ? "withinWeek" : "later";
+}
+
 export async function listCustomerTasks(
   db: Db,
   assigneeId?: string,
@@ -284,7 +303,6 @@ export async function listCustomerTasks(
       include: { customer: { select: { name: true } }, assignee: userName, stage: true },
     }),
   ]);
-  const limit = addDays(today, 7);
   const groups = {
     overdue: [] as typeof tasks,
     today: [] as typeof tasks,
@@ -293,14 +311,7 @@ export async function listCustomerTasks(
   };
   for (const task of tasks) {
     const due = fromDbDate(task.dueOn);
-    const group =
-      due < today
-        ? groups.overdue
-        : due === today
-          ? groups.today
-          : due <= limit
-            ? groups.withinWeek
-            : groups.later;
+    const group = groups[taskGroup(due, today)];
     group.push(task);
   }
   return { ...groups, withoutTasks };

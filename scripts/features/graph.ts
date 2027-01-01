@@ -71,8 +71,8 @@ export function walker(entries: readonly string[], options: ClosureOptions) {
           ).resolvedModule;
           if (!module && feature === "journal-export" && file === resolve(base, registries[0]!))
             continue;
-          // Only the database declares customers until the screens and API are added.
-          if (!module && feature === "customers" && file !== resolve(base, registries[1]!))
+          // The customers API follows in phase 3.
+          if (!module && feature === "customers" && file === resolve(base, registries[0]!))
             continue;
           if (!module) throw new Error(`Missing feature ${feature} in ${dirname(file)}`);
           add(module.resolvedFileName);

@@ -19,6 +19,7 @@ import type { Db } from "../audit";
 import type { CompanyFeatureKey } from "../company-features";
 import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
+import type { canHandleCustomers } from "../users";
 
 export interface Feature {
   accountEtaxCode?: (db: Db, group: AccountGroup, code: string | null) => Promise<string | null>;
@@ -146,6 +147,8 @@ export interface Feature {
     options: ActionOptions,
   ): AsyncGenerator<ActionItem[] | undefined, ActionItem[] | void>;
   openWork?(db: Db): Promise<Partial<Record<CompanyFeatureKey, number>>>;
+  /** Why this user may not download the full backup, which holds every row of this feature. */
+  backupDenial?(db: Db, user: FeatureUser): Promise<string | null>;
   beforeEmployeeSave?(
     tx: Tx,
     change: { before: EmployeeDates | null; after: EmployeeDates; actor: string },
@@ -164,3 +167,5 @@ type EmployeeDates = {
   hiredOn: CalendarDate | null;
   leftOn: CalendarDate | null;
 };
+
+export type FeatureUser = Parameters<typeof canHandleCustomers>[0];

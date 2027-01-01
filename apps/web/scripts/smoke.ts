@@ -70,6 +70,7 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     year,
   } = data;
   return {
+    "/customers/[id]": `/customers/${data.prospect}?task=${data.task}`,
     "/attendance/[employeeId]": `/attendance/${employee}`,
     "/leave/[employeeId]": `/leave/${employee}`,
     "/me/leave/[id]": `/me/leave/${data.leave}`,
@@ -138,6 +139,8 @@ function viewerMayRead(pattern: string) {
 }
 
 function shouldRefuse(role: Role, pattern: string) {
+  if (pattern.startsWith("/customers"))
+    return role === "viewer" || (role !== "owner" && pattern === "/customers/stages");
   if (role === "viewer") return !viewerMayRead(pattern);
   // The fixture's 経理 is new, so 給与を扱う is off: the owner opens the payroll screens.
   if (role === "accountant")
@@ -268,9 +271,20 @@ async function verifyRole(
       }
       if (status !== 200 || (denied && pattern !== "/forbidden"))
         throw new Error(`画面が開けません (HTTP ${status}, ${path})`);
+      if (
+        pattern.startsWith("/customers") &&
+        pattern !== "/customers/stages" &&
+        !html.includes("架空商事")
+      )
+        throw new Error("顧客が表示されません");
       if (pattern === "/imports/csv" && path !== "/books" && path !== "/imports")
         throw new Error("明細の取込へ移動しませんでした。");
-      if (role === "employee" && pattern === "/" && !path.startsWith("/me"))
+      if (
+        role === "employee" &&
+        pattern === "/" &&
+        !path.startsWith("/me") &&
+        path !== "/customers"
+      )
         throw new Error("ホームから本人画面へ移動しませんでした。");
     } catch (error) {
       failures.push(
@@ -313,6 +327,7 @@ async function smoke() {
       throw new Error("画面の起点が見つかりませんでした。");
     const fixtures = await prepareSmokeFixtures(storage, booksOff);
     const queries: Record<string, string> = {
+      "/customers": "?assigneeId=",
       "/invoices/apply": `?statement=${fixtures.deposit}`,
       "/payables/apply": `?statement=${fixtures.withdrawal}`,
       "/sales/receipts/new": `?entry=${fixtures.sale}`,

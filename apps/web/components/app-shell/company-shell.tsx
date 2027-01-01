@@ -1,4 +1,9 @@
-import { canHandlePayroll, USER_ROLE_LABELS, userDisplayName } from "@niho-finance/db";
+import {
+  canHandleCustomers,
+  canHandlePayroll,
+  USER_ROLE_LABELS,
+  userDisplayName,
+} from "@niho-finance/db";
 import type { ReactNode } from "react";
 import { appEnv } from "@/lib/env";
 import { signInMethods } from "@/lib/sign-in/config";
@@ -26,7 +31,8 @@ export async function CompanyShell({
   user: CurrentUser | undefined;
 }) {
   const { companyName, fiscalYearNo, today } = await loadShell();
-  const { invoicing, payroll, attendance, paidLeave, books } = await loadCompanyFeatures();
+  const { customers, invoicing, payroll, attendance, paidLeave, books } =
+    await loadCompanyFeatures();
   const viewer = !user || user.state === "unregistered" || user.role === "viewer";
   const pendingCount = user && user.state !== "unregistered" ? (await loadActions(today)).total : 0;
   return (
@@ -36,6 +42,7 @@ export async function CompanyShell({
       fiscalYearNo={books ? fiscalYearNo : null}
       pendingCount={pendingCount}
       features={{
+        customers: customers && !!user && user.state !== "unregistered" && canHandleCustomers(user),
         invoicing,
         books,
         attendance: attendance && !viewer,

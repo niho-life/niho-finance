@@ -52,6 +52,11 @@ export const customers: Feature = {
     ]);
     return { customers: tasks + deals };
   },
+  async backupDenial(db, user) {
+    if (canHandleCustomers(user) || !(await db.customer.findFirst({ select: { id: true } })))
+      return null;
+    return "全データの控えには顧客を扱う権限が必要です";
+  },
   async *actions(db, today, options) {
     const id = options.customerActorId;
     if (!id || !(await enabled(db))) return;
