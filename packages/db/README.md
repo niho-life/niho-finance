@@ -101,5 +101,5 @@ npm run test:db     # DB のテスト（test/**/*.db.test.ts）
 ## 接続先の決まり
 
 - `src/env.ts` の `loadRootEnv()` が、リポジトリ直下の `.env` をプロセスごとに 1 回読みます。すでにある環境変数が優先です（CI、テストが子プロセスに渡すテスト用 DB の URL など）。
-- 例外は `DATABASE_URL` だけです。環境の値が `niho_finance` / `niho_finance_*` 以外の DB を指していて `.env` の値がこのリポジトリの DB なら、`.env` の値に置き換えて警告を出します（シェルが別プロジェクトの `DATABASE_URL` を export している環境の罠を避けるため）。
-- `prisma.config.ts`（`migrate` / `db` / `studio`）と `createPrismaClient()` は、DB 名が `niho_finance` か `niho_finance_*` でなければエラーにします。別プロジェクトの DB に migration やテストを流さないためです。
+- 例外は `DATABASE_URL` だけです。環境の値が `niho_finance` / `niho_finance_*` および `NIHO_FINANCE_DATABASE_NAME` で指定した DB 以外を指していて `.env` の値がこのリポジトリの DB なら、`.env` の値に置き換えて警告を出します（シェルが別プロジェクトの `DATABASE_URL` を export している環境の罠を避けるため）。
+- `prisma.config.ts`（`migrate` / `db` / `studio`）と `createPrismaClient()` は、DB 名が `niho_finance` か `niho_finance_*`、または `NIHO_FINANCE_DATABASE_NAME` と完全に一致する名前でなければエラーにします。別プロジェクトの DB に migration やテストを流さないためです。

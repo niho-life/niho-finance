@@ -19,7 +19,7 @@ const optionalText = z.preprocess(unsetIfBlank, z.string().optional());
 
 const environmentSchema = z.object({
   NIHO_FINANCE_ENV: z.enum(["local", "prod"]).default("local"),
-  /** The Cloud Run service: `jobs` runs `/api/jobs/*`; on `web` (the screens) they answer 404. */
+  /** The Cloud Run service: `jobs` runs `/api/jobs/*`; on `web` they answer 404 except for opt-in self-hosted tick. */
   NIHO_FINANCE_SERVICE: z.preprocess(unsetIfBlank, z.enum(["web", "jobs"]).default("web")),
   /** Audience of the IAP signed header (`/projects/<number>/locations/<region>/services/<name>`). */
   NIHO_FINANCE_IAP_AUDIENCE: optionalText,

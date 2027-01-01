@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { inspect } from "./build.ts";
 import { entries, root, selectedFeatures } from "./entries.ts";
+import { externalHosts } from "./hosts.ts";
 import { registries } from "./graph.ts";
 import { pruneLock } from "./lock.ts";
 import { registry, selectTests, sampleDirs } from "./sources.ts";
@@ -126,4 +127,19 @@ void test("samples depend on the available reads", () => {
     "apps/web/samples/own",
     "apps/web/samples/own-employees",
   ]);
+});
+
+void test("collects URL hosts, document links and literal service names", () => {
+  const source = [
+    'fetch("https://api.example.org:8443/path")',
+    '<a href="https://docs.example.net/start"/>',
+    'const host = "smtp.example.org"',
+    "const issuer = /^https:\\/\\/login\\.example\\.org\\//",
+    "// https://comment.example.org",
+    'const demo = "http://localhost"',
+  ].join("\n");
+  assert.deepEqual(
+    [...externalHosts(source)],
+    ["api.example.org", "docs.example.net", "smtp.example.org", "login.example.org"],
+  );
 });

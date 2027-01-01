@@ -14,7 +14,7 @@ import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
-import { sendWebhook, webhookUrl } from "@/lib/jobs/webhook-transport";
+import { sendWebhook, webhookTarget } from "@/lib/jobs/webhook-transport";
 
 type Command = { type: "save"; form: FormData } | { type: "rotate" | "remove" | "test" | "retry" };
 
@@ -32,10 +32,13 @@ export async function webhookAction(
     switch (command.type) {
       case "save": {
         const value = command.form.get("url");
-        const url = typeof value === "string" && value.length <= 2048 && webhookUrl(value.trim());
-        if (!url) throw new SettingsError("送信先のURLを確認してください", { field: "url" });
+        const target =
+          typeof value === "string" &&
+          value.length <= 2048 &&
+          (await webhookTarget(value.trim()).catch(() => null));
+        if (!target) throw new SettingsError("送信先のURLを確認してください", { field: "url" });
         const input = {
-          url: url.href,
+          url: target.url.href,
           names: command.form.getAll("names").map(String),
           enabled: command.form.get("enabled") === "on",
         };

@@ -1,6 +1,6 @@
 {
   "name": "niho-finance",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "NIHO finance: double-entry ledger, imports and reports for a small company",
   "workspaces": [
@@ -17,6 +17,7 @@
     "own:migrate": "node --import tsx packages/db/scripts/own-migrate.mjs",
     "check": "npm run typecheck && npm run lint && npm run test:unit",
     "features:build": "node --import tsx scripts/features/build.ts",
+    "features:image": "node scripts/features/image.mjs",
     "features:verify": "node --import tsx scripts/features/verify.ts",
     "features:check": "node --import tsx --test scripts/features/*.test.ts scripts/features/*.test.mjs && node --import tsx scripts/features/check.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",

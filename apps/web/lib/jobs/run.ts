@@ -6,7 +6,7 @@ import { verifyJobRequest } from "./auth";
 
 /*
  * The entry of every job route (`/api/jobs/<name>`, called by Cloud Scheduler; docs/ops/deploy.md
- * §6). Jobs exist only on the jobs service (`NIHO_FINANCE_SERVICE=jobs`): the web service answers
+ * §6). On Cloud Run only the jobs service (`NIHO_FINANCE_SERVICE=jobs`) runs jobs. The web service answers
  * 404. Who may call is checked twice: Cloud Run IAM (`roles/run.invoker` for the scheduler's service
  * account only), then the scheduler's OIDC token (`verifyJobRequest`, 12-imports §5; locally the
  * `NIHO_FINANCE_JOB_TOKEN` bearer).
@@ -34,6 +34,17 @@ const NO_STORE = { "cache-control": "no-store" } as const;
 /** Whether this is the jobs service (`NIHO_FINANCE_SERVICE=jobs`); the screens have no jobs. */
 export function isJobsService(): boolean {
   return appEnv().NIHO_FINANCE_SERVICE === "jobs";
+}
+
+/** Only the self-hosted scheduler calls tick on the same server as the screens. */
+export function canRunTick(): boolean {
+  return (
+    isJobsService() ||
+    (process.env.NIHO_FINANCE_SELF_HOSTED_TICK === "1" &&
+      !process.env.K_SERVICE &&
+      !process.env.NIHO_FINANCE_JOB_AUDIENCE?.trim() &&
+      !process.env.NIHO_FINANCE_JOB_SERVICE_ACCOUNT?.trim())
+  );
 }
 
 /** The 404 of a job route on the web service. */
