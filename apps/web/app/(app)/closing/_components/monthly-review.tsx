@@ -203,7 +203,7 @@ export async function MonthlyReview({
                                     : reviewHref(month, item.key)
                               }
                               aria-current={item.key === check ? "page" : undefined}
-                              className="underline underline-offset-4"
+                              className="hit-target underline underline-offset-4"
                             >
                               {item.key === "statementGaps" ? (
                                 `明細の取り込み ${item.count} 口座`
