@@ -24,6 +24,7 @@ import Actions from "@/app/(app)/actions/page";
 import Settings from "@/app/(app)/settings/page";
 import More from "@/app/(app)/more/page";
 import { loadFeatureRows } from "@/app/(app)/settings/features/rows";
+import { runScheduledTick } from "@/lib/jobs/tick";
 import { type PrismaClient } from "@niho-finance/db";
 
 vi.mock("@/lib/data", () => ({
@@ -76,8 +77,14 @@ vi.mock("@/lib/actions", () => ({
     ],
   }),
 }));
+vi.mock("@/lib/jobs/backup-export", () => ({
+  backupExportJob: () => Promise.resolve({ tables: 1 }),
+}));
 vi.mock("@niho-finance/db", async (original) => ({
   ...(await original<object>()),
+  getPrismaClient: () => ({}),
+  hasWebhooks: () => Promise.resolve(false),
+  claimScheduledJobSlot: (_db: unknown, route: string) => Promise.resolve(route === "backup"),
   getCompany: () => ({ name: "例" }),
   getChatSettings: () => ({}),
   countActiveIntegrations: () => 0,
@@ -133,4 +140,15 @@ it("要対応は勤怠の行を共通の表示で開く", async () => {
   expect(html).toContain("勤怠修正の承認待ち");
   expect(html).toContain("/me/attendance/corrections/example");
   expect(html).not.toMatch(/証憑を預ける|明細を取り込む|請求・入金|支払/);
+});
+
+it("帳簿が無くても毎日の控えを取る", async () => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  const response = await runScheduledTick("jobs@example.invalid", new Date("2026-01-01T18:00:00Z"));
+  const { ok, jobs } = (await response.json()) as { ok: boolean; jobs: { route: string }[] };
+  expect(ok).toBe(true);
+  expect(jobs.find(({ route }) => route === "backup")).toMatchObject({
+    ok: true,
+    summary: { tables: 1 },
+  });
 });
