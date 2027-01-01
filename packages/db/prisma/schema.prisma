@@ -809,7 +809,7 @@ model ServiceContract {
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partner          Partner               @relation(fields: [partnerId], references: [id])
-  contractDocument Document?             @relation("ServiceContractEvidence", fields: [contractDocumentId], references: [id])
+  contractDocument Document?             @relation("ServiceContractEvidence", fields: [contractDocumentId], references: [id], onDelete: Restrict)
   renewedFrom      ServiceContract?      @relation("ServiceContractRenewal", fields: [renewedFromId], references: [id], onDelete: Restrict)
   renewedAs        ServiceContract[]     @relation("ServiceContractRenewal")
   notices          ContractNotice[]
