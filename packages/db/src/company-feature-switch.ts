@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { cancelChatQueue } from "./chat";
-import { COMPANY_FEATURES, featureColumns, type CompanyFeatureKey } from "./company-features";
+import {
+  COMPANY_FEATURES,
+  enabledFeatures,
+  featureColumns,
+  requiredFeature,
+  type CompanyFeatureKey,
+} from "./company-features";
 import { SettingsError } from "./errors";
 import { features } from "./features";
 import { lockSettings, runInTransaction } from "./transaction";
@@ -23,12 +29,9 @@ export function setCompanyFeature(
       select: { id: true, ...featureColumns },
     });
     if (!before) throw new SettingsError("会社の情報を登録してください");
-    const required =
-      "requires" in feature
-        ? COMPANY_FEATURES.find((item) => item.key === feature.requires)
-        : undefined;
-    if (value && required && !before[required.column]) {
-      throw new SettingsError("先に経費の申請をオンにしてください");
+    const required = requiredFeature(feature);
+    if (value && required && !enabledFeatures(before)[required.key]) {
+      throw new SettingsError(`先に${required.label}をオンにしてください`);
     }
     if (before[feature.column] === value) return;
     if (key === "chatNotifications" && !value) await cancelChatQueue(tx, before.id);

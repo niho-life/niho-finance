@@ -5,6 +5,13 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import {
+  entranceUrls,
+  featureEntrances,
+  matchesEntrance,
+  pageLinks,
+  retainedLink,
+} from "./feature-entrances";
 import { actors, prepareSmokeFixtures, turnFeaturesOff } from "./smoke-fixtures";
 
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
@@ -212,6 +219,21 @@ async function verifyRole(
   child.stdout.on("data", capture);
   child.stderr.on("data", capture);
   const failures: string[] = [];
+  const seen = new Set<string>();
+  const entrances = Object.entries(featureEntrances).flatMap(([key, row]) =>
+    [...entranceUrls(row)].map((href) => ({ key, href, row })),
+  );
+
+  function checkLinks(path: string, html: string) {
+    for (const link of pageLinks(html)) {
+      for (const { key, href, row } of entrances) {
+        if (!matchesEntrance(link, href)) continue;
+        if (featuresOff && retainedLink(row, href, path)) continue;
+        if (featuresOff) throw new Error(`${path}: ${key} がオフでも ${link} が表示されました`);
+        seen.add(href);
+      }
+    }
+  }
 
   async function checkRoute([pattern, url]: [string, string]) {
     try {
@@ -219,9 +241,12 @@ async function verifyRole(
       const denied = status === 403 || html.includes(refusal);
       // A screen of a feature that is off may move, or not be found: it only must not fail.
       if (featuresOff && status === 404) return;
+      // ログインの方式を選ばない環境では、ログインの画面を出さない。
+      if (pattern === "/sign-in" && status === 404) return;
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
         throw new Error(`描画エラー (HTTP ${status})`);
       }
+      if (status === 200 && !denied) checkLinks(path, html);
       if (featuresOff) return;
       if (shouldRefuse(role, pattern)) {
         if (!denied) throw new Error(`権限で拒否されませんでした (HTTP ${status}, ${path})`);
@@ -249,6 +274,17 @@ async function verifyRole(
     child.kill();
     await stopped;
   }
+  if (!featuresOff) {
+    for (const { href, row } of entrances) {
+      if (row.menus?.includes(href)) continue;
+      // 代理申請は管理者、本人の申請・勤怠・休暇は従業員で確認する。
+      const expectedRole =
+        row.personal === href || row.personalActions?.includes(href) ? "employee" : "owner";
+      if (role === expectedRole && !seen.has(href)) {
+        failures.push(`${role} の画面に入口が見つかりません: ${href}`);
+      }
+    }
+  }
   const label = featuresOff ? `${role}（機能オフ）` : role;
   console.log(`${label}: ${routes.length} 画面、${failures.length} 件の失敗`);
   if (failures.length) console.error(failures.sort().join("\n") + "\n" + log);
@@ -268,7 +304,12 @@ async function smoke() {
       "/sales/receipts/new": `?entry=${fixtures.sale}`,
       "/me/issue-requests/new": "?type=quote",
     };
-    const canonical = ["/books?tab=reports", "/closing?tab=year-end"];
+    const canonical = [
+      "/books?tab=reports",
+      "/closing?tab=year-end",
+      "/expenses?queue=claims",
+      "/sales?type=receipt",
+    ];
     console.log(
       `静的 ${patterns.length - patterns.filter((route) => route.includes("[")).length}、動的 ${patterns.filter((route) => route.includes("[")).length}、表示タブ ${canonical.length}`,
     );

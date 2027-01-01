@@ -12,12 +12,7 @@ export async function CashflowViewTabs({
   view: "actual" | "plan" | "budget";
 }) {
   const { planning } = await loadCompanyFeatures();
-  const views = [
-    { value: "actual", label: "実績と予定" },
-    { value: "plan", label: "計画" },
-    { value: "budget", label: "予実" },
-  ] as const;
-  const tabs = views.filter(({ value }) => planning || value === "actual" || value === view);
+  const tabs = cashflowViews(view, planning);
   if (tabs.length === 1) return null;
   return (
     <ReportSwitch
@@ -29,4 +24,13 @@ export async function CashflowViewTabs({
       }))}
     />
   );
+}
+
+export function cashflowViews(view: "actual" | "plan" | "budget", planning: boolean) {
+  const views = [
+    { value: "actual", label: "実績と予定" },
+    { value: "plan", label: "計画" },
+    { value: "budget", label: "予実" },
+  ] as const;
+  return views.filter(({ value }) => planning || value === "actual" || value === view);
 }

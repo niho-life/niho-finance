@@ -19,12 +19,7 @@ export async function PayrollHeader({
     payrollVisibility(),
     loadCompanyFeatures(),
   ]);
-  const showPayroll = features.payroll && payrollDetail;
-  const sections = [
-    ...(features.attendance ? [{ key: "attendance", href: "/attendance", label: "勤怠" }] : []),
-    ...(features.paidLeave ? [{ key: "leave", href: "/leave", label: "休暇" }] : []),
-    ...(showPayroll ? SECTIONS : []),
-  ];
+  const { sections, showPayroll } = payrollSections(features, payrollDetail);
   if (sections.length < 2) return <PageHeader {...header} />;
 
   return (
@@ -56,4 +51,17 @@ export async function PayrollHeader({
       </nav>
     </>
   );
+}
+
+export function payrollSections(
+  features: { attendance: boolean; paidLeave: boolean; payroll: boolean },
+  payrollDetail: boolean,
+) {
+  const showPayroll = features.payroll && payrollDetail;
+  const sections = [
+    ...(features.attendance ? [{ key: "attendance", href: "/attendance", label: "勤怠" }] : []),
+    ...(features.paidLeave ? [{ key: "leave", href: "/leave", label: "休暇" }] : []),
+    ...(showPayroll ? SECTIONS : []),
+  ];
+  return { sections, showPayroll };
 }

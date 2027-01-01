@@ -21,7 +21,7 @@ import { currentUser, payrollVisibility } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, formatDate, formatPeriod } from "@/lib/format";
 import { CHAT_SERVICES } from "./chat/services";
-import { FEATURE_TEXT } from "./features/rows";
+import { featureSettings } from "./feature-settings";
 
 export const metadata: Metadata = { title: "設定" };
 
@@ -76,19 +76,18 @@ export default async function SettingsPage() {
   ]);
   const { counts, fiscalYear } = summary;
   const off = COMPANY_FEATURES.filter(({ key }) => !features[key]);
+  const visible = featureSettings(features, user.state !== "unregistered" && user.role === "owner");
   const sections: Section[] = [
     {
       label: "使う機能",
       href: "/settings/features",
-      summary: off.length
-        ? `オフ: ${off.map(({ key }) => FEATURE_TEXT[key].label).join("、")}`
-        : "すべてオン",
+      summary: off.length ? `オフ: ${off.map(({ label }) => label).join("、")}` : "すべてオン",
     },
-    ...(features.chatNotifications && user.state !== "unregistered" && user.role === "owner"
+    ...(visible.chatNotifications
       ? [
           {
             label: "チャットへの通知",
-            href: "/settings/chat",
+            href: visible.chatNotifications,
             summary: chat.stopped
               ? "停止中"
               : chat.destination
@@ -97,11 +96,11 @@ export default async function SettingsPage() {
           },
         ]
       : []),
-    ...(features.externalApi && user.state !== "unregistered" && user.role === "owner"
+    ...(visible.externalApi
       ? [
           {
             label: "連携",
-            href: "/settings/integrations",
+            href: visible.externalApi,
             summary: integrationCount > 0 ? `利用中 ${integrationCount} 件` : "未登録",
           },
         ]
@@ -116,11 +115,11 @@ export default async function SettingsPage() {
     },
     { label: "勘定科目", href: "/settings/accounts", summary: String(counts.accounts) },
     { label: "税区分", href: "/settings/tax-categories", summary: String(counts.taxCategories) },
-    ...(features.preapproval
+    ...(visible.preapproval
       ? [
           {
             label: "申請",
-            href: "/settings/requests",
+            href: visible.preapproval,
             summary:
               preapproval.threshold === null
                 ? "事前申請を求める金額は未設定"
@@ -128,11 +127,11 @@ export default async function SettingsPage() {
           },
         ]
       : []),
-    ...(features.expenseRequests
+    ...(visible.expenseRequests
       ? [
           {
             label: "経費の種類",
-            href: "/settings/expense-items",
+            href: visible.expenseRequests,
             summary: `${expenseTypes} 種類`,
           },
         ]
