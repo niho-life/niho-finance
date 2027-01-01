@@ -42,7 +42,11 @@ export default async function CustomersPage({ searchParams }: Query) {
   return (
     <>
       <CustomerHeader current="list" context={context} />
-      <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
+      <form
+        key={customerUrl("", { q, assigneeId, kind })}
+        method="get"
+        className="mb-4 flex flex-wrap items-end gap-3"
+      >
         <FormField label="検索" htmlFor="search">
           <Input type="search" id="search" name="q" defaultValue={q} />
         </FormField>
