@@ -149,7 +149,8 @@ describe("監査から変化へ", () => {
       after: { ...paid, remaining: 0n, amount: 100n },
     });
     expect(execute).toHaveBeenCalledTimes(1);
-    const [, logs, changes] = execute.mock.calls[0] as [unknown, string, string];
+    const [, at, logs, changes] = execute.mock.calls[0] as [unknown, Date, string, string];
+    expect(at).toBeInstanceOf(Date);
     expect(JSON.parse(logs)).toMatchObject([
       { before: { remaining: "100" }, after: { remaining: "0", amount: "100" } },
     ]);
