@@ -91,9 +91,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
   });
   if (automation.failed) await queueChatFailure(prisma, "invoices:" + today);
   const { created, updated, removed } = await runInTransaction(prisma, async (tx) => {
-    const result = books
-      ? await syncCalendarItems(tx, { actor: JOB_ACTOR })
-      : { created: 0, updated: 0, removed: 0 };
+    const result = await syncCalendarItems(tx, { actor: JOB_ACTOR });
     await queueChatDeadlines(tx, today);
     return result;
   });
