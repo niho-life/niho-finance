@@ -30,7 +30,7 @@ it("毎日の控えは状態の場所がある場合だけ表示する", async (
   const html = await show();
   expect(html).toContain("2027/01/01 10:00");
   expect(html).toContain("書き込み権限がありません");
-  expect(html).toContain("このサーバーから消せる設定です");
+  expect(html).toContain("このサーバーから消すか差し替えられる設定です");
   expect(html).toContain("復元の鍵が未確認です");
   expect(html).not.toContain("復元の鍵がサーバーに残っています");
   writeFileSync(
@@ -49,7 +49,7 @@ it("毎日の控えは状態の場所がある場合だけ表示する", async (
   const confirmed = await show();
   expect(confirmed).toContain("復元の鍵がサーバーに残っています");
   expect(confirmed).not.toContain("未確認");
-  expect(confirmed).not.toContain("消せる設定");
+  expect(confirmed).not.toContain("差し替えられる設定");
   expect(html).not.toContain("example");
   writeFileSync(join(dir, "local.json"), "{");
   writeFileSync(join(dir, "offsite.json"), JSON.stringify({ since: "bad" }));

@@ -68,6 +68,7 @@ export class Storage {
   private readonly client: AwsClient;
   private readonly base: string;
   private readonly prefix: string;
+  private readonly listing: string;
 
   constructor(
     prefix: string,
@@ -77,6 +78,7 @@ export class Storage {
     const { base, domain, ...credentials } = settings(prefix, storage);
     this.base = base;
     this.prefix = domain + "/";
+    this.listing = "?list-type=2&prefix=" + encodeURIComponent(this.prefix);
     this.client = new AwsClient({ ...credentials, service: "s3", retries: 0 });
   }
 
@@ -121,17 +123,24 @@ export class Storage {
     const first = await this.call("PUT", key, "", body);
     const version = first.headers.get("x-amz-version-id");
     await first.body?.cancel();
-    const probe = async (method: string, query: string, data?: Uint8Array<ArrayBuffer>) => {
-      const result = await this.call(method, key, query, data, true);
+    const probe = async (
+      method: string,
+      query = "",
+      target = key,
+      data?: Uint8Array<ArrayBuffer>,
+    ) => {
+      const result = await this.call(method, target, query, data, true);
       await result.body?.cancel();
       return result.ok;
     };
-    const overwrite = !version && (await probe("PUT", "", body));
+    const overwrite = !version && (await probe("PUT", "", key, body));
+    // Versions keep the original, but a listed name can be hidden under a new version.
+    const list = Boolean(version) && (await probe("GET", this.listing + "&max-keys=1", ""));
     const remove = await probe(
       "DELETE",
       version ? "?versionId=" + encodeURIComponent(version) : "",
     );
-    return { overwrite, remove };
+    return { overwrite, list, remove };
   }
 
   async put(key: string, stream: ReadableStream<Uint8Array>) {
@@ -187,13 +196,11 @@ export class Storage {
   }
 
   async select(requested?: string) {
-    const groups = new Map<string, Map<Kind, { key: string; time: number }>>();
+    const groups = new Map<string, Map<Kind, { key: string; time: number }[]>>();
     let token = "";
     do {
       const query =
-        "?list-type=2&prefix=" +
-        encodeURIComponent(this.prefix) +
-        (token ? "&continuation-token=" + encodeURIComponent(token) : "");
+        this.listing + (token ? "&continuation-token=" + encodeURIComponent(token) : "");
       const xml = await (await this.call("GET", "", query)).text();
       if (!/<ListBucketResult\b/.test(xml)) throw new Failed("unreachable");
       for (const [, item] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
@@ -207,10 +214,8 @@ export class Storage {
         const kind = match[2] as Kind;
         const time = Date.parse(field(item!, "LastModified"));
         if (!Number.isFinite(time)) throw new Failed("unreachable");
-        const group = groups.get(name) ?? new Map<Kind, { key: string; time: number }>();
-        const previous = group.get(kind);
-        // Resent copies are equal, and the first one cannot be forged later with the server's key.
-        if (!previous || time < previous.time) group.set(kind, { key, time });
+        const group = groups.get(name) ?? new Map<Kind, { key: string; time: number }[]>();
+        group.set(kind, [...(group.get(kind) ?? []), { key, time }]);
         groups.set(name, group);
       }
       const next = /<IsTruncated>\s*true\s*<\/IsTruncated>/.test(xml)
@@ -224,15 +229,19 @@ export class Storage {
       .sort()
       .at(-1);
     if (!name) throw new Notice("控えが見つかりません");
-    return { name, group: groups.get(name)! };
+    const group = groups.get(name)!;
+    // Resent copies are equal, and the first one cannot be forged later with the server's key.
+    for (const copies of group.values()) copies.sort((a, b) => a.time - b.time);
+    return { name, group };
   }
 
-  async get(key: string) {
+  async get(key: string, stop: AbortSignal) {
     const controller = new AbortController();
     const expire = () => controller.abort(new Failed("unreachable"));
     let timer = setTimeout(expire, 120_000);
-    const response = await this.call("GET", key, "", undefined, false, controller.signal).finally(
-      () => clearTimeout(timer),
+    const signal = AbortSignal.any([controller.signal, stop]);
+    const response = await this.call("GET", key, "", undefined, false, signal).finally(() =>
+      clearTimeout(timer),
     );
     if (!response.body) throw new Failed("unreachable");
     const reader = response.body.getReader();

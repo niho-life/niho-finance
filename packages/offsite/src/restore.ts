@@ -25,6 +25,21 @@ export async function restore(store: Storage, identity: string, dirs: Paths, req
   } catch {
     throw new Notice(wrongKey);
   }
+  const open = async (copies: { key: string }[]) => {
+    for (const { key } of copies) {
+      const stop = new AbortController();
+      const stream = await store.get(key, stop.signal);
+      try {
+        return await age.decrypt(stream);
+      } catch (error) {
+        stop.abort();
+        // A copy sent before the key was made again.
+        if (!(error instanceof Error && error.message.startsWith("no identity matched")))
+          throw error;
+      }
+    }
+    throw new Notice(wrongKey);
+  };
   const env = dirs.project + "/.env";
   const files = new Map<Kind, string>([["files", dirs.backups + "/" + name + ".files"]]);
   if (!existsSync(env)) files.set("env", env);
@@ -37,17 +52,13 @@ export async function restore(store: Storage, identity: string, dirs: Paths, req
   try {
     for (const [kind, target] of files) {
       if (existsSync(target)) throw new Notice("同じ名前の控えがあります");
-      const item = group.get(kind);
-      if (!item) throw new Notice("控えが見つかりません");
-      const stream = await store.get(item.key);
+      const copies = group.get(kind);
+      if (!copies) throw new Notice("控えが見つかりません");
       const path = target === env ? envTemp : temporary + "/" + kind;
       try {
-        const plain = await age.decrypt(stream);
-        await pipeline(plain, createWriteStream(path, { mode: 0o600, flags: "wx" }));
+        await pipeline(await open(copies), createWriteStream(path, { mode: 0o600, flags: "wx" }));
       } catch (error) {
-        if (error instanceof Error && error.message.startsWith("no identity matched"))
-          throw new Notice(wrongKey);
-        if (error instanceof Failed) throw error;
+        if (error instanceof Failed || error instanceof Notice) throw error;
         throw new Failed("backup");
       }
       staged.set(target, path);

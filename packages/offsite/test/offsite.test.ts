@@ -109,7 +109,7 @@ it("times out a stalled GET but allows a longer download with progress", async (
   );
   vi.useFakeTimers();
   try {
-    const reader = (await store.get("example")).getReader();
+    const reader = (await store.get("example", new AbortController().signal)).getReader();
     for (let i = 0; i < 3; i++) {
       const next = reader.read();
       await vi.advanceTimersByTimeAsync(60000);
@@ -153,6 +153,33 @@ it("warns before accepting overwrite and deletion and leaves settings untouched 
   expect(read(key())).not.toContain(args.at(-3));
   await expect(run("fetch", ["--yes"])).rejects.toThrow("settings");
   await expect(run("setup", ["--recipient", "example"])).rejects.toThrow();
+});
+
+it("warns when a versioned store lists its names to the server", async () => {
+  mock.listable = true;
+  await run("setup", args);
+  expect(log).toContain("一覧の権限を外してください");
+  expect(status().protected).toBe(false);
+});
+
+it("restores the copy that the given key opens after the key was made again", async () => {
+  const keys: string[] = [];
+  snapshot();
+  for (const time of ["2027-01-02T00:00:00Z", "2027-01-02T01:00:00Z"]) {
+    await run("setup", args);
+    await send();
+    for (const object of mock.objects.keys())
+      if (!mock.modified.has(object)) mock.modified.set(object, time);
+    keys.push(identity());
+    await run("setup", ["--off"]);
+    rmSync(key());
+  }
+  expect(keys[0]).not.toBe(keys[1]);
+  for (const line of keys) {
+    rmSync(dirs.backups, { recursive: true });
+    await run("fetch", args.slice(1), domain + "\n" + line + "\n");
+    expect(read(dirs.backups + "/" + name)).toBe("example");
+  }
 });
 
 it("requires a new check after a probe error", async () => {
@@ -267,7 +294,8 @@ it("encrypts the newest complete set, restores both sizes and skips existing set
   expect(env()).toContain('OTHER="a b" # keep');
   expect(parseEnv(env()).COMPOSE_PROFILES).toBe("other,offsite");
   expect(mock.calls[0]).toMatch(/^PUT example.test\/setup-check\.[a-z0-9]+\.age$/);
-  expect(mock.calls[1]).toBe(mock.calls[0]!.replace("PUT", "DELETE") + "?versionId=one%2Btwo");
+  expect(mock.calls[1]).toContain("list-type=2");
+  expect(mock.calls[2]).toBe(mock.calls[0]!.replace("PUT", "DELETE") + "?versionId=one%2Btwo");
   expect(status()).toMatchObject({ protected: true, keyConfirmed: false });
   const key = root + "/" + keyFile;
   const identity = read(key);
@@ -395,7 +423,7 @@ it("rejects unsafe endpoints and records missing settings without requests", asy
   writeFileSync(root + "/.env", original + "COMPOSE_PROFILES=offsite\n");
   await send();
   expect(status().failure).toBe("settings");
-  expect(mock.calls).toHaveLength(2);
+  expect(mock.calls).toHaveLength(3);
 });
 
 it("keeps the last failure time during the wait and reports a missing companion", async () => {
@@ -403,7 +431,7 @@ it("keeps the last failure time during the wait and reports a missing companion"
   writeFileSync(dirs.backups + "/" + name, "example");
   await send();
   expect(status().failure).toBe("backup");
-  expect(mock.calls).toHaveLength(2);
+  expect(mock.calls).toHaveLength(3);
   rmSync(root + "/.env");
   rmSync(root + "/" + keyFile);
   const failedAt = status().failedAt;

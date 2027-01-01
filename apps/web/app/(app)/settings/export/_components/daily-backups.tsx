@@ -28,7 +28,7 @@ export function DailyBackups({ status }: { status: Status }) {
         <dd>
           {outside ? lastTime(outside) : "未設定"}
           {details?.failure && <p>送信に失敗しました。{reasons[details.failure]}</p>}
-          {details && !details.protected && <p>このサーバーから消せる設定です</p>}
+          {details && !details.protected && <p>このサーバーから消すか差し替えられる設定です</p>}
           {details && !details.keyConfirmed && <p>復元の鍵が未確認です</p>}
           {details?.keyConfirmed && details.keyOnServer && <p>復元の鍵がサーバーに残っています</p>}
         </dd>

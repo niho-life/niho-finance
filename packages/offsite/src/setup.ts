@@ -218,10 +218,11 @@ export async function configure(
       if (error instanceof Failed && error.reason === "denied") throw error;
       throw new Notice("置き場を確認できません。もう一度実行してください");
     });
-    const protectedBackup = !result.remove && !result.overwrite;
+    const protectedBackup = !result.remove && !result.overwrite && !result.list;
     if (protectedBackup) print("このサーバーからは消せない設定です");
     else {
       if (result.overwrite) print("上書きで控えを失います");
+      if (result.list) print("控えの一覧を読める鍵です。一覧の権限を外してください");
       if (result.remove) print("このサーバーから控えを消せます");
       if (!values.yes && (await ask("このまま使いますか（yes / no）", "no")) !== "yes") return;
     }

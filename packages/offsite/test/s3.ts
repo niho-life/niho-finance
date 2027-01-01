@@ -20,6 +20,7 @@ export function s3(mode: "locked" | "overwrite" | "conflict" | "abortDenied" = "
     failPart: false,
     failCompletion: false,
     probeStatus: 200,
+    listable: false,
     lost: "",
     modified: new Map<string, string>(),
   };
@@ -72,6 +73,8 @@ export function s3(mode: "locked" | "overwrite" | "conflict" | "abortDenied" = "
         return void res.destroy();
       }
       res.end();
+    } else if (query.has("max-keys") && !mock.listable) {
+      res.writeHead(403).end();
     } else if (query.get("list-type") === "2") {
       const keys = [...objects.keys()].filter((k) => k.startsWith(query.get("prefix")!));
       const next = query.get("continuation-token") === "next+page";
@@ -115,6 +118,7 @@ export function s3(mode: "locked" | "overwrite" | "conflict" | "abortDenied" = "
           signal: input.signal,
           createConnection() {
             const [client, socket] = duplexPair();
+            socket.on("close", () => client.destroy());
             server.emit("connection", socket);
             return client;
           },
