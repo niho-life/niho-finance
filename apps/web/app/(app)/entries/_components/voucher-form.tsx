@@ -72,6 +72,7 @@ export interface VoucherLineDraft {
   taxChosen?: boolean;
   /** 税区分 filled from the account: another date reads the default again (02 §3). */
   taxByDefault?: boolean;
+  accountChanged?: boolean;
 }
 
 export interface VoucherDraft {
@@ -482,6 +483,7 @@ export function VoucherForm({
         if (patch.accountId !== undefined && patch.accountId !== line.accountId) {
           // A new account: its sub-accounts differ, and its defaults fill what was not chosen.
           const account = accounts.get(patch.accountId);
+          next.accountChanged = true;
           next.subAccountId = "";
           if (!next.edited.taxCategoryCode) {
             next.taxCategoryCode = accountTaxOn(patch.accountId, draft.entryDate);
@@ -563,6 +565,7 @@ export function VoucherForm({
         edited: _edited,
         taxChosen: _taxChosen,
         taxByDefault: _taxByDefault,
+        accountChanged: _accountChanged,
         ...line
       }) => line,
     ),
@@ -775,6 +778,14 @@ export function VoucherForm({
             const at = `${id}-line-${line.key}`;
             const row = index + 1;
             const subAccounts = subAccountsOf(line.accountId);
+            const defaultTax =
+              line.accountChanged && line.accountId
+                ? accountTaxOn(line.accountId, draft.entryDate)
+                : "";
+            const suggestion =
+              defaultTax && defaultTax !== line.taxCategoryCode
+                ? options.taxCategories.find((category) => category.code === defaultTax)
+                : null;
             const amount = parseYenInput(line.amount);
             let tax: string;
             try {
@@ -912,6 +923,23 @@ export function VoucherForm({
                       }}
                     />
                   </select>
+                  {suggestion ? (
+                    <div className="flex flex-wrap items-center gap-1 text-xs text-muted">
+                      科目の既定: {suggestion.name}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          changeLine(line.key, {
+                            taxCategoryCode: defaultTax,
+                            edited: { ...line.edited, taxCategoryCode: true },
+                          })
+                        }
+                      >
+                        既定にする
+                      </Button>
+                    </div>
+                  ) : null}
                   {errorText("taxCategoryCode")}
                 </div>
                 <div

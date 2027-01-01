@@ -3,6 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { WalletSheet } from "../../settings/wallets/wallets-table";
+import { WALLET_KIND_LABELS } from "@niho-finance/ledger";
+import type { ComponentProps } from "react";
 import { Select } from "@/components/ui/form";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatDate } from "@/lib/format";
@@ -68,6 +71,7 @@ function ResultsRow({
   busy,
   suggested,
   onChoose,
+  onAddWallet,
   onReview,
 }: {
   row: Row;
@@ -75,6 +79,7 @@ function ResultsRow({
   /** The wallet chosen last: files of one card usually come together. */
   suggested: string;
   onChoose: (walletId: string) => void;
+  onAddWallet: () => void;
   onReview: () => void;
 }) {
   const [chosen, setChosen] = useState<string>();
@@ -145,7 +150,9 @@ function ResultsRow({
               className="min-w-0 flex-1"
               value={walletId}
               disabled={busy}
-              onChange={(event) => setChosen(event.target.value)}
+              onChange={(event) =>
+                event.target.value === "add" ? onAddWallet() : setChosen(event.target.value)
+              }
             >
               <option value="">口座を選ぶ</option>
               {candidates.map((item) => (
@@ -153,6 +160,7 @@ function ResultsRow({
                   {item.name}
                 </option>
               ))}
+              <option value="add">口座を追加</option>
             </Select>
             <Button size="sm" disabled={busy || !walletId} onClick={() => onChoose(walletId)}>
               取り込む
@@ -170,16 +178,20 @@ function ResultsRow({
 
 export function StatementIntake({
   wallets,
+  walletOptions,
   formats,
   maxBytes,
   initial,
 }: {
   initial?: { id: string; name: string | null; mail: StatementMail } | null;
   wallets: CsvWalletOption[];
+  walletOptions: Omit<ComponentProps<typeof WalletSheet>, "onClose" | "wallet">;
   formats: CsvFormatOption[];
   maxBytes: number;
 }) {
   const router = useRouter();
+  const [adding, setAdding] = useState<Row | null>(null);
+  const [created, setCreated] = useState<CsvWalletOption[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -334,11 +346,29 @@ export function StatementIntake({
     return () => controller.abort();
   }, [initialId]);
 
+  function addWallet(wallet: Pick<CsvWalletOption, "id" | "name" | "kind">) {
+    setCreated((current) => [
+      ...current,
+      { ...wallet, kindLabel: WALLET_KIND_LABELS[wallet.kind], importer: null, config: null },
+    ]);
+    if (adding) {
+      setReview({
+        ...adding,
+        inspection: { ...adding.inspection, wallet: { id: wallet.id, name: wallet.name } },
+      });
+    }
+  }
+  const choices = [
+    ...wallets,
+    ...created.filter((item) => !wallets.some((wallet) => wallet.id === item.id)),
+  ];
   if (review?.inspection.wallet) {
     return (
       <div className="mb-8">
         <CsvImportForm
-          wallets={wallets}
+          wallets={choices}
+          walletOptions={walletOptions}
+          onCreated={addWallet}
           formats={formats}
           initialWalletId={review.inspection.wallet.id}
           file={review.file}
@@ -408,11 +438,20 @@ export function StatementIntake({
               busy={busy}
               suggested={suggested}
               onChoose={(walletId) => choose(row, walletId)}
+              onAddWallet={() => setAdding(row)}
               onReview={() => setReview(row)}
             />
           ))}
         </Table>
       )}
+      {adding ? (
+        <WalletSheet
+          {...walletOptions}
+          wallet={null}
+          onCreated={addWallet}
+          onClose={() => setAdding(null)}
+        />
+      ) : null}
     </section>
   );
 }

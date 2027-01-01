@@ -1,3 +1,4 @@
+import { actionReturn } from "@/lib/action-center-view";
 import { requirePageRole } from "@/lib/authz";
 import { listWallets, loadBonusDraft, todayInJapan } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
@@ -39,7 +40,12 @@ export default async function NewBonusRunPage({
         <PayrollHeader
           section="monthly"
           title={title}
-          back={{ href: "/payroll/bonus", label: "賞与" }}
+          back={
+            actionReturn((await searchParams).actionReturn)?.back ?? {
+              href: "/payroll/bonus",
+              label: "賞与",
+            }
+          }
         />
         <EmptyState
           title="賞与を支給する従業員がいません"
@@ -96,7 +102,12 @@ export default async function NewBonusRunPage({
         section="monthly"
         title={title}
         meta="計算して確定します"
-        back={{ href: "/payroll/bonus", label: "賞与" }}
+        back={
+          actionReturn((await searchParams).actionReturn)?.back ?? {
+            href: "/payroll/bonus",
+            label: "賞与",
+          }
+        }
       />
       <BonusForm
         payMonth={draft.payMonth}

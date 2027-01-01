@@ -1,6 +1,10 @@
 import { isNihoAppEnabled } from "@/lib/niho-app/enabled";
 import {
   MAX_CSV_FILE_BYTES,
+  listAccountOptions,
+  listSegmentOptions,
+  getCompany,
+  listFiscalYears,
   listPendingStatementMail,
   roleAtLeast,
   listImportableWallets,
@@ -12,7 +16,12 @@ import {
   type ImportableWallet,
   type ImportBatchSummary,
 } from "@niho-finance/db";
-import { formatMonthDay, WALLET_KIND_LABELS, type CalendarDate } from "@niho-finance/ledger";
+import {
+  isFoundingYear,
+  formatMonthDay,
+  WALLET_KIND_LABELS,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
@@ -20,7 +29,7 @@ import { buttonClass, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { currentUser } from "@/lib/authz";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { StatementIntake } from "./_components/statement-intake";
@@ -28,7 +37,13 @@ import { RowLink } from "./_components/row-link";
 import { StatementNoneButton } from "./_components/statement-none-button";
 import { SyncButton } from "./_components/sync-button";
 import { firstLine, importSourceLabel } from "./_lib/format";
-import { csvFormatOptions, importerLabel, isCsvFormatKey, isCsvWalletKind } from "./_lib/labels";
+import {
+  CSV_WALLET_KINDS,
+  csvFormatOptions,
+  importerLabel,
+  isCsvFormatKey,
+  isCsvWalletKind,
+} from "./_lib/labels";
 
 export const metadata: Metadata = { title: "明細の取込" };
 
@@ -348,6 +363,14 @@ export default async function ImportsPage({ searchParams }: Partial<PageProps<"/
   );
   const takesFiles = wallets.some((wallet) => isCsvWalletKind(wallet.kind));
   const batches = await listImportBatches(prisma, { limit: 20 });
+  const [accounts, segments, company, years, features] = await Promise.all([
+    listAccountOptions(prisma, { kinds: ["asset", "liability"] }),
+    listSegmentOptions(prisma),
+    getCompany(prisma),
+    listFiscalYears(prisma),
+    loadCompanyFeatures(),
+  ]);
+  const first = years[0];
 
   return (
     <>
@@ -391,6 +414,15 @@ export default async function ImportsPage({ searchParams }: Partial<PageProps<"/
           }
           maxBytes={MAX_CSV_FILE_BYTES}
           formats={csvFormatOptions()}
+          walletOptions={{
+            allowedKinds: CSV_WALLET_KINDS,
+            accounts,
+            segments,
+            books: features.books,
+            showSegments: features.segments,
+            foundedOn: first?.startDate ?? company?.foundedOn ?? null,
+            carried: !!first && !!company && !isFoundingYear(first, company.foundedOn),
+          }}
           wallets={wallets
             .filter((wallet) => isCsvWalletKind(wallet.kind))
             .map((wallet) => ({

@@ -38,6 +38,8 @@ import {
   type EntryCounterpart,
   type TaxDirection,
 } from "@niho-finance/ledger";
+import { useDraftNavigation } from "../../invoices/_components/use-draft-navigation";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -513,6 +515,7 @@ export function SimpleEntryForm({
 
   function addDetail(deduction: boolean) {
     const key = nextDetail.current++;
+    setDirty(true);
     setDetails((rows) => [
       ...rows,
       {
@@ -529,6 +532,7 @@ export function SimpleEntryForm({
 
   function changeDetail(key: number, patch: Partial<Detail>) {
     const index = details.findIndex((row) => row.key === key);
+    setDirty(true);
     setDetails((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
     settle(Object.keys(patch).map((field) => `detailLines.${index}.${field}`));
   }
@@ -579,6 +583,8 @@ export function SimpleEntryForm({
   const [flowMessage, setFlowMessage] = useState<string | null>(null);
   const guidedExpense = Boolean(guidedPayment && type === "expense");
   const [detailsOpen, setDetailsOpen] = useState(!guidedPayment);
+  const [dirty, setDirty] = useState(false);
+  const navigation = useDraftNavigation(dirty);
 
   /** Takes the errors of the corrected fields away. */
   function settle(fields: readonly string[]) {
@@ -616,7 +622,9 @@ export function SimpleEntryForm({
     by?: keyof Edited,
     stale?: string,
     keepDescription = false,
+    automatic = false,
   ) {
+    if (!automatic) setDirty(true);
     if (patch.accountId !== undefined && patch.accountId !== draft.accountId) {
       setAssetDraft({});
       setSchedule(undefined);
@@ -687,6 +695,7 @@ export function SimpleEntryForm({
       undefined,
       changeSuggestion(evidence.suggestedAccountId ?? undefined),
       touched.current.has("description"),
+      true,
     );
     if (patch.entryDate) setDateChanged(true);
   });
@@ -698,6 +707,7 @@ export function SimpleEntryForm({
   }, [lateEvidence]);
 
   async function selectEvidence(documentId: string) {
+    setDirty(true);
     if (!documentId) {
       setPendingLink(null);
       onEvidenceChange?.(null);
@@ -765,6 +775,7 @@ export function SimpleEntryForm({
       showError(saved);
       return null;
     }
+    setDirty(false);
     const loaded = await loadExpenseWaitCandidatesAction(saved.data.id);
     if (!loaded.ok || !loaded.data) {
       setFlowMessage(loaded.ok ? "待機中に保存しました" : loaded.error);
@@ -781,13 +792,10 @@ export function SimpleEntryForm({
     startTransition(async () => {
       const loaded = await persistWaitingExpense();
       if (!loaded) return;
-      setFlowMessage(
-        loaded.candidates.length
-          ? "照合できる明細があります"
-          : "仕訳はまだ作成せず、明細を待機中にしました",
-      );
-      if (!loaded.candidates.length)
+      if (!loaded.candidates.length) {
+        toast("明細待ちとして保存しました");
         router.push(nextHref ?? completedHref ?? "/actions?category=waiting");
+      } else setFlowMessage("照合できる明細があります");
     });
   }
 
@@ -899,7 +907,7 @@ export function SimpleEntryForm({
         ? "special"
         : "life";
   const assetFields = { accountId: assetAccount?.id ?? "", name: assetName, inServiceDate };
-  // 明細を待つ saves without one; a 収益・費用 line cannot be posted without (02 §1).
+  // 明細待ち saves without one; a 収益・費用 line cannot be posted without (02 §1).
   const bookedAccount = assetReview && assetKind !== "keep" ? assetAccount : entryAccount;
   const segmentRequired =
     guidedPayment?.kind !== "company" &&
@@ -1060,6 +1068,7 @@ export function SimpleEntryForm({
           showError(result);
           return;
         }
+        setDirty(false);
         toast(`${entryNo(result.data.no)} を記録し、会社明細待ちを終了しました`, {
           link: result.data.openTradeId
             ? { href: `/expenses/payables/manual/${result.data.openTradeId}`, label: "支払を開く" }
@@ -1084,6 +1093,7 @@ export function SimpleEntryForm({
         return;
       }
       setError(null);
+      setDirty(false);
       const no = entryNo(result.data.no);
       const onward = nextHref ?? completedHref;
       if (onward) {
@@ -1436,13 +1446,19 @@ export function SimpleEntryForm({
           date={draft.entryDate}
           tax={draft.taxCategoryCode}
           value={schedule}
-          onChange={setSchedule}
+          onChange={(value) => {
+            setDirty(true);
+            setSchedule(value);
+          }}
         />
       )}
       {assetReview && isCalendarDate(draft.entryDate) ? (
         <ExpenseAssetFields
           draft={assetDraft}
-          update={(patch) => setAssetDraft((current) => ({ ...current, ...patch }))}
+          update={(patch) => {
+            setDirty(true);
+            setAssetDraft((current) => ({ ...current, ...patch }));
+          }}
           kind={assetKind}
           accounts={assetAccounts}
           accountId={assetFields.accountId}
@@ -1461,6 +1477,7 @@ export function SimpleEntryForm({
 
   return (
     <form
+      onChangeCapture={() => setDirty(true)}
       onSubmit={submit}
       onKeyDown={entryFormKeyDown}
       noValidate
@@ -1694,9 +1711,10 @@ export function SimpleEntryForm({
                     size="sm"
                     variant="ghost"
                     aria-label={`${row.deduction ? "控除" : "内訳"} ${index + 2} を削除`}
-                    onClick={() =>
-                      setDetails((rows) => rows.filter((item) => item.key !== row.key))
-                    }
+                    onClick={() => {
+                      setDirty(true);
+                      setDetails((rows) => rows.filter((item) => item.key !== row.key));
+                    }}
                   >
                     削除
                   </Button>
@@ -1829,13 +1847,15 @@ export function SimpleEntryForm({
                       {candidate.description}
                     </span>
                     <span className="mt-0.5 block text-[12px] text-muted">
-                      {candidate.txnDate} · {formatYenDisplay(BigInt(candidate.amount))} 円
+                      {candidate.txnDate.replaceAll("-", "/")} ·{" "}
+                      {formatYenDisplay(BigInt(candidate.amount))} 円
                       {candidate.samePartner ? " · 取引先も一致" : ""}
                     </span>
                   </span>
                   <Button
                     size="sm"
                     disabled={pending}
+                    variant={wait.candidates.length === 1 ? "primary" : "secondary"}
                     onClick={() => matchWaitingExpense(candidate.id)}
                   >
                     この明細で記録
@@ -1860,8 +1880,13 @@ export function SimpleEntryForm({
       ) : null}
       {guidedPayment?.kind === "company" ? (
         <div className="flex justify-end border-t border-border pt-4">
-          <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
-            {pending ? "候補を確認中…" : "候補を確認"}
+          <Button
+            type="submit"
+            variant={wait?.candidates.length ? "secondary" : "primary"}
+            disabled={pending}
+            data-entry-continue=""
+          >
+            {pending ? "保存中…" : wait?.candidates.length ? "候補を更新" : "保存して明細と照合"}
           </Button>
         </div>
       ) : waitResolution ? (
@@ -1894,6 +1919,18 @@ export function SimpleEntryForm({
             : {})}
         />
       )}
+      <ConfirmDialog
+        open={navigation.destination !== null}
+        title="未保存の入力があります"
+        confirmLabel="移動する"
+        onCancel={navigation.cancelNavigation}
+        onConfirm={() => {
+          if (navigation.destination) router.push(navigation.destination);
+          navigation.cancelNavigation();
+        }}
+      >
+        <p>移動すると編集中の内容が失われます。</p>
+      </ConfirmDialog>
     </form>
   );
 }

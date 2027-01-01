@@ -134,7 +134,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
           category: "deadline",
           calendarId,
           title: "架空の申告期限",
-          href: "/closing?tab=deadlines",
+          href: `/closing?tab=deadlines#deadline-${calendarId}`,
         }),
       );
       expect(far.total).toBe(far.items.length);

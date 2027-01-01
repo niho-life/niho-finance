@@ -9,6 +9,7 @@ export * from "./tax";
 export * from "./tax-categories";
 export * from "./food-tax";
 export * from "./chart-template";
+export * from "./account-search";
 export * from "./balance";
 export * from "./reversal";
 export * from "./sequence";

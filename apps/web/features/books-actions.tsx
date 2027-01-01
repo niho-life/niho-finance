@@ -13,6 +13,8 @@ import { EvidenceReading } from "@/app/(app)/actions/evidence-reading";
 import { RuleSuggestion } from "@/app/(app)/actions/rule-suggestion";
 export async function BooksActions({
   rows,
+  completeCalendarItem,
+  reopenCalendarItem,
   query,
   viewer,
   books,
@@ -27,7 +29,7 @@ export async function BooksActions({
   const prisma = await db();
   const page = query.page;
   const statementIds = rows.flatMap((item) =>
-    item.statementId && !item.href ? [item.statementId] : [],
+    item.statementId && (!item.href || item.canRecordStatement) ? [item.statementId] : [],
   );
   const [details, suggestions] = await Promise.all([
     loadPendingStatementDetails(prisma, statementIds),
@@ -80,6 +82,8 @@ export async function BooksActions({
       <ActionList
         key={actionHref({ ...query, page })}
         rows={rows}
+        completeCalendarItem={completeCalendarItem}
+        reopenCalendarItem={reopenCalendarItem}
         statements={statements}
         options={
           options ? { ...options, entryTemplates: await loadEntryTemplates(prisma, options) } : null

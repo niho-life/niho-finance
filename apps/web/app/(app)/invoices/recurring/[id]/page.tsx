@@ -1,3 +1,4 @@
+import { actionReturn } from "@/lib/action-center-view";
 import {
   getRecurringInvoiceDetail,
   loadRecurringInvoiceHistory,
@@ -85,7 +86,12 @@ export default async function RecurringInvoiceDetailPage({
         meta={[detail.isActive ? "有効" : "停止", detail.scheduleLabel, detail.partner.name].join(
           " · ",
         )}
-        back={{ href: list ? listHref(list) : salesHref({ type: "recurring" }), label: "定期請求" }}
+        back={
+          actionReturn((await searchParams).actionReturn)?.back ?? {
+            href: list ? listHref(list) : salesHref({ type: "recurring" }),
+            label: "定期請求",
+          }
+        }
         actions={
           <>
             <ButtonLink href={`/invoices/recurring/${detail.id}/edit`} size="sm">

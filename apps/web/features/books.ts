@@ -9,6 +9,7 @@ import { BookVisibility } from "@/lib/niho-app/book-visibility";
 import { AccountingExportSettings } from "@/app/(app)/settings/export/accounting";
 import { accountingDownload } from "@/app/(app)/settings/export/download/accounting";
 import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounting";
+import { completeCalendarItemAction, reopenCalendarItemAction } from "@/app/(app)/calendar/actions";
 import { BooksActions } from "./books-actions";
 import { DepositEvidence } from "@/app/(app)/actions/deposit-evidence";
 import { booksHome } from "./books-home";
@@ -115,6 +116,8 @@ async function runHandler(
 export const books: Feature = {
   partnerBookDetails,
   actionDetails: BooksActions,
+  completeCalendarItem: completeCalendarItemAction,
+  reopenCalendarItem: reopenCalendarItemAction,
   DepositEvidence,
   nav: booksNav,
   home: ({ books, ...props }) => (books ? booksHome(props) : Promise.resolve(null)),
