@@ -9,13 +9,8 @@ import { booksSettings } from "./books-settings";
 import { booksNav } from "./books-nav";
 import { accountingSetup } from "./accounting-setup";
 import { BooksSearch } from "./books-search";
-import {
-  captureCashPlanMonthStart,
-  getCompany,
-  loadBackupSource,
-  loadCurrentFiscalYear,
-} from "@niho-finance/db";
-import { buildBackupFiles } from "@niho-finance/reports";
+import { loadCurrentFiscalYear, captureCashPlanMonthStart } from "@niho-finance/db";
+import { backupBook } from "@/lib/jobs/backup-book";
 import type { Feature } from "./types";
 import {
   booksEnabled,
@@ -124,9 +119,7 @@ export const books: Feature = {
   fiscalYearNo: async (db, today) => (await loadCurrentFiscalYear(db, today))?.no,
   Visibility: BookVisibility,
   captureCashPlanMonthStart,
-  async backupBook(tx, now) {
-    return (await getCompany(tx)) ? buildBackupFiles(await loadBackupSource(tx), { now }) : [];
-  },
+  backupBook,
   jobs: [
     "invoice-pdfs",
     "calendar",
