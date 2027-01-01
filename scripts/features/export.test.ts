@@ -27,6 +27,8 @@ void test("web entries include shared routes once and only selected pages", () =
   assert.equal(new Set(files).size, files.length);
   for (const path of [
     "api/own/[...path]/route.ts",
+    "own/[...path]/page.tsx",
+    "(app)/settings/own/page.tsx",
     "(app)/attendance/page.tsx",
     "(app)/employees/page.tsx",
     "(app)/payroll/page.tsx",

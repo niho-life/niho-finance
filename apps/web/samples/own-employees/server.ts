@@ -37,4 +37,28 @@ const list = defineOwnApi({
   }),
 });
 
-export default defineOwn({ api: [register, list] });
+const closings = defineOwnApi({
+  method: "GET",
+  path: "/closings",
+  access: "accountant",
+  input: z.strictObject({}),
+  run: async ({ sql }) => ({
+    items: await sql<{ month: string }>`
+      SELECT month FROM closings ORDER BY month DESC, change_id LIMIT 100
+    `,
+  }),
+});
+
+export default defineOwn({
+  api: [register, list, closings],
+  pages: [{ path: "/closings", title: "勤怠の締め履歴", access: "accountant", nav: true }],
+  changes: {
+    "attendance.closed": {
+      allow: [],
+      run: async ({ sql }, change) => {
+        await sql`INSERT INTO closings (change_id, month) VALUES (${change.id}, ${change.entityId})
+          ON CONFLICT (change_id) DO NOTHING`;
+      },
+    },
+  },
+});

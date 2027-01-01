@@ -9,11 +9,8 @@ export async function register() {
   if ("manifest" in entry) {
     checkContract(entry.manifest);
     if (process.env.NEXT_PHASE !== "phase-production-build") {
-      const { syncOwnChanges, getPrismaClient } = await import("@niho-finance/db");
-      await syncOwnChanges(
-        getPrismaClient(),
-        (await import("./lib/own/declaration")).declaration.changes,
-      );
+      const { registerOwnChanges } = await import("./lib/own/register");
+      await registerOwnChanges();
     }
   }
 }

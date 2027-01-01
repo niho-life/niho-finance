@@ -122,6 +122,7 @@ services:
     environment:
       <<: *app-env
       NIHO_FINANCE_SERVICE: jobs
+      OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
       NIHO_FINANCE_JOB_TOKEN: ${NIHO_FINANCE_JOB_TOKEN:-}
       NIHO_FINANCE_BACKUP_DIR: /storage/exports

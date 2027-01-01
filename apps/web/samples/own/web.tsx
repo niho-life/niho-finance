@@ -127,7 +127,7 @@ function Visits({ partnerId }: { partnerId?: string }) {
 function VisitsPage() {
   return <Visits />;
 }
-function VisitCard({ id }: CardProps) {
+export function VisitCard({ id }: CardProps) {
   return <Visits partnerId={id} />;
 }
 export default defineOwnWeb({ pages: { "/visits": VisitsPage }, cards: { partner: VisitCard } });

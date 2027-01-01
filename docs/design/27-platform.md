@@ -446,12 +446,13 @@ defineOperation({
 
 - `npm run features:build -- attendance payroll` は `dist/features/attendance-payroll/` に書き出す。名前は機能名をアルファベット順にハイフンでつなぐ。土台の入口と web の各機能の `routes` は `features:check` と共有する。画面・route・proxy・instrumentation・API サーバー・移行・控えからたどるソースを元の場所に写す。書き換えるのは機能の一覧・部品の入口・npm の二つのファイルだけ。境界検査と同じく部品の入口では名前から宣言元をたどり、書き出しでは型だけの参照も含める。入口の再公開は到達したファイルを指す宣言を名前の一覧ごと残す。
 - API は土台の変化に、選んだ機能の群を重複なく足す。帳簿・請求・経費・給与は設定を宣言する。勤怠だけなら勤怠・従業員・変化の順。従業員は給与も使う。取引先・証憑・支払予定は使う機能が宣言する。操作の順・型・OpenAPI・権限は本体の約束を保ち、連携画面も同じ権限一覧を使う。
-- CSS の import・public・フォント・JSON・Next・TypeScript・ESLint・Prettier の設定を含める。会社専用の表と API を足せるよう、own の登録・契約・入口・見本・移行を含める。全スキーマ・全移行・権限設定を共通にする。
-- 会社専用の見本は、取引先を読めるときは訪問記録、従業員を読めるときは研修記録を含める。
+- CSS の import・public・フォント・JSON・Next・TypeScript・ESLint・Prettier の設定を含める。会社専用の部分が空でも、表・移行・API・画面・ナビ・設定・変化の処理・追加の項目・カードに必要な入口と部品を含める。全スキーマ・全移行・権限設定を共通にする。
+- 項目とカードは対象の詳細画面を含むときだけ宣言できる。請求書は請求書か領収書の詳細を使う。own:check は不足する画面を示して止める。
+- 会社専用の見本は、取引先を読めるときは訪問記録、従業員を読めるときは研修記録と締め履歴を含める。訪問記録の入口は取引先の詳細画面があるときだけ項目とカードを、請求書を読めるときだけ完済後の処理を宣言する。勤怠では attendance.monthly・attendance.employees の読み取り、attendance.punch の登録、attendance.closed の受信が使える。締め履歴は変化 ID ごとに締め月を 1 行記録する。
 - 見本データは会社・利用者・従業員・設定を土台に置き、会計の初期設定を使う機能が帳簿の見本を一度だけ同じ取引内で足す。
 - 単体・DB テストは同じ探索で参照先がすべて揃うものを選ぶ。全機能の一覧や帳簿の見本を前提にするテストは先頭で必要な機能を宣言する。使う外部の部品の版を本体の lock から固定し、依存先・任意の依存・OS 別の部品も残す。LICENSE・第三者の表示・CHANGELOG.md を添える。
 - 共通の移行 SQL と schema.prisma を除き、最後に「NIHO アプリ」・NIHO のドメイン・クラウドのプロジェクト・社内名・公開リポジトリの URL を検査する。既定の表示名と著作権表示、動作に関係しないクラウドの説明は残せる。§9 に従い NIHO への問い合わせを含めない。
-- 勤怠のファイル一覧は `scripts/features/attendance.files.txt` に書き出し、`features:check` で照合する。`features:verify` は別の一時ディレクトリに写して npm ci・型・lint・単体テスト・web と API の build を順に実行する。`--offline-modules` は本体のインストール済みの部品を使う。
+- 勤怠のファイル一覧は `scripts/features/attendance.files.txt` に書き出し、`features:check` で照合する。`features:verify` は別の一時ディレクトリに写して npm ci・型・lint・単体テスト・web と API の build を順に実行する。勤怠だけの構成では続けて研修記録の見本を置き、宣言検査・型・単体テスト・web の build を実行する。`--offline-modules` は本体のインストール済みの部品を使う。
 
 #### 会社での導入と更新（#569）
 

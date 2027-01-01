@@ -39,7 +39,8 @@ export default async function SettingsPage() {
   );
   const companyName = extras.find((extra) => extra.companyName !== undefined)?.companyName;
   const title = companyName === undefined ? (await getCompany(prisma))?.name : companyName;
-  const off = availableCompanyFeatures().filter(
+  const installed = availableCompanyFeatures();
+  const off = installed.filter(
     (feature) =>
       !features[feature.key] && (features.books || requiredFeature(feature)?.key !== "books"),
   );
@@ -116,6 +117,7 @@ export default async function SettingsPage() {
       label: "記録と連携",
       sections: [
         ...base("チャットへの通知", "連携", "監査ログ"),
+        ...(installed.some((feature) => feature.key === "books") ? [] : base("会社専用の部分")),
         ...rows("records"),
         ...base("書き出しとバックアップ"),
       ],

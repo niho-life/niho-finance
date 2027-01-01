@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+// Requires features: invoicing
 import { afterEach, expect, it, vi } from "vitest";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
