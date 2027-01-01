@@ -12,8 +12,8 @@ import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import type { ActorOptions } from "./journal";
+import { idField } from "./schema-fields";
 import {
-  idField,
   normalizeUserEmail,
   userActiveSchema,
   userCreateSchema,
@@ -22,7 +22,7 @@ import {
   type UserActiveInput,
   type UserCreateInput,
   type UserUpdateInput,
-} from "./schemas";
+} from "./user-schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------

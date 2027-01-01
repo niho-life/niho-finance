@@ -1,4 +1,4 @@
-import type * as WebData from "../lib/data";
+import type * as WebData from "../lib/shell";
 import type * as Db from "@niho-finance/db";
 import type { UserAccess } from "@niho-finance/db";
 import {
@@ -49,7 +49,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
 // No IAP assertion: the actor is NIHO_FINANCE_ACTOR (local).
 vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Headers()) }));
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("@/lib/data", async (load) => ({
+vi.mock("@/lib/shell", async (load) => ({
   ...(await load<typeof WebData>()),
   requireSetupReady: vi.fn(),
 }));

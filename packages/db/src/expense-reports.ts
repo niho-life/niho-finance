@@ -28,7 +28,7 @@ import {
   transportSchema,
   type ExpenseTransport,
 } from "./expense-transport";
-import { listFiscalYears } from "./settings";
+import { listFiscalYears } from "./settings-read";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./tax-rules";

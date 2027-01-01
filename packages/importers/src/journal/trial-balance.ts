@@ -1,7 +1,7 @@
 import { sum, type Money } from "@niho-finance/ledger";
 import { cellAt, findHeaderRow, headerKey, readAmountCell } from "../csv/cells";
 import { rowFailure } from "../csv/rows";
-import { isBlankRow } from "../csv/table";
+import { isBlankRow } from "@niho-finance/ledger";
 import { readFile } from "./file";
 import { SUSPENSE_ACCOUNTS } from "./mapping";
 

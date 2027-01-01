@@ -11,7 +11,9 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
-import { db, loadActions, loadShell, requireSetupReady } from "@/lib/data";
+import { db } from "@/lib/data";
+import { loadActions } from "@/lib/actions";
+import { loadShell, requireSetupReady } from "@/lib/shell";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { FirstMonthGuide } from "./_components/first-month-guide";
 import { classifyHomeState } from "./_home/home-state";

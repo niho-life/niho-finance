@@ -29,6 +29,7 @@ jobs:
       - name: production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
       - run: npm run check
+      - run: npm run features:check
       - name: Parts run, pass their tests and rebuild outside the repository
         run: npm run parts:build && npm run parts:verify
       - name: prisma validate / format --check

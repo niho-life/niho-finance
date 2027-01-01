@@ -19,7 +19,8 @@ import { loadAssetReconciliation } from "./fixed-assets";
 import { activeJournalImport } from "./journal-import";
 import { loadOpeningBalance } from "./opening-balance";
 import { loadPriorPayPeople } from "./prior-pay";
-import { listAccounts, readPreBookTax, requireCompanyRow } from "./settings";
+import { listAccounts } from "./settings";
+import { readPreBookTax, requireCompanyRow } from "./settings-read";
 
 export const HANDOVER_STEP_KEYS = [
   "handover-journal",

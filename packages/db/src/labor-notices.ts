@@ -1,5 +1,5 @@
 import { addDays } from "@niho-finance/ledger";
-import { addMonthsClamped } from "@niho-finance/payroll";
+import { addMonthsClamped } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";

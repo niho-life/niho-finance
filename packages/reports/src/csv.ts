@@ -1,3 +1,4 @@
+import { CSV_ENCODINGS, type CsvOutputEncoding as CsvEncoding } from "@niho-finance/ledger";
 /**
  * CSV (14-reports §1): CRLF, fields quoted only when needed, UTF-8 with a BOM (Excel opens it as
  * UTF-8) or Shift_JIS (弥生). Amounts are plain integers; the caller formats dates.
@@ -5,9 +6,6 @@
 import iconv from "iconv-lite";
 
 export type CsvCell = string | number | bigint | null | undefined;
-
-export const CSV_ENCODINGS = ["utf8", "sjis"] as const;
-export type CsvEncoding = (typeof CSV_ENCODINGS)[number];
 
 export const CSV_ENCODING_LABELS: Readonly<Record<CsvEncoding, string>> = {
   utf8: "UTF-8",
@@ -43,8 +41,3 @@ export function encodeCsv(text: string, encoding: CsvEncoding): Uint8Array {
   out.set(body, UTF8_BOM.length);
   return out;
 }
-
-export const CSV_CONTENT_TYPES: Readonly<Record<CsvEncoding, string>> = {
-  utf8: "text/csv; charset=utf-8",
-  sjis: "text/csv; charset=Shift_JIS",
-};

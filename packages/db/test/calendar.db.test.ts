@@ -21,7 +21,7 @@ import {
   loadActionCenter,
   newId,
 } from "../src";
-import { ASSESSMENT_KEY } from "../src/calendar";
+import { ASSESSMENT_KEY } from "../src/calendar-visibility";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 import { createFiscalYear } from "./support/refs";

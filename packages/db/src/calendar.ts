@@ -13,7 +13,6 @@ import {
   corporateTaxDueDate,
   dateParts,
   daysBetween,
-  FEE_WITHHOLDING_CALENDAR_PREFIX,
   formatYen,
   lastDayOfMonth,
   monthsAfterInclusive,
@@ -24,6 +23,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import type { CalendarItem, CalendarItemKind, Prisma } from "./prisma";
+import { ASSESSMENT_KEY, calendarVisible } from "./calendar-visibility";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
@@ -38,13 +38,8 @@ import {
 } from "./labor-insurance";
 import { newId } from "./ids";
 import { isPayrollCalendarItem } from "./payroll-privacy";
-import {
-  getCompany,
-  listFiscalYears,
-  proposeNextFiscalYear,
-  requireCompanyRow,
-  type WriteOptions,
-} from "./settings";
+import { getCompany, listFiscalYears, requireCompanyRow } from "./settings-read";
+import { proposeNextFiscalYear, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /*
@@ -143,7 +138,6 @@ const ELECTRONIC_BOOKS_NOTICE_TITLE =
   "国税関係帳簿の電磁的記録等による保存等に係る過少申告加算税の特例の適用を受ける旨の届出書（税務署）";
 export const ELECTRONIC_BOOKS_NOTICE_HREF = "/settings/company#electronic-books-notice";
 /** 算定基礎届. The key once carried the withholding tax too (22-payroll §7.1): kept, as keys are. */
-export const ASSESSMENT_KEY = "annual.withholding-special-jul";
 const SOCIAL_INSURANCE_APPLICATION_KEY = "founding.social-insurance-application";
 const SOCIAL_INSURANCE_APPLICATION_TITLE = "健康保険・厚生年金 新規適用届（年金事務所）";
 const SOCIAL_INSURANCE_APPLICATION_NOTE = "役員報酬を払う場合";
@@ -806,30 +800,6 @@ export function selectCalendarNotices(
     if (stage) notices.push({ stage, item });
   }
   return notices.sort((a, b) => compareDates(a.item.dueDate, b.item.dueDate));
-}
-
-const feeCalendarVisible = {
-  OR: [
-    { ruleKey: null },
-    { ruleKey: { not: { startsWith: FEE_WITHHOLDING_CALENDAR_PREFIX } } },
-    { feeWithholdingPayments: { some: { entry: { status: "posted" } } } },
-  ],
-} satisfies Prisma.CalendarItemWhereInput;
-
-/** The deadlines in use: 源泉 with a payment behind it, and 算定基礎届 while 給与 is on. */
-export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereInput> {
-  const company = await db.company.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { payrollEnabled: true },
-  });
-  return company?.payrollEnabled === false
-    ? {
-        AND: [
-          feeCalendarVisible,
-          { OR: [{ ruleKey: null }, { ruleKey: { not: ASSESSMENT_KEY } }] },
-        ],
-      }
-    : feeCalendarVisible;
 }
 
 const feePaymentNotes = {

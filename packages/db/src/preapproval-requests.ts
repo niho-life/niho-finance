@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
-import { getPreapprovalSettings } from "./company-features";
+import { getPreapprovalSettings } from "./preapproval-settings";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";

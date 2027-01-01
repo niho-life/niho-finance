@@ -15,11 +15,8 @@
 import { auditPersonalDataAccess } from "./crypto";
 import { cipherKey, decryptDeclaration } from "./year-end-submission-data";
 import { withholdingDependentCount } from "./payroll-dependents";
-import {
-  getPayrollSettings,
-  requireInsuranceSettings,
-  checkPreviewInsurance,
-} from "./payroll-settings";
+import { getPayrollSettings } from "./payroll-settings-read";
+import { requireInsuranceSettings, checkPreviewInsurance } from "./payroll-settings";
 import {
   dateParts,
   formatYen,

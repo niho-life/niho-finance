@@ -1,7 +1,9 @@
 import { canHandlePayroll, USER_ROLE_LABELS, userDisplayName } from "@niho-finance/db";
 import type { ReactNode } from "react";
 import type { CurrentUser } from "@/lib/authz";
-import { loadActions, loadCompanyFeatures, loadShell } from "@/lib/data";
+import { loadActions } from "@/lib/actions";
+import { loadCompanyFeatures } from "@/lib/data";
+import { loadShell } from "@/lib/shell";
 import type { AccountNavIdentity } from "./account-nav";
 import { AppShell } from "./app-shell";
 

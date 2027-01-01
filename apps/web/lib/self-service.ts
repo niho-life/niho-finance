@@ -1,0 +1,55 @@
+import { features as declarations } from "@/features";
+import { recordsAttendanceToday } from "@niho-finance/db";
+import { cache } from "react";
+import { db, loadCompanyFeatures } from "./data";
+
+export const hasSelfServiceYearEndRequest = cache(async (employeeId: string | null | undefined) =>
+  employeeId
+    ? Boolean(
+        await (
+          await db()
+        ).yearEndSubmission.findFirst({
+          where: { employeeId },
+          select: { id: true },
+        }),
+      )
+    : false,
+);
+
+/** What the person's own screens offer: their account, their documents and 使う機能 (10 §4.9). */
+export const loadSelfServiceAccess = cache(
+  async (employeeId: string | null | undefined, payrollOnly: boolean) => {
+    const [features, hasYearEndRequest] = await Promise.all([
+      loadCompanyFeatures(),
+      payrollOnly ? false : hasSelfServiceYearEndRequest(employeeId),
+    ]);
+    const approvals = declarations.find((feature) => feature.hasAttendanceApprovals);
+    // Payslips already published stay readable after 給与 is turned off.
+    const payslips =
+      features.payroll ||
+      payrollOnly ||
+      (Boolean(employeeId) &&
+        (await (
+          await db()
+        ).payrollDelivery.findFirst({
+          where: { employeeId: employeeId!, electronic: true, revokedAt: null },
+          select: { id: true },
+        })) !== null);
+    return {
+      payrollOnly,
+      hasEmployee: Boolean(employeeId),
+      paidLeave:
+        features.paidLeave &&
+        !payrollOnly &&
+        (!!employeeId || ((await approvals?.hasLeaveApprovals?.()) ?? false)),
+      attendance:
+        features.attendance &&
+        !payrollOnly &&
+        ((!!employeeId && (await recordsAttendanceToday(await db(), employeeId))) ||
+          ((await approvals?.hasAttendanceApprovals?.()) ?? false)),
+      hasYearEndRequest,
+      expenseRequests: features.expenseRequests,
+      payslips,
+    };
+  },
+);

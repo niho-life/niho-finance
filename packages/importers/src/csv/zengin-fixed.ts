@@ -1,6 +1,6 @@
-import { decodeCsvBytes, type CsvEncoding } from "./decode";
+import { decodeCsvBytes, type CsvEncoding } from "@niho-finance/ledger";
 import { zenginStatement } from "./formats/zengin-statement";
-import { detectDelimiter, parseCsvTable } from "./table";
+import { detectDelimiter, parseCsvTable } from "@niho-finance/ledger";
 
 const widths: Record<string, number[]> = {
   "1": [1, 2, 1, 6, 6, 6, 4, 15, 3, 15, 3, 1, 10, 40, 1, 1, 14, 71],

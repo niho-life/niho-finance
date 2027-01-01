@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { decodeCsvBytes } from "../src/csv/decode";
+import { decodeCsvBytes } from "@niho-finance/ledger";
 import { CSV_FORMAT_LABELS, detectCsvFormat, parseStatement } from "../src/csv/registry";
-import { parseCsvTable } from "../src/csv/table";
+import { parseCsvTable } from "@niho-finance/ledger";
 import {
   fixtureBytes,
   fixtureJson,

@@ -35,11 +35,8 @@ import {
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { employeeCoverage, listEmployees, taxColumnOf } from "./payroll";
-import {
-  type getPayrollSettings,
-  listPayrollAllowances,
-  requireInsuranceSettings,
-} from "./payroll-settings";
+import { type getPayrollSettings } from "./payroll-settings-read";
+import { listPayrollAllowances, requireInsuranceSettings } from "./payroll-settings";
 
 function planningTable<Table extends PayrollTable>(
   kind: Table["kind"],

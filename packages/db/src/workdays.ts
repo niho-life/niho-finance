@@ -38,7 +38,7 @@ import { assertLeaveAvailable, leaveCompany, leaveLimit, leaveRecords } from "./
 import { newId } from "./ids";
 
 import type { AttendanceDay, AttendanceDaySource } from "./prisma";
-import { requiredText } from "./schemas";
+import { requiredText } from "./schema-fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 type Actor = ExpenseReportActor;

@@ -1,0 +1,23 @@
+import { countNotificationFailures, loadActionCenter, type todayInJapan } from "@niho-finance/db";
+import { cache } from "react";
+import { currentUser, payrollVisibility } from "./authz";
+import { timestampConfig } from "./timestamp/config";
+import { db } from "./data";
+
+/** A request shares one action collection across the shell, home and action center. */
+export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) => {
+  const prisma = await db();
+  const user = await currentUser();
+  return loadActionCenter(prisma, today, {
+    ...(await payrollVisibility()),
+    ...(user.state === "registered" ? { commentRole: user.role } : {}),
+    expenseApprovalActorId: user.state === "registered" ? user.id : undefined,
+    showExpenseReportsToPay:
+      user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant"),
+    notificationFailures:
+      user.state === "registered" && user.role === "owner"
+        ? await countNotificationFailures(prisma)
+        : 0,
+    timestamp: timestampConfig(),
+  });
+});

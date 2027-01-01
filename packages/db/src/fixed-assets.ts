@@ -65,7 +65,7 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { carriedOpeningYear, postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { loadOpeningBalance } from "./opening-balance";
-import { loadCurrentFiscalYear } from "./queries";
+import { loadCurrentFiscalYear } from "./fiscal-year-read";
 import {
   fixedAssetDisposeSchema,
   fixedAssetRegisterSchema,
@@ -78,7 +78,8 @@ import {
   type FixedAssetVoidInput,
   type PropertyTaxMunicipalityInput,
 } from "./schemas";
-import { listAccounts, requireCompanyRow } from "./settings";
+import { listAccounts } from "./settings";
+import { requireCompanyRow } from "./settings-read";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------

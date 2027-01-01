@@ -20,7 +20,7 @@ import {
   shortageMessage,
 } from "./paid-leave-records";
 import type { LeaveRequest } from "./prisma";
-import { requiredText } from "./schemas";
+import { requiredText } from "./schema-fields";
 import { runInTransaction, lockSettings, type Tx } from "./transaction";
 import {
   authorize,

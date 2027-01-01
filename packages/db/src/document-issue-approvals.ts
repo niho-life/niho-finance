@@ -28,7 +28,7 @@ import {
   listSaleReceiptCandidates,
 } from "./receipts";
 import { receiptIssueSchema } from "./schemas";
-import { requireCompanyRow } from "./settings";
+import { requireCompanyRow } from "./settings-read";
 import {
   createPaymentNoticeDraft,
   listPaymentNoticeSources,

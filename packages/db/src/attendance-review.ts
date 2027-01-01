@@ -5,7 +5,7 @@ import { SettingsError } from "./errors";
 import { appendAuditLog, toAuditJson } from "./audit";
 import { queueNotification } from "./notifications";
 import { lockSettings, type Tx } from "./transaction";
-import { requiredText } from "./schemas";
+import { requiredText } from "./schema-fields";
 import { todayInJapan, toDbDate } from "./dates";
 import type { Prisma } from "./prisma";
 

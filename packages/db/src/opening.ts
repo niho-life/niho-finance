@@ -24,7 +24,7 @@ import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type StoredJournalEntry } from "./journal";
 import { openingInputSchema, type OpeningInput, type ParsedOpeningInput } from "./schemas";
-import { requireCompanyRow } from "./settings";
+import { requireCompanyRow } from "./settings-read";
 import { runInTransaction } from "./transaction";
 
 /** Accounts of the opening entries in the standard chart (02 §2). */

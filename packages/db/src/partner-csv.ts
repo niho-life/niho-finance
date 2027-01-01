@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { csvText, encodeCsv } from "@niho-finance/reports";
-import { parseCsvTable } from "@niho-finance/importers";
+import { parseCsvTable } from "@niho-finance/ledger";
 import {
   FEE_WITHHOLDING_LABELS,
   INVOICE_ROUNDING_LABELS,

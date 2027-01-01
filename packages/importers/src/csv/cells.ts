@@ -2,7 +2,7 @@ import type { CalendarDate, Money } from "@niho-finance/ledger";
 import type { GenericCsvConfig, RowFailure } from "../types";
 import { parseStatementAmount, parseStatementDate } from "./fields";
 import { rowFailure } from "./rows";
-import { isBlankRow } from "./table";
+import { isBlankRow } from "@niho-finance/ledger";
 
 /** The cell at `index`, or `""` when the row is shorter. */
 export function cellAt(row: readonly string[], index: number): string {

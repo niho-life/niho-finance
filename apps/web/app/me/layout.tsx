@@ -4,7 +4,7 @@ import { CompanyShell } from "@/components/app-shell/company-shell";
 import { BrandMark } from "@/components/app-shell/brand-mark";
 import { ActorError } from "@/lib/actor";
 import { selfServiceIdentity } from "@/lib/authz";
-import { loadSelfServiceAccess } from "@/lib/data";
+import { loadSelfServiceAccess } from "@/lib/self-service";
 import { SelfServiceNav } from "./nav";
 
 export const metadata = { title: { default: "本人の画面", template: "%s | NIHO finance" } };

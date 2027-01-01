@@ -15,10 +15,10 @@ export {
   type WalletTransactionDraft,
 } from "./types";
 export { checkBalanceContinuity } from "./csv/balance";
-export { decodeCsvBytes, type CsvEncoding } from "./csv/decode";
+export { decodeCsvBytes, type CsvEncoding } from "@niho-finance/ledger";
 export { parseStatementAmount, parseStatementDate } from "./csv/fields";
 export { CSV_FORMAT_LABELS, CSV_FORMATS, detectCsvFormat, parseStatement } from "./csv/registry";
-export { detectDelimiter, parseCsvTable } from "./csv/table";
+export { detectDelimiter, parseCsvTable } from "@niho-finance/ledger";
 export {
   findUnmappedDirection,
   guessGenericConfig,

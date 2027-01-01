@@ -6,7 +6,7 @@ import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { EmploymentAbsence } from "./prisma";
-import { optionalDate, requiredDate } from "./schemas";
+import { optionalDate, requiredDate } from "./schema-fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 function toPeriod(row: EmploymentAbsence): InsuranceAbsence {

@@ -164,3 +164,31 @@ export function enumField<const T extends readonly [string, ...string[]]>(
 ) {
   return z.preprocess(asText, z.enum(values, { error: `${label}を選んでください` }));
 }
+
+/** One of `values`; a missing key, `null` or "" → `fallback`. */
+export function enumWithDefault<const T extends readonly [string, ...string[]]>(
+  label: string,
+  values: T,
+  fallback: T[number],
+) {
+  return fromText(label, (text): Conversion<T[number]> => {
+    if (text === "") return ok(fallback);
+    if (!(values as readonly string[]).includes(text)) return problem(`${label}を選んでください`);
+    return ok(text as T[number]);
+  })
+    .optional()
+    .transform((value): T[number] => value ?? fallback);
+}
+
+export function nonNegativeYen<Empty = Money>(label: string, options: { emptyAs?: Empty } = {}) {
+  return fromText(label, (text): Conversion<Money | Empty> => {
+    if (text === "") {
+      return options.emptyAs === undefined
+        ? problem(`${label}を入力してください`)
+        : ok(options.emptyAs);
+    }
+    const amount = parseYenInput(text);
+    if (amount === null) return problem(`${label}は 0 円以上の円の整数で入力してください`);
+    return ok(amount);
+  });
+}

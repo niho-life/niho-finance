@@ -14,7 +14,7 @@ import {
   sumNihoAppSales,
   type NihoAppSalesPeriod,
 } from "./niho-app-sales";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import type { Tx } from "./transaction";
 
 export const NIHO_APP_SALES_CATEGORY = "niho_app_sales";

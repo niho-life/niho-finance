@@ -11,7 +11,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { createSubAccount, setSubAccountActive } from "./settings";
-import { getPayrollSettings } from "./payroll-settings";
+import { getPayrollSettings } from "./payroll-settings-read";
 import type { Tx } from "./transaction";
 
 export function feeKind(value: string | null | undefined): FeeWithholdingKind | null {

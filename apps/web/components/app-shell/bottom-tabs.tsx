@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CreateMenu } from "./create-menu";
+import type { ReactNode } from "react";
 import { NavIcon, type NavIconName } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
 import { BOTTOM_TAB_ITEMS, isActivePath, isMorePath, VIEWER_NAV_ITEMS } from "./nav-items";
@@ -68,9 +68,11 @@ function ViewerTabs({ pathname, pendingCount }: { pathname: string; pendingCount
  * own sections, `/search` and `/more` (`isMorePath`, 10 §1).
  */
 export function BottomTabs({
+  createMenu,
   viewer = false,
   pendingCount = 0,
 }: {
+  createMenu: ReactNode;
   viewer?: boolean;
   pendingCount?: number;
 }) {
@@ -81,7 +83,7 @@ export function BottomTabs({
     <nav aria-label="メイン" className={`${BAR} grid-cols-5`}>
       <Tab item={home} active={isActivePath(pathname, home.href)} />
       <Tab item={actions} active={isActivePath(pathname, actions.href)} count={pendingCount} />
-      <CreateMenu variant="tab" />
+      {createMenu}
       <Tab item={books} active={isActivePath(pathname, books.href)} />
       <Tab item={MORE_TAB} active={isMorePath(pathname)} />
     </nav>
