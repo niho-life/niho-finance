@@ -55,7 +55,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { Uploader } from "../../documents/_components/uploader";
-import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { formLevelErrors, withoutFieldErrors, type ActionError } from "@/lib/action-types";
 import {
   bookedTaxCategory,
   expenseTaxCategory,
@@ -526,7 +526,9 @@ export function SimpleEntryForm({
   }
 
   function changeDetail(key: number, patch: Partial<Detail>) {
+    const index = details.findIndex((row) => row.key === key);
     setDetails((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+    settle(Object.keys(patch).map((field) => `detailLines.${index}.${field}`));
   }
 
   const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
@@ -576,6 +578,11 @@ export function SimpleEntryForm({
   const guidedExpense = Boolean(guidedPayment && type === "expense");
   const [detailsOpen, setDetailsOpen] = useState(!guidedPayment);
 
+  /** Takes the errors of the corrected fields away. */
+  function settle(fields: readonly string[]) {
+    setError((current) => withoutFieldErrors(current, fields));
+  }
+
   /** Shows the errors of a save; 詳細 opens when one of them is inside it. */
   function showError(result: ActionError) {
     setError(result);
@@ -613,6 +620,7 @@ export function SimpleEntryForm({
       setSchedule(undefined);
     }
 
+    settle(Object.keys(patch));
     const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
     edited.current = nextEdited;
     if (by === "accountId") setAccountByHand(true);
@@ -1223,7 +1231,10 @@ export function SimpleEntryForm({
             type="date"
             min={draft.entryDate}
             value={dueDate}
-            onChange={(event) => setDueDate(event.currentTarget.value)}
+            onChange={(event) => {
+              setDueDate(event.currentTarget.value);
+              settle(["dueDate"]);
+            }}
           />
         </FormField>
       ) : (
