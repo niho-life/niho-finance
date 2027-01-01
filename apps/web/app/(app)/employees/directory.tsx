@@ -75,7 +75,7 @@ export function Directory({
               </Td>
               <Td>{row.kind === "officer" ? "役員" : "従業員"}</Td>
               <Td label="入社日">{row.hiredOn ? displayDate(row.hiredOn) : "—"}</Td>
-              <Td className="break-all" sm="full">
+              <Td label="メール" className="break-all" sm="full">
                 {row.email ?? "—"}
               </Td>
               <Td>{!row.isActive ? "無効" : row.leftOn && row.leftOn < today ? "退職" : "在職"}</Td>

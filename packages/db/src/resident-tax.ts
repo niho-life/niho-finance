@@ -7,6 +7,7 @@ import {
   yearMonthOf,
   type YearMonth,
 } from "@niho-finance/payroll";
+import { feePayeeHeadcount } from "./payable-withholding";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
@@ -213,7 +214,7 @@ export async function loadResidentTaxYear(db: Db, year: number) {
     db.residentTaxMunicipality.findMany(),
     db.employee.findMany({
       where: { payrollReady: true },
-      select: { id: true, name: true, isActive: true, leftOn: true, hiredOn: true },
+      select: { id: true, name: true, isActive: true },
       orderBy: { name: "asc" },
     }),
     loadRuns(db),
@@ -258,13 +259,7 @@ export async function loadResidentTaxYear(db: Db, year: number) {
     }
     payments.set(slot.ruleKey, group);
   }
-  const today = todayInJapan();
-  const headcount = employees.filter(
-    ({ isActive, leftOn, hiredOn }) =>
-      isActive &&
-      (!leftOn || fromDbDate(leftOn) >= today) &&
-      (!hiredOn || fromDbDate(hiredOn) <= today),
-  ).length;
+  const headcount = await feePayeeHeadcount(db, todayInJapan());
   return {
     special:
       headcount < 10 &&

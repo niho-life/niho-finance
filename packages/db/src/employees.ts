@@ -107,7 +107,10 @@ async function save(tx: Tx, input: Input, options: Options, existingId?: string)
     throw new SettingsError("メールの登録は管理者だけができます");
   if (existingId) await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
   const current = existingId
-    ? await tx.employee.findUnique({ where: { id }, select: { ...select, birthDate: true } })
+    ? await tx.employee.findUnique({
+        where: { id },
+        select: { ...select, birthDate: true, employmentInsured: true, payType: true },
+      })
     : null;
   if (existingId && !current) throw new SettingsError("従業員が見つかりません");
   const before = current && record(current);
@@ -121,6 +124,15 @@ async function save(tx: Tx, input: Input, options: Options, existingId?: string)
     before.leftOn === fields.leftOn
   )
     return id;
+  if (
+    fields.kind === "officer" &&
+    current &&
+    (current.employmentInsured || current.payType !== "monthly")
+  )
+    throw new SettingsError(
+      "雇用保険か時給・日給の登録がある人です。給与を使う設定に戻し、給与の従業員で変更してください",
+      { field: "kind" },
+    );
   if (before) await assertEmployeeLeave(tx, before, fields);
   await beforeEmployeeSave(features, tx, {
     before,
