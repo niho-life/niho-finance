@@ -12,6 +12,8 @@ npm workspaces。コマンドは `npm -C <dir> ...`。
 | `packages/importers` | 銀行・カード CSV のパーサ（形式ごとに 1 モジュール＋ゴールデンテスト）、Stripe の balance transaction 取得と明細への変換、重複判定 | `ledger`（型） |
 | `packages/reports` | 仕訳帳・総勘定元帳・試算表・月次推移・セグメント PL・決算書・財務諸表 CSV・freee/弥生 CSV・beancount の生成 | `ledger` |
 | `packages/db` | Prisma schema、migration、リポジトリ層（仕訳の原子的な登録、監査ログの追記、明細の取込と Stripe の同期） | Prisma、`importers`（取込の判別と変換。[12](12-imports.md)） |
+| `packages/api` | 外に約束する操作の一覧。権限・二重登録の防止・HTTP の入口・OpenAPI の文書をここから作る（[27 §4](27-platform.md)） | `db`、`ledger` |
+| `apps/api` | `/api/v1` を受ける小さなサーバー。`packages/api` だけを載せ、1 ファイルにまとめて `node` で動かす | `api`、`db` |
 | `apps/web` | Next.js（App Router）。画面、Server Actions、route handler（Stripe 同期・バックアップのジョブ入口）、PDF 生成 | 上の全部 |
 
 `ledger` は DB を知らない。`db` が「仕訳を 1 トランザクションで書き、監査ログを追記し、連番を採る」責務を持つ。画面から直接 Prisma を呼ばない。
@@ -93,6 +95,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | `calendar-notify` | 毎日 09:00 JST | 会計期間から `CalendarItem` を生成（冪等）し、7 日前・当日・超過の期限を 1 通のメールで知らせる |
 | `evidence-staging` | 5 分ごと | 仮置きの写真の保管と削除、設定時のタイムスタンプの依頼（[13 §4.3](13-documents.md)） |
 | `document-mail` / `evidence-mail` | 5 分ごと | 書類送付、設定時の証憑メール取込 |
+| `integration-responses` | 毎日 04:00 JST | 外部連携の書き込みに返した応答のうち、30 日を過ぎた物の本文を消す（[27 §5.3](27-platform.md)） |
 | `niho-app-sync` | 毎日 06:00 JST | 直営拠点の会計記録と証憑を同期 |
 | `notifications` | 5 分ごと | 利用者への通知 |
 | `invoice-registry-verify`（v2） | 毎月 1 日 06:35 JST | 取引先の登録番号を国税庁 API で照合（照合設定時） |

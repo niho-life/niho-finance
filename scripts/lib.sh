@@ -27,6 +27,16 @@ load_deploy_env() {
   if [[ "$EVIDENCE_STAGING_BUCKET" == "$DOCUMENTS_BUCKET" || "$EVIDENCE_STAGING_BUCKET" == "$BACKUPS_BUCKET" ]]; then
     die "EVIDENCE_STAGING_BUCKET must be a bucket of its own in $DEPLOY_ENV"
   fi
+  # Optional (docs/ops/deploy.md §11): the API for the company's other systems. Its account reads the
+  # database secret only, so it is never one of the other two.
+  API_SERVICE="${API_SERVICE:-}"
+  if [[ -n "$API_SERVICE" ]]; then
+    [[ -n "${API_SA:-}" ]] || die "API_SA is not set in $DEPLOY_ENV (required with API_SERVICE)"
+    if [[ "$API_SA" == "$RUNNER_SA" || "$API_SA" == "$SCHEDULER_SA" ]]; then
+      die "API_SA must be a service account of its own in $DEPLOY_ENV"
+    fi
+    API_SA_EMAIL="$API_SA@$GCP_PROJECT.iam.gserviceaccount.com"
+  fi
   TASKS_QUEUE="${TASKS_QUEUE:-niho-finance-manual}"
   # Every resource that takes labels carries this one: Cloud Billing reports filter on it.
   COST_LABEL="app=niho-finance"

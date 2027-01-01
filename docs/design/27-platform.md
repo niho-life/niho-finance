@@ -215,13 +215,15 @@ defineOperation({
 | 401 | `invalid_key` |
 | 403 | `insufficient_scope`、`feature_disabled` |
 | 404 | `not_found` |
-| 409 | `idempotency_mismatch`、`duplicate_external_id`、`period_closed` |
+| 409 | `idempotency_mismatch`、`duplicate_external_id`、`period_closed`、`conflict`（同じ内容がすでにある） |
 | 410 | `cursor_expired`（§6） |
+| 413・415 | `payload_too_large`（本文は 1 MB まで）、`unsupported_media_type`（書き込みは JSON だけ） |
 | 422 | `rejected`（台帳の規則に合わない。貸借の不一致など） |
 | 429 | `rate_limited`（`Retry-After` つき） |
+| 500 | `internal_error`（中身は出さない。同じ `Idempotency-Key` で送り直せる） |
 
 - 上限は連携先ごとに 1 分 120 回。キーの誤りは、送信元ごとに 1 分 20 回で止める。
-- 応答は `Cache-Control: no-store`。氏名・金額・キー・本文をログに出さない。残すのは、操作の名前・状態・時間・連携先の ID だけ。Cloud Run が残すアクセスログには URL が入るので、URL に個人情報が入る形を作らない。
+- 応答は `Cache-Control: no-store`。氏名・金額・キー・本文をログに出さない。残すのは、操作の名前・状態・時間・連携先の ID だけ。Cloud Run が残すアクセスログには URL が入るので、URL に個人情報が入る形を作らない。書き込みの URL にクエリが付いていたら 400 で断る。
 
 ### 5.6 文書と約束
 

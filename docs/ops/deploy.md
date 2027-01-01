@@ -10,6 +10,7 @@ NIHO finance を GCP に配備し、毎月使える状態に保つ手順です�
 | --- | --- | --- |
 | Cloud Run サービス | `niho-finance` | 画面。IAP で許可した Google アカウントだけが通る。min 0 / max 1、同時実行 1 ユーザー想定、`NIHO_FINANCE_SERVICE=web` |
 | Cloud Run サービス | `niho-finance-jobs` | ジョブ（`/api/jobs/<name>`）。同じイメージ。IAP なし・未認証の呼び出し不可。`roles/run.invoker` は Scheduler 用のサービスアカウントだけ。`NIHO_FINANCE_SERVICE=jobs` |
+| Cloud Run サービス（使う会社だけ） | `niho-finance-api` | 自社の他のシステムから呼ぶ API（[§11](#11-api)）。同じイメージで起動の命令だけが違う。未認証の呼び出しを受け、連携先のキーで断る |
 | Cloud Run ジョブ | `niho-finance-migrate` | `prisma migrate deploy` と権限の付与（`scripts/db/grants.sql`）。配備のたびに新しいイメージで 1 回実行する |
 | Cloud SQL | 既存インスタンス（PostgreSQL 15）に データベース `niho_finance` | 専用ロール 2 つ: `niho_finance_migrate`（テーブルの所有者。migration だけが使う）と `niho_finance_app`（アプリ。`audit_log` と `journal_line` の UPDATE / DELETE / TRUNCATE を持たない） |
 | GCS | 証憑バケット | オブジェクトのバージョニング ON、保持ポリシー 7 年（ロックしない）、公開アクセス禁止、均一なバケットレベルのアクセス。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。CORS は画面の origin（`run.app` と `APP_URL`）からの `PUT`（ブラウザが署名付き URL へ直接送る。13 §6） |
@@ -116,7 +117,7 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 
 1. `gcloud builds submit --config cloudbuild.yaml`（イメージのタグは git の SHA）
 2. `niho-finance-migrate` を新しいイメージで実行し、終わるまで待つ（失敗したら配備を止める）
-3. `niho-finance` と `niho-finance-jobs` を新しいイメージで配備（env と Secret も毎回渡す）
+3. `niho-finance` と `niho-finance-jobs` を新しいイメージで配備（env と Secret も毎回渡す）。`API_SERVICE` があれば API も
 4. Cloud Scheduler で必要なジョブがすべて有効であることを確認する
 5. ブラウザで画面の `/api/health` を開き、`db: true` と `iap: "verified"`（IAP の署名を検証できた = 書き込みが通る）と `gitSha` を確かめる
 
@@ -150,6 +151,7 @@ Cloud Scheduler は `/api/jobs/tick` に 5 分ごとに POST する 1 件だけ�
 | `document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 失敗した予約は要対応に表示。処理全体は `job.finished ok=false` |
 | `evidence-staging` | `/api/jobs/evidence-staging` | 5 分ごと | 使った写真を仮置きから保管へ写し、取り消した写真を仮置きから消す（13 §4.2）。タイムスタンプがオンなら、保管した写真を依頼する（§4.3） | 残った分は次の回でやり直す。`job.finished ok=false` |
 | `evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 個別の失敗は実行結果に記録。処理全体は `job.finished ok=false` |
+| `integration-responses` | `/api/jobs/integration-responses` | 毎日 04:00 | 外部連携の書き込みに返した応答のうち、30 日を過ぎた物の本文を消す（27 §5.3）。要求の行は残す | `job.finished ok=false` |
 | `niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | `job.finished ok=false` と取込履歴 |
 | `notifications` | `/api/jobs/notifications` | 5 分ごと | 未送信の利用者通知を宛先・種類ごとにまとめてメールする（23 §9） | 送付結果を通知に保存。処理全体は `job.finished ok=false` |
 | `registry-check` | `/api/jobs/registry-check` | 毎月 1 日 06:35（照合設定時） | 取引先のインボイス登録番号を再照合 | `job.finished ok=false` |
@@ -250,3 +252,21 @@ Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケ
 取込に3回失敗した配送は非公開バケットの `failed/` へ移し、後続の取込を継続します。エラーの配送ハッシュをログで確認し、原因の解消後に該当原本を `pending/` に戻して取り込みます。
 
 利用者の通知ジョブ `notifications` は Scheduler の設定を適用すると 5 分ごとに起動します。テスト環境では `scripts/run-job.sh notifications` で実行し、送信結果を監査ログで確認します。
+
+## 11. API
+
+自社の基幹システムなどから `/api/v1` を呼ぶ会社だけが作ります（設計は [27 §5](../design/27-platform.md)、呼び方は [docs/api](../api/README.md)）。`API_SERVICE` を書かなければ、サービスは増えず、配備の動きも変わりません。
+
+1. `scripts/deploy.env` に `API_SERVICE`（例 `niho-finance-api`）と `API_SA`（専用のサービスアカウントの名前）を書く。
+2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアントと、DB の接続の Secret の読み取りだけ）を作る。
+3. `scripts/deploy.sh` で配備する。終わりに API の URL が出る。
+4. 画面の 設定 › 使う機能 で「外部連携」を入にし、設定 › 連携 で連携先とキーを作る。
+5. `scripts/check-network.sh` で、専用のサービスアカウントで動き、渡した Secret が DB の接続だけであることを確かめる。
+
+- 起動の命令は `node apps/api/server.mjs`。`/api/health` と `/api/v1/*` のほかは 404。最小 0・最大 1 台で、固定費は増えない。呼び出しの上限はプロセスの中で数えるので、最大の台数を増やすと上限もその分だけ緩む。
+- 渡す環境変数は `DATABASE_URL` だけ。`PORT` は Cloud Run が入れる。
+- ログは 1 行の JSON（`jsonPayload.event="api"`）で、操作の名前・状態・時間・連携先の ID だけを残す。500 のときは、エラーの種類と場所（文は除く）を足す。
+- 画面を使わず API だけで使う場合も、**API・ジョブ用サービス・DB** の 3 つが要る。PDF の保管・バックアップ・古い応答の消去は、ジョブが行う。
+- 止めるときは 設定 › 使う機能 で「外部連携」を切にする（すべてのキーが断られる）。サービスも消すときは、`API_SERVICE` を空にしてから `gcloud run services delete` を使う。
+
+手元では `npm run dev:api`（`http://localhost:8080`。ポートは `PORT` で変える）。

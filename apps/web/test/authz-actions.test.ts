@@ -30,6 +30,11 @@ const db = vi.hoisted(() => ({
   closeFiscalYearThrough: vi.fn(),
   submitExpenseClaim: vi.fn(),
   createUser: vi.fn(),
+  createIntegration: vi.fn(),
+  updateIntegration: vi.fn(),
+  setIntegrationActive: vi.fn(),
+  issueIntegrationKey: vi.fn(),
+  revokeIntegrationKey: vi.fn(),
   recordExport: vi.fn(),
   postBookComment: vi.fn(),
   resolveBookComment: vi.fn(),
@@ -92,6 +97,11 @@ const writes = () => [
   db.closeFiscalYearThrough,
   db.submitExpenseClaim,
   db.createUser,
+  db.createIntegration,
+  db.updateIntegration,
+  db.setIntegrationActive,
+  db.issueIntegrationKey,
+  db.revokeIntegrationKey,
   db.appendAuditLog,
   db.recordExport,
   revalidatePath,
@@ -229,6 +239,27 @@ describe("経理 (accountant)", () => {
       error: OWNER_ONLY_MESSAGE,
     });
     expect(await stopChatAction()).toMatchObject({ ok: false, error: OWNER_ONLY_MESSAGE });
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("refuses every action of 設定 › 連携 and its pages", async () => {
+    const { default: ListPage } = await import("@/app/(app)/settings/integrations/page");
+    const { default: DetailPage } = await import("@/app/(app)/settings/integrations/[id]/page");
+    const actions = await import("@/app/(app)/settings/integrations/actions");
+    const forbidden = "Redirected to /forbidden?reason=owner_only";
+    await expect(ListPage()).rejects.toThrow(forbidden);
+    await expect(
+      DetailPage({ params: Promise.resolve({ id: "x" }), searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow(forbidden);
+    for (const result of [
+      await actions.createIntegrationAction(new FormData()),
+      await actions.updateIntegrationAction("x", new FormData()),
+      await actions.setIntegrationActiveAction("x", true),
+      await actions.issueIntegrationKeyAction("x"),
+      await actions.revokeIntegrationKeyAction("x", "y"),
+    ]) {
+      expect(result).toMatchObject({ ok: false, error: OWNER_ONLY_MESSAGE });
+    }
     for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
   });
 
