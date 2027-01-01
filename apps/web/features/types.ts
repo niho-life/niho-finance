@@ -3,6 +3,7 @@ import type { SelfServiceHeader } from "@/app/me/header";
 import type { ComponentType, ReactNode } from "react";
 import type {
   PrismaClient,
+  Db,
   SetupProgress,
   todayInJapan,
   getCompanyFeatures,
@@ -89,6 +90,11 @@ export interface Feature {
   ) => Promise<JobSummary | undefined>;
   jobs?: readonly string[];
   getNtaLookup?: () => unknown;
+  /** `book/` of the daily backup, read in the same view as the snapshot. */
+  backupBook?: (
+    db: Db,
+    now: Date,
+  ) => Promise<{ path: string; content: string | Uint8Array; contentType: string }[]>;
   notify?: (db: PrismaClient, startedAt: Date) => Promise<void>;
   payrollNotices?: {
     activePayrollNoticeIds: typeof activePayrollNoticeIds;

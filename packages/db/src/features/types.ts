@@ -2,12 +2,15 @@ import type { listActionInvoices } from "../invoices";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { ActionItem, ActionOptions } from "../action-center";
 import type { Db } from "../audit";
+import type { BackupTrialBalance } from "../backup";
 import type { CompanyFeatureKey } from "../company-features";
 import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
 
 export interface Feature {
   keys?: readonly CompanyFeatureKey[];
+  /** What a restore must reproduce (`trial-balance.json`). */
+  trialBalances?: (db: Db) => Promise<BackupTrialBalance[]>;
   invoices?: typeof listActionInvoices;
   setup?: (
     db: Db,
