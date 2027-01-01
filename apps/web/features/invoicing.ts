@@ -11,6 +11,7 @@ import type { Feature } from "./types";
 export const invoicing: Feature = {
   supplierDocuments: { SupplierDocumentsPage, ExpenseDocumentTabs, NewPurchasePayablePage },
   hasIssueRequestEntry,
+  actionCategories: ["sales"],
   routes: ["(app)/expenses/orders", "(app)/sales", "(app)/invoices", "me/issue-requests"],
   ExportSettings: AccountingExportSettings,
   exportDownload: accountingDownload,

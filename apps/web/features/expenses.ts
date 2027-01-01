@@ -5,12 +5,18 @@ import { queueOverdueExpenseApprovals } from "@niho-finance/db";
 import { accountingSetup } from "./accounting-setup";
 import { expensesNav } from "./expenses-nav";
 import { expensesSettings } from "./expenses-settings";
+import { EmployeeBankSettings } from "./employee-bank-settings";
 import type { Feature } from "./types";
 export const expenses: Feature = {
   routes: [
+    "(app)/employees",
     "(app)/expenses/page.tsx",
     "(app)/expenses/new",
     "(app)/expenses/waiting",
+    "(app)/payables/contracts/[id]/notice/page.tsx",
+    "(app)/payables/transfers/[id]/file",
+    "(app)/settings/expense-items",
+    "(app)/settings/requests",
     "me/expenses",
     "me/payment-requests",
     "me/preapprovals",
@@ -19,6 +25,8 @@ export const expenses: Feature = {
   exportDownload: accountingDownload,
   CompanySettings: AccountingCompanySettings,
   setup: accountingSetup,
+  EmployeeBankSettings,
+  actionCategories: ["payment"],
   settings: expensesSettings,
   nav: {
     ...expensesNav,

@@ -49,6 +49,7 @@ import {
 import type { Prisma, RecurringInvoice, RecurringInvoiceRun, InvoiceAutomation } from "./prisma";
 import { ZodError } from "zod";
 import { appendAuditLog, type Db } from "./audit";
+import { enabledFeatures, featureColumns } from "./company-features";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./entries";
 import { isUniqueViolation, SettingsError } from "./errors";
@@ -266,9 +267,9 @@ function automaticOn(row: RecurringInvoice, date: CalendarDate, today: CalendarD
 async function invoicingOn(db: Db): Promise<boolean> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { invoicingEnabled: true },
+    select: featureColumns,
   });
-  return company?.invoicingEnabled ?? true;
+  return enabledFeatures(company).invoicing;
 }
 
 /** The due dates in the window `today − 92 < d ≤ today` (21 §10.2's window, 18 §14.2). */

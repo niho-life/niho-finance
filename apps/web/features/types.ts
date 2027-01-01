@@ -17,6 +17,7 @@ import type { loadShell } from "@/lib/shell";
 import type { JobContext, JobSummary } from "@/lib/jobs/run";
 import type { WizardStep } from "@/app/setup/steps";
 import type { ActionDetailsProps } from "@/app/(app)/actions/page";
+import type { ActionFilter } from "@/lib/action-center-view";
 
 type SearchPageProps = {
   params: Promise<Record<string, never>>;
@@ -38,12 +39,14 @@ export interface Feature {
   };
   hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
   routes?: readonly string[];
+  actionCategories?: readonly ActionFilter[];
   companyBookSettings?: (
     prisma: PrismaClient,
     company: Awaited<ReturnType<typeof getCompany>>,
   ) => Promise<{ localTax: ReactNode; filing: ReactNode; guide: ReactNode }>;
   CompanySettings?: ComponentType;
   Profile?: ComponentType<{ Header: typeof SelfServiceHeader }>;
+  EmployeeBankSettings?: ComponentType<{ employeeId: string }>;
   ExportSettings?: ComponentType<PageProps<"/settings/export">>;
   exportDownload?: (request: Request) => Promise<Response>;
 
@@ -111,6 +114,7 @@ export interface Feature {
   ApplyDeposit?: ComponentType<SearchPageProps>;
   DepositEvidence?: ComponentType<{ initialOpen: boolean }>;
   actionDetails?: ComponentType<ActionDetailsProps>;
+  completeCalendarItem?: ActionDetailsProps["completeCalendarItem"];
   search?: ComponentType<PageProps<"/search">>;
   fiscalYearNo?: (
     db: PrismaClient,

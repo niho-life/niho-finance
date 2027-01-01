@@ -11,11 +11,14 @@ export const metadata = { title: "振込ファイル" };
 export default async function PayrollTransferPage({
   searchParams,
 }: PageProps<"/payables/transfers">) {
-  await authorize("payroll", { registerFirstOwner: false });
   const params = await searchParams;
   const runId = typeof params.run === "string" ? params.run : null;
   const kind = params.bonus === "1" ? "bonus" : "payroll";
-  if (!runId) redirect("/expenses?queue=due");
+  if (!runId) {
+    await authorize("accountant", { registerFirstOwner: false });
+    redirect("/expenses?queue=due");
+  }
+  await authorize("payroll", { registerFirstOwner: false });
   if (!/^[A-Z0-9]{26}$/.test(runId)) notFound();
   const options = await loadTransferOptions(await db(), kind, runId, undefined, {
     payrollDetail: true,

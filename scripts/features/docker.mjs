@@ -14,7 +14,16 @@ import { request } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, promisify } from "node:util";
 
-const project = "attendance" + process.pid;
+const feature = process.argv[2] ?? "attendance";
+const { start, title } =
+  {
+    attendance: { start: "/attendance", title: "勤怠" },
+    expenses: { start: "/expenses", title: "経費・支払" },
+    invoicing: { start: "/sales", title: "売上・請求" },
+    payroll: { start: "/payroll", title: "給与" },
+  }[feature] ?? {};
+assert.ok(start, "Unknown feature");
+const project = feature + process.pid;
 const env = {
   ...process.env,
   COMPOSE_PROJECT_NAME: project,
@@ -200,6 +209,18 @@ function fixture(source) {
   );
 }
 
+function tick() {
+  compose(
+    "exec",
+    "-T",
+    "jobs",
+    "node",
+    "--input-type=module",
+    "-e",
+    'import {tick} from "/releases/current/jobs.mjs"; if (!await tick(process.env.NIHO_FINANCE_JOB_TOKEN)) process.exitCode = 1;',
+  );
+}
+
 function register() {
   fixture(`
     import { writeFileSync } from "node:fs";
@@ -231,7 +252,7 @@ async function login(email) {
       origin: system,
       "content-type": "application/x-www-form-urlencoded",
     },
-    new URLSearchParams({ ticket, next: "/attendance" }).toString(),
+    new URLSearchParams({ ticket, next: start }).toString(),
   );
   assert.equal(result.status, 303);
   if (email !== owner) {
@@ -239,7 +260,7 @@ async function login(email) {
     for (const cookie of result.headers["set-cookie"] ?? []) assert.match(cookie, /=;.*Max-Age=0/i);
     return;
   }
-  assert.equal(result.headers.location, origin + "/attendance");
+  assert.equal(result.headers.location, origin + start);
   return result.headers["set-cookie"][0].split(";")[0];
 }
 
@@ -361,7 +382,6 @@ async function rejectMissingSettings() {
 }
 
 async function verify() {
-  await rejectMissingSettings();
   const setup = [
     "run",
     "--rm",
@@ -379,7 +399,26 @@ async function verify() {
     "--system-url",
     system + "/start",
   ];
+  if (feature === "attendance") await rejectMissingSettings();
   compose(...setup);
+  writeFileSync("Caddyfile", read("Caddyfile").replace("{$SITE} {", "{$SITE} {\n tls internal"));
+  if (feature !== "attendance") {
+    await build();
+    await ready();
+    fixture(`
+      await db.registerFirstOwner(book, options.actor, options);
+      const company = await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
+      const today = db.todayInJapan();
+      await db.createFirstFiscalYear(book, { ...db.proposeExternalFiscalYear(company, today), consumptionTax: "exempt", accountingMethod: "tax_inclusive" }, options);
+      await book.$transaction(tx => db.ensureFiscalYears(tx, today));
+      await db.bootstrapStandardData(book, options);
+      await db.skipSetupStep(book, "wallets", options);
+    `);
+    const html = await page(start, await login(owner));
+    assert.ok(html.includes("<title>" + title), "Unexpected page: " + start);
+    tick();
+    return;
+  }
   const config = settings();
   const contents = read(".env");
   writeFileSync(".env", contents.replace(/^NIHO_FINANCE_JOB_TOKEN=.*$/m, ""));
@@ -392,7 +431,6 @@ async function verify() {
   );
   compose("config", "--quiet");
   mkdirSync(".fixture", { mode: 0o700 });
-  writeFileSync("Caddyfile", read("Caddyfile").replace("{$SITE} {", "{$SITE} {\n tls internal"));
   cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
   const migrations = "packages/db/prisma/migrations";
   const latest = readdirSync(migrations, { withFileTypes: true })
@@ -433,15 +471,7 @@ async function verify() {
     'if (!await book.user.findUnique({ where: { email: options.actor } })) throw new Error("Lost owner");',
   );
   const key = register();
-  compose(
-    "exec",
-    "-T",
-    "jobs",
-    "node",
-    "--input-type=module",
-    "-e",
-    'import {tick} from "/releases/current/jobs.mjs"; if (!await tick(process.env.NIHO_FINANCE_JOB_TOKEN)) process.exitCode = 1;',
-  );
+  tick();
   const employee = await flow(key);
   const prior = backups();
   compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");

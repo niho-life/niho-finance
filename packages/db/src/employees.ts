@@ -94,8 +94,8 @@ export async function lockEmployeeDirectory(tx: Tx) {
 async function lockDirectory(tx: Tx, options: Options) {
   await lockEmployeeDirectory(tx);
   const company = await tx.company.findFirst({ select: featureColumns });
-  const { payroll, attendance, paidLeave } = enabledFeatures(company);
-  if (!company || payroll || !(attendance || paidLeave))
+  const { payroll, attendance, paidLeave, payables, expenseRequests } = enabledFeatures(company);
+  if (!company || payroll || !(attendance || paidLeave || payables || expenseRequests))
     throw new SettingsError("従業員の登録先を確認してください");
   const user = await tx.user.findUnique({ where: { email: normalizeUserEmail(options.actor) } });
   if (!user?.isActive || user.role !== options.role || !["owner", "accountant"].includes(user.role))

@@ -293,6 +293,7 @@ apps/web/test/service-worker.test.ts
 apps/web/test/sign-in-navigation.test.tsx
 apps/web/test/sign-in-oidc.test.ts
 apps/web/test/startup.test.ts
+apps/web/test/support/attendance-export-mocks.ts
 apps/web/test/webhooks-job.test.ts
 apps/web/tsconfig.json
 apps/web/vitest.config.mts

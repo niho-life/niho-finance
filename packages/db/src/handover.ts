@@ -21,6 +21,7 @@ import { loadOpeningBalance } from "./opening-balance";
 import { loadPriorPayPeople } from "./prior-pay";
 import { listAccounts } from "./settings";
 import { readPreBookTax, requireCompanyRow } from "./settings-read";
+import { enabledFeatures } from "./company-features";
 
 export const HANDOVER_STEP_KEYS = [
   "handover-journal",
@@ -230,7 +231,7 @@ export async function loadHandoverFacts(
   const [first, journal, payroll] = await Promise.all([
     db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { no: true, startDate: true } }),
     activeJournalImport(db),
-    viewer.payroll && company.payrollEnabled ? loadPriorPayPeople(db) : null,
+    viewer.payroll && enabledFeatures(company).payroll ? loadPriorPayPeople(db) : null,
   ]);
   if (!first) return null;
   const startDate = fromDbDate(first.startDate);

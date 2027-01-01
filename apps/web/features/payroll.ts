@@ -10,6 +10,7 @@ import {
 import { PayrollProfile } from "@/app/me/profile/payroll";
 import { accountingSetup } from "./accounting-setup";
 import { workforceNav } from "./workforce-nav";
+import { completeCalendarItemAction } from "@/app/(app)/calendar/actions";
 import type { Feature } from "./types";
 const SECTIONS = [
   { key: "employees", href: "/payroll/employees", label: "従業員" },
@@ -18,12 +19,19 @@ const SECTIONS = [
 ] as const;
 
 export const payroll: Feature = {
-  routes: ["(app)/employees", "(app)/payroll", "me/payslips", "me/year-end"],
+  routes: [
+    "(app)/employees",
+    "(app)/payroll",
+    "(app)/payables/transfers",
+    "me/payslips",
+    "me/year-end",
+  ],
   Profile: PayrollProfile,
   ExportSettings: AccountingExportSettings,
   exportDownload: accountingDownload,
   CompanySettings: AccountingCompanySettings,
   setup: accountingSetup,
+  completeCalendarItem: completeCalendarItemAction,
   nav: {
     ...workforceNav,
     payroll: { sections: SECTIONS, settings: "/payroll/settings" },

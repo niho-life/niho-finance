@@ -21,7 +21,11 @@ import { SettingsError } from "./errors";
 import { assertPayrollReady } from "./payroll-employee";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
-import { normalizeTransferKana } from "./partner-directory";
+import {
+  employeeBankChangeSchema,
+  verifiedEmployeeBank,
+  writeEmployeeBankProfile,
+} from "./employee-bank";
 import type { ActorOptions } from "./journal";
 import { createEmployee, toEmployeeRecord, updateEmployee } from "./payroll";
 import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
@@ -1139,25 +1143,7 @@ const employeeProfileChangeInputSchema = z.discriminatedUnion("kind", [
     municipality: requiredText("市区町村", 100),
     street: requiredText("番地・建物", 160),
   }),
-  z.object({
-    kind: z.literal("bank"),
-    bankCode: z.string().regex(/^\d{4}$/, "金融機関を公式の一覧から選んでください"),
-    branchCode: z.string().regex(/^\d{3}$/, "支店を公式の一覧から選んでください"),
-    bankType: z.enum(["ordinary", "current"]),
-    bankHolder: z
-      .string()
-      .trim()
-      .min(1, "口座名義を入力してください")
-      .max(100)
-      .transform(normalizeTransferKana)
-      .pipe(
-        z
-          .string()
-          .max(30)
-          .regex(/^[0-9A-Z .()\-ｦ-ﾟ]+$/, "口座名義のカナを確認してください"),
-      ),
-    bankNumber: numberField(7).refine(Boolean, "口座番号を入力してください"),
-  }),
+  employeeBankChangeSchema,
 ]);
 
 const storedEmployeeProfileChangeSchema = z.discriminatedUnion("kind", [
@@ -1214,10 +1200,7 @@ function branchFromLegacyName(bankCode: string, name: string) {
 function parseEmployeeProfileChange(input: unknown): EmployeeProfileChange {
   const change = employeeProfileChangeInputSchema.parse(input);
   if (change.kind !== "bank") return change;
-  const bank = banks[change.bankCode];
-  const branch = bank?.branches[change.branchCode];
-  if (!bank || !branch) throw new SettingsError("金融機関と支店を公式の一覧から選んでください");
-  return { ...change, bankName: bank.name, bankBranch: branch.name };
+  return verifiedEmployeeBank(change);
 }
 
 function verifiedStoredChange(change: StoredEmployeeProfileChange): EmployeeProfileChange {
@@ -1259,33 +1242,23 @@ async function applyProfileChange(
     include: { profile: true },
   });
   if (!employee) throw new SettingsError("従業員を選び直してください");
+  if (change.kind === "bank") return writeEmployeeBankProfile(tx, employeeId, change, actor);
   const before =
     change.kind === "name"
       ? { name: employee.name }
-      : change.kind === "address"
-        ? { addressMunicipality: employee.profile?.addressMunicipality ?? null }
-        : { bankMasked: employee.profile?.bankMasked ?? null };
+      : { addressMunicipality: employee.profile?.addressMunicipality ?? null };
   if (change.kind === "name") {
     await tx.employee.update({ where: { id: employeeId }, data: { name: change.name } });
   } else {
     const { kind, ...value } = change;
     const cipher = personalDataCipher();
-    const data =
-      change.kind === "bank"
-        ? {
-            bankEncrypted: cipher.encrypt(JSON.stringify(value), {
-              id: employeeId,
-              field: "employee_bank_account",
-            }),
-            bankMasked: bankSummary(change),
-          }
-        : {
-            addressEncrypted: cipher.encrypt(JSON.stringify(value), {
-              id: employeeId,
-              field: "employee_address",
-            }),
-            addressMunicipality: change.municipality,
-          };
+    const data = {
+      addressEncrypted: cipher.encrypt(JSON.stringify(value), {
+        id: employeeId,
+        field: "employee_address",
+      }),
+      addressMunicipality: change.municipality,
+    };
     await tx.employeeProfile.upsert({
       where: { employeeId },
       create: {

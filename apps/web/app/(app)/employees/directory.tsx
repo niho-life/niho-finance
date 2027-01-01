@@ -24,12 +24,14 @@ export function Directory({
   add,
   today,
   children,
+  bankSettings,
 }: {
   rows: DirectoryEmployee[];
   owner: boolean;
   add: boolean;
   today: string;
   children: React.ReactNode;
+  bankSettings?: React.ReactNode[];
 }) {
   const [editing, setEditing] = useState<DirectoryEmployee | null | undefined>(
     add ? null : undefined,
@@ -63,7 +65,7 @@ export function Directory({
             <Th>メール</Th>
             <Th>状態</Th>
           </TableHead>
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <TableRow key={row.id} {...columns} muted={!row.isActive}>
               <Td>
                 <button
@@ -72,6 +74,7 @@ export function Directory({
                 >
                   {row.name}
                 </button>
+                {bankSettings?.[index] ? <div className="mt-1">{bankSettings[index]}</div> : null}
               </Td>
               <Td>{row.kind === "officer" ? "役員" : "従業員"}</Td>
               <Td label="入社日">{row.hiredOn ? displayDate(row.hiredOn) : "—"}</Td>

@@ -2,10 +2,12 @@ import { loadExpenseOverview } from "./expenses";
 
 import type { TransferSource } from "./transfer-types";
 import { employeeTransferAccount, employeeSettingsHref } from "./transfer-batches";
+import { enabledFeatures, featureColumns } from "./company-features";
 export const expenseTransfers: TransferSource = {
   order: 3,
   async load({ db, kind, today, has }) {
     if (kind !== "general") return;
+    const payroll = enabledFeatures(await db.company.findFirst({ select: featureColumns })).payroll;
     const expense = await loadExpenseOverview(db, { paymentsLimit: 1 });
     return async () => {
       const claimRows = (
@@ -27,7 +29,9 @@ export const expenseTransfers: TransferSource = {
               recipient,
               problem: null,
               settingsHref: claimant?.employeeId
-                ? employeeSettingsHref(claimant.employeeId)
+                ? payroll
+                  ? employeeSettingsHref(claimant.employeeId)
+                  : "/employees"
                 : "/settings/users",
             }));
           }),

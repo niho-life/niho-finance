@@ -28,6 +28,7 @@ import { listEmployees, type EmployeeRecord } from "./payroll-employee";
 import type { PriorPay } from "./prisma";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import type { ActorOptions } from "./journal";
+import { enabledFeatures, featureColumns } from "./company-features";
 
 export async function loadPriorPay(
   db: Db,
@@ -421,7 +422,7 @@ export async function priorPayTemplate(db: Db) {
 }
 
 async function checkEnabled(db: Db) {
-  if ((await db.company.findFirst({ select: { payrollEnabled: true } }))?.payrollEnabled === false)
+  if (!enabledFeatures(await db.company.findFirst({ select: featureColumns })).payroll)
     throw new SettingsError("給与の設定を確認してください");
 }
 

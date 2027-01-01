@@ -41,10 +41,12 @@ export function ExpenseQueueTable({
   rows,
   queue,
   transferOptions,
+  partnerSettingsAvailable = true,
 }: {
   rows: readonly ExpenseQueueTableRow[];
   queue: ExpenseQueueKey;
   transferOptions?: TransferOptions;
+  partnerSettingsAvailable?: boolean;
 }) {
   if (transferOptions) return <TransferTable rows={rows} options={transferOptions} />;
   if (queue === "recorded" || queue === "missing-evidence") return <RecordedTable rows={rows} />;
@@ -66,7 +68,11 @@ export function ExpenseQueueTable({
           </Td>
           <Td className="min-w-0">
             <Link
-              href={row.partnerId ? `/settings/partners/${row.partnerId}` : row.href}
+              href={
+                row.partnerId && partnerSettingsAvailable
+                  ? `/settings/partners/${row.partnerId}`
+                  : row.href
+              }
               title={row.payee === "支払先なし" ? undefined : row.payee}
               className={`block break-words underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${row.payee === "支払先なし" ? "text-muted" : "font-semibold"}`}
             >

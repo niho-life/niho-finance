@@ -163,12 +163,16 @@ function mappingFor(
   const standard = templateMapping(headers);
   // A template with columns added is mapped like any other file, so the added ones are asked for.
   const template = !!standard && decisions.every((name) => usedOf(standard).includes(name));
+  const exportedSummary = ["開始日", "終了日", "状態", "労働(分)", "時間外(分)"].every((name) =>
+    headers.includes(name),
+  );
   const previous = mappingSchema.safeParse(stored).data;
   if (previous) previous.ignored = previous.ignored.filter(inFile);
   // A stored column that is gone stays in the mapping until the user replaces or removes it.
   const mapping =
     explicit ??
     (template ? standard : null) ??
+    (exportedSummary ? { ...suggestMapping(headers), timeFormat: "minutes" as const } : null) ??
     (previous && (!standard || usedOf(previous).every(inFile)) ? previous : null) ??
     standard ??
     suggestMapping(headers);

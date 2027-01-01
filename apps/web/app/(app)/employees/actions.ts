@@ -17,7 +17,7 @@ async function options(): Promise<{ actor: string; role: "owner" | "accountant" 
   const features = await loadCompanyFeatures();
   if (
     features.payroll ||
-    !(features.attendance || features.paidLeave) ||
+    !(features.attendance || features.paidLeave || features.payables || features.expenseRequests) ||
     (user.role !== "owner" && user.role !== "accountant")
   )
     throw new SettingsError("従業員の登録先を確認してください");

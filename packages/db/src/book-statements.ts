@@ -20,5 +20,10 @@ export async function withdrawalPayments(db: Db, ids: string[]) {
 export async function cancelStatementDeposit(
   ...args: Parameters<NonNullable<Feature["statements"]>["cancelDepositAllocation"]>
 ) {
-  return (await bookStatements()?.cancelDepositAllocation(...args)) ?? false;
+  const statements = bookStatements();
+  if (statements) return statements.cancelDepositAllocation(...args);
+  const [tx, journalEntryId] = args;
+  if (await tx.depositAllocation.count({ where: { journalEntryId, cancelledAt: null } }))
+    throw new SettingsError("明細と照合した入金です。帳簿を入にして取り消してください");
+  return false;
 }

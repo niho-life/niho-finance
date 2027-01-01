@@ -525,6 +525,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       rows={rows}
       queue={filters.queue}
       transferOptions={transferOptions ?? undefined}
+      partnerSettingsAvailable={appFeatures.some((feature) => feature.DepositEvidence)}
     />
   ) : (
     empty

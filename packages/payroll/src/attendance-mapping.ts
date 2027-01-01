@@ -69,6 +69,7 @@ const dictionary: Record<Field, string[]> = {
     "社員氏名",
   ],
   workedMinutes: [
+    "労働（分）",
     "総労働時間",
     "総勤務時間",
     "総実労働時間",
@@ -86,10 +87,11 @@ const dictionary: Record<Field, string[]> = {
     "有休取得日数",
     "有給取得日数",
   ],
-  paidLeaveMinutes: ["有休時間", "有給時間", "時間有休", "時間有給", "時間単位有休"],
-  latenessMinutes: ["遅刻早退", "遅刻早退時間", "遅刻早退（時間）"],
-  withinMinutes: ["法定内残業", "法定内残業時間", "法定内時間外労働時間"],
+  paidLeaveMinutes: ["有休（分）", "有休時間", "有給時間", "時間有休", "時間有給", "時間単位有休"],
+  latenessMinutes: ["遅刻早退（分）", "遅刻早退", "遅刻早退時間", "遅刻早退（時間）"],
+  withinMinutes: ["法定内（分）", "法定内残業", "法定内残業時間", "法定内時間外労働時間"],
   overtimeMinutes: [
+    "時間外（分）",
     "法定外残業",
     "法定外残業時間",
     "法定時間外労働時間",
@@ -97,8 +99,8 @@ const dictionary: Record<Field, string[]> = {
     "時間外（時間）",
   ],
   over60Minutes: ["60時間超", "60時間超残業時間", "60時間超（時間）", "時間外60時間超"],
-  holidayMinutes: ["法定休日（時間）", "法定休日労働時間", "法定休日勤務時間"],
-  nightMinutes: ["深夜（時間）", "深夜労働時間", "深夜勤務時間"],
+  holidayMinutes: ["法定休日（分）", "法定休日（時間）", "法定休日労働時間", "法定休日勤務時間"],
+  nightMinutes: ["深夜（分）", "深夜（時間）", "深夜労働時間", "深夜勤務時間"],
   scheduledDays: ["所定労働日数", "所定日数"],
   averageWorkMinutes: ["月平均所定労働（時間）", "月平均所定労働時間"],
 };
