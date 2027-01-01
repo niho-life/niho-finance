@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { loadBranding } from "@/lib/branding";
 import { SignInFrame } from "@/components/app-shell/sign-in-frame";
 import { buttonClass } from "@/components/ui/button";
 import { appEnv } from "@/lib/env";
@@ -26,7 +27,7 @@ export default async function SignInPage({
       ? reasons[reason as keyof typeof reasons]
       : null;
   return (
-    <SignInFrame title="ログイン">
+    <SignInFrame branding={await loadBranding()} title="ログイン">
       {message ? (
         <p role="alert" className="text-sm">
           {message}

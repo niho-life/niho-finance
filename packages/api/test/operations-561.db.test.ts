@@ -694,6 +694,18 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
         { ...salary, tableIds: preview.tableIds, expected: preview.expected },
         { actor },
       );
+      const integrationId = await createIntegration(
+        tx,
+        { name: "架空の名簿", scopes: ["employees:write"] },
+        { actor },
+      );
+      const key = await issueIntegrationKey(tx, integrationId, { actor });
+      const retirement = await api.call("PATCH", "/employees/" + person.id, {
+        key,
+        body: { hiredOn: "2026-01-01", leftOn: "2026-11-30" },
+      });
+      expect(retirement.status).toBe(422);
+      expect(retirement.body.errors).toContainEqual(expect.objectContaining({ field: "leftOn" }));
       const protectedChanges = await api.call("GET", "/changes?after=" + start, { key: payroll });
       const notices = (protectedChanges.body as unknown as { data: unknown[] }).data;
       for (const run of [b, s])

@@ -1471,6 +1471,8 @@ export { payrollEntryWhere } from "./payroll-privacy";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
+export * from "./branding";
+export { EMAIL_PATTERN } from "./user-schemas";
 export {
   createJournalExport,
   cancelJournalExport,

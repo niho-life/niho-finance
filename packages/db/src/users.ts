@@ -431,6 +431,13 @@ export async function updateUser(
       }
     }
     const row = await tx.user.update({ where: { id: current.id }, data: changes });
+    if (changes.employeeId !== undefined && current.employeeId) {
+      // The employee's email is this user's. Once unlinked, only the employee can show the change.
+      await tx.employee.update({
+        where: { id: current.employeeId },
+        data: { updatedAt: new Date() },
+      });
+    }
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.update",

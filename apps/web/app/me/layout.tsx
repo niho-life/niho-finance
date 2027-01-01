@@ -1,3 +1,4 @@
+import { loadBranding } from "@/lib/branding";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { CompanyShell } from "@/components/app-shell/company-shell";
@@ -10,9 +11,13 @@ import { loadSelfServiceAccess } from "@/lib/self-service";
 import { selfServiceItems } from "@/components/app-shell/nav-items";
 import { SelfServiceNav } from "./nav";
 
-export const metadata = { title: { default: "本人の画面", template: "%s | NIHO finance" } };
+export async function generateMetadata() {
+  const { name } = await loadBranding();
+  return { title: { default: "本人の画面", template: `%s | ${name}` } };
+}
 
 export default async function SelfServiceLayout({ children }: { children: ReactNode }) {
+  const { name, logo } = await loadBranding();
   const user = await selfServiceIdentity("payroll").catch((error: unknown) => {
     if (error instanceof ActorError) redirect("/forbidden?reason=employee");
     throw error;
@@ -25,7 +30,7 @@ export default async function SelfServiceLayout({ children }: { children: ReactN
       <header className="border-b border-border md:rounded-t-card md:border-x md:border-t">
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <span className="flex items-center gap-2 font-semibold">
-            <BrandMark /> NIHO finance
+            <BrandMark logo={logo} /> {name}
           </span>
           {user.name ? (
             <span className="min-w-0 truncate text-sm text-muted">{user.name}</span>

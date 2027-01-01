@@ -58,7 +58,7 @@ export async function audit(
   await appendAuditLog(tx, { actor: options.actor, ...entry });
 }
 
-function companyAuditSnapshot({ invoiceSealImage, ...settings }: Company) {
+function companyAuditSnapshot({ invoiceSealImage, brandLogo, ...settings }: Company) {
   return settings;
 }
 

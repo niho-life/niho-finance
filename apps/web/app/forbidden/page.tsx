@@ -1,5 +1,6 @@
 import { UNREGISTERED_USER_MESSAGE } from "@niho-finance/db";
 import type { Metadata } from "next";
+import { loadBranding } from "@/lib/branding";
 import { SignInFrame } from "@/components/app-shell/sign-in-frame";
 import { SignOutButton } from "@/components/app-shell/sign-out-button";
 import { signInMethods } from "@/lib/sign-in/config";
@@ -34,7 +35,7 @@ export default async function ForbiddenPage({ searchParams }: PageProps<"/forbid
   const session = signInMethods(env).kind === "session";
   const shown: Reason = isReason(reason) ? reason : "role";
   return (
-    <SignInFrame title="この画面は開けません">
+    <SignInFrame branding={await loadBranding()} title="この画面は開けません">
       <p className="text-[14px] leading-relaxed">{REASONS[shown]}</p>
       {shown === "unregistered" && !session && env.NIHO_FINANCE_ENV === "local" ? (
         // Only without IAP: a worktree whose `.env` still has v1's `NIHO_FINANCE_ACTOR=owner`.

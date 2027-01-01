@@ -43,6 +43,7 @@ vi.mock("@/lib/timestamp/anchors", () => ({
 vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   getPrismaClient: () => ({}),
+  getBranding: () => ({ name: "NIHO finance" }),
   listStagedFiles: () => Promise.resolve([]),
   listTimestampWaiting: () => Promise.resolve([...state.waiting]),
   claimTimestampRequest: (_db: unknown, documentId: string) => {

@@ -1,6 +1,6 @@
 import { workforceNav } from "./workforce-nav";
 import type { Feature } from "./types";
-import { attendanceResource } from "@niho-finance/api";
+import { attendanceResource, employeesResource } from "@niho-finance/api";
 import { listPendingCorrections, listPendingLeaveRequests } from "@niho-finance/db";
 import { cache } from "react";
 import { currentUser } from "@/lib/authz";
@@ -26,7 +26,7 @@ const hasLeaveApprovals = cache(async () => {
 });
 
 export const attendance: Feature = {
-  scopes: [attendanceResource],
+  scopes: [attendanceResource, employeesResource],
   nav: {
     ...workforceNav,
     personFirst: true,

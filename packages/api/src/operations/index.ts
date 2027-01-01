@@ -1,6 +1,7 @@
 import type { OperationGroup } from "../operation";
 import { documentsOperations } from "./documents";
 import { payablesOperations } from "./payables";
+import { employeeOperations } from "./employees";
 import { attendanceOperations } from "./attendance";
 import { expensesOperations } from "./expenses";
 import { payrollOperations } from "./payroll";
@@ -21,6 +22,7 @@ const groups = [
   documentsOperations,
   payablesOperations,
   attendanceOperations,
+  employeeOperations,
   expensesOperations,
   payrollOperations,
   changeOperations,

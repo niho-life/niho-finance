@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND_NAME } from "@niho-finance/ledger";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { formatPdfDateTime } from "./document";
 import { PDF_COLORS, PDF_FONT_SIZES, pdfStyles } from "./styles";
@@ -116,8 +117,8 @@ export function StatementFormDocument({
     <Document
       title={title}
       author={author}
-      creator="NIHO finance"
-      producer="NIHO finance"
+      creator={DEFAULT_BRAND_NAME}
+      producer={DEFAULT_BRAND_NAME}
       language="ja"
     >
       {forms.map((form) => (

@@ -6,6 +6,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Wallet } from "../src/prisma";
 import {
   BACKUP_TABLES,
+  saveBranding,
+  getBranding,
+  logoHash,
+  DEFAULT_BRAND_COLOR,
   createEmployee,
   connectBankAccount,
   exportBackup,
@@ -32,6 +36,8 @@ function roundTrip<T>(value: T): T {
  */
 /** An imported CSV kept as bytes (`import_batch.file_bytes`, S4): written as base64. */
 const BYTES_BATCH_ID = "01JBACKUPBYTESTEST00000000";
+const BRAND_LOGO =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=";
 const CSV_TEXT = "日付,金額\n2026-11-20,1000\n";
 /** Fictional sealed tokens and bank account of a connected wallet: never in an export. */
 const SEALED_TOKENS = sealTokens(
@@ -223,6 +229,11 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   // The test database is shared by the files: take the batch and the connection out again.
   afterAll(async () => {
     vi.unstubAllEnvs();
+    await saveBranding(
+      source,
+      { brandName: "", brandColor: DEFAULT_BRAND_COLOR, brandLogo: null },
+      { actor: "owner@example.test" },
+    );
     await source.chatSettings.delete({ where: { companyId: chatCompany } });
     if (bankWallet) {
       const { bankApiEnv, bankApiStatus, bankApiAccountId, bankApiAccountLabel, bankApiTokens } =
@@ -242,6 +253,15 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
   });
 
   it("exports every table with JSON-safe values and the applied migration", async () => {
+    await saveBranding(
+      source,
+      {
+        brandName: "架空の勤怠",
+        brandColor: "#124080",
+        brandLogo: BRAND_LOGO,
+      },
+      { actor: "owner@example.test" },
+    );
     const exported = await exportBackup(source, { now: new Date("2026-11-20T18:00:00.000Z") });
     snapshot = roundTrip(exported.snapshot);
     expect(snapshot.format).toBe("niho-finance-snapshot");
@@ -299,6 +319,22 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       delete monthly[key];
     const previous = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
     const result = await restoreBackupSnapshot(target, legacy);
+    expect(await getBranding(target)).toEqual(await getBranding(source));
+    expect(await getBranding(target)).toMatchObject({
+      name: "架空の勤怠",
+      color: "#124080",
+      logo: "/branding/logo?v=" + logoHash(BRAND_LOGO),
+    });
+    expect(snapshot.tables.company?.[0]?.brand_logo).toBe(BRAND_LOGO);
+    const audit = await source.auditLog.findFirstOrThrow({
+      where: { action: "company.branding" },
+      orderBy: { at: "desc" },
+    });
+    expect(audit).toMatchObject({
+      actor: "owner@example.test",
+      after: { brandColor: "#124080", logoSha256: logoHash(BRAND_LOGO) },
+    });
+    expect(JSON.stringify(audit)).not.toContain("iVBOR");
     const current = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
     expect(current.generation).not.toBe(previous.generation);
     expect(await target.changeEvent.count()).toBe(0);

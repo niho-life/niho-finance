@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_BRAND_NAME } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
@@ -220,7 +221,7 @@ export function CompanyForm({
         {chooseBooks && (
           <FormField label="帳簿" htmlFor={id + "-books"}>
             <Select id={id + "-books"} name="books">
-              <option value="niho">NIHO finance</option>
+              <option value="niho">{DEFAULT_BRAND_NAME}</option>
               <option value="external">別の会計ソフト</option>
             </Select>
           </FormField>

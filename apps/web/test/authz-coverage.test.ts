@@ -17,6 +17,7 @@ const componentsDir = path.join(webDir, "components");
 
 /** The 管理者-only operations of 23 §1 (締め・事業所・会計期間・証憑の規程・銀行 API の接続・利用者・初期設定). */
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
+  "(app)/settings/company/branding-actions.ts": "all",
   "(app)/settings/company/labor-insurance-action.ts": ["saveLaborInsuranceAction"],
   "(app)/settings/fiscal-years/carried-trades/actions.ts": "all",
   "(app)/settings/chat/actions.ts": "all",
@@ -134,7 +135,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/documents/upload/route.ts": '"accountant", { json: true }',
 };
 const UNGUARDED_ROUTES =
-  /^(?:api\/(health|jobs)\/|sign-in\/(?:oidc|callback|handoff)\/route\.ts$|sign-out\/route\.ts$)/;
+  /^(?:api\/(health|jobs)\/|sign-in\/(?:oidc|callback|handoff)\/route\.ts$|branding\/logo\/route\.ts$|sign-out\/route\.ts$)/;
 const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 function filesUnder(dir: string): string[] {

@@ -1,5 +1,5 @@
 import type { ReceiptPdfData } from "@niho-finance/db";
-import { formatYen } from "@niho-finance/ledger";
+import { DEFAULT_BRAND_NAME, formatYen } from "@niho-finance/ledger";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
 import {
@@ -66,8 +66,8 @@ export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
       creationDate={receipt.issuedAt}
       modificationDate={receipt.issuedAt}
       author={issuer.name}
-      creator="NIHO finance"
-      producer="NIHO finance"
+      creator={DEFAULT_BRAND_NAME}
+      producer={DEFAULT_BRAND_NAME}
       language="ja"
     >
       <Page size="A4" style={pdfStyles.page}>

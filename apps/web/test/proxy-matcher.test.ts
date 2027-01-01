@@ -35,6 +35,7 @@ describe("proxy config.matcher", () => {
 
   it("leaves out the home-screen app's static files", () => {
     for (const pathname of [
+      "/branding/logo",
       "/sw.js",
       "/app.webmanifest",
       "/offline.html",
@@ -57,7 +58,13 @@ describe("proxy config.matcher", () => {
   });
 
   it("does not leave out paths that only start like those files", () => {
-    for (const pathname of ["/sw.jsx", "/offline", "/offline.html/more", "/app.webmanifest2"]) {
+    for (const pathname of [
+      "/branding/logo/other",
+      "/sw.jsx",
+      "/offline",
+      "/offline.html/more",
+      "/app.webmanifest2",
+    ]) {
       expect(checked(pathname), pathname).toBe(true);
     }
   });

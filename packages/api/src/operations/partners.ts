@@ -1,7 +1,6 @@
 import { partnersResource } from "../resources";
 import {
   createPartner,
-  DuplicateExternalIdError,
   findByExternalId,
   getPartner,
   listExternalIds,
@@ -13,6 +12,7 @@ import {
 } from "@niho-finance/db";
 import { normalizeInvoiceRegistrationNumber, PARTNER_KINDS } from "@niho-finance/ledger";
 import { z } from "zod";
+import { createNumbered } from "./books";
 import { accountIdOf, segmentIdOf } from "../codes";
 import { ApiError } from "../errors";
 import { externalIdField, pageInput, pageOutput } from "../fields";
@@ -200,10 +200,9 @@ const create = defineOperation({
   output: partnerOutput,
   run: async (tx, { externalId = null, ...input }, context) => {
     await lockSettings(tx, "partners");
-    const taken = externalId && (await findByExternalId(tx, kindOf(context), externalId));
-    if (externalId && taken) throw new DuplicateExternalIdError(externalId, taken);
-    const { id } = await createPartner(tx, await withIds(tx, input), context);
-    await setExternalId(tx, kindOf(context), id, externalId, context);
+    const { id } = await createNumbered(tx, context, ENTITY, externalId ?? undefined, async () =>
+      createPartner(tx, await withIds(tx, input), context),
+    );
     return readPartner(tx, id, context);
   },
 });
@@ -262,8 +261,9 @@ const putExternal = defineOperation({
       await updatePartner(tx, { ...fields, id }, context);
       return readPartner(tx, id, context);
     }
-    const { id } = await createPartner(tx, fields, context);
-    await setExternalId(tx, kindOf(context), id, externalId, context);
+    const { id } = await createNumbered(tx, context, ENTITY, externalId, () =>
+      createPartner(tx, fields, context),
+    );
     return readPartner(tx, id, context);
   },
 });

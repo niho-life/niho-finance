@@ -30,6 +30,7 @@ apps/web/features/index.ts
 apps/web/features/workforce-nav.ts
 apps/web/lib/action-center-view.ts
 apps/web/lib/action-result.ts
+apps/web/lib/action-types.ts
 apps/web/lib/actions.ts
 apps/web/lib/actor.ts
 apps/web/lib/authz.ts
@@ -66,6 +67,7 @@ packages/db/src/audit-labels.ts
 packages/db/src/audit-redaction.ts
 packages/db/src/audit.ts
 packages/db/src/backup.ts
+packages/db/src/branding.ts
 packages/db/src/calendar-visibility.ts
 packages/db/src/changes.ts
 packages/db/src/chat-transport.ts
@@ -108,6 +110,7 @@ packages/db/src/user-schemas.ts
 packages/db/src/users.ts
 packages/db/src/workdays.ts
 packages/db/src/year-end-labels.ts
+packages/ledger/src/brand.ts
 packages/ledger/src/chart-template.ts
 packages/ledger/src/corporate-tax.ts
 packages/ledger/src/csv-content.ts

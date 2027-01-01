@@ -10,6 +10,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   // The handlers below never query: no database is needed.
   getPrismaClient: () => ({}),
+  getBranding: () => ({ name: "NIHO finance" }),
 }));
 
 /** The local bearer `verifyJobRequest` accepts outside production (12-imports §5). */
