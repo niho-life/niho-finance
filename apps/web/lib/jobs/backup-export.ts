@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { queueChatFailure, appendAuditLog, exportBackup } from "@niho-finance/db";
-import { features } from "@/features";
+import type { Feature } from "@/features/types";
 import { backupSinkFromEnv } from "../backup/sink";
 import { appEnv } from "../env";
 import { JOB_ACTOR, type JobContext, type JobSummary } from "./run";
@@ -43,18 +43,23 @@ function sha256(body: Buffer): string {
   return createHash("sha256").update(body).digest("hex");
 }
 
-export async function backupExportJob(context: JobContext): Promise<JobSummary> {
+export async function backupExportJob(
+  context: JobContext,
+  backupBook: Feature["backupBook"],
+): Promise<JobSummary> {
   try {
-    return await writeBackup(context);
+    return await writeBackup(context, backupBook);
   } catch (error) {
     await queueChatFailure(context.prisma, "backup:" + context.startedAt.toISOString());
     throw error;
   }
 }
 
-async function writeBackup({ prisma, startedAt }: JobContext): Promise<JobSummary> {
+async function writeBackup(
+  { prisma, startedAt }: JobContext,
+  backupBook: Feature["backupBook"],
+): Promise<JobSummary> {
   const sink = backupSinkFromEnv();
-  const backupBook = features.find((feature) => feature.backupBook)?.backupBook;
   const { snapshot, trialBalances, extra } = await exportBackup(prisma, {
     now: startedAt,
     extra: async (tx) => backupBook?.(tx, startedAt),

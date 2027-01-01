@@ -46,7 +46,7 @@ async function runHandler(
   }
   switch (route) {
     case "backup":
-      return backupExportJob(context);
+      return backupExportJob(context, features.find((feature) => feature.backupBook)?.backupBook);
     case "integration-responses":
       return integrationResponsesJob(context);
     case "notifications":
