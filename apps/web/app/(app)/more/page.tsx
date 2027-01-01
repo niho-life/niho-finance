@@ -11,6 +11,7 @@ import {
   MORE_GROUPS,
   EVIDENCE_NAV,
   MORE_SETTINGS_ITEM,
+  sectionTabs,
   type MoreItem,
 } from "@/components/app-shell/nav-items";
 import { Button } from "@/components/ui/button";
@@ -48,13 +49,17 @@ export default async function MorePage() {
   const [{ payrollDetail }, { invoicing, payroll, attendance, paidLeave, books }] =
     await Promise.all([payrollVisibility(), loadCompanyFeatures()]);
   const account = companyAccount(await currentUser());
-  const groups = itemsInUse(MORE_GROUPS, {
+  const inUse = {
     invoicing,
     books,
     attendance,
     paidLeave: paidLeave && !!account,
     payroll: payroll && payrollDetail,
-  });
+  };
+  const tabs = new Set(sectionTabs(inUse).map(({ href }) => href));
+  const groups = itemsInUse(MORE_GROUPS, inUse).filter(
+    ({ items }) => !items.every(({ href }) => tabs.has(href)),
+  );
   return (
     <>
       <PageHeader title="その他" />

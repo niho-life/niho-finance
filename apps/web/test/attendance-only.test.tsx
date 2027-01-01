@@ -12,7 +12,12 @@ vi.mock("../../../packages/db/src/features", () => ({
 }));
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { itemsInUse, NAV_ITEMS, SETTINGS_NAV_ITEM } from "@/components/app-shell/nav-items";
+import {
+  itemsInUse,
+  NAV_ITEMS,
+  sectionTabs,
+  SETTINGS_NAV_ITEM,
+} from "@/components/app-shell/nav-items";
 import { wizardSteps } from "@/app/setup/steps";
 import Home from "@/app/(app)/page";
 import Actions from "@/app/(app)/actions/page";
@@ -94,8 +99,10 @@ it("勤怠だけの入口と初期設定", async () => {
 
   await expect(Home()).rejects.toHaveProperty("digest", "NEXT_REDIRECT;replace;/attendance;307;");
   const more = renderToStaticMarkup(await More());
-  expect(more).toContain("勤怠");
-  expect(more).not.toMatch(/検索|証憑|書き出し|給与/);
+  // 勤怠 is a tab here: その他 has only the person and 設定.
+  expect(more).toContain("設定");
+  expect(more).not.toMatch(/勤怠|検索|証憑|書き出し|給与/);
+  expect(sectionTabs(flags).map((item) => item.label)).toEqual(["要対応", "勤怠"]);
 });
 it("使う機能と設定の項目を絞る", async () => {
   const rows = await loadFeatureRows({} as PrismaClient);

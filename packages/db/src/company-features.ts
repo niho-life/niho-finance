@@ -146,6 +146,20 @@ export function availableCompanyFeatures() {
   return COMPANY_FEATURES.filter((feature) => "foundation" in feature || keys.has(feature.key));
 }
 
+/**
+ * What a new company starts with. A build with only some of the features was chosen for them, so
+ * they are on from the first screen; the full one starts from each feature's `initial`.
+ */
+export function startingFeatures(): Partial<Record<Feature["column"], boolean>> {
+  const available = availableCompanyFeatures();
+  if (available.length === COMPANY_FEATURES.length) return {};
+  return Object.fromEntries(
+    available
+      .filter((feature) => !("foundation" in feature) && !requiredFeature(feature))
+      .map(({ column }) => [column, true]),
+  );
+}
+
 export function enabledFeatures(company: Record<Feature["column"], boolean> | null) {
   const installed = new Set(availableCompanyFeatures());
   function enabled(feature: Feature): boolean {

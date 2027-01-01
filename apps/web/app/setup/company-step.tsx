@@ -21,7 +21,8 @@ export async function CompanyStep({
       allowFoundingEdit={
         !!company && !!fiscalYears[0] && !isFoundingYear(fiscalYears[0], company.foundedOn)
       }
-      submitLabel="次へ"
+      accounting={accounting}
+      submitLabel={accounting ? "次へ" : "登録"}
       showRegisteredOn={false}
     />
   );
