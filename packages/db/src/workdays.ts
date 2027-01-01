@@ -104,7 +104,7 @@ export async function lockEmployee(tx: Tx, employeeId: string) {
 }
 
 type Employee = Awaited<ReturnType<typeof lockEmployee>>;
-function records(employee: Employee) {
+export function records(employee: Employee) {
   return employee.workTerms?.recordsAttendance ?? employee.kind === "employee";
 }
 
@@ -557,7 +557,7 @@ export async function writeDay(
   workDate: CalendarDate,
   day: Workday,
   source: AttendanceDaySource,
-  actor: Actor,
+  actor: Actor | { integrationId: string },
 ) {
   const key = { employeeId, workDate: toDbDate(workDate) };
   const data = {
@@ -571,7 +571,8 @@ export async function writeDay(
     endAt: day.end ? new Date(day.end) : null,
     breaks: day.breaks,
     source,
-    updatedBy: actor.id,
+    updatedBy: "id" in actor ? actor.id : null,
+    integrationId: "integrationId" in actor ? actor.integrationId : null,
   };
   const row = await tx.attendanceDay.upsert({
     where: { employeeId_workDate: key },
@@ -675,60 +676,110 @@ export function punch(
   db: Db,
   input: { employeeId: string; kind: PunchKind; now: Date; actor: Actor },
 ) {
-  const { employeeId, kind, now, actor } = input;
   return runInTransaction(db, async (tx) => {
-    await authorize(tx, actor, "self", employeeId);
-    const employee = await lockEmployee(tx, employeeId);
-    const today = todayInJapan(now);
-    checkDate(employee, today);
-    const last = await tx.attendancePunch.findFirst({
-      where: { employeeId },
-      orderBy: [{ punchedAt: "desc" }, { id: "desc" }],
-      select: { kind: true, punchedAt: true, result: true },
-    });
-    if (last) {
-      const elapsed = now.getTime() - last.punchedAt.getTime();
-      if (elapsed < 0) throw new SettingsError("前の打刻より早い時刻です");
-      if (last.kind === kind && elapsed <= 60_000) {
-        const result = resultSchema.parse(last.result);
-        await assertMonthOpen(tx, employeeId, result.workDate);
-        return result;
-      }
-    }
-    const { workDate, day: before } = await clockDay(tx, employeeId, now, kind);
-    await assertMonthOpen(tx, employeeId, workDate);
-    const day = applyPunch(before, kind, now);
-    if (dayProblems(day, { now }).includes("over_24_hours"))
-      throw new SettingsError("出勤から24時間を超えています。修正を申請してください");
-    const saved = await writeDay(tx, employeeId, workDate, day, "punch", actor);
-    const result = {
-      ...saved,
-      source: "punch" as const,
-      id: newId(),
-      kind,
-      punchedAt: now.toISOString(),
-    };
-    await tx.attendancePunch.create({
-      data: {
-        id: result.id,
-        employeeId,
-        kind,
-        punchedAt: now,
-        workDate: toDbDate(workDate),
-        createdBy: actor.id,
-        result: toAuditJson(result),
-      },
-    });
-    await appendAuditLog(tx, {
-      actor: actor.email,
-      entity: "attendance_punch",
-      entityId: result.id,
-      action: "attendance_punch.create",
-      before,
-      after: result,
-    });
-    return result;
+    await authorize(tx, input.actor, "self", input.employeeId);
+    return recordPunch(tx, input);
   });
+}
+
+export function devicePunch(
+  tx: Tx,
+  input: {
+    employeeId: string;
+    kind: PunchKind;
+    now: Date;
+    actor: { integrationId: string; receivedAt: Date; actor: string };
+  },
+) {
+  const age = input.actor.receivedAt.getTime() - input.now.getTime();
+  if (age < -60_000 || age > 3 * 86_400_000)
+    throw new SettingsError("打刻時刻は受信の3日前から1分後までにしてください");
+  return recordPunch(tx, input);
+}
+
+async function recordPunch(
+  tx: Tx,
+  input: {
+    employeeId: string;
+    kind: PunchKind;
+    now: Date;
+    actor: Actor | { integrationId: string; receivedAt: Date; actor: string };
+  },
+) {
+  const { employeeId, kind, now, actor } = input;
+  const device = "integrationId" in actor ? actor : null;
+  const employee = await lockEmployee(tx, employeeId);
+  const today = todayInJapan(now);
+  checkDate(employee, today);
+  if (device) {
+    if (!employee.isActive) throw new SettingsError("この日は勤怠の記録対象外です");
+    checkDate(employee, todayInJapan(device.receivedAt));
+  }
+  const last = await tx.attendancePunch.findFirst({
+    where: { employeeId },
+    orderBy: [{ punchedAt: "desc" }, { id: "desc" }],
+    select: { kind: true, punchedAt: true, result: true },
+  });
+  if (last) {
+    const elapsed = now.getTime() - last.punchedAt.getTime();
+    if (elapsed < 0) throw new SettingsError("前の打刻より早い時刻です");
+    if (last.kind === kind && elapsed <= 60_000) {
+      const result = resultSchema.parse(last.result);
+      await assertMonthOpen(tx, employeeId, result.workDate);
+      if (device) await assertNoLaterStart(tx, employeeId, result.workDate);
+      return result;
+    }
+  }
+  const { workDate, day: before } = await clockDay(tx, employeeId, now, kind);
+  await assertMonthOpen(tx, employeeId, workDate);
+  if (device) await assertNoLaterStart(tx, employeeId, workDate);
+  let day;
+  try {
+    day = applyPunch(before, kind, now);
+  } catch (error) {
+    if (device && error instanceof RangeError) throw new SettingsError(error.message);
+    throw error;
+  }
+  if (dayProblems(day, { now }).includes("over_24_hours"))
+    throw new SettingsError("出勤から24時間を超えています。修正を申請してください");
+  const saved = await writeDay(tx, employeeId, workDate, day, "punch", actor);
+  const result = {
+    ...saved,
+    source: "punch" as const,
+    id: newId(),
+    kind,
+    punchedAt: now.toISOString(),
+  };
+  await tx.attendancePunch.create({
+    data: {
+      id: result.id,
+      employeeId,
+      kind,
+      punchedAt: now,
+      workDate: toDbDate(workDate),
+      ...("integrationId" in actor
+        ? { integrationId: actor.integrationId, receivedAt: actor.receivedAt }
+        : { createdBy: actor.id }),
+      result: toAuditJson(result),
+    },
+  });
+  await appendAuditLog(tx, {
+    actor: "integrationId" in actor ? actor.actor : actor.email,
+    entity: "attendance_punch",
+    entityId: result.id,
+    action: "attendance_punch.create",
+    before,
+    after: result,
+  });
+  return result;
+}
+
+async function assertNoLaterStart(tx: Tx, employeeId: string, workDate: CalendarDate) {
+  const later = await tx.attendanceDay.findFirst({
+    where: { employeeId, workDate: { gt: toDbDate(workDate) }, startAt: { not: null } },
+    select: { workDate: true },
+  });
+  if (later) throw new SettingsError("後の勤務日に出勤の記録があります");
 }
 
 interface DayInput {
@@ -1103,7 +1154,10 @@ export async function workMonths(
       select: { date: true },
       orderBy: { date: "asc" },
     }),
-    db.attendanceDay.findMany({ where: { ...filter, workDate: range } }),
+    db.attendanceDay.findMany({
+      where: { ...filter, workDate: range },
+      include: { integration: { select: { name: true } } },
+    }),
     db.attendanceCorrection.findMany({
       where: { ...filter, workDate: range },
       select: { id: true, employeeId: true, workDate: true, status: true, revision: true },
@@ -1172,6 +1226,7 @@ export async function workMonths(
         day,
         revision: row?.revision ?? 0,
         source: row?.source ?? null,
+        integrationName: row?.integration?.name,
         problems,
         minutes: day.end ? workedMinutes(day) : null,
         corrections: correctionsByDate.get(key) ?? [],

@@ -15,7 +15,7 @@ import { ReaderError, type ReaderProvider } from "@niho-finance/reader";
 import { guessDocumentSplit } from "@/lib/documents/split";
 import { JOB_ACTOR } from "@/lib/jobs/run";
 import { logEvent } from "@/lib/log";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { getDocumentStorage, StoredFileNotFoundError } from "@niho-finance/storage";
 import { getNtaLookup, getReader } from "./config";
 import { logReadingFailure } from "./failure";
 import { shrinkImageForReading } from "./shrink-image";

@@ -18,6 +18,18 @@ export function safeYen(value: bigint): number {
 
 export const dates = { from: z.iso.date().optional(), to: z.iso.date().optional() };
 
+export const updated = {
+  updatedFrom: z.iso.datetime().optional().describe("この時刻以後に変わった物（UTC）"),
+};
+export function dateRange(input: { from?: string | undefined; to?: string | undefined }) {
+  if (input.from && input.to && input.from > input.to)
+    throw new ApiError("invalid_request", "終了日は開始日以後にしてください");
+  return {
+    gte: input.from ? new Date(input.from) : undefined,
+    lte: input.to ? new Date(input.to) : undefined,
+  };
+}
+
 export const pageInput = {
   limit: z.coerce.number<number>().int().min(1).max(100).default(50),
   after: z.string().optional().describe("前の応答の next"),

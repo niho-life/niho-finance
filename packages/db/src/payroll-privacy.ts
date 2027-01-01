@@ -2,10 +2,16 @@
 // an import cycle would leave it undefined and stop the app from starting.
 import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
 import type { Db } from "./audit";
-import type { CalendarItem } from "./prisma";
+import type { CalendarItem, Prisma } from "./prisma";
 
 export interface PayrollVisibility {
   payrollDetail?: boolean;
+}
+
+export const payrollEntryWhere = { sourceKind: "payroll" } satisfies Prisma.JournalEntryWhereInput;
+
+export function isPayrollEntry(entry: Pick<Entry, "sourceKind"> | null) {
+  return entry?.sourceKind === payrollEntryWhere.sourceKind;
 }
 
 export const payrollEntrySelect = {
@@ -67,7 +73,7 @@ async function loadSources(db: Db, entries: readonly Entry[]): Promise<Sources> 
 
 /** Reversals inherit the source. Only positively identified company totals keep their text. */
 export function redactPayrollEntry(entry: Entry, sources: Sources): string | null {
-  if (entry.sourceKind !== "payroll") return null;
+  if (!isPayrollEntry(entry)) return null;
   const id = entry.reversalOfId ?? entry.id;
   const source = entry.sourceId;
   if (source && (sources.runs.get(id) === source || sources.payments.has(source))) return null;
@@ -88,7 +94,7 @@ export async function payrollRedactions(
 ) {
   const labels = new Map<string, string>();
   if (options.payrollDetail) return labels;
-  const payroll = entries.filter((row) => row.sourceKind === "payroll");
+  const payroll = entries.filter(isPayrollEntry);
   if (!payroll.length) return labels;
   const sources = await loadSources(db, payroll);
   for (const row of payroll) {
@@ -101,7 +107,7 @@ export async function payrollRedactions(
 export async function payrollSearchScope(db: Db, options: PayrollVisibility) {
   if (options.payrollDetail) return { visible: undefined, labels: new Map<string, string>() };
   const entries = await db.journalEntry.findMany({
-    where: { sourceKind: "payroll" },
+    where: payrollEntryWhere,
     select: payrollEntrySelect,
   });
   const labels = await payrollRedactions(db, entries, options);

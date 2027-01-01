@@ -1,6 +1,7 @@
 import {
   DuplicateExternalIdError,
   lockExternalId,
+  listExternalIds,
   setExternalId,
   type Tx,
   type Db,
@@ -8,19 +9,21 @@ import {
 import { ApiError } from "../errors";
 import type { OperationContext } from "../operation";
 
-type Entity = "journal_entry" | "invoice";
+type Entity = "journal_entry" | "invoice" | "payable" | "attendance_punch" | "document";
 
-export async function createNumbered(
+export async function createNumbered<T extends { id: string }>(
   tx: Tx,
   context: OperationContext,
-  entity: Entity,
+  entity: Exclude<Entity, "document">,
   externalId: string | undefined,
-  create: () => Promise<{ id: string }>,
+  create: () => Promise<T>,
 ) {
   const kind = { integrationId: context.integrationId, entity };
   if (externalId) {
     const taken = await lockExternalId(tx, kind, externalId);
     if (taken) {
+      if (entity !== "journal_entry" && entity !== "invoice")
+        throw new DuplicateExternalIdError(externalId, taken);
       const cancelled =
         entity === "journal_entry"
           ? await tx.journalEntry.findFirst({ where: { id: taken, status: "voided" } })
@@ -30,9 +33,16 @@ export async function createNumbered(
       await setExternalId(tx, kind, taken, null, context);
     }
   }
-  const { id } = await create();
-  if (externalId) await setExternalId(tx, kind, id, externalId, context);
-  return { id };
+  const result = await create();
+  if (externalId) {
+    if (
+      entity === "attendance_punch" &&
+      (await listExternalIds(tx, kind, [result.id])).has(result.id)
+    )
+      throw new DuplicateExternalIdError(externalId, result.id);
+    await setExternalId(tx, kind, result.id, externalId, context);
+  }
+  return result;
 }
 
 /** A cancelled record still shows its number, even after the next one takes it. */

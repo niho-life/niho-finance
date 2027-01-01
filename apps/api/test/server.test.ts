@@ -100,7 +100,13 @@ describe("環境変数", () => {
 
   it("本番だけ外からの接続を受ける", () => {
     expect(
-      readEnv({ DATABASE_URL, NODE_ENV: "production", K_SERVICE: "api", PORT: "9000" }),
+      readEnv({
+        DATABASE_URL,
+        NODE_ENV: "production",
+        K_SERVICE: "api",
+        NIHO_FINANCE_DOCUMENTS_BUCKET: "example-documents",
+        PORT: "9000",
+      }),
     ).toEqual({ databaseUrl: DATABASE_URL, host: "0.0.0.0", port: 9000, onCloudRun: true });
     expect(readEnv({ DATABASE_URL, NODE_ENV: "development" })).toEqual({
       databaseUrl: DATABASE_URL,

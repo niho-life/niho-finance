@@ -26,60 +26,6 @@ export function monthSelection(value: unknown, today: CalendarDate, closingDay: 
   return { current, month, period: workPeriod(month, closingDay), closingDay };
 }
 
-export function monthSummary(
-  row: { days: AttendanceDay[]; details?: Detail[] },
-  today: CalendarDate,
-) {
-  const days = row.days.filter((day) => day.workDate <= today).reverse();
-  const summary = { days, attendance: 0, missing: 0, check: 0, pending: 0 };
-  for (const day of days) {
-    const carry =
-      day.type === "workday" &&
-      !day.day.start &&
-      row.details?.some((d) => d.date === day.workDate && d.workedMinutes > 0);
-    if (day.day.start || carry) summary.attendance++;
-    if (!carry && day.scheduled && !day.source && day.workDate < today) summary.missing++;
-    const checking = day.problems.some(
-      (problem) =>
-        day.workDate < today ||
-        (problem !== "missing_clock_out" && problem !== "missing_break_end"),
-    );
-    if (
-      checking ||
-      (!carry &&
-        day.source &&
-        !day.day.start &&
-        !day.day.leave &&
-        !day.day.leaveMinutes &&
-        day.scheduled)
-    )
-      summary.check++;
-    if (day.corrections.some((item) => item.status === "pending")) summary.pending++;
-  }
-  return summary;
-}
-
-export function totals(days: Detail[]) {
-  return days.reduce(
-    (sum, d) => ({
-      workedMinutes: sum.workedMinutes + d.workedMinutes,
-      withinMinutes: sum.withinMinutes + d.withinMinutes,
-      overtimeMinutes: sum.overtimeMinutes + d.overtimeMinutes,
-      holidayMinutes: sum.holidayMinutes + d.holidayMinutes,
-      nightMinutes: sum.nightMinutes + d.nightMinutes,
-      latenessMinutes: sum.latenessMinutes + d.latenessMinutes,
-    }),
-    {
-      workedMinutes: 0,
-      withinMinutes: 0,
-      overtimeMinutes: 0,
-      holidayMinutes: 0,
-      nightMinutes: 0,
-      latenessMinutes: 0,
-    },
-  );
-}
-
 export function overtimeDetail(warning: Overtime["limits"][number]) {
   const { kind, minutes, months, state } = warning;
   const period = {

@@ -1,6 +1,6 @@
 import { getDocumentFile, type Db, type InvoiceDetail } from "@niho-finance/db";
 import { renderInvoicePdf, toInvoicePdfData } from "@/lib/pdf/invoice";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { getDocumentStorage, StoredFileNotFoundError } from "@niho-finance/storage";
 
 /** The same issued PDF in the preview route and the attachment (18 §11). */
 export async function invoicePdfBytes(db: Db, detail: InvoiceDetail): Promise<Uint8Array> {

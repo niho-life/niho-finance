@@ -18,6 +18,10 @@ const labels: Record<string, string> = {
   "invoice.payment_recorded": "入金登録",
   "invoice.paid": "完済",
   "invoice.payment_cancelled": "入金取消",
+  "payable.registered": "支払予定登録",
+  "payable.paid": "支払登録",
+  "attendance.closed": "勤怠締め",
+  "payroll.confirmed": "給与確定",
   test: "試験送信",
 };
 const states: Record<string, string> = {

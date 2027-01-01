@@ -8,6 +8,7 @@ export interface OperationContext {
   /** Recorded in the audit log. */
   actor: string;
   scopes: readonly string[];
+  now: Date;
   /** Whose 先方の番号 (`externalId`) the input and the output mean. */
   integrationId: string;
 }
@@ -33,6 +34,7 @@ interface ReadDeclaration<Input extends z.ZodObject, Output extends z.ZodType> e
   Output
 > {
   method: "GET";
+  conflict?: true;
   /** null admits any read permission. The change feed numbers committed rows under a lock. */
   scope: Scope | null;
   transactional?: true;
@@ -42,9 +44,12 @@ interface ReadDeclaration<Input extends z.ZodObject, Output extends z.ZodType> e
 interface WriteDeclaration<
   Input extends z.ZodObject,
   Output extends z.ZodType<{ id: string }>,
+  Prepared = unknown,
 > extends Declaration<Input, Output> {
   method: "POST" | "PUT" | "PATCH";
   scope: Scope;
+  bodyLimitMB?: number;
+  prepare?(db: Db, input: z.output<Input>, context: OperationContext): Promise<Prepared>;
   /** 201 when it always makes something new. */
   status: 200 | 201;
   /** What the output's `id` is, by the audit log's name. Kept with the request (§5.3). */
@@ -53,7 +58,12 @@ interface WriteDeclaration<
    * Everything happens in `tx`, which also holds the request's Idempotency-Key. To refuse, throw:
    * nothing stays.
    */
-  run(tx: Tx, input: z.output<Input>, context: OperationContext): Promise<z.input<Output>>;
+  run(
+    tx: Tx,
+    input: z.output<Input>,
+    context: OperationContext,
+    prepared: Prepared,
+  ): Promise<z.input<Output>>;
 }
 
 /** A declared operation. `run` takes what `input` returned; only `runOperation` calls it. */
@@ -67,7 +77,8 @@ export function defineOperation<Input extends z.ZodObject, Output extends z.ZodT
 export function defineOperation<
   Input extends z.ZodObject,
   Output extends z.ZodType<{ id: string }>,
->(operation: WriteDeclaration<Input, Output>): Operation;
+  Prepared,
+>(operation: WriteDeclaration<Input, Output, Prepared>): Operation;
 export function defineOperation(operation: unknown): Operation {
   return operation as Operation;
 }

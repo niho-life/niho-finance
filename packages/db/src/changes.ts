@@ -8,7 +8,15 @@ const readScopes = {
   partner: "partners:read",
   journal_entry: "entries:read",
   invoice: "invoices:read",
+  payable: "payables:read",
+  attendance_closing: "attendance:read",
+  payroll_run: "payroll:read",
+  payroll_bonus_run: "payroll:read",
 } as const;
+
+function isChangeEntity(entity: string): entity is keyof typeof readScopes {
+  return Object.hasOwn(readScopes, entity);
+}
 
 export const webhookNames = [
   "partner.created",
@@ -20,6 +28,10 @@ export const webhookNames = [
   "invoice.payment_recorded",
   "invoice.paid",
   "invoice.payment_cancelled",
+  "payable.registered",
+  "payable.paid",
+  "attendance.closed",
+  "payroll.confirmed",
 ] as const;
 type ChangeName = (typeof webhookNames)[number];
 
@@ -40,12 +52,11 @@ function record(value: unknown): Record<string, unknown> {
 /** 27-platform §6. A final payment produces two notices from one audit row. */
 export function changeOf(entry: AuditEntry): Change[] {
   const { entity, entityId, action } = entry;
-  if (!entityId || !(entity === "partner" || entity === "journal_entry" || entity === "invoice"))
-    return [];
+  if (!entityId || !isChangeEntity(entity)) return [];
   const before = record(entry.before);
   const after = record(entry.after);
   const restricted =
-    entity === "journal_entry" &&
+    (entity === "journal_entry" || entity === "payable") &&
     (before.sourceKind === "payroll" || after.sourceKind === "payroll");
   const event = (name: ChangeName, target = entityId, relatedId: string | null = null): Change => ({
     name,
@@ -55,6 +66,23 @@ export function changeOf(entry: AuditEntry): Change[] {
     restricted,
   });
 
+  if (entity === "payable" && typeof after.entryId === "string" && after.entryId) {
+    if (action === "payable.register")
+      return [event("payable.registered", entityId, after.entryId)];
+    if (action === "payable.pay") return [event("payable.paid", entityId, after.entryId)];
+  }
+  if (
+    entity === "attendance_closing" &&
+    action === "attendance_closing.close" &&
+    after.month === entityId
+  )
+    return [event("attendance.closed")];
+  if (
+    (entity === "payroll_run" || entity === "payroll_bonus_run") &&
+    action === `${entity}.confirm` &&
+    typeof after.payMonth === "string"
+  )
+    return [event("payroll.confirmed")];
   if (entity === "partner") {
     switch (action) {
       case "partner.create":
@@ -298,9 +326,7 @@ export async function copyChanges(tx: Tx) {
         c.entity_id, c.related_id, c.restricted, c.created_at
       FROM targets t JOIN change_event c ON c.position > t.position
       WHERE (cardinality(t.names) = 0 OR c.name = ANY(t.names))
-        AND (CASE c.entity WHEN 'partner' THEN ${readScopes.partner}
-          WHEN 'journal_entry' THEN ${readScopes.journal_entry}
-          WHEN 'invoice' THEN ${readScopes.invoice} END) = ANY(t.scopes)
+        AND (${JSON.stringify(readScopes)}::jsonb ->> c.entity) = ANY(t.scopes)
         AND (NOT c.restricted OR 'payroll:read' = ANY(t.scopes))
       ORDER BY c.position
       ON CONFLICT (endpoint_id, change_id) DO NOTHING

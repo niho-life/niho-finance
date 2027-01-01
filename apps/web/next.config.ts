@@ -31,6 +31,7 @@ const nextConfig: NextConfig = {
   // Workspace packages ship TypeScript source.
   transpilePackages: [
     "@niho-finance/api",
+    "@niho-finance/storage",
     "@niho-finance/db",
     "@niho-finance/importers",
     "@niho-finance/ledger",
@@ -38,7 +39,7 @@ const nextConfig: NextConfig = {
     "@niho-finance/reader",
     "@niho-finance/reports",
   ],
-  // The GCS client (evidence files, lib/storage/gcs.ts) is Node-only and loaded on first use:
+  // The GCS client (evidence files, packages/storage/src/gcs.ts) is Node-only and loaded on first use:
   // keep it out of the server bundle and load it from node_modules.
   // Both OIDC routes must use the same openid-client instance for its configuration WeakMap.
   serverExternalPackages: [

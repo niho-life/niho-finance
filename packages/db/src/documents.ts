@@ -334,7 +334,7 @@ function changes(row: object, patch: object): boolean {
 }
 
 /** Locks the document row until the transaction ends (link / unlink / void serialize on it). */
-async function lockDocument(tx: Tx, id: string, missing = NOT_FOUND): Promise<Document> {
+export async function lockDocument(tx: Tx, id: string, missing = NOT_FOUND): Promise<Document> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${id} FOR UPDATE`;
   const row = locked.length > 0 ? await tx.document.findUnique({ where: { id } }) : null;

@@ -12,7 +12,7 @@ import {
   type BackupSnapshot,
 } from "@niho-finance/db";
 import { backupExportJob, backupFolder } from "../lib/jobs/backup-export";
-import { getDocumentStorage } from "../lib/storage";
+import { getDocumentStorage } from "@niho-finance/storage";
 
 const startedAt = new Date("2026-12-28T18:00:00Z");
 const digest = (data: Uint8Array | string) => createHash("sha256").update(data).digest("hex");

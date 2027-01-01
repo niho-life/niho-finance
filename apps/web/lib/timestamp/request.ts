@@ -10,9 +10,9 @@ import {
 import { extensionForMime } from "@niho-finance/ledger";
 import { logEvent } from "@/lib/log";
 import { sendMail } from "@/lib/mail";
-import { getDocumentStorage } from "@/lib/storage";
-import { sha256Hex } from "@/lib/storage/save";
-import type { DocumentStorage } from "@/lib/storage/types";
+import { getDocumentStorage } from "@niho-finance/storage";
+import { sha256Hex } from "@niho-finance/storage/save";
+import type { DocumentStorage } from "@niho-finance/storage/types";
 import type { TimestampConfig } from "./config";
 
 export interface TimestampSending {

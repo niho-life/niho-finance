@@ -7,7 +7,6 @@ import { RateLimit } from "./rate-limit";
 import { assertText, runOperation } from "./run";
 
 export const API_BASE_PATH = "/api/v1";
-const BODY_LIMIT = 1024 * 1024;
 const CALLS_PER_MINUTE = 120;
 const WRONG_KEYS_PER_MINUTE = 20;
 
@@ -157,7 +156,7 @@ async function readInput(
   else if (query.length > 0) {
     assertText([...input, ...query]);
     throw refused(query.map(([name]) => name));
-  } else input.push(...Object.entries(await readJsonObject(request)));
+  } else input.push(...Object.entries(await readJsonObject(request, operation.bodyLimitMB ?? 1)));
 
   const names = input.map(([name]) => name);
   const repeated = names.filter((name, index) => names.indexOf(name) !== index);
@@ -218,12 +217,12 @@ export function parseJson(text: string): unknown {
   return value;
 }
 
-async function readJsonObject(request: Request): Promise<object> {
+async function readJsonObject(request: Request, limitMB: number): Promise<object> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") {
     throw new ApiError("unsupported_media_type", "Content-Type を application/json にしてください");
   }
-  const bytes = await readBytes(request);
+  const bytes = await readBytes(request, limitMB);
   let body: unknown;
   try {
     body = parseJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -238,14 +237,14 @@ async function readJsonObject(request: Request): Promise<object> {
   return body;
 }
 
-async function readBytes(request: Request): Promise<Uint8Array> {
+async function readBytes(request: Request, limitMB: number): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
   let length = 0;
   if (request.body) {
     for await (const chunk of request.body as AsyncIterable<Uint8Array>) {
       length += chunk.byteLength;
-      if (length > BODY_LIMIT) {
-        throw new ApiError("payload_too_large", "本文は 1 MB までにしてください");
+      if (length > limitMB * 1024 * 1024) {
+        throw new ApiError("payload_too_large", `本文は ${limitMB} MB までにしてください`);
       }
       chunks.push(chunk);
     }

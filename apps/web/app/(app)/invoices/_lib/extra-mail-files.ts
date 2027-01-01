@@ -1,4 +1,4 @@
-import { getDocumentStorage } from "@/lib/storage";
+import { getDocumentStorage } from "@niho-finance/storage";
 
 export interface ExtraMailFile {
   filename: string;

@@ -11,7 +11,7 @@ import {
 import { DOCUMENT_KINDS, DOCUMENT_LINK_KINDS, normalizeDocumentMime } from "@niho-finance/ledger";
 import { z, ZodError } from "zod";
 import { toActionError } from "@/lib/action-result";
-import { isSafeDocumentKey } from "@/lib/storage/keys";
+import { isSafeDocumentKey } from "@niho-finance/storage/keys";
 
 /*
  * Shared parts of the documents API (13-documents §7): same-origin checks, JSON bodies validated

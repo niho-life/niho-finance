@@ -190,6 +190,10 @@ api() {
   [[ -n "$API_SERVICE" ]] || die "API_SERVICE is not set in $DEPLOY_ENV"
   log "API: service account of $API_SERVICE"
   ensure_service_account "$API_SA_EMAIL" "NIHO finance API (Cloud Run)"
+  for role in roles/storage.objectCreator roles/storage.objectViewer; do
+    gcp storage buckets add-iam-policy-binding "gs://$DOCUMENTS_BUCKET" \
+      --member "serviceAccount:$API_SA_EMAIL" --role "$role" > /dev/null
+  done
   gcp projects add-iam-policy-binding "$GCP_PROJECT" --condition=None \
     --member "serviceAccount:$API_SA_EMAIL" --role roles/cloudsql.client > /dev/null
   gcp secrets add-iam-policy-binding "$SECRET_DATABASE_URL" \

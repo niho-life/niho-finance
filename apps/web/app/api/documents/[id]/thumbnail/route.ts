@@ -2,7 +2,7 @@ import { getPrismaClient, isDocumentDiscarded } from "@niho-finance/db";
 import { authorizeRoute } from "@/lib/authz";
 import { canThumbnail, createDocumentThumbnail } from "@/lib/documents/thumbnail";
 import { logEvent } from "@/lib/log";
-import { FILE_RESPONSE_HEADERS, getDocumentStorage } from "@/lib/storage";
+import { FILE_RESPONSE_HEADERS, getDocumentStorage } from "@niho-finance/storage";
 
 export async function GET(
   _request: Request,

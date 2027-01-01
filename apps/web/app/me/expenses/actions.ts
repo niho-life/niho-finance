@@ -18,7 +18,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
-import { saveBytesAsDocument } from "@/lib/storage/save";
+import { saveBytesAsDocument } from "@niho-finance/storage/save";
 
 import { automaticReadingEnabled, scheduleAutomaticReading } from "@/lib/reader/automatic";
 import { deleteDiscardedPhoto } from "@/lib/documents/staging";

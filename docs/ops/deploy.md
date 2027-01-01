@@ -262,14 +262,14 @@ Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケ
 自社の基幹システムなどから `/api/v1` を呼ぶ会社だけが作ります（設計は [27 §5](../design/27-platform.md)、呼び方は [docs/api](../api/README.md)）。`API_SERVICE` を書かなければ、サービスは増えず、配備の動きも変わりません。
 
 1. `scripts/deploy.env` に `API_SERVICE`（例 `niho-finance-api`）と `API_SA`（専用のサービスアカウントの名前）を書く。
-2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアントと、DB の接続の Secret の読み取りだけ）を作る。
+2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアント、DB の接続の Secret の読み取り、証憑バケットの作成と読み取り（roles/storage.objectCreator・roles/storage.objectViewer。削除・上書き・仮置きの権限なし））を作る。
 3. `scripts/deploy.sh` で配備する。終わりに API の URL が出る。
 4. 画面の 設定 › 使う機能 で「外部連携」を入にし、設定 › 連携 で連携先とキーを作る。
 5. `scripts/check-network.sh` で、専用のサービスアカウントで動き、渡した Secret が DB の接続だけであることを確かめる。
 
 - 起動の命令は `node apps/api/server.mjs`。`/api/health` と `/api/v1/*` のほかは 404。最小 0・最大 1 台で、固定費は増えない。呼び出しの上限はプロセスの中で数えるので、最大の台数を増やすと上限もその分だけ緩む。
 - `run.app` に直接届く配備では `X-Forwarded-For` の末尾を送信元に使うので、前に負荷分散を置くときは送信元の取り方を見直す。
-- 渡す環境変数は `DATABASE_URL` だけ。`PORT` は Cloud Run が入れる。
+- 渡す環境変数は `DATABASE_URL` と証憑の保管先の名前 `NIHO_FINANCE_DOCUMENTS_BUCKET`。秘密は DB の接続だけ。`PORT` は Cloud Run が入れる。
 - ログは 1 行の JSON（`jsonPayload.event="api"`）で、操作の名前・状態・時間・連携先の ID だけを残す。500 のときは、エラーの種類と場所（文は除く）を足す。
 - 画面を使わず API だけで使う場合も、**API・ジョブ用サービス・DB** の 3 つが要る。PDF の保管・バックアップ・古い応答の消去は、ジョブが行う。
 - 止めるときは 設定 › 使う機能 で「外部連携」を切にする（すべてのキーが断られる）。サービスも消すときは、`API_SERVICE` を空にしてから `gcloud run services delete` を使う。

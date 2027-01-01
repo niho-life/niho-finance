@@ -69,6 +69,10 @@ describe("操作の一覧", () => {
       ["entries:read", "entries:write"],
       ["invoices:read", "invoices:write"],
       ["reports:read", null],
+      ["documents:read", "documents:write"],
+      ["payables:read", "payables:write"],
+      ["attendance:read", "attendance:write"],
+      ["expenses:read", null],
       ["payroll:read", null],
     ]);
     for (const scope of ["payroll:write", "settings:write", "partners", "", "__proto__"]) {

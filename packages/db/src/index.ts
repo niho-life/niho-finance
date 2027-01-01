@@ -165,6 +165,7 @@ export {
   linkDocument,
   listDocumentLinks,
   loadDocumentIndex,
+  lockDocument,
   loadSelectedDocumentsForArchive,
   loadDocumentIdsForArchive,
   countDocumentFacets,
@@ -410,6 +411,7 @@ export {
   countPayablesDue,
   getPayableDetail,
   listPayables,
+  payablesForApi,
   listPayablesForCashflow,
   listRecordedPayables,
   loadDocumentPayableStatus,
@@ -598,6 +600,7 @@ export {
   getPayrollRun,
   listEmployees,
   listPayrollRuns,
+  toStoredRun,
   listPayrollSchedule,
   loadPayrollDraft,
   loadRuns,
@@ -715,6 +718,7 @@ export {
   getYearEndDeclaration,
   getYearEndRecord,
   listBonusRuns,
+  toStoredBonusRun,
   loadBonusDraft,
   loadAnnualTotals,
   loadEmployeeAnnualPay,
@@ -888,7 +892,7 @@ export {
   type UserRecord,
   type UserRole,
 } from "./users";
-export type { PrismaClient } from "./prisma";
+export type { Prisma, PrismaClient } from "./prisma";
 export { EXPORT_AUDIT_ACTION, recordExport, type ExportLogInput } from "./export-log";
 export {
   listRecentExports,
@@ -1437,6 +1441,9 @@ export {
   saveCompanyHolidays,
   loadPunchClock,
   punch,
+  devicePunch,
+  employeeSelect,
+  records as recordsAttendance,
   enterWorkday,
   requestCorrection,
   withdrawCorrection,
@@ -1465,6 +1472,7 @@ export * from "./integrations";
 export * from "./webhooks";
 export * from "./integration-requests";
 export * from "./external-references";
+export { payrollEntryWhere } from "./payroll-privacy";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";

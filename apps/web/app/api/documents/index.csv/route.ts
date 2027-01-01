@@ -7,7 +7,7 @@ import {
 import { DOCUMENT_INDEX_COLUMNS, documentIndexCells, toCsv } from "@niho-finance/ledger";
 import { assertSameOrigin, handleApi } from "@/lib/documents/api";
 import { actor } from "@/lib/actor";
-import { contentDisposition } from "@/lib/storage/keys";
+import { contentDisposition } from "@niho-finance/storage/keys";
 import { authorizeRoute } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";

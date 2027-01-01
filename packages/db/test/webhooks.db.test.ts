@@ -124,6 +124,39 @@ describe.skipIf(!hasTestDatabase)("変化の配信", () => {
     ).not.toContain(key);
   });
 
+  it("支払予定・勤怠の締め・給与の確定は、読める連携先にだけ写す", async () => {
+    const append = (entity: string, action: string, after: object, entityId: string = newId()) =>
+      appendAuditLog(db, { actor, entity, entityId, action, after });
+    const emit = async () => {
+      await append("payable", "payable.register", { entryId: newId() });
+      await append("payable", "payable.pay", { entryId: newId(), sourceKind: "payroll" });
+      await append(
+        "attendance_closing",
+        "attendance_closing.close",
+        { month: "2026-12" },
+        "2026-12",
+      );
+      await append("payroll_bonus_run", "payroll_bonus_run.confirm", { payMonth: "2026-12" });
+      await queueWebhooks(db);
+      const rows = await db.webhookDelivery.findMany({
+        where: { endpointId: id },
+        orderBy: { position: "asc" },
+      });
+      await db.webhookDelivery.deleteMany({ where: { endpointId: id } });
+      return rows.map((row) => row.name);
+    };
+    const scopes = ["payables:read", "attendance:read", "payroll:read"];
+    await updateIntegration(db, { id, ...integration, scopes }, options);
+    expect(await emit()).toEqual([
+      "payable.registered",
+      "payable.paid",
+      "attendance.closed",
+      "payroll.confirmed",
+    ]);
+    await updateIntegration(db, { id, ...integration, scopes: ["payables:read"] }, options);
+    expect(await emit()).toEqual(["payable.registered"]);
+  });
+
   it("同時に二つのジョブが走っても各変化を一度ずつ取得", async () => {
     await change();
     await change();

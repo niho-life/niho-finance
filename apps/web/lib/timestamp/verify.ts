@@ -12,7 +12,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { TimestampResult } from "@niho-finance/db";
 import { withDocumentPdf } from "@/lib/documents/thumbnail";
-import { sha256Hex } from "@/lib/storage/save";
+import { sha256Hex } from "@niho-finance/storage/save";
 import { TIMESTAMP_TRUST, type TimestampTrust } from "./anchors";
 
 const run = promisify(execFile);

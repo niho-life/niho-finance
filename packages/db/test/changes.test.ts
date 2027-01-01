@@ -8,6 +8,41 @@ const invoice = { entity: "invoice", entityId: "i", actor: "system" };
 const posted = { status: "posted", kind: "normal", sourceKind: "manual", reversalOfId: null };
 const paid = { id: "payment", cancelledAt: null };
 const cases: [AuditEntry, string[]][] = [
+  [
+    { ...invoice, entity: "payable", action: "payable.register", after: { entryId: "j" } },
+    ["payable.registered"],
+  ],
+  [
+    { ...invoice, entity: "payable", action: "payable.pay", after: { entryId: "j" } },
+    ["payable.paid"],
+  ],
+  [
+    {
+      ...invoice,
+      entity: "attendance_closing",
+      action: "attendance_closing.close",
+      after: { month: "i" },
+    },
+    ["attendance.closed"],
+  ],
+  [
+    {
+      ...invoice,
+      entity: "payroll_run",
+      action: "payroll_run.confirm",
+      after: { payMonth: "2026-12" },
+    },
+    ["payroll.confirmed"],
+  ],
+  [
+    {
+      ...invoice,
+      entity: "payroll_bonus_run",
+      action: "payroll_bonus_run.confirm",
+      after: { payMonth: "2026-12" },
+    },
+    ["payroll.confirmed"],
+  ],
   [{ ...partner, action: "partner.create", after: { id: "p" } }, ["partner.created"]],
   ...["update", "activate", "deactivate", "specified_contractor", "registry_check"].map(
     (verb): [AuditEntry, string[]] => [

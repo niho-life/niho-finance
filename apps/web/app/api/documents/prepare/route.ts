@@ -7,8 +7,8 @@ import {
   readJson,
 } from "@/lib/documents/api";
 import type { PrepareResponse } from "@/lib/documents/api-types";
-import { getEvidenceStorages } from "@/lib/storage";
-import { newDocumentKey } from "@/lib/storage/keys";
+import { getEvidenceStorages } from "@niho-finance/storage";
+import { newDocumentKey } from "@niho-finance/storage/keys";
 import { authorizeRoute } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";

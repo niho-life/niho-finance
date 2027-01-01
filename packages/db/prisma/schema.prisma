@@ -2264,6 +2264,8 @@ model Integration {
   keys       IntegrationKey[]
   requests   IntegrationRequest[]
   references ExternalReference[]
+  punches    AttendancePunch[]
+  days       AttendanceDay[]
 
   @@map("integration")
 }
@@ -3875,16 +3877,19 @@ enum AttendancePunchKind {
 }
 
 model AttendancePunch {
-  id         String              @id
-  employeeId String              @map("employee_id")
-  kind       AttendancePunchKind
-  punchedAt  DateTime            @map("punched_at") @db.Timestamptz(6)
-  workDate   DateTime            @map("work_date") @db.Date
-  createdBy  String              @map("created_by")
-  employee   Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  id            String              @id
+  employeeId    String              @map("employee_id")
+  kind          AttendancePunchKind
+  punchedAt     DateTime            @map("punched_at") @db.Timestamptz(6)
+  workDate      DateTime            @map("work_date") @db.Date
+  createdBy     String?             @map("created_by")
+  integrationId String?             @map("integration_id")
+  receivedAt    DateTime?           @map("received_at") @db.Timestamptz(6)
+  integration   Integration?        @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+  employee      Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   /// 60 秒以内の再送に返す打刻直後の勤務
-  result     Json
-  creator    User                @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  result        Json
+  creator       User?               @relation(fields: [createdBy], references: [id], onDelete: Restrict)
 
   @@index([employeeId, punchedAt])
   @@map("attendance_punch")
@@ -4010,9 +4015,11 @@ model AttendanceDay {
   source             AttendanceDaySource
   revision           Int                 @default(1)
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy          String              @map("updated_by")
+  updatedBy          String?             @map("updated_by")
+  integrationId      String?             @map("integration_id")
+  integration        Integration?        @relation(fields: [integrationId], references: [id], onDelete: Restrict)
   employee           Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
-  updater            User                @relation(fields: [updatedBy], references: [id], onDelete: Restrict)
+  updater            User?               @relation(fields: [updatedBy], references: [id], onDelete: Restrict)
 
   @@id([employeeId, workDate])
   @@index([workDate])

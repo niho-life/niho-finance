@@ -197,7 +197,12 @@ describe("下書きの金額", () => {
 });
 
 describe("取引の登録と取消", () => {
-  const context = { actor: "system", integrationId: "test", scopes: ["entries:write"] };
+  const context = {
+    now: new Date(),
+    actor: "system",
+    integrationId: "test",
+    scopes: ["entries:write"],
+  };
   const tx = {
     account: { findUnique: vi.fn().mockResolvedValue({ id: "account" }) },
   } as unknown as Tx;
@@ -212,7 +217,9 @@ describe("取引の登録と取消", () => {
           throw new Error("blockedReason was read");
         },
       });
-      await expect(op.run(tx, { id: "entry", reason: "誤り" }, context)).rejects.toMatchObject({
+      await expect(
+        op.run(tx, { id: "entry", reason: "誤り" }, context, undefined),
+      ).rejects.toMatchObject({
         status: 422,
         message: "給与に関わる取引は給与の画面で取り消してください",
       });
@@ -233,7 +240,7 @@ describe("取引の登録と取消", () => {
       partnerId: "partner",
       documentId: "document",
     };
-    await op.run(tx, op.input.parse(body), context);
+    await op.run(tx, op.input.parse(body), context, undefined);
     expect(books.withDocument).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({ amount: "1100", partnerId: "partner" }),

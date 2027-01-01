@@ -212,6 +212,8 @@ print(call(path)["pdf"])
 
 領収書の下書きには `docType: "receipt"` と、取引日 `transactionDate`、入金日 `receivedOn`、税区分別の税込金額 `amounts` を使います。各金額は `taxCategoryCode` と `amount` で指定します。
 
+請求書・領収書の詳細で `pdfDocumentId` が返ったら、`documents:read` で `GET /documents/{id}/file` を呼び、`content` を base64 から戻すと控えの PDF を取得できます。
+
 ### 給与ソフトの結果を仕訳で登録する
 
 `entries:write` で通常の仕訳を登録します。給与ソフトで集計した例です。科目のコードは会社の設定に合わせます。
@@ -224,6 +226,37 @@ call("/entries/journal", {
         {"side": "credit", "accountCode": "2100", "taxCategoryCode": "na", "amount": 250000},
     ],
 }, "pay-2027-01")
+```
+
+### 機器から打刻を送る
+
+`attendance:read` で従業員の ID を確認し、`attendance:write` で送ります。時刻は UTC です。機器の記録番号は打刻ごとに変えます。
+
+```python
+employee = call("/employees?status=active")["items"][0]
+call("/attendance/punches", {
+    "employeeId": employee["id"], "kind": "clock_in",
+    "punchedAt": "2027-01-05T00:00:00Z", "externalId": "CLOCK-501",
+}, "punch-501")
+```
+
+### 請求書を預けて支払予定を登録する
+
+`documents:write` と `payables:write` を使います。ファイルは 10 MB、本文は 14 MB までです。同じファイルがあればその証憑の ID が返ります。
+
+```python
+import base64
+
+with open("invoice.pdf", "rb") as f:
+    document = call("/documents", {
+        "fileName": "invoice.pdf", "mime": "application/pdf", "kind": "invoice_in",
+        "content": base64.b64encode(f.read()).decode(), "externalId": "DOC-35",
+    }, "document-35")
+call("/payables", {
+    "documentId": document["id"], "partnerId": partner["id"], "externalId": "BILL-35",
+    "invoiceDate": "2027-01-05", "amount": 11000,
+    "accountCode": "5330", "taxCategoryCode": "purchase_10",
+}, "bill-35")
 ```
 
 ### 試算表を表計算に取り込む
@@ -323,6 +356,7 @@ def verify(id, ts, signatures, raw, key):
 
 ## 6. 決まり
 
+- 本文は証憑の登録を除き 1 MB までです。
 - 金額は円の整数、日付は `YYYY-MM-DD`、時刻は UTC。科目・税区分・セグメントは画面に出ているコードで送り、コードで返る。
 - 一覧は `limit`（最大 100）と `after`。応答の `next` を次の `after` に渡し、`null` になるまで続ける（変化の一覧だけは §5 のとおり）。
 - 知らない項目は 400 で断る。変更では、送らない項目は変わらず、`null` を送ると消える。
@@ -352,7 +386,7 @@ def verify(id, ts, signatures, raw, key):
 | 409 | `duplicate_external_id` | 同じ番号の物がある。`existingId` がその ID |
 | 409 | `period_closed`、`conflict` | 締めた期間の日付、すでにある内容を確かめる |
 | 410 | `cursor_expired` | §5 の 1 からやり直す |
-| 413、415 | `payload_too_large`、`unsupported_media_type` | 本文を 1 MB までの JSON にする |
+| 413、415 | `payload_too_large`、`unsupported_media_type` | 本文を 1 MB までの JSON にする（証憑の登録は 14 MB まで） |
 | 422 | `rejected` | `detail` のとおりに直す |
 | 429 | `rate_limited` | `Retry-After` の秒数を待ち、同じキーで送る |
 | 500 | `internal_error` | 時間をおいて、同じキーで送る |

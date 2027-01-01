@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentStorageConfig } from "@/lib/storage/config";
+import { documentStorageConfig } from "@niho-finance/storage/config";
 
 describe("documentStorageConfig", () => {
   it("uses GCS when the documents bucket is set (what scripts/deploy.sh sets)", () => {

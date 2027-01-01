@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type * as Db from "@niho-finance/db";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import userEvent from "@testing-library/user-event";
@@ -40,7 +41,8 @@ vi.mock("@/app/(app)/attendance/actions", () => ({
 vi.mock("@/app/me/attendance/actions", () => ({}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@niho-finance/db", () => ({
+vi.mock("@niho-finance/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof Db>()),
   previewAttendanceClosing: () => ({ employees: mocks.rows, payMonth: "2026-12" }),
   loadOvertimeLimits: () => [],
 }));
@@ -181,6 +183,7 @@ it("本人の締め済みの勤務には修正を出さない", () => {
     attendanceCredit: null,
     override: "workday",
     source: "entry",
+    integrationName: undefined,
     editable: false,
     corrections: [],
     problems: [],

@@ -1,6 +1,6 @@
 import type * as Database from "@niho-finance/db";
 import { describe, expect, it, vi } from "vitest";
-import type { DocumentStorage } from "../lib/storage/types";
+import type { DocumentStorage } from "@niho-finance/storage/types";
 import { evidenceMailDomains } from "../lib/evidence-mail/domains";
 import { importEvidenceEmail, isInlineDecorativeImage } from "../lib/evidence-mail/import";
 

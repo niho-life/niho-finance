@@ -12,12 +12,12 @@
     "test:companies": "tsx scripts/company-rehearsal.ts"
   },
   "dependencies": {
-    "@google-cloud/storage": "^8.4.0",
     "@napi-rs/canvas": "^1.2.1",
     "@niho-finance/api": "*",
     "@niho-finance/db": "*",
     "@niho-finance/importers": "*",
     "@niho-finance/payroll": "*",
+    "@niho-finance/storage": "*",
     "@niho-finance/reader": "*",
     "@niho-finance/reports": "*",
     "@react-pdf/renderer": "^4.9.0",
