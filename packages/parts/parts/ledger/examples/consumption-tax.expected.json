@@ -1,0 +1,21 @@
+{
+  "part": "ledger",
+  "version": "1.0.0",
+  "operation": "consumption-tax",
+  "result": {
+    "ratePercent": 10,
+    "amountExclusive": 10000,
+    "taxAmount": 1000,
+    "amountInclusive": 11000,
+    "deductiblePercent": 70,
+    "deductibleTax": 700
+  },
+  "basis": [
+    {
+      "id": "purchase_10_ni-2026-10-01",
+      "title": "課税仕入 10%（インボイスなし）: 税率 10%、控除 70%",
+      "from": "2026-10-01",
+      "to": "2028-09-30"
+    }
+  ]
+}

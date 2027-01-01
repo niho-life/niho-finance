@@ -16,6 +16,7 @@ export async function countOpenFeatureWork(db: Db): Promise<Record<CompanyFeatur
     planning: 0,
     chatNotifications: 0,
     monthlyAdjustments: 0,
+    externalApi: 0,
   };
   for (const count of counts) {
     for (const key of Object.keys(count) as CompanyFeatureKey[]) total[key] += count[key] ?? 0;

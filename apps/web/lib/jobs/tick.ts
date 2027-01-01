@@ -1,5 +1,6 @@
 import { claimScheduledJobSlot, getPrismaClient, todayInJapan } from "@niho-finance/db";
 import { appEnv } from "../env";
+import { integrationResponsesJob } from "./integration-responses";
 import { notificationsJob } from "./notify";
 import { logJobFinished, type JobContext, type JobSummary } from "./run";
 import { dueScheduledJobs, loadJobScheduleInventory, scheduledJobs } from "./schedule";
@@ -13,6 +14,7 @@ const JOB_LOG_NAMES: Record<string, string> = {
   "document-mail": "document-mail",
   "evidence-mail": "evidence-mail",
   "evidence-staging": "evidence-staging",
+  "integration-responses": "integration-responses",
   "niho-app-sync": "niho-app-sync",
   notifications: "notifications",
   "registry-check": "registry-check",
@@ -31,6 +33,8 @@ async function runHandler(
     if (result) return result;
   }
   switch (route) {
+    case "integration-responses":
+      return integrationResponsesJob(context);
     case "notifications":
       return notificationsJob(context);
     default:

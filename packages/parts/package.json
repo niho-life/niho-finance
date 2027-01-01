@@ -1,0 +1,24 @@
+{
+  "name": "@niho-finance/parts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Exports the calculations as parts that run without this repository (27-platform §7).",
+  "type": "module",
+  "scripts": {
+    "build": "node --import tsx scripts/build.ts",
+    "verify": "tsx scripts/verify.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@niho-finance/importers": "*",
+    "@niho-finance/ledger": "*",
+    "@niho-finance/payroll": "*",
+    "@niho-finance/reports": "*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "tsx": "^4.23.15"
+  }
+}

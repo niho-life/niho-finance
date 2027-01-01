@@ -1,0 +1,86 @@
+{
+  "book": {
+    "fiscalYears": [
+      {
+        "no": 1,
+        "startDate": "2026-04-01",
+        "endDate": "2027-03-31"
+      }
+    ],
+    "entries": [
+      {
+        "no": 1,
+        "date": "2026-04-01",
+        "description": "資本金の払込み",
+        "lines": [
+          {
+            "side": "debit",
+            "account": "1100",
+            "amount": 1000000
+          },
+          {
+            "side": "credit",
+            "account": "3000",
+            "amount": 1000000
+          }
+        ]
+      },
+      {
+        "no": 2,
+        "date": "2026-04-20",
+        "description": "商品の売上",
+        "lines": [
+          {
+            "side": "debit",
+            "account": "1200",
+            "amount": 220000
+          },
+          {
+            "side": "credit",
+            "account": "4000",
+            "amount": 220000,
+            "taxCategoryCode": "sales_10",
+            "taxAmount": 20000
+          }
+        ]
+      },
+      {
+        "no": 3,
+        "date": "2026-05-10",
+        "description": "仕入",
+        "lines": [
+          {
+            "side": "debit",
+            "account": "5000",
+            "amount": 88000,
+            "taxCategoryCode": "purchase_10",
+            "taxAmount": 8000
+          },
+          {
+            "side": "credit",
+            "account": "1100",
+            "amount": 88000
+          }
+        ]
+      },
+      {
+        "no": 4,
+        "date": "2026-05-31",
+        "description": "売掛金の入金",
+        "lines": [
+          {
+            "side": "debit",
+            "account": "1100",
+            "amount": 220000
+          },
+          {
+            "side": "credit",
+            "account": "1200",
+            "amount": 220000
+          }
+        ]
+      }
+    ]
+  },
+  "fiscalYear": 1
+}

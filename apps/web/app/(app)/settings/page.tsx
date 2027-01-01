@@ -1,5 +1,6 @@
 import {
   COMPANY_FEATURES,
+  countActiveIntegrations,
   countActiveRecurringItems,
   countActiveRules,
   countActiveEntryTemplates,
@@ -56,6 +57,7 @@ export default async function SettingsPage() {
     handover,
     user,
     chat,
+    integrationCount,
   ] = await Promise.all([
     getSettingsSummary(prisma, { today: todayInJapan() }),
     countActiveRules(prisma),
@@ -70,6 +72,7 @@ export default async function SettingsPage() {
     loadHandover(prisma, { payroll: payrollDetail }),
     currentUser(),
     getChatSettings(prisma),
+    countActiveIntegrations(prisma),
   ]);
   const { counts, fiscalYear } = summary;
   const off = COMPANY_FEATURES.filter(({ key }) => !features[key]);
@@ -91,6 +94,15 @@ export default async function SettingsPage() {
               : chat.destination
                 ? CHAT_SERVICES[chat.destination.service].name
                 : "未登録",
+          },
+        ]
+      : []),
+    ...(features.externalApi && user.state !== "unregistered" && user.role === "owner"
+      ? [
+          {
+            label: "連携",
+            href: "/settings/integrations",
+            summary: integrationCount > 0 ? `利用中 ${integrationCount} 件` : "未登録",
           },
         ]
       : []),
@@ -174,6 +186,7 @@ export default async function SettingsPage() {
       label: "記録と連携",
       sections: [
         "チャットへの通知",
+        "連携",
         "監査ログ",
         "タグ",
         "ルール",

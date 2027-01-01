@@ -1,0 +1,32 @@
+{
+  "fiscalYear": {
+    "startDate": "2026-04-01",
+    "endDate": "2027-03-31",
+    "consumptionTax": "general",
+    "accountingMethod": "tax_exclusive"
+  },
+  "entry": {
+    "entryDate": "2026-10-15",
+    "description": "事務用品",
+    "lines": [
+      {
+        "side": "debit",
+        "account": "5330",
+        "amount": 10000,
+        "taxCategoryCode": "purchase_10",
+        "taxAmount": 1000,
+        "segment": "main"
+      },
+      {
+        "side": "debit",
+        "account": "1400",
+        "amount": 1000
+      },
+      {
+        "side": "credit",
+        "account": "1100",
+        "amount": 10000
+      }
+    ]
+  }
+}

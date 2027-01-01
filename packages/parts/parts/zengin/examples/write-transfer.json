@@ -1,0 +1,24 @@
+{
+  "kind": "general",
+  "transferDate": "2026-10-30",
+  "sender": {
+    "clientCode": "0123456789",
+    "bankCode": "9998",
+    "branchCode": "999",
+    "accountType": "ordinary",
+    "accountNumber": "0001234",
+    "holderKana": "ﾃｽﾄｲﾗｲﾆﾝ"
+  },
+  "transfers": [
+    {
+      "recipient": {
+        "bankCode": "9997",
+        "branchCode": "998",
+        "accountType": "checking",
+        "accountNumber": "0000001",
+        "holderKana": "ｶｸｳｳｹﾄﾘﾆﾝ"
+      },
+      "amount": 12345
+    }
+  ]
+}

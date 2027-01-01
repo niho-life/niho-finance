@@ -1,0 +1,51 @@
+{
+  "part": "payroll",
+  "version": "1.0.0",
+  "operation": "monthly",
+  "result": {
+    "grossPay": 312000,
+    "withholdingBase": 252920,
+    "incomeTax": 4590,
+    "residentTax": 14200,
+    "adjustments": {
+      "incomeTax": 0,
+      "socialInsurance": 0
+    },
+    "incomeTaxTotal": 4590,
+    "socialInsuranceEmployeeTotal": 45520,
+    "totalDeductions": 65870,
+    "netPay": 246130,
+    "socialInsurance": {
+      "health": 16240,
+      "pension": 29280,
+      "total": 45520
+    },
+    "employmentInsurance": 1560
+  },
+  "basis": [
+    {
+      "id": "withholding-monthly-2026",
+      "title": "給与所得の源泉徴収税額表（令和8年分）月額表",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    },
+    {
+      "id": "kyokai-kenpo-kanagawa-2026",
+      "title": "協会けんぽ 神奈川支部 保険料額表（令和8年3月分から）",
+      "from": "2026-03",
+      "to": "2027-02"
+    },
+    {
+      "id": "pension-2020",
+      "title": "厚生年金保険の保険料率・標準報酬月額等級表（令和2年9月分から）",
+      "from": "2020-09",
+      "to": "2027-08"
+    },
+    {
+      "id": "employment-insurance-2026",
+      "title": "令和8年度 雇用保険料率のご案内（一般の事業）",
+      "from": "2026-04",
+      "to": "2027-03"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@niho-finance/api-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The server of /api/v1 (27-platform §5.2): packages/api behind node:http, as one file.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "tsx watch src/main.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@niho-finance/api": "*",
+    "@niho-finance/db": "*"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.15"
+  }
+}

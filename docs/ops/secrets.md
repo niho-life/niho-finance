@@ -6,7 +6,7 @@
 
 | Secret | 使う所 | 中身 | 更新 |
 | --- | --- | --- | --- |
-| `niho-finance-database-url` | 画面・ジョブ（`DATABASE_URL`）、migrate ジョブ（`NIHO_FINANCE_APP_DATABASE_URL`） | アプリ用ロール `niho_finance_app` の接続 URL | 年 1 回 |
+| `niho-finance-database-url` | 画面・ジョブ（`DATABASE_URL`）、migrate ジョブ（`NIHO_FINANCE_APP_DATABASE_URL`）、API（[deploy.md §11](deploy.md#11-api)。専用のサービスアカウントが読む唯一の Secret） | アプリ用ロール `niho_finance_app` の接続 URL | 年 1 回 |
 | `niho-finance-migrate-database-url` | migrate ジョブ（`DATABASE_URL`） | migration 用ロール `niho_finance_migrate` の接続 URL | 年 1 回 |
 | `niho-finance-smtp-password` | 画面・ジョブ（`NIHO_FINANCE_SMTP_PASSWORD`） | 送信元アカウントのアプリパスワード | 年 1 回 |
 | `niho-finance-stripe-key-<name>` | 画面・ジョブ（`NIHO_FINANCE_STRIPE_KEY_<NAME>`。口座の取込の設定の「鍵の名前」） | Stripe の制限付きキー（読み取り専用） | 年 1 回（[07 §6](../design/07-operations.md)） |

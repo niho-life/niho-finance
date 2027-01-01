@@ -1,0 +1,50 @@
+{
+  "part": "ledger",
+  "version": "1.0.0",
+  "operation": "invoice-totals",
+  "result": {
+    "pricesIncludeTax": false,
+    "lineAmounts": [12000, 2976],
+    "rates": [
+      {
+        "taxCategoryCode": "sales_10",
+        "ratePercent": 10,
+        "reduced": false,
+        "taxable": true,
+        "lineCount": 1,
+        "subtotal": 12000,
+        "amountExclusive": 12000,
+        "taxAmount": 1200,
+        "amountInclusive": 13200
+      },
+      {
+        "taxCategoryCode": "sales_8r",
+        "ratePercent": 8,
+        "reduced": true,
+        "taxable": true,
+        "lineCount": 1,
+        "subtotal": 2976,
+        "amountExclusive": 2976,
+        "taxAmount": 238,
+        "amountInclusive": 3214
+      }
+    ],
+    "amountExclusive": 14976,
+    "taxTotal": 1438,
+    "total": 16414
+  },
+  "basis": [
+    {
+      "id": "sales_10-2019-10-01",
+      "title": "課税売上 10%: 税率 10%",
+      "from": "2019-10-01",
+      "to": null
+    },
+    {
+      "id": "sales_8r-2019-10-01",
+      "title": "課税売上 8%（軽減）: 税率 8%",
+      "from": "2019-10-01",
+      "to": null
+    }
+  ]
+}

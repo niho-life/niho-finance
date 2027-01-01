@@ -6,10 +6,12 @@ import {
   confirmBonusRun,
   confirmPayrollRun,
   createEmployee,
+  createIntegration,
   createInvoiceDraft,
   createRecurringInvoice,
   createServiceContract,
   getPrismaClient,
+  issueIntegrationKey,
   issueInvoice,
   issueReceipt,
   listExpenseItems,
@@ -422,6 +424,13 @@ export async function prepareSmokeFixtures(storage: string) {
       staffActor,
     );
     await setDocumentApprovalTypes(db, ["quote"], actors.owner);
+    await setCompanyFeature(db, "externalApi", true, options);
+    const integration = await createIntegration(
+      db,
+      { name: "架空の基幹システム", scopes: ["partners:read"] },
+      options,
+    );
+    await issueIntegrationKey(db, integration, options);
     const personalDetail = async (role: "owner" | "accountant" | "employee") => {
       const requester = await db.user.findUniqueOrThrow({ where: { email: actors[role] } });
       const delivery = await db.payrollDelivery.findFirstOrThrow({
@@ -460,6 +469,7 @@ export async function prepareSmokeFixtures(storage: string) {
       employee: employee.id,
       entry: receivable.id,
       expense,
+      integration,
       invoice: invoice.id,
       leave: leave.id,
       officer: officer.id,

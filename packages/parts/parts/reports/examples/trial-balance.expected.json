@@ -1,0 +1,302 @@
+{
+  "part": "reports",
+  "version": "1.0.0",
+  "operation": "trial-balance",
+  "result": {
+    "from": "2026-04-01",
+    "to": "2027-03-31",
+    "balanceSheet": [
+      {
+        "kind": "section",
+        "label": "資産",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": 1440000,
+          "credit": 308000,
+          "period": 1132000,
+          "balance": 1132000
+        }
+      },
+      {
+        "kind": "group",
+        "group": "current_assets",
+        "label": "流動資産",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": 1440000,
+          "credit": 308000,
+          "period": 1132000,
+          "balance": 1132000
+        }
+      },
+      {
+        "kind": "account",
+        "code": "1100",
+        "group": "current_assets",
+        "label": "普通預金",
+        "level": 2,
+        "value": {
+          "opening": 0,
+          "debit": 1220000,
+          "credit": 88000,
+          "period": 1132000,
+          "balance": 1132000
+        }
+      },
+      {
+        "kind": "account",
+        "code": "1200",
+        "group": "current_assets",
+        "label": "売掛金",
+        "level": 2,
+        "value": {
+          "opening": 0,
+          "debit": 220000,
+          "credit": 220000,
+          "period": 0,
+          "balance": 0
+        }
+      },
+      {
+        "kind": "total",
+        "label": "資産 合計",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": 1440000,
+          "credit": 308000,
+          "period": 1132000,
+          "balance": 1132000
+        }
+      },
+      {
+        "kind": "section",
+        "label": "負債",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 0,
+          "period": 0,
+          "balance": 0
+        }
+      },
+      {
+        "kind": "total",
+        "label": "負債 合計",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 0,
+          "period": 0,
+          "balance": 0
+        }
+      },
+      {
+        "kind": "section",
+        "label": "純資産",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 1000000,
+          "period": 1132000,
+          "balance": 1132000
+        }
+      },
+      {
+        "kind": "group",
+        "group": "shareholders_equity",
+        "label": "株主資本",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 1000000,
+          "period": 1000000,
+          "balance": 1000000
+        }
+      },
+      {
+        "kind": "account",
+        "code": "3000",
+        "group": "shareholders_equity",
+        "label": "資本金",
+        "level": 2,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 1000000,
+          "period": 1000000,
+          "balance": 1000000
+        }
+      },
+      {
+        "kind": "subtotal",
+        "label": "当期純利益",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 0,
+          "period": 132000,
+          "balance": 132000
+        }
+      },
+      {
+        "kind": "total",
+        "label": "純資産 合計",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 1000000,
+          "period": 1132000,
+          "balance": 1132000
+        }
+      },
+      {
+        "kind": "total",
+        "label": "負債・純資産 合計",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 1000000,
+          "period": 1132000,
+          "balance": 1132000
+        }
+      }
+    ],
+    "incomeStatement": [
+      {
+        "kind": "group",
+        "group": "sales",
+        "label": "売上高",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 220000,
+          "period": 220000,
+          "balance": 220000
+        }
+      },
+      {
+        "kind": "account",
+        "code": "4000",
+        "group": "sales",
+        "label": "売上高",
+        "level": 2,
+        "value": {
+          "opening": 0,
+          "debit": 0,
+          "credit": 220000,
+          "period": 220000,
+          "balance": 220000
+        }
+      },
+      {
+        "kind": "group",
+        "group": "cost_of_sales",
+        "label": "売上原価",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": 88000,
+          "credit": 0,
+          "period": 88000,
+          "balance": 88000
+        }
+      },
+      {
+        "kind": "account",
+        "code": "5000",
+        "group": "cost_of_sales",
+        "label": "仕入高",
+        "level": 2,
+        "value": {
+          "opening": 0,
+          "debit": 88000,
+          "credit": 0,
+          "period": 88000,
+          "balance": 88000
+        }
+      },
+      {
+        "kind": "subtotal",
+        "label": "売上総利益",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": -88000,
+          "credit": 220000,
+          "period": 132000,
+          "balance": 132000
+        }
+      },
+      {
+        "kind": "subtotal",
+        "label": "営業利益",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": -88000,
+          "credit": 220000,
+          "period": 132000,
+          "balance": 132000
+        }
+      },
+      {
+        "kind": "subtotal",
+        "label": "経常利益",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": -88000,
+          "credit": 220000,
+          "period": 132000,
+          "balance": 132000
+        }
+      },
+      {
+        "kind": "subtotal",
+        "label": "税引前当期純利益",
+        "level": 1,
+        "value": {
+          "opening": 0,
+          "debit": -88000,
+          "credit": 220000,
+          "period": 132000,
+          "balance": 132000
+        }
+      },
+      {
+        "kind": "total",
+        "label": "当期純利益",
+        "level": 0,
+        "value": {
+          "opening": 0,
+          "debit": -88000,
+          "credit": 220000,
+          "period": 132000,
+          "balance": 132000
+        }
+      }
+    ],
+    "netIncome": 132000,
+    "netIncomeToDate": 132000,
+    "check": {
+      "ok": true,
+      "debit": 1528000,
+      "credit": 1528000,
+      "internal": 0,
+      "difference": 0,
+      "messages": []
+    }
+  },
+  "basis": []
+}
