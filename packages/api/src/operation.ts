@@ -101,7 +101,7 @@ export function defineOperation(operation: unknown): Operation {
   return operation as Operation;
 }
 
-/** The operations on one kind of thing. `label` names its permission in 設定 › 連携. */
+/** The operations on one kind of thing. `label` names its permission in 設定 › 外部連携. */
 export interface OperationGroup {
   resource: string;
   label: string;

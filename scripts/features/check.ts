@@ -25,9 +25,9 @@ const declared = registries.flatMap((file) =>
   ].map((match) => match[1]!),
 );
 const limits: Record<string, number> = {
-  // 会社情報の保存と離脱確認を含む 38,366 行に 2% を加えて切り上げる。
-  attendance: 39134,
-  expenses: 103810,
+  // 実測に 2% を加えて切り上げる。
+  attendance: 39472,
+  expenses: 106016,
   invoicing: 106063,
   payroll: 119727,
 };

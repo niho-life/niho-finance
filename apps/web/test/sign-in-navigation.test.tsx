@@ -18,7 +18,10 @@ vi.mock("@/lib/branding", () => ({
 }));
 vi.mock("@/lib/shell", () => ({ loadShell: () => ({}) }));
 vi.mock("@/lib/actions", () => ({ loadActions: () => ({ total: 0 }) }));
-vi.mock("@/lib/data", () => ({ loadCompanyFeatures: () => ({}) }));
+vi.mock("@/lib/data", () => ({
+  loadCompanyFeatures: () => ({}),
+  loadNavigationFeatures: () => ({}),
+}));
 vi.mock("@/lib/authz", () => ({
   currentUser: () => ({ ...viewer, role: "owner" }),
   payrollVisibility: () => ({ payrollDetail: false }),

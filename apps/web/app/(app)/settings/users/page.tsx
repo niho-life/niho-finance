@@ -73,6 +73,7 @@ export default async function UsersPage() {
         email: row.email,
         name: row.name,
         role: row.role,
+        customerAccess: row.customerAccess,
         payrollAccess: row.payrollAccess,
         isActive: row.isActive,
         invited: row.acceptedAt === null,
@@ -82,6 +83,7 @@ export default async function UsersPage() {
       }))}
       segments={segments}
       showSegments={features.segments}
+      showCustomers={features.customers}
       showPayroll={features.payroll}
       employees={employees}
       defaultApprover={defaultApprover}

@@ -64,6 +64,7 @@ describe("navigation", () => {
       "ホーム",
       "要対応",
       "売上・請求",
+      "顧客・案件",
       "経費・支払",
       "給与",
       "帳簿",
@@ -282,7 +283,7 @@ describe("使う機能 (10 §4.9)", () => {
   });
   it("leaves out only the sections that are off, in the fixed order", () => {
     const nav = (invoicing: boolean, payroll: boolean) =>
-      labels(itemsInUse(NAV_ITEMS, { invoicing, payroll, attendance: false }));
+      labels(itemsInUse(NAV_ITEMS, { invoicing, payroll, attendance: false, customers: true }));
     expect(nav(true, true)).toEqual(labels(NAV_ITEMS));
     expect(nav(false, true)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "売上・請求"));
     expect(nav(true, false)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "給与"));
@@ -291,6 +292,24 @@ describe("使う機能 (10 §4.9)", () => {
     ).toEqual(["経費・支払", "月次・決算"]);
   });
 
+  it("顧客・案件は本人の画面の先頭に置く", () => {
+    const user = {
+      customers: true,
+      hasEmployee: true,
+      attendance: true,
+      expenseRequests: true,
+      payslips: true,
+      hasYearEndRequest: false,
+      payrollOnly: false,
+    };
+    expect(selfServiceItems(user)[0]?.href).toBe("/customers");
+    expect(selfServiceItems({ ...user, payrollOnly: true }).map((i) => i.href)).toEqual([
+      "/me/payslips",
+    ]);
+    expect(selfServiceItems({ ...user, customers: false }).map((i) => i.href)).not.toContain(
+      "/customers",
+    );
+  });
   it("keeps published payslips and hides 申請 on the person's own screens", () => {
     const own = (expenseRequests: boolean, payslips: boolean, payrollOnly = false) =>
       labels(

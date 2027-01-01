@@ -266,7 +266,7 @@ Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケ
 1. `scripts/deploy.env` に `API_SERVICE`（例 `niho-finance-api`）と `API_SA`（専用のサービスアカウントの名前）を書く。
 2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアント、DB の接続の Secret の読み取り、証憑バケットの作成と読み取り（roles/storage.objectCreator・roles/storage.objectViewer。削除・上書き・仮置きの権限なし））を作る。
 3. `scripts/deploy.sh` で配備する。終わりに API の URL が出る。
-4. 画面の 設定 › 使う機能 で「外部連携」を入にし、設定 › 連携 で連携先とキーを作る。
+4. 画面の 設定 › 使う機能 で「外部連携」を入にし、設定 › 外部連携 で連携先とキーを作る。
 5. `scripts/check-network.sh` で、専用のサービスアカウントで動き、渡した Secret が DB の接続だけであることを確かめる。
 
 - 起動の命令は `node apps/api/server.mjs`。`/api/health` と `/api/v1/*` のほかは 404。最小 0・最大 1 台で、固定費は増えない。呼び出しの上限はプロセスの中で数えるので、最大の台数を増やすと上限もその分だけ緩む。

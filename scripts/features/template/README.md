@@ -95,7 +95,7 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 - 自社のサーバーに `.env` の `NIHO_FINANCE_APP_URL` と `NIHO_FINANCE_HANDOFF_SECRET` を安全に渡します。
 - [見本](docs/integration/samples/handoff.mjs) を使い、ログイン済みの本人のメールから毎回新しいフォームを作ります。
 - API（自動で読み書きする窓口）は「設定 › 使う機能」で「外部連携」を入にします。
-- 「設定 › 連携」で連携先と必要な権限を登録します。
+- 「設定 › 外部連携」で連携先と必要な権限を登録します。
 - 発行したキーを自社のサーバーで保管します。
 - `/api/v1/openapi.json` で操作と項目を確認します。
 - キーは `Authorization: Bearer` に続けて送ります。

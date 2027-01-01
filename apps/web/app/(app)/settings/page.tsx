@@ -46,6 +46,9 @@ export default async function SettingsPage() {
   );
   const visible = featureSettings(features, user.state !== "unregistered" && user.role === "owner");
   const sections = [
+    ...(visible.customers
+      ? [{ label: "案件のフェーズ", href: visible.customers, summary: "名前・並び順" }]
+      : []),
     ...(manifest && user.state !== "unregistered" && user.role === "owner"
       ? [{ label: "会社専用の部分", href: "/settings/own", summary: manifest.version }]
       : []),
@@ -111,7 +114,10 @@ export default async function SettingsPage() {
     labels.flatMap((label) => sections.filter((section) => section.label === label));
   const groups = [
     { label: "会社と会計", sections: [...base("使う機能", "会社情報"), ...rows("company")] },
-    { label: "取引先と支払", sections: [...rows("partners"), ...rows("payments")] },
+    {
+      label: "取引先と支払",
+      sections: [...base("案件のフェーズ"), ...rows("partners"), ...rows("payments")],
+    },
     {
       label: "人と権限",
       sections: [

@@ -15,6 +15,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE niho_finance_migrate IN SCHEMA public
   GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO niho_finance_app;
 
 -- Append-only and immutable tables: the app never rewrites history.
+REVOKE UPDATE, DELETE, TRUNCATE ON deal_stage_change FROM niho_finance_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM niho_finance_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON journal_line FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON journal_entry FROM niho_finance_app;

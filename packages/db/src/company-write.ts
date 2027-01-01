@@ -1,3 +1,4 @@
+import { features } from "./features";
 import { effectiveBooks, startingFeatures } from "./company-features";
 import {
   fiscalYearStartMonthFromEndMonth,
@@ -97,6 +98,7 @@ export async function createCompany(
       entityId: row.id,
       after: companyAuditSnapshot(row),
     });
+    for (const feature of features) await feature.onCompanyCreated?.(tx, options.actor);
     return toCompanySettings(row);
   });
 }
