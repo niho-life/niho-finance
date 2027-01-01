@@ -17,8 +17,8 @@ import {
   trialBalancesForBackup,
 } from "@niho-finance/db";
 import { PDFDocument } from "pdf-lib";
-import { getDocumentStorage } from "../lib/storage";
-import { signUploadToken, uploadSecret, verifyUploadToken } from "../lib/storage/local";
+import { getDocumentStorage } from "@niho-finance/storage";
+import { signUploadToken, uploadSecret, verifyUploadToken } from "@niho-finance/storage/local";
 import { backupSinkFromEnv } from "../lib/backup/sink";
 
 const url = new URL(process.env.DATABASE_URL ?? "");

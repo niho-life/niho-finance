@@ -182,7 +182,7 @@ const get = defineOperation({
   },
 });
 
-const partnerSchema = z.strictObject({
+export const partnerSchema = z.strictObject({
   partnerId: id.optional(),
   partnerExternalId: externalIdField.optional(),
 });
@@ -199,7 +199,7 @@ const lineSchema = z.strictObject({
   segmentCode: z.string().optional(),
 });
 const result = z.object({ id });
-async function partnerIdOf(
+export async function partnerIdOf(
   db: Db,
   context: OperationContext,
   input: z.output<typeof partnerSchema>,
@@ -220,10 +220,10 @@ async function partnerIdOf(
   return (await getPartner(db, found))?.id ?? found;
 }
 
-function onePartner(input: z.output<typeof partnerSchema>) {
+export function onePartner(input: z.output<typeof partnerSchema>) {
   return input.partnerId === undefined || input.partnerExternalId === undefined;
 }
-const partnerError = {
+export const partnerError = {
   path: ["partnerExternalId"],
   message: "取引先は ID か先方の番号のどちらか一つを指定してください",
 };

@@ -2,7 +2,7 @@ import { getDocumentSplitContext, getPrismaClient } from "@niho-finance/db";
 import { authorizeRoute } from "@/lib/authz";
 import { MAX_PREVIEW_PAGES } from "@/lib/documents/split";
 import { createDocumentThumbnail } from "@/lib/documents/thumbnail";
-import { FILE_RESPONSE_HEADERS, getDocumentStorage } from "@/lib/storage";
+import { FILE_RESPONSE_HEADERS, getDocumentStorage } from "@niho-finance/storage";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await authorizeRoute("accountant", { registerFirstOwner: false });

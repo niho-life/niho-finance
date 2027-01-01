@@ -122,6 +122,7 @@ const invoiceBody = fields
   .required({ lines: true, pricesIncludeTax: true });
 const detail = summary.extend({
   pdf,
+  pdfDocumentId: text.describe("控えの証憑の ID。GET /documents/{id}/file で取得"),
   pricesIncludeTax: z.boolean(),
   note: text,
   revenueDate: date.nullable(),
@@ -309,6 +310,7 @@ const get = defineOperation({
         ...invoiceSummary(row),
         externalId,
         pdf: pdfState(row.status, row.pdfDocumentId),
+        pdfDocumentId: row.pdfDocumentId,
         pricesIncludeTax: row.pricesIncludeTax,
         note: row.note,
         revenueDate: row.revenueDate ?? null,
@@ -359,6 +361,7 @@ const get = defineOperation({
         total: safeYen(r.amount),
         balance: null,
         pdf: pdfState(r.voided ? "void" : "issued", r.pdfDocumentId),
+        pdfDocumentId: r.pdfDocumentId,
         note: r.note,
         lines: data.rates.map((rate) => ({
           taxCategoryCode: rate.taxCategoryCode,
@@ -377,6 +380,7 @@ const get = defineOperation({
       ...common,
       ...draftSummary(id, body),
       pdf: null,
+      pdfDocumentId: null,
       note: body.note ?? null,
       lines: body.amounts,
       rates: [],

@@ -330,6 +330,10 @@ describe.skipIf(!hasTestDatabase)("API: 請求書類", () => {
     }
     expect(saves).toBe(1);
     expect(await db.documentLink.count({ where: { invoiceId: id } })).toBe(1);
-    expect((await api.call("GET", "/invoices/" + id)).body).toMatchObject({ pdf: "ready" });
+    const { pdfDocumentId } = await db.invoice.findUniqueOrThrow({ where: { id } });
+    expect((await api.call("GET", "/invoices/" + id)).body).toMatchObject({
+      pdf: "ready",
+      pdfDocumentId,
+    });
   });
 });

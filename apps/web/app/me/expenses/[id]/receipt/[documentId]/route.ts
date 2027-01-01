@@ -1,6 +1,6 @@
 import { expenseReportLines, getExpenseReport, getPrismaClient } from "@niho-finance/db";
 import { authorizeRoute, selfServiceIdentity } from "@/lib/authz";
-import { getDocumentStorage } from "@/lib/storage";
+import { getDocumentStorage } from "@niho-finance/storage";
 
 export async function GET(
   _request: Request,

@@ -10,6 +10,8 @@ export interface ApiEnv {
 
 export function readEnv(env: NodeJS.ProcessEnv): ApiEnv {
   const { DATABASE_URL: databaseUrl, PORT: port = "8080" } = env;
+  if (env.K_SERVICE && !env.NIHO_FINANCE_DOCUMENTS_BUCKET?.trim())
+    throw new Error("NIHO_FINANCE_DOCUMENTS_BUCKET is not set");
   if (!databaseUrl) throw new Error("DATABASE_URL is not set");
   assertNihoFinanceDatabase(databaseUrl);
   if (!/^\d{1,5}$/.test(port) || Number(port) > 65_535) throw new Error("PORT must be 0-65535");

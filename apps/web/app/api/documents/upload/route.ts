@@ -6,8 +6,8 @@ import {
   NO_STORE,
   readBodyBytes,
 } from "@/lib/documents/api";
-import { getEvidenceStorages, StoredFileExistsError } from "@/lib/storage";
-import { isLocalDocumentStorage, LOCAL_STAGING_QUERY } from "@/lib/storage/local";
+import { getEvidenceStorages, StoredFileExistsError } from "@niho-finance/storage";
+import { isLocalDocumentStorage, LOCAL_STAGING_QUERY } from "@niho-finance/storage/local";
 import { authorizeRoute } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";

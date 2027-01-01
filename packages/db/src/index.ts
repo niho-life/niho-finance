@@ -407,6 +407,7 @@ export {
   countPayablesDue,
   getPayableDetail,
   listPayables,
+  payablesForApi,
   listPayablesForCashflow,
   listRecordedPayables,
   loadDocumentPayableStatus,
@@ -594,6 +595,7 @@ export {
   getPayrollRun,
   listEmployees,
   listPayrollRuns,
+  toStoredRun,
   listPayrollSchedule,
   loadPayrollDraft,
   loadRuns,
@@ -711,6 +713,7 @@ export {
   getYearEndDeclaration,
   getYearEndRecord,
   listBonusRuns,
+  toStoredBonusRun,
   loadBonusDraft,
   loadAnnualTotals,
   loadEmployeeAnnualPay,
@@ -884,7 +887,7 @@ export {
   type UserRecord,
   type UserRole,
 } from "./users";
-export type { PrismaClient } from "./prisma";
+export type { Prisma, PrismaClient } from "./prisma";
 export { EXPORT_AUDIT_ACTION, recordExport, type ExportLogInput } from "./export-log";
 export {
   listRecentExports,
@@ -1433,6 +1436,9 @@ export {
   saveCompanyHolidays,
   loadPunchClock,
   punch,
+  devicePunch,
+  employeeSelect,
+  records as recordsAttendance,
   enterWorkday,
   requestCorrection,
   withdrawCorrection,

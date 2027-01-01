@@ -20,8 +20,8 @@ import {
 import type { CompleteResponse } from "@/lib/documents/api-types";
 import { actor } from "@/lib/actor";
 import { removeUnusedPhoto } from "@/lib/documents/staging";
-import { getEvidenceStorages } from "@/lib/storage";
-import { verifyUploadedFile } from "@/lib/storage/save";
+import { getEvidenceStorages } from "@niho-finance/storage";
+import { verifyUploadedFile } from "@niho-finance/storage/save";
 import { authorizeRoute } from "@/lib/authz";
 import { scheduleAutomaticReading } from "@/lib/reader/automatic";
 

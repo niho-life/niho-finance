@@ -28,7 +28,7 @@ import {
 import { redirect } from "next/navigation";
 import { actor } from "@/lib/actor";
 import { csvResponse, textResponse, zipResponse } from "@/lib/pdf/download";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { getDocumentStorage, StoredFileNotFoundError } from "@niho-finance/storage";
 import { authorizeRoute, type MinimumRole } from "@/lib/authz";
 
 export const runtime = "nodejs";

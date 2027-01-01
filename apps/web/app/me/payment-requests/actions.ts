@@ -12,7 +12,7 @@ import { revalidatePath } from "next/cache";
 import { attempt, formValues, parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 import { readDocumentForActor } from "@/lib/reader/read-document";
-import { saveBytesAsDocument } from "@/lib/storage/save";
+import { saveBytesAsDocument } from "@niho-finance/storage/save";
 
 export async function uploadPaymentRequestInvoiceAction(form: FormData) {
   const denied = await authorizeAction("employee");

@@ -139,6 +139,9 @@ export function DayList({
                   </Td>
                   <Td className={`text-sm md:text-left ${day.start ? "" : "text-right"}`}>
                     {status.join("・")}
+                    {row.integrationName && (
+                      <span className="block text-xs text-muted">{row.integrationName}</span>
+                    )}
                     {detail && (
                       <span className="block text-xs text-muted">
                         {(

@@ -8,7 +8,7 @@ import {
 import { INVOICE_DOC_TYPE_LABELS, invoiceNumberLabel } from "@niho-finance/ledger";
 import { invoicePdfFileNames, renderInvoicePdf, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
-import { prepareDocument } from "@/lib/storage/save";
+import { prepareDocument } from "@niho-finance/storage/save";
 
 /**
  * Keeps the PDF of an issued document as evidence (18 §11, 03 §2.3: the copy of an issued invoice is

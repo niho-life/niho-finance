@@ -1,0 +1,19 @@
+{
+  "name": "@niho-finance/storage",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@google-cloud/storage": "^8.4.0",
+    "@niho-finance/db": "*",
+    "@niho-finance/ledger": "*",
+    "zod": "^4.6.7"
+  }
+}

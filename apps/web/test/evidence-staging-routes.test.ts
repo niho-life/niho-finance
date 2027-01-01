@@ -6,16 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Actor from "@/lib/actor";
 import type { CompleteResponse, PrepareResponse } from "@/lib/documents/api-types";
 import { keepImportFileAsDocument } from "@/lib/documents/import-evidence";
-import type * as Storage from "@/lib/storage";
-import { composeDocumentStorage } from "@/lib/storage/compose";
-import { newDocumentKey } from "@/lib/storage/keys";
+import type * as Storage from "@niho-finance/storage";
+import { composeDocumentStorage } from "@niho-finance/storage/compose";
+import { newDocumentKey } from "@niho-finance/storage/keys";
 import {
   createLocalDocumentStorage,
   createLocalStagingStorage,
   type LocalDocumentStorage,
   type LocalStagingStorage,
-} from "@/lib/storage/local";
-import { saveBytesAsDocument, sha256Hex } from "@/lib/storage/save";
+} from "@niho-finance/storage/local";
+import { saveBytesAsDocument, sha256Hex } from "@niho-finance/storage/save";
 
 // prepare / complete with real local storages (13-documents §4.2); the database is a stub.
 const db = vi.hoisted(() => ({
@@ -44,7 +44,7 @@ vi.mock("@/lib/actor", async (importOriginal) => ({
   actor: () => Promise.resolve("tester@example.com"),
 }));
 vi.mock("@/lib/reader/automatic", () => ({ scheduleAutomaticReading: () => false }));
-vi.mock("@/lib/storage", async (importOriginal) => ({
+vi.mock("@niho-finance/storage", async (importOriginal) => ({
   ...(await importOriginal<typeof Storage>()),
   getEvidenceStorages: () => state.storages,
 }));

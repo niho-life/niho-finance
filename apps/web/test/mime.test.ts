@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesDeclaredMime, sniffDocumentMime } from "@/lib/storage/mime";
+import { matchesDeclaredMime, sniffDocumentMime } from "@niho-finance/storage/mime";
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 const text = (value: string) => new TextEncoder().encode(value);

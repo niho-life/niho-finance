@@ -5,12 +5,13 @@ import {
   previewAttendanceClosing,
   recordExport,
   todayInJapan,
+  totals,
 } from "@niho-finance/db";
 import { toCsv } from "@niho-finance/ledger";
 import { CSV_CONTENT_TYPES } from "@niho-finance/ledger";
 import { authorizeRoute, selfServiceIdentity } from "@/lib/authz";
 import { textResponse } from "@/lib/pdf/download";
-import { monthSelection, requestedMonth, totals } from "@/components/attendance/month";
+import { monthSelection, requestedMonth } from "@/components/attendance/month";
 import { dayLabels, leaveLabels, timeLabel } from "@/components/attendance/time";
 
 export async function GET(request: Request) {

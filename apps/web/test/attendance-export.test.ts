@@ -1,3 +1,4 @@
+import type * as Db from "@niho-finance/db";
 import { expect, it, vi } from "vitest";
 import { GET } from "@/app/(app)/attendance/export/route";
 
@@ -6,7 +7,8 @@ vi.mock("@/lib/authz", () => ({
   authorizeRoute: mocks.auth,
   selfServiceIdentity: () => ({ email: "owner@example.com" }),
 }));
-vi.mock("@niho-finance/db", () => ({
+vi.mock("@niho-finance/db", async (importOriginal) => ({
+  ...(await importOriginal<typeof Db>()),
   getPrismaClient: () => ({}),
   todayInJapan: () => "2026-12-01",
   getCompanyFeatures: () => ({ attendance: true }),

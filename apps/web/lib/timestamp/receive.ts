@@ -5,8 +5,8 @@
 import { findTimestampedDocuments, recordTimestampCertificate, type Db } from "@niho-finance/db";
 import PostalMime from "postal-mime";
 import { logEvent } from "@/lib/log";
-import { sha256Hex } from "@/lib/storage/save";
-import { StoredFileExistsError, type DocumentStorage } from "@/lib/storage/types";
+import { sha256Hex } from "@niho-finance/storage/save";
+import { StoredFileExistsError, type DocumentStorage } from "@niho-finance/storage/types";
 import type { TimestampConfig } from "./config";
 import { hasDocumentTimestamp, readEmbeddedHashes, verifyTimestampCertificate } from "./verify";
 

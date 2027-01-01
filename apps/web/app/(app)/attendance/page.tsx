@@ -1,11 +1,7 @@
+import { monthSummary, totals } from "@niho-finance/db";
 import { previewAttendanceClosing, loadOvertimeLimits } from "@niho-finance/db";
 import Link from "next/link";
-import {
-  totals,
-  overtimeLabel,
-  monthSummary,
-  type MonthQuery,
-} from "@/components/attendance/month";
+import { overtimeLabel, type MonthQuery } from "@/components/attendance/month";
 import { MonthHeader } from "@/components/attendance/month-header";
 import { duration } from "@/components/attendance/time";
 import { ButtonLink } from "@/components/ui/button";

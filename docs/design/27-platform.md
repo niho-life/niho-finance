@@ -153,11 +153,11 @@ defineOperation({
 | 1 | 取引 | 一覧・1 件・収入か支出の登録・伝票の登録・取消 | `entries:read` `entries:write` |
 | 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録 | `invoices:read` `invoices:write` |
 | 1 | 試算表 | 期間を指定して読む | `reports:read` |
-| 2 | 証憑 | 預ける・1 件・先方の番号で探す・請求書の PDF の取得 | `documents:read` `documents:write` |
-| 2 | 支払予定 | 一覧・登録（預けた証憑が要る）・支払の記録 | `payables:read` `payables:write` |
-| 2 | 従業員・勤怠 | 従業員の番号と氏名、機器からの打刻の登録、月の集計 | `attendance:read` `attendance:write` |
-| 2 | 経費 | 申請の一覧・状態 | `expenses:read` |
-| 2 | 給与 | 確定した月の従業員別の金額 | `payroll:read` |
+| 2 | 証憑 | 預ける・一覧・1 件・原本と請求書・領収書の控えの取得 | `documents:read` `documents:write` |
+| 2 | 支払予定 | 一覧・1 件・登録（預けた証憑が要る）・支払の記録 | `payables:read` `payables:write` |
+| 2 | 従業員・勤怠 | 従業員の一覧（番号・氏名・在籍状態・入退社日・記録対象）、機器からの打刻の登録、月の集計 | `attendance:read` `attendance:write` |
+| 2 | 経費 | 下書きを除く申請の一覧・1 件・明細・取引・支払日 | `expenses:read` |
+| 2 | 給与 | 確定した月の給与と賞与の一覧・1 件・従業員別の支給と控除・差引支給額・支払日 | `payroll:read` |
 
 - 領収書は専用の下書きに税込金額を税区分ごとに保存し、発行時に単独の領収書として登録する。
 - 取引の変更は作らない。取消と新しい登録で直す（[02](02-accounting-rules.md)）。
@@ -168,6 +168,10 @@ defineOperation({
 - 請求書類の下書きは行の金額と合計を円の整数で 15 桁以内に収める。領収書の下書きの形を変えるときは移行で直す。
 - 発行した控えは新しいキーで PDF を保存し、短い取引で発行元をロックして控えが無ければ証憑を登録して紐づける。ジョブは発行から 2 分以上たった未保管の請求書類と領収書から無作為に最大 20 件を選ぶ。
 - 機器からの打刻は、本人の打刻とは別の入口にする。受け付ける従業員・打刻した時刻・機器側の記録の番号を確かめ、勤務の状態の検査は本人の打刻と同じ物を使う（[26](26-attendance.md)）。
+
+- 第 2 段も画面と同じ業務関数を使い、利用者の確認を分ける。個人番号・生年月日・住所・電話・メール・口座番号は返さない。給与は計算途中・年末調整の中身・扶養・標準報酬・前職を除く。経費は申請者の氏名・題・状態・合計と、日付・種類・金額・税区分コードを返す。
+- 証憑は機能の入り切りなし。登録は JSON の content（base64）・mime・fileName・種類・取引年月日・金額・取引先（ID または先方の番号）・メモ・先方の番号を受ける。画面と同じ prepareDocument で 10 MB まで検査し、SHA-256 が同じ証憑は ID と duplicate: true を返す。書き込み前の prepare で取引の外に保管し、run の中で登録する。GET /documents/{id}/file は fileName・mime・content を返す。請求書・領収書の詳細の pdfDocumentId で控えを取得する。仮置きの写真は 409 conflict。経理に見せない証憑は payroll:read がなければ一覧から除き、個別には 404。
+- 支払予定（payables）は registerPayable と payPayable を使う。源泉徴収・経過措置・インボイス・承認は画面と同じ検査と文で断る。支払は入金と同じ形で明細の紐づけを受けない。給与由来は取引と同じ扱い。勤怠（attendance）は [26](26-attendance.md) に従う。経費は expenseRequests、給与は payroll が入のときだけ使える。
 
 ## 5. API（`/api/v1`）
 
@@ -188,6 +192,7 @@ defineOperation({
 - 決めた経路の外は、キーを見る前に 404。
 - イメージは画面と同じで、起動の命令だけを変える。Cloud Run では 3 つ目のサービスになる。最小 0 台で、固定費は増えない。
 - 呼び出しは Cloud Run の認証なしで受け、キーで断る。サービスアカウントは専用にし、渡す秘密は DB の接続だけ。個人情報を復号する鍵・Stripe・メール・読み取りの鍵は渡さない。
+- API には証憑の保管先の名前を渡し、専用のサービスアカウントで作成と読み取りを行う。キーと権限を確かめてから本文を読む。上限は操作の宣言で決め、証憑の登録だけ 14 MB、ほかは 1 MB。
 - 使う会社だけが、配備の設定で作る。作らなければ、外からの入口は増えない。[06 §3.4](06-architecture.md) の通信の表に、連携先から API への経路を足す。
 - 画面を使わず API だけを使う会社は、画面のサーバーを作らず、このサーバー・ジョブ用のサーバー・DB で動かせる。PDF の保管、変化の送信、バックアップはジョブ用のサーバーの定期実行（06 §4 の `tick`）が行うので、ジョブ用のサーバーは省けない。どれも最小 0 台である。
 
@@ -204,11 +209,12 @@ defineOperation({
 
 ### 5.4 先方の番号
 
-- 取引先・取引・請求書・支払予定・証憑に、先方の番号（`externalId`）を付けられる。番号は連携先ごと・対象の種類ごとに重ならない。
+- 取引先・取引・請求書・支払予定・証憑・機器の打刻に、先方の番号（`externalId`）を付けられる。番号は連携先ごと・対象の種類ごとに重ならない。
 - 使える文字は半角の英数字と `. _ : -`、100 文字まで。URL はアクセスログに残るため、氏名・会社名・メールアドレスを入れられない形にする。
 - `PUT /partners/external/{externalId}` は、無ければ作り、あれば直す。相手のシステムは、こちらの ID を覚えなくてよい。
-- 取引と請求書は、同じ番号の 2 件目を 409 で断り、既にある物の ID を返す。取り消したあとに同じ番号で作り直すときは、新しい `Idempotency-Key` で送る。前の物の番号も履歴に残す。
-- 一覧は名前で絞り込めない（URL に名前が残るため）。番号・日付・更新日時で絞る。
+- 取引・請求書・支払予定・証憑・打刻は、同じ番号の 2 件目を 409 で断り、既にある物の ID を返す。取引・請求書を取り消したあとに同じ番号で作り直すときは、新しい `Idempotency-Key` で送る。前の物の番号も履歴に残す。
+- 第 2 段の日付は証憑の取引日・支払予定の請求日・経費明細の利用日・給与の支払日。更新日時は updatedFrom で指定する。
+- 一覧は名前で絞り込めない（URL に名前が残るため）。limit・after でページを送り、番号・日付・更新日時・状態で絞る。
 
 ### 5.5 形
 
@@ -225,7 +231,7 @@ defineOperation({
 | 404 | `not_found` |
 | 409 | `idempotency_mismatch`、`duplicate_external_id`、`period_closed`、`conflict`（同じ内容がすでにある） |
 | 410 | `cursor_expired`（§6） |
-| 413・415 | `payload_too_large`（本文は 1 MB まで）、`unsupported_media_type`（書き込みは JSON だけ） |
+| 413・415 | `payload_too_large`（本文は 1 MB、証憑の登録は 14 MB まで）、`unsupported_media_type`（書き込みは JSON だけ） |
 | 422 | `rejected`（台帳の規則に合わない。貸借の不一致など） |
 | 429 | `rate_limited`（`Retry-After` つき） |
 | 500 | `internal_error`（中身は出さない。同じ `Idempotency-Key` で送り直せる） |
@@ -261,11 +267,16 @@ defineOperation({
 | invoice | invoice.pay | 入金の記録。入金前後の残高を `before.remaining`・`after.remaining` に記録 | `invoice.payment_recorded` |
 | invoice | invoice.pay | 上記に加えて残高が正 → 0 | `invoice.paid` |
 | invoice | invoice.cancel_payment | `payment.cancelledAt` が空 → 取消日時 | `invoice.payment_cancelled` |
+| payable | payable.register | 登録 | `payable.registered` |
+| payable | payable.pay | 支払の記録 | `payable.paid` |
+| attendance_closing | attendance_closing.close | 締め月、関連 ID なし | `attendance.closed` |
+| payroll_run / payroll_bonus_run | payroll_run.confirm / payroll_bonus_run.confirm | 月の給与・賞与の確定 | `payroll.confirmed` |
 
 - 取引先の CSV 取込は個々の登録・変更を使い、`partner.csv_import` は集計だけ。統合の見送り、振込名義の使用日時の更新は対象外。訂正は取消と新規登録で知らせる。外部番号の設定・資産の保持、請求書の下書き・破棄・送付・送付取消・承認・集約・PDF 添付・メール試行は対象外。
-- 支払予定の `payable.register`・`payable.pay`、勤怠の `attendance_closing.close`、給与の `payroll_run.confirm`（賞与・年末調整を含む）は、対象を読める操作を追加する時に `payable.registered`・`payable.paid`・`attendance.closed`・`payroll.confirmed` を検討する。現段階では記録しない。
+
+- 支払予定は payables:read、締めは attendance:read、給与は payroll:read を要する。支払予定の対象 ID は証憑の ID、関連 ID は計上または支払の取引の ID。読める操作のある対象だけを残す。
 - `change_event` は ID・変化名・対象と関連 ID・給与区分・`pg_current_xact_id()`（xid8）・作成時刻・未採番なら空の一意な bigint の番号を持つ。氏名・金額・メールは持たない。取引は `sourceKind = payroll` なら給与区分を立てる。
-- 外部連携が入で、有効な連携先に対象の読み取り権限（`partners:read`・`entries:read`・`invoices:read`、給与取引にはさらに `payroll:read`）がある場合だけ、監査と同じ SQL 文の `INSERT … SELECT … WHERE EXISTS` で記録する。一括もまとめて処理する。
+- 外部連携が入で、有効な連携先に対象の読み取り権限（`partners:read`・`entries:read`・`invoices:read`・`payables:read`・`attendance:read`・`payroll:read`、給与取引と給与由来の支払予定にはさらに `payroll:read`）がある場合だけ、監査と同じ SQL 文の `INSERT … SELECT … WHERE EXISTS` で記録する。一括もまとめて処理する。
 - 同じ取引内の変化名と対象 ID は一意。取引先の登録と変更は登録だけ。入金記録と完済は両方残す。
 
 受け取り方は 2 つ。

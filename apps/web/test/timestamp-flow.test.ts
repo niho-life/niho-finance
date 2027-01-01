@@ -7,9 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import type * as Db from "@niho-finance/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Storage from "@/lib/storage";
+import type * as Storage from "@niho-finance/storage";
 import type { TimestampTrust } from "@/lib/timestamp/anchors";
-import { createLocalDocumentStorage, type LocalDocumentStorage } from "@/lib/storage/local";
+import { createLocalDocumentStorage, type LocalDocumentStorage } from "@niho-finance/storage/local";
 import type { MailMessage, MailResult } from "@/lib/mail";
 import { createTestAuthority } from "./support/timestamp-fixture";
 
@@ -67,7 +67,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
     return Promise.resolve("recorded");
   },
 }));
-vi.mock("@/lib/storage", async (importOriginal) => ({
+vi.mock("@niho-finance/storage", async (importOriginal) => ({
   ...(await importOriginal<typeof Storage>()),
   getDocumentStorage: () => state.storage,
   getEvidenceStorages: () => ({ kept: state.storage, staging: null, documents: state.storage }),
@@ -79,7 +79,7 @@ vi.mock("@/lib/evidence-mail/import", () => ({
   },
 }));
 
-const { sha256Hex } = await import("@/lib/storage/save");
+const { sha256Hex } = await import("@niho-finance/storage/save");
 const { requestTimestamp, requestWaitingTimestamps } = await import("@/lib/timestamp/request");
 const { takeTimestampMail } = await import("@/lib/timestamp/receive");
 const { timestampConfig } = await import("@/lib/timestamp/config");

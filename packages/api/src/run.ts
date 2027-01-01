@@ -43,11 +43,25 @@ export async function runOperation(
   await authorize(db, operation, caller);
 
   assertText(idempotencyKey, "Idempotency-Key");
+  if (
+    operation.method !== "GET" &&
+    (idempotencyKey === null || !/^[\x20-\x7e]{1,200}$/.test(idempotencyKey))
+  ) {
+    throw new ApiError(
+      "invalid_request",
+      "Idempotency-Key を 1〜200 文字の半角の英数字と記号で付けてください",
+    );
+  }
   const raw = await readInput();
   assertText(raw);
   const input = operation.input.parse(raw, { error: inputMessage });
   const { integrationId } = caller;
-  const context = { actor: integrationActor(integrationId), integrationId, scopes: caller.scopes };
+  const context = {
+    actor: integrationActor(integrationId),
+    integrationId,
+    scopes: caller.scopes,
+    now,
+  };
 
   if (operation.method === "GET") {
     const read = async (client: Db) =>
@@ -55,19 +69,23 @@ export async function runOperation(
     const body = operation.transactional ? await runInTransaction(db, read) : await read(db);
     return { status: 200, body, replayed: false };
   }
-  if (idempotencyKey === null || !/^[\x20-\x7e]{1,200}$/.test(idempotencyKey)) {
-    throw new ApiError(
-      "invalid_request",
-      "Idempotency-Key を 1〜200 文字の半角の英数字と記号で付けてください",
-    );
-  }
   const claim = {
     integrationId,
-    idempotencyKey,
+    idempotencyKey: idempotencyKey!,
     operation: operation.name,
     requestSha256: requestSha256(operation, raw),
   };
-  return write(db, operation, input, context, claim);
+  // A retry must see its saved answer before checking the file or its number again.
+  if (operation.prepare) {
+    const earlier = await db.integrationRequest.findUnique({
+      where: {
+        integrationId_idempotencyKey: { integrationId, idempotencyKey: claim.idempotencyKey },
+      },
+    });
+    if (earlier) return replay(operation, claim, earlier);
+  }
+  const prepared = await operation.prepare?.(db, input, context);
+  return write(db, operation, input, context, claim, prepared);
 }
 
 async function authorize(
@@ -98,24 +116,12 @@ function write(
   input: Record<string, unknown>,
   context: OperationContext,
   claim: Parameters<typeof claimIntegrationRequest>[1],
+  prepared: unknown,
 ): Promise<OperationResult> {
   return runInTransaction(db, async (tx) => {
     const result = await claimIntegrationRequest(tx, claim);
-    if ("earlier" in result) {
-      const { requestSha256, entityId, status, response } = result.earlier;
-      if (requestSha256 !== claim.requestSha256) {
-        throw new ApiError(
-          "idempotency_mismatch",
-          "この Idempotency-Key は別の要求で使われています。新しいキーで送ってください",
-        );
-      }
-      return {
-        status: status ?? operation.status,
-        body: response ?? { id: entityId },
-        replayed: true,
-      };
-    }
-    const body = checkedOutput(operation, await operation.run(tx, input, context)) as {
+    if ("earlier" in result) return replay(operation, claim, result.earlier);
+    const body = checkedOutput(operation, await operation.run(tx, input, context, prepared)) as {
       id: string;
     };
     await answerIntegrationRequest(tx, result.claimed, {
@@ -180,4 +186,26 @@ function sorted(value: unknown): unknown {
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([key, item]) => [key, sorted(item)]),
   );
+}
+
+function replay(
+  operation: WriteOperation,
+  claim: Parameters<typeof claimIntegrationRequest>[1],
+  earlier: Extract<
+    Awaited<ReturnType<typeof claimIntegrationRequest>>,
+    { earlier: unknown }
+  >["earlier"],
+): OperationResult {
+  const { requestSha256, entityId, status, response } = earlier;
+  if (requestSha256 !== claim.requestSha256) {
+    throw new ApiError(
+      "idempotency_mismatch",
+      "この Idempotency-Key は別の要求で使われています。新しいキーで送ってください",
+    );
+  }
+  return {
+    status: status ?? operation.status,
+    body: response ?? { id: entityId },
+    replayed: true,
+  };
 }

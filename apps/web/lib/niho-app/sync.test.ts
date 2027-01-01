@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type * as Repo from "@niho-finance/db";
-import type * as Storage from "../storage/save";
+import type * as Storage from "@niho-finance/storage/save";
 import { findDocumentBySha256, nihoAppRevisionSchema, type Db } from "@niho-finance/db";
 import { expect, it, vi } from "vitest";
 import { nihoAppOptions } from "./sync";
@@ -10,7 +10,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   findDocumentBySha256: vi.fn(),
   runInTransaction: vi.fn(),
 }));
-vi.mock("../storage/save", async (importOriginal) => ({
+vi.mock("@niho-finance/storage/save", async (importOriginal) => ({
   ...(await importOriginal<typeof Storage>()),
   saveBytesAsDocument: vi.fn(),
 }));

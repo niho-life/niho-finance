@@ -20,9 +20,9 @@ import {
   MAX_IMAGE_BYTES,
 } from "@niho-finance/reader";
 import PostalMime from "postal-mime";
-import { matchesDeclaredMime, sniffDocumentMime } from "@/lib/storage/mime";
-import { sha256Hex } from "@/lib/storage/save";
-import { StoredFileExistsError, type DocumentStorage } from "@/lib/storage/types";
+import { matchesDeclaredMime, sniffDocumentMime } from "@niho-finance/storage/mime";
+import { sha256Hex } from "@niho-finance/storage/save";
+import { StoredFileExistsError, type DocumentStorage } from "@niho-finance/storage/types";
 
 import { evidenceMailDomains } from "./domains";
 import { mailText } from "./text";

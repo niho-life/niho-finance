@@ -689,7 +689,12 @@ export function setAttendanceCredit(
     const after = z.enum(["injury", "shutdown"]).nullable().parse(credit);
     await tx.attendanceDay.update({
       where: { employeeId_workDate: { employeeId, workDate: day.workDate } },
-      data: { attendanceCredit: after, revision: { increment: 1 }, updatedBy: actor.id },
+      data: {
+        attendanceCredit: after,
+        revision: { increment: 1 },
+        updatedBy: actor.id,
+        integrationId: null,
+      },
     });
     await appendAuditLog(tx, {
       actor: actor.email,

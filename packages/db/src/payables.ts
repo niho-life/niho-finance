@@ -583,6 +583,7 @@ const payableInclude = {
   payableWallet: { select: { id: true, name: true, isActive: true } },
   payableEntry: {
     select: {
+      sourceKind: true,
       id: true,
       no: true,
       kind: true,
@@ -737,6 +738,18 @@ async function loadPayables(
     orderBy: [{ payableDueDate: "asc" }, { id: "asc" }],
   });
   return rows.flatMap((row) => toLoaded(row, today) ?? []);
+}
+
+export async function payablesForApi(
+  db: Db,
+  where: Prisma.DocumentWhereInput,
+  today: CalendarDate,
+) {
+  const rows = await loadPayables(db, where, today);
+  return rows.map((row) => ({
+    ...toListRow(row),
+    payroll: row.row.payableEntry?.sourceKind === "payroll",
+  }));
 }
 
 /** The payables that still count: documents in force, registrations in force. */

@@ -29,7 +29,7 @@ vi.mock("@/lib/reader/config", () => ({
   getNtaLookup: () => null,
   readerStatus: () => ({ enabled: true, model: "claude-haiku-5-5", invalidReason: null }),
 }));
-vi.mock("@/lib/storage", () => ({
+vi.mock("@niho-finance/storage", () => ({
   getDocumentStorage: () => ({ read: vi.fn() }),
   StoredFileNotFoundError: class extends Error {},
 }));

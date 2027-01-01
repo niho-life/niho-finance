@@ -68,12 +68,13 @@ function build(): Json {
       summary: operation.summary,
       description: operation.scope
         ? `権限: \`${operation.scope}\``
-        : "読み取り権限が一つ以上必要です。変化ごとに対象の読み取り権限が必要です。給与の取引には payroll:read も必要です。",
+        : "読み取り権限が一つ以上必要です。変化ごとに対象の読み取り権限が必要です。給与の取引・支払予定には payroll:read も必要です。",
       security: [{ key: operation.scope ? [operation.scope] : [] }],
       parameters,
       ...(isWrite && {
         requestBody: {
           required: true,
+          description: `本文は ${operation.bodyLimitMB ?? 1} MB まで`,
           content: {
             "application/json": {
               schema: {
@@ -102,7 +103,7 @@ function build(): Json {
         ...Object.fromEntries(
           ERROR_RESPONSES.filter(
             ({ status }) =>
-              (isWrite || !WRITE_ONLY.has(status)) &&
+              (isWrite || !WRITE_ONLY.has(status) || (operation.conflict && status === "409")) &&
               (status !== "410" || operation.name === "changes.list"),
           ).map(({ status }) => [status, { $ref: `#/components/responses/Error${status}` }]),
         ),

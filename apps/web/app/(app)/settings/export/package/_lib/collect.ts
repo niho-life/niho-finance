@@ -32,7 +32,7 @@ import {
   getDocumentStorage,
   StoredFileNotFoundError,
   StoredFileTooLargeError,
-} from "@/lib/storage";
+} from "@niho-finance/storage";
 import { FinancialStatementsPdf } from "../../../../closing/statements/_pdf/documents";
 import { defaultStatementsYear } from "../../../../closing/statements/_lib/query";
 import { monthlyCsvRows, trialBalanceCsvRows } from "../../../../reports/_lib/csv-rows";

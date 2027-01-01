@@ -1,7 +1,7 @@
 import { getDocumentTimestamp, getPrismaClient } from "@niho-finance/db";
 import { authorizeRoute } from "@/lib/authz";
 import { handleApi, jsonError } from "@/lib/documents/api";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { getDocumentStorage, StoredFileNotFoundError } from "@niho-finance/storage";
 
 export const dynamic = "force-dynamic";
 

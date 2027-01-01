@@ -1,8 +1,9 @@
+import { monthSummary, totals } from "@niho-finance/db";
 import { previewAttendanceClosing, loadOvertimeLimits } from "@niho-finance/db";
 import { notFound } from "next/navigation";
 import { DayList } from "@/components/attendance/day-list";
 import { Summary, OvertimeSummary } from "@/components/attendance/summary";
-import { totals, monthSummary, type MonthQuery } from "@/components/attendance/month";
+import type { MonthQuery } from "@/components/attendance/month";
 import { MonthHeader } from "@/components/attendance/month-header";
 import { shortDate } from "@/components/attendance/time";
 import { loadCompanyFeatures } from "@/lib/data";

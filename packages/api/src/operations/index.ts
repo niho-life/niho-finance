@@ -1,4 +1,9 @@
 import type { OperationGroup } from "../operation";
+import { documentsOperations } from "./documents";
+import { payablesOperations } from "./payables";
+import { attendanceOperations } from "./attendance";
+import { expensesOperations } from "./expenses";
+import { payrollOperations } from "./payroll";
 import { changeOperations } from "./changes";
 import { entryOperations } from "./entries";
 import { invoiceOperations } from "./invoices";
@@ -13,5 +18,10 @@ export const OPERATION_GROUPS: readonly OperationGroup[] = [
   entryOperations,
   invoiceOperations,
   reportOperations,
+  documentsOperations,
+  payablesOperations,
+  attendanceOperations,
+  expensesOperations,
+  payrollOperations,
   changeOperations,
 ];

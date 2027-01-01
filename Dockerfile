@@ -21,6 +21,7 @@ COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 COPY packages/api/package.json packages/api/
+COPY packages/storage/package.json packages/storage/
 COPY packages/db/package.json packages/db/
 COPY packages/ledger/package.json packages/ledger/
 COPY packages/importers/package.json packages/importers/

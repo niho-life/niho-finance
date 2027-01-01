@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentDisposition, isSafeDocumentKey, newDocumentKey } from "@/lib/storage/keys";
+import { contentDisposition, isSafeDocumentKey, newDocumentKey } from "@niho-finance/storage/keys";
 
 const ULID = "[0-9A-HJKMNP-TV-Z]{26}";
 
