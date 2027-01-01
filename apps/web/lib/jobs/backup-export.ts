@@ -1,12 +1,6 @@
 import { createHash } from "node:crypto";
-import {
-  queueChatFailure,
-  appendAuditLog,
-  exportBackup,
-  getCompany,
-  loadBackupSource,
-} from "@niho-finance/db";
-import { buildBackupFiles } from "@niho-finance/reports";
+import { queueChatFailure, appendAuditLog, exportBackup } from "@niho-finance/db";
+import { features } from "@/features";
 import { backupSinkFromEnv } from "../backup/sink";
 import { appEnv } from "../env";
 import { JOB_ACTOR, type JobContext, type JobSummary } from "./run";
@@ -60,12 +54,13 @@ export async function backupExportJob(context: JobContext): Promise<JobSummary> 
 
 async function writeBackup({ prisma, startedAt }: JobContext): Promise<JobSummary> {
   const sink = backupSinkFromEnv();
+  const backupBook = features.find((feature) => feature.backupBook)?.backupBook;
   const { snapshot, trialBalances, extra } = await exportBackup(prisma, {
     now: startedAt,
-    extra: async (tx) => ((await getCompany(tx)) ? loadBackupSource(tx) : null),
+    extra: async (tx) => backupBook?.(tx, startedAt),
   });
   const folder = backupFolder(startedAt);
-  const book = extra ? await buildBackupFiles(extra, { now: startedAt }) : [];
+  const book = extra ?? [];
   const files: ExportFile[] = [
     jsonFile("snapshot.json", snapshot),
     jsonFile("trial-balance.json", trialBalances),
