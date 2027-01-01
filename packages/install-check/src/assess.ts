@@ -119,7 +119,7 @@ interface Need {
   build: { gb: number; mib: number };
 }
 
-/** Attendance alone, measured (28 §3.2). The OS keeps a part: a "2 GB" server reports about 1,900 MiB. */
+/** One feature alone, measured on four apps (28 §3.2). The OS keeps a part: a "2 GB" server reports about 1,900 MiB. */
 const MEMORY: Need = {
   name: "メモリ",
   use: { gb: 2, mib: 1800 },
