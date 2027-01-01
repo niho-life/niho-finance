@@ -30,7 +30,7 @@ export function inspect(file: string, content: string) {
     throw new Error("Forbidden reference: " + file);
 }
 
-function deployment(features: readonly string[]) {
+function deployment(features: readonly string[], image: string) {
   const template = join(import.meta.dirname, "template");
   const read = (file: string) => readFileSync(join(template, file), "utf8");
   const start = features
@@ -49,8 +49,18 @@ function deployment(features: readonly string[]) {
     ].map((file) => [file, read(file)]),
   );
   const caddyfile = createHash("sha256").update(read("Caddyfile")).digest("hex").slice(0, 12);
-  files.set("compose.yaml", read("compose.yaml").replace("@CADDYFILE@", caddyfile));
-  files.set("README.md", read("README.md").replace("<!-- start -->", start));
+  files.set(
+    "compose.yaml",
+    read("compose.yaml").replace("@CADDYFILE@", caddyfile).replace("@IMAGE@", image),
+  );
+  files.set(
+    "README.md",
+    read("README.md")
+      .replace("<!-- start -->", start)
+      .replaceAll("@IMAGE@", image)
+      .replaceAll("@ARCHIVE@", image.replace(":", "-")),
+  );
+  for (const folder of ["backups", "certs", ".caddy"]) files.set(folder + "/.gitkeep", "");
   files.set(".gitignore", read(".dockerignore").replace(".git\n", ""));
   files.set(".gitattributes", "*.sh text eol=lf\n");
   return files;
@@ -61,7 +71,8 @@ export function prepare(requested: string[]) {
   const name = [...new Set(requested)].sort().join("-");
   const { files, workspaces, rewritten } = sources(features);
   const { output, lock } = manifests(files, workspaces, rewritten);
-  const template = deployment(features);
+  const version = output.get("package.json")!.version;
+  const template = deployment(features, "niho-finance-" + name + ":" + version);
   const paths = [
     ...files,
     ...template.keys(),

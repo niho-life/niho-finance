@@ -3,11 +3,18 @@
 ## 要る物
 
 - サーバーか PC を 1 台用意します。
-- メモリは 4 GB を用意します。動いている間は約 1 GB、導入と更新のときは約 3 GB を使います。
-- 空き容量は 10 GB を用意します。そのほかに、登録する記録と控えの分が要ります。
+- 作成済みのイメージで使う場合は、メモリ 2 GB・空き 5 GB が目安です（実測前の暫定値）。
+- 自分で作り直す場合は、メモリ 4 GB・空き 10 GB を用意します。
+- 登録する記録と控えの分は別に用意します。
 - Windows と Mac には Docker Desktop を入れて起動します。
 - Linux には Docker Engine と Docker Compose を入れます。
 - 会社で使う場合は、画面の住所になるドメイン（例 `finance.example.com`）を用意します。
+
+配布イメージは `@IMAGE@` です。
+Intel・AMD の 64 ビット機では `amd64`、Apple シリコンなどの ARM 64 ビット機では `arm64` のファイルを使います。
+tar ファイルは `compose.yaml` と同じフォルダに置きます。
+起動時にイメージが無ければ、その場で作ります。
+Linux で自分の番号が 1000 と異なる場合は、初回の setup より先に下の「困ったとき」の番号を設定します。
 
 ## 試す
 
@@ -15,8 +22,11 @@
 2. `compose.yaml` のあるフォルダで端末を開きます。
 3. `docker compose run --rm setup` を実行します。
 4. `local` を選びます。
-5. `docker compose up -d --build` を実行します。
-6. [http://localhost](http://localhost) を開きます。
+5. `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。
+6. `docker compose up -d` を実行します。
+7. [http://localhost](http://localhost) を開きます。
+
+自分で作り直す場合は 5 と 6 の代わりに `docker compose up -d --build` を実行します。
 
 この PC からログインなしで使えます。
 試用には架空の情報を使います。
@@ -31,8 +41,11 @@
 5. ドメインと最初の管理者のメールを入力します。
 6. ログイン方法を選びます。
 7. 下の手順で登録した値を入力します。
-8. `docker compose up -d --build` を実行します。
-9. `https://` にドメインを続けた住所を開きます。
+8. `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。
+9. `docker compose up -d` を実行します。
+10. `https://` にドメインを続けた住所を開きます。
+
+自分で作り直す場合は 8 と 9 の代わりに `docker compose up -d --build` を実行します。
 
 HTTPS は通信を暗号化します。
 必要な証明書は自動で取得します。
@@ -103,6 +116,15 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 3. AI に頼むときは [AGENTS.md](apps/web/samples/AGENTS.md) と必要なソースだけを渡します。
 4. `docker compose up -d --build` を実行します。
 
+### 手元の PC で作ってサーバーへ運ぶ
+
+1. PC で変更済みの `compose.yaml` のあるフォルダを開きます。
+2. `docker buildx build --platform linux/amd64 -t @IMAGE@ --output type=docker,compression=gzip,force-compression=true,dest=@ARCHIVE@-amd64.tar .` を実行します（ARM のサーバーなら両方の `amd64` を `arm64` に置き換えます）。
+3. 同じ版のソースと専用の部分をサーバーに写します。サーバーの `.env` と `backups` はそのまま使います。
+4. 作った tar ファイルをサーバーの同じフォルダに運びます。
+5. サーバーで `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。
+6. サーバーで `docker compose up -d` を実行します。
+
 ## 控えと戻し方
 
 日本時間の午前 3 時台に `backups` に控えを作ります。
@@ -114,22 +136,24 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 2. `backups` から戻す日時の `.dump` の名前を確認します。
 3. 同じ名前に `.files` が付いたファイルも一緒に置きます。
 4. `docker compose run --rm restore <控えの名前>` の `<控えの名前>` をファイル名に置き換えて実行します。
-5. `docker compose up -d --build` を実行します。
+5. `docker compose up -d` を実行します。
 
 ### 別のサーバーへ移す
 
 1. 今のサーバーで `docker compose exec backup bash /releases/current/backup.sh snapshot` を実行します。
 2. 表示された控えの名前を控えておきます。
 3. フォルダを `.env` と `backups` ごと新しいサーバーに写します。
-4. 新しいサーバーで `docker compose up -d --build` を実行します。
-5. `docker compose run --rm restore <控えの名前>` を実行します。
-6. `docker compose up -d --build` をもう一度実行します。
-7. DNS の接続先を新しいサーバーに変えます。
+4. 新しいサーバーで同じ版のイメージを読み込みます。
+5. 新しいサーバーで `docker compose up -d` を実行します。
+6. `docker compose run --rm restore <控えの名前>` を実行します。
+7. `docker compose up -d` をもう一度実行します。
+8. DNS の接続先を新しいサーバーに変えます。
 
 ## 新しい版にする
 
 1. 今のフォルダに新しい版を上書きします。
-2. `docker compose up -d --build` を実行します。
+2. `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。
+3. `docker compose up -d` を実行します。
 
 自社で変更する場合は、最初の版を git の `release` ブランチに記録しておきます。
 自社で変更する作業は `company` ブランチで行います。
@@ -144,13 +168,16 @@ git status
 docker compose up -d --build
 ```
 
+手元の PC で作る場合は、最後の行の代わりに「手元の PC で作ってサーバーへ運ぶ」の手順を使います。
+
 ## 困ったとき
 
 | 症状 | 確かめ方 | 直し方 |
 | --- | --- | --- |
-| Linux で書き込めない | `id -u` と `id -g` で自分の番号を確認します。 | `FINANCE_UID` と `FINANCE_GID` にそれぞれの番号を設定して setup をやり直します。 |
-| 起動できない | `docker compose ps -a` を実行します。 | Docker を起動します。 |
-| setup の案内が出る | `.env` の有無を確認します。 | 既存の会社は控えの `.env` を戻します。初回は setup を実行します。 |
+| Linux で書き込めない | `id -u` と `id -g` で自分の番号を確認します。 | 端末で `export FINANCE_UID=$(id -u) FINANCE_GID=$(id -g)` を実行してから setup を実行します。 |
+| 起動できない | `docker compose logs prepare migrate` で理由を確認します。 | Docker を起動してから下の対処を確認します。 |
+| prepare が止まる | `docker compose logs prepare` で setup の案内を確認します。 | 既存の会社は控えの `.env` を戻します。初回は `docker compose run --rm setup` を実行します。 |
+| 専用の部分が異なる | `docker compose logs migrate` を確認します。 | `docker compose up -d --build` で作り直すか、手元の PC で作った版を読み込みます。 |
 | 画面が開かない | `docker compose logs proxy` を実行します。 | 80 番と 443 番を使う別のアプリを止めます。 |
 | 証明書が取れない | DNS の接続先を確認します。 | 公開 IP とルーターの設定を直します。 |
 | ログインできない | 戻り先と登録メールを確認します。 | 登録先を直してログインし直します。 |

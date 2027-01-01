@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const url = "http://127.0.0.1:8080";
 const api = process.env.SERVICE === "api";
-const jobs = process.env.NIHO_FINANCE_SERVICE === "jobs";
+const scheduled = !api && process.env.NIHO_FINANCE_SELF_HOSTED_TICK === "1";
 
 export async function tick(token, request = fetch) {
   try {
@@ -35,7 +35,7 @@ async function serve() {
   setInterval(() => {
     if (current() !== release) stop();
   }, 1000);
-  if (jobs) {
+  if (scheduled) {
     while (true) {
       await sleep(300_000 - (Date.now() % 300_000));
       await tick(process.env.NIHO_FINANCE_JOB_TOKEN);

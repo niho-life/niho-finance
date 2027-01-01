@@ -1,3 +1,4 @@
+.caddy/.gitkeep
 .dockerignore
 .gitattributes
 .gitignore
@@ -315,6 +316,8 @@ apps/web/test/webhooks-job.test.ts
 apps/web/tsconfig.json
 apps/web/vitest.config.mts
 backup.sh
+backups/.gitkeep
+certs/.gitkeep
 compose.yaml
 docs/integration/samples/handoff.mjs
 docs/integration/samples/handoff.php

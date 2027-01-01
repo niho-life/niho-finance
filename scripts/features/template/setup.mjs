@@ -215,7 +215,7 @@ export async function setup(args, input = process.stdin, output = process.stdout
     } finally {
       rmSync(file, { force: true });
     }
-    print("docker compose up -d --build");
+    print("docker compose up -d");
   } finally {
     reader.close();
   }

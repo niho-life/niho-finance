@@ -1,10 +1,5 @@
 # syntax=docker/dockerfile:1.19
 FROM node:22-bookworm-slim AS build
-ARG READY
-RUN case "$READY" in \
-      local:1111111::|company:1111111:handoff:1|company:1111111:google:1|company:1111111:microsoft:1|company:1111111:oidc:1|company:1111111:*+handoff:11) ;; \
-      *) echo '先に setup を動かす: docker compose run --rm setup' >&2; exit 1 ;; \
-    esac
 ENV NEXT_TELEMETRY_DISABLED=1 npm_config_update_notifier=false CHECKPOINT_DISABLE=1
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
@@ -37,8 +32,6 @@ COPY --from=build /app/apps/web/lib/own/contract.ts ./apps/web/lib/own/contract.
 COPY --from=build /own-data/ ./apps/web/own/
 COPY --from=build /runtime.tar /runtime.tar
 COPY backup.sh /backup.sh
-ARG FINANCE_UID=1000
-ARG FINANCE_GID=1000
-RUN install -d -o "$FINANCE_UID" -g "$FINANCE_GID" /releases /storage
+RUN mkdir /empty-own
 USER 1000:1000
 ENTRYPOINT ["bash", "/backup.sh", "migrate"]
