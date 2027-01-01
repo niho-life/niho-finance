@@ -4,7 +4,7 @@ import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { requireCompanyRow } from "./settings-read";
 import { lockSettings, runInTransaction } from "./transaction";
-import type { WriteOptions } from "./settings";
+import type { WriteOptions } from "./company-write";
 
 export { DEFAULT_BRAND_NAME };
 export const DEFAULT_BRAND_COLOR = "#4b9e5e";

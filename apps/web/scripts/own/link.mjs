@@ -17,6 +17,12 @@ const web = resolve(import.meta.dirname, "../..");
 const root = resolve(web, "../..");
 const output = join(web, ".own");
 const allowed = new Set(["#finance/server", "#finance/web", "react", "zod"]);
+const details = {
+  partner: ["settings/partners"],
+  invoice: ["invoices", "sales/receipts"],
+  payable: ["payables"],
+  entry: ["entries"],
+};
 
 function check(dir, folder, graph) {
   for (const entry of readdirSync(folder, { withFileTypes: true })) {
@@ -107,10 +113,10 @@ function declarations(file, web) {
   }
   const fields = members(obj);
   if (fields.has("changes")) members(fields.get("changes"));
-  if (fields.has("items")) members(fields.get("items"));
+  const items = fields.has("items") ? [...members(fields.get("items")).keys()] : [];
   if (web && [...fields.keys()].some((key) => key !== "pages" && key !== "cards"))
     throw new Error("own: web.tsx accepts only pages and cards");
-  return Object.fromEntries(
+  const views = Object.fromEntries(
     ["pages", "cards"].map((key) => {
       const value = fields.get(key);
       if (!value) return [key, []];
@@ -126,6 +132,7 @@ function declarations(file, web) {
       return [key, names];
     }),
   );
+  return { ...views, items };
 }
 function checkWeb(dir, graph) {
   const entry = join(dir, "web.tsx");
@@ -144,6 +151,12 @@ function checkWeb(dir, graph) {
     for (const child of graph.get(file) ?? []) visit(child);
   }
   visit(entry);
+  for (const on of new Set([...(server.items ?? []), ...(server.cards ?? [])])) {
+    if (!Object.hasOwn(details, on)) throw new Error("own: invalid target " + on);
+    const routes = details[on].map((path) => path + "/[id]");
+    if (!routes.some((route) => existsSync(join(web, "app/(app)", route, "page.tsx"))))
+      throw new Error(`own: ${on} の詳細画面がありません（/${routes.join(" または /")}）`);
+  }
 }
 export function link(
   dir = resolve(root, process.env.OWN_DIR || "apps/web/own"),
@@ -213,4 +226,13 @@ ${existsSync(dir) ? 'declare module "../lib/own/server" {interface OwnItems {dec
 `,
   );
 }
-if (process.argv[1] === import.meta.filename) link(undefined, process.argv.includes("--check"));
+if (process.argv[1] === import.meta.filename) {
+  const checkOnly = process.argv.includes("--check");
+  link(undefined, checkOnly);
+  if (checkOnly) {
+    for (const sample of ["own", "own-employees"]) {
+      const dir = join(web, "samples", sample);
+      if (existsSync(dir)) link(dir, true);
+    }
+  }
+}

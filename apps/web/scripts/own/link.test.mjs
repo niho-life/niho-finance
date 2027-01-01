@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkBundle } from "./bundle.mjs";
@@ -118,7 +126,15 @@ test("画面と宣言の過不足、間接のサーバー読み込みを拒否�
   writeFileSync(join(dir, "shared.ts"), 'import "#finance/server"');
   assert.throws(() => link(dir, true), /server in web/);
   writeFileSync(join(dir, "shared.ts"), 'import "#finance/web"');
-  link(dir, true);
+  if (existsSync(join(import.meta.dirname, "../../app/(app)/settings/partners/[id]/page.tsx"))) {
+    link(dir, true);
+  } else {
+    const missing = /partner の詳細画面がありません/;
+    assert.throws(() => link(dir, true), missing);
+    writeFileSync(join(dir, "server.ts"), "export default defineOwn({items:{partner:[]}})");
+    rmSync(web);
+    assert.throws(() => link(dir, true), missing);
+  }
 });
 test("クライアントの束にサーバー専用の文字列が出たら断る", (t) => {
   const dir = fixture(t);

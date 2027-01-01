@@ -1,3 +1,4 @@
+// Requires features: books expenses payroll
 import type { CalendarDate } from "@niho-finance/ledger";
 import { afterAll, assert, describe, expect, it, vi } from "vitest";
 import {

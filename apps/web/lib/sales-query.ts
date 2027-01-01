@@ -1,4 +1,5 @@
-import type { InvoiceStatusFilter, SalesQueue } from "@niho-finance/db";
+import type { SalesQueue } from "@niho-finance/db";
+import type { InvoiceStatusFilter } from "@niho-finance/db";
 import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
 
 export const SALES_TYPES = [

@@ -1,3 +1,4 @@
+// Requires features: invoicing
 import { randomBytes } from "node:crypto";
 import {
   newId,

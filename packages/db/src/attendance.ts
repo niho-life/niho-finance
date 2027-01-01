@@ -43,7 +43,7 @@ import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { toDbDate, fromDbDateOrNull, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
-import type { ActorOptions } from "./journal";
+import type { ActorOptions } from "./actor-types";
 import { lockSettings, runInTransaction } from "./transaction";
 
 import type { AttendanceSummary } from "./generated/prisma/client";

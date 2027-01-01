@@ -30,15 +30,15 @@ test("取引先を確認して訪問を登録し、一覧に出す", async () =>
 test("処理に許可した操作と項目の型", () => {
   const declaration = defineOwn({
     changes: {
-      "invoice.paid": {
-        allow: ["invoices.get"],
+      "partner.updated": {
+        allow: ["partners.get"],
         run: async (finance) => {
-          await finance.call("invoices.get", { id: "i" });
-          // @ts-expect-error Outside allow.
           await finance.call("partners.get", { id: "p" });
+          // @ts-expect-error Outside allow.
+          await finance.call("partners.list", {});
         },
       },
     },
   });
-  expect(declaration.changes["invoice.paid"]?.allow).toEqual(["invoices.get"]);
+  expect(declaration.changes["partner.updated"]?.allow).toEqual(["partners.get"]);
 });

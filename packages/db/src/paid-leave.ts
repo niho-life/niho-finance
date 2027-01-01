@@ -17,7 +17,7 @@ import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
-import type { ExpenseReportActor as Actor } from "./expense-reports";
+import type { ExpenseReportActor as Actor } from "./actor-types";
 import { holidayWorkdays } from "./leave-requests";
 import { newId } from "./ids";
 import { absencesByEmployee } from "./payroll-absences";

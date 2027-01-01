@@ -14,7 +14,7 @@ const ROOM = 16_000;
 const NUMBER = 9_999_999_999;
 
 export function createTestAuthority(organization = "Example TSA") {
-  const folder = mkdtempSync(path.join(os.tmpdir(), "niho-finance-test-tsa-"));
+  const folder = mkdtempSync(path.join(os.tmpdir(), "finance-tsa-"));
   const file = (name: string) => path.join(folder, name);
   const openssl = (...args: string[]) => {
     execFileSync("openssl", args, { cwd: folder, stdio: "pipe" });

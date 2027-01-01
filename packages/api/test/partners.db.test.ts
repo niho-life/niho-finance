@@ -1,3 +1,4 @@
+// Requires features: invoicing
 /** The API over the test database: 27-platform §5, with partners as the first thing it writes. */
 import { randomUUID } from "node:crypto";
 import {

@@ -18,7 +18,7 @@ import {
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
-import type { ExpenseReportActor as Actor } from "./expense-reports";
+import type { ExpenseReportActor as Actor } from "./actor-types";
 import { getCompanyFeatures } from "./company-features";
 import { absencesByEmployee } from "./payroll-absences";
 import { requiredText } from "./schema-fields";

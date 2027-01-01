@@ -1,3 +1,4 @@
+// Requires features: invoicing
 /** The entrance itself: what is refused before an operation runs, and the lists of 設定. */
 import type { PrismaClient } from "@niho-finance/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

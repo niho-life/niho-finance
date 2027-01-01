@@ -1,17 +1,25 @@
-import type { listActionInvoices } from "../invoices";
+import type { BackupTrialBalance } from "../backup";
+import type { InvoiceListRow } from "../invoice-types";
+import type { SeedResult } from "../seed";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { ActionItem, ActionOptions } from "../action-center";
 import type { Db } from "../audit";
-import type { BackupTrialBalance } from "../backup";
 import type { CompanyFeatureKey } from "../company-features";
 import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
 
 export interface Feature {
   keys?: readonly CompanyFeatureKey[];
+  connectedWalletLabel?: string;
   /** What a restore must reproduce (`trial-balance.json`). */
   trialBalances?: (db: Db) => Promise<BackupTrialBalance[]>;
-  invoices?: typeof listActionInvoices;
+  seed?: (
+    tx: Tx,
+    companyId: string,
+    existing: boolean,
+    withoutEntries: boolean,
+  ) => Promise<SeedResult>;
+  invoices?: (db: Db, today: CalendarDate) => Promise<InvoiceListRow[]>;
   setup?: (
     db: Db,
     company: {

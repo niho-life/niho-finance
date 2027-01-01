@@ -2,7 +2,7 @@ import { ApiError, readJsonObject, runUserOperation, toApiError } from "@niho-fi
 import { getPrismaClient, todayInJapan } from "@niho-finance/db";
 import { ownSql } from "@niho-finance/db/own";
 import { authorize, currentUser, ForbiddenError } from "../authz";
-import { assertSameOrigin } from "../documents/api";
+import { assertSameOrigin } from "../documents/origin";
 import { appEnv } from "../env";
 import { logEvent } from "../log";
 import own from "@/.own/server";

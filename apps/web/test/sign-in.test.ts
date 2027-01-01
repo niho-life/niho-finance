@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import type * as Db from "@niho-finance/db";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

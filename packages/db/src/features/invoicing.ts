@@ -1,3 +1,5 @@
+import { trialBalancesForBackup } from "../backup-trial-balance";
+import { seedAccounting } from "../seed-accounting";
 import { listActionInvoices } from "../invoices";
 import { listDueRecurringInvoices } from "../recurring-invoices";
 import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
@@ -146,6 +148,8 @@ export const invoicing: Feature = {
     yield items;
   },
   setup: accountingSetup,
+  seed: seedAccounting,
+  trialBalances: trialBalancesForBackup,
   async openWork(db) {
     return {
       invoicing: await db.invoice.count({

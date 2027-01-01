@@ -3,66 +3,117 @@ import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
 
 const root = resolve(import.meta.dirname, "../..");
-const registries = ["packages/db/src/features/index.ts", "apps/web/features/index.ts"];
+export const registries = [
+  "packages/api/src/features/index.ts",
+  "packages/db/src/features/index.ts",
+  "apps/web/features/index.ts",
+];
 
 export interface ClosureOptions {
   features: readonly string[];
   root?: string;
+  all?: boolean;
 }
 
 /** Each file points to the first importer on a shortest path from an entry. */
 export function closure(entries: readonly string[], options: ClosureOptions) {
+  return walker(entries, options)(entries);
+}
+
+export function walker(entries: readonly string[], options: ClosureOptions) {
   const base = realpathSync(options.root ?? root);
   const web = join(base, "apps/web");
   const config = ts.readConfigFile(join(web, "tsconfig.json"), (file) => ts.sys.readFile(file));
   if (config.error)
     throw new Error(ts.flattenDiagnosticMessageText(config.error.messageText, "\n"));
   const { options: compilerOptions } = ts.parseJsonConfigFileContent(config.config, ts.sys, web);
-  const queue = entries.map((file) => resolve(base, file));
-  const program = ts.createProgram(queue, { ...compilerOptions, noEmit: true });
+  const cache = ts.createModuleResolutionCache(base, (path) => path, compilerOptions);
+  const program = ts.createProgram(
+    entries.map((file) => resolve(base, file)),
+    {
+      ...compilerOptions,
+      allowJs: options.all,
+      noEmit: true,
+    },
+  );
   const checker = program.getTypeChecker();
-  const parents = new Map<string, string | null>(queue.map((file) => [file, null]));
+  return (roots: readonly string[], available?: Set<string>) => {
+    const queue = roots.map((file) => resolve(base, file));
+    const parents = new Map<string, string | null>(queue.map((file) => [file, null]));
 
-  for (const file of queue) {
-    const source = program.getSourceFile(file);
-    if (!source) throw new Error(`Missing source: ${file}`);
-    const add = (path: string) => {
-      if (!path.startsWith(base + "/") || /\/(node_modules|generated)\//.test(path)) return;
-      if (parents.has(path)) return;
-      parents.set(path, file);
-      queue.push(path);
-    };
-    if (registries.includes(relative(base, file))) {
-      for (const feature of options.features) {
+    for (const file of queue) {
+      if (file.endsWith(".css")) continue;
+      if (available && available.has(file)) continue;
+      const source = program.getSourceFile(file);
+      if (!source) throw new Error(`Missing source: ${file}`);
+      const add = (path: string, entrance = false) => {
+        if (
+          path.startsWith(web + "/own/") ||
+          !path.startsWith(base + "/") ||
+          /\/(node_modules|generated|\.own)\//.test(path)
+        )
+          return;
+        if (parents.has(path)) return;
+        if (available && !available.has(path) && !path.includes("/test/")) {
+          parents.set(path, file);
+          return;
+        }
+        parents.set(path, file);
+        if (!entrance) queue.push(path);
+      };
+      if (registries.includes(relative(base, file))) {
+        for (const feature of options.features) {
+          const module = ts.resolveModuleName(
+            "./" + feature,
+            file,
+            compilerOptions,
+            ts.sys,
+          ).resolvedModule;
+          if (!module && feature === "journal-export" && file.includes("/api/")) continue;
+          if (!module) throw new Error(`Missing feature ${feature} in ${dirname(file)}`);
+          add(module.resolvedFileName);
+        }
+        continue;
+      }
+
+      function follow(specifier: string, names?: readonly ts.ModuleExportName[]) {
         const module = ts.resolveModuleName(
-          "./" + feature,
+          specifier,
           file,
           compilerOptions,
           ts.sys,
+          cache,
         ).resolvedModule;
-        if (!module) throw new Error(`Missing feature ${feature} in ${dirname(file)}`);
-        add(module.resolvedFileName);
-      }
-      continue;
-    }
-
-    function follow(specifier: string, names?: readonly ts.ModuleExportName[]) {
-      const module = ts.resolveModuleName(specifier, file, compilerOptions, ts.sys).resolvedModule;
-      if (!module) return;
-      const path = realpathSync(module.resolvedFileName);
-      if (names && /^packages\/[^/]+\/src\/index\.ts$/.test(relative(base, path))) {
-        for (const name of names) {
-          const alias = checker.getSymbolAtLocation(name);
-          const symbol =
-            alias && alias.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(alias) : alias;
-          const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
-          add(declaration?.getSourceFile().fileName ?? path);
+        if (!module) {
+          if (options.all && specifier.endsWith(".css")) add(resolve(dirname(file), specifier));
+          return;
         }
-      } else add(path);
+        const path = realpathSync(module.resolvedFileName);
+        if (names && /^packages\/[^/]+\/src\/index\.ts$/.test(relative(base, path))) {
+          if (options.all) {
+            const index = program.getSourceFile(path)!;
+            add(path, index.statements.every(ts.isExportDeclaration));
+          }
+          for (const name of names) {
+            const alias = checker.getSymbolAtLocation(name);
+            const symbol =
+              alias && alias.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(alias) : alias;
+            const declaration = symbol?.valueDeclaration ?? symbol?.declarations?.[0];
+            const target = declaration?.getSourceFile().fileName ?? path;
+            if (options.all && target.startsWith(dirname(path) + "/")) {
+              for (let dir = dirname(target); dir !== dirname(path); dir = dirname(dir)) {
+                const nested = join(dir, "index.ts");
+                if (program.getSourceFile(nested)) add(nested);
+              }
+            }
+            add(target);
+          }
+        } else add(path);
+      }
+      visitImports(source, follow, { base, all: options.all });
     }
-    visitImports(source, follow, { base });
-  }
-  return parents;
+    return parents;
+  };
 }
 
 export function visitImports(
@@ -76,25 +127,22 @@ export function visitImports(
     else throw new Error(`Cannot follow a computed import in ${relative(base, file)}`);
   }
   function visit(node: ts.Node) {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      const clause = node.importClause;
-      if (!all && clause?.isTypeOnly) return;
-      const bindings = clause?.namedBindings;
-      if (!all && bindings && ts.isNamedImports(bindings) && !clause?.name) {
-        const names = bindings.elements.filter((item) => !item.isTypeOnly).map((item) => item.name);
-        if (names.length) follow(node.moduleSpecifier.text, names);
-      } else follow(node.moduleSpecifier.text);
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      if (!all && node.isTypeOnly) return;
-      const bindings = node.exportClause;
-      if (!all && bindings && ts.isNamedExports(bindings)) {
-        const names = bindings.elements.filter((item) => !item.isTypeOnly).map((item) => item.name);
-        if (names.length) follow(node.moduleSpecifier.text, names);
-      } else follow(node.moduleSpecifier.text);
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      const specifier = node.moduleSpecifier;
+      if (!specifier || !ts.isStringLiteral(specifier)) return;
+      const clause = ts.isImportDeclaration(node) ? node.importClause : undefined;
+      if (!all && (clause?.isTypeOnly || (ts.isExportDeclaration(node) && node.isTypeOnly))) return;
+      const bindings = ts.isExportDeclaration(node) ? node.exportClause : clause?.namedBindings;
+      if (
+        bindings &&
+        (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
+        !clause?.name
+      ) {
+        const names = bindings.elements
+          .filter((item) => all || !item.isTypeOnly)
+          .map((item) => item.name);
+        if (names.length) follow(specifier.text, names);
+      } else follow(specifier.text);
     } else if (
       ts.isImportEqualsDeclaration(node) &&
       ts.isExternalModuleReference(node.moduleReference)
@@ -111,4 +159,26 @@ export function visitImports(
     ts.forEachChild(node, visit);
   }
   visit(source);
+}
+
+export function entrance(source: ts.SourceFile, files: Set<string>) {
+  return (
+    source.statements
+      .filter((node) => {
+        if (
+          !ts.isExportDeclaration(node) ||
+          !node.moduleSpecifier ||
+          !ts.isStringLiteral(node.moduleSpecifier)
+        )
+          return true;
+        if (!node.moduleSpecifier.text.startsWith(".")) return true;
+        const target = resolve(dirname(source.fileName), node.moduleSpecifier.text);
+        return [target, target + ".ts", target + ".tsx", join(target, "index.ts")].some((file) =>
+          files.has(file),
+        );
+      })
+      .map((node) => node.getFullText(source))
+      .join("")
+      .trim() + "\n"
+  );
 }

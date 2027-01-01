@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { enabledFeatures } from "../../../packages/db/src/company-features";

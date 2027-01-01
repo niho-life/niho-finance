@@ -1,0 +1,508 @@
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { createHmac, randomUUID } from "node:crypto";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { request } from "node:https";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseEnv, promisify } from "node:util";
+
+const project = "attendance" + process.pid;
+const env = {
+  ...process.env,
+  COMPOSE_PROJECT_NAME: project,
+  BUILDX_BUILDER: project,
+  COMPOSE_BAKE: "true",
+  BIND_ADDRESS: "127.0.0.1",
+  ...(process.platform === "linux" && {
+    FINANCE_UID: String(process.getuid()),
+    FINANCE_GID: String(process.getgid()),
+  }),
+};
+const command = (args, input) =>
+  execFileSync("docker", args, {
+    env,
+    input,
+    encoding: "utf8",
+    stdio: "pipe",
+    maxBuffer: 16 * 1024 * 1024,
+  }).trim();
+const compose = (...args) => command(["compose", ...args]);
+const tail = (text) =>
+  String(text ?? "")
+    .split("\n")
+    .slice(-60)
+    .join("\n");
+const read = (file) => readFileSync(file, "utf8");
+const settings = () => parseEnv(read(".env"));
+const up = ["compose", "up", "-d", "--build"];
+const run = promisify(execFile);
+const owner = "owner@example.com";
+const site = "finance.example.test";
+const origin = "https://" + site;
+const system = "https://system.example.test";
+const services = ["db", "app", "api", "jobs", "backup", "proxy"];
+const stats = () =>
+  command(["stats", "--no-stream", "--format", "{{json .}}"])
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+function mib(value) {
+  const match = /^([\d.]+)\s*([kMGT]?i?B)/i.exec(value);
+  assert.ok(match, "Docker size: " + value);
+  const unit = match[2].toLowerCase();
+  const power = ["b", "k", "m", "g", "t"].indexOf(unit[0]);
+  return (Number(match[1]) * (unit.includes("i") ? 1024 : 1000) ** power) / 1024 ** 2;
+}
+
+let buildPeak = 0;
+const samples = [];
+function sample() {
+  const rows = stats();
+  const values = services.map((name) => {
+    const row = rows.find((item) => item.Name === project + "-" + name + "-1");
+    assert.ok(row, "Missing service: " + name);
+    return mib(row.MemUsage);
+  });
+  samples.push([...values, values.reduce((sum, value) => sum + value, 0)]);
+}
+
+async function build(expectFailure = false) {
+  const task = run("docker", up, { env, maxBuffer: 16 * 1024 * 1024 }).then(
+    () => true,
+    (error) => {
+      if (!expectFailure) console.error(tail(error.stderr));
+      return false;
+    },
+  );
+  let done = false;
+  void task.then(() => {
+    done = true;
+  });
+  while (!done) {
+    const rows = stats();
+    for (const item of rows) {
+      if (item.Name.startsWith("buildx_buildkit_" + project))
+        buildPeak = Math.max(buildPeak, mib(item.MemUsage));
+    }
+    await sleep(500);
+  }
+  assert.equal(await task, !expectFailure, "compose up");
+}
+
+function report() {
+  assert.ok(buildPeak > 0, "Missing BuildKit memory sample");
+  const table = [];
+  for (const [index, name] of [...services, "合計"].entries()) {
+    table.push({
+      対象: name,
+      "起動直後 MiB": samples[0][index].toFixed(1),
+      "最大 MiB": Math.max(...samples.map((sample) => sample[index])).toFixed(1),
+    });
+  }
+  table.push({ 対象: "build 中の最大 MiB", "最大 MiB": buildPeak.toFixed(1) });
+  const images = new Set(compose("images", "-q").split("\n"));
+  for (const image of images) {
+    const bytes = command(["image", "inspect", "--format", "{{.Size}}", image]);
+    table.push({
+      対象: "イメージ " + image.slice(0, 12),
+      "容量 MiB": (Number(bytes) / 1024 ** 2).toFixed(1),
+    });
+  }
+  const df = command(["system", "df", "-v"]);
+  for (const name of ["postgres", "releases", "documents"]) {
+    const row = df.split("\n").find((line) => line.startsWith(project + "_" + name + " "));
+    assert.ok(row, "Missing volume: " + name);
+    table.push({ 対象: "ボリューム " + name, "容量 MiB": mib(row.split(/\s+/).at(-1)).toFixed(1) });
+  }
+  const cache = command(["buildx", "du", "--builder", project]);
+  table.push({
+    対象: "build キャッシュ",
+    "容量 MiB": mib(cache.match(/Total:\s*(.*)/)[1]).toFixed(1),
+  });
+  console.table(table);
+}
+
+function http(path, headers = {}, body) {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port: 443,
+        servername: site,
+        ca: read(".caddy/caddy/pki/authorities/local/root.crt"),
+        method: body === undefined ? "GET" : "POST",
+        path,
+        headers: { host: site, ...headers },
+        timeout: 20000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("error", reject);
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            text: Buffer.concat(chunks).toString(),
+          }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.on("timeout", () => req.destroy());
+    req.end(body);
+  });
+}
+
+async function ready() {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      const result = await http("/api/health");
+      if (result.status === 200 && JSON.parse(result.text).db) return;
+    } catch {
+      // Caddy and the replacement server can still be starting.
+    }
+    await sleep(1000);
+  }
+  throw new Error("Health check failed");
+}
+
+function fixture(source) {
+  return command(
+    [
+      "compose",
+      "run",
+      "--rm",
+      "-T",
+      "--no-deps",
+      "--entrypoint",
+      "node",
+      "-v",
+      "./.fixture:/fixture",
+      "migrate",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-",
+    ],
+    'import * as db from "@niho-finance/db";\n' +
+      'const book = db.getPrismaClient(); const options = {actor: "owner@example.com"};\n' +
+      source +
+      "\nawait book.$disconnect();",
+  );
+}
+
+function register() {
+  fixture(`
+    import { writeFileSync } from "node:fs";
+    await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
+    await db.setCompanyFeature(book, "externalApi", true, options);
+    const id = await db.createIntegration(book, { name: "見本", scopes: ["employees:read", "employees:write", "attendance:write"] }, options);
+    const key = await db.issueIntegrationKey(book, id, options);
+    writeFileSync("/fixture/key", key, { mode: 0o600, flag: "wx" });
+  `);
+  const key = read(".fixture/key");
+  rmSync(".fixture/key");
+  return key;
+}
+
+async function login(email) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const iat = Math.floor(Date.now() / 1000);
+  const input =
+    encode({ alg: "HS256" }) +
+    "." +
+    encode({ email, aud: origin, iat, exp: iat + 60, jti: randomUUID() });
+  const ticket =
+    input +
+    "." +
+    createHmac("sha256", settings().NIHO_FINANCE_HANDOFF_SECRET).update(input).digest("base64url");
+  const result = await http(
+    "/sign-in/handoff",
+    {
+      origin: system,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    new URLSearchParams({ ticket, next: "/attendance" }).toString(),
+  );
+  assert.equal(result.status, 303);
+  if (email !== owner) {
+    assert.equal(result.headers.location, origin + "/forbidden?reason=unregistered");
+    for (const cookie of result.headers["set-cookie"] ?? []) assert.match(cookie, /=;.*Max-Age=0/i);
+    return;
+  }
+  assert.equal(result.headers.location, origin + "/attendance");
+  return result.headers["set-cookie"][0].split(";")[0];
+}
+
+async function api(key, path, data) {
+  const res = await http(
+    "/api/v1/" + path,
+    {
+      authorization: "Bearer " + key,
+      "content-type": "application/json",
+      "idempotency-key": randomUUID(),
+    },
+    data && JSON.stringify(data),
+  );
+  assert.equal(res.status, data ? 201 : 200, path);
+  return JSON.parse(res.text);
+}
+
+async function page(path, cookie) {
+  const result = await http(path, { cookie });
+  assert.equal(result.status, 200, path);
+  return result.text;
+}
+
+async function action(cookie, html, name, args) {
+  const chunks = [...html.matchAll(/<script[^>]+src="([^"]+\.js)"/g)];
+  for (const [, path] of chunks) {
+    const source = await page(path, cookie);
+    const id = source.match(
+      new RegExp("[\"']([a-f0-9]{40,64})[\"'][^;]{0,120}[\"']" + name + "[\"']"),
+    )?.[1];
+    if (!id) continue;
+    const result = await http(
+      name === "saveSettingsAction" ? "/attendance/settings" : "/attendance",
+      {
+        cookie,
+        origin,
+        "next-action": id,
+        "content-type": "text/plain;charset=UTF-8",
+        accept: "text/x-component",
+      },
+      JSON.stringify(args),
+    );
+    assert.equal(result.status, 200, name);
+    assert.match(result.text, /"ok":true/, name);
+    return;
+  }
+  throw new Error("Missing action " + name);
+}
+
+async function flow(key) {
+  await login("unknown@example.com");
+  const cookie = await login(owner);
+  const html = await page("/attendance", cookie);
+  assert.match(html, /勤怠/);
+  assert.match(html, /\/own\/closings/);
+  assert.match(await page("/own/closings", cookie), /勤怠の締め履歴/);
+  assert.match(await page("/settings", cookie), /\/settings\/own/);
+  assert.match(await page("/settings/own", cookie), /会社専用の部分/);
+  assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [] });
+  const now = Date.now();
+  const yesterday = new Date(now + 9 * 3600000 - 86400000);
+  const day = yesterday.getUTCDate();
+  // The month closes on a day up to the 28th, or on its last day (31). Punches are accepted for
+  // three days, so use the latest of these.
+  const lastDay = new Date(yesterday.getTime() + 86400000).getUTCDate() === 1;
+  const end = lastDay ? 31 : Math.min(day, 28);
+  if (!lastDay) yesterday.setUTCDate(end);
+  const date = yesterday.toISOString().slice(0, 10);
+  const month = date.slice(0, 7);
+  await action(cookie, await page("/attendance/settings", cookie), "saveSettingsAction", [
+    {
+      wageClosingDay: end,
+      workStartMinutes: 540,
+      workEndMinutes: 1080,
+      breakMinutes: 60,
+      weekdays: [1, 2, 3, 4, 5],
+      legalHoliday: 0,
+      weekStart: 0,
+      publicHolidaysOff: true,
+    },
+    [],
+  ]);
+  const employee = { name: "架空 花子", kind: "employee", hiredOn: date };
+  const { id } = await api(key, "employees", employee);
+  const start = Date.parse(date + "T09:00:00+09:00");
+  const late = start < now - 3 * 86400000;
+  const clockIn = late ? Date.parse(date + "T23:59:59+09:00") : start;
+  const punches = [
+    ["clock_in", 0],
+    ["break_start", 3],
+    ["break_end", 4],
+    ["clock_out", 9],
+  ];
+  for (const [kind, time] of punches) {
+    await api(key, "attendance/punches", {
+      employeeId: id,
+      kind,
+      punchedAt: new Date(clockIn + time * 3600000).toISOString(),
+      externalId: randomUUID(),
+    });
+  }
+  const review = await page("/attendance?month=" + month, cookie);
+  const version = review.match(/\\"version\\":\\"([a-f0-9]{16})\\"/)?.[1];
+  assert.ok(version, "Closing version");
+  await action(cookie, review, "closeAction", [month, [{ id, version, replace: false }]]);
+  // Run the delivery job directly even if the previous tick claimed this time slot.
+  compose(
+    "exec",
+    "-T",
+    "jobs",
+    "node",
+    "--input-type=module",
+    "-e",
+    `const response = await fetch("http://127.0.0.1:8080/api/jobs/webhooks", {
+      method: "POST", headers: { authorization: "Bearer " + process.env.NIHO_FINANCE_JOB_TOKEN }
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok || result.failed !== 0) process.exitCode = 1;`,
+  );
+  assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [{ month }] });
+  const csv = await page("/attendance/export?kind=summary&month=" + month, cookie);
+  assert.match(csv, /架空 花子/);
+  assert.match(csv, /締め済み/);
+  if (!late) assert.match(csv, /480/);
+  assert.equal((await page("/api/own/trainings?employeeId=" + id, cookie)).includes("items"), true);
+  sample();
+  return employee;
+}
+
+const backups = () => readdirSync("backups").filter((name) => name.endsWith(".dump"));
+const release = () => compose("exec", "-T", "app", "readlink", "/releases/current");
+async function rejectMissingSettings() {
+  const result = await run("docker", up, { env }).then(
+    () => "",
+    (error) => error.stderr + error.stdout,
+  );
+  assert.ok(result.includes("先に setup を動かす"), "Missing setup instructions");
+  assert.equal(compose("ps", "-q"), "");
+}
+
+async function verify() {
+  await rejectMissingSettings();
+  const setup = [
+    "run",
+    "--rm",
+    "-T",
+    "setup",
+    "--yes",
+    "--mode",
+    "company",
+    "--domain",
+    site,
+    "--owner",
+    owner,
+    "--login",
+    "handoff",
+    "--system-url",
+    system + "/start",
+  ];
+  compose(...setup);
+  const config = settings();
+  const contents = read(".env");
+  writeFileSync(".env", contents.replace(/^NIHO_FINANCE_JOB_TOKEN=.*$/m, ""));
+  await rejectMissingSettings();
+  writeFileSync(".env", contents);
+  compose("run", "--rm", "-T", "setup", "--yes");
+  assert.ok(
+    JSON.stringify(settings()) === JSON.stringify(config),
+    "setup changed the configuration",
+  );
+  compose("config", "--quiet");
+  mkdirSync(".fixture", { mode: 0o700 });
+  writeFileSync("Caddyfile", read("Caddyfile").replace("{$SITE} {", "{$SITE} {\n tls internal"));
+  const migrations = "packages/db/prisma/migrations";
+  await build();
+  await ready();
+  sample();
+  assert.equal((await http("/api/jobs/tick", {}, "")).status, 404);
+  assert.ok(
+    backups().some((file) => file.includes("-daily-")),
+    "Missing daily backup",
+  );
+  assert.equal(command(["port", compose("ps", "-q", "db")]), "");
+  fixture("await db.registerFirstOwner(book, options.actor, options);");
+  const old = release();
+  const before = backups();
+  // The update brings a migration, and the company adds its own part to a running application.
+  mkdirSync(migrations + "/99999999999998_next");
+  writeFileSync(migrations + "/99999999999998_next/migration.sql", "SELECT 1;");
+  cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
+  await build();
+  for (let n = 0; n < 30; n++) {
+    try {
+      if (release() !== old) break;
+    } catch {
+      // The old server is stopping.
+    }
+    await sleep(1000);
+  }
+  await ready();
+  assert.notEqual(release(), old);
+  assert.ok(
+    backups().some((name) => name.includes("-before-") && !before.includes(name)),
+    "No upgrade backup",
+  );
+  fixture(
+    'if (!await book.user.findUnique({ where: { email: options.actor } })) throw new Error("Lost owner");',
+  );
+  const key = register();
+  compose(
+    "exec",
+    "-T",
+    "jobs",
+    "node",
+    "--input-type=module",
+    "-e",
+    'import {tick} from "/releases/current/jobs.mjs"; if (!await tick(process.env.NIHO_FINANCE_JOB_TOKEN)) process.exitCode = 1;',
+  );
+  const employee = await flow(key);
+  const prior = backups();
+  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  const snapshot = backups().find((name) => !prior.includes(name));
+  assert.ok(snapshot);
+  await api(key, "employees", { ...employee, name: "架空 太郎" });
+  assert.equal((await api(key, "employees")).items.length, 2);
+  compose("run", "--rm", "-T", "restore", snapshot);
+  await ready();
+  assert.equal((await api(key, "employees")).items.length, 1);
+  const current = release();
+  const beforeRestart = backups();
+  await build();
+  await ready();
+  assert.deepEqual(
+    backups().filter((name) => name.includes("-before-")),
+    beforeRestart.filter((name) => name.includes("-before-")),
+  );
+  mkdirSync(migrations + "/99999999999999_broken");
+  writeFileSync(migrations + "/99999999999999_broken/migration.sql", "SELECT 1/0;");
+  // A new Caddyfile recreates the entrance. It must open even though the migration fails.
+  writeFileSync(
+    "compose.yaml",
+    read("compose.yaml").replace(/caddyfile: ".*"/, 'caddyfile: "new"'),
+  );
+  await build(true);
+  await ready();
+  assert.equal(release(), current);
+  assert.match(compose("logs", "--no-log-prefix", "migrate"), /移行失敗 控え .*\.dump 理由/);
+  assert.match(await page("/attendance", await login(owner)), /架空 花子/);
+  sample();
+  report();
+}
+
+try {
+  command(["buildx", "create", "--driver", "docker-container", "--name", project]);
+  command(["buildx", "inspect", "--bootstrap", project]);
+  await verify();
+} catch (error) {
+  // The installation is disposable: its settings and people are fictional.
+  console.error(error instanceof Error ? error.stack : error);
+  if (error?.stderr) console.error(tail(error.stderr));
+  try {
+    console.error(compose("ps", "-a"));
+    console.error(compose("logs", "--no-color", "--tail", "60"));
+  } catch {
+    // Nothing was started.
+  }
+  process.exitCode = 1;
+} finally {
+  try {
+    compose("down", "--volumes", "--remove-orphans", "--rmi", "local");
+  } finally {
+    command(["buildx", "rm", project]);
+  }
+}

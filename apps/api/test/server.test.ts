@@ -77,11 +77,11 @@ describe("API のサーバー", () => {
 
   it("キーの無い要求は DB を引かずに断り、URL のクエリをログに出さない", async () => {
     records.length = 0;
-    const answer = await send("GET", "/api/v1/partners?externalId=SECRET-QUERY");
+    const answer = await send("GET", "/api/v1/changes/latest?externalId=SECRET-QUERY");
     expect([answer.status, answer.type]).toEqual([401, "application/problem+json"]);
     expect(records).toEqual([
       {
-        operation: "partners.list",
+        operation: "changes.latest",
         status: 401,
         ms: expect.any(Number) as number,
         integrationId: null,

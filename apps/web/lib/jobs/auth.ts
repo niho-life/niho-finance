@@ -3,8 +3,8 @@ import { loadRootEnv } from "@niho-finance/db";
 
 /**
  * Authentication of job requests (12-imports §5): the OIDC token Cloud Scheduler sends (a JWT
- * signed by Google with RS256) is verified against Google's JWKS with `node:crypto`. Outside
- * production, the static `NIHO_FINANCE_JOB_TOKEN` is accepted too (for `curl` on a laptop).
+ * signed by Google with RS256) is verified against Google's JWKS with `node:crypto`. The static
+ * `NIHO_FINANCE_JOB_TOKEN` also supports self-hosted installations without Cloud Scheduler.
  * Reasons never contain the token.
  */
 
@@ -87,10 +87,16 @@ function sha256(text: string): Buffer {
   return createHash("sha256").update(text, "utf8").digest();
 }
 
-/** The static local token: accepted only outside production, compared in constant time. */
 function isLocalToken(token: string, env: NodeJS.ProcessEnv): boolean {
-  if (setting(env, "NIHO_FINANCE_ENV") === "prod") return false;
   const expected = setting(env, "NIHO_FINANCE_JOB_TOKEN");
+  if (
+    setting(env, "NIHO_FINANCE_ENV") === "prod" &&
+    (!expected ||
+      Array.from(expected).length < 32 ||
+      setting(env, "NIHO_FINANCE_JOB_AUDIENCE") ||
+      setting(env, "NIHO_FINANCE_JOB_SERVICE_ACCOUNT"))
+  )
+    return false;
   return expected !== null && timingSafeEqual(sha256(token), sha256(expected));
 }
 

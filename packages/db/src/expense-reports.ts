@@ -1,3 +1,5 @@
+import type { ExpenseReportActor } from "./actor-types";
+export type { ExpenseReportActor } from "./actor-types";
 import {
   expenseLineDetails,
   allowsSmallPurchaseException,
@@ -39,7 +41,7 @@ import { assertExpenseClaimantMaySubmit, submitExpenseClaim, voidExpenseClaim } 
 import { newId } from "./ids";
 import { PREAPPROVAL_SUMMARY, requirePreapprovalHandoff } from "./preapproval-links";
 import { queueNotification } from "./notifications";
-import { Prisma, type ExpenseReportStatus, type UserRole } from "./prisma";
+import { Prisma, type ExpenseReportStatus } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export { expenseReportHistory, expenseLineDetails };
@@ -105,12 +107,6 @@ const draftSchema = z.object({
 });
 
 export type ExpenseReportLine = z.infer<typeof lineSchema>;
-
-export interface ExpenseReportActor {
-  id: string;
-  email: string;
-  role: UserRole;
-}
 
 function editable(state: ExpenseReportStatus): boolean {
   return state === "draft" || state === "returned";

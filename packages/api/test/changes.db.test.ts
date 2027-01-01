@@ -1,3 +1,4 @@
+// Requires features: books invoicing payroll
 import {
   appendAuditLog,
   cancelInvoicePayment,

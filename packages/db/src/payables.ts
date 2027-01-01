@@ -130,7 +130,7 @@ import {
   type PayablesFilter,
   type PayableUpdateInput,
 } from "./schemas";
-import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statements";
+import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statement-settlement";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------

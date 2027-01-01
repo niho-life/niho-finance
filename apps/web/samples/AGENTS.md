@@ -1,6 +1,6 @@
 # 会社専用の部分
 
-見本は `apps/web/samples/own`。自社用は `apps/web/own` に置き、非公開で管理する。版と番号は `finance.json` に書く。
+見本は取引先の訪問記録 `apps/web/samples/own` と従業員の研修記録・勤怠の締め履歴 `apps/web/samples/own-employees`。自社用は `apps/web/own` に置き、非公開で管理する。版と番号は `finance.json` に書く。
 
 ## 表
 
@@ -44,6 +44,8 @@ items: {
 
 `server.ts` の `pages` と `cards` に題名と権限を書く。対応する部品を `web.tsx` に置く。
 
+項目とカードは対象の詳細画面があるときだけ使える。書き出したアプリでは `npm run own:check` が不足する画面を示す。
+
 ```tsx
 export default defineOwnWeb({ pages: { "/visits": VisitsPage }, cards: { partner: VisitCard } });
 ```
@@ -60,6 +62,8 @@ await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, change_id)
 ```
 
 ## 確かめ方
+
+勤怠だけなら下の手順で `OWN_DIR=apps/web/samples/own-employees` を使う。勤怠の読み取りは `attendance.employees`・`attendance.monthly`、打刻の登録は `attendance.punch` にキーを付けて呼ぶ。勤怠を締めて送信の定期処理を動かすと、`attendance.closed` が変化 ID ごとに締め月を 1 行記録する。ナビの「勤怠の締め履歴」から `/own/closings` を開き、設定の「会社専用の部分」で処理結果を確かめる。
 
 1. 見本なら根で `export OWN_DIR=apps/web/samples/own`。 `npm run own:check`、`npm -C apps/web run typecheck`、`npm -C apps/web run test:unit` を実行する。
 2. 検査用 DB に移行ロールの `DATABASE_URL` と専用の `OWN_DATABASE_URL` を設定し、`npm run db:migrate`、`npm run own:migrate` の順に実行する。

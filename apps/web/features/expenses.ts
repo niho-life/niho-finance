@@ -1,14 +1,13 @@
 import { AccountingExportSettings } from "@/app/(app)/settings/export/accounting";
 import { accountingDownload } from "@/app/(app)/settings/export/download/accounting";
 import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounting";
-import { payablesResource, expensesResource } from "@niho-finance/api";
 import { queueOverdueExpenseApprovals } from "@niho-finance/db";
 import { accountingSetup } from "./accounting-setup";
 import { expensesNav } from "./expenses-nav";
 import { expensesSettings } from "./expenses-settings";
 import type { Feature } from "./types";
 export const expenses: Feature = {
-  scopes: [payablesResource, expensesResource],
+  routes: ["(app)/expenses", "me/expenses", "me/payment-requests", "me/preapprovals"],
   ExportSettings: AccountingExportSettings,
   exportDownload: accountingDownload,
   CompanySettings: AccountingCompanySettings,

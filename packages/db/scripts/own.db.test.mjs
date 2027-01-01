@@ -1,3 +1,4 @@
+// Requires features: books
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";

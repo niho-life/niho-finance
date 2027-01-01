@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 /** What every operation must keep, whoever adds the next one. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -39,6 +40,23 @@ function looseObjects(schema: unknown, at = ""): string[] {
 }
 
 describe("操作の一覧", () => {
+  it("操作の群を公開順に一度ずつ並べる", () => {
+    expect(OPERATION_GROUPS.map((group) => group.resource)).toEqual([
+      "settings",
+      "partners",
+      "entries",
+      "invoices",
+      "reports",
+      "documents",
+      "payables",
+      "attendance",
+      "employees",
+      "expenses",
+      "payroll",
+      "changes",
+    ]);
+  });
+
   it("名前と経路が重ならない", () => {
     const names = OPERATIONS.map(({ name }) => name);
     expect(new Set(names).size).toBe(names.length);

@@ -5,7 +5,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
-import { settleWalletTransactionWithEntry } from "./statements";
+import { settleWalletTransactionWithEntry } from "./statement-settlement";
 import type { Tx } from "./transaction";
 
 const activeAllocations = { cancelledAt: null } as const;

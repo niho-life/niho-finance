@@ -1,3 +1,4 @@
+import { seedAccounting } from "../seed-accounting";
 export { exportReminder } from "./journal-export";
 
 import { trialBalancesForBackup } from "../backup-trial-balance";
@@ -58,7 +59,7 @@ import { canResolveReceiptMail } from "../receipt-delivery";
 import { listDueRecurringOccurrences } from "../recurring-post";
 import { payerDirectory } from "../partner-payer-names";
 import { listStatementDeposits, matchesDepositPartner } from "../statement-deposits";
-import { PENDING_STATEMENT_WORK_WHERE } from "../statements";
+import { PENDING_STATEMENT_WORK_WHERE } from "../statement-pending";
 import { listPendingStatementMail } from "../statement-mail";
 import { calendarVisible, deadlinePath } from "../calendar-visibility";
 
@@ -1254,7 +1255,9 @@ export const books: Feature = {
   keys: ["books", "planning", "monthlyAdjustments"],
   actions,
   setup: accountingSetup,
+  seed: seedAccounting,
   trialBalances: trialBalancesForBackup,
+  connectedWalletLabel: "NIHO アプリ",
   async onSwitch(tx, { key, enabled }) {
     if (key === "books" && !enabled) await ensureFiscalYears(tx, todayInJapan());
   },

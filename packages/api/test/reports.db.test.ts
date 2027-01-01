@@ -1,3 +1,4 @@
+// Requires features: books
 import { loadReportSource, postJournalEntry, type PrismaClient } from "@niho-finance/db";
 import { buildTrialBalance } from "@niho-finance/reports";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

@@ -13,7 +13,7 @@ import {
   EXPENSE_WAIT_MATCH_DAYS,
   reopenWalletTransaction,
   settleWalletTransactionWithEntry,
-} from "./statements";
+} from "./statement-settlement";
 import {
   expenseClaimSubmitSchema,
   expenseEntrySchema,

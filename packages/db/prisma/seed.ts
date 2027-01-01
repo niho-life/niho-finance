@@ -11,7 +11,7 @@ try {
   const result = await seedDatabase(prisma);
   console.log(
     result.seeded
-      ? `Seeded ${database} at ${host}:${port}: fiscal year 1 with ${result.entryCount} entries.`
+      ? `Seeded ${database} at ${host}:${port}: ${result.fiscalYearId ? `fiscal year 1 with ${result.entryCount} entries` : "sample company and employee"}.`
       : result.statementsAdded
         ? `${database} at ${host}:${port} already has a company; added the sample rules and statement lines.`
         : `${database} at ${host}:${port} already has a company; seed skipped.`,

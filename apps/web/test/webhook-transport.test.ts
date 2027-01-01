@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import { transpile, ModuleKind } from "typescript";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";

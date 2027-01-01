@@ -1,3 +1,5 @@
+import type { ActorOptions } from "./actor-types";
+export type { ActorOptions } from "./actor-types";
 import {
   allowsSmallPurchaseException,
   assertValidEntry,
@@ -36,11 +38,6 @@ const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const;
 export interface PostJournalEntryInput extends JournalEntryInput {
   /** Defaults to the fiscal year that contains `entryDate`. */
   fiscalYearId?: string;
-}
-
-export interface ActorOptions {
-  /** Recorded as `created_by` and in the audit log. */
-  actor: string;
 }
 
 /** Set only by 開始残高 (opening-balance.ts), which keeps one balanced, open, balance-sheet entry. */

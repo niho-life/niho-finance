@@ -13,7 +13,9 @@ export default defineConfig({
       "test/**/*.test.{ts,tsx}",
       "own/**/*.test.ts",
       ".own/source/**/*.test.ts",
-      ...(process.env.OWN_DIR === "apps/web/samples/own" ? ["samples/own/**/*.test.ts"] : []),
+      ...(process.env.OWN_DIR?.startsWith("apps/web/samples/")
+        ? [process.env.OWN_DIR.slice("apps/web/".length) + "/**/*.test.ts"]
+        : []),
     ],
     environment: "node",
   },
