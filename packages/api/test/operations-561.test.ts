@@ -1,3 +1,4 @@
+// Requires features: books expenses payroll
 import { describe, expect, it, vi } from "vitest";
 import { type Db } from "@niho-finance/db";
 import { createRequestHandler, openApiDocument } from "../src";

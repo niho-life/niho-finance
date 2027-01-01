@@ -8,7 +8,7 @@ const register = defineOwnApi({
   access: "accountant",
   input: z.strictObject({ partnerId, on: z.iso.date(), memo: z.string().trim().min(1).max(500) }),
   run: async ({ call, sql }, input) => {
-    await call("partners.get", { id: input.partnerId });
+    await call("fiscal_years.list", {});
     const [visit] = await sql<{ id: string }>`
       INSERT INTO visits (partner_id, visited_on, memo)
       VALUES (${input.partnerId}, ${input.on}, ${input.memo})

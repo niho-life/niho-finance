@@ -1,3 +1,4 @@
+// Requires features: expenses
 import { randomBytes, randomUUID } from "node:crypto";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";

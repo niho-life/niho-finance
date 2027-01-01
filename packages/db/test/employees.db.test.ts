@@ -1,3 +1,4 @@
+// Requires features: attendance payroll
 import { ATTENDANCE_COLUMNS } from "@niho-finance/payroll";
 import { describe, expect, it } from "vitest";
 import {

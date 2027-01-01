@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {

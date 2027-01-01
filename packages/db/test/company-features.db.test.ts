@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import { describe, expect, it, vi } from "vitest";
 import {
   COMPANY_FEATURES,

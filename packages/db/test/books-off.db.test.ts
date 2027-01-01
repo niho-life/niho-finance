@@ -1,3 +1,4 @@
+// Requires features: books
 import { describe, expect, it } from "vitest";
 import { buildTrialBalance } from "@niho-finance/reports";
 import {

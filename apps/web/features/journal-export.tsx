@@ -6,6 +6,7 @@ import { nextDeadlines } from "@/app/(app)/_home/next-deadlines";
 import { Deadlines } from "./deadlines";
 import type { Feature } from "./types";
 export const journalExport: Feature = {
+  routes: ["(app)/export"],
   nav: { withoutBooks: { key: "export", label: "仕訳の書き出し", href: "/export" } },
   home: async ({ shell, actions, actionMetric, books }) => {
     if (books) return null;

@@ -1,3 +1,4 @@
+// Requires features: books
 import { createHash } from "node:crypto";
 import {
   assertSequence,

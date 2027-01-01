@@ -15,7 +15,7 @@ generator client {
 }
 
 generator backupModels {
-  provider = "tsx prisma/generate-backup-models.ts"
+  provider = "node --import tsx prisma/generate-backup-models.ts"
   output   = "../src/generated/backup"
 }
 

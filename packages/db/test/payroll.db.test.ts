@@ -1,3 +1,4 @@
+// Requires features: attendance payroll
 /**
  * 給与 (22-payroll §5–§7, acceptance §7.3 except the screens): employees, a pay run's preview and
  * confirmation, the 2 entries, the payment schedule and its balances, payments, the append-only

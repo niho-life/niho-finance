@@ -1,3 +1,4 @@
+// Requires features: books
 import { randomBytes } from "node:crypto";
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { PrismaClient } from "../src/prisma";

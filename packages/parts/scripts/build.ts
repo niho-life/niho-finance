@@ -7,7 +7,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -19,6 +18,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BuildOptions } from "esbuild";
 import { bundle, checkPure } from "./bundle.mjs";
+import { manifestOf, licenseText } from "./notices";
 import prettier from "prettier";
 import type { Basis } from "../src/operation";
 import { PARTS, type PartExport } from "./catalog";
@@ -34,24 +34,10 @@ const TOOLS = ["@types/node", "esbuild", "typescript", "vitest"];
  * Node modules a calculation may use. None reads a file, the network or the environment.
  */
 const PURE_MODULES = new Set(["buffer", "crypto", "module", "stream", "string_decoder"]);
-const manifestOf = (name: string) => {
-  const path = join(root, "node_modules", name, "package.json");
-  return JSON.parse(readFileSync(path, "utf8")) as {
-    name: string;
-    version: string;
-    license?: string;
-  };
-};
+const moduleDir = (name: string) => join(root, "node_modules", name);
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const markdownDate = (period: Basis) =>
   `| ${period.title} | ${period.from} | ${period.to ?? "定めなし"} |`;
-
-function licenseText(name: string): string {
-  const dir = join(root, "node_modules", name);
-  const file = readdirSync(dir).find((entry) => /^(licen[cs]e|copying)/i.test(entry));
-  if (!file) throw new Error(`${name} has no license file`);
-  return readFileSync(join(dir, file), "utf8").trim();
-}
 
 async function exportPart({ part, tests, assets }: PartExport) {
   const out = join(root, "dist/parts", part.name);
@@ -172,7 +158,7 @@ async function exportPart({ part, tests, assets }: PartExport) {
       devDependencies: Object.fromEntries(
         [...new Set([...TOOLS, ...all.externals])]
           .sort()
-          .map((name) => [name, manifestOf(name).version]),
+          .map((name) => [name, manifestOf(moduleDir(name)).version]),
       ),
     }),
   );
@@ -241,8 +227,8 @@ for (const file of result.outputFiles) writeFileSync(file.path, file.contents);
       ? [...bundled]
           .sort()
           .map((name) => {
-            const { version, license } = manifestOf(name);
-            return `${name} ${version} (${license ?? "see below"})\n\n${licenseText(name)}\n`;
+            const { version, license } = manifestOf(moduleDir(name));
+            return `${name} ${version} (${license ?? "see below"})\n\n${licenseText(moduleDir(name))}\n`;
           })
           .join(`\n${"-".repeat(72)}\n\n`)
       : "index.js and cli.js contain no third-party code.\n",

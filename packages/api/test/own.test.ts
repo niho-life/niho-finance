@@ -1,3 +1,4 @@
+// Requires features: books payroll
 import type * as Database from "@niho-finance/db";
 import { getCompanyFeatures, type Db } from "@niho-finance/db";
 import { expect, it, vi } from "vitest";

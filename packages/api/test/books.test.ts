@@ -1,3 +1,4 @@
+// Requires features: books
 import type * as Database from "@niho-finance/db";
 import { describe, expect, it, vi } from "vitest";
 import {

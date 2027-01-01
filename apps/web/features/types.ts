@@ -1,4 +1,3 @@
-import type { ScopeResource } from "@niho-finance/api";
 import type { SelfServiceHeader } from "@/app/me/header";
 import type { ComponentType, ReactNode } from "react";
 import type {
@@ -18,7 +17,7 @@ import type { WizardStep } from "@/app/setup/steps";
 import type { ActionDetailsProps } from "@/app/(app)/actions/page";
 
 export interface Feature {
-  scopes?: readonly (ScopeResource & { order: number })[];
+  routes?: readonly string[];
   CompanySettings?: ComponentType;
   Profile?: ComponentType<{ Header: typeof SelfServiceHeader }>;
   ExportSettings?: ComponentType<PageProps<"/settings/export">>;

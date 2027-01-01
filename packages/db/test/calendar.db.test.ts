@@ -1,3 +1,4 @@
+// Requires features: books
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import { Prisma, type CalendarItem, type PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

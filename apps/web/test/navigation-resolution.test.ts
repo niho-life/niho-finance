@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import { describe, expect, it } from "vitest";
 import { resolveNavigation } from "@/lib/navigation-routes";
 

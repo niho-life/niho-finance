@@ -1,3 +1,4 @@
+// Requires features: invoicing
 import { describe, it, expect, vi, beforeEach, afterEach, expectTypeOf } from "vitest";
 import { GET, POST } from "../app/api/own/[...path]/route";
 import { ApiError, type Finance, type OperationOutput } from "#finance/server";

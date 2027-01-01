@@ -1,3 +1,4 @@
+// Requires features: invoicing
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

@@ -1,3 +1,4 @@
+// Requires features: expenses
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
