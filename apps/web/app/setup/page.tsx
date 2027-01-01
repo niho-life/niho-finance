@@ -25,9 +25,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
   return (
     <section className="rounded-card border border-border bg-surface px-5 py-6 md:px-7">
       <h1 className="text-[20px] font-extrabold">事業所</h1>
-      <p className="mt-1 mb-6 text-[14px] text-muted">
-        会社の基本情報を登録します。法人番号とインボイス登録番号はあとからでも入れられます。
-      </p>
+      <p className="mt-1 mb-6 text-[14px] text-muted">会社の基本情報を登録します。</p>
       <CompanyStep prisma={prisma} accounting={false} />
     </section>
   );

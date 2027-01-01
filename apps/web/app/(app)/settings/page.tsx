@@ -71,7 +71,11 @@ export default async function SettingsPage() {
           },
         ]
       : []),
-    { label: "会社の情報", href: "/settings/company", summary: "名前・住所・登録番号" },
+    {
+      label: "会社の情報",
+      href: "/settings/company",
+      summary: companyName === undefined ? "名前・住所" : "名前・住所・登録番号",
+    },
     {
       label: "監査ログ",
       href: "/settings/audit-log",

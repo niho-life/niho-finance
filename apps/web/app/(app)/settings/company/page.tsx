@@ -19,6 +19,7 @@ export default async function CompanySettingsPage() {
           action={saveCompanyAction}
           initial={initial}
           books={false}
+          accounting={false}
           locked={false}
           allowFoundingEdit={false}
           submitLabel="保存"

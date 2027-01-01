@@ -38,6 +38,9 @@ import { loadActions } from "@/lib/actions";
 import { loadShell } from "@/lib/shell";
 import { loadCompanyFeatures } from "@/lib/data";
 export const metadata: Metadata = { title: "要対応" };
+const SEARCH_LABEL = features.some((feature) => feature.home)
+  ? "摘要・取引先・金額で探す"
+  : "件名・名前で探す";
 const PAGE_SIZE = 50;
 const CATEGORIES: readonly ActionFilter[] = [
   "all",
@@ -155,8 +158,8 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
             key={query.q}
             id="action-search"
             name="q"
-            aria-label="摘要・取引先・金額で探す"
-            placeholder="摘要・取引先・金額で探す"
+            aria-label={SEARCH_LABEL}
+            placeholder={SEARCH_LABEL}
             type="search"
             defaultValue={query.q}
             maxLength={200}

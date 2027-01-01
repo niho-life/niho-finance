@@ -1,4 +1,4 @@
-import { effectiveBooks } from "./company-features";
+import { effectiveBooks, startingFeatures } from "./company-features";
 import {
   fiscalYearStartMonthFromEndMonth,
   isFoundingYear,
@@ -89,7 +89,7 @@ export async function createCompany(
     if ((await tx.company.count()) > 0) {
       throw new SettingsError("事業所はすでに登録しています。直すときは 設定 › 事業所 から");
     }
-    const row = await tx.company.create({ data: { id: newId(), ...data } });
+    const row = await tx.company.create({ data: { id: newId(), ...data, ...startingFeatures() } });
     await audit(tx, options, {
       action: "company.create",
       entity: "company",

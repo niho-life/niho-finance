@@ -6,10 +6,11 @@ import {
   punch,
   registerFirstOwner,
   saveDirectoryEmployee,
-  setCompanyFeature,
 } from "../src";
+import { createPrismaClient } from "../src/client";
+import { describeDatabaseUrl } from "../src/env";
 import { hasTestDatabase } from "./support/database";
-import { emptyTestPrisma } from "./support/prisma";
+import { testPrisma } from "./support/prisma";
 
 import { attendance as dbAttendance } from "../src/features/attendance";
 vi.mock("../src/features", () => ({
@@ -20,42 +21,49 @@ vi.mock("../src/features", () => ({
 
 describe.skipIf(!hasTestDatabase)("勤怠だけの会社", () => {
   it("事業所だけの登録で開始でき、従業員が打刻できる", async () => {
-    const rollback = new Error("rollback");
     const owner = { actor: "owner@example.invalid", role: "owner" } as const;
-    await expect(
-      emptyTestPrisma().$transaction(async (tx) => {
-        // The setup test may have run before in this database: its company comes back.
-        await tx.company.deleteMany();
-        await createCompany(
-          tx,
-          { name: "架空株式会社", foundedOn: "2026-01-01", fiscalYearEndMonth: 12 },
-          owner,
-        );
-        expect(await getSetupProgress(tx)).toMatchObject({ ready: true, current: "complete" });
-        expect(await getCompanyFeatures(tx)).toMatchObject({
-          books: false,
-          payroll: false,
-          invoicing: false,
-        });
-        await registerFirstOwner(tx, owner.actor, owner);
-        await setCompanyFeature(tx, "attendance", true, owner);
-        const email = "employee@example.invalid";
-        const employeeId = await saveDirectoryEmployee(
-          tx,
-          null,
-          { name: "架空 花子", kind: "employee", hiredOn: "2026-01-01", email },
-          owner,
-        );
-        const actor = await tx.user.findUniqueOrThrow({ where: { email } });
-        await punch(tx, {
-          actor,
-          employeeId,
-          kind: "clock_in",
-          now: new Date("2026-11-30T00:00:00Z"),
-        });
-        expect(await tx.attendanceDay.count({ where: { employeeId } })).toBe(1);
-        throw rollback;
-      }),
-    ).rejects.toBe(rollback);
+    const admin = testPrisma();
+    const url = new URL(process.env.DATABASE_URL!);
+    const base = describeDatabaseUrl(url.toString()).database;
+    const name = base + "_attendance_only";
+    if (!/^[a-z0-9_]+$/u.test(name)) throw new Error("invalid test database");
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${name}" TEMPLATE "${base}_journal_template"`);
+    url.pathname = "/" + name;
+    const db = createPrismaClient({ databaseUrl: url.toString() });
+    try {
+      await createCompany(
+        db,
+        { name: "架空株式会社", foundedOn: "2026-01-01", fiscalYearEndMonth: 12 },
+        owner,
+      );
+      expect(await getSetupProgress(db)).toMatchObject({ ready: true, current: "complete" });
+      expect(await getCompanyFeatures(db)).toMatchObject({
+        attendance: true,
+        paidLeave: true,
+        books: false,
+        payroll: false,
+        invoicing: false,
+      });
+      await registerFirstOwner(db, owner.actor, owner);
+      const email = "employee@example.invalid";
+      const employeeId = await saveDirectoryEmployee(
+        db,
+        null,
+        { name: "架空 花子", kind: "employee", hiredOn: "2026-01-01", email },
+        owner,
+      );
+      const actor = await db.user.findUniqueOrThrow({ where: { email } });
+      await punch(db, {
+        actor,
+        employeeId,
+        kind: "clock_in",
+        now: new Date("2026-11-30T00:00:00Z"),
+      });
+      expect(await db.attendanceDay.count({ where: { employeeId } })).toBe(1);
+    } finally {
+      await db.$disconnect();
+      await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+    }
   });
 });

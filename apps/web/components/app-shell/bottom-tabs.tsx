@@ -90,6 +90,7 @@ function ViewerTabs({
  */
 export function BottomTabs({
   items,
+  sections = false,
   morePaths,
   booksEnabled = true,
   createMenu,
@@ -98,6 +99,8 @@ export function BottomTabs({
   pendingCount = 0,
 }: {
   items: readonly NavItem[];
+  /** Each tab is current on its whole section, not only on its own path. */
+  sections?: boolean;
   morePaths: readonly string[];
   booksEnabled?: boolean;
   createMenu: ReactNode;
@@ -130,7 +133,7 @@ export function BottomTabs({
         <Fragment key={item.href}>
           <Tab
             item={item}
-            active={isActivePath(pathname, item.href)}
+            active={sections ? isActiveItem(pathname, item) : isActivePath(pathname, item.href)}
             {...(item.showCount ? { count: pendingCount } : {})}
           />
           {item.showCount ? createMenu : null}

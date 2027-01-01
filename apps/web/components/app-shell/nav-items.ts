@@ -91,6 +91,14 @@ export function itemsInUse<T extends NavItem | MoreGroup>(
   });
 }
 
+/**
+ * Without ホーム the phone has the first items of the sidebar as tabs, each standing for its whole
+ * section; その他 leaves them out. Empty when the build has ホーム.
+ */
+export function sectionTabs(inUse: NavFeatures): readonly NavItem[] {
+  return features.some((feature) => feature.home) ? [] : itemsInUse(NAV_ITEMS, inUse).slice(0, 3);
+}
+
 export const MORE_PATHS: readonly string[] = [
   "/more",
   ...nav.flatMap((item) => item.morePaths ?? []),

@@ -10,8 +10,10 @@ import {
   EXPORT_NAV,
   EVIDENCE_NAV,
   MORE_PATHS,
+  sectionTabs,
   type NavFeatures,
 } from "./nav-items";
+import { isActiveItem } from "./nav-paths";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
 import { features as declarations } from "@/features";
@@ -68,10 +70,12 @@ export function AppShell({
   const CreateMenu = declarations.find((feature) => feature.CreateMenu)?.CreateMenu;
   const SearchLauncher = declarations.find((feature) => feature.SearchLauncher)?.SearchLauncher;
   const items = itemsInUse(viewer ? VIEWER_NAV_ITEMS : NAV_ITEMS, features);
+  const ownTabs = viewer ? [] : sectionTabs(features);
+  const sections = ownTabs.length > 0;
   const tabs = viewer
     ? items
-    : !declarations.some((feature) => feature.home)
-      ? items
+    : sections
+      ? ownTabs
       : BOTTOM_TAB_ITEMS.flatMap((item) =>
           item.key === "reports" && features.books === false
             ? EXPORT_NAV
@@ -103,7 +107,12 @@ export function AppShell({
       </main>
       <BottomTabs
         items={tabs}
-        morePaths={[...MORE_PATHS, ...(!features.books && EVIDENCE_NAV ? [EVIDENCE_NAV.href] : [])]}
+        sections={sections}
+        morePaths={
+          sections
+            ? MORE_PATHS.filter((path) => !tabs.some((item) => isActiveItem(path, item)))
+            : [...MORE_PATHS, ...(!features.books && EVIDENCE_NAV ? [EVIDENCE_NAV.href] : [])]
+        }
         booksEnabled={features.books !== false}
         signOut={signOut}
         createMenu={
