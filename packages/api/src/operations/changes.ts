@@ -58,8 +58,8 @@ const latest = defineOperation({
   run: latestChange,
 });
 
-export const changeOperations: OperationGroup = {
+export const changeOperations = {
   resource: "changes",
   label: "変化",
   operations: [list, latest],
-};
+} as const satisfies OperationGroup;

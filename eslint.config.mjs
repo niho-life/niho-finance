@@ -17,6 +17,8 @@ export default defineConfig(
     ".wrangler/",
     "docs/",
     "apps/web/next-env.d.ts",
+    "apps/web/.own/",
+    "apps/web/own/",
     "packages/db/prisma/migrations/",
     "packages/db/src/generated/",
   ]),

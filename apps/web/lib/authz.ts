@@ -197,15 +197,21 @@ export function routeDenialMessage(error: ActorError): string {
  * 403 (401 for an unknown actor) with one line of text, or `{ error }` for the JSON APIs.
  */
 export async function authorizeRoute(
-  minimum: MinimumRole,
+  minimum: MinimumRole | "signedIn",
   options: { json?: boolean; registerFirstOwner?: boolean; allowPayrollOnly?: boolean } = {},
 ): Promise<Response | null> {
   try {
-    await authorize(minimum, options);
+    if (minimum === "signedIn") {
+      if ((await currentUser()).state === "unregistered") deny("viewer", null, "unregistered");
+    } else await authorize(minimum, options);
     return null;
   } catch (error) {
     if (!(error instanceof ActorError)) throw error;
     const status = error instanceof ForbiddenError ? 403 : 401;
+    if (minimum === "signedIn") {
+      const { ownDenial } = await import("./own/problem");
+      return ownDenial(status);
+    }
     const message = routeDenialMessage(error);
     const headers = { "cache-control": "no-store" };
     if (options.json) return Response.json({ error: message }, { status, headers });
@@ -307,6 +313,7 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       ? { kind: "refuse", status: 403, message: UNREGISTERED_USER_MESSAGE }
       : { kind: "forbidden_page", reason: "unregistered", status: 403 };
   }
+  if (request.pathname.startsWith("/api/own/")) return { kind: "next" };
   if (user.role === "employee") {
     const ownPage = request.pathname === "/me" || request.pathname.startsWith("/me/");
     if (request.pathname === "/" && !request.serverAction) {

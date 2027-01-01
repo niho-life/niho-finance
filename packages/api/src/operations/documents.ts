@@ -265,8 +265,8 @@ const create = defineOperation({
     return { id: documentId, duplicate };
   },
 });
-export const documentsOperations: OperationGroup = {
+export const documentsOperations = {
   resource: "documents",
   label: "証憑",
   operations: [list, get, file, create],
-};
+} as const satisfies OperationGroup;

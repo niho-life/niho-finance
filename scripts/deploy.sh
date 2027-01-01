@@ -45,6 +45,10 @@ fi
 CONNECTION="$(cloudsql_connection_name)"
 SECRETS="DATABASE_URL=$SECRET_DATABASE_URL:latest,NIHO_FINANCE_SMTP_PASSWORD=$SECRET_SMTP_PASSWORD:latest"
 SECRETS+="$(stripe_key_secrets)"
+MIGRATE_SECRETS="DATABASE_URL=$SECRET_MIGRATE_DATABASE_URL:latest,NIHO_FINANCE_APP_DATABASE_URL=$SECRET_DATABASE_URL:latest"
+if [[ -d apps/web/own ]]; then
+  MIGRATE_SECRETS+=",OWN_DATABASE_URL=niho-finance-own-database-url:latest"
+fi
 if [[ -n "${READER_API_SECRET:-}" ]]; then
   SECRETS+=",ANTHROPIC_API_KEY=$READER_API_SECRET:latest"
 elif [[ "${NIHO_FINANCE_AUTO_READ_BUDGET_CENTS:-0}" != 0 ]]; then
@@ -67,7 +71,7 @@ gcp run jobs deploy "$MIGRATE_JOB" \
   --service-account "$RUNNER_SA_EMAIL" \
   --set-cloudsql-instances "$CONNECTION" \
   --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
-  --set-secrets "DATABASE_URL=$SECRET_MIGRATE_DATABASE_URL:latest,NIHO_FINANCE_APP_DATABASE_URL=$SECRET_DATABASE_URL:latest" \
+  --set-secrets "$MIGRATE_SECRETS" \
   --max-retries 0 --task-timeout 20m --memory 1Gi --labels "$COST_LABEL" \
   --execute-now --wait
 
@@ -75,6 +79,9 @@ deploy_service() {
   local service="$1" role="$2"
   shift 2
   local secrets="$SECRETS"
+  if [[ "$role" == web && -d apps/web/own ]]; then
+    secrets+=",OWN_DATABASE_URL=niho-finance-own-database-url:latest"
+  fi
   if [[ -n "${PERSONAL_DATA_KEYSET_VERSION:-}" ]]; then
     [[ "$PERSONAL_DATA_KEYSET_VERSION" =~ ^[1-9][0-9]*$ ]] || die "PERSONAL_DATA_KEYSET_VERSION must be a Secret Manager version number"
     secrets+=",NIHO_FINANCE_PERSONAL_DATA_KEYS=niho-finance-personal-data-keyset:$PERSONAL_DATA_KEYSET_VERSION"
