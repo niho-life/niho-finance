@@ -294,15 +294,17 @@ describe("Server Actions authorize first (23 §3.1)", () => {
           const expected =
             owners === "all" || owners?.includes(label)
               ? '"owner"'
-              : name === "customers/actions.ts"
-                ? '"customers"'
-                : EMPLOYEE_ACTIONS[name]?.includes(label)
-                  ? '"employee"'
-                  : VIEWER_ACTIONS[name]?.includes(label)
-                    ? '"viewer"'
-                    : name.startsWith("(app)/payroll/")
-                      ? '"payroll"'
-                      : '"accountant"';
+              : name === "customers/profit/actions.ts"
+                ? '"dealProfit"'
+                : name === "customers/actions.ts"
+                  ? '"customers"'
+                  : EMPLOYEE_ACTIONS[name]?.includes(label)
+                    ? '"employee"'
+                    : VIEWER_ACTIONS[name]?.includes(label)
+                      ? '"viewer"'
+                      : name.startsWith("(app)/payroll/")
+                        ? '"payroll"'
+                        : '"accountant"';
           expect(guardArguments(fn, source, "authorizeAction"), label).toBe(expected);
         }
       });
@@ -362,7 +364,12 @@ describe("payroll pages and inline actions", () => {
         const page = exportedFunctions(source).find((fn) =>
           fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword),
         );
-        const role = name === "customers/stages/page.tsx" ? "owner" : "customers";
+        const role =
+          name === "customers/stages/page.tsx"
+            ? "owner"
+            : name === "customers/profit/page.tsx" || name === "customers/deals/[id]/page.tsx"
+              ? "dealProfit"
+              : "customers";
         expect(page?.body?.statements[0]?.getText(source)).toBe(
           'await requirePageRole("' + role + '");',
         );

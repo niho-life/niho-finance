@@ -109,6 +109,13 @@ export function canHandleCustomers(user: {
   );
 }
 
+export const DEAL_PROFIT_ACCESS_MESSAGE =
+  "案件の収支を扱う権限がありません。管理者に確認してください";
+
+export function canHandleDealProfit(user: Parameters<typeof canHandleCustomers>[0]) {
+  return user.role !== "employee" && canHandleCustomers(user);
+}
+
 export interface UserRecord extends UserOrganization {
   customerAccess: boolean;
   payrollAccess: boolean;

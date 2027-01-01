@@ -10,6 +10,7 @@ import type {
   todayInJapan,
   getCompanyFeatures,
   getCompany,
+  canHandleDealProfit,
 } from "@niho-finance/db";
 import type { NavItem, NavFeatures, MoreGroup, MoreItem } from "@/components/app-shell/nav-paths";
 import type { loadActions } from "@/lib/actions";
@@ -48,6 +49,11 @@ export interface Feature {
   };
   hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
   notificationPaths?: readonly string[];
+  dealProfit?: {
+    visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
+    prefix: string;
+    tab: string;
+  };
   routes?: readonly string[];
   actionCategories?: readonly ActionFilter[];
   companyBookSettings?: (

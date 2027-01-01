@@ -6,6 +6,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { FormField, Input } from "@/components/ui/form";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { customerData } from "../data";
+import { ProfitLink } from "../profit-link";
 import { CustomerHeader } from "../header";
 import { HandlerField, Options } from "../fields";
 import { DealEditor, StageSelect } from "../deal-editor";
@@ -76,6 +77,7 @@ export default async function DealsPage({ searchParams }: Query) {
                   {deal.title}
                 </Link>
                 <span>{deal.customer.name}</span>
+                <ProfitLink context={context} id={deal.id} />
                 <span className="num">
                   {deal.amount === null ? "金額未定" : formatYenDisplay(deal.amount)}
                 </span>

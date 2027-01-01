@@ -26,8 +26,8 @@ const declared = registries.flatMap((file) =>
 );
 const limits: Record<string, number> = {
   // 実測に 2% を加えて切り上げる。
-  attendance: 39472,
-  expenses: 106016,
+  attendance: 39164,
+  expenses: 105929,
   invoicing: 106063,
   payroll: 119727,
 };

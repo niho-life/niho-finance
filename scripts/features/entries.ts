@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import ts from "typescript";
+import { routeOwner } from "../../apps/web/lib/feature-route.ts";
 export const root = resolve(import.meta.dirname, "../..");
 const app = resolve(root, "apps/web/app");
 const base = [
@@ -85,7 +86,7 @@ export function selectedFeatures(requested: string[]) {
 }
 
 export function entries(features: readonly string[]) {
-  const routes = features.flatMap((name) => {
+  const groups = [...new Set([...features, "customers", "deal-profit"])].map((name) => {
     const file = ts.resolveModuleName(
       "./" + name,
       resolve(app, "../features/index.ts"),
@@ -117,10 +118,18 @@ export function entries(features: readonly string[]) {
       !ts.isArrayLiteralExpression(routes.initializer)
     )
       throw new Error("Missing routes: " + name);
-    return routes.initializer.elements.map((node) => {
+    const paths = routes.initializer.elements.map((node) => {
       if (!ts.isStringLiteral(node)) throw new Error("Invalid route: " + name);
       return node.text;
     });
+    return { name, routes: paths };
   });
-  return [...new Set([...foundation, ...entriesFor(routes)])];
+  const routes = groups
+    .filter((group) => features.includes(group.name))
+    .flatMap((group) => group.routes);
+  const pages = entriesFor(routes).filter((file) => {
+    const owner = routeOwner(relative(app, file), groups);
+    return owner && features.includes(owner.name);
+  });
+  return [...new Set([...foundation, ...pages])];
 }

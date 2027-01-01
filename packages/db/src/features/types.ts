@@ -153,6 +153,10 @@ export interface Feature {
     tx: Tx,
     change: { before: EmployeeDates | null; after: EmployeeDates; actor: string },
   ): Promise<void>;
+  onDealRestore?(
+    tx: Tx,
+    change: { dealId?: string; customerId?: string; actor: string; userId: string },
+  ): Promise<void>;
   onCompanyCreated?(tx: Tx, actor: string): Promise<void>;
   onSwitch?(
     tx: Tx,
