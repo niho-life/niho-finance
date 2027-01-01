@@ -12,11 +12,13 @@ import { CompanySettings } from "@/app/(app)/attendance/settings/company-setting
 
 const mocks = vi.hoisted(() => ({
   rows: [] as ClosingRow[],
+  payroll: true,
   today: "2026-12-01",
   close: vi.fn(),
   reopen: vi.fn(),
   save: vi.fn(),
 }));
+vi.mock("@/lib/data", () => ({ loadCompanyFeatures: () => ({ payroll: mocks.payroll }) }));
 vi.mock("@/lib/authz", () => ({
   requirePageRole: vi.fn(),
   payrollVisibility: () => ({ payrollDetail: false }),
@@ -100,6 +102,18 @@ afterEach(() => {
   vi.resetAllMocks();
   Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
   Reflect.deleteProperty(HTMLDialogElement.prototype, "close");
+});
+
+it("給与が切のときは締め月と確認に支給の案内を出さない", async () => {
+  mocks.payroll = false;
+  try {
+    await list({ ...candidate, confirmed: true });
+    expect(host.textContent).not.toContain("支給");
+    await click("勤怠を締める");
+    expect(host.textContent).not.toContain("支給");
+  } finally {
+    mocks.payroll = true;
+  }
 });
 
 it("対象なし・期間内・一部締め・全員締めを区別する", async () => {

@@ -11,6 +11,7 @@ import { duration } from "@/components/attendance/time";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
+import { loadCompanyFeatures } from "@/lib/data";
 import { payrollVisibility, requirePageRole } from "@/lib/authz";
 import { PayrollHeader } from "../payroll/_components/payroll-header";
 import { ExportButton } from "./export-button";
@@ -51,7 +52,10 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
         prior,
       }),
     );
-  const { payrollDetail } = await payrollVisibility();
+  const [{ payrollDetail }, features] = await Promise.all([
+    payrollVisibility(),
+    loadCompanyFeatures(),
+  ]);
   return (
     <>
       <PayrollHeader
@@ -69,8 +73,10 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
       <MonthHeader
         selection={{ ...selection, period }}
         href="/attendance"
-        meta={Number(payment.slice(5)) + " 月の支給に反映"}
-        actions={<ClosingButton rows={candidates} month={month} today={today} />}
+        meta={features.payroll ? Number(payment.slice(5)) + " 月の支給に反映" : undefined}
+        actions={
+          <ClosingButton payroll={features.payroll} rows={candidates} month={month} today={today} />
+        }
       />
       {rows.length ? (
         <Table label="勤怠">
@@ -121,7 +127,7 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
                 ))}
                 <Td className="col-span-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:col-span-1 md:pl-4">
                   {row.closed ? "締め済み" : "未締め"}
-                  {row.closed && row.payMonth !== payment && (
+                  {features.payroll && row.closed && row.payMonth !== payment && (
                     <span className="text-xs">{Number(row.payMonth.slice(5))}月支給</span>
                   )}
                   {row.canReopen && <ReopenButton id={row.id} month={month} name={row.name} />}
@@ -134,8 +140,11 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
         <EmptyState
           title="記録対象の従業員がいません"
           action={
-            payrollDetail && (
-              <ButtonLink className="min-h-11" href="/payroll/employees?add=1">
+            (!features.payroll || payrollDetail) && (
+              <ButtonLink
+                className="min-h-11"
+                href={features.payroll ? "/payroll/employees?add=1" : "/employees?add=1"}
+              >
                 従業員を登録する
               </ButtonLink>
             )

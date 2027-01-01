@@ -38,10 +38,12 @@ function problemText(text: string) {
 function Review({
   rows,
   month,
+  payroll,
   onClose,
 }: {
   rows: Candidate[];
   month: YearMonth;
+  payroll: boolean;
   onClose: () => void;
 }) {
   const { save, pending, error } = useSave();
@@ -81,7 +83,7 @@ function Review({
         </Button>
       }
     >
-      {rows.some((r) => r.confirmed) && (
+      {payroll && rows.some((r) => r.confirmed) && (
         <p className="mb-3 font-bold">確定した支給には反映しません</p>
       )}
       <ul className="divide-y divide-border">
@@ -144,10 +146,12 @@ export function ClosingButton({
   rows,
   month,
   today,
+  payroll,
 }: {
   rows: Candidate[];
   month: YearMonth;
   today: CalendarDate;
+  payroll: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const end = rows.map((r) => r.period.end).sort()[0];
@@ -161,7 +165,9 @@ export function ClosingButton({
       {early && (
         <span className="text-center text-xs text-muted">{shortDate(addDays(end, 1))}から</span>
       )}
-      {open && <Review rows={rows} month={month} onClose={() => setOpen(false)} />}
+      {open && (
+        <Review payroll={payroll} rows={rows} month={month} onClose={() => setOpen(false)} />
+      )}
     </div>
   );
 }

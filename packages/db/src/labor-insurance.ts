@@ -42,7 +42,7 @@ export function getLaborInsuranceSettings(db: Db) {
 
 async function hires(db: Db) {
   const rows = await db.employee.findMany({
-    where: { kind: "employee", hiredOn: { not: null } },
+    where: { payrollReady: true, kind: "employee", hiredOn: { not: null } },
     orderBy: [{ hiredOn: "asc" }, { id: "asc" }],
     select: {
       hiredOn: true,
@@ -254,7 +254,7 @@ export function saveLaborInsuranceSettings(db: Db, input: unknown, actor: string
 /** The first hire: the day the insurance began, as in the first filings. */
 export async function laborStart(db: Db) {
   const first = await db.employee.findFirst({
-    where: { kind: "employee", hiredOn: { not: null } },
+    where: { payrollReady: true, kind: "employee", hiredOn: { not: null } },
     orderBy: { hiredOn: "asc" },
     select: { hiredOn: true },
   });

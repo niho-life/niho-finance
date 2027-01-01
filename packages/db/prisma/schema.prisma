@@ -2456,8 +2456,9 @@ model Employee {
   /// 表示名 on the payslip and the screens
   name              String
   kind              EmployeeKind
+  payrollReady      Boolean           @default(true) @map("payroll_ready")
   /// Only for the age rules of 介護・厚年・健保 (22-payroll §2.9)
-  birthDate         DateTime          @map("birth_date") @db.Date
+  birthDate         DateTime?         @map("birth_date") @db.Date
   payType           PayType           @default(monthly) @map("pay_type")
   unitPay           BigInt?           @map("unit_pay")
   dailyWorkMinutes  Int?              @map("daily_work_minutes")
@@ -4071,4 +4072,18 @@ model ExpenseSchedulePosting {
   @@id([scheduleId, journalEntryId])
   @@index([journalEntryId])
   @@map("expense_schedule_posting")
+}
+
+model SignInSession {
+  id           String    @id
+  tokenSha256  String    @unique @map("token_sha256")
+  email        String
+  method       String
+  ticketSha256 String?   @unique @map("ticket_sha256")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("sign_in_session")
 }

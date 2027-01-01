@@ -129,6 +129,8 @@ Cloud Build のソースアーカイブはファイル権限を保持するた�
 
 ## 5. 認証と actor
 
+自社運用の画面は [ログインの設定](../integration/sign-in.md) を参照。IAP の設定を外して OpenID Connect・引き継ぎを選ぶ。空の DB では最初の管理者を指定する。控えにログイン中の情報は含めない。復元後は再ログインが必要。
+
 - 画面: IAP が通した要求には `x-goog-iap-jwt-assertion` が付く。`apps/web/lib/actor.ts` が IAP の公開鍵（ES256）・発行者・audience を検証し、`email` を Server Action の actor（監査ログ）にする。`NIHO_FINANCE_ENV=prod` でヘッダーがない・検証に失敗したときは書き込みを拒む。ローカルは `NIHO_FINANCE_ACTOR`（既定 `owner@example.com` = seed の管理者。v3 からは利用者に登録したメールでないと画面が開かない）。
 - ジョブ: Cloud Run の IAM が Scheduler のサービスアカウント以外を弾き、アプリでも `runJob`（`apps/web/lib/jobs/run.ts`）が S4 の `verifyJobRequest`（`apps/web/lib/jobs/auth.ts`。Google の署名・`aud`・サービスアカウント）で確かめる。`NIHO_FINANCE_SERVICE=jobs` 以外では 404。ジョブの書き込みの actor は `system`（stripe-sync はサービスアカウントのメール）。
 - 手元でジョブを動かす: `.env` に `NIHO_FINANCE_SERVICE=jobs` と `NIHO_FINANCE_JOB_TOKEN=<任意の文字列>` を置いて dev を起動し、`curl -X POST -H "Authorization: Bearer <その文字列>" localhost:3000/api/jobs/backup`。

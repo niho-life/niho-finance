@@ -23,6 +23,14 @@ const environmentSchema = z.object({
   NIHO_FINANCE_SERVICE: z.preprocess(unsetIfBlank, z.enum(["web", "jobs"]).default("web")),
   /** Audience of the IAP signed header (`/projects/<number>/locations/<region>/services/<name>`). */
   NIHO_FINANCE_IAP_AUDIENCE: optionalText,
+  NIHO_FINANCE_OIDC_ISSUER: optionalText,
+  NIHO_FINANCE_OIDC_CLIENT_ID: optionalText,
+  NIHO_FINANCE_OIDC_CLIENT_SECRET: optionalText,
+  NIHO_FINANCE_OIDC_NAME: optionalText,
+  NIHO_FINANCE_OIDC_EMAIL_CLAIM: optionalText,
+  NIHO_FINANCE_HANDOFF_SECRET: optionalText,
+  NIHO_FINANCE_HANDOFF_SYSTEM_URL: optionalText,
+  NIHO_FINANCE_FIRST_OWNER: optionalText,
   /**
    * Who writes when there is no IAP header (local only; audit log `actor`). The default is the
    * seed's 管理者, so that a seeded book opens (23-users-and-expenses §2).

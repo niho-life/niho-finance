@@ -2,6 +2,7 @@ import { wageDefaults } from "./wage-values";
 import {
   listEmployeeProfileSummaries,
   listEmployees,
+  listDirectoryEmployees,
   getPayrollSettings,
   listOnboardingRequests,
   listSegments,
@@ -32,20 +33,22 @@ export default async function EmployeesPage({
   const prisma = await db();
   const user = await currentUser();
   const features = await loadCompanyFeatures();
-  const [settings, employees, profiles, requests, segments, unlinkedUsers] = await Promise.all([
-    getPayrollSettings(prisma),
-    listEmployees(prisma),
-    listEmployeeProfileSummaries(prisma),
-    listOnboardingRequests(prisma),
-    listSegments(prisma),
-    user.state === "registered" && user.role === "owner"
-      ? prisma.user.findMany({
-          where: { isActive: true, employeeId: null, role: { in: ["owner", "accountant"] } },
-          select: { id: true, name: true, email: true, role: true },
-          orderBy: [{ name: "asc" }, { email: "asc" }],
-        })
-      : null,
-  ]);
+  const [settings, employees, missing, profiles, requests, segments, unlinkedUsers] =
+    await Promise.all([
+      getPayrollSettings(prisma),
+      listEmployees(prisma),
+      listDirectoryEmployees(prisma, true),
+      listEmployeeProfileSummaries(prisma),
+      listOnboardingRequests(prisma),
+      listSegments(prisma),
+      user.state === "registered" && user.role === "owner"
+        ? prisma.user.findMany({
+            where: { isActive: true, employeeId: null, role: { in: ["owner", "accountant"] } },
+            select: { id: true, name: true, email: true, role: true },
+            orderBy: [{ name: "asc" }, { email: "asc" }],
+          })
+        : null,
+    ]);
   const segmentNames = new Map(segments.map(({ id, name }) => [id, name]));
   const employeeSegments = new Map(
     profiles.map(({ employeeId, defaultSegmentId }) => [
@@ -63,6 +66,19 @@ export default async function EmployeesPage({
     isActive: employee.isActive,
     leftOn: employee.leftOn ?? "",
   }));
+  rows.push(
+    ...missing.map(({ id, name, kind, hiredOn, leftOn, isActive }): ListRow => ({
+      id,
+      name,
+      kind,
+      hiredOn: hiredOn ?? "",
+      leftOn: leftOn ?? "",
+      isActive,
+      segment: "",
+      ...wageDefaults(),
+      missing: true,
+    })),
+  );
   return (
     <>
       <PayrollHeader

@@ -23,7 +23,7 @@ export default async function RetirementPage({
   const { id } = await params;
   const prisma = await db();
   const employee = await prisma.employee.findUnique({
-    where: { id },
+    where: { payrollReady: true, id },
     select: { name: true, kind: true, hiredOn: true, leftOn: true },
   });
   if (!employee?.leftOn) notFound();

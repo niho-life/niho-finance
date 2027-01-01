@@ -1,8 +1,10 @@
+import { listDirectoryEmployees } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { getPayrollEditDraft, listWallets, loadPayrollDraft, todayInJapan } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
 import {
   isYearMonth,
+  employedInPayMonth,
   PREMIUM_TIMING_LABELS,
   PREMIUM_TIMINGS,
   premiumMonthFor,
@@ -38,7 +40,13 @@ export default async function NewPayrollRunPage({
   const payMonth =
     typeof month === "string" && isYearMonth(month) ? month : yearMonthOf(todayInJapan());
   const prisma = await db();
-  const draft = await loadPayrollDraft(prisma, payMonth);
+  const [draft, missing] = await Promise.all([
+    loadPayrollDraft(prisma, payMonth),
+    listDirectoryEmployees(prisma, true),
+  ]);
+  const unregistered = missing.filter(
+    (row) => row.isActive && employedInPayMonth(row.leftOn, payMonth, row.hiredOn),
+  );
   if (draft.confirmedRunId) redirect(`/payroll/runs/${draft.confirmedRunId}`);
   const header = (
     <>
@@ -50,6 +58,28 @@ export default async function NewPayrollRunPage({
           href: `/payroll/runs/new?month=${draft.payMonth}`,
         }}
       />
+      {unregistered.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-bold">給与の情報が未登録</span>
+          <span className="min-w-0 break-all">
+            {unregistered
+              .slice(0, 3)
+              .map(({ name }) => name)
+              .join("、")}
+          </span>
+          {unregistered.length > 3 && <span>ほか {unregistered.length - 3} 人</span>}
+          <ButtonLink
+            href={
+              unregistered.length === 1
+                ? `/payroll/employees/${unregistered[0]!.id}`
+                : "/payroll/employees"
+            }
+            size="sm"
+          >
+            給与の情報を登録する
+          </ButtonLink>
+        </div>
+      )}
     </>
   );
 
@@ -60,9 +90,11 @@ export default async function NewPayrollRunPage({
         <EmptyState
           title="支給する従業員がいません"
           action={
-            <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
-              従業員を追加
-            </ButtonLink>
+            unregistered.length === 0 && (
+              <ButtonLink href="/payroll/employees?add=1" variant="primary" size="sm">
+                従業員を追加
+              </ButtonLink>
+            )
           }
         />
       </>

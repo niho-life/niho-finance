@@ -10,6 +10,7 @@ import { bonusPayslipData, payslipData } from "@/app/(app)/payroll/_lib/payslip-
 import { ButtonLink } from "@/components/ui/button";
 import { SelfServiceHeader } from "@/app/me/header";
 import { PageHeader } from "@/components/ui/page-header";
+import { loadSelfServiceAccess } from "@/lib/self-service";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
@@ -50,6 +51,8 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
   const { id } = await params;
   const user = await selfServiceIdentity("payroll");
   if (!user.employeeId) notFound();
+  const { payrollReady } = await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true);
+  if (!payrollReady) return <p className="text-sm">給与の情報が未登録です</p>;
   const prisma = await db();
   const item = await loadOwnPayrollDelivery(prisma, user.employeeId, id);
   if (!item) notFound();

@@ -267,6 +267,14 @@ it("権限と機能に応じて勤怠、休暇、給与の順に並べる", asyn
   mocks.visibility.mockReturnValue({ payrollDetail: false });
   await list([person]);
   expect([...host.querySelectorAll("nav a")].map((a) => a.textContent)).toEqual(["勤怠", "休暇"]);
+  mocks.features.mockReturnValue({ paidLeave: true, attendance: true, payroll: false });
+  await list([person]);
+  expect([...host.querySelectorAll("nav a")].map((a) => a.textContent)).toEqual([
+    "勤怠",
+    "休暇",
+    "従業員",
+  ]);
+  expect(host.querySelector("nav a:last-child")?.getAttribute("href")).toBe("/employees");
   mocks.features.mockReturnValue({ paidLeave: true, attendance: false, payroll: true });
   await list([person]);
   expect(host.querySelector("nav")).toBeNull();

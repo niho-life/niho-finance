@@ -4,6 +4,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
+import { loadSelfServiceAccess } from "@/lib/self-service";
 import { formatDateTime } from "@/lib/format";
 import { PayslipConsent } from "./consent";
 
@@ -11,6 +12,8 @@ export const metadata = { title: "給与明細" };
 
 export default async function OwnPayslipsPage() {
   const user = await selfServiceIdentity("payroll");
+  const { payrollReady } = await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true);
+  if (!payrollReady) return <p className="text-sm">給与の情報が未登録です</p>;
   const data = user.employeeId ? await listOwnPayrollDeliveries(await db(), user.employeeId) : null;
   if (data?.withinWindow && data.consentAt && data.rows[0])
     redirect(`/me/payslips/${data.rows[0].id}`);

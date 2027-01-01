@@ -65,6 +65,7 @@ export {
   type CalendarRuleInput,
   type SyncCalendarItemsResult,
 } from "./calendar";
+export { createSignInSession, signInEmail, endSignInSession } from "./sign-in-sessions";
 export { createPrismaClient, getPrismaClient, type CreatePrismaClientOptions } from "./client";
 export { claimScheduledJobSlot } from "./scheduled-job-slots";
 export {
@@ -1459,3 +1460,4 @@ export * from "./integration-requests";
 export * from "./external-references";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
+export * from "./employees";

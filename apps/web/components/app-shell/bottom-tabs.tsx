@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { NavIcon, type NavIconName } from "./icons";
+import { SignOutButton } from "./sign-out-button";
 import { NavPendingHint } from "./nav-pending-hint";
 import { BOTTOM_TAB_ITEMS, isActivePath, isMorePath, VIEWER_NAV_ITEMS } from "./nav-items";
 import { useNavigationPathname } from "./use-navigation-pathname";
@@ -48,9 +49,17 @@ const BAR =
   "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface px-1.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden";
 
 /** 閲覧 on phones (23 §3.4). */
-function ViewerTabs({ pathname, pendingCount }: { pathname: string; pendingCount: number }) {
+function ViewerTabs({
+  pathname,
+  pendingCount,
+  signOut,
+}: {
+  pathname: string;
+  pendingCount: number;
+  signOut: boolean;
+}) {
   return (
-    <nav aria-label="メイン" className={`${BAR} grid-cols-4`}>
+    <nav aria-label="メイン" className={`${BAR} ${signOut ? "grid-cols-5" : "grid-cols-4"}`}>
       {VIEWER_NAV_ITEMS.map((item) => (
         <Tab
           key={item.key}
@@ -59,6 +68,7 @@ function ViewerTabs({ pathname, pendingCount }: { pathname: string; pendingCount
           {...(item.showCount ? { count: pendingCount } : {})}
         />
       ))}
+      {signOut ? <SignOutButton placement="tab" /> : null}
     </nav>
   );
 }
@@ -70,14 +80,17 @@ function ViewerTabs({ pathname, pendingCount }: { pathname: string; pendingCount
 export function BottomTabs({
   createMenu,
   viewer = false,
+  signOut = false,
   pendingCount = 0,
 }: {
   createMenu: ReactNode;
   viewer?: boolean;
+  signOut?: boolean;
   pendingCount?: number;
 }) {
   const pathname = useNavigationPathname();
-  if (viewer) return <ViewerTabs pathname={pathname} pendingCount={pendingCount} />;
+  if (viewer)
+    return <ViewerTabs signOut={signOut} pathname={pathname} pendingCount={pendingCount} />;
   const [home, actions, books] = BOTTOM_TAB_ITEMS;
   return (
     <nav aria-label="メイン" className={`${BAR} grid-cols-5`}>

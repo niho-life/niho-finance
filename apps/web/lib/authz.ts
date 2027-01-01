@@ -17,14 +17,17 @@ import { redirect } from "next/navigation";
 import { toActionError } from "./action-result";
 import type { ActionError } from "./action-types";
 import { actor, ActorError } from "./actor";
+import { appEnv } from "./env";
+import { signInMethods } from "./sign-in/config";
+import { safeNext } from "./sign-in/next";
 import { logEvent } from "./log";
 
 /*
- * Authorization (23-users-and-expenses §1–§3): the actor (`lib/actor.ts`, the IAP-verified email)
+ * Authorization (23-users-and-expenses §1–§3): the actor (`lib/actor.ts`, the verified email)
  * is matched with `User` (`resolveUserAccess`), and every Server Action and route checks the role
  * it needs before validating its input or reading anything. A refusal writes nothing (the audit log
  * does not grow); Cloud Logging gets `authz.denied` with the role, never the email. On a book
- * without users the actor is 管理者 and is registered as such on the first authorized request.
+ * without users the eligible first owner is registered on the first authorized write.
  * `proxy.ts` refuses the screens early with the same rules; the checks here are the real ones.
  */
 
@@ -87,18 +90,25 @@ export function toCurrentUser(email: string, access: UserAccess): CurrentUser {
         payrollOnly: access.payrollOnly && access.user.role === "employee",
         state: "registered",
       };
-    case "first_owner":
+    case "first_owner": {
+      const methods = signInMethods(appEnv());
+      if (methods.kind === "session" && methods.firstOwner !== email.trim().toLowerCase()) {
+        return { email, state: "unregistered" };
+      }
       return { email, role: "owner", name: null, state: "first_owner" };
+    }
     case "unregistered":
       return { email, state: "unregistered" };
   }
 }
 
 /** The current request's user, once per request. Throws `ActorError` when the actor is unknown. */
-export const currentUser = cache(async (): Promise<CurrentUser> => {
+async function readCurrentUser(): Promise<CurrentUser> {
   const email = await actor();
   return toCurrentUser(email, await resolveUserAccess(getPrismaClient(), email));
-});
+}
+
+export const currentUser = cache(readCurrentUser);
 
 function deny(minimum: MinimumRole, role: UserRole | null, reason: ForbiddenReason): never {
   logEvent("WARNING", "authz.denied", { minimum, role, reason });
@@ -235,7 +245,10 @@ export type ForbiddenPageReason = "payroll" | "employee" | "role" | "unregistere
 
 export type ProxyDecision =
   | { kind: "next" }
-  | { kind: "redirect"; location: "/books?tab=reports" | "/me" | "/me/payslips" }
+  | {
+      kind: "redirect";
+      location: "/books?tab=reports" | "/me" | "/me/payslips" | `/sign-in?next=${string}`;
+    }
   /** The page `/forbidden?reason=…` with this status. */
   | { kind: "forbidden_page"; reason: ForbiddenPageReason; status: 401 | 403 }
   /** A Server Action or an API request: only the status and one line of text. */
@@ -247,6 +260,7 @@ export interface ProxyRequest {
   searchParams?: URLSearchParams;
   /** A Server Action call (`POST` with the `Next-Action` header). */
   serverAction: boolean;
+  signInNext?: string;
 }
 
 /** `ActorError`'s own message (`lib/actor.ts`). */
@@ -277,6 +291,12 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
     return { kind: "next" };
   }
   if (user === null) {
+    if (request.signInNext !== undefined && !wantsNoPage(request)) {
+      return {
+        kind: "redirect",
+        location: `/sign-in?next=${encodeURIComponent(safeNext(request.signInNext))}`,
+      };
+    }
     return wantsNoPage(request)
       ? { kind: "refuse", status: 401, message: UNVERIFIED_MESSAGE }
       : { kind: "forbidden_page", reason: "unverified", status: 401 };
@@ -320,7 +340,9 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
 
 /** Subject IDs come from the authenticated user, never the browser. */
 export async function selfServiceIdentity(scope: "profile" | "payroll" = "profile") {
-  const user = await currentUser();
+  const cached = await currentUser();
+  // The first write can have registered the owner earlier in this request.
+  const user = cached.state === "first_owner" ? await readCurrentUser() : cached;
   if (user.state !== "registered" || !user.id || user.role === "viewer") {
     throw new ForbiddenError("unregistered");
   }

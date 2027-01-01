@@ -73,6 +73,8 @@ import {
   getPayrollSettings,
   previewAttendance,
   saveAttendance,
+  saveDirectoryEmployee,
+  setCompanyFeature,
   setEmployeeActive,
   undoPayrollHandoff,
   SettingsError,
@@ -940,6 +942,32 @@ describe.skipIf(!hasTestDatabase)("pay runs (支給の計算と確定)", () => {
         );
         await tx.employee.update({ where: { id: officerId }, data: { isActive: false } });
         expect((await loadEmployeeDetail(tx, officerId, actor))?.employee.isActive).toBe(false);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("給与を切っても確定済みの支給より前の退職日を拒む", async () => {
+    const rollback = new Error("rollback");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await setCompanyFeature(tx, "payroll", false, { actor });
+        await setCompanyFeature(tx, "attendance", true, { actor });
+        const person = await tx.employee.findUniqueOrThrow({ where: { id: employeeId } });
+        await expect(
+          saveDirectoryEmployee(
+            tx,
+            employeeId,
+            {
+              name: person.name,
+              kind: person.kind,
+              hiredOn: "2026-01-01",
+              leftOn: "2026-01-31",
+            },
+            { actor: "owner@example.com", role: "owner" },
+          ),
+        ).rejects.toThrow("支給が確定済み");
+        expect(await tx.employee.findUnique({ where: { id: employeeId } })).toEqual(person);
         throw rollback;
       }),
     ).rejects.toBe(rollback);

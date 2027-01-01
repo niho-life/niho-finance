@@ -129,7 +129,8 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/documents/readings/route.ts": '"accountant", { json: true }',
   "api/documents/upload/route.ts": '"accountant", { json: true }',
 };
-const UNGUARDED_ROUTES = /^api\/(health|jobs)\//;
+const UNGUARDED_ROUTES =
+  /^(?:api\/(health|jobs)\/|sign-in\/(?:oidc|callback|handoff)\/route\.ts$|sign-out\/route\.ts$)/;
 const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 function filesUnder(dir: string): string[] {
