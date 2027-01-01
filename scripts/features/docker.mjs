@@ -231,17 +231,32 @@ function http(path, headers = {}, body, method = body === undefined ? "GET" : "P
   });
 }
 
-async function ready() {
+// The servers move to a new release by themselves, shortly after `up` returns.
+function settled(run) {
+  return ["app", "api"].every((service) => {
+    const paths = "readlink /releases/current /proc/[0-9]*/cwd || true";
+    const [current, ...running] = run("exec", "-T", service, "sh", "-c", paths).split("\n");
+    return running.some((path) => path.startsWith("/releases/" + current));
+  });
+}
+
+async function ready(run = compose) {
+  let last;
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
-      const result = await http("/api/health");
-      if (result.status === 200 && JSON.parse(result.text).db) return;
-    } catch {
+      last = "An old release is running";
+      if (settled(run)) {
+        const result = await http("/api/health");
+        if (result.status === 200 && JSON.parse(result.text).db) return;
+        last = result.status + " " + result.text.slice(0, 200);
+      }
+    } catch (error) {
       // Caddy and the replacement server can still be starting.
+      last = error;
     }
     await sleep(1000);
   }
-  throw new Error("Health check failed");
+  throw new Error("Health check failed: " + last);
 }
 
 function fixture(source) {
@@ -623,9 +638,9 @@ async function checkRecovery(snapshot, key) {
   compose("down", "--volumes", "--remove-orphans");
   caddy = scratch + "/.caddy";
   recovered("up", "-d");
-  await ready();
+  await ready(recovered);
   recovered("run", "--rm", "-T", "restore", snapshot);
-  await ready();
+  await ready(recovered);
   assert.equal((await api(key, "employees")).items[0].name, "架空 花子");
   assert.equal(
     recovered("exec", "-T", "app", "cat", "/storage/documents/sample"),
@@ -891,8 +906,10 @@ try {
   try {
     console.error(compose("ps", "-a"));
     console.error(compose("logs", "--no-color", "--tail", "60"));
-    if (existsSync(scratch + "/compose.yaml"))
+    if (existsSync(scratch + "/compose.yaml")) {
+      console.error(recovered("ps", "-a"));
       console.error(recovered("logs", "--no-color", "--tail", "60"));
+    }
   } catch {
     // Nothing was started.
   }
