@@ -164,7 +164,7 @@ function rethrowUnique(error: unknown, message: string, field: string): never {
 // Company (事業所)
 // ---------------------------------------------------------------------------
 
-function companyAuditSnapshot({ invoiceSealImage, ...settings }: Company) {
+function companyAuditSnapshot({ invoiceSealImage, brandLogo, ...settings }: Company) {
   return settings;
 }
 

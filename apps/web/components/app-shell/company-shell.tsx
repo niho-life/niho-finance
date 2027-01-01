@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { appEnv } from "@/lib/env";
 import { signInMethods } from "@/lib/sign-in/config";
 import type { CurrentUser } from "@/lib/authz";
+import { loadBranding } from "@/lib/branding";
 import { loadActions } from "@/lib/actions";
 import { loadCompanyFeatures } from "@/lib/data";
 import { loadShell } from "@/lib/shell";
@@ -29,6 +30,7 @@ export async function CompanyShell({
   const pendingCount = user && user.state !== "unregistered" ? (await loadActions(today)).total : 0;
   return (
     <AppShell
+      branding={await loadBranding()}
       companyName={companyName}
       fiscalYearNo={books ? fiscalYearNo : null}
       pendingCount={pendingCount}

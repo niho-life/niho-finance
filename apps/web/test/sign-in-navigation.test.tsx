@@ -13,6 +13,9 @@ const viewer: CurrentUser = {
   id: "viewer",
 };
 vi.mock("@/features", () => ({ features: [] }));
+vi.mock("@/lib/branding", () => ({
+  loadBranding: () => ({ name: "NIHO finance", logo: null, color: "#4b9e5e" }),
+}));
 vi.mock("@/lib/shell", () => ({ loadShell: () => ({}) }));
 vi.mock("@/lib/actions", () => ({ loadActions: () => ({ total: 0 }) }));
 vi.mock("@/lib/data", () => ({ loadCompanyFeatures: () => ({}) }));

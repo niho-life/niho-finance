@@ -18,7 +18,7 @@ import {
 export const USER_ROLES = ["owner", "accountant", "viewer", "employee"] as const;
 
 const EMAIL_MAX_LENGTH = 254;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** How an email is compared and stored: without the surrounding spaces, in lower case. */
 export function normalizeUserEmail(email: string): string {

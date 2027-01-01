@@ -12,7 +12,7 @@ import {
 } from "@niho-finance/db";
 import { ApiError, inputMessage, safeFieldName } from "./errors";
 import { canRead } from "./scopes";
-import type { Operation, OperationContext, WriteOperation } from "./operation";
+import { scopesOf, type Operation, type OperationContext, type WriteOperation } from "./operation";
 
 export interface OperationCall {
   /** Whose key it is, looked up for this call. */
@@ -35,6 +35,16 @@ export interface OperationResult {
  * the input is read, also when the answer is one that was kept (27-platform §5.1).
  */
 export async function runOperation(
+  db: Db,
+  operation: Operation,
+  { caller, readInput, idempotencyKey, now }: OperationCall,
+): Promise<OperationResult> {
+  const result = await execute(db, operation, { caller, readInput, idempotencyKey, now });
+  if (operation.visibleOutput) result.body = operation.visibleOutput(result.body, caller.scopes);
+  return result;
+}
+
+async function execute(
   db: Db,
   operation: Operation,
   { caller, readInput, idempotencyKey, now }: OperationCall,
@@ -94,17 +104,27 @@ async function authorize(
   { scopes }: IntegrationCaller,
 ): Promise<void> {
   const features = await getCompanyFeatures(db);
-  if (!features.externalApi || (operation.feature && !features[operation.feature])) {
+  const required = scopesOf(operation);
+  const featureOff = operation.feature && !features[operation.feature];
+  const enabled = featureOff ? required.slice(1) : required;
+  const allowed =
+    operation.scope === null ? canRead(scopes) : enabled.some((scope) => scopes.includes(scope));
+  if (
+    !features.externalApi ||
+    (featureOff &&
+      !allowed &&
+      (required.length <= 1 || required.some((scope) => scopes.includes(scope))))
+  ) {
     throw new ApiError(
       "feature_disabled",
       "この機能は使わない設定になっています。設定 › 使う機能 で確かめてください",
     );
   }
-  if (operation.scope === null ? !canRead(scopes) : !scopes.includes(operation.scope)) {
-    const required = operation.scope ?? "読み取り";
+  if (!allowed) {
+    const label = operation.scope ? required.join(" または ") : "読み取り";
     throw new ApiError(
       "insufficient_scope",
-      `権限 ${required} がありません。設定 › 連携 で確かめてください`,
+      `権限 ${label} がありません。設定 › 連携 で確かめてください`,
     );
   }
 }

@@ -1,6 +1,7 @@
+import { DEFAULT_BRAND_NAME } from "@niho-finance/ledger";
 import { z } from "zod";
 import { ERROR_STATUS, problemSchema, type ErrorCode } from "./errors";
-import type { Operation } from "./operation";
+import { scopesOf, type Operation } from "./operation";
 import { OPERATION_GROUPS } from "./operations";
 
 type Json = Record<string, unknown>;
@@ -67,9 +68,15 @@ function build(): Json {
       operationId: operation.name,
       summary: operation.summary,
       description: operation.scope
-        ? `権限: \`${operation.scope}\`${operation.feature === "books" ? "。帳簿がオフのときは feature_disabled" : ""}`
+        ? "権限: " +
+          scopesOf(operation)
+            .map((scope) => "`" + scope + "`")
+            .join(" または ") +
+          (operation.feature === "books" ? "。帳簿がオフのときは feature_disabled" : "")
         : "読み取り権限が一つ以上必要です。変化ごとに対象の読み取り権限が必要です。給与の取引・支払予定には payroll:read も必要です。",
-      security: [{ key: operation.scope ? [operation.scope] : [] }],
+      security: operation.scope
+        ? scopesOf(operation).map((scope) => ({ key: [scope] }))
+        : [{ key: [] }],
       parameters,
       ...(isWrite && {
         requestBody: {
@@ -124,7 +131,7 @@ function build(): Json {
 
   return {
     openapi: "3.1.0",
-    info: { title: "NIHO finance API", version: "1" },
+    info: { title: `${DEFAULT_BRAND_NAME} API`, version: "1" },
     servers: [{ url: "/api/v1" }],
     tags: OPERATION_GROUPS.map(({ label, contents }) => ({
       name: label,
@@ -153,7 +160,7 @@ function build(): Json {
         ERROR_RESPONSES.map(({ status, codes }) => [
           `Error${status}`,
           {
-            description: codes.map((code) => `\`${code}\``).join("、"),
+            description: codes.map((code) => "`" + code + "`").join("、"),
             ...(status === "429" && {
               headers: {
                 "Retry-After": { description: "待つ秒数", schema: { type: "integer" } },

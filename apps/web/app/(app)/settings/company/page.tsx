@@ -1,3 +1,6 @@
+import { currentUser } from "@/lib/authz";
+import { loadBranding } from "@/lib/branding";
+import { BrandingForm } from "./branding-form";
 import { isFoundingYear } from "@niho-finance/ledger";
 import { FilingShareholdersForm } from "../../closing/_filing/filing-form";
 import { WORKERS_COMPENSATION_INDUSTRIES } from "@niho-finance/payroll";
@@ -28,6 +31,9 @@ export default async function CompanySettingsPage() {
   const prisma = await db();
   const { books } = await loadCompanyFeatures();
   const company = await getCompany(prisma);
+  const user = await currentUser();
+  const branding =
+    user.state !== "unregistered" && user.role === "owner" && company ? await loadBranding() : null;
   const [fiscalYears, labor] = await Promise.all([
     listFiscalYears(prisma),
     getLaborInsuranceSettings(prisma),
@@ -70,6 +76,7 @@ export default async function CompanySettingsPage() {
             initial={company?.invoiceBuildingName ?? null}
           />
         </div>
+        {branding && <BrandingForm key={JSON.stringify(branding)} initial={branding} />}
       </section>
       {books && company ? (
         <>

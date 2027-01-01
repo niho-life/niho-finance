@@ -10,7 +10,7 @@ export interface MailMessage {
   /** Defaults to `NIHO_FINANCE_MAIL_TO`. */
   to?: string[];
   cc?: string[];
-  /** `[NIHO finance] ` is put in front, unless `prefixSubject` is `false`. */
+  /** The display name in brackets is put in front, unless `prefixSubject` is `false`. */
   subject: string;
   /**
    * `false` sends the subject as it is: mail to customers (請求書の送付, 18-invoicing §11), where

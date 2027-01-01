@@ -390,3 +390,9 @@ def verify(id, ts, signatures, raw, key):
 | 422 | `rejected` | `detail` のとおりに直す |
 | 429 | `rate_limited` | `Retry-After` の秒数を待ち、同じキーで送る |
 | 500 | `internal_error` | 時間をおいて、同じキーで送る |
+
+## 従業員名簿
+
+`GET /employees` は `attendance:read` または `employees:read` で使えます。`externalId` と `updatedFrom`（UTC）で絞れます。個別の `GET /employees/{id}` とログインのメールの返却には `employees:read` が必要です。
+
+`employees:write` で従業員のログインを作れます。書き込みには取引先と同じく Idempotency-Key を付けます。`POST /employees` と `PUT /employees/external/{externalId}` の新規登録には `name`、`kind`（employee または officer）、`hiredOn` が必要です。登録済みの番号への PUT と `PATCH /employees/{id}` は送った項目だけを変更します。退職は `leftOn` に日付、取り消しは null を送ります。`email` を送ると、ログインの無い従業員にログインを作ります。登録済みと同じメールを送り直しても構いません。変更・取り外しは画面で行います。

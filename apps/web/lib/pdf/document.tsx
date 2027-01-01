@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND_NAME } from "@niho-finance/ledger";
 import { Document, Page, Text, View } from "@react-pdf/renderer";
 import type { ReactNode } from "react";
 import { pdfStyles } from "./styles";
@@ -52,8 +53,8 @@ export function ReportDocument({
     <Document
       title={subtitle ? `${title} ${subtitle}` : title}
       author={company}
-      creator="NIHO finance"
-      producer="NIHO finance"
+      creator={DEFAULT_BRAND_NAME}
+      producer={DEFAULT_BRAND_NAME}
       language="ja"
     >
       <Page size="A4" orientation={orientation} style={pdfStyles.page} wrap>

@@ -84,10 +84,14 @@ export async function beforeEmployeeSave(
   for (const feature of declarations) await feature.beforeEmployeeSave?.(tx, change);
 }
 
-async function lockDirectory(tx: Tx, options: Options) {
+export async function lockEmployeeDirectory(tx: Tx) {
   await lockSettings(tx, "company");
   await lockSettings(tx, "payroll");
   await lockSettings(tx, "users");
+}
+
+async function lockDirectory(tx: Tx, options: Options) {
+  await lockEmployeeDirectory(tx);
   const company = await tx.company.findFirst({
     select: { payrollEnabled: true, attendanceEnabled: true, paidLeaveEnabled: true },
   });
@@ -100,10 +104,15 @@ async function lockDirectory(tx: Tx, options: Options) {
 
 const linked = "このメールはすでに従業員に紐づいています";
 
-async function save(tx: Tx, input: Input, options: Options, existingId?: string) {
+async function save(
+  tx: Tx,
+  input: Input,
+  options: Options | { actor: string; role: "integration" },
+  existingId?: string,
+) {
   const id = existingId ?? newId();
   const { email, ...fields } = input;
-  if (email && options.role !== "owner")
+  if (email && options.role === "accountant")
     throw new SettingsError("メールの登録は管理者だけができます");
   if (existingId) await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
   const current = existingId
@@ -163,6 +172,8 @@ async function save(tx: Tx, input: Input, options: Options, existingId?: string)
   if (email) {
     const user = await tx.user.findUnique({ where: { email } });
     if (user?.employeeId) throw new SettingsError(linked, { field: "email" });
+    if (user && options.role === "integration")
+      throw new SettingsError("このメールはすでに登録されています", { field: "email" });
     if (user) await updateUser(tx, { id: user.id, employeeId: id }, options);
     else await createUser(tx, { email, role: "employee", employeeId: id }, options);
   }
@@ -175,6 +186,26 @@ async function save(tx: Tx, input: Input, options: Options, existingId?: string)
     after: { ...record(row), email: email ?? row.user?.email ?? null },
   });
   return id;
+}
+
+export async function saveIntegrationEmployee(
+  tx: Tx,
+  id: string | undefined,
+  values: Record<string, unknown>,
+  actor: string,
+) {
+  const current = id && (await tx.employee.findUniqueOrThrow({ where: { id }, select }));
+  const before = current ? record(current) : undefined;
+  const input = employeeInput.parse({
+    name: before?.name,
+    kind: before?.kind,
+    hiredOn: before?.hiredOn,
+    leftOn: before?.leftOn,
+    ...values,
+  });
+  // A nightly sync sends the same email again: only another one is a change of the login.
+  const email = input.email === before?.email ? null : input.email;
+  return save(tx, { ...input, email }, { actor, role: "integration" }, id);
 }
 
 export async function saveDirectoryEmployee(

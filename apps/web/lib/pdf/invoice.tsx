@@ -1,5 +1,6 @@
 import type { InvoiceBankAccount, InvoiceDetail, InvoiceRateRow } from "@niho-finance/db";
 import {
+  DEFAULT_BRAND_NAME,
   BANK_ACCOUNT_TYPE_LABELS,
   dateParts,
   displayDate,
@@ -329,8 +330,8 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
     <Document
       title={`${typeLabel} ${number}`}
       author={issuer.name ?? undefined}
-      creator="NIHO finance"
-      producer="NIHO finance"
+      creator={DEFAULT_BRAND_NAME}
+      producer={DEFAULT_BRAND_NAME}
       language="ja"
     >
       <Page size="A4" style={pdfStyles.page} wrap>

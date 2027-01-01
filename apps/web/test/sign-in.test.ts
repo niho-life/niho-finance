@@ -284,9 +284,11 @@ describe("handoff", () => {
       });
       if ((result.error as NodeJS.ErrnoException)?.code === "ENOENT") context.skip();
       expect(result.status).toBe(0);
-      expect(result.stdout.includes('method="post" action="' + origin + '/sign-in/handoff"')).toBe(
-        true,
-      );
+      expect(
+        result.stdout.includes(
+          'method="post" target="finance" action="' + origin + '/sign-in/handoff"',
+        ),
+      ).toBe(true);
       const value = result.stdout.match(/name="ticket" value="([^"]+)"/u)?.[1];
       expect(await verifyTicket(value!, secret, origin)).toMatchObject({
         method: "handoff",
@@ -304,6 +306,18 @@ describe("requests", () => {
       origin + "/sign-in?next=%2Fbooks%3Ftab%3Dreports",
     );
     const entry = await proxy(new NextRequest(origin + "/sign-in"));
+    expect(entry.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    vi.stubEnv("NIHO_FINANCE_EMBED_ORIGINS", "https://portal.example.co.jp");
+    for (const path of ["/sign-in", "/sign-in/handoff", "/books"]) {
+      const embedded = await proxy(new NextRequest(origin + path));
+      expect(embedded.headers.get("content-security-policy")).toBe(
+        "base-uri 'self'; frame-ancestors 'self' https://portal.example.co.jp",
+      );
+      expect(embedded.headers.get("x-frame-options")).toBeNull();
+    }
+    const api = await proxy(new NextRequest(origin + "/api/comments"));
+    expect(api.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    vi.stubEnv("NIHO_FINANCE_EMBED_ORIGINS", "");
     expect(entry.headers.get("x-middleware-next")).toBe("1");
     expect(entry.headers.get("cache-control")).toBe("no-store");
     expect((await proxy(new NextRequest(origin + "/api/comments"))).status).toBe(401);

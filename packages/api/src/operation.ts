@@ -27,6 +27,7 @@ interface Declaration<Input extends z.ZodObject, Output extends z.ZodType> {
   /** A `z.strictObject`, at every depth: a misspelled key must not be dropped silently. */
   input: Input;
   output: Output;
+  visibleOutput?(body: unknown, scopes: readonly string[]): unknown;
 }
 
 interface ReadDeclaration<Input extends z.ZodObject, Output extends z.ZodType> extends Declaration<
@@ -35,8 +36,8 @@ interface ReadDeclaration<Input extends z.ZodObject, Output extends z.ZodType> e
 > {
   method: "GET";
   conflict?: true;
-  /** null admits any read permission. The change feed numbers committed rows under a lock. */
-  scope: Scope | null;
+  /** null admits any read permission. In a list, only the first scope depends on feature. */
+  scope: Scope | readonly Scope[] | null;
   transactional?: true;
   run(db: Db, input: z.output<Input>, context: OperationContext): Promise<z.input<Output>>;
 }
@@ -64,6 +65,10 @@ interface WriteDeclaration<
     context: OperationContext,
     prepared: Prepared,
   ): Promise<z.input<Output>>;
+}
+
+export function scopesOf({ scope }: Operation): readonly Scope[] {
+  return scope === null ? [] : typeof scope === "string" ? [scope] : scope;
 }
 
 /** A declared operation. `run` takes what `input` returned; only `runOperation` calls it. */

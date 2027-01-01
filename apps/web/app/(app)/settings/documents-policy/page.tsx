@@ -9,6 +9,7 @@ import { estimatedCostPerDocumentNanoUsd, formatUsd } from "@niho-finance/reader
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
+import { loadBranding } from "@/lib/branding";
 import { POLICY_VERSION, renderPolicyBlocks, type PolicyBlock } from "@/lib/documents/policy";
 import { formatDate } from "@/lib/format";
 import { readerStatus } from "@/lib/reader/config";
@@ -87,12 +88,15 @@ export default async function DocumentsPolicyPage() {
   const reader = readerStatus();
   const costPerDocument =
     reader.model === null ? null : formatUsd(estimatedCostPerDocumentNanoUsd(reader.model));
-  const blocks = renderPolicyBlocks({
-    company: policy.companyName,
-    manager: policy.manager,
-    operator: policy.operator,
-    effectiveOn: policy.effectiveOn ? japaneseDate(policy.effectiveOn) : null,
-  });
+  const blocks = renderPolicyBlocks(
+    {
+      company: policy.companyName,
+      manager: policy.manager,
+      operator: policy.operator,
+      effectiveOn: policy.effectiveOn ? japaneseDate(policy.effectiveOn) : null,
+    },
+    (await loadBranding()).name,
+  );
   const inForce = policy.effectiveOn !== null;
   const outdated = inForce && policy.version !== POLICY_VERSION;
   const state = inForce

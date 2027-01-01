@@ -8,6 +8,7 @@ import {
 import { NextResponse, type NextRequest } from "next/server";
 import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
+import { embedOrigins, frameHeaders } from "@/lib/embed";
 import { appEnv } from "@/lib/env";
 import { signInMethods } from "@/lib/sign-in/config";
 import { logEvent } from "@/lib/log";
@@ -31,6 +32,16 @@ function textResponse(message: string, status: number): NextResponse {
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
+  const response = await authenticate(request);
+  const headers = frameHeaders(
+    request.nextUrl.pathname,
+    embedOrigins({ NIHO_FINANCE_EMBED_ORIGINS: process.env.NIHO_FINANCE_EMBED_ORIGINS }),
+  );
+  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+  return response;
+}
+
+async function authenticate(request: NextRequest) {
   const path = request.nextUrl.pathname;
   const isEntry = [
     "/sign-in",
@@ -164,6 +175,6 @@ export const config = {
   // app's static files (10 §1.1: sw.js, the manifest, 接続がない画面, the icons): they hold nothing
   // of the books and IAP decides who reaches them; here 閲覧 would get 403 and every one a DB lookup.
   matcher: [
-    "/((?!_next/|api/health|api/jobs/|favicon\\.ico|sw\\.js$|app\\.webmanifest$|offline\\.html$|icons/).*)",
+    "/((?!_next/|api/health|api/jobs/|favicon\\.ico|sw\\.js$|app\\.webmanifest$|offline\\.html$|icons/|branding/logo$).*)",
   ],
 };

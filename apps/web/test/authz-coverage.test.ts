@@ -26,6 +26,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
+    "saveBrandingAction",
     "saveExternalTax",
     "saveLocalTaxAction",
     "savePreBookTaxAction",
@@ -133,7 +134,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/documents/upload/route.ts": '"accountant", { json: true }',
 };
 const UNGUARDED_ROUTES =
-  /^(?:api\/(health|jobs)\/|sign-in\/(?:oidc|callback|handoff)\/route\.ts$|sign-out\/route\.ts$)/;
+  /^(?:api\/(health|jobs)\/|sign-in\/(?:oidc|callback|handoff)\/route\.ts$|branding\/logo\/route\.ts$|sign-out\/route\.ts$)/;
 const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 function filesUnder(dir: string): string[] {
