@@ -44,6 +44,7 @@ apps/web/lib/log.ts
 apps/web/lib/mail/index.ts
 apps/web/lib/mail/smtp.ts
 apps/web/lib/niho-app/visibility.tsx
+apps/web/lib/own/problem.ts
 apps/web/lib/pdf/download.ts
 apps/web/lib/pdf/font.ts
 apps/web/lib/pdf/render.ts
@@ -55,6 +56,7 @@ apps/web/lib/sign-in/config.ts
 apps/web/lib/sign-in/next.ts
 apps/web/lib/sign-in/session.ts
 apps/web/lib/timestamp/config.ts
+packages/api/src/errors.ts
 packages/api/src/resources.ts
 packages/db/src/action-center.ts
 packages/db/src/attendance-closing.ts
@@ -86,6 +88,7 @@ packages/db/src/errors.ts
 packages/db/src/expense-approver.ts
 packages/db/src/expense-report-history.ts
 packages/db/src/export-log.ts
+packages/db/src/external-references.ts
 packages/db/src/features/external-api.ts
 packages/db/src/features/index.ts
 packages/db/src/ids.ts

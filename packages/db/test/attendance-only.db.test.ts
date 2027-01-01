@@ -24,7 +24,8 @@ describe.skipIf(!hasTestDatabase)("勤怠だけの会社", () => {
     const owner = { actor: "owner@example.invalid", role: "owner" } as const;
     await expect(
       emptyTestPrisma().$transaction(async (tx) => {
-        expect(await tx.company.count()).toBe(0);
+        // The setup test may have run before in this database: its company comes back.
+        await tx.company.deleteMany();
         await createCompany(
           tx,
           { name: "架空株式会社", foundedOn: "2026-01-01", fiscalYearEndMonth: 12 },
