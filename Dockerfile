@@ -46,7 +46,9 @@ ARG OWN_DIR
 RUN mkdir -p /app/own-data && dir="${OWN_DIR:-apps/web/own}" \
   && if [ -d "$dir" ]; then cp "$dir/finance.json" /app/own-data/ && \
     if [ -d "$dir/migrations" ]; then cp -R "$dir/migrations" /app/own-data/; fi; fi
-RUN npm -C apps/web run build && npm -C apps/api run build
+# Cloud Build has 8 GB, for which Node allows itself 2 GB. The type check of the screens needs more.
+RUN export NODE_OPTIONS=--max-old-space-size=4096 \
+  && npm -C apps/web run build && npm -C apps/api run build
 
 # ---------------------------------------------------------------------------
 # runtime: web + jobs, and the API
