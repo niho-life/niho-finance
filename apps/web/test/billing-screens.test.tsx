@@ -40,6 +40,33 @@ it("lets the first contract start without evidence", () => {
   expect(html).toContain("契約を登録");
 });
 
+it("keeps the fee kind of the contract being renewed", () => {
+  const partner = {
+    id: "one",
+    label: "架空の制作室",
+    isIndividual: true,
+    withholdingKind: "creative",
+    closingDay: 31,
+    dueMonths: 1,
+    dueDay: 31,
+  };
+  const chosen = (renewal?: Parameters<typeof NewContractForm>[0]["renewal"]) => {
+    const html = renderToStaticMarkup(
+      <NewContractForm
+        today="2026-12-01"
+        documents={[]}
+        partners={[partner]}
+        {...(renewal && { renewal })}
+      />,
+    );
+    return /name="feeKind".*?<option value="(\w+)" selected/.exec(html)?.[1];
+  };
+  const renewal = { id: "old", partnerId: "one", beginsOn: "2027-01-01" };
+  expect(chosen({ ...renewal, terms: { feeKind: "none" } })).toBe("none");
+  expect(chosen({ ...renewal, terms: { feeKind: "professional" } })).toBe("professional");
+  expect(chosen({ ...renewal, terms: {} })).toBe("unknown");
+});
+
 it("returns only to the filtered transfer list", () => {
   const href = "/expenses?queue=due&selectedTransfer=one&selectedTransfer=two";
   expect(transferReturn(href)).toBe(href);

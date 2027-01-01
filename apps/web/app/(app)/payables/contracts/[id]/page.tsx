@@ -119,8 +119,13 @@ function Renewal({ row, today, documents }: { row: Contract; today: string; docu
   );
 }
 
+function feeLabel(row: Contract) {
+  if (row.partner.isIndividual === false) return feeLabels.none;
+  return feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
+}
+
 function Details({ row, today, documents }: { row: Contract; today: string; documents: Option[] }) {
-  const fee = feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
+  const fee = feeLabel(row);
   const subject = row.partner.isSpecifiedContractor;
   const disclosure = row.notices.find((notice) => notice.kind === "disclosure");
   const conditions = [
@@ -446,7 +451,7 @@ export default async function ContractPage({
       ),
     ),
   );
-  const fee = feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
+  const fee = feeLabel(row);
   return (
     <>
       <PageHeader
@@ -470,6 +475,7 @@ export default async function ContractPage({
             {row.cancelledAt ? null : (
               <ContractEditSheet
                 id={row.id}
+                showFee={row.partner.isIndividual !== false}
                 values={{
                   work: row.work,
                   rate: String(row.rate),

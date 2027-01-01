@@ -40,7 +40,8 @@ const conditionFields = {
   closingDay: z.coerce.number().int().min(1).max(31).default(31),
   dueMonths: z.coerce.number().int().min(0).max(3).default(1),
   dueDay: z.coerce.number().int().min(1).max(31).default(31),
-  feeKind: z.enum(SERVICE_FEE_KINDS).default("none"),
+  // "none" is a choice somebody made, so a contract saved without one stays to be confirmed.
+  feeKind: z.enum(SERVICE_FEE_KINDS).default("unknown"),
 };
 
 const contractInput = z.object({

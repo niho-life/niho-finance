@@ -4,7 +4,6 @@ import {
   serviceWithholdingKind,
   SERVICE_FEE_KINDS,
   type CalendarDate,
-  PAYABLE_FEE_ACCOUNT_CODES,
 } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
@@ -101,7 +100,7 @@ export async function recordServiceReceipt(
         field: "reductionReason",
       });
     }
-    let fee = serviceWithholdingKind(
+    const fee = serviceWithholdingKind(
       partner.isIndividual,
       SERVICE_FEE_KINDS.find((kind) => kind === row.feeKind) ?? "unknown",
     );
@@ -114,12 +113,6 @@ export async function recordServiceReceipt(
           select: { id: true },
         })
       ).id;
-    if (partner.isIndividual && fee === "none" && !partner.withholdingKind) {
-      const code = (
-        await tx.account.findUniqueOrThrow({ where: { id: account }, select: { code: true } })
-      ).code;
-      if (PAYABLE_FEE_ACCOUNT_CODES.includes(code)) fee = "unknown";
-    }
     const payable = await registerPayable(
       tx,
       {

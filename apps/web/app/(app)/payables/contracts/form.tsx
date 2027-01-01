@@ -280,7 +280,7 @@ export function ContractConditions({
         <Choice
           name="feeKind"
           label="報酬の種類"
-          defaultValue={values.feeKind ?? "none"}
+          defaultValue={values.feeKind ?? "unknown"}
           options={Object.entries(feeLabels).map(([id, label]) => ({ id, label }))}
         />
       )}
@@ -432,7 +432,7 @@ export function NewContractForm({
           key={"fee-" + partnerId}
           name="feeKind"
           label="報酬の種類"
-          defaultValue={partner?.withholdingKind ?? "unknown"}
+          defaultValue={terms.feeKind ?? "unknown"}
           options={Object.entries(feeLabels).map(([id, label]) => ({ id, label }))}
         />
       )}
@@ -441,7 +441,15 @@ export function NewContractForm({
   );
 }
 
-export function ContractEditSheet({ id, values }: { id: string; values: Conditions }) {
+export function ContractEditSheet({
+  id,
+  values,
+  showFee,
+}: {
+  id: string;
+  values: Conditions;
+  showFee: boolean;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -464,7 +472,7 @@ export function ContractEditSheet({ id, values }: { id: string; values: Conditio
             inputMode="numeric"
             required
           />
-          <ContractConditions values={values} />
+          <ContractConditions values={values} showFee={showFee} />
         </ContractForm>
       </Sheet>
     </>

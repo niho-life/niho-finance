@@ -92,6 +92,28 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
           await expect(
             attachServiceContractDocument(db, later, contractDocumentId, actor),
           ).rejects.toThrow("未登録");
+          const exempt = await createServiceContract(
+            db,
+            { ...input, partnerId: other.id, feeKind: "none" },
+            actor,
+          );
+          const exemptDocument = await recordServiceReceipt(
+            db,
+            exempt,
+            {
+              documentId: await evidence("架空の対象外の請求書.pdf"),
+              installmentId: (await getServiceContract(db, exempt))!.installments[0]!.id,
+              receivedOn: "2031-09-30",
+              taxCategoryCode: "purchase_10",
+            },
+            { actor, today: "2031-09-30" },
+          );
+          expect(
+            await db.document.findUniqueOrThrow({
+              where: { id: exemptDocument },
+              select: { payableEntry: { select: { payableWithholding: true } } },
+            }),
+          ).toMatchObject({ payableEntry: { payableWithholding: { kind: "none" } } });
           const id = await createServiceContract(db, input, actor);
           const row = (await getServiceContract(db, id))!;
           expect(row.installments).toHaveLength(6);
@@ -267,6 +289,7 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
             actor,
           );
           const contract = (await getServiceContract(db, id))!;
+          expect(contract.feeKind).toBe("unknown");
           expect(contract.installments[1]).toMatchObject({
             plannedOn: "2031-11-15",
             dueOn: "2031-12-31",
