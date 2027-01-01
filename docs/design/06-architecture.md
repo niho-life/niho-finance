@@ -13,6 +13,7 @@ npm workspaces。コマンドは `npm -C <dir> ...`。
 | `packages/reports` | 仕訳帳・総勘定元帳・試算表・月次推移・セグメント PL・決算書・財務諸表 CSV・freee/弥生 CSV・beancount の生成 | `ledger` |
 | `packages/db` | Prisma schema、migration、リポジトリ層（仕訳の原子的な登録、監査ログの追記、明細の取込と Stripe の同期） | Prisma、`importers`（取込の判別と変換。[12](12-imports.md)） |
 | `packages/api` | 外に約束する操作の一覧。権限・二重登録の防止・HTTP の入口・OpenAPI の文書をここから作る（[27 §4](27-platform.md)） | `db`、`ledger` |
+| `packages/install-check` | 取り付け前の診断。サーバーの確認（sh）と、判定の画面（1 ファイルの HTML）。[28](28-install-check.md) | なし |
 | `apps/api` | `/api/v1` を受ける小さなサーバー。`packages/api` だけを載せ、1 ファイルにまとめて `node` で動かす | `api`、`db` |
 | `apps/web` | Next.js（App Router）。画面、Server Actions、route handler（Stripe 同期・バックアップのジョブ入口）、PDF 生成 | 上の全部 |
 
