@@ -263,12 +263,12 @@ CSV の取込結果から、未処理・無視だけの取込を理由任意で�
 
 ## 5. ジョブの認証 `apps/web/lib/jobs/auth.ts`
 
-Cloud Scheduler からの OIDC トークンだけを受け付ける検証。S8 の `backup-export` / `calendar-notify` と v2 のジョブも同じ関数を使う。
+Cloud Scheduler の OIDC トークンと自社運用の合言葉を検証する。S8 の `backup-export` / `calendar-notify` と v2 のジョブも同じ関数を使う。
 
 - `verifyJobRequest(request, options?)` → `{ ok: true, principal: string } | { ok: false, status: 401 | 403 | 503, reason: string }`。
 - `Authorization: Bearer <JWT>` を取り、ヘッダの `alg = RS256` と `kid` から Google の JWKS（`https://www.googleapis.com/oauth2/v3/certs`。`Cache-Control: max-age` の間はキャッシュ、なければ 1 時間）で署名を検証する（`node:crypto` の `createPublicKey({ format: "jwk" })` と `verify`。依存は足さない）。
 - 検証する claim: `iss` が `https://accounts.google.com` または `accounts.google.com`、`aud` が `NIHO_FINANCE_JOB_AUDIENCE` と一致、`exp` が現在（60 秒の猶予）より後、`iat` が現在 + 60 秒より前、`email` が `NIHO_FINANCE_JOB_SERVICE_ACCOUNT` と一致し `email_verified` が true。
-- 環境変数が未設定なら 503（「ジョブの認証が設定されていません」）。ローカル（`NIHO_FINANCE_ENV ≠ prod`）では `NIHO_FINANCE_JOB_TOKEN` を Bearer に入れた要求も通す（手元で `curl` するため。本番では無視する）。
+- 環境変数が未設定なら 503（「ジョブの認証が設定されていません」）。ローカル（`NIHO_FINANCE_ENV ≠ prod`）では `NIHO_FINANCE_JOB_TOKEN` を Bearer に入れた要求も通す（手元で `curl` するため）。本番では Google の宛先とサービスアカウントが両方とも未設定の場合に限り、32 文字以上の合言葉を定数時間で照合する。
 - テスト: テストの中で RSA の鍵対を作り、JWKS の取得を差し替えて 署名・aud・exp・email の各失敗を確かめる（`apps/web` に vitest を足す）。
 
 ## 6. データと層
@@ -423,7 +423,7 @@ export function syncAllStripeWallets(db, options: ImportOptions): Promise<Import
 | （`secretName` が指す名前。例 `NIHO_FINANCE_STRIPE_KEY_PLATFORM`） | Stripe の制限付きキー。ローカルは `.env`、本番は Secret Manager から結ぶ |
 | `NIHO_FINANCE_JOB_AUDIENCE` | OIDC トークンの `aud`（Cloud Scheduler に設定した値。ジョブの URL） |
 | `NIHO_FINANCE_JOB_SERVICE_ACCOUNT` | Cloud Scheduler が使うサービスアカウントのメール |
-| `NIHO_FINANCE_JOB_TOKEN` | ローカル専用の Bearer。本番では無視 |
+| `NIHO_FINANCE_JOB_TOKEN` | Bearer。本番では Google の設定が両方無いときだけ 32 文字以上で使える |
 
 `.env.example` にコメントつきで並べる（値は書かない）。
 

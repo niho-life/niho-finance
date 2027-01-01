@@ -1,0 +1,191 @@
+x-service: &service
+  restart: unless-stopped
+  user: "${FINANCE_UID:-1000}:${FINANCE_GID:-1000}"
+  mem_limit: 256m
+  init: true
+
+x-postgres: &postgres
+  PGHOST: db
+  PGUSER: niho_finance_migrate
+  PGDATABASE: niho_finance
+  PGPASSWORD: ${DB_PASSWORD:-}
+
+x-runtime: &runtime
+  <<: *service
+  image: node:22-bookworm-slim
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  volumes:
+    - releases:/releases
+    - documents:/storage
+  command: ["node", "/releases/current/jobs.mjs"]
+  healthcheck:
+    test: ["CMD", "node", "/releases/current/jobs.mjs", "health"]
+    interval: 10s
+    timeout: 5s
+    retries: 6
+    start_period: 20s
+
+x-app-env: &app-env
+  NODE_ENV: production
+  HOSTNAME: 0.0.0.0
+  PORT: "8080"
+  DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
+  NIHO_FINANCE_ENV: ${NIHO_FINANCE_ENV:-}
+  NIHO_FINANCE_PERSONAL_DATA_KEYS: ${NIHO_FINANCE_PERSONAL_DATA_KEYS:-}
+  NIHO_FINANCE_STORAGE: local
+  NIHO_FINANCE_STORAGE_DIR: /storage/documents
+  NIHO_FINANCE_UPLOAD_SECRET: ${NIHO_FINANCE_UPLOAD_SECRET:-}
+
+services:
+  setup:
+    <<: *service
+    image: node:22-bookworm-slim
+    profiles: [tools]
+    restart: "no"
+    working_dir: /project
+    volumes: [".:/project"]
+    entrypoint: ["node", "setup.mjs"]
+    healthcheck:
+      test: ["CMD", "node", "--check", "setup.mjs"]
+
+  db:
+    <<: *service
+    image: postgres:16
+    user: "999:999"
+    mem_limit: 768m
+    environment:
+      POSTGRES_USER: niho_finance_migrate
+      POSTGRES_DB: niho_finance
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test:
+        ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "niho_finance_migrate", "-d", "niho_finance"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *service
+    restart: "no"
+    mem_limit: 1024m
+    build:
+      context: .
+      args:
+        # Compose interpolates the whole file even for setup. Pass presence flags only.
+        FINANCE_UID: ${FINANCE_UID:-1000}
+        FINANCE_GID: ${FINANCE_GID:-1000}
+        READY: "${MODE:-}:${DB_PASSWORD:+1}${APP_PASSWORD:+1}${OWN_PASSWORD:+1}${NIHO_FINANCE_JOB_TOKEN:+1}${NIHO_FINANCE_PERSONAL_DATA_KEYS:+1}${HANDOFF_KEY:+1}${NIHO_FINANCE_UPLOAD_SECRET:+1}:${LOGIN:-}:${NIHO_FINANCE_OIDC_CLIENT_SECRET:+1}${NIHO_FINANCE_HANDOFF_SECRET:+1}"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *postgres
+      DATABASE_URL: postgresql://niho_finance_migrate:${DB_PASSWORD:-}@db/niho_finance
+      NIHO_FINANCE_APP_DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
+      OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
+    volumes:
+      - ./backups:/backups
+      - releases:/releases
+      - documents:/storage
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "db"]
+
+  app:
+    <<: *runtime
+    mem_limit: 1024m
+    environment:
+      <<: *app-env
+      OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
+      NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
+      NIHO_FINANCE_FIRST_OWNER: ${NIHO_FINANCE_FIRST_OWNER:-}
+      NIHO_FINANCE_OIDC_ISSUER: ${NIHO_FINANCE_OIDC_ISSUER:-}
+      NIHO_FINANCE_OIDC_CLIENT_ID: ${NIHO_FINANCE_OIDC_CLIENT_ID:-}
+      NIHO_FINANCE_OIDC_CLIENT_SECRET: ${NIHO_FINANCE_OIDC_CLIENT_SECRET:-}
+      NIHO_FINANCE_OIDC_EMAIL_CLAIM: ${NIHO_FINANCE_OIDC_EMAIL_CLAIM:-}
+      NIHO_FINANCE_OIDC_NAME: ${NIHO_FINANCE_OIDC_NAME:-}
+      NIHO_FINANCE_HANDOFF_SECRET: ${NIHO_FINANCE_HANDOFF_SECRET:-}
+      NIHO_FINANCE_HANDOFF_SYSTEM_URL: ${NIHO_FINANCE_HANDOFF_SYSTEM_URL:-}
+
+  api:
+    <<: *runtime
+    mem_limit: 512m
+    environment:
+      <<: *app-env
+      SERVICE: api
+
+  jobs:
+    <<: *runtime
+    mem_limit: 768m
+    environment:
+      <<: *app-env
+      NIHO_FINANCE_SERVICE: jobs
+      NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
+      NIHO_FINANCE_JOB_TOKEN: ${NIHO_FINANCE_JOB_TOKEN:-}
+      NIHO_FINANCE_BACKUP_DIR: /storage/exports
+
+  backup:
+    <<: *service
+    image: postgres:16
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment: *postgres
+    volumes:
+      - ./backups:/backups
+      - documents:/storage
+      - releases:/releases:ro
+    entrypoint: ["bash", "/releases/current/backup.sh", "daily"]
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/backup-ok"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5m
+
+  restore:
+    <<: *service
+    image: postgres:16
+    profiles: [tools]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: *postgres
+    volumes:
+      - ./backups:/backups
+      - documents:/storage
+      - ./backup.sh:/backup.sh:ro
+    entrypoint: ["bash", "/backup.sh", "restore"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "db"]
+
+  proxy:
+    <<: *service
+    image: caddy:2
+    # No depends_on: the entrance stays open when a migration fails, and it holds requests while
+    # the servers restart. The label recreates it when a new version brings another Caddyfile.
+    labels:
+      caddyfile: "@CADDYFILE@"
+    environment:
+      SITE: ${NIHO_FINANCE_APP_URL:-http://localhost}
+      XDG_DATA_HOME: /state
+      XDG_CONFIG_HOME: /state
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:80:80"
+      - "${BIND_ADDRESS:-127.0.0.1}:443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./.caddy:/state
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2016/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+volumes:
+  postgres:
+  releases:
+  documents:

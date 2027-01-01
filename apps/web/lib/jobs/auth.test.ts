@@ -197,7 +197,27 @@ describe("verifyJobRequest (12-imports §5)", () => {
     expect(fetchJwks).not.toHaveBeenCalled();
   });
 
-  it("accepts the local static token outside production only", async () => {
+  it("accepts a production token only without either Scheduler setting", async () => {
+    const secret = "a".repeat(32);
+    const env = testEnv({ NIHO_FINANCE_ENV: "prod", NIHO_FINANCE_JOB_TOKEN: secret });
+    expect(await status("Bearer " + secret, { env })).toBe(200);
+    expect(await status("Bearer " + secret.slice(1) + "b", { env })).toBe(503);
+    const short = secret.slice(1);
+    expect(
+      await status("Bearer " + short, { env: { ...env, NIHO_FINANCE_JOB_TOKEN: short } }),
+    ).toBe(503);
+    for (const settings of [
+      { NIHO_FINANCE_JOB_AUDIENCE: AUDIENCE },
+      { NIHO_FINANCE_JOB_SERVICE_ACCOUNT: SERVICE_ACCOUNT },
+      CONFIGURED_VARIABLES,
+    ]) {
+      expect(await status("Bearer " + secret, { env: { ...env, ...settings } })).toBe(
+        settings === CONFIGURED_VARIABLES ? 401 : 503,
+      );
+    }
+  });
+
+  it("keeps the development token behavior", async () => {
     const localVariables = { NIHO_FINANCE_ENV: "local", NIHO_FINANCE_JOB_TOKEN: LOCAL_TOKEN };
     const local = testEnv(localVariables);
     await expect(

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -29,13 +30,55 @@ export function inspect(file: string, content: string) {
     throw new Error("Forbidden reference: " + file);
 }
 
+function deployment(features: readonly string[]) {
+  const template = join(import.meta.dirname, "template");
+  const read = (file: string) => readFileSync(join(template, file), "utf8");
+  const start = features
+    .filter((name) => name !== "journal-export")
+    .map((name) => read("start/" + name + ".md").trim())
+    .join("\n\n");
+  const files = new Map(
+    [
+      "compose.yaml",
+      "Dockerfile",
+      "Caddyfile",
+      "setup.mjs",
+      "jobs.mjs",
+      "backup.sh",
+      ".dockerignore",
+    ].map((file) => [file, read(file)]),
+  );
+  const caddyfile = createHash("sha256").update(read("Caddyfile")).digest("hex").slice(0, 12);
+  files.set("compose.yaml", read("compose.yaml").replace("@CADDYFILE@", caddyfile));
+  files.set("README.md", read("README.md").replace("<!-- start -->", start));
+  files.set(".gitignore", read(".dockerignore").replace(".git\n", ""));
+  files.set(".gitattributes", "*.sh text eol=lf\n");
+  return files;
+}
+
 export function prepare(requested: string[]) {
   const features = selectedFeatures(requested);
   const name = [...new Set(requested)].sort().join("-");
   const { files, workspaces, rewritten } = sources(features);
   const { output, lock } = manifests(files, workspaces, rewritten);
-  const paths = [...files, ...output.keys(), "package-lock.json", "THIRD_PARTY_NOTICES.txt"].sort();
-  return { name, features, files, rewritten, output, lock, inventory: paths.join("\n") + "\n" };
+  const template = deployment(features);
+  const paths = [
+    ...files,
+    ...template.keys(),
+    ...output.keys(),
+    "package-lock.json",
+    "THIRD_PARTY_NOTICES.txt",
+  ].sort();
+  return {
+    name,
+    features,
+    files,
+    rewritten,
+    output,
+    template,
+    lock,
+    inventory: paths.join("\n") + "\n",
+  };
 }
 
 export function build(requested: string[]) {
@@ -58,6 +101,7 @@ export function build(requested: string[]) {
         cpSync(path, target);
       }
     }
+    for (const [file, content] of plan.template) write(file, content);
     for (const [file, manifest] of plan.output) write(file, json(manifest));
     write("package-lock.json", json(plan.lock));
     const external = Object.entries(plan.lock.packages).filter(

@@ -134,6 +134,37 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/check-pr-base.mjs
 
+  feature-app:
+    name: feature-app (attendance)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
+            ! git diff --quiet "$BASE" HEAD -- ':(glob)**/features/**' ':(glob)**/package.json' \
+              package-lock.json Dockerfile scripts/db packages/db/prisma packages/db/scripts/own-migrate.mjs \
+              apps/web/scripts/own apps/web/samples apps/api/scripts ops/job-schedules.tsv \
+              docs/integration/samples apps/web/lib/jobs apps/web/lib/sign-in packages/storage; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.changes.outputs.run == 'true'
+        run: npm ci
+      - if: steps.changes.outputs.run == 'true'
+        run: npm run features:build -- attendance
+      - if: steps.changes.outputs.run == 'true'
+        run: npm run features:verify -- attendance --docker
+
   smoke:
     name: smoke
     runs-on: ubuntu-latest

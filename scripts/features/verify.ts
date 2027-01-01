@@ -18,7 +18,10 @@ import type { Packages } from "./lock.ts";
 
 const args = process.argv.slice(2);
 const offline = args.includes("--offline-modules");
-const requested = args.filter((arg) => arg !== "--offline-modules");
+const docker = args.includes("--docker");
+const requested = args.filter((arg) => arg !== "--offline-modules" && arg !== "--docker");
+if (docker && (requested.length !== 1 || requested[0] !== "attendance"))
+  throw new Error("Use --docker with attendance");
 selectedFeatures(requested);
 const name = [...new Set(requested)].sort().join("-");
 const dir = mkdtempSync(join(tmpdir(), "finance-feature-"));
@@ -66,8 +69,17 @@ try {
     run("run", "postinstall");
   } else run("ci", "--no-audit", "--no-fund");
   for (const script of ["typecheck", "lint", "test:unit"]) run("run", script);
-  run("-C", "apps/web", "run", "build", "--", "--webpack");
+  // Turbopack refuses the linked modules of the offline check. Everything else builds like production.
+  run("-C", "apps/web", "run", "build", ...(offline ? ["--", "--webpack"] : []));
   run("-C", "apps/api", "run", "build");
+  if (docker) {
+    const project = join(dir, "compose");
+    cpSync(join(dist, name), project, { recursive: true });
+    execFileSync(process.execPath, [join(import.meta.dirname, "docker.mjs")], {
+      cwd: project,
+      stdio: "inherit",
+    });
+  }
 } finally {
   rmSync(dir, { force: true, recursive: true });
 }
