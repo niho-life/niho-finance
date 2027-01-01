@@ -154,9 +154,11 @@ export function AccrualsDetails({
 // ---------------------------------------------------------------------------
 
 export function ConsumptionTaxDetails({
+  summaryHref,
   tax,
   readOnly,
 }: {
+  summaryHref: string;
   tax: YearEndConsumptionTax;
   readOnly: boolean;
 }) {
@@ -172,15 +174,15 @@ export function ConsumptionTaxDetails({
             ? [
                 { label: "仮受消費税（円）", value: formatYenDisplay(tax.outputTaxBalance) },
                 { label: "仮払消費税（円）", value: formatYenDisplay(tax.inputTaxBalance) },
-                {
-                  label: "差引（100 円未満切り捨て・円）",
-                  value: formatYenDisplay(tax.suggestedPayable),
-                  strong: true,
-                },
               ]
             : []),
         ]}
       />
+      {!exclusive && (
+        <Link className="font-bold underline" href={summaryHref}>
+          消費税の集計
+        </Link>
+      )}
       {tax.posted ? (
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           精算を計上済み <EntryLink entry={tax.posted} />

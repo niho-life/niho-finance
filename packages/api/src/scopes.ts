@@ -10,7 +10,7 @@ export interface ScopeResource {
   write: Scope | null;
 }
 
-/** What an 連携先 can be allowed to do, one row per kind of thing (設定 › 連携). */
+/** What an 連携先 can be allowed to do, one row per kind of thing (設定 › 外部連携). */
 export const SCOPE_RESOURCES: readonly ScopeResource[] = OPERATION_GROUPS.filter((group) =>
   group.operations.some((op) => op.scope !== null),
 ).map<ScopeResource>((group) => {

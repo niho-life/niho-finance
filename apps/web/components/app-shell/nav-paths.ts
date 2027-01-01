@@ -6,6 +6,9 @@ export type NavFeatures = Readonly<
     attendance: boolean;
     paidLeave?: boolean;
     books?: boolean;
+    payables?: boolean;
+    expenseRequests?: boolean;
+    openPayments?: boolean;
   }
 >;
 

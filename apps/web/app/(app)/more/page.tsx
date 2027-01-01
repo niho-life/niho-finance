@@ -21,7 +21,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { appEnv } from "@/lib/env";
 import { signInMethods } from "@/lib/sign-in/config";
 import { currentUser } from "@/lib/authz";
-import { loadCompanyFeatures } from "@/lib/data";
+import { loadNavigationFeatures } from "@/lib/data";
 
 export const metadata: Metadata = { title: "その他" };
 
@@ -48,13 +48,28 @@ function MoreRow({ item }: { item: MoreItem }) {
  * the side navigation (`MORE_GROUPS`), with 設定 and, for sessions, ログアウト last.
  */
 export default async function MorePage() {
-  const [{ payrollDetail }, { customers, invoicing, payroll, attendance, paidLeave, books }] =
-    await Promise.all([payrollVisibility(), loadCompanyFeatures()]);
+  const [
+    { payrollDetail },
+    {
+      customers,
+      invoicing,
+      payroll,
+      attendance,
+      paidLeave,
+      books,
+      payables,
+      expenseRequests,
+      openPayments,
+    },
+  ] = await Promise.all([payrollVisibility(), loadNavigationFeatures()]);
   const user = await currentUser();
   const account = companyAccount(user);
   const inUse = {
     customers: customers && user.state !== "unregistered" && canHandleCustomers(user),
     invoicing,
+    payables,
+    expenseRequests,
+    openPayments,
     books,
     attendance,
     paidLeave: paidLeave && !!account,
@@ -114,8 +129,8 @@ export default async function MorePage() {
                 : {
                     ...MORE_SETTINGS_ITEM,
                     summary: features.some((feature) => feature.settings)
-                      ? "事業所・口座・取引先など"
-                      : "事業所・利用者など",
+                      ? "会社情報・口座・取引先など"
+                      : "会社情報・利用者など",
                   }
             }
           />

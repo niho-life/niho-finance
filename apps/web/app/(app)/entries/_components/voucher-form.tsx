@@ -39,7 +39,7 @@ import {
   postVoucherEntryAction,
   previewVoucherCopyTaxAction,
 } from "../actions";
-import { defaultEntryDate } from "./entry-date";
+import { defaultEntryDateWithReason, entryDateHelp } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import { templateTaxes, templateVoucherDraft } from "./voucher-draft";
 import {
@@ -291,11 +291,12 @@ export function VoucherForm({
       blankLine(`blank-${nextKey.current}`, "credit"),
     ];
   };
+  const initialDate = defaultEntryDateWithReason(today, options.fiscalYears);
   const [draft, setDraft] = useState<VoucherDraft>(
     () =>
       initial ?? {
         kind: kinds[0] ?? "normal",
-        entryDate: entryDate ?? defaultEntryDate(today, options.fiscalYears),
+        entryDate: entryDate ?? initialDate.date,
         description: "",
         partnerId: "",
         memoTagIds: [],
@@ -705,7 +706,13 @@ export function VoucherForm({
           onChange={changeDate}
           fiscalYears={options.fiscalYears}
           error={fieldError("entryDate")}
-          help={mode.kind === "correct" ? mode.dateHelp : null}
+          help={
+            mode.kind === "correct"
+              ? mode.dateHelp
+              : !dateChanged && !initial && !entryDate
+                ? entryDateHelp(initialDate, draft.entryDate)
+                : null
+          }
           periodHint={dateChanged}
         />
         <FormField

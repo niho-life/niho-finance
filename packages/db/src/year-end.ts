@@ -670,8 +670,22 @@ export interface YearEndConsumptionTax {
   /** 申告の国税と地方税の合計。未入力の場合は null。 */
   filingPayable: Money | null;
   /** 申告の納付税額を精算の既定に使う。 */
-  suggestedPayable: Money;
+  suggestedPayable: Money | null;
+  suggestedFrom: "filing" | "balance" | null;
   posted: EntryRef | null;
+}
+
+export function suggestConsumptionTax(
+  method: AccountingMethod,
+  filingPayable: Money | null,
+  balance: Money,
+): Pick<YearEndConsumptionTax, "suggestedPayable" | "suggestedFrom"> {
+  if (filingPayable !== null) return { suggestedPayable: filingPayable, suggestedFrom: "filing" };
+  if (method === "tax_inclusive") return { suggestedPayable: null, suggestedFrom: null };
+  return {
+    suggestedPayable: balance < 0n ? balance : (balance / 100n) * 100n,
+    suggestedFrom: "balance",
+  };
 }
 
 async function loadConsumptionTax(db: Db, year: FiscalYear): Promise<YearEndConsumptionTax> {
@@ -697,7 +711,11 @@ async function loadConsumptionTax(db: Db, year: FiscalYear): Promise<YearEndCons
     outputTaxBalance,
     inputTaxBalance,
     filingPayable,
-    suggestedPayable: filingPayable ?? 0n,
+    ...suggestConsumptionTax(
+      year.accountingMethod,
+      filingPayable,
+      outputTaxBalance - inputTaxBalance,
+    ),
     posted: await liveEntry(db, year.id, sourceId),
   };
 }
@@ -1101,7 +1119,9 @@ export async function loadYearEndChecklist(
         ? "免税の期のため不要"
         : consumptionTax.posted
           ? `精算を計上済み（No. ${consumptionTax.posted.no}）`
-          : `仮受 ${formatYen(consumptionTax.outputTaxBalance)} 円・仮払 ${formatYen(consumptionTax.inputTaxBalance)} 円を精算します`,
+          : consumptionTax.accountingMethod === "tax_inclusive"
+            ? "消費税を精算します"
+            : `仮受 ${formatYen(consumptionTax.outputTaxBalance)} 円・仮払 ${formatYen(consumptionTax.inputTaxBalance)} 円を精算します`,
     },
     {
       key: "corporate_tax",

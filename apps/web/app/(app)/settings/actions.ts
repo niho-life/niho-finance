@@ -48,7 +48,7 @@ import { authorizeAction } from "@/lib/authz";
 
 import { prisma, by, write, nothing } from "./write";
 import { updateCompanyTax } from "./external-tax";
-// 事業所 ---------------------------------------------------------------------
+// 会社情報 ---------------------------------------------------------------------
 
 export async function saveExternalTax(form: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");

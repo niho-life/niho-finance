@@ -24,6 +24,7 @@ const available: MonthlyCloseAvailability = {
   fiscalYearId: "fixture-year",
   no: 43,
   target: "2047-05-31",
+  ended: false,
 };
 
 let root: ReturnType<typeof createRoot> | undefined;
@@ -41,6 +42,7 @@ it("shows the close range and the blocking expense count in its confirmation", a
       fiscalYearId: "fixture-year",
       no: 43,
       target: "2047-05-31",
+      ended: false,
       range: { direction: "close", from: "2047-04-01", to: "2047-05-31" },
       count: 4,
       waitingExpenses: 1,
@@ -55,13 +57,14 @@ it("shows the close range and the blocking expense count in its confirmation", a
   const openButton = [...host.querySelectorAll("button")].find(
     (button) => button.textContent === "5月を締める",
   );
-  expect(openButton).toBeTruthy();
+  expect(openButton?.className).toContain("bg-surface");
   await act(async () => {
     openButton?.click();
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 
   expect(host.textContent).toContain("4月・5月を締めます");
+  expect(host.textContent).toContain("5 月は終わっていません");
   expect(host.textContent).toContain("対象の仕訳 4 件");
   expect(host.textContent).toContain("未完了の確認 2 件があります。");
   expect(host.textContent).toContain("明細待ちの経費 1 件が残っているため締められません。");

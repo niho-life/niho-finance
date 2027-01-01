@@ -65,7 +65,7 @@ export function toCompanySettings(row: Company): CompanySettings {
   };
 }
 
-const NO_COMPANY = "事業所がまだ登録されていません。初期設定から登録してください";
+const NO_COMPANY = "会社情報がまだ登録されていません。初期設定から登録してください";
 
 export async function requireCompanyRow(db: Db): Promise<Company> {
   const company = await db.company.findFirst({ orderBy: { createdAt: "asc" } });

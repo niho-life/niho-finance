@@ -8,6 +8,7 @@ import { metadata as booksMetadata } from "@/app/(app)/entries/page";
 import { metadata as deadlinesMetadata } from "@/app/(app)/calendar/page";
 import { RECORD_GROUPS } from "@/components/app-shell/record-items";
 import {
+  type NavItem,
   BOTTOM_TAB_ITEMS,
   CLOSING_TABS,
   isActiveItem,
@@ -380,5 +381,27 @@ it("本人の勤怠は対象者の先頭にだけ出す", () => {
   expect(selfServiceItems({ ...access, hasEmployee: false })[0]?.href).toBe("/me/attendance");
   for (const change of [{ attendance: false }, { payrollOnly: true }]) {
     expect(labels(selfServiceItems({ ...access, ...change }))).not.toContain("勤怠");
+  }
+});
+
+it("帳簿・支払・経費の申請が切でも未払があれば経費・支払を残す", () => {
+  const flags = {
+    books: false,
+    attendance: false,
+    payroll: false,
+    invoicing: false,
+    expenseRequests: false,
+    payables: false,
+  };
+  for (const items of [NAV_ITEMS, MORE_GROUPS]) {
+    const visible = (extra: Partial<typeof flags> & { openPayments?: boolean }) =>
+      itemsInUse<NavItem | (typeof MORE_GROUPS)[number]>(items, { ...flags, ...extra }).some(
+        (item) => item.key === "expenses",
+      );
+    expect(visible({})).toBe(false);
+    expect(visible({ openPayments: true })).toBe(true);
+    expect(visible({ payables: true })).toBe(true);
+    expect(visible({ expenseRequests: true })).toBe(true);
+    expect(visible({ books: true })).toBe(true);
   }
 });

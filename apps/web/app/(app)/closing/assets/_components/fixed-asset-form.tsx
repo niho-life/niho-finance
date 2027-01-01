@@ -128,6 +128,7 @@ function Warn({ children }: { children: ReactNode }) {
  */
 export function FixedAssetForm({
   source,
+  handover,
   before,
   candidates,
   options,
@@ -135,6 +136,7 @@ export function FixedAssetForm({
   today,
 }: {
   source: AssetSource;
+  handover?: boolean;
   before: CalendarDate | null;
   candidates: readonly CandidateView[];
   options: EntryFormOptions;
@@ -367,7 +369,7 @@ export function FixedAssetForm({
       }
       setError(null);
       toast(`${result.data.name}を登録しました`);
-      router.push(`/closing/assets/${result.data.id}`);
+      router.push(`/closing/assets/${result.data.id}${handover ? "?from=handover" : ""}`);
     });
   }
 

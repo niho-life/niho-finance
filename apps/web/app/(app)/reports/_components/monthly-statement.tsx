@@ -21,7 +21,7 @@ import {
   MONTHLY_COMPARISON_LABELS,
   type MonthlyView,
 } from "../_lib/monthly-view";
-import { reportHref, type ReportParams } from "../_lib/query";
+import { ledgerPeriodOf, reportHref, type ReportParams } from "../_lib/query";
 import type { StatementTab } from "../_lib/tabs";
 import { ReportSwitch } from "./report-switch";
 import { StatementDisplaySwitch } from "./statement-display-switch";
@@ -122,17 +122,17 @@ export function MonthlyStatement({
   const rows: ReactNode[] = [];
   const accountRow = (row: MonthlyRow) => (
     <WideRow key={row.key} columns={columns}>
-      <span role="rowheader" className={`min-w-0 truncate ${stickyCell({ indent: 2 })}`}>
+      <span role="rowheader" className={`min-w-0 ${stickyCell({ indent: 2 })}`}>
         {row.accountId ? (
           <Link
-            href={reportHref("ledger", report.period, {
+            href={reportHref("ledger", ledgerPeriodOf(report.period), {
               account: row.accountId,
               adjustments: "include",
             })}
-            className="underline-offset-4 hover:underline"
+            className="hit-target block underline-offset-4 hover:underline"
             prefetch={false}
           >
-            {row.label}
+            <span className="block truncate">{row.label}</span>
           </Link>
         ) : (
           row.label

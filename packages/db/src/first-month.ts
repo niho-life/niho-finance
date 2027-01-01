@@ -689,7 +689,7 @@ function uncheckStep(db: Db, action: string, key: StoredStepKey, options: WriteO
   );
 }
 
-/** 設定 › 事業所 「ホームに表示する」 (10 §4.1): audit `setup.guide_show`. */
+/** 設定 › 会社情報 「ホームに表示する」 (10 §4.1): audit `setup.guide_show`. */
 export async function showFirstMonthGuide(db: Db, options: WriteOptions): Promise<SetupGuideState> {
   return changeSetupGuide(
     db,

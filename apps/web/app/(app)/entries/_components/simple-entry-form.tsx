@@ -85,7 +85,7 @@ import {
   type AssetDraft,
   type AssetDecisionKind,
 } from "./expense-asset-fields";
-import { defaultEntryDate } from "./entry-date";
+import { defaultEntryDateWithReason, entryDateHelp } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import {
   accountLabel,
@@ -445,10 +445,11 @@ export function SimpleEntryForm({
     taxSource.current = next;
     setTaxEvidence(next.evidence);
   }
+  const initialDate = defaultEntryDateWithReason(today, options.fiscalYears);
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
-        entryDate: initial?.entryDate ?? defaultEntryDate(today, options.fiscalYears),
+        entryDate: initial?.entryDate ?? initialDate.date,
         externalNumber: "",
         duplicateReason: "",
         description: initial?.description ?? "",
@@ -1228,6 +1229,11 @@ export function SimpleEntryForm({
         }}
         fiscalYears={options.fiscalYears}
         error={fieldError("entryDate")}
+        help={
+          !dateChanged && !initial?.entryDate && !waitResolution
+            ? entryDateHelp(initialDate, draft.entryDate)
+            : undefined
+        }
         periodHint={Boolean(waitResolution) || dateChanged}
         readOnly={Boolean(waitResolution)}
       />

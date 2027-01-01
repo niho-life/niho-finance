@@ -1,3 +1,4 @@
+import { assetReturn } from "../_lib/return";
 import {
   FIXED_ASSET_STATUS_LABELS,
   getFixedAssetDetail,
@@ -261,8 +262,12 @@ function History({ rows }: { rows: readonly FixedAssetHistoryRow[] }) {
 }
 
 /** 固定資産の詳細 (16 §5.2–§5.3): the facts, the schedule, 編集・除却・売却・登録の取消 and the history. */
-export default async function FixedAssetDetailPage({ params }: PageProps<"/closing/assets/[id]">) {
+export default async function FixedAssetDetailPage({
+  params,
+  searchParams,
+}: PageProps<"/closing/assets/[id]">) {
   const { id } = await params;
+  const { back } = assetReturn((await searchParams).from);
   const prisma = await db();
   const detail = await getFixedAssetDetail(prisma, id);
   if (!detail) notFound();
@@ -297,7 +302,7 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
       <PageHeader
         title={detail.name}
         meta={meta}
-        back={{ href: "/closing/assets", label: "固定資産台帳" }}
+        back={back}
         actions={
           voided ? undefined : (
             <>

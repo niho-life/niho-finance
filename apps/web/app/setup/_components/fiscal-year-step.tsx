@@ -29,11 +29,13 @@ export function FiscalYearStep({
   proposedEndDate,
   proposal,
   fiscalYearEndMonth,
+  hasRegistration,
 }: {
   startDate: string;
   proposedEndDate: string;
   proposal: { no: number; startDate: string; endDate: string };
   fiscalYearEndMonth: number;
+  hasRegistration: boolean;
 }) {
   const id = useId();
   const [moving, setMoving] = useState(proposal.no > 1);
@@ -44,7 +46,9 @@ export function FiscalYearStep({
   const startDate = moving ? carriedStart : foundedOn;
   const endDate = moving ? carriedEnd : foundingEnd;
   const setEndDate = moving ? setCarriedEnd : setFoundingEnd;
-  const [consumptionTax, setConsumptionTax] = useState<ConsumptionTaxMethod>("exempt");
+  const [selected, setSelected] = useState<ConsumptionTaxMethod>();
+  const consumptionTax = selected ?? (moving || hasRegistration ? undefined : "exempt");
+  const [missingTax, setMissingTax] = useState(false);
   const [accountingMethod, setAccountingMethod] = useState<AccountingMethod>("tax_inclusive");
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<ActionError | null>(null);
@@ -55,6 +59,7 @@ export function FiscalYearStep({
   const period = startDate && endDate ? formatPeriod(startDate, endDate) : "—";
 
   function create() {
+    if (!consumptionTax) return;
     startTransition(async () => {
       const result = await createFirstFiscalYearAction({
         endDate,
@@ -162,7 +167,8 @@ export function FiscalYearStep({
               value={value}
               checked={consumptionTax === value}
               onChange={() => {
-                setConsumptionTax(value);
+                setSelected(value);
+                setMissingTax(false);
                 setAccountingMethod(defaultAccountingMethod(value));
               }}
               className="mt-1 accent-[var(--primary)]"
@@ -173,9 +179,14 @@ export function FiscalYearStep({
             </span>
           </label>
         ))}
+        {missingTax && !consumptionTax && (
+          <p role="alert" className="text-danger">
+            消費税の区分を選んでください
+          </p>
+        )}
       </fieldset>
 
-      <fieldset className="flex flex-col gap-2" disabled={exempt}>
+      <fieldset className="flex flex-col gap-2" disabled={!consumptionTax || exempt}>
         <legend className="mb-1 text-[12px] font-bold text-muted">経理方式</legend>
         <div className="flex flex-wrap gap-2">
           {ACCOUNTING_METHODS.map((value) => (
@@ -211,7 +222,7 @@ export function FiscalYearStep({
       <div className="flex justify-end">
         <Button
           variant="primary"
-          onClick={() => setConfirming(true)}
+          onClick={() => (consumptionTax ? setConfirming(true) : setMissingTax(true))}
           disabled={
             !endDate ||
             !startDate ||
@@ -238,7 +249,8 @@ export function FiscalYearStep({
       >
         <p className="num font-bold">{period}</p>
         <p className="mt-1 text-muted">
-          {CONSUMPTION_TAX_METHOD_LABELS[consumptionTax]} · {ACCOUNTING_METHOD_LABELS[method]}
+          {consumptionTax && CONSUMPTION_TAX_METHOD_LABELS[consumptionTax]} ·{" "}
+          {ACCOUNTING_METHOD_LABELS[method]}
         </p>
         <p className="mt-3 text-[13px] text-muted">
           期間・消費税の区分・経理方式は、作成した後も 設定 › 会計期間 で変更できます。

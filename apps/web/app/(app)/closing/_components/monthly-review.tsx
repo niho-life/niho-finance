@@ -47,7 +47,15 @@ const LABELS: Record<Check, string> = {
   balances: "口座残高の確認",
 };
 
-export async function MonthlyReview({ params, canRecord }: { params: Params; canRecord: boolean }) {
+export async function MonthlyReview({
+  params,
+  canRecord,
+  canChangeClose,
+}: {
+  params: Params;
+  canRecord: boolean;
+  canChangeClose: boolean;
+}) {
   const today = todayInJapan();
   const rawMonth = value(params, "month");
   const month =
@@ -195,7 +203,7 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
                                     : reviewHref(month, item.key)
                               }
                               aria-current={item.key === check ? "page" : undefined}
-                              className="underline underline-offset-4"
+                              className="hit-target underline underline-offset-4"
                             >
                               {item.key === "statementGaps" ? (
                                 `明細の取り込み ${item.count} 口座`
@@ -352,11 +360,21 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
               <h2 id="monthly-close" className="text-[16px] font-extrabold">
                 月次の締め
               </h2>
-              <p className="mt-1 text-[13px] text-muted">
-                締め日は {formatDate(to)} です。締めを戻すときは設定 › 会計期間を開いてください。
-              </p>
+              <p className="mt-1 text-[13px] text-muted">締め日は {formatDate(to)} です。</p>
             </div>
-            <MonthlyCloseButton month={month} availability={closeAvailability} />
+            <div className="flex flex-wrap items-center gap-3">
+              <MonthlyCloseButton month={month} availability={closeAvailability} />
+              {canChangeClose &&
+                closeAvailability.state === "closed" &&
+                closeAvailability.canReopen && (
+                  <Link
+                    className="font-bold underline"
+                    href={`/settings/fiscal-years?close=${closeAvailability.no}`}
+                  >
+                    締め日を変える
+                  </Link>
+                )}
+            </div>
           </div>
         </section>
       ) : null}

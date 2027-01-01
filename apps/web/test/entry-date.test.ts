@@ -1,6 +1,10 @@
 import type { CalendarDate, FiscalYearStatus } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
-import { defaultEntryDate } from "../app/(app)/entries/_components/entry-date";
+import {
+  defaultEntryDate,
+  defaultEntryDateWithReason,
+  entryDateHelp,
+} from "../app/(app)/entries/_components/entry-date";
 
 /* 日付の初期値 (11 §4.6): the date a new 収入 / 支出 / 振替 / 伝票 starts on. */
 
@@ -71,4 +75,25 @@ describe("defaultEntryDate", () => {
     const closed = year("2026-04-01", "2027-03-31", { status: "closed" });
     expect(defaultEntryDate("2026-10-29", [lockedToEnd, closed])).toBe("2026-10-29");
   });
+});
+
+it("締め済みと期間外の初期値だけに理由を添える", () => {
+  const locked = defaultEntryDateWithReason("2026-10-31", [
+    { ...first, lockedThrough: "2026-10-31" },
+  ]);
+  expect(locked.reason).toBe("locked");
+  expect(entryDateHelp(locked, locked.date)).toBe("今日は締め済みのため、2026/11/01 にしました");
+  expect(entryDateHelp(locked, "2026-11-02")).toBeUndefined();
+  const outside = defaultEntryDateWithReason("2027-02-01", [first]);
+  expect(outside.reason).toBe("outside");
+  expect(entryDateHelp(outside, outside.date)).toBe(
+    "今日は会計期間の外のため、2027/01/31 にしました",
+  );
+  expect(defaultEntryDateWithReason("2026-10-31", [first]).reason).toBeNull();
+  expect(
+    defaultEntryDateWithReason("2026-10-31", [
+      { ...first, status: "closing" },
+      year("2027-02-01", "2028-01-31"),
+    ]).reason,
+  ).toBe("locked");
 });

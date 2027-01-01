@@ -67,7 +67,7 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
       wrongKeys.add(source);
       throw new ApiError(
         "invalid_key",
-        "キーが正しくないか、使えなくなっています。設定 › 連携 で確かめてください",
+        "キーが正しくないか、使えなくなっています。設定 › 外部連携 で確かめてください",
         {},
         { "WWW-Authenticate": "Bearer" },
       );

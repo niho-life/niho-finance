@@ -71,11 +71,17 @@ function snapshot(form: HTMLFormElement) {
 
 export function useSettingsForm<T>(
   action: (data: FormData) => Promise<ActionResult<T>>,
-  options: { onSuccess: () => void; resetFields?: boolean },
+  options: {
+    onSuccess: () => void;
+    resetFields?: boolean;
+    /** The `key` of a form that starts over when the stored values change. */
+    formKey?: string;
+  },
 ) {
   const ref = useRef<HTMLFormElement>(null);
   const saved = useRef<string | null>(null);
   const baseline = useRef<string | null>(null);
+  const shown = useRef<HTMLFormElement | null>(null);
   const id = useId();
   const [dirty, setDirty] = useState(false);
   const [version, setVersion] = useState(0);
@@ -83,21 +89,27 @@ export function useSettingsForm<T>(
   useLayoutEffect(() => {
     if (!ref.current) return;
     const now = snapshot(ref.current);
-    if (saved.current) {
+    if (shown.current !== ref.current) {
+      // A form that started over shows the stored values, whatever was sent.
+      shown.current = ref.current;
+      baseline.current = now;
+      saved.current = null;
+    } else if (saved.current) {
       baseline.current = options.resetFields ? now : saved.current;
       saved.current = null;
     }
-    baseline.current ??= now;
     setDirty(now !== baseline.current);
-  }, [version, options.resetFields]);
+  }, [version, options.resetFields, options.formKey]);
   useLayoutEffect(() => {
     report?.(id, dirty);
   }, [report, id, dirty]);
   const form = useFormSubmit(
     async (data) => {
+      const form = ref.current;
+      const sent = JSON.stringify([...data]);
       const result = await action(data);
       if (result.ok) {
-        saved.current = JSON.stringify([...data]);
+        if (ref.current === form) saved.current = sent;
         setVersion((v) => v + 1);
       }
       return result;
@@ -111,6 +123,8 @@ export function useSettingsForm<T>(
       ref,
       onSubmit: form.onSubmit,
       onChange: () => setVersion((v) => v + 1),
+      // Adding or deleting a row changes the fields without a change event.
+      onClick: () => setVersion((v) => v + 1),
     },
   };
 }

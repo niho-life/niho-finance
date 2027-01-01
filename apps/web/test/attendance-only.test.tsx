@@ -33,6 +33,13 @@ vi.mock("@/.own/server", () => ({ default: { api: [] } }));
 
 vi.mock("@/lib/data", () => ({
   db: () => ({}),
+  loadNavigationFeatures: () => ({
+    attendance: true,
+    paidLeave: true,
+    books: false,
+    payroll: false,
+    invoicing: false,
+  }),
   loadCompanyFeatures: () => ({
     attendance: true,
     paidLeave: true,
@@ -128,10 +135,10 @@ it("使う機能と設定の項目を絞る", async () => {
     [...html.matchAll(/<span class="font-bold">([^<]+)<\/span>/gu)].map((match) => match[1]),
   ).toEqual([
     "使う機能",
-    "会社の情報",
+    "会社情報",
     "利用者",
     "チャットへの通知",
-    "連携",
+    "外部連携",
     "監査ログ",
     "書き出しとバックアップ",
   ]);

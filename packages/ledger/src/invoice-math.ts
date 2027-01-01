@@ -416,7 +416,7 @@ export function invoiceChecklist(input: InvoiceChecklistInput): InvoiceChecklist
     key: "issuer",
     label: "発行者の名称",
     state: issuerName ? "ok" : "error",
-    detail: issuerName || "設定 › 事業所 で商号を入れてください",
+    detail: issuerName || "設定 › 会社情報 で商号を入れてください",
   });
 
   const number = input.issuer?.invoiceRegistrationNumber ?? null;
@@ -428,7 +428,7 @@ export function invoiceChecklist(input: InvoiceChecklistInput): InvoiceChecklist
     registration = "登録番号なし。区分記載請求書として発行します";
   } else if (!registeredOn) {
     registration =
-      "登録日が未入力のため、区分記載請求書として発行します。設定 › 事業所 で登録日を入れてください";
+      "登録日が未入力のため、区分記載請求書として発行します。設定 › 会社情報 で登録日を入れてください";
   } else {
     registration = `発行日が登録日 ${displayDate(registeredOn)} より前のため、区分記載請求書として発行します`;
   }

@@ -96,7 +96,11 @@ export function MonthlyCloseButton({
   const blocked = (preview?.waitingExpenses ?? 0) > 0;
   return (
     <>
-      <Button size="sm" variant="primary" onClick={showPreview}>
+      <Button
+        size="sm"
+        variant={availability.ended ? "primary" : "secondary"}
+        onClick={showPreview}
+      >
         {fallbackLabel}を締める
       </Button>
       <ConfirmDialog
@@ -116,6 +120,7 @@ export function MonthlyCloseButton({
           <p role="status">締める内容を確認しています。</p>
         ) : preview ? (
           <div className="space-y-2">
+            {!preview.ended && <p className="text-warn">{targetMonth} 月は終わっていません</p>}
             <p>締め日 {formatDate(preview.target)}</p>
             <p>対象の仕訳 {preview.count.toLocaleString("ja-JP")} 件が読み取り専用になります。</p>
             <p>

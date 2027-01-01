@@ -386,7 +386,7 @@ export function unifiedCsvIssues(slip: WithholdingSlip): string[] {
   if (!/^\d{6}$/.test(digitsOnly(slip.recipient.municipalityCode))) {
     issues.push("提出先市町村コード（6 桁）");
   }
-  if (slip.payer.address.trim() === "") issues.push("会社の所在地（設定 › 事業所）");
+  if (slip.payer.address.trim() === "") issues.push("会社の所在地（設定 › 会社情報）");
   const relatives = [slip.spousePerson, ...slip.dependentPersons, ...slip.minorPersons];
   if (relatives.some((person) => person !== null && person.name.trim() === "")) {
     issues.push("配偶者・扶養親族の氏名");

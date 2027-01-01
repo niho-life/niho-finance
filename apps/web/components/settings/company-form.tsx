@@ -1,6 +1,5 @@
 "use client";
 
-import { DEFAULT_BRAND_NAME } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useId } from "react";
 import { Button } from "@/components/ui/button";
@@ -8,7 +7,7 @@ import { describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action-types";
 import { formatDate } from "@/lib/format";
-import { useFormSubmit } from "./inline";
+import { useSettingsForm } from "@/components/settings/settings-form";
 
 export interface CompanyFormValues {
   name: string;
@@ -34,7 +33,7 @@ const PERIOD_HELP = (
 );
 
 /**
- * 事業所 (setup Step 1 and 設定 › 事業所). Once a fiscal year exists the founding date and 決算月 are
+ * 会社情報 (setup Step 1 and 設定 › 会社情報). Once a fiscal year exists the founding date and 決算月 are
  * read-only here and change with its period (設定 › 会計期間): the periods were derived from them.
  */
 export function CompanyForm({
@@ -43,6 +42,7 @@ export function CompanyForm({
   accounting = true,
   action,
   initial,
+  buildingName,
   locked,
   allowFoundingEdit,
   submitLabel,
@@ -55,6 +55,7 @@ export function CompanyForm({
   accounting?: boolean;
   action: (previous: ActionResult | null, formData: FormData) => Promise<ActionResult>;
   initial: CompanyFormValues;
+  buildingName?: string;
   locked: boolean;
   allowFoundingEdit?: boolean;
   submitLabel: string;
@@ -65,17 +66,24 @@ export function CompanyForm({
 }) {
   const id = useId();
   const toast = useToast();
-  const { onSubmit, pending, error } = useFormSubmit((formData) => action(null, formData), {
-    reset: false,
-    onSuccess: () => {
-      if (savedMessage) toast(savedMessage);
+  const shown = JSON.stringify({ ...initial, buildingName });
+  const { props, pending, error, dirty } = useSettingsForm(
+    (formData) => {
+      formData.set("shown", shown);
+      return action(null, formData);
     },
-  });
+    {
+      formKey: shown,
+      onSuccess: () => {
+        if (savedMessage) toast(savedMessage);
+      },
+    },
+  );
   const fieldError = (name: string) => error?.fieldErrors[name];
   const field = (name: keyof CompanyFormValues) => `${id}-${name}`;
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+    <form key={shown} {...props} noValidate className="flex flex-col gap-5">
       <div className="grid gap-4 md:grid-cols-2">
         <FormField label="商号" htmlFor={field("name")} required error={fieldError("name")}>
           <Input
@@ -117,6 +125,21 @@ export function CompanyForm({
           />
         </FormField>
 
+        {buildingName !== undefined && (
+          <FormField
+            label="建物名・部署名"
+            htmlFor={id + "-buildingName"}
+            error={fieldError("buildingName")}
+            help="見積書・請求書・納品書で住所の次の行に表示します"
+          >
+            <Input
+              id={id + "-buildingName"}
+              name="buildingName"
+              defaultValue={buildingName}
+              maxLength={100}
+            />
+          </FormField>
+        )}
         {locked ? (
           <>
             {allowFoundingEdit ? (
@@ -219,10 +242,10 @@ export function CompanyForm({
         )}
 
         {chooseBooks && (
-          <FormField label="帳簿" htmlFor={id + "-books"}>
+          <FormField label="帳簿の付け方" htmlFor={id + "-books"}>
             <Select id={id + "-books"} name="books">
-              <option value="niho">{DEFAULT_BRAND_NAME}</option>
-              <option value="external">別の会計ソフト</option>
+              <option value="niho">このアプリで付ける</option>
+              <option value="external">別の会計ソフトに仕訳を渡す</option>
             </Select>
           </FormField>
         )}
@@ -297,7 +320,7 @@ export function CompanyForm({
         </p>
       ) : null}
       <div className="flex justify-end">
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button type="submit" variant="primary" disabled={pending || (!!savedMessage && !dirty)}>
           {pending ? "保存中…" : submitLabel}
         </Button>
       </div>
