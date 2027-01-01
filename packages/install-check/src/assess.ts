@@ -111,29 +111,45 @@ function docker({ docker, composeMajor }: ServerReport): Decision {
   }
 }
 
-/** Attendance alone, measured with the image built on the same server (28 §3.2). A "4 GB" server reports about 3,900 MiB. */
-const MIN_MEMORY_MIB = 3700;
-const MIN_FREE_DISK_MIB = 10 * 1024;
+interface Need {
+  name: "メモリ" | "空き容量";
+  /** Runs the image that was delivered ready-made. */
+  use: { gb: number; mib: number };
+  /** Also builds the image on the same server. */
+  build: { gb: number; mib: number };
+}
 
-function capacity(
-  value: number | null,
-  name: "メモリ" | "空き容量",
-  gb: number,
-  minimum: number,
-): Decision {
+/** Attendance alone, measured (28 §3.2). The OS keeps a part: a "2 GB" server reports about 1,900 MiB. */
+const MEMORY: Need = {
+  name: "メモリ",
+  use: { gb: 2, mib: 1800 },
+  build: { gb: 4, mib: 3700 },
+};
+const FREE_DISK: Need = {
+  name: "空き容量",
+  use: { gb: 8, mib: 8 * 1024 },
+  build: { gb: 10, mib: 10 * 1024 },
+};
+
+function capacity(value: number | null, { name, use, build }: Need): Decision {
   if (value === null)
     return decision(
       "unknown",
       "確認できませんでした。",
       "server",
-      name + "が " + gb + " GB 以上あるか確かめる",
+      `${name}が ${use.gb} GB 以上（サーバーで作り直すなら ${build.gb} GB 以上）あるか確かめる`,
     );
-  if (value < minimum)
+  if (value < use.mib)
     return decision(
       "unknown",
       "足りない可能性があります。",
       "server",
-      name + "を " + gb + " GB 以上にする",
+      `${name}を ${use.gb} GB 以上（サーバーで作り直すなら ${build.gb} GB 以上）にする`,
+    );
+  if (value < build.mib)
+    return decision(
+      "ready",
+      `作成済みのイメージを入れるなら足りる見込みです。サーバーで作り直すなら ${build.gb} GB 以上が要ります。`,
     );
   return decision("ready", "足りる見込みです。");
 }
@@ -160,12 +176,8 @@ function serverFindings(report: ServerReport, signIn: Answers["signIn"]): Findin
           ),
     ),
     finding("docker", "Docker", docker(report)),
-    finding("memoryMiB", "メモリ", capacity(report.memoryMiB, "メモリ", 4, MIN_MEMORY_MIB)),
-    finding(
-      "freeDiskMiB",
-      "空き容量",
-      capacity(report.freeDiskMiB, "空き容量", 10, MIN_FREE_DISK_MIB),
-    ),
+    finding("memoryMiB", "メモリ", capacity(report.memoryMiB, MEMORY)),
+    finding("freeDiskMiB", "空き容量", capacity(report.freeDiskMiB, FREE_DISK)),
     finding(
       "clock",
       "時計",
