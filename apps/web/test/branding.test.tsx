@@ -107,6 +107,7 @@ describe("表示", () => {
     expect(html).toContain("NIHO finance");
   });
   it("画像を検査し、PNG で配る", async () => {
+    expect(await normalizeBrandLogo(new File([], "undefined"))).toBeUndefined();
     const image = sharp({ create: { width: 12, height: 10, channels: 3, background: "blue" } });
     for (const format of ["png", "jpeg", "webp"] as const) {
       const data = await image.clone().toFormat(format).toBuffer();
@@ -121,8 +122,14 @@ describe("表示", () => {
       expect(response.headers.get("cache-control")).toContain("immutable");
       expect((await GET(new Request("https://example.test/branding/logo?v=old"))).status).toBe(404);
     }
-    const wide = await image.resize(1025, 1).png().toBuffer();
-    for (const bytes of ["<svg/>", new Uint8Array(wide), new Uint8Array(200 * 1024 + 1)]) {
+    const wide = await image.resize(3000, 1500, { fit: "fill" }).png().toBuffer();
+    const kept = await normalizeBrandLogo(new File([new Uint8Array(wide)], "logo.png"));
+    expect(await sharp(Buffer.from(kept!, "base64")).metadata()).toMatchObject({
+      width: 512,
+      height: 256,
+    });
+    const cut = new Uint8Array(wide.subarray(0, wide.length / 2));
+    for (const bytes of ["<svg/>", cut, new Uint8Array(10 * 1024 * 1024 + 1)]) {
       await expect(normalizeBrandLogo(new File([bytes], "logo.png"))).rejects.toThrow();
     }
   });
