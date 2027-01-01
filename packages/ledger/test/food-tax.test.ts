@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BOOK_ONLY_PURCHASES,
+  copiedDocumentLines,
   differsOnlyInFoodRate,
   entryTemplateOn,
   EXPENSE_TAX_RATES,
@@ -266,5 +267,44 @@ describe("templates and payables on a date", () => {
     expect(tax("2027-04-01")).toBe("purchase_1r_ni");
     expect(tax("2027-04-01", 8)).toBe("purchase_8r_ni");
     expect(tax("2027-04-01", null, "5420")).toBe("purchase_8r_ni");
+  });
+});
+
+describe("copiedDocumentLines", () => {
+  const codes = (
+    to: { issueDate: string; revenueDate?: string },
+    from: { issueDate: string; revenueDate?: string },
+    lines: [date: string, code: string][],
+  ) =>
+    copiedDocumentLines(
+      lines.map(([date, taxCategoryCode]) => ({ date, taxCategoryCode })),
+      { to, from },
+    ).map((line) => line.taxCategoryCode);
+  const march = { issueDate: "2027-03-20" };
+  const april = { issueDate: "2027-04-05" };
+
+  it("reads the 8% of a quote of March as 1% in an invoice of April, except a line of March", () => {
+    expect(
+      codes(april, march, [
+        ["", "sales_8r"],
+        ["2027-03-31", "sales_8r"],
+        ["", "sales_10"],
+        ["", ""],
+      ]),
+    ).toEqual(["sales_1r", "sales_8r", "sales_10", ""]);
+  });
+
+  it("takes 計上日 before 発行日 on both sides", () => {
+    expect(codes({ ...april, revenueDate: "2027-03-31" }, march, [["", "sales_8r"]])).toEqual([
+      "sales_8r",
+    ]);
+    expect(codes(april, { ...april, revenueDate: "2027-03-31" }, [["", "sales_8r"]])).toEqual([
+      "sales_1r",
+    ]);
+  });
+
+  it("keeps the 8% of a document of April, and reads 1% as 8% after the period", () => {
+    expect(codes({ issueDate: "2027-05-01" }, april, [["", "sales_8r"]])).toEqual(["sales_8r"]);
+    expect(codes({ issueDate: "2029-04-01" }, april, [["", "sales_1r"]])).toEqual(["sales_8r"]);
   });
 });

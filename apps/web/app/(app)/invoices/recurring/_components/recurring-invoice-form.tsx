@@ -18,6 +18,7 @@ import {
   recurringInvoiceDueDate,
   recurringInvoiceDueRuleProblem,
   TARGET_MONTH_PLACEHOLDER,
+  taxCategoryCodeOn,
   type CalendarDate,
   type RecurringInvoiceFrequency,
   type RecurringInvoiceSchedule,
@@ -190,7 +191,15 @@ export function RecurringInvoiceForm({
   const rounding =
     options.partners.find((p) => p.id === draft.partnerId)?.invoiceRounding ??
     options.billing?.invoiceRounding;
-  const { parsed, totals, ruleProblems } = draftLineTotals(draft.lines, {
+  // As the draft of that date has them once the template is saved today (18 §14.4).
+  const linesOnDate = draft.lines.map((line) => ({
+    ...line,
+    taxCategoryCode: taxCategoryCodeOn(line.taxCategoryCode, {
+      date: totalsDate ?? "",
+      origin: today,
+    }),
+  }));
+  const { parsed, totals, ruleProblems } = draftLineTotals(linesOnDate, {
     pricesIncludeTax: draft.pricesIncludeTax,
     date: totalsDate,
     rounding,
@@ -544,6 +553,7 @@ export function RecurringInvoiceForm({
         parsed={parsed}
         rounding={rounding}
         taxCategories={options.taxCategories}
+        taxDate={totalsDate ?? ""}
         pricesIncludeTax={draft.pricesIncludeTax}
         withDate={false}
         fieldError={fieldError}

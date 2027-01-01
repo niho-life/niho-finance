@@ -702,6 +702,7 @@ export function InvoiceForm({
             parsed={parsed}
             rounding={rounding}
             taxCategories={options.taxCategories}
+            taxDate={date}
             pricesIncludeTax={draft.pricesIncludeTax}
             withDate
             compact

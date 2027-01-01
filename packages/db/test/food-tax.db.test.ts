@@ -1,21 +1,39 @@
 import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
+  createRecurringInvoice,
+  createRecurringInvoiceDraft,
   createRecurringItem,
   createUser,
+  documentFoodRate,
   expensePostingTaxes,
   expenseReportLines,
+  getReceiptPdfDataById,
+  getRecurringInvoiceDetail,
+  issueSaleReceipt,
   listExpenseItems,
+  loadActionCenter,
+  loadExpenseReadings,
+  loadInvoiceDraftInput,
+  loadRecurringInvoiceFormOptions,
   loadStoredEntry,
   newId,
+  pauseRecurringInvoice,
   postRecurringOccurrence,
   postSimpleEntry,
   postVoucherEntry,
   previewVoucherCopyTax,
+  registerDocument,
+  resumeRecurringInvoice,
+  runRecurringInvoiceAutomation,
   saveExpenseItem,
   saveExpenseReport,
+  setDocumentApprovalTypes,
   toDbDate,
+  updateRecurringInvoice,
   voidJournalEntryWithOpenDate,
+  type RecurringInvoiceInput,
   type SimpleEntryFormInput,
   type VoucherLineFormInput,
 } from "../src";
@@ -337,5 +355,280 @@ describe.skipIf(!hasTestDatabase)("飲食料品の税率 1%", () => {
         "purchase_1r_ni",
         "purchase_1r",
       ]);
+    }));
+
+  async function customer(tx: Prisma.TransactionClient) {
+    const { id } = await tx.partner.create({
+      data: { id: newId(), name: "架空の食堂", kind: "customer" },
+    });
+    return id;
+  }
+  const noDelivery = () => Promise.resolve(null);
+
+  it("issues a receipt of a 1% sale as 軽減税率 with its own tax", () =>
+    inBook(EXCLUSIVE, async (tx, refs) => {
+      const wallet = await tx.wallet.findFirstOrThrow({
+        where: { kind: "bank", importer: null, isActive: true },
+      });
+      const receiptOf = async (taxCategoryCode: string, amount: string) => {
+        const entry = await postSimpleEntry(
+          tx,
+          {
+            type: "income",
+            timing: "settled",
+            counterpart: `wallet:${wallet.id}`,
+            entryDate: "2027-04-01",
+            description: "架空の弁当の売上",
+            amount,
+            taxCategoryCode,
+            accountId: refs.account("4040"),
+            segmentId: refs.segment("corporate"),
+          },
+          { actor },
+        );
+        const today = "2027-04-02";
+        const receipt = await issueSaleReceipt(
+          tx,
+          entry.id,
+          { issueDate: today },
+          { actor, today },
+        );
+        return getReceiptPdfDataById(tx, receipt.id);
+      };
+      expect(await receiptOf("sales_1r", "10100")).toMatchObject({
+        amountExclusive: 10_000n,
+        taxTotal: 100n,
+        rates: [
+          {
+            taxCategoryCode: "sales_1r",
+            ratePercent: 1,
+            reduced: true,
+            taxable: true,
+            taxAmount: 100n,
+            label: "1%（軽減）",
+          },
+        ],
+      });
+      expect(await receiptOf("sales_1r", "50")).toMatchObject({
+        rates: [{ ratePercent: 1, taxable: true, amountInclusive: 50n, taxAmount: 0n }],
+      });
+      expect(await receiptOf("sales_out", "50")).toMatchObject({
+        rates: [{ taxable: false, reduced: false, label: "不課税" }],
+      });
+    }));
+
+  it("stops an 8% 定期請求 saved in March at a draft of 1%, until it is saved again", () =>
+    inBook(EXCLUSIVE, async (tx) => {
+      const partnerId = await customer(tx);
+      await setDocumentApprovalTypes(tx, [], actor);
+      const template = (taxCategoryCode: string): RecurringInvoiceInput => ({
+        name: `架空の弁当 ${taxCategoryCode}`,
+        partnerId,
+        title: "架空の弁当",
+        pricesIncludeTax: false,
+        note: "",
+        revenueAccountId: "",
+        segmentId: "",
+        lines: [{ name: "弁当", quantity: "1", unit: "式", unitPrice: "10000", taxCategoryCode }],
+        automation: "issue",
+        frequency: "monthly",
+        issueDay: "10",
+        targetMonthOffset: "0",
+        dueMonths: "1",
+        dueDay: "31",
+        startDate: "2027-03-01",
+        endDate: "",
+      });
+      // 自動処理 needs a user who may issue.
+      const owner = "owner@example.com";
+      const create = async (code: string, today: CalendarDate) =>
+        (await createRecurringInvoice(tx, template(code), { actor: owner, today })).id;
+      const runOn = async (id: string, date: CalendarDate) => {
+        await runRecurringInvoiceAutomation(tx, date, noDelivery);
+        const run = await tx.recurringInvoiceRun.findUniqueOrThrow({
+          where: { recurringInvoiceId_date: { recurringInvoiceId: id, date: toDbDate(date) } },
+          include: { invoice: true },
+        });
+        const lines = run.invoice?.lines as { taxCategoryCode: string }[];
+        return { ...run, codes: lines.map((line) => line.taxCategoryCode) };
+      };
+      const food = await create("sales_8r", "2027-03-05");
+      const plain = await create("sales_10", "2027-03-05");
+      const reason = "飲食料品の税率が変わりました。下書きを確かめて発行してください";
+
+      expect(await runOn(food, "2027-03-10")).toMatchObject({ reason: null, codes: ["sales_8r"] });
+      const next = await getRecurringInvoiceDetail(tx, food, { today: "2027-04-02" });
+      expect(next?.totals?.total).toBe(10_100n);
+      expect(next?.lines[0]).toMatchObject({ taxCategoryCode: "sales_1r", reduced: true });
+
+      const stopped = await runOn(food, "2027-04-10");
+      expect(stopped).toMatchObject({
+        stage: "draft",
+        reason,
+        codes: ["sales_1r"],
+        invoice: { status: "draft", total: 10_100n },
+      });
+      await runRecurringInvoiceAutomation(tx, "2027-04-11", noDelivery);
+      expect(await tx.invoice.findUnique({ where: { id: stopped.invoiceId! } })).toMatchObject({
+        status: "draft",
+      });
+      const { items } = await loadActionCenter(tx, "2027-04-11");
+      expect(items.filter((row) => row.key === `invoice:${stopped.invoiceId}`)).toMatchObject([
+        { status: "自動の請求を確認", detail: reason },
+      ]);
+      expect(await runOn(plain, "2027-04-10")).toMatchObject({
+        reason: null,
+        invoice: { status: "issued" },
+      });
+
+      // The same template saved again in April means its 8%.
+      await updateRecurringInvoice(tx, food, template("sales_8r"), {
+        actor: owner,
+        today: "2027-04-12",
+      });
+      expect(await runOn(food, "2027-05-10")).toMatchObject({
+        reason: null,
+        codes: ["sales_8r"],
+        invoice: { status: "issued", total: 10_800n },
+      });
+    }));
+
+  it("makes a 定期請求's draft by hand at 1%, and starts its form and a copy's from 1%", () =>
+    inBook(EXCLUSIVE, async (tx) => {
+      const partnerId = await customer(tx);
+      const line = {
+        name: "弁当",
+        quantity: "1",
+        unit: "式",
+        unitPrice: "10000",
+        taxCategoryCode: "sales_8r",
+      };
+      const { id } = await createRecurringInvoice(
+        tx,
+        {
+          name: "架空の弁当",
+          partnerId,
+          title: "",
+          pricesIncludeTax: false,
+          note: "",
+          revenueAccountId: "",
+          segmentId: "",
+          lines: [line],
+          frequency: "monthly",
+          issueDay: "10",
+          targetMonthOffset: "0",
+          dueMonths: "1",
+          dueDay: "31",
+          startDate: "2027-03-01",
+          endDate: "",
+        },
+        { actor, today: "2027-03-05" },
+      );
+      // 停止 and 再開 do not save the lines again.
+      await pauseRecurringInvoice(tx, id, { actor });
+      await resumeRecurringInvoice(tx, id, { actor });
+      const { invoice: draft } = await createRecurringInvoiceDraft(
+        tx,
+        { recurringInvoiceId: id, month: "2027-04" },
+        { actor, today: "2027-04-10" },
+      );
+      expect((await loadInvoiceDraftInput(tx, draft.id))?.values.lines).toMatchObject([
+        { taxCategoryCode: "sales_1r" },
+      ]);
+      const { invoice: march } = await createRecurringInvoiceDraft(
+        tx,
+        { recurringInvoiceId: id, month: "2027-03" },
+        { actor, today: "2027-03-10" },
+      );
+      for (const from of [{ id }, { from: march.id }]) {
+        for (const [today, code] of [
+          ["2027-03-31", "sales_8r"],
+          ["2027-04-01", "sales_1r"],
+        ] as const) {
+          const form = await loadRecurringInvoiceFormOptions(tx, { today, ...from });
+          expect(form?.values.lines.map((row) => row.taxCategoryCode)).toEqual([code]);
+        }
+      }
+    }));
+
+  it("offers the 1% read from a receipt to an expense report, and its rate to the forms", () =>
+    inBook(EXCLUSIVE, async (tx) => {
+      const owner = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+      const claimant = { id: owner.id, email: owner.email, role: "owner" as const };
+      const readingOf = async (rates: [number, string][]) => {
+        const total = rates.reduce((sum, [, amount]) => sum + BigInt(amount), 0n).toString();
+        const { document } = await registerDocument(
+          tx,
+          {
+            kind: "receipt",
+            source: "upload",
+            mime: "image/jpeg",
+            storageKey: `documents/${newId()}.jpg`,
+            byteSize: 10,
+            sha256: randomBytes(32).toString("hex"),
+            originalName: "架空.jpg",
+          },
+          { actor: owner.email, expenseUploaderId: owner.id, staging: "staged" },
+        );
+        const { extraction } = await tx.document.update({
+          where: { id: document.id },
+          data: {
+            extraction: {
+              version: 1,
+              status: "proposed",
+              provider: "recorded",
+              model: "recorded",
+              readAt: "2027-04-02T00:00:00.000Z",
+              reading: {
+                documentType: "receipt",
+                legible: true,
+                issuerName: "架空の店",
+                registrationNumber: null,
+                registrationNumberAsPrinted: null,
+                transactionDate: "2027-04-01",
+                transactionDateAsPrinted: null,
+                currency: "JPY",
+                totalAmount: total,
+                rates: rates.map(([ratePercent, amount]) => ({
+                  ratePercent,
+                  amount,
+                  taxIncluded: true,
+                  taxAmount: null,
+                  inclusiveAmount: amount,
+                })),
+                description: null,
+              },
+              issues: [],
+            },
+          },
+        });
+        const [fields] = await loadExpenseReadings(tx, [document.id], claimant);
+        return {
+          rates: fields && "rates" in fields ? fields.rates : null,
+          food: documentFoodRate(extraction),
+        };
+      };
+      expect(
+        await readingOf([
+          [10, "1100"],
+          [8, "1080"],
+          [1, "1010"],
+        ]),
+      ).toEqual({
+        rates: [
+          { rate: 10, amount: "1100" },
+          { rate: 8, amount: "1080" },
+          { rate: 1, amount: "1010" },
+        ],
+        food: null,
+      });
+      expect(
+        await readingOf([
+          [10, "1100"],
+          [1, "1010"],
+        ]),
+      ).toMatchObject({ rates: [{ rate: 10 }, { rate: 1 }], food: 1 });
+      expect((await readingOf([[8, "1080"]])).food).toBe(8);
+      expect((await readingOf([[10, "1100"]])).food).toBeNull();
     }));
 });

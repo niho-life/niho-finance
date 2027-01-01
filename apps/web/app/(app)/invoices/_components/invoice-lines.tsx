@@ -4,6 +4,7 @@ import type { InvoiceFormOptions } from "@niho-finance/db";
 import {
   invoiceRateLabel,
   lineAmount,
+  offersTaxCategory,
   type InvoiceLineAmountInput,
   type InvoiceTotals,
   type InvoiceRounding,
@@ -64,6 +65,7 @@ export function InvoiceLinesEditor({
   onLinesChange,
   parsed,
   taxCategories,
+  taxDate,
   rounding,
   pricesIncludeTax,
   withDate,
@@ -81,6 +83,8 @@ export function InvoiceLinesEditor({
   parsed: readonly (InvoiceLineAmountInput | null)[];
   rounding?: InvoiceRounding;
   taxCategories: InvoiceFormOptions["taxCategories"];
+  /** The date whose tax rules apply: 1% is a choice from 2027-04-01 (02 §3). */
+  taxDate: string;
   pricesIncludeTax: boolean;
   /** A document's lines have a date (取引年月日); a template's do not. */
   withDate: boolean;
@@ -357,11 +361,15 @@ export function InvoiceLinesEditor({
                         changeLine(line.key, { taxCategoryCode: event.currentTarget.value })
                       }
                     >
-                      {taxCategories.map((category) => (
-                        <option key={category.code} value={category.code}>
-                          {category.isActive ? category.name : `${category.name}（無効）`}
-                        </option>
-                      ))}
+                      {taxCategories
+                        .filter(({ code }) =>
+                          offersTaxCategory(code, taxDate, line.taxCategoryCode),
+                        )
+                        .map((category) => (
+                          <option key={category.code} value={category.code}>
+                            {category.isActive ? category.name : `${category.name}（無効）`}
+                          </option>
+                        ))}
                     </select>
                     {errorText(taxProblem)}
                   </div>

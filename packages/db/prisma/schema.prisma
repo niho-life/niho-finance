@@ -1969,6 +1969,8 @@ model RecurringInvoice {
   /// The first due date 自動処理 may handle: the day of the last save or 再開
   automationFrom    DateTime?                 @map("automation_from") @db.Date
   configuredBy      String?                   @map("configured_by")
+  /// The day of the last save, not of 停止・再開: 8% and 1% of the lines are read from it (18 §14.4)
+  savedOn           DateTime                  @default(now()) @map("saved_on") @db.Date
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 

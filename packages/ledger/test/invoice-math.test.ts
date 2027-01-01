@@ -36,6 +36,7 @@ import {
   receiptDateProblem,
   receiptNumberPrefix,
   receiptStampNote,
+  SALES_TAX_CATEGORY_CHOICES,
   STANDARD_TAX_RATE_RULES,
   validateEntry,
   type AccountingMethod,
@@ -72,11 +73,16 @@ const FIXTURE_LINES: InvoiceLineAmountInput[] = [
 
 function totalsOf(
   lines: readonly InvoiceLineAmountInput[],
-  options: { pricesIncludeTax?: boolean; issueDate?: CalendarDate } = {},
+  options: {
+    pricesIncludeTax?: boolean;
+    issueDate?: CalendarDate;
+    revenueDate?: CalendarDate;
+  } = {},
 ): InvoiceTotals {
   return computeInvoiceTotals(lines, {
     pricesIncludeTax: options.pricesIncludeTax ?? false,
     issueDate: options.issueDate ?? ISSUE_DATE,
+    revenueDate: options.revenueDate,
     taxRules: STANDARD_TAX_RATE_RULES,
   });
 }
@@ -175,6 +181,53 @@ describe("totals per tax rate (one rounding per rate)", () => {
     expect(ten?.amountInclusive).toBe(111_001n);
     expect(eight).toMatchObject({ subtotal: 1_080n, taxAmount: 80n, amountExclusive: 1_000n });
     expect(totals.total).toBe(112_081n);
+  });
+
+  it("totals 10%, 8% and 1% side by side, each rounded once", () => {
+    const lines = ["sales_10", "sales_8r", "sales_1r", "sales_1r"].map((taxCategoryCode) => ({
+      quantity: 100n,
+      unitPrice: 1_055n,
+      taxCategoryCode,
+    }));
+    const figures = (pricesIncludeTax: boolean) =>
+      totalsOf(lines, { pricesIncludeTax, issueDate: "2027-04-01" }).rates.map((rate) => [
+        invoiceRateLabel(rate),
+        rate.amountExclusive,
+        rate.taxAmount,
+        rate.amountInclusive,
+      ]);
+    expect(figures(false)).toEqual([
+      ["10%", 1_055n, 105n, 1_160n],
+      ["8%（軽減）", 1_055n, 84n, 1_139n],
+      ["1%（軽減）", 2_110n, 21n, 2_131n],
+    ]);
+    expect(figures(true)).toEqual([
+      ["10%", 960n, 95n, 1_055n],
+      ["8%（軽減）", 977n, 78n, 1_055n],
+      ["1%（軽減）", 2_090n, 20n, 2_110n],
+    ]);
+  });
+
+  it("keeps a 1% tax of 0 yen, and refuses 1% booked before 2027-04-01", () => {
+    const lines = [{ quantity: 100n, unitPrice: 99n, taxCategoryCode: "sales_1r" }];
+    const totals = totalsOf(lines, { issueDate: "2027-04-01" });
+    expect(totals.rates).toMatchObject([{ reduced: true, taxable: true, taxAmount: 0n }]);
+    expect(totals.total).toBe(99n);
+    // 計上日 decides, not 発行日.
+    expect(() => totalsOf(lines, { issueDate: "2027-04-01", revenueDate: "2027-03-31" })).toThrow(
+      "2027/04/01 から使えます",
+    );
+  });
+
+  it("names every category of a line for the short choices", () => {
+    expect(SALES_TAX_CATEGORY_CHOICES.map(({ label }) => label)).toEqual([
+      "10%",
+      "8%（軽減）",
+      "1%（軽減）",
+      "非課税",
+      "不課税",
+      "輸出免税",
+    ]);
   });
 
   it("keeps the categories outside the tax apart, at 0%", () => {

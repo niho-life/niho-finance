@@ -50,6 +50,23 @@ describe.skipIf(!hasTestDatabase)("CSV document drafts", () => {
     });
   });
 
+  it("reads 1% however the sheet names it, from its first day", async () => {
+    const named = (label: string, date: string) =>
+      Buffer.from(
+        fixture
+          .toString("utf8")
+          .replace("8%（軽減）", label)
+          .replace("架空納品,2026-12-16", `架空納品,${date}`),
+      );
+    for (const label of ["1%", "1%（軽減）", "1%(飲食料品)"]) {
+      const preview = await previewDocumentCsv(db, "invoice", named(label, "2027-04-01"));
+      expect(preview.errors).toEqual([]);
+      expect(preview.groups[1]?.total).toBe("5050");
+    }
+    const early = await previewDocumentCsv(db, "invoice", named("1%", "2027-03-31"));
+    expect(early.errors).toHaveLength(1);
+  });
+
   it("reports the unknown partner's row without saving any draft", async () => {
     const data = Buffer.from(
       fixture.toString("utf8").replace("3,架空デザイン合同会社", "3,架空の未登録先"),
