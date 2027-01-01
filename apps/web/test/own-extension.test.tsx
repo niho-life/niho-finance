@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ownApi, OwnApiError } from "#finance/web";
 import { defineOwn, type Access, type Finance } from "#finance/server";
@@ -109,6 +109,35 @@ it("部品が落ちても他の部分が残る", async () => {
     await Promise.resolve();
   });
   expect(host.textContent).toBe("本体表示できませんでした再読み込みする");
+  expect(log).not.toHaveBeenCalled();
+  await act(async () => {
+    root.unmount();
+    await Promise.resolve();
+  });
+});
+it("本体が描き直しても、専用の画面の入力が残る", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const draw = (label: string) =>
+    act(async () => {
+      root.render(
+        <StrictMode>
+          <OwnView>
+            <input aria-label={label} />
+          </OwnView>
+        </StrictMode>,
+      );
+      await Promise.resolve();
+    });
+  await draw("前");
+  const input = host.querySelector("input")!;
+  input.value = "入力の途中";
+  await draw("後");
+  expect(host.querySelector("input")).toBe(input);
+  expect(input.getAttribute("aria-label")).toBe("後");
+  expect(host.querySelectorAll("input")).toHaveLength(1);
   expect(log).not.toHaveBeenCalled();
   await act(async () => {
     root.unmount();

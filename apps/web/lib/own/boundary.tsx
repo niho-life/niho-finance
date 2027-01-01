@@ -1,6 +1,6 @@
 "use client";
 import { lazy, Suspense, Component, useRef, useEffect, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { Button } from "@/components/ui/button";
 
 import type { PageProps, CardProps } from "./web";
@@ -23,18 +23,28 @@ class Boundary extends Component<{ children: ReactNode }> {
 // A separate root keeps React's caught errors out of the host's logger and skips server rendering.
 export function OwnView({ children }: { children: ReactNode }) {
   const host = useRef<HTMLDivElement>(null);
+  const root = useRef<Root>(null);
   useEffect(() => {
-    const root = createRoot(host.current!, {
+    // A container takes one root, and effects can run again on the same host.
+    const container = document.createElement("div");
+    host.current!.append(container);
+    const mounted = createRoot(container, {
       onCaughtError: () => {},
       onUncaughtError: () => {},
       onRecoverableError: () => {},
     });
-    root.render(
+    root.current = mounted;
+    return () => {
+      container.remove();
+      queueMicrotask(() => mounted.unmount());
+    };
+  }, []);
+  useEffect(() => {
+    root.current!.render(
       <Boundary>
         <Suspense fallback={null}>{children}</Suspense>
       </Boundary>,
     );
-    return () => queueMicrotask(() => root.unmount());
   }, [children]);
   return <div ref={host} />;
 }
