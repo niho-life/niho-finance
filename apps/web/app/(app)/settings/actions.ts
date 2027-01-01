@@ -1,6 +1,5 @@
 "use server";
 
-import { normalizeBrandLogo } from "@/lib/branding";
 import { requireBooks } from "@/lib/books-guard";
 import {
   closeFiscalYearThrough,
@@ -24,8 +23,6 @@ import {
   saveFiscalYearInvoiceRegistration,
   savePreBookTax,
   saveLocalTax,
-  saveBranding,
-  DEFAULT_BRAND_COLOR,
   setMemoTagActive,
   setPartnerActive,
   setSegmentActive,
@@ -88,25 +85,6 @@ async function write<T, R>(
 const nothing = () => null;
 
 // 事業所 ---------------------------------------------------------------------
-
-export async function saveBrandingAction(form: FormData): Promise<ActionResult> {
-  const denied = await authorizeAction("owner");
-  if (denied) return denied;
-  return write(async () => {
-    const reset = form.get("reset") === "yes";
-    await saveBranding(
-      prisma(),
-      reset
-        ? { brandName: "", brandColor: DEFAULT_BRAND_COLOR, brandLogo: null }
-        : {
-            brandName: form.get("brandName"),
-            brandColor: form.get("brandColor"),
-            brandLogo: await normalizeBrandLogo(form.get("brandLogo")),
-          },
-      await by(),
-    );
-  }, nothing);
-}
 
 export async function saveExternalTax(form: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("owner");

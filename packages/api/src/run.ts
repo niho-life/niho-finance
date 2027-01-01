@@ -97,9 +97,11 @@ export async function runUserOperation(
 }
 
 async function execute(...call: Parameters<typeof perform>): Promise<OperationResult> {
-  const [, { visibleOutput }, { scopes }] = call;
+  const [, operation, { scopes }] = call;
   const result = await perform(...call);
-  return visibleOutput ? { ...result, body: visibleOutput(result.body, scopes) } : result;
+  return operation.visibleOutput
+    ? { ...result, body: operation.visibleOutput(result.body, scopes) }
+    : result;
 }
 
 async function perform(

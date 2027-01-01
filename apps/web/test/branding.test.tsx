@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import sharp from "sharp";
 import { brandingInput, brandColors, DEFAULT_BRAND_NAME, logoHash } from "@niho-finance/db";
-import { normalizeBrandLogo } from "@/lib/branding";
+import { normalizeBrandLogo } from "@/lib/brand-logo";
 import { renderPolicyBlocks } from "@/lib/documents/policy";
 import { generateMetadata } from "@/app/layout";
 import SetupLayout from "@/app/setup/layout";

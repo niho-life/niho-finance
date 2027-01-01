@@ -6,7 +6,7 @@ import { FormField, Input } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors } from "@/lib/action-types";
 import { BrandMark } from "@/components/app-shell/brand-mark";
-import { saveBrandingAction } from "../actions";
+import { saveBrandingAction } from "./branding-actions";
 
 export function BrandingForm({
   initial,

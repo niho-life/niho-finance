@@ -30,6 +30,7 @@ apps/web/features/index.ts
 apps/web/features/workforce-nav.ts
 apps/web/lib/action-center-view.ts
 apps/web/lib/action-result.ts
+apps/web/lib/action-types.ts
 apps/web/lib/actions.ts
 apps/web/lib/actor.ts
 apps/web/lib/authz.ts
@@ -44,6 +45,7 @@ apps/web/lib/log.ts
 apps/web/lib/mail/index.ts
 apps/web/lib/mail/smtp.ts
 apps/web/lib/niho-app/visibility.tsx
+apps/web/lib/own/problem.ts
 apps/web/lib/pdf/download.ts
 apps/web/lib/pdf/font.ts
 apps/web/lib/pdf/render.ts
@@ -55,6 +57,7 @@ apps/web/lib/sign-in/config.ts
 apps/web/lib/sign-in/next.ts
 apps/web/lib/sign-in/session.ts
 apps/web/lib/timestamp/config.ts
+packages/api/src/errors.ts
 packages/api/src/resources.ts
 packages/db/src/action-center.ts
 packages/db/src/attendance-closing.ts
@@ -64,6 +67,7 @@ packages/db/src/audit-labels.ts
 packages/db/src/audit-redaction.ts
 packages/db/src/audit.ts
 packages/db/src/backup.ts
+packages/db/src/branding.ts
 packages/db/src/calendar-visibility.ts
 packages/db/src/changes.ts
 packages/db/src/chat-transport.ts
@@ -86,6 +90,7 @@ packages/db/src/errors.ts
 packages/db/src/expense-approver.ts
 packages/db/src/expense-report-history.ts
 packages/db/src/export-log.ts
+packages/db/src/external-references.ts
 packages/db/src/features/external-api.ts
 packages/db/src/features/index.ts
 packages/db/src/ids.ts
@@ -105,6 +110,7 @@ packages/db/src/user-schemas.ts
 packages/db/src/users.ts
 packages/db/src/workdays.ts
 packages/db/src/year-end-labels.ts
+packages/ledger/src/brand.ts
 packages/ledger/src/chart-template.ts
 packages/ledger/src/corporate-tax.ts
 packages/ledger/src/csv-content.ts

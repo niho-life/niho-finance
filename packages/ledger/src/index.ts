@@ -1,4 +1,4 @@
-export const DEFAULT_BRAND_NAME = "NIHO finance";
+export * from "./brand";
 export * from "./money";
 export * from "./date";
 export * from "./types";
