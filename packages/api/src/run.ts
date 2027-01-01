@@ -31,15 +31,15 @@ export interface OperationResult {
 
 /**
  * Runs an operation for an 連携先. What the company and the 連携先 allow now is checked before
- * anything else, also when the answer is one that was kept (27-platform §5.1).
+ * the input is read, also when the answer is one that was kept (27-platform §5.1).
  */
 export async function runOperation(
   db: Db,
   operation: Operation,
   { caller, readInput, idempotencyKey, now }: OperationCall,
 ): Promise<OperationResult> {
-  await authorize(db, operation, caller);
   await recordIntegrationKeyUse(db, caller, now);
+  await authorize(db, operation, caller);
 
   assertText(idempotencyKey, "Idempotency-Key");
   const raw = await readInput();

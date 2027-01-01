@@ -118,6 +118,8 @@ async function setNumber(tx: Tx, id: string, number: string | null, context: Ope
   const aliases = await tx.partner.findMany({ where: { mergedIntoId: id }, select: { id: true } });
   for (const alias of aliases) await setExternalId(tx, kindOf(context), alias.id, null, context);
   await setExternalId(tx, kindOf(context), id, number, context);
+  // The number is part of what the API returns: `updatedFrom` must find the change.
+  await tx.partner.update({ where: { id }, data: { updatedAt: new Date() } });
 }
 
 const list = defineOperation({
