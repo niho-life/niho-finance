@@ -116,8 +116,10 @@ export function calculateSimplifiedConsumption(
     unclassified.length > 0 ||
     amounts.some((row) => TAX_RATE_KEYS.some((rate) => classes[row.key][rate] < 0n));
   const candidates: { name: string; credit: RateAmounts }[] = [];
+  // Negative when the returns exceed the sales: 付表4-3 ④Y is not cut to 0, so that ⑤Y cancels out.
+  const foodCredit = output.food - returnTax.food;
   const makeCredit = (calculate: (rate: TaxRateKey) => bigint) =>
-    ratesOf((rate) => (rate === "food" ? netByRate.food : calculate(rate)));
+    ratesOf((rate) => (rate === "food" ? foodCredit : calculate(rate)));
   const classTax = (key: SimplifiedTaxClass, rate: TaxRateKey) =>
     nationalTax(classes[key][rate], rate);
   if (!unavailable) {

@@ -156,6 +156,30 @@ describe("消費税の申告書への転記", () => {
     expect(report.figures.total).toBe(200_000n);
   });
 
+  it("cancels the returns of 1% that exceed its sales in 簡易課税 (17 §13.2)", () => {
+    const returned = entry({
+      ...inYear,
+      id: "food-return",
+      no: 6,
+      description: "架空の飲食料品の返品",
+      lines: [
+        { side: "debit", account: "4010", amount: 10_000n, tax: "sales_1r", taxAmount: 100n },
+        { side: "debit", account: "2310", amount: 100n },
+        { side: "credit", account: "1100", amount: 10_100n, sub: "bank" },
+      ],
+    });
+    const source = withSource({
+      fiscalYears: [FY1, { ...FY2, consumptionTax: "simplified" }],
+      entries: [returned],
+    });
+    const report = buildConsumptionFiling(source, FY2.id, filingInputs, null, 0n)!;
+    expect(valueIn(report, "consumption-rates", "⑤Y")).toBe(78n);
+    expect(valueIn(report, "consumption-rates", "④Y")).toBe(-78n);
+    expect(report.figures).toMatchObject({ national: 0n, local: 0n, total: 0n });
+    const estimate = buildConsumptionTaxSummary(source, FY2.id, undefined, filingInputs).simplified;
+    expect(estimate.rows.find((row) => row.key === "payable")?.total).toBe(0n);
+  });
+
   it("fills the 0.78% column and agrees with the books in a year of 1%, 8% and 10%", () => {
     const food = entry({
       ...inYear,
