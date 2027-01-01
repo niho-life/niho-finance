@@ -1,6 +1,6 @@
 // Requires features: books expenses payroll
 import type { CalendarDate } from "@niho-finance/ledger";
-import { assert, describe, expect, it, vi } from "vitest";
+import { afterAll, assert, describe, expect, it, vi } from "vitest";
 import {
   cancelPayable,
   cancelPayablePayment,
@@ -211,6 +211,7 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
         }
       }
     }));
+  afterAll(() => setExternalApi(testPrisma(), false));
   it("同じキーの同時送信は先方の番号が確定しても同じ成功応答になる", async () => {
     const db = testPrisma();
     await setExternalApi(db, true);

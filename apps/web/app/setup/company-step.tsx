@@ -1,4 +1,9 @@
-import { getCompany, listFiscalYears, type PrismaClient } from "@niho-finance/db";
+import {
+  availableCompanyFeatures,
+  getCompany,
+  listFiscalYears,
+  type PrismaClient,
+} from "@niho-finance/db";
 import { isFoundingYear } from "@niho-finance/ledger";
 import { CompanyForm } from "@/components/settings/company-form";
 import { toCompanyFormValues } from "@/lib/form-values";
@@ -15,7 +20,7 @@ export async function CompanyStep({
   return (
     <CompanyForm
       action={saveCompanyStepAction}
-      chooseBooks={accounting && !company}
+      chooseBooks={!company && availableCompanyFeatures().some(({ key }) => key === "books")}
       initial={toCompanyFormValues(company)}
       locked={fiscalYears.length > 0}
       allowFoundingEdit={

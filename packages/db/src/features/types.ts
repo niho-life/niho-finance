@@ -11,6 +11,7 @@ import type { Tx } from "../transaction";
 export interface Feature {
   keys?: readonly CompanyFeatureKey[];
   connectedWalletLabel?: string;
+  /** What a restore must reproduce (`trial-balance.json`). */
   trialBalances?: (db: Db) => Promise<BackupTrialBalance[]>;
   seed?: (
     tx: Tx,

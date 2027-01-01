@@ -5,6 +5,7 @@ import {
   todayInJapan,
 } from "@niho-finance/db";
 import { appEnv } from "../env";
+import { backupExportJob } from "./backup-export";
 import { integrationResponsesJob } from "./integration-responses";
 import { notificationsJob } from "./notify";
 import { logJobFinished, type JobContext, type JobSummary } from "./run";
@@ -28,6 +29,9 @@ const JOB_LOG_NAMES: Record<string, string> = {
   webhooks: "webhooks",
 };
 
+/** Every build runs these. The rest come from the features it has. */
+const FOUNDATION_JOBS = ["backup", "integration-responses", "notifications", "webhooks"];
+
 const NO_STORE = { "cache-control": "no-store" } as const;
 
 async function runHandler(
@@ -40,6 +44,8 @@ async function runHandler(
     if (result) return result;
   }
   switch (route) {
+    case "backup":
+      return backupExportJob(context);
     case "integration-responses":
       return integrationResponsesJob(context);
     case "notifications":
@@ -93,7 +99,7 @@ export async function runScheduledTick(
   const enabled = scheduledJobs(inventory).filter(
     (job) =>
       (job.route !== "webhooks" || webhooks) &&
-      (["integration-responses", "notifications", "webhooks"].includes(job.route) ||
+      (FOUNDATION_JOBS.includes(job.route) ||
         features.some((feature) => feature.jobs?.includes(job.route))) &&
       (job.trigger !== "evidence-mail" || Boolean(env.NIHO_FINANCE_EVIDENCE_MAIL_URL)) &&
       (job.route !== "registry-check" || Boolean(lookup)),

@@ -67,7 +67,7 @@ export const employeesResource = {
   order: 8,
   resource: "employees",
   label: "従業員名簿",
-  contents: "書き込みで従業員のログインを作れる",
+  contents: "書き込みでは、従業員のログインも作ります。",
   read: "employees:read",
   write: "employees:write",
 } satisfies ScopeResource & { order: number };

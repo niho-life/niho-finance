@@ -87,6 +87,7 @@ export interface Feature {
   jobs?: readonly string[];
   getNtaLookup?: () => unknown;
   Visibility?: ComponentType<{ children: ReactNode }>;
+  /** `book/` of the daily backup, read in the same view as the snapshot. */
   backupBook?: (
     db: Db,
     now: Date,

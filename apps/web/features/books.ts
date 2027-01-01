@@ -1,6 +1,4 @@
 import { BookVisibility } from "@/lib/niho-app/book-visibility";
-import { getCompany, loadBackupSource } from "@niho-finance/db";
-import { buildBackupFiles } from "@niho-finance/reports";
 import { AccountingExportSettings } from "@/app/(app)/settings/export/accounting";
 import { accountingDownload } from "@/app/(app)/settings/export/download/accounting";
 import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounting";
@@ -11,7 +9,13 @@ import { booksSettings } from "./books-settings";
 import { booksNav } from "./books-nav";
 import { accountingSetup } from "./accounting-setup";
 import { BooksSearch } from "./books-search";
-import { loadCurrentFiscalYear, captureCashPlanMonthStart } from "@niho-finance/db";
+import {
+  captureCashPlanMonthStart,
+  getCompany,
+  loadBackupSource,
+  loadCurrentFiscalYear,
+} from "@niho-finance/db";
+import { buildBackupFiles } from "@niho-finance/reports";
 import type { Feature } from "./types";
 import {
   booksEnabled,
@@ -23,7 +27,6 @@ import { runAllNihoAppSync } from "@/lib/niho-app/sync";
 import { getNtaLookup } from "@/lib/reader/config";
 import { importEvidenceMailInbox } from "@/lib/evidence-mail/inbox";
 import { createRegistryCheckJob } from "@/lib/registry/job";
-import { backupExportJob } from "@/lib/jobs/backup-export";
 import { bankSyncFinished, handleBankSyncJob, type BankSyncJobBody } from "@/lib/jobs/bank-sync";
 import { calendarNotifyJob } from "@/lib/jobs/calendar-notify";
 import { scheduledDocumentMailJob } from "@/lib/jobs/document-mail";
@@ -46,8 +49,6 @@ async function runHandler(
   switch (route) {
     case "invoice-pdfs":
       return invoicePdfsJob(context);
-    case "backup":
-      return backupExportJob(context);
     case "calendar":
       return calendarNotifyJob(context);
     case "document-mail":
@@ -128,7 +129,6 @@ export const books: Feature = {
   },
   jobs: [
     "invoice-pdfs",
-    "backup",
     "calendar",
     "document-mail",
     "evidence-mail",

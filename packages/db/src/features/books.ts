@@ -1,7 +1,7 @@
-import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 export { exportReminder } from "./journal-export";
 
+import { trialBalancesForBackup } from "../backup-trial-balance";
 import { ensureFiscalYears } from "../settings";
 import { accountingSetup } from "./accounting-setup";
 
