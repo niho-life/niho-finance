@@ -49,6 +49,7 @@ import {
   partnerHonorific,
   parseQuantity,
   parseUnitPrice,
+  parseYenInput,
   defaultDueDate,
   type UnitPrice,
   type InvoiceRounding,
@@ -938,6 +939,117 @@ function toListRow(row: ListInvoiceRow, today: CalendarDate): InvoiceListRow {
     receipt: receiptRefOf(row.receipts),
     createdAt: row.createdAt,
   };
+}
+
+interface InvoiceDocumentFilters {
+  from?: string;
+  to?: string;
+  docType?: InvoiceDocType | "receipt";
+  status?: InvoiceStatus;
+  partnerId?: string;
+  unpaid?: boolean;
+  ids?: string[];
+}
+
+type DocumentKey = { id: string; issue_date: Date; kind: "invoice" | "receipt" | "draft" };
+
+// Match balanceOf: the JSON amounts are integer strings and cancelled payments do not count.
+const unpaidInvoice = Prisma.sql`(
+  doc_type = 'invoice' AND status IN ('issued', 'sent')
+  AND total > COALESCE((
+    SELECT sum((payment->>'amount')::numeric + (payment->>'fee')::numeric)
+    FROM jsonb_array_elements(CASE WHEN jsonb_typeof(payments) = 'array' THEN payments ELSE '[]'::jsonb END) AS payments_in_force(payment)
+    WHERE payment->>'cancelledAt' IS NULL
+  ), 0)
+)`;
+
+/** Read only keys until the three lists have been merged, then load the selected rows. */
+export async function listInvoiceDocumentsAfter(
+  db: Db,
+  filters: InvoiceDocumentFilters,
+  options: { today: CalendarDate; after?: string; take: number },
+) {
+  const { docType, status, partnerId, unpaid, ids, from, to } = filters;
+  const common = Prisma.sql`
+    ${from ? Prisma.sql`AND issue_date >= ${from}::date` : Prisma.empty}
+    ${to ? Prisma.sql`AND issue_date <= ${to}::date` : Prisma.empty}
+    ${ids ? Prisma.sql`AND id = ANY(${ids}::text[])` : Prisma.empty}
+  `;
+  const sources: Prisma.Sql[] = [];
+  if (docType !== "receipt") {
+    sources.push(Prisma.sql`
+      SELECT id, issue_date, 'invoice' AS kind FROM invoice WHERE TRUE
+      ${docType ? Prisma.sql`AND doc_type = ${docType}::invoice_doc_type` : Prisma.empty}
+      ${status ? Prisma.sql`AND status = ${status}::invoice_status` : Prisma.empty}
+      ${partnerId !== undefined ? Prisma.sql`AND partner_id = ${partnerId}` : Prisma.empty}
+      ${unpaid === undefined ? Prisma.empty : unpaid ? Prisma.sql`AND ${unpaidInvoice}` : Prisma.sql`AND NOT ${unpaidInvoice}`}
+    `);
+  }
+  if ((!docType || docType === "receipt") && !unpaid) {
+    if (!status || status === "issued" || status === "void")
+      sources.push(Prisma.sql`
+        SELECT id, issue_date, 'receipt' AS kind FROM receipt WHERE TRUE
+        ${status === "void" ? Prisma.sql`AND voided_at IS NOT NULL` : status === "issued" ? Prisma.sql`AND voided_at IS NULL` : Prisma.empty}
+        ${partnerId !== undefined ? Prisma.sql`AND recipient_partner_id = ${partnerId}` : Prisma.empty}
+      `);
+    if (!status || status === "draft")
+      sources.push(Prisma.sql`
+        SELECT id, issue_date, 'draft' AS kind FROM api_receipt_draft d
+        WHERE issued_at IS NULL AND NOT EXISTS (SELECT 1 FROM receipt r WHERE r.id = d.id)
+        ${partnerId !== undefined ? Prisma.sql`AND partner_id = ${partnerId}` : Prisma.empty}
+      `);
+  }
+  if (!sources.length || ids?.length === 0) return options.after === undefined ? [] : null;
+
+  function keys(condition: Prisma.Sql, take: number) {
+    const pages = sources.map(
+      (source) => Prisma.sql`(
+      ${source} ${common} ${condition} ORDER BY issue_date DESC, id DESC LIMIT ${take}
+    )`,
+    );
+    return db.$queryRaw<DocumentKey[]>`
+      SELECT * FROM (${Prisma.join(pages, " UNION ALL ")}) AS page
+      ORDER BY issue_date DESC, id DESC LIMIT ${take}
+    `;
+  }
+  let condition = Prisma.empty;
+  if (options.after !== undefined) {
+    const [cursor] = await keys(Prisma.sql`AND id = ${options.after}`, 1);
+    if (!cursor) return null;
+    condition = Prisma.sql`AND (issue_date, id) < (${cursor.issue_date}::date, ${cursor.id})`;
+  }
+  const page = await keys(condition, options.take);
+  const selected = (kind: DocumentKey["kind"]) =>
+    page.filter((key) => key.kind === kind).map((key) => key.id);
+  const [invoices, receipts, drafts] = await Promise.all([
+    db.invoice.findMany({ where: { id: { in: selected("invoice") } }, include: listInclude }),
+    db.receipt.findMany({
+      where: { id: { in: selected("receipt") } },
+      select: {
+        id: true,
+        voidedAt: true,
+        number: true,
+        recipientPartnerId: true,
+        title: true,
+        issueDate: true,
+        amount: true,
+      },
+    }),
+    db.apiReceiptDraft.findMany({
+      where: { id: { in: selected("draft") } },
+      select: { id: true, body: true },
+    }),
+  ]);
+  const rows = [
+    ...invoices.map((row) => ({ kind: "invoice" as const, row: toListRow(row, options.today) })),
+    ...receipts.map((row) => ({ kind: "receipt" as const, row })),
+    ...drafts.map((row) => ({ kind: "draft" as const, row })),
+  ];
+  const byId = new Map(rows.map((item) => [item.row.id, item]));
+  return page.flatMap(({ id }) => {
+    const item = byId.get(id);
+    return item ? [item] : [];
+  });
 }
 
 /**
@@ -2593,6 +2705,12 @@ export async function requireInvoicePartner(tx: Tx, partnerId: string): Promise<
   return partner;
 }
 
+/** The form must be able to read the computed amounts back, including after rounding and tax. */
+export function checkDraftAmounts(amounts: readonly bigint[]) {
+  if (amounts.some((amount) => parseYenInput(String(amount), { allowNegative: true }) === null))
+    throw new SettingsError("行の金額と合計は円の整数で 15 桁以内にしてください");
+}
+
 /**
  * The body of a draft: the partner (active), the revenue account and the segment (請求書 only,
  * defaulted), and the lines with their totals on the issue date's rules (18 §3).
@@ -2657,6 +2775,11 @@ async function draftBody(
     issueDate: data.issueDate,
     taxRules: await loadTaxRules(tx),
   });
+  checkDraftAmounts([
+    ...totals.lineAmounts,
+    totals.total,
+    ...totals.rates.flatMap((rate) => [rate.amountExclusive, rate.amountInclusive, rate.taxAmount]),
+  ]);
   return {
     ...(docType === "purchase_order"
       ? {

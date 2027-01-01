@@ -3,7 +3,8 @@ import {
   getPartner,
   getJournalEntryDetail,
   listDocumentLinks,
-  listJournalEntries,
+  listJournalEntriesAfter,
+  postSimpleEntryWithDocument,
   postSimpleEntry,
   postVoucherEntry,
   voidJournalEntryWithOpenDate,
@@ -16,7 +17,7 @@ import { accountIdOf, segmentIdOf } from "../codes";
 import { ApiError } from "../errors";
 import { dates, externalIdField, pageInput, pageOf, pageOutput, safeYen, yen } from "../fields";
 import { defineOperation, type OperationGroup, type OperationContext } from "../operation";
-import { createNumbered, missing, numbers } from "./books";
+import { createNumbered, missing, numberedIds, numbers, requirePage } from "./books";
 
 const read = { method: "GET", scope: "entries:read", access: "viewer", feature: null } as const;
 const write = {
@@ -80,24 +81,8 @@ const list = defineOperation({
       throw new ApiError("invalid_request", "終了日は開始日以後にしてください");
     const account = await accountIdOf(db, accountCode, "accountCode");
     const allowed = payrollDetail(context);
-    const rows: JournalEntryListRow[] = [];
-    const numbered = externalId
-      ? new Set(
-          (
-            await db.externalReference.findMany({
-              where: { integrationId: context.integrationId, entity: "journal_entry", externalId },
-              select: { entityId: true },
-            })
-          ).map((ref) => ref.entityId),
-        )
-      : null;
-    let page = 1;
-    let afterFound = input.after === undefined;
-    // Filter before paging. A protected row must never be a match for a content filter.
-    const filtered =
-      accountCode !== undefined || partnerId !== undefined || externalId !== undefined;
-    do {
-      const result = await listJournalEntries(
+    const rows = requirePage(
+      await listJournalEntriesAfter(
         db,
         {
           status: "all",
@@ -106,27 +91,14 @@ const list = defineOperation({
           account: account ?? undefined,
           partner: partnerId,
         },
-        page,
-        { pageSize: 100, payrollDetail: allowed },
-      );
-      for (const row of result.rows) {
-        if (filtered && !allowed && row.sourceKind === "payroll") continue;
-        if (numbered && !numbered.has(row.id)) continue;
-        if (!afterFound) {
-          afterFound = row.id === input.after;
-          continue;
-        }
-        rows.push(row);
-        if (rows.length > input.limit) break;
-      }
-      if (page >= result.pageCount) break;
-      page++;
-    } while (rows.length <= input.limit);
-    if (!afterFound)
-      throw new ApiError(
-        "invalid_request",
-        "続きの位置が見つかりません。after を付けずに読み直してください",
-      );
+        {
+          ids: await numberedIds(db, context, "journal_entry", externalId),
+          payrollDetail: allowed,
+          after: input.after,
+          take: input.limit + 1,
+        },
+      ),
+    );
     const result = pageOf(rows, { limit: input.limit }, (row) => row.id);
     const refs = await numbers(
       db,
@@ -285,23 +257,21 @@ const incomeExpense = defineOperation({
     }),
   output: result,
   run: (tx, input, context) =>
-    createNumbered(tx, context, "journal_entry", input.externalId, async () =>
-      postSimpleEntry(
-        tx,
-        {
-          type: input.type,
-          entryDate: input.entryDate,
-          description: input.description,
-          timing: input.dueDate ? "later" : "settled",
-          dueDate: input.dueDate,
-          counterpart: input.walletId ? "wallet:" + input.walletId : undefined,
-          documentId: input.documentId,
-          partnerId: await partnerIdOf(tx, context, input),
-          ...(await postingLine(tx, input)),
-        },
-        context,
-      ),
-    ),
+    createNumbered(tx, context, "journal_entry", input.externalId, async () => {
+      const entry = {
+        type: input.type,
+        entryDate: input.entryDate,
+        description: input.description,
+        timing: input.dueDate ? ("later" as const) : ("settled" as const),
+        dueDate: input.dueDate,
+        counterpart: input.walletId ? "wallet:" + input.walletId : undefined,
+        partnerId: await partnerIdOf(tx, context, input),
+        ...(await postingLine(tx, input)),
+      };
+      return input.documentId !== undefined
+        ? postSimpleEntryWithDocument(tx, entry, input.documentId, context)
+        : postSimpleEntry(tx, entry, context);
+    }),
 });
 const journal = defineOperation({
   ...write,
@@ -360,6 +330,8 @@ const cancel = defineOperation({
   async run(tx, { id, reason }, context) {
     const row = await getJournalEntryDetail(tx, id, { payrollDetail: payrollDetail(context) });
     if (!row) return missing();
+    if (!payrollDetail(context) && row.sourceKind === "payroll")
+      throw new ApiError("rejected", "給与に関わる取引は給与の画面で取り消してください");
     if (row.sourceKind !== "manual" && row.blockedReason)
       throw new ApiError("rejected", row.blockedReason);
     if (row.sourceKind === "wallet_txn")

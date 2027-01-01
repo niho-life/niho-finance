@@ -7,7 +7,9 @@ import {
   getReceiptPdfDataById,
   issueInvoice,
   issueStandaloneReceipt,
-  listInvoices,
+  listInvoiceDocumentsAfter,
+  checkDraftAmounts,
+  toDbDate,
   loadInvoiceDraftInput,
   lockInvoice,
   newId,
@@ -17,6 +19,7 @@ import {
   updateInvoiceDraft,
   type Db,
   type InvoiceDraftUpdateInput,
+  type InvoiceListRow,
   type Tx,
 } from "@niho-finance/db";
 import {
@@ -24,13 +27,14 @@ import {
   INVOICE_STATUSES,
   INVOICE_DOC_TYPES,
   type InvoiceRateTotal,
+  type CalendarDate,
 } from "@niho-finance/ledger";
 import { z } from "zod";
 import { accountIdOf, segmentIdOf } from "../codes";
 import { ApiError } from "../errors";
 import { dates, externalIdField, pageInput, pageOf, pageOutput, safeYen, yen } from "../fields";
 import { defineOperation, type OperationGroup } from "../operation";
-import { createNumbered, missing, numbers } from "./books";
+import { createNumbered, missing, numberedIds, numbers, requirePage } from "./books";
 
 const read = {
   method: "GET",
@@ -169,6 +173,10 @@ function pdfState(status: string, documentId: string | null) {
       ? null
       : ("preparing" as const);
 }
+function receiptTotal(body: z.output<typeof receiptBody>) {
+  return body.amounts.reduce((sum, item) => sum + BigInt(item.amount), 0n);
+}
+
 function draftSummary(id: string, body: z.output<typeof receiptBody>) {
   return {
     id,
@@ -179,10 +187,39 @@ function draftSummary(id: string, body: z.output<typeof receiptBody>) {
     title: body.title ?? null,
     issueDate: body.issueDate,
     dueDate: null,
-    total: safeYen(body.amounts.reduce((sum, item) => sum + BigInt(item.amount), 0n)),
+    total: safeYen(receiptTotal(body)),
     balance: null,
   };
 }
+function invoiceSummary(
+  row: Pick<
+    InvoiceListRow,
+    | "id"
+    | "docType"
+    | "status"
+    | "number"
+    | "partnerId"
+    | "title"
+    | "issueDate"
+    | "dueDate"
+    | "total"
+    | "balance"
+  >,
+) {
+  return {
+    id: row.id,
+    docType: row.docType,
+    status: row.status,
+    number: row.status === "draft" ? null : row.number,
+    partnerId: row.partnerId,
+    title: row.title,
+    issueDate: row.issueDate,
+    dueDate: row.dueDate,
+    total: safeYen(row.total),
+    balance: row.balance === null ? null : safeYen(row.balance),
+  };
+}
+
 const list = defineOperation({
   ...read,
   name: "invoices.list",
@@ -201,82 +238,59 @@ const list = defineOperation({
   async run(db, input, context) {
     if (input.from && input.to && input.from > input.to)
       throw new ApiError("invalid_request", "終了日は開始日以後にしてください");
-    const rows: Omit<z.output<typeof summary>, "externalId">[] = [];
-    if (input.docType !== "receipt") {
-      const page = await listInvoices(
+    const rows = requirePage(
+      await listInvoiceDocumentsAfter(
         db,
-        { type: input.docType ?? "all", partner: input.partnerId, status: "all" },
-        1,
-        { today: todayInJapan(), pageSize: Number.MAX_SAFE_INTEGER },
-      );
-      if (page.truncated)
-        throw new ApiError("invalid_request", "取引先か書類の種類を指定して件数を絞ってください");
-      for (const row of page.rows)
-        rows.push({
-          id: row.id,
-          docType: row.docType,
-          status: row.status,
-          number: row.status === "draft" ? null : row.number,
-          partnerId: row.partnerId,
-          title: row.title,
-          issueDate: row.issueDate,
-          dueDate: row.dueDate,
-          total: safeYen(row.total),
-          balance: row.balance === null ? null : safeYen(row.balance),
-        });
-    }
-    if (!input.docType || input.docType === "receipt") {
-      const drafts = await db.apiReceiptDraft.findMany({ where: { issuedAt: null } });
-
-      const receipts = await db.receipt.findMany({
-        where: { recipientPartnerId: input.partnerId },
-      });
-      const issuedIds = new Set(receipts.map((row) => row.id));
-      for (const draft of drafts)
-        if (!issuedIds.has(draft.id))
-          rows.push(draftSummary(draft.id, receiptBody.parse(draft.body)));
-      for (const row of receipts)
-        rows.push({
-          id: row.id,
-          docType: "receipt",
-          status: row.voidedAt ? "void" : "issued",
-          number: row.number,
-          partnerId: row.recipientPartnerId,
-          title: row.title,
-          issueDate: fromDbDate(row.issueDate),
-          dueDate: null,
-          total: safeYen(row.amount),
-          balance: null,
-        });
-    }
-    const matches = rows.filter(
-      (row) =>
-        (!input.status || row.status === input.status) &&
-        (!input.partnerId || row.partnerId === input.partnerId) &&
-        (!input.from || row.issueDate >= input.from) &&
-        (!input.to || row.issueDate <= input.to) &&
-        (input.unpaid === undefined ||
-          (input.unpaid === "true") ===
-            (row.docType === "invoice" &&
-              (row.status === "issued" || row.status === "sent") &&
-              row.balance !== null &&
-              row.balance > 0)),
+        {
+          ...input,
+          unpaid: input.unpaid === undefined ? undefined : input.unpaid === "true",
+          ids: await numberedIds(db, context, "invoice", input.externalId),
+        },
+        { today: todayInJapan(), after: input.after, take: input.limit + 1 },
+      ),
     );
-    matches.sort((a, b) => b.issueDate.localeCompare(a.issueDate) || b.id.localeCompare(a.id));
+    const page = pageOf(rows, { limit: input.limit }, (item) => item.row.id);
     const refs = await numbers(
       db,
       context,
       "invoice",
-      matches.map((row) => row.id),
+      page.items.map((item) => item.row.id),
     );
-    const filtered = matches.filter(
-      (row) => !input.externalId || refs.get(row.id) === input.externalId,
-    );
-    const page = pageOf(filtered, input, (row) => row.id);
-    return {
-      next: page.next,
-      items: page.items.map((row) => ({ ...row, externalId: refs.get(row.id) ?? null })),
-    };
+    const items = page.items.map((item) => {
+      // Older documents may predate the draft limit. Never round an amount in the response.
+      try {
+        const { row } = item;
+        const externalId = refs.get(row.id) ?? null;
+        if (item.kind === "draft")
+          return { ...draftSummary(item.row.id, receiptBody.parse(item.row.body)), externalId };
+        if (item.kind === "receipt") {
+          const receipt = item.row;
+          return {
+            id: receipt.id,
+            externalId,
+            docType: "receipt" as const,
+            status: receipt.voidedAt ? ("void" as const) : ("issued" as const),
+            number: receipt.number,
+            partnerId: receipt.recipientPartnerId,
+            title: receipt.title,
+            issueDate: fromDbDate(receipt.issueDate),
+            dueDate: null,
+            total: safeYen(receipt.amount),
+            balance: null,
+          };
+        }
+        return { ...invoiceSummary(item.row), externalId };
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error;
+        throw new ApiError(
+          "rejected",
+          "書類 " +
+            item.row.id +
+            " の金額が連携できる範囲を超えています。請求の画面で確認してください",
+        );
+      }
+    });
+    return { next: page.next, items };
   },
 });
 
@@ -292,17 +306,8 @@ const get = defineOperation({
     const row = await getInvoiceDetail(db, id, { today: todayInJapan() });
     if (row)
       return {
-        id,
+        ...invoiceSummary(row),
         externalId,
-        docType: row.docType,
-        status: row.status,
-        number: row.status === "draft" ? null : row.number,
-        partnerId: row.partnerId,
-        title: row.title,
-        issueDate: row.issueDate,
-        dueDate: row.dueDate,
-        total: safeYen(row.total),
-        balance: row.balance === null ? null : safeYen(row.balance),
         pdf: pdfState(row.status, row.pdfDocumentId),
         pricesIncludeTax: row.pricesIncludeTax,
         note: row.note,
@@ -417,8 +422,14 @@ async function saveReceipt(
         path: issue.path.map((key) => (key === "recipientPartnerId" ? "partnerId" : key)),
       })),
     );
-  if (before) await tx.apiReceiptDraft.update({ where: { id }, data: { body } });
-  else await tx.apiReceiptDraft.create({ data: { id, body } });
+  checkDraftAmounts([...parsed.data.amounts.map((item) => item.amount), receiptTotal(body)]);
+  const data = {
+    body,
+    issueDate: toDbDate(body.issueDate as CalendarDate),
+    partnerId: body.partnerId,
+  };
+  if (before) await tx.apiReceiptDraft.update({ where: { id }, data });
+  else await tx.apiReceiptDraft.create({ data: { id, ...data } });
   await appendAuditLog(tx, {
     actor,
     entity: "invoice",

@@ -12,7 +12,7 @@ describe.skipIf(!hasTestDatabase)("API: 試算表", () => {
   let payrollKey: string;
   beforeAll(async () => {
     db = testPrisma();
-    await createFiscalYear(db, { no: 563, startDate: "2563-04-01", endDate: "2564-03-31" });
+    await createFiscalYear(db, { no: 563, startDate: "2365-04-01", endDate: "2366-03-31" });
     await setExternalApi(db, true);
     api = testApi(db);
     api.useKey((await newIntegration(db, "試算表の検査", ["reports:read"])).key);
@@ -22,7 +22,7 @@ describe.skipIf(!hasTestDatabase)("API: 試算表", () => {
     await postJournalEntry(
       db,
       {
-        entryDate: "2563-05-01",
+        entryDate: "2365-05-01",
         kind: "normal",
         sourceKind: "payroll",
         description: "架空の給与",
@@ -73,7 +73,7 @@ describe.skipIf(!hasTestDatabase)("API: 試算表", () => {
       expect(response.status).toBe(200);
       expect(response.body).toMatchObject({ accounts });
       expect(
-        (await api.call("GET", "/reports/trial-balance?from=2563-04-01&to=2564-03-31", { key }))
+        (await api.call("GET", "/reports/trial-balance?from=2365-04-01&to=2366-03-31", { key }))
           .body,
       ).toEqual(response.body);
     }

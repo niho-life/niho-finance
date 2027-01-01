@@ -6,13 +6,13 @@ import { runInTransaction, type Tx } from "./transaction";
 
 type Kind = "invoice" | "receipt";
 
-/** Rendering is outside the lock. Only the winner stores the file and registers the evidence. */
+/** The file is already written. Only the winner registers and links it under the row lock. */
 export async function saveIssuedPdf(
   db: Db,
   kind: Kind,
   id: string,
   options: { actor: string },
-  save: (tx: Tx) => Promise<{ documentId: string }>,
+  register: (tx: Tx) => Promise<{ documentId: string }>,
 ) {
   return runInTransaction(db, async (tx) => {
     if (kind === "invoice") {
@@ -24,7 +24,7 @@ export async function saveIssuedPdf(
       if (row.voidedAt) return null;
       if (row.pdfDocumentId) return row.pdfDocumentId;
     }
-    const saved = await save(tx);
+    const saved = await register(tx);
     if (kind === "invoice") await attachInvoicePdf(tx, id, saved, options);
     else await attachReceiptPdf(tx, id, saved, options);
     return saved.documentId;
@@ -36,30 +36,22 @@ export async function savePendingInvoicePdfs(
   keep: (kind: Kind, id: string) => Promise<string | null>,
 ) {
   if (!(await getCompanyFeatures(db)).invoicing) return { skipped: true };
-  const [invoices, receipts] = await Promise.all([
-    db.invoice.findMany({
-      where: { pdfDocumentId: null, status: { in: ["issued", "sent", "paid"] } },
-      select: { id: true },
-      orderBy: { issuedAt: "asc" },
-      take: 20,
-    }),
-    db.receipt.findMany({
-      where: { pdfDocumentId: null, voidedAt: null },
-      select: { id: true },
-      orderBy: { issuedAt: "asc" },
-      take: 20,
-    }),
-  ]);
+  const cutoff = new Date(Date.now() - 120_000);
+  const pending = await db.$queryRaw<{ kind: Kind; id: string }[]>`
+    SELECT kind, id FROM (
+      SELECT 'invoice' AS kind, id FROM invoice
+      WHERE pdf_document_id IS NULL AND status IN ('issued', 'sent', 'paid') AND issued_at <= ${cutoff}
+      UNION ALL
+      SELECT 'receipt' AS kind, id FROM receipt
+      WHERE pdf_document_id IS NULL AND voided_at IS NULL AND issued_at <= ${cutoff}
+    ) pending
+    ORDER BY random() LIMIT 20
+  `;
   let saved = 0,
     failed = 0;
-  for (const [kind, rows] of [
-    ["invoice", invoices],
-    ["receipt", receipts],
-  ] as const) {
-    for (const { id } of rows) {
-      if (await keep(kind, id)) saved++;
-      else failed++;
-    }
+  for (const { kind, id } of pending) {
+    if (await keep(kind, id)) saved++;
+    else failed++;
   }
   return { ok: failed === 0, saved, failed };
 }

@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 interface Schema {
-  type?: string;
+  type?: string | string[];
+  const?: string | number | boolean | null;
   properties?: Record<string, Schema>;
   items?: Schema;
   required?: string[];
@@ -20,7 +21,8 @@ interface Parameter {
   $ref?: string;
 }
 interface Content {
-  content: Record<string, { schema: Schema }>;
+  $ref?: string;
+  content?: Record<string, { schema: Schema }>;
 }
 interface Operation {
   operationId: string;
@@ -30,7 +32,11 @@ interface Operation {
 }
 interface Document {
   paths: Record<string, Record<string, Operation>>;
-  components: { schemas: Record<string, Schema>; parameters: Record<string, Parameter> };
+  components: {
+    schemas: Record<string, Schema>;
+    parameters: Record<string, Parameter>;
+    responses: Record<string, Content>;
+  };
 }
 
 export function incompatible(before: Document, after: Document) {
@@ -40,7 +46,13 @@ export function incompatible(before: Document, after: Document) {
       changes.push(at + " removed");
       return;
     }
-    if (old.type !== current.type || old.$ref !== current.$ref) changes.push(at + " type changed");
+    const type = (value: Schema["type"]) => (Array.isArray(value) ? [...value].sort() : value);
+    if (
+      JSON.stringify(type(old.type)) !== JSON.stringify(type(current.type)) ||
+      old.$ref !== current.$ref
+    )
+      changes.push(at + " type changed");
+    if (old.const !== current.const) changes.push(at + " const changed");
     if (input)
       for (const name of current.required ?? [])
         if (!old.required?.includes(name)) changes.push(at + "." + name + " newly required");
@@ -53,6 +65,15 @@ export function incompatible(before: Document, after: Document) {
       );
     for (const value of old.enum ?? [])
       if (!current.enum?.includes(value)) changes.push(at + "." + value + " removed");
+  }
+  function response(old: Content, current: Content | undefined, at: string) {
+    if (!current) {
+      changes.push(at + " removed");
+      return;
+    }
+    if (old.$ref !== current.$ref) changes.push(at + " $ref changed");
+    for (const [media, { schema }] of Object.entries(old.content ?? {}))
+      compare(schema, current.content?.[media]?.schema, at + "." + media, false);
   }
   function parameters(old: Parameter[], current: Parameter[], at: string) {
     const key = (p: Parameter) => p.$ref ?? p.in + "." + p.name;
@@ -77,14 +98,14 @@ export function incompatible(before: Document, after: Document) {
       const schema = (body?: Content) => body?.content?.["application/json"]?.schema;
       const input = schema(op.requestBody);
       if (input) compare(input, schema(next.requestBody), at + ".input", true);
-      for (const [status, reply] of Object.entries(op.responses)) {
-        const output = schema(reply);
-        if (output) compare(output, schema(next.responses[status]), at + "." + status, false);
-      }
+      for (const [status, reply] of Object.entries(op.responses))
+        response(reply, next.responses[status], at + "." + status);
     }
   }
   for (const [name, old] of Object.entries(before.components.schemas))
     compare(old, after.components.schemas[name], name, false);
+  for (const [name, old] of Object.entries(before.components.responses))
+    response(old, after.components.responses[name], "responses." + name);
   parameters(
     Object.values(before.components.parameters),
     Object.values(after.components.parameters),

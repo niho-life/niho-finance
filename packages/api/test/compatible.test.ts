@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { it, expect } from "vitest";
 import { incompatible } from "../scripts/check-compatible";
 
@@ -23,10 +24,14 @@ function document() {
           parameters: [],
           requestBody: { content: { "application/json": { schema } } },
           responses: {
+            "422": { $ref: "#/components/responses/Error422" },
             "201": {
               content: {
                 "application/json": {
-                  schema: { type: "object", properties: { id: { type: "string" } } },
+                  schema: {
+                    type: "object",
+                    properties: { id: { type: "string" }, restricted: { const: false } },
+                  },
                 },
               },
             },
@@ -42,6 +47,13 @@ function document() {
         },
       },
       parameters: {},
+      responses: {
+        Error422: {
+          content: {
+            "application/problem+json": { schema: { $ref: "#/components/schemas/Problem" } },
+          },
+        },
+      },
     },
   };
 }
@@ -68,4 +80,34 @@ it("項目と code の追加を許す", () => {
   const next = document();
   next.components.schemas.Problem.properties.code.enum.push("conflict");
   expect(incompatible(document(), next)).toEqual([]);
+});
+
+it("実際の文書を別々に読み込んでも型の配列を同じものとして扱う", () => {
+  const read = () =>
+    JSON.parse(
+      readFileSync(new URL("../../../docs/api/openapi.json", import.meta.url), "utf8"),
+    ) as Parameters<typeof incompatible>[0];
+  expect(incompatible(read(), read())).toEqual([]);
+});
+it("応答の削除と参照先の変更、判別用の固定値の変更を検出する", () => {
+  const next = document();
+  const responses = next.paths["/entries"].post.responses;
+  Reflect.deleteProperty(responses, "422");
+  Reflect.deleteProperty(next.components.responses, "Error422");
+  responses["201"].content["application/json"].schema.properties.restricted.const = true;
+  expect(incompatible(document(), next)).toEqual(
+    expect.arrayContaining([
+      "post /entries.422 removed",
+      "responses.Error422 removed",
+      expect.stringContaining("restricted const changed"),
+    ]),
+  );
+  const changed = document();
+  changed.paths["/entries"].post.responses["422"].$ref = "#/components/responses/Error400";
+  changed.components.responses.Error422.content["application/problem+json"].schema.$ref =
+    "#/components/schemas/Other";
+  expect(incompatible(document(), changed)).toEqual([
+    "post /entries.422 $ref changed",
+    "responses.Error422.application/problem+json type changed",
+  ]);
 });

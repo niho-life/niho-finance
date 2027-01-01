@@ -48,3 +48,27 @@ export async function numbers(db: Db, context: OperationContext, entity: Entity,
 export function missing(): never {
   throw new ApiError("not_found", "対象が見つかりません。ID を確かめてください");
 }
+
+/** Include historical references, just as numbers() does for a cancelled record. */
+export async function numberedIds(
+  db: Db,
+  context: OperationContext,
+  entity: Entity,
+  externalId?: string,
+) {
+  if (externalId === undefined) return undefined;
+  const rows = await db.externalReference.findMany({
+    where: { integrationId: context.integrationId, entity, externalId },
+    select: { entityId: true },
+  });
+  return rows.map((row) => row.entityId);
+}
+
+export function requirePage<T>(rows: T[] | null): T[] {
+  if (!rows)
+    throw new ApiError(
+      "invalid_request",
+      "続きの位置が見つかりません。after を付けずに読み直してください",
+    );
+  return rows;
+}

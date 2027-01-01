@@ -1316,6 +1316,7 @@ model JournalEntry {
 
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
+  @@index([entryDate, no, id])
   @@index([sourceKind, sourceId])
   @@map("journal_entry")
 }
@@ -1869,6 +1870,7 @@ model Invoice {
   @@unique([docType, number])
   @@index([partnerId])
   @@index([status, dueDate])
+  @@index([issueDate, id])
   @@map("invoice")
 }
 
@@ -2032,6 +2034,7 @@ model Receipt {
   @@index([invoiceId])
   @@index([journalEntryId])
   @@index([recipientPartnerId])
+  @@index([issueDate, id])
   @@map("receipt")
 }
 
@@ -2279,10 +2282,14 @@ model IntegrationRequest {
 
 /// 領収書の下書き。発行時に同じ ID の receipt を作り、下書きは履歴として残す。
 model ApiReceiptDraft {
-  id       String    @id
-  body     Json
-  issuedAt DateTime? @map("issued_at") @db.Timestamptz(6)
+  id        String    @id
+  body      Json
+  issueDate DateTime  @map("issue_date") @db.Date
+  partnerId String    @map("partner_id")
+  issuedAt  DateTime? @map("issued_at") @db.Timestamptz(6)
 
+  @@index([issueDate, id])
+  @@index([partnerId])
   @@map("api_receipt_draft")
 }
 
