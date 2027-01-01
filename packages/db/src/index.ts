@@ -840,7 +840,7 @@ export {
   type YearEndWalletRow,
   type YearEndYearRef,
 } from "./year-end";
-export { runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
+export { lockSettings, runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
 export {
   countUsers,
   createUser,

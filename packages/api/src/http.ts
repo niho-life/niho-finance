@@ -1,10 +1,10 @@
 import { findIntegrationByKey, type Db, type IntegrationCaller } from "@niho-finance/db";
-import { ApiError, toApiError } from "./errors";
+import { ApiError, safeFieldName, toApiError } from "./errors";
 import { openApiDocument } from "./openapi";
 import type { Operation } from "./operation";
 import { OPERATION_GROUPS } from "./operations";
 import { RateLimit } from "./rate-limit";
-import { runOperation } from "./run";
+import { assertText, runOperation } from "./run";
 
 export const API_BASE_PATH = "/api/v1";
 const BODY_LIMIT = 1024 * 1024;
@@ -154,19 +154,24 @@ async function readInput(
   const query = [...url.searchParams];
   if (operation.method === "GET") input.push(...query);
   // What is in the URL stays in access logs: a write takes its values from the body only.
-  else if (query.length > 0) throw refused(query.map(([name]) => name));
-  else input.push(...Object.entries(await readJsonObject(request)));
+  else if (query.length > 0) {
+    assertText([...input, ...query]);
+    throw refused(query.map(([name]) => name));
+  } else input.push(...Object.entries(await readJsonObject(request)));
 
   const names = input.map(([name]) => name);
   const repeated = names.filter((name, index) => names.indexOf(name) !== index);
-  if (repeated.length > 0) throw refused(repeated);
+  if (repeated.length > 0) {
+    assertText(input);
+    throw refused(repeated);
+  }
   return Object.fromEntries(input);
 }
 
 function refused(names: readonly string[]): ApiError {
   return new ApiError("invalid_request", "入力を確かめてください", {
     errors: [...new Set(names)].map((field) => ({
-      field,
+      field: safeFieldName(field),
       message: "この項目はここでは受け取れません",
     })),
   });
@@ -195,6 +200,7 @@ async function readJsonObject(request: Request): Promise<object> {
     throw new ApiError("invalid_request", "本文を JSON（UTF-8）として読めません");
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    assertText(body);
     throw new ApiError("invalid_request", "本文は JSON のオブジェクトにしてください");
   }
   return body;

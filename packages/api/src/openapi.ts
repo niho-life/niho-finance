@@ -86,7 +86,7 @@ function build(): Json {
       }),
       responses: {
         [isWrite ? operation.status : 200]: {
-          description: "OK",
+          description: isWrite ? "30 日を過ぎた送り直しには `id` だけを返す" : "OK",
           ...(isWrite && {
             headers: {
               "Idempotency-Replayed": {

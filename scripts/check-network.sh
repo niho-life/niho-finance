@@ -73,11 +73,11 @@ for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || die "could not read ${names[$i]}; nothing was checked"
 done
 
-python3 -I - "$work" "$GCP_PROJECT" "$number" "$SCHEDULER_SA_EMAIL" "$VPC_NETWORK" "${API_SA_EMAIL:-}" <<'PY' \
+python3 -I - "$work" "$GCP_PROJECT" "$number" "$SCHEDULER_SA_EMAIL" "$VPC_NETWORK" "${API_SA_EMAIL:-}" "$SECRET_DATABASE_URL" <<'PY' \
   || die "the boundary differs from docs/design/06-architecture.md §3.4 (see the NG lines)"
 import json, re, sys
 
-work, project, number, scheduler, network, api_account = sys.argv[1:]
+work, project, number, scheduler, network, api_account, database_secret = sys.argv[1:]
 text = lambda name: open(f"{work}/{name}").read().strip()
 data = lambda name: json.loads(text(name))
 failed = False
@@ -115,9 +115,11 @@ check("jobs: not reachable from the internet (rejected at the ingress)", text("j
 if api_account:
     # Open to the internet by design (it refuses by key): what it can reach is what counts.
     spec = data("api.json")["spec"]["template"]["spec"]
-    secrets = [e["name"] for e in spec["containers"][0].get("env", []) if "valueFrom" in e]
+    env = spec["containers"][0].get("env", [])
     check("api: runs as its own service account", spec.get("serviceAccountName") == api_account)
-    check("api: the database is the only secret it gets", secrets == ["DATABASE_URL"])
+    check("api: only DATABASE_URL from the database secret",
+          len(env) == 1 and env[0].get("name") == "DATABASE_URL" and "value" not in env[0]
+          and env[0].get("valueFrom", {}).get("secretKeyRef", {}).get("name") == database_secret)
 
 settings = data("sql.json")["settings"]
 ip = settings["ipConfiguration"]

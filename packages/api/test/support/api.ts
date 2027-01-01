@@ -3,6 +3,7 @@ import {
   createIntegration,
   issueIntegrationKey,
   setCompanyFeature,
+  type Db,
   type PrismaClient,
 } from "@niho-finance/db";
 import { createRequestHandler, type RequestRecord } from "../../src";
@@ -36,7 +37,7 @@ export interface Call {
 }
 
 /** A handler with its own rate limits, and the records it would log. */
-export function testApi(db: PrismaClient, now: () => Date = () => new Date()) {
+export function testApi(db: Db, now: () => Date = () => new Date()) {
   const records: RequestRecord[] = [];
   const handle = createRequestHandler({ db, now, onAnswer: (record) => records.push(record) });
   let defaultKey: string | null = null;

@@ -31,6 +31,9 @@ load_deploy_env() {
   # database secret only, so it is never one of the other two.
   API_SERVICE="${API_SERVICE:-}"
   if [[ -n "$API_SERVICE" ]]; then
+    if [[ "$API_SERVICE" == "$WEB_SERVICE" || "$API_SERVICE" == "$JOBS_SERVICE" ]]; then
+      die "API_SERVICE must be a service of its own in $DEPLOY_ENV"
+    fi
     [[ -n "${API_SA:-}" ]] || die "API_SA is not set in $DEPLOY_ENV (required with API_SERVICE)"
     if [[ "$API_SA" == "$RUNNER_SA" || "$API_SA" == "$SCHEDULER_SA" ]]; then
       die "API_SA must be a service account of its own in $DEPLOY_ENV"

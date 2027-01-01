@@ -4,7 +4,7 @@ import {
   findByExternalId,
   getPartner,
   listExternalIds,
-  lockExternalId,
+  lockSettings,
   setExternalId,
   updatePartner,
   type Db,
@@ -196,7 +196,8 @@ const create = defineOperation({
   }),
   output: partnerOutput,
   run: async (tx, { externalId = null, ...input }, context) => {
-    const taken = externalId && (await lockExternalId(tx, kindOf(context), externalId));
+    await lockSettings(tx, "partners");
+    const taken = externalId && (await findByExternalId(tx, kindOf(context), externalId));
     if (externalId && taken) throw new DuplicateExternalIdError(externalId, taken);
     const { id } = await createPartner(tx, await withIds(tx, input), context);
     await setExternalId(tx, kindOf(context), id, externalId, context);
@@ -223,7 +224,7 @@ const update = defineOperation({
   }),
   output: partnerOutput,
   run: async (tx, { externalId, ...input }, context) => {
-    if (externalId) await lockExternalId(tx, kindOf(context), externalId);
+    await lockSettings(tx, "partners");
     const before = await readPartner(tx, input.id, context);
     const { id } = await updatePartner(
       tx,
@@ -250,7 +251,8 @@ const putExternal = defineOperation({
   input: z.strictObject({ externalId: externalIdField, ...requiredFields, ...optionalFields }),
   output: partnerOutput,
   run: async (tx, { externalId, ...input }, context) => {
-    const found = await lockExternalId(tx, kindOf(context), externalId);
+    await lockSettings(tx, "partners");
+    const found = await findByExternalId(tx, kindOf(context), externalId);
     const fields = await withIds(tx, input);
     if (found) {
       const { id } = await readPartner(tx, found, context);

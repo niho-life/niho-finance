@@ -97,11 +97,18 @@ export const inputMessage: z.core.$ZodErrorMap = (issue) => {
 /** Our messages are Japanese; an English one is Zod's own, from a schema of packages/db. */
 const OWNER_FACING = /[^\x20-\x7e\s]/;
 
+export function safeFieldName(name: string): string {
+  return /^[A-Za-z0-9_]{1,40}$/.test(name) ? name : "";
+}
+
 function fromZodError(error: z.ZodError): ApiError {
   const errors = error.issues.flatMap((issue) => {
     const at = (...more: string[]) => [...issue.path.map(String), ...more].join(".");
     if (issue.code === "unrecognized_keys") {
-      return issue.keys.map((key) => ({ field: at(key), message: "この項目は受け取れません" }));
+      return issue.keys.map((key) => ({
+        field: safeFieldName(key) ? at(key) : "",
+        message: "この項目は受け取れません",
+      }));
     }
     const message = OWNER_FACING.test(issue.message) ? issue.message : SHAPE_ERROR;
     return [{ field: at(), message }];

@@ -10,12 +10,13 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { booleanField, idField, requiredText } from "./schema-fields";
 import type { WriteOptions } from "./settings";
-import { runInTransaction, type Tx } from "./transaction";
+import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /** Two at a time: a key can be replaced without stopping the system that uses it. */
 export const INTEGRATION_KEY_LIMIT = 2;
 
-const KEY_PATTERN = /^nf_[A-Za-z0-9_-]{43}$/;
+export const INTEGRATION_KEY_PATTERN = /nf_[A-Za-z0-9_-]{43}/;
+const WHOLE_KEY = new RegExp(`^${INTEGRATION_KEY_PATTERN.source}$`);
 const KEY_PREFIX_LENGTH = 8;
 /** 最後に使った日時 is written at most this often: a busy system does not write on every call. */
 const LAST_USED_INTERVAL_MS = 60_000;
@@ -134,6 +135,19 @@ export async function getIntegration(db: Db, id: string): Promise<IntegrationDet
   );
 }
 
+async function requireExternalApi(tx: Tx): Promise<void> {
+  await lockSettings(tx, "company");
+  const company = await tx.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { externalApiEnabled: true },
+  });
+  if (!company?.externalApiEnabled) {
+    throw new SettingsError(
+      "外部連携は使わない設定になっています。設定 › 使う機能 で確かめてください",
+    );
+  }
+}
+
 /** The row, locked: changes of one 連携先 and its keys wait for each other. */
 async function lockIntegration(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT 1 AS "locked" FROM "integration" WHERE "id" = ${id} FOR UPDATE`;
@@ -165,6 +179,7 @@ export async function createIntegration(
 ): Promise<string> {
   const data = integrationCreateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await requireExternalApi(tx);
     const { id } = await tx.integration.create({
       data: { id: newId(), ...data, createdBy: options.actor },
       select: { id: true },
@@ -181,6 +196,7 @@ export async function updateIntegration(
 ): Promise<void> {
   const { id, ...after } = integrationUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await requireExternalApi(tx);
     const { name, scopes } = await lockIntegration(tx, id);
     const before = { name, scopes };
     if (JSON.stringify(before) === JSON.stringify(after)) return;
@@ -197,6 +213,7 @@ export async function setIntegrationActive(
 ): Promise<void> {
   const { id, isActive } = integrationActiveSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    if (isActive) await requireExternalApi(tx);
     const before = await lockIntegration(tx, id);
     if (before.isActive === isActive) return;
     await tx.integration.update({ where: { id }, data: { isActive } });
@@ -220,6 +237,7 @@ export async function issueIntegrationKey(
   const key = `nf_${randomBytes(32).toString("base64url")}`;
   const prefix = key.slice(0, KEY_PREFIX_LENGTH);
   return runInTransaction(db, async (tx) => {
+    await requireExternalApi(tx);
     await lockIntegration(tx, integrationId);
     const valid = await tx.integrationKey.count({ where: { integrationId, revokedAt: null } });
     if (valid >= INTEGRATION_KEY_LIMIT) {
@@ -265,7 +283,7 @@ export interface IntegrationCaller {
 
 /** Who has this key; `null` when it is unknown or revoked, or when the 連携先 is stopped. */
 export async function findIntegrationByKey(db: Db, key: string): Promise<IntegrationCaller | null> {
-  if (!KEY_PATTERN.test(key)) return null;
+  if (!WHOLE_KEY.test(key)) return null;
   const row = await db.integrationKey.findUnique({
     where: { sha256: sha256(key), revokedAt: null, integration: { isActive: true } },
     select: { id: true, lastUsedAt: true, integration: { select: { id: true, scopes: true } } },

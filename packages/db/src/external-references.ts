@@ -41,10 +41,9 @@ export async function findByExternalId(
 }
 
 /**
- * `findByExternalId` for a write: until the transaction ends, no other one gets an answer for the
- * same number. Call it before anything else the write locks.
+ * Serialize assignments of the same number until the transaction ends.
  */
-export async function lockExternalId(
+async function lockExternalId(
   tx: Tx,
   kind: ExternalNumberKind,
   externalId: string,

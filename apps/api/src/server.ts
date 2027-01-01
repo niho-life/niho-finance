@@ -31,7 +31,7 @@ export type SourceOf = (req: IncomingMessage) => string;
 
 export const socketAddress: SourceOf = (req) => req.socket.remoteAddress ?? "";
 
-/** On Cloud Run every socket is Google's: the caller is the last address it added to the header. */
+/** Use the last X-Forwarded-For address for direct requests to run.app; revisit this if a load balancer is added. */
 export const forwardedAddress: SourceOf = (req) =>
   String(req.headers["x-forwarded-for"] ?? "")
     .split(",")

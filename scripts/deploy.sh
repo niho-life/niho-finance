@@ -123,6 +123,7 @@ if [[ -n "$API_SERVICE" ]]; then
     --cpu 1 --memory 512Mi --cpu-boost \
     --add-cloudsql-instances "$CONNECTION" \
     --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
+    --clear-env-vars \
     --set-secrets "DATABASE_URL=$SECRET_DATABASE_URL:latest" \
     --labels "$COST_LABEL"
   log "api: $(service_url "$API_SERVICE")/api/v1"

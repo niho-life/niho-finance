@@ -698,7 +698,7 @@
         },
         "responses": {
           "201": {
-            "description": "OK",
+            "description": "30 日を過ぎた送り直しには `id` だけを返す",
             "headers": {
               "Idempotency-Replayed": {
                 "description": "送り直しに、前の要求の応答を返したとき true",
@@ -915,7 +915,7 @@
         },
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "30 日を過ぎた送り直しには `id` だけを返す",
             "headers": {
               "Idempotency-Replayed": {
                 "description": "送り直しに、前の要求の応答を返したとき true",
@@ -1065,7 +1065,7 @@
         },
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "30 日を過ぎた送り直しには `id` だけを返す",
             "headers": {
               "Idempotency-Replayed": {
                 "description": "送り直しに、前の要求の応答を返したとき true",

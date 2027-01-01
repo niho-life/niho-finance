@@ -4,12 +4,13 @@ import {
   claimIntegrationRequest,
   getCompanyFeatures,
   integrationActor,
+  INTEGRATION_KEY_PATTERN,
   recordIntegrationKeyUse,
   runInTransaction,
   type Db,
   type IntegrationCaller,
 } from "@niho-finance/db";
-import { ApiError, inputMessage } from "./errors";
+import { ApiError, inputMessage, safeFieldName } from "./errors";
 import type { Operation, OperationContext, WriteOperation } from "./operation";
 
 export interface OperationCall {
@@ -40,9 +41,10 @@ export async function runOperation(
   await authorize(db, operation, caller);
   await recordIntegrationKeyUse(db, caller, now);
 
+  assertText(idempotencyKey, "Idempotency-Key");
   const raw = await readInput();
-  const input = operation.input.parse(raw, { error: inputMessage });
   assertText(raw);
+  const input = operation.input.parse(raw, { error: inputMessage });
   const { integrationId } = caller;
   const context = { actor: integrationActor(integrationId), integrationId };
 
@@ -130,16 +132,30 @@ function checkedOutput(operation: Operation, output: unknown): unknown {
   throw new TypeError(`The output of ${operation.name} does not match at: ${at}`);
 }
 
-/** PostgreSQL cannot store NUL, nor half of a surrogate pair. `raw` has passed a strict schema. */
-function assertText(raw: unknown, path: readonly string[] = []): void {
-  if (typeof raw === "string" && /\0|\p{Surrogate}/u.test(raw)) {
-    const message = "使えない文字があります";
-    throw new ApiError("invalid_request", message, {
-      errors: [{ field: path.join("."), message }],
-    });
+/** Check even unknown fields before schema validation. Untrusted JSON can be deeply nested. */
+export function assertText(raw: unknown, field = ""): void {
+  const pending = [{ value: raw, field }];
+  let invalidField: string | undefined;
+  while (pending.length > 0) {
+    const { value, field } = pending.pop()!;
+    if (typeof value === "string") {
+      if (INTEGRATION_KEY_PATTERN.test(value)) {
+        throw new ApiError("invalid_request", "キーは Authorization だけに付けてください");
+      }
+      // PostgreSQL cannot store NUL, nor half of a surrogate pair.
+      if (/\0|\p{Surrogate}/u.test(value)) invalidField ??= field;
+    } else if (typeof value === "object" && value !== null) {
+      for (const [key, item] of Object.entries(value)) {
+        const name = safeFieldName(key);
+        pending.push({ value: item, field: name && field ? `${field}.${name}` : name });
+        pending.push({ value: key, field: "" });
+      }
+    }
   }
-  if (typeof raw !== "object" || raw === null) return;
-  for (const [key, value] of Object.entries(raw)) assertText(value, [...path, key]);
+  if (invalidField !== undefined) {
+    const message = "使えない文字があります";
+    throw new ApiError("invalid_request", message, { errors: [{ field: invalidField, message }] });
+  }
 }
 
 /**

@@ -1,5 +1,5 @@
 import type { PrismaClient } from "../src/prisma";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   answerIntegrationRequest,
   claimIntegrationRequest,
@@ -14,7 +14,9 @@ import {
   listIntegrations,
   recordIntegrationKeyUse,
   revokeIntegrationKey,
+  setCompanyFeature,
   setIntegrationActive,
+  SettingsError,
   updateIntegration,
 } from "../src";
 import { hasTestDatabase } from "./support/database";
@@ -25,8 +27,36 @@ const SCOPES = ["partners:read", "partners:write"];
 
 describe.skipIf(!hasTestDatabase)("連携先とキー", () => {
   let db: PrismaClient;
-  beforeAll(() => {
+  beforeAll(async () => {
     db = testPrisma();
+    await setCompanyFeature(db, "externalApi", true, options);
+  });
+  afterAll(() => setCompanyFeature(db, "externalApi", false, options));
+
+  it("外部連携を切にした後は停止と失効だけができる", async () => {
+    const input = { name: "架空の連携先", scopes: SCOPES };
+    const id = await createIntegration(db, input, options);
+    await issueIntegrationKey(db, id, options);
+    const keyId = (await getIntegration(db, id))!.keys[0]!.id;
+    await setCompanyFeature(db, "externalApi", false, options);
+    try {
+      const refused = async (action: Promise<unknown>) => {
+        await expect(action).rejects.toThrow(SettingsError);
+        await expect(action).rejects.toThrow("外部連携は使わない設定");
+      };
+      await refused(createIntegration(db, input, options));
+      await refused(updateIntegration(db, { ...input, id, name: "変更後" }, options));
+      await refused(issueIntegrationKey(db, id, options));
+      await setIntegrationActive(db, { id, isActive: false }, options);
+      await refused(setIntegrationActive(db, { id, isActive: true }, options));
+      await revokeIntegrationKey(db, { integrationId: id, keyId }, options);
+      const detail = await getIntegration(db, id);
+      expect(detail).toMatchObject({ name: input.name, isActive: false });
+      expect(detail?.keys).toHaveLength(1);
+      expect(detail?.keys[0]?.revokedAt).toBeInstanceOf(Date);
+    } finally {
+      await setCompanyFeature(db, "externalApi", true, options);
+    }
   });
 
   it("キーは発行の戻り値だけに全文があり、監査ログには先頭だけを残す", async () => {

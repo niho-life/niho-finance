@@ -141,7 +141,8 @@ describe.skipIf(!hasTestDatabase)("API: 取引先", () => {
       expect(noAccount.status).toBe(422);
       expect(noAccount.body).toMatchObject({
         code: "rejected",
-        errors: [{ field: "defaultAccountCode" }],
+        detail: "科目のコードが見つかりません",
+        errors: [{ field: "defaultAccountCode", message: "科目のコードが見つかりません" }],
       });
     });
   });
@@ -393,6 +394,50 @@ describe.skipIf(!hasTestDatabase)("API: 取引先", () => {
       );
       expect(answers.map(({ status }) => status)).toEqual([200, 200]);
       expect(answers[0]!.body.id).toBe(answers[1]!.body.id);
+    });
+
+    it("PATCH で番号を外している間の PUT は、確定後に新しい取引先を作る", async () => {
+      const externalId = nextNumber();
+      const path = `/partners/external/${externalId}`;
+      const original = await api.call("PUT", path, {
+        body: { name: "元の商店", kind: "customer" },
+      });
+      const originalPath = `/partners/${original.body.id}`;
+      let putting!: ReturnType<typeof api.call>;
+      await db.$transaction(
+        async (tx) => {
+          const patch = await testApi(tx).call("PATCH", originalPath, {
+            key: integration.key,
+            body: { externalId: null },
+          });
+          expect(patch.status).toBe(200);
+          putting = api.call("PUT", path, { body: { name: "新しい商店", kind: "customer" } });
+          await expect
+            .poll(
+              async () => {
+                const [row] = await tx.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_locks
+              WHERE locktype = 'advisory' AND NOT granted
+                AND pg_backend_pid() = ANY(pg_blocking_pids(pid))
+            ) AS waiting`;
+                return row?.waiting;
+              },
+              { timeout: 5000 },
+            )
+            .toBe(true);
+        },
+        { timeout: 10000 },
+      );
+      const created = await putting;
+      expect(created.status).toBe(200);
+      expect(created.body.id).not.toBe(original.body.id);
+      expect(created.body).toMatchObject({ name: "新しい商店", externalId });
+      expect((await api.call("GET", originalPath)).body).toMatchObject({
+        id: original.body.id,
+        name: "元の商店",
+        externalId: null,
+      });
     });
 
     it("別の連携先の同じ番号と混ざらない", async () => {

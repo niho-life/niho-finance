@@ -85,6 +85,48 @@ describe.skipIf(!hasTestDatabase)("API: 入口", () => {
     expect(await countRows(db)).toEqual(before);
   });
 
+  it("Authorization 以外のキーは項目名や入れ子も含めて断り、値を返さない", async () => {
+    const api = open();
+    const before = await countRows(db);
+    const body = { name: "架空商店", kind: "customer" };
+    const embedded = `前${key}後`;
+    const answers = [
+      await api.call("POST", "/partners", { body, once: `x-${key}` }),
+      await api.call("PUT", `/partners/external/${key}`, { body }),
+      await api.call("GET", `/partners?externalId=${key}`),
+      await api.call("POST", `/partners?name=${key}`, { body }),
+      await api.call("GET", `/partners?${key}=x`),
+      await api.call("POST", "/partners", { body: { ...body, name: embedded } }),
+      await api.call("POST", "/partners", { body: { ...body, extra: [{ value: embedded }] } }),
+      await api.call("POST", "/partners", { body: { ...body, extra: [{ [embedded]: "x" }] } }),
+    ];
+    for (const answer of answers) {
+      expect(answer.status).toBe(400);
+      expect(answer.body).toMatchObject({
+        code: "invalid_request",
+        detail: "キーは Authorization だけに付けてください",
+      });
+      expect(JSON.stringify(answer.body)).not.toContain(key);
+    }
+    expect(await countRows(db)).toEqual(before);
+  });
+
+  it("項目名は英数字と _ の 40 文字までを返す", async () => {
+    const api = open();
+    const names = ["a_1", "x".repeat(40), "x".repeat(41), "名前", "a-b"];
+    const query = names.map((name) => `${name}=x`).join("&");
+    for (const method of ["GET", "POST"]) {
+      const answer = await api.call(method, `/partners?${query}`);
+      expect(answer.body.errors?.map(({ field }) => field)).toEqual([
+        names[0],
+        names[1],
+        "",
+        "",
+        "",
+      ]);
+    }
+  });
+
   it("経路の値を本文やクエリで上書きできない", async () => {
     const api = open();
     const put = await api.call("PUT", "/partners/external/A-1", {
