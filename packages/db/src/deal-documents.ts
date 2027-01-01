@@ -29,42 +29,46 @@ export function linkCustomerPartner(
   partnerId: string,
   options: ActorOptions,
 ) {
-  return profitWrite(db, dealId, options, async (tx) => {
-    await lockSettings(tx, "partners");
-    const { customerId } = await tx.deal.findUniqueOrThrow({
-      where: { id: dealId },
-      select: { customerId: true },
-    });
-    const customer = await tx.customer.findUniqueOrThrow({
-      where: { id: customerId },
-      select: { partnerId: true },
-    });
-    const partner = await tx.partner.findFirst({
-      where: { id: partnerId, isActive: true, mergedIntoId: null },
-      select: { id: true },
-    });
-    if (!partner) throw new SettingsError("取引先を選び直してください");
-    if (customer.partnerId === partnerId) return;
-    const other = await tx.customer.findFirst({
-      where: {
-        id: { not: customerId },
-        deletedAt: null,
-        partner: { is: { OR: [{ id: partnerId }, { mergedIntoId: partnerId }] } },
-      },
-      select: { name: true },
-    });
-    if (other) throw new SettingsError(`この取引先は、顧客「${other.name}」とつながっています`);
-    await tx.customer.update({
-      where: { id: customerId },
-      data: { partnerId, revision: { increment: 1 } },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      entity: "customer",
-      entityId: customerId,
-      action: "customer.partner",
-      before: customer,
-      after: { partnerId },
+  return runInTransaction(db, async (outer) => {
+    // 顧客を書き換えるので、ほかの案件の保存と待ち合わないよう、dealProfit のロックより先に取る。
+    await outer.$queryRaw`SELECT c.id FROM customer c JOIN deal d ON d.customer_id = c.id WHERE d.id = ${dealId} FOR UPDATE OF c`;
+    await profitWrite(outer, dealId, options, async (tx) => {
+      await lockSettings(tx, "partners");
+      const { customerId } = await tx.deal.findUniqueOrThrow({
+        where: { id: dealId },
+        select: { customerId: true },
+      });
+      const customer = await tx.customer.findUniqueOrThrow({
+        where: { id: customerId },
+        select: { partnerId: true },
+      });
+      const partner = await tx.partner.findFirst({
+        where: { id: partnerId, isActive: true, mergedIntoId: null },
+        select: { id: true },
+      });
+      if (!partner) throw new SettingsError("取引先を選び直してください");
+      if (customer.partnerId === partnerId) return;
+      const other = await tx.customer.findFirst({
+        where: {
+          id: { not: customerId },
+          deletedAt: null,
+          partner: { is: { OR: [{ id: partnerId }, { mergedIntoId: partnerId }] } },
+        },
+        select: { name: true },
+      });
+      if (other) throw new SettingsError(`この取引先は、顧客「${other.name}」とつながっています`);
+      await tx.customer.update({
+        where: { id: customerId },
+        data: { partnerId, revision: { increment: 1 } },
+      });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        entity: "customer",
+        entityId: customerId,
+        action: "customer.partner",
+        before: customer,
+        after: { partnerId },
+      });
     });
   });
 }

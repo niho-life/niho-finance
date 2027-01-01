@@ -1,5 +1,5 @@
 // Requires features: customers deal-profit books invoicing expenses
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   attachDealTargets,
   createCustomer,
@@ -21,6 +21,7 @@ import {
   pauseRecurringInvoice,
   postPurchaseOrderPayable,
   restoreCustomer,
+  saveDealOrder,
   saveWithDeal,
   searchDealTargets,
   setCompanyFeature,
@@ -368,6 +369,58 @@ describe.skipIf(!hasTestDatabase)("書類・取引と案件", () => {
       );
       expect(restored.partnerId).toBeNull();
     }));
+  it("同じ顧客の別の案件を保存している間も、取引先とつなげられる", async () => {
+    const db = testPrisma();
+    const company = await db.company.findFirstOrThrow();
+    await setCompanyFeature(db, "customers", true, owner);
+    await setCompanyFeature(db, "dealProfit", true, owner);
+    const customer = await createCustomer(db, { kind: "company", name: "架空の同時保存" }, owner);
+    const [first, second] = [
+      await createDeal(db, customer.id, { title: "一つ目" }, owner),
+      await createDeal(db, customer.id, { title: "二つ目" }, owner),
+    ];
+    const partner = await createPartner(db, { kind: "customer", name: "架空の同時保存" }, owner);
+    try {
+      let linking: Promise<unknown> = Promise.resolve();
+      await db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM customer WHERE id = ${customer.id} FOR SHARE`;
+        linking = linkCustomerPartner(db, first.id, partner.id, owner);
+        linking.catch(() => {});
+        await vi.waitFor(
+          async () => {
+            const [row] = await db.$queryRaw<[{ blocked: bigint }]>`
+              SELECT count(*) AS blocked FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+            expect(row.blocked).toBeGreaterThan(0n);
+          },
+          { timeout: 4000 },
+        );
+        await saveDealOrder(tx, second.id, { title: "受注", orderedOn: day, amount: "100" }, owner);
+      });
+      await linking;
+      expect(await db.customer.findUnique({ where: { id: customer.id } })).toMatchObject({
+        partnerId: partner.id,
+      });
+    } finally {
+      // 案件の履歴は消せないので、論理削除で片付ける。
+      const user = await db.user.findUniqueOrThrow({ where: { email: owner.actor } });
+      const deleted = { deletedAt: new Date(), deletedById: user.id };
+      await db.dealOrder.deleteMany({ where: { dealId: second.id } });
+      await db.deal.updateMany({ where: { customerId: customer.id }, data: deleted });
+      await db.customer.update({
+        where: { id: customer.id },
+        data: { ...deleted, partnerId: null },
+      });
+      await db.partner.delete({ where: { id: partner.id } });
+      await db.company.update({
+        where: { id: company.id },
+        data: {
+          customersEnabled: company.customersEnabled,
+          dealProfitEnabled: company.dealProfitEnabled,
+        },
+      });
+    }
+  });
   it("締めた取引の分割と給与の除外", () =>
     scenario(async ({ tx, year, refs, deal, other, journal }) => {
       const lines = [
