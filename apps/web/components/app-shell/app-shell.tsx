@@ -3,7 +3,17 @@ import type { loadBranding } from "@/lib/branding";
 import type { ReactNode } from "react";
 import type { AccountNavIdentity } from "./account-nav";
 import { BooksProvider } from "./books-context";
-import type { NavFeatures } from "./nav-items";
+import {
+  itemsInUse,
+  NAV_ITEMS,
+  VIEWER_NAV_ITEMS,
+  SETTINGS_NAV_ITEM,
+  BOTTOM_TAB_ITEMS,
+  EXPORT_NAV,
+  EVIDENCE_NAV,
+  MORE_PATHS,
+  type NavFeatures,
+} from "./nav-items";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
 import { features as declarations } from "@/features";
@@ -63,7 +73,20 @@ export function AppShell({
   children: ReactNode;
 }) {
   const { name, logo, color } = branding;
-  const { CreateMenu, SearchLauncher } = declarations.find((feature) => feature.CreateMenu) ?? {};
+  const CreateMenu = declarations.find((feature) => feature.CreateMenu)?.CreateMenu;
+  const SearchLauncher = declarations.find((feature) => feature.SearchLauncher)?.SearchLauncher;
+  const items = itemsInUse(viewer ? VIEWER_NAV_ITEMS : NAV_ITEMS, features);
+  const tabs = viewer
+    ? items
+    : !declarations.some((feature) => feature.home)
+      ? items
+      : BOTTOM_TAB_ITEMS.flatMap((item) =>
+          item.key === "reports" && features.books === false
+            ? EXPORT_NAV
+              ? [{ ...EXPORT_NAV, label: "書き出し" }]
+              : []
+            : [item],
+        );
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-surface-2 px-2 py-[18px] md:flex lg:px-3">
@@ -73,7 +96,8 @@ export function AppShell({
         )}
         {viewer || !SearchLauncher ? null : <SearchLauncher />}
         <SideNav
-          features={features}
+          items={items}
+          settings={SETTINGS_NAV_ITEM}
           viewer={viewer}
           pendingCount={pendingCount}
           account={account}
@@ -92,6 +116,8 @@ export function AppShell({
         </div>
       </main>
       <BottomTabs
+        items={tabs}
+        morePaths={[...MORE_PATHS, ...(!features.books && EVIDENCE_NAV ? [EVIDENCE_NAV.href] : [])]}
         booksEnabled={features.books !== false}
         signOut={signOut}
         createMenu={

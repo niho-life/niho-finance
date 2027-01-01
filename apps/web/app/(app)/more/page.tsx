@@ -1,3 +1,4 @@
+import { features } from "@/features";
 import { payrollVisibility } from "@/lib/authz";
 import type { Metadata } from "next";
 import Form from "next/form";
@@ -58,20 +59,22 @@ export default async function MorePage() {
     <>
       <PageHeader title="その他" />
       {/* 全体検索の入口 on phones (10 §7.1): a GET form, usable without JavaScript. */}
-      <Form action="/search" role="search" className="mb-4 flex items-end gap-2">
-        <label className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-[12px] font-bold text-muted">検索</span>
-          <input
-            name="q"
-            type="search"
-            maxLength={100}
-            placeholder="摘要・金額・取引先・請求番号"
-            enterKeyHint="search"
-            className="control"
-          />
-        </label>
-        <Button type="submit">検索</Button>
-      </Form>
+      {features.some((feature) => feature.search) && (
+        <Form action="/search" role="search" className="mb-4 flex items-end gap-2">
+          <label className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-[12px] font-bold text-muted">検索</span>
+            <input
+              name="q"
+              type="search"
+              maxLength={100}
+              placeholder="摘要・金額・取引先・請求番号"
+              enterKeyHint="search"
+              className="control"
+            />
+          </label>
+          <Button type="submit">検索</Button>
+        </Form>
+      )}
       <div className="flex flex-col gap-5">
         {groups.map((group) => {
           const headingId = `more-group-${group.key}`;
@@ -94,12 +97,17 @@ export default async function MorePage() {
               <AccountNavLink account={account} />
             </li>
           ) : null}
-          {!books && <MoreRow item={{ ...EVIDENCE_NAV, summary: "" }} />}
+          {!books && EVIDENCE_NAV && <MoreRow item={{ ...EVIDENCE_NAV, summary: "" }} />}
           <MoreRow
             item={
               books
                 ? MORE_SETTINGS_ITEM
-                : { ...MORE_SETTINGS_ITEM, summary: "事業所・口座・取引先など" }
+                : {
+                    ...MORE_SETTINGS_ITEM,
+                    summary: features.some((feature) => feature.settings)
+                      ? "事業所・口座・取引先など"
+                      : "事業所・利用者など",
+                  }
             }
           />
           {signInMethods(appEnv()).kind === "session" ? (

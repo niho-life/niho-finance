@@ -1,3 +1,4 @@
+import { invoicesResource } from "../resources";
 import {
   appendAuditLog,
   createInvoiceDraft,
@@ -553,8 +554,8 @@ const payment = defineOperation({
     );
   },
 });
-export const invoiceOperations: OperationGroup = {
-  resource: "invoices",
-  label: "請求書",
+export const invoiceOperations = {
+  resource: invoicesResource.resource,
+  label: invoicesResource.label,
   operations: [list, get, create, update, issue, payment],
-};
+} as const satisfies OperationGroup;

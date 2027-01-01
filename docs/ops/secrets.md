@@ -13,6 +13,10 @@
 
 接続 URL の形は `postgresql://<role>:<password>@localhost/niho_finance?host=/cloudsql/<接続名>`（Cloud SQL コネクタの Unix ソケット）。パスワードは英数字だけ（`scripts/db/migrate.sh` が URL から取り出すため）。
 
+### 会社専用の部分
+
+`apps/web/own/` がある場合だけ、`scripts/gcp-bootstrap.sh resources` で `niho-finance-own-database-url` を用意します。画面と移行ジョブには `OWN_DATABASE_URL` として渡します。更新時は英数字の新しいパスワードで URL の版を足し、移行を含む配備を行います。
+
 ## 2. 発行
 
 - DB の 2 ロール: `scripts/gcp-bootstrap.sh resources` がパスワードを生成して Secret に入れる。migration 用ロールは Cloud SQL の API で作り（テーブルの所有者）、アプリ用ロールは migrate ジョブが `niho-finance-database-url` の値から `CREATE ROLE … LOGIN NOCREATEDB NOCREATEROLE` で作る（superuser ではない。Cloud SQL では属性 `NOSUPERUSER` を書くことも拒まれるので既定に任せる）。パスワードは画面にもログにも出ない。

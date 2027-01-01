@@ -1,3 +1,4 @@
+import { enabledFeatures, featureColumns } from "./company-features";
 import { FEE_WITHHOLDING_CALENDAR_PREFIX } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { Prisma } from "./prisma";
@@ -28,11 +29,10 @@ const feeCalendarVisible = {
 
 /** The deadlines in use: 源泉 with a payment behind it, and 算定基礎届 while 給与 is on. */
 export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereInput> {
-  const company = await db.company.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { payrollEnabled: true, booksEnabled: true },
-  });
-  if (company?.booksEnabled === false)
+  const { books, payroll } = enabledFeatures(
+    await db.company.findFirst({ orderBy: { createdAt: "asc" }, select: featureColumns }),
+  );
+  if (!books)
     return {
       AND: [
         feeCalendarVisible,
@@ -46,17 +46,17 @@ export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereI
                 { ruleKey: { startsWith: "service_contract." } },
               ],
             },
-            ...(company.payrollEnabled ? [{ ruleKey: { in: PAYROLL_FILING_KEYS } }] : []),
+            ...(payroll ? [{ ruleKey: { in: PAYROLL_FILING_KEYS } }] : []),
           ],
         },
       ],
     };
-  return company?.payrollEnabled === false
-    ? {
+  return payroll
+    ? feeCalendarVisible
+    : {
         AND: [
           feeCalendarVisible,
           { OR: [{ ruleKey: null }, { ruleKey: { not: ASSESSMENT_KEY } }] },
         ],
-      }
-    : feeCalendarVisible;
+      };
 }

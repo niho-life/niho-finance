@@ -2,7 +2,16 @@
   "name": "web",
   "version": "0.0.0",
   "private": true,
+  "imports": {
+    "#finance/server": "./lib/own/server.ts"
+  },
   "scripts": {
+    "pretest:companies": "npm --prefix ../.. run own:link",
+    "pretest:smoke": "npm --prefix ../.. run own:link",
+    "predev": "npm --prefix ../.. run own:link",
+    "prebuild": "npm --prefix ../.. run own:link",
+    "pretypecheck": "npm --prefix ../.. run own:link",
+    "pretest:unit": "npm --prefix ../.. run own:link",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

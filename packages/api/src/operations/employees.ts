@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 import { externalIdField, pageInput, pageOutput, updated } from "../fields";
 import { defineOperation, type OperationContext, type OperationGroup } from "../operation";
+import { employeesResource } from "../resources";
 import { createNumbered, missing } from "./books";
 
 const entity = "employee";
@@ -239,9 +240,9 @@ const put = defineOperation({
       : createEmployee(tx, values, externalId, context);
   },
 });
-export const employeeOperations: OperationGroup = {
-  resource: "employees",
-  label: "従業員名簿",
-  contents: "書き込みで従業員のログインを作れる",
+export const employeeOperations = {
+  resource: employeesResource.resource,
+  label: employeesResource.label,
+  contents: employeesResource.contents,
   operations: [list, get, create, update, put],
-};
+} as const satisfies OperationGroup;

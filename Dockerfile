@@ -33,6 +33,8 @@ COPY packages/reader/package.json packages/reader/
 COPY packages/db/prisma ./packages/db/prisma
 COPY packages/db/prisma.config.ts ./packages/db/prisma.config.ts
 COPY packages/db/src/env.ts ./packages/db/src/env.ts
+COPY apps/web/scripts/own ./apps/web/scripts/own
+COPY scripts/features/graph.ts ./scripts/features/graph.ts
 RUN npm ci
 
 # ---------------------------------------------------------------------------
@@ -40,6 +42,10 @@ RUN npm ci
 # ---------------------------------------------------------------------------
 FROM deps AS build
 COPY . .
+ARG OWN_DIR
+RUN mkdir -p /app/own-data && dir="${OWN_DIR:-apps/web/own}" \
+  && if [ -d "$dir" ]; then cp "$dir/finance.json" /app/own-data/ && \
+    if [ -d "$dir/migrations" ]; then cp -R "$dir/migrations" /app/own-data/; fi; fi
 RUN npm -C apps/web run build && npm -C apps/api run build
 
 # ---------------------------------------------------------------------------
@@ -74,6 +80,8 @@ RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /root/.npm \
   /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY packages/db ./packages/db
 COPY scripts/db ./scripts/db
+COPY apps/web/lib/own/contract.ts ./apps/web/lib/own/contract.ts
+COPY --from=build --chown=node:node /app/own-data/ ./apps/web/own/
 # Cloud Build can preserve restrictive modes from its source archive. The job runs as `node`.
 RUN chmod -R a+rX /app/scripts/db
 USER node

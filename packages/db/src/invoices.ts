@@ -37,7 +37,6 @@ import {
   invoiceChecklist,
   invoiceNumberPrefix,
   invoiceRateLabel,
-  isDraftInvoiceNumber,
   isInvoiceOverdue,
   isLocked,
   invoiceMonthLabel,
@@ -4059,8 +4058,3 @@ export async function updateInvoiceSettings(
 }
 
 /** 「見積書（下書き）」 / the number: how the audit log names a document. */
-export function invoiceAuditName(row: { docType: InvoiceDocType; number: string }): string {
-  return isDraftInvoiceNumber(row.number)
-    ? `${INVOICE_DOC_TYPE_LABELS[row.docType]}（下書き）`
-    : row.number;
-}

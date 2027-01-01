@@ -76,14 +76,27 @@ export type ReadOperation = ReadDeclaration<z.ZodObject, z.ZodType>;
 export type WriteOperation = WriteDeclaration<z.ZodObject, z.ZodType<{ id: string }>>;
 export type Operation = ReadOperation | WriteOperation;
 
-export function defineOperation<Input extends z.ZodObject, Output extends z.ZodType>(
-  operation: ReadDeclaration<Input, Output>,
-): Operation;
 export function defineOperation<
+  Name extends string,
+  Input extends z.ZodObject,
+  Output extends z.ZodType,
+  Permission extends Scope | readonly Scope[] | null,
+>(
+  operation: ReadDeclaration<Input, Output> & { name: Name; scope: Permission },
+): Omit<ReadOperation, "input" | "output"> & {
+  name: Name;
+  input: Input;
+  output: Output;
+  scope: Permission;
+};
+export function defineOperation<
+  Name extends string,
   Input extends z.ZodObject,
   Output extends z.ZodType<{ id: string }>,
   Prepared,
->(operation: WriteDeclaration<Input, Output, Prepared>): Operation;
+>(
+  operation: WriteDeclaration<Input, Output, Prepared> & { name: Name },
+): Omit<WriteOperation, "input" | "output"> & { name: Name; input: Input; output: Output };
 export function defineOperation(operation: unknown): Operation {
   return operation as Operation;
 }

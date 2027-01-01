@@ -7,6 +7,7 @@ import {
   CSV_CONTENT_TYPES,
   type ReportSource,
 } from "@niho-finance/reports";
+import { effectiveBooks } from "./company-features";
 import { appendAuditLog, type Db } from "./audit";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -32,7 +33,7 @@ const historyFields = {
 
 async function companyForExport(db: Db, visibility: PayrollVisibility, writing = true) {
   const company = await db.company.findFirstOrThrow({ select: { id: true, booksEnabled: true } });
-  if (company.booksEnabled) throw new SettingsError("帳簿の設定を確認してください");
+  if (effectiveBooks(company)) throw new SettingsError("帳簿の設定を確認してください");
   const canExport =
     visibility.payrollDetail ||
     !(await db.journalEntry.findFirst({

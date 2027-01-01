@@ -1,3 +1,4 @@
+import { settingsResource } from "../resources";
 import {
   listAccounts,
   listFiscalYears,
@@ -18,8 +19,8 @@ import { pageInput, pageOf, pageOutput } from "../fields";
 import { defineOperation, type OperationGroup } from "../operation";
 
 /** One of the short lists of 設定. `cursor` tells its items apart. */
-function listOperation<Item extends z.ZodObject>(list: {
-  name: string;
+function listOperation<Name extends string, Item extends z.ZodObject>(list: {
+  name: Name;
   summary: string;
   path: string;
   item: Item;
@@ -136,9 +137,9 @@ const fiscalYears = listOperation({
   load: listFiscalYears,
 });
 
-export const settingsOperations: OperationGroup = {
-  resource: "settings",
-  label: "会計の設定",
-  contents: "勘定科目・税区分・セグメント・口座・会計期間",
+export const settingsOperations = {
+  resource: settingsResource.resource,
+  label: settingsResource.label,
+  contents: settingsResource.contents,
   operations: [accounts, taxCategories, segments, wallets, fiscalYears],
-};
+} as const satisfies OperationGroup;

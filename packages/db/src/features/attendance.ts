@@ -131,4 +131,4 @@ async function openWork(db: Db) {
   };
 }
 
-export const attendance: Feature = { actions, openWork };
+export const attendance: Feature = { keys: ["paidLeave", "attendance"], actions, openWork };

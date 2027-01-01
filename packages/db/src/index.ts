@@ -28,12 +28,9 @@ export {
   BACKUP_SNAPSHOT_FORMAT,
   BACKUP_SNAPSHOT_VERSION,
   BACKUP_TABLES,
-  exportBackup,
   exportBackupSnapshot,
   latestAppliedMigration,
   restoreBackupSnapshot,
-  trialBalancesForBackup,
-  type BackupExport,
   type BackupJson,
   type BackupRow,
   type BackupSnapshot,
@@ -110,7 +107,6 @@ export {
   checkRecordedEvidence,
   discardStagedDocument,
   getStagedFile,
-  isDocumentDiscarded,
   isStagedUpload,
   keepStagedDocument,
   listStagedFiles,
@@ -352,7 +348,6 @@ export {
   type BillingSettings,
   INVOICE_LIST_LIMIT,
   INVOICE_PAGE_SIZE,
-  invoiceAuditName,
   issueInvoice,
   listInvoices,
   listInvoiceDocumentsAfter,
@@ -421,7 +416,6 @@ export {
   loadPayableHistory,
   loadPaymentCandidates,
   PAYABLE_PAGE_SIZE,
-  payableAuditName,
   payPayable,
   registerPayable,
   updatePartnerPaymentTerms,
@@ -762,8 +756,10 @@ export {
   type YearEndTotals,
 } from "./payroll-yearend";
 export * from "./schemas";
+export { auditLogFilterSchema, type AuditLogFilter } from "./audit-filter";
 export { localTaxSchema, preBookTaxSchema } from "./company-tax-schemas";
 export * from "./settings";
+export { createCompany, updateCompany } from "./company-write";
 export {
   readLocalTax,
   readPreBookTax,
@@ -860,7 +856,6 @@ export {
   type YearEndDepreciationRow,
   type YearEndPurpose,
   type YearEndStep,
-  type YearEndStepKey,
   type YearEndStepState,
   type YearEndWalletRow,
   type YearEndYearRef,
@@ -964,7 +959,6 @@ export {
   createRule,
   getRule,
   listRules,
-  loadActiveRules,
   setRuleActive,
   updateRule,
   applyRuleToPending,
@@ -976,7 +970,6 @@ export {
   countPendingByWallet,
   countPendingWalletTransactions,
   findTransferCandidates,
-  formatStatementAmount,
   getWalletTransaction,
   loadNihoAppSalesStatement,
   ignoreWalletTransaction,
@@ -1187,7 +1180,8 @@ export {
 } from "./action-center";
 export { matchActionEvidence } from "./features/books";
 export { loadPendingStatementDetails } from "./statements";
-export { DEADLINE_WINDOW_DAYS, markFilingDeadline } from "./calendar";
+export { markFilingDeadline } from "./calendar";
+export { DEADLINE_WINDOW_DAYS } from "./deadline-window";
 
 export { listSales, type SalesQueue, type SalesRow, type SalesType } from "./sales";
 export {
@@ -1422,6 +1416,7 @@ export * from "./journal-import";
 export { savePreBookTax, saveLocalTax } from "./settings";
 export type { PreBookTax } from "./company-tax-schemas";
 
+export { loadActiveRules } from "./active-rules";
 export { tradeOrigin } from "./trade-origin";
 export {
   registerCarriedTrades,
@@ -1486,5 +1481,13 @@ export {
   saveExportNames,
   pendingJournalExport,
 } from "./journal-export";
-export { booksEnabled } from "./company-features";
+export { availableCompanyFeatures, booksEnabled } from "./company-features";
 export { latestChange, readChanges, eraseChanges } from "./changes";
+
+export { isDocumentDiscarded } from "./document-discarded";
+
+export { type YearEndStepKey } from "./year-end-labels";
+
+export { invoiceAuditName, payableAuditName, formatStatementAmount } from "./audit-labels";
+
+export { exportBackup, trialBalancesForBackup, type BackupExport } from "./backup-export";

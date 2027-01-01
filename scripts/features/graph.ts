@@ -60,48 +60,55 @@ export function closure(entries: readonly string[], options: ClosureOptions) {
         }
       } else add(path);
     }
-    function followExpression(specifier: ts.Expression | undefined) {
-      if (specifier && ts.isStringLiteralLike(specifier)) follow(specifier.text);
-      else throw new Error(`Cannot follow a computed import in ${relative(base, file)}`);
-    }
-    function visit(node: ts.Node) {
-      if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-        const clause = node.importClause;
-        if (clause?.isTypeOnly) return;
-        const bindings = clause?.namedBindings;
-        if (bindings && ts.isNamedImports(bindings) && !clause?.name) {
-          const names = bindings.elements
-            .filter((item) => !item.isTypeOnly)
-            .map((item) => item.name);
-          if (names.length) follow(node.moduleSpecifier.text, names);
-        } else follow(node.moduleSpecifier.text);
-      } else if (
-        ts.isExportDeclaration(node) &&
-        node.moduleSpecifier &&
-        ts.isStringLiteral(node.moduleSpecifier)
-      ) {
-        if (node.isTypeOnly) return;
-        const bindings = node.exportClause;
-        if (bindings && ts.isNamedExports(bindings)) {
-          const names = bindings.elements
-            .filter((item) => !item.isTypeOnly)
-            .map((item) => item.name);
-          if (names.length) follow(node.moduleSpecifier.text, names);
-        } else follow(node.moduleSpecifier.text);
-      } else if (
-        ts.isImportEqualsDeclaration(node) &&
-        ts.isExternalModuleReference(node.moduleReference)
-      ) {
-        if (!node.isTypeOnly) followExpression(node.moduleReference.expression);
-      } else if (
-        ts.isCallExpression(node) &&
-        node.expression.kind === ts.SyntaxKind.ImportKeyword
-      ) {
-        followExpression(node.arguments[0]);
-      }
-      ts.forEachChild(node, visit);
-    }
-    visit(source);
+    visitImports(source, follow, { base });
   }
   return parents;
+}
+
+export function visitImports(
+  source: ts.SourceFile,
+  follow: (specifier: string, names?: readonly ts.ModuleExportName[]) => void,
+  { base = root, all = false } = {},
+) {
+  const file = source.fileName;
+  function followExpression(specifier: ts.Expression | undefined) {
+    if (specifier && ts.isStringLiteralLike(specifier)) follow(specifier.text);
+    else throw new Error(`Cannot follow a computed import in ${relative(base, file)}`);
+  }
+  function visit(node: ts.Node) {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      if (!all && clause?.isTypeOnly) return;
+      const bindings = clause?.namedBindings;
+      if (!all && bindings && ts.isNamedImports(bindings) && !clause?.name) {
+        const names = bindings.elements.filter((item) => !item.isTypeOnly).map((item) => item.name);
+        if (names.length) follow(node.moduleSpecifier.text, names);
+      } else follow(node.moduleSpecifier.text);
+    } else if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      if (!all && node.isTypeOnly) return;
+      const bindings = node.exportClause;
+      if (!all && bindings && ts.isNamedExports(bindings)) {
+        const names = bindings.elements.filter((item) => !item.isTypeOnly).map((item) => item.name);
+        if (names.length) follow(node.moduleSpecifier.text, names);
+      } else follow(node.moduleSpecifier.text);
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference)
+    ) {
+      if (all || !node.isTypeOnly) followExpression(node.moduleReference.expression);
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (all && ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    ) {
+      followExpression(node.arguments[0]);
+    } else if (all && ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument))
+      followExpression(node.argument.literal);
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
 }

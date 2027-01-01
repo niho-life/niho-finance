@@ -1,3 +1,4 @@
+import { loadActiveRules } from "./active-rules";
 /**
  * 設定 › ルール (15-statements §10): the rules that suggest or settle statement lines. Every write is
  * validated with the schemas in `schemas.ts` and against the rows it refers to, runs in one
@@ -35,7 +36,6 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
 import {
-  loadActiveRules,
   parseRuleAction,
   parseRuleMatch,
   ruleActionToJson,
@@ -52,8 +52,6 @@ import {
 import { settlePendingLines, type AutoSettleResult } from "./statements";
 import { loadNihoAppStatementInfo } from "./niho-app-statements";
 import { runInTransaction, type Tx } from "./transaction";
-
-export { loadActiveRules } from "./rule-json";
 
 export interface RuleRow {
   id: string;

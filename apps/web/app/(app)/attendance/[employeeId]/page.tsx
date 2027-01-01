@@ -8,7 +8,7 @@ import { MonthHeader } from "@/components/attendance/month-header";
 import { shortDate } from "@/components/attendance/time";
 import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
-import { PayrollHeader } from "../../payroll/_components/payroll-header";
+import { WorkforceHeader } from "@/components/attendance/workforce-header";
 import { attendanceMonth } from "../data";
 import { EmployeeSettings } from "../settings/employee-settings";
 
@@ -33,7 +33,7 @@ export default async function EmployeeAttendancePage({
   const overtime = limits.find((r) => r.employeeId === employeeId);
   return (
     <>
-      <PayrollHeader
+      <WorkforceHeader
         title="勤怠"
         meta={detail.name}
         section="attendance"

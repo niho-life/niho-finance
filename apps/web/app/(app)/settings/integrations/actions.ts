@@ -1,6 +1,6 @@
 "use server";
 
-import { isScope } from "@niho-finance/api";
+import { isScope } from "./scopes";
 import {
   createIntegration,
   getPrismaClient,

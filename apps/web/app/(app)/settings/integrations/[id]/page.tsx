@@ -1,4 +1,4 @@
-import { SCOPE_RESOURCES } from "@niho-finance/api";
+import { SCOPE_RESOURCES } from "../scopes";
 import {
   getIntegration,
   INTEGRATION_KEY_LIMIT,

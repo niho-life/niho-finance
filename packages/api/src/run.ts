@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import {
   answerIntegrationRequest,
+  canHandlePayroll,
+  roleAtLeast,
+  OWN_INTEGRATION_ID,
+  type UserRole,
   claimIntegrationRequest,
   getCompanyFeatures,
   integrationActor,
@@ -11,6 +15,7 @@ import {
   type IntegrationCaller,
 } from "@niho-finance/db";
 import { ApiError, inputMessage, safeFieldName } from "./errors";
+import { OPERATION_GROUPS } from "./operations";
 import { canRead } from "./scopes";
 import { scopesOf, type Operation, type OperationContext, type WriteOperation } from "./operation";
 
@@ -39,23 +44,80 @@ export async function runOperation(
   operation: Operation,
   { caller, readInput, idempotencyKey, now }: OperationCall,
 ): Promise<OperationResult> {
-  const result = await execute(db, operation, { caller, readInput, idempotencyKey, now });
-  if (operation.visibleOutput) result.body = operation.visibleOutput(result.body, caller.scopes);
-  return result;
+  await recordIntegrationKeyUse(db, caller, now);
+  return execute(
+    db,
+    operation,
+    {
+      actor: integrationActor(caller.integrationId),
+      integrationId: caller.integrationId,
+      scopes: caller.scopes,
+      now,
+    },
+    readInput,
+    idempotencyKey,
+  );
 }
 
-async function execute(
+export interface OperationUser {
+  email: string;
+  role: UserRole;
+  payrollAccess?: boolean;
+  payrollOnly?: boolean;
+}
+
+export async function runUserOperation(
+  db: Db,
+  user: OperationUser,
+  name: string,
+  input: unknown,
+  key: string | null,
+  signal?: AbortSignal,
+) {
+  const operation = OPERATION_GROUPS.flatMap((group) => group.operations).find(
+    (item) => item.name === name,
+  );
+  if (!operation || operation.scope === null)
+    throw new ApiError("not_found", "操作が見つかりません");
+  return execute(
+    db,
+    operation,
+    {
+      actor: user.email,
+      integrationId: OWN_INTEGRATION_ID,
+      // What their screens show them: 従業員名簿 has the emails, 給与 needs its own access.
+      scopes: ["employees:read", ...(canHandlePayroll(user) ? ["payroll:read"] : [])],
+      now: new Date(),
+    },
+    () => input,
+    key,
+    user,
+    signal,
+  );
+}
+
+async function execute(...call: Parameters<typeof perform>): Promise<OperationResult> {
+  const [, { visibleOutput }, { scopes }] = call;
+  const result = await perform(...call);
+  return visibleOutput ? { ...result, body: visibleOutput(result.body, scopes) } : result;
+}
+
+async function perform(
   db: Db,
   operation: Operation,
-  { caller, readInput, idempotencyKey, now }: OperationCall,
+  context: OperationContext,
+  readInput: () => unknown,
+  idempotencyKey: string | null,
+  user?: OperationUser,
+  signal?: AbortSignal,
 ): Promise<OperationResult> {
-  await recordIntegrationKeyUse(db, caller, now);
-  await authorize(db, operation, caller);
+  await authorize(db, operation, context.scopes, user);
+  signal?.throwIfAborted();
 
   assertText(idempotencyKey, "Idempotency-Key");
   if (
     operation.method !== "GET" &&
-    (idempotencyKey === null || !/^[\x20-\x7e]{1,200}$/.test(idempotencyKey))
+    (typeof idempotencyKey !== "string" || !/^[\x20-\x7e]{1,200}$/.test(idempotencyKey))
   ) {
     throw new ApiError(
       "invalid_request",
@@ -65,13 +127,7 @@ async function execute(
   const raw = await readInput();
   assertText(raw);
   const input = operation.input.parse(raw, { error: inputMessage });
-  const { integrationId } = caller;
-  const context = {
-    actor: integrationActor(integrationId),
-    integrationId,
-    scopes: caller.scopes,
-    now,
-  };
+  const { integrationId } = context;
 
   if (operation.method === "GET") {
     const read = async (client: Db) =>
@@ -95,30 +151,43 @@ async function execute(
     if (earlier) return replay(operation, claim, earlier);
   }
   const prepared = await operation.prepare?.(db, input, context);
-  return write(db, operation, input, context, claim, prepared);
+  signal?.throwIfAborted();
+  return write(db, operation, input, context, claim, prepared, signal);
 }
 
 async function authorize(
   db: Db,
   operation: Operation,
-  { scopes }: IntegrationCaller,
+  scopes: readonly string[],
+  user?: OperationUser,
 ): Promise<void> {
   const features = await getCompanyFeatures(db);
   const required = scopesOf(operation);
+  const holds = (scope: string) => scopes.includes(scope);
   const featureOff = operation.feature && !features[operation.feature];
-  const enabled = featureOff ? required.slice(1) : required;
-  const allowed =
-    operation.scope === null ? canRead(scopes) : enabled.some((scope) => scopes.includes(scope));
+  const usable = featureOff ? required.slice(1) : required;
+  const allowed = user
+    ? !featureOff || usable.length > 0
+    : operation.scope === null
+      ? canRead(scopes)
+      : usable.some(holds);
   if (
-    !features.externalApi ||
-    (featureOff &&
-      !allowed &&
-      (required.length <= 1 || required.some((scope) => scopes.includes(scope))))
+    (!user && !features.externalApi) ||
+    (featureOff && !allowed && (required.length <= 1 || required.some(holds)))
   ) {
     throw new ApiError(
       "feature_disabled",
       "この機能は使わない設定になっています。設定 › 使う機能 で確かめてください",
     );
+  }
+  if (user) {
+    const permitted =
+      operation.access === "payroll"
+        ? canHandlePayroll(user)
+        : roleAtLeast(user.role, operation.access);
+    if (!permitted || user.payrollOnly || user.role === "employee")
+      throw new ApiError("insufficient_scope", "この操作を行う権限がありません");
+    return;
   }
   if (!allowed) {
     const label = operation.scope ? required.join(" または ") : "読み取り";
@@ -137,13 +206,16 @@ function write(
   context: OperationContext,
   claim: Parameters<typeof claimIntegrationRequest>[1],
   prepared: unknown,
+  signal?: AbortSignal,
 ): Promise<OperationResult> {
   return runInTransaction(db, async (tx) => {
     const result = await claimIntegrationRequest(tx, claim);
     if ("earlier" in result) return replay(operation, claim, result.earlier);
+    signal?.throwIfAborted();
     const body = checkedOutput(operation, await operation.run(tx, input, context, prepared)) as {
       id: string;
     };
+    signal?.throwIfAborted();
     await answerIntegrationRequest(tx, result.claimed, {
       entity: operation.entity,
       entityId: body.id,
@@ -223,6 +295,11 @@ function replay(
       "この Idempotency-Key は別の要求で使われています。新しいキーで送ってください",
     );
   }
+  if (claim.integrationId === OWN_INTEGRATION_ID && response === null)
+    throw new ApiError(
+      "conflict",
+      "保存した応答の期限が過ぎました。登録済みの内容を確認してください",
+    );
   return {
     status: status ?? operation.status,
     body: response ?? { id: entityId },

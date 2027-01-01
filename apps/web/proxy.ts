@@ -166,6 +166,10 @@ async function decide(
       return NextResponse.rewrite(target, { status: decision.status });
     }
     case "refuse":
+      if (path.startsWith("/api/own/")) {
+        const { ownDenial } = await import("./lib/own/problem");
+        return ownDenial(decision.status);
+      }
       return textResponse(decision.message, decision.status);
   }
 }

@@ -1,11 +1,22 @@
-import {
-  ACTION_CATEGORY_LABELS,
-  loadEntryFormOptions,
-  loadEntryTemplates,
-  loadPendingStatementDetails,
-  loadRuleSuggestions,
-  type ActionItem,
-} from "@niho-finance/db";
+import { features } from "@/features";
+import { CommonActions } from "./common-actions";
+import type { CalendarDate } from "@niho-finance/ledger";
+import type { ReactNode } from "react";
+import type { ActionQuery } from "@/lib/action-center-view";
+export interface ActionDetailsProps {
+  rows: readonly ActionItem[];
+  filtered: readonly ActionItem[];
+  viewer: boolean;
+  books: boolean;
+  query: ActionQuery;
+  today: CalendarDate;
+  thisYear: number;
+  initialItem: string;
+  nextPageItem: string;
+  previousPageItem: string;
+  empty: ReactNode;
+}
+import { ACTION_CATEGORY_LABELS, type ActionItem } from "@niho-finance/db";
 import { dateParts } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -22,16 +33,10 @@ import {
   type ActionFilter,
 } from "@/lib/action-center-view";
 import { currentUser } from "@/lib/authz";
-import { db } from "@/lib/data";
+
 import { loadActions } from "@/lib/actions";
 import { loadShell } from "@/lib/shell";
 import { loadCompanyFeatures } from "@/lib/data";
-import type { ClientStatementRow } from "../statements/_components/model";
-import { ActionList } from "./action-list";
-import { DepositEvidence } from "./deposit-evidence";
-import { EvidenceReading } from "./evidence-reading";
-import { RuleSuggestion } from "./rule-suggestion";
-
 export const metadata: Metadata = { title: "要対応" };
 const PAGE_SIZE = 50;
 const CATEGORIES: readonly ActionFilter[] = [
@@ -48,10 +53,16 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   const raw = await searchParams;
   const query = actionQuery(raw);
   const { today } = await loadShell();
-  const [center, prisma, user] = await Promise.all([loadActions(today), db(), currentUser()]);
+  const [center, user] = await Promise.all([loadActions(today), currentUser()]);
+  const Details = features.find((feature) => feature.actionDetails)?.actionDetails ?? CommonActions;
+  const DepositEvidence = features.find((feature) => feature.DepositEvidence)?.DepositEvidence;
   const { books } = await loadCompanyFeatures();
   const viewer = user.state === "registered" && user.role === "viewer";
-  const categories: readonly ActionFilter[] = viewer ? ["all", "record", "deadline"] : CATEGORIES;
+  const categories: readonly ActionFilter[] = !DepositEvidence
+    ? ["all", "record", "deadline"]
+    : viewer
+      ? ["all", "record", "deadline"]
+      : CATEGORIES;
   const { total, counts, waiting, items } = center;
   const filtered = filterActionItems(query.category === "waiting" ? waiting : items, query);
   const selectedIndex = selectedActionIndex(filtered, query);
@@ -59,42 +70,6 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const page = Math.min(pageCount, requestedPage);
   const rows = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  const statementIds = rows.flatMap((item) =>
-    item.statementId && !item.href ? [item.statementId] : [],
-  );
-  const [details, suggestions] = await Promise.all([
-    loadPendingStatementDetails(prisma, statementIds),
-    books &&
-    !viewer &&
-    (query.category === "all" || query.category === "record") &&
-    query.source !== "document"
-      ? loadRuleSuggestions(prisma, query.wallet ? { walletId: query.wallet } : {})
-      : [],
-  ]);
-  const [suggestion] = suggestions;
-  const referenced = details.flatMap(({ suggestion, candidates }) =>
-    [
-      suggestion?.accountId,
-      suggestion?.taxCategoryCode,
-      suggestion?.partnerId,
-      suggestion?.segmentId,
-      suggestion?.transferToWalletId,
-      ...candidates.map((candidate) => candidate.walletId),
-    ].flatMap((id) => (id ? [id] : [])),
-  );
-  const options = details.length
-    ? await loadEntryFormOptions(prisma, { includeIds: referenced })
-    : null;
-  const statements: ClientStatementRow[] = details.map(
-    ({ amount, candidates, settledAt: _settledAt, ...row }) => ({
-      ...row,
-      amount: String(amount),
-      candidates: candidates.map((candidate) => ({
-        ...candidate,
-        amount: String(candidate.amount),
-      })),
-    }),
-  );
   const chips = { all: total, ...counts, waiting: waiting.length };
   const clear = actionHref({ ...query, q: "", item: "", page: 1 });
   const narrowed = Boolean(query.source || query.wallet);
@@ -128,7 +103,7 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
         title="要対応"
         meta={`${total.toLocaleString("ja-JP")} 件`}
         actions={
-          viewer ? undefined : (
+          viewer || !DepositEvidence ? undefined : (
             <>
               <DepositEvidence initialOpen={raw.upload === "1"} />
               {books ? (
@@ -207,26 +182,12 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
           </Link>
         </p>
       ) : null}
-      {suggestion ? (
-        <RuleSuggestion
-          key={suggestion.statementId}
-          suggestion={suggestion}
-          otherCount={suggestions.length - 1}
-        />
-      ) : null}
-      {!viewer && query.source === "document" ? (
-        <EvidenceReading
-          ids={filtered.flatMap((item) => (item.documentId ? [item.documentId] : []))}
-          today={today}
-        />
-      ) : null}
-      <ActionList
+      <Details
         key={actionHref({ ...query, page })}
         rows={rows}
-        statements={statements}
-        options={
-          options ? { ...options, entryTemplates: await loadEntryTemplates(prisma, options) } : null
-        }
+        viewer={viewer}
+        books={books}
+        filtered={filtered}
         today={today}
         thisYear={dateLabel}
         initialItem={filtered[selectedIndex]?.key ?? ""}

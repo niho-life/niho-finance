@@ -1,3 +1,4 @@
+import { attendanceResource } from "../resources";
 import {
   attendanceClosingRows,
   devicePunch,
@@ -102,8 +103,8 @@ const monthly = defineOperation({
     };
   },
 });
-export const attendanceOperations: OperationGroup = {
-  resource: "attendance",
-  label: "従業員・勤怠",
+export const attendanceOperations = {
+  resource: attendanceResource.resource,
+  label: attendanceResource.label,
   operations: [punch, monthly],
-};
+} as const satisfies OperationGroup;

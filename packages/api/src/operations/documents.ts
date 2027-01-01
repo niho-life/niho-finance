@@ -1,3 +1,4 @@
+import { documentsResource } from "../resources";
 import {
   DOCUMENT_KINDS,
   DOCUMENT_STATUSES,
@@ -265,8 +266,8 @@ const create = defineOperation({
     return { id: documentId, duplicate };
   },
 });
-export const documentsOperations: OperationGroup = {
-  resource: "documents",
-  label: "証憑",
+export const documentsOperations = {
+  resource: documentsResource.resource,
+  label: documentsResource.label,
   operations: [list, get, file, create],
-};
+} as const satisfies OperationGroup;

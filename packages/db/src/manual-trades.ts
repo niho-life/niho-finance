@@ -23,13 +23,7 @@ import { runInTransaction, type Tx } from "./transaction";
 
 export type { ManualOpenTradeDirection };
 
-export const journalSummary = {
-  id: true,
-  no: true,
-  entryDate: true,
-  description: true,
-  status: true,
-} as const;
+import { journalSummary } from "./trade-origin";
 const tradeSummary = {
   journalEntry: {
     select: {

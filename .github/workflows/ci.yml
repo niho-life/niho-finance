@@ -29,6 +29,15 @@ jobs:
       - name: production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
       - run: npm run check
+      - name: Company API with and without a declaration
+        run: |
+          npm run own:check
+          npm run own:link
+          test "$(cat apps/web/.own/server.ts)" = 'export default { api: [] };'
+          export OWN_DIR=apps/web/samples/own
+          npm run own:check
+          npm -C apps/web run typecheck
+          npm -C apps/web run test:unit
       - name: Check public API compatibility
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
@@ -98,6 +107,14 @@ jobs:
       - name: test:db against the seeded database
         run: npm run test:db
 
+      - name: Company migrations, permissions and operations
+        env:
+          OWN_DIR: apps/web/samples/own
+          OWN_DATABASE_URL: postgresql://niho_finance_own:fixturePassword@localhost:5432/niho_finance
+        run: |
+          npm run own:migrate
+          node --import tsx --test packages/db/scripts/own.db.test.mjs
+
   pr-base:
     name: pr-base
     if: github.event_name == 'pull_request'
@@ -161,7 +178,7 @@ jobs:
   image:
     name: image (docker build, shellcheck)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       # The deploy scripts run on the owner's Mac (no GCP credentials here): lint them only.
@@ -172,3 +189,8 @@ jobs:
         run: docker build --target runtime --tag niho-finance:ci .
       - name: docker build (migrate)
         run: docker build --target migrate --tag niho-finance-migrate:ci .
+      - name: Company images
+        run: |
+          docker build --build-arg OWN_DIR=apps/web/samples/own --target runtime -t own-web:ci .
+          docker build --build-arg OWN_DIR=apps/web/samples/own --target migrate -t own-migrate:ci .
+          bash scripts/ci/own-image.sh

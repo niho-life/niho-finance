@@ -1,3 +1,4 @@
+import { expensesResource } from "../resources";
 import { expenseReportLines, expensePostingTaxes, fromDbDate, type Prisma } from "@niho-finance/db";
 import { z } from "zod";
 import { dateRange, dates, pageInput, pageOf, pageOutput, safeYen, updated, yen } from "../fields";
@@ -145,8 +146,8 @@ const get = defineOperation({
     };
   },
 });
-export const expensesOperations: OperationGroup = {
-  resource: "expenses",
-  label: "経費",
+export const expensesOperations = {
+  resource: expensesResource.resource,
+  label: expensesResource.label,
   operations: [list, get],
-};
+} as const satisfies OperationGroup;

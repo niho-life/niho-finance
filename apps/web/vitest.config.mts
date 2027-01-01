@@ -8,7 +8,13 @@ const appDir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   resolve: { alias: [{ find: /^@\//, replacement: `${appDir}/` }] },
   test: {
-    include: ["lib/**/*.test.ts", "test/**/*.test.{ts,tsx}"],
+    include: [
+      "lib/**/*.test.ts",
+      "test/**/*.test.{ts,tsx}",
+      "own/**/*.test.ts",
+      ".own/source/**/*.test.ts",
+      ...(process.env.OWN_DIR === "apps/web/samples/own" ? ["samples/own/**/*.test.ts"] : []),
+    ],
     environment: "node",
   },
 });

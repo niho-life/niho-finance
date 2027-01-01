@@ -1,6 +1,6 @@
 import type { Feature } from "./types";
 
-export const externalApi: Feature = {
+export const externalApi = {
   async openWork(db) {
     return {
       externalApi: await db.webhookDelivery.count({
@@ -30,4 +30,4 @@ export const externalApi: Feature = {
       href: "/settings/integrations/" + e.integrationId,
     }));
   },
-};
+} satisfies Feature;
