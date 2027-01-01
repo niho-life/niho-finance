@@ -622,7 +622,7 @@ export async function PaymentsPage({ searchParams }: PageProps<"/expenses">) {
         {features.books && (filters.queue === "due" || filters.queue === "overdue") ? (
           <Link
             href="/reports/aging?side=payable"
-            className="mb-3 inline-block text-[13px] font-bold underline"
+            className="hit-target mb-3 inline-block text-[13px] font-bold underline"
           >
             取引先ごとの残高を見る
           </Link>

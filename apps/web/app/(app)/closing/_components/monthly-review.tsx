@@ -362,17 +362,19 @@ export async function MonthlyReview({
               </h2>
               <p className="mt-1 text-[13px] text-muted">締め日は {formatDate(to)} です。</p>
             </div>
-            <MonthlyCloseButton month={month} availability={closeAvailability} />
-            {canChangeClose &&
-              closeAvailability.state === "closed" &&
-              closeAvailability.canReopen && (
-                <Link
-                  className="font-bold underline"
-                  href={`/settings/fiscal-years?close=${closeAvailability.no}`}
-                >
-                  締め日を変える
-                </Link>
-              )}
+            <div className="flex flex-wrap items-center gap-3">
+              <MonthlyCloseButton month={month} availability={closeAvailability} />
+              {canChangeClose &&
+                closeAvailability.state === "closed" &&
+                closeAvailability.canReopen && (
+                  <Link
+                    className="font-bold underline"
+                    href={`/settings/fiscal-years?close=${closeAvailability.no}`}
+                  >
+                    締め日を変える
+                  </Link>
+                )}
+            </div>
           </div>
         </section>
       ) : null}

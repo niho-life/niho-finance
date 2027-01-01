@@ -426,7 +426,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
                     <a
                       key={statement}
                       href={statementExportHref(fyNo, "etax", "csv", statement)}
-                      className="font-bold text-primary-ink hover:underline"
+                      className="hit-target inline-block font-bold text-primary-ink hover:underline"
                     >
                       {ETAX_STATEMENT_NAMES[statement]}
                     </a>
@@ -453,7 +453,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
                   <>
                     <Link
                       href={consumptionTaxHref(fyNo)}
-                      className="text-sm font-bold underline underline-offset-4"
+                      className="hit-target inline-block text-sm font-bold underline underline-offset-4"
                     >
                       集計を見る
                     </Link>

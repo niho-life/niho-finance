@@ -100,7 +100,7 @@ function AccountPicker({
       </noscript>
       <Link
         href={reportHref("trial-balance", period)}
-        className="ml-auto text-[13px] font-bold text-muted hover:text-text"
+        className="hit-target ml-auto text-[13px] font-bold text-muted hover:text-text"
       >
         ‹ 試算表へ
       </Link>

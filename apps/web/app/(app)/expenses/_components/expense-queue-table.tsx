@@ -177,7 +177,7 @@ function RecordedTable({ rows }: { rows: readonly ExpenseQueueTableRow[] }) {
                 (row.actionContent ?? (
                   <Link
                     href={row.evidenceHref ?? row.href}
-                    className="underline underline-offset-4"
+                    className="hit-target inline-block underline underline-offset-4"
                   >
                     証憑を添える
                   </Link>
