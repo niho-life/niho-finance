@@ -400,7 +400,7 @@ describe.skipIf(!hasTestDatabase)("受注・粗利", () => {
         },
       });
       await attach(fee.id);
-      const found = await searchDealTargets(tx, deal.id, { side: "cost" });
+      const found = await searchDealTargets(tx, deal.id, { side: "cost", from: day, to: day });
       expect(found.rows.map((r) => r.id)).toContain(payable.entry.id);
       expect(found.rows.map((r) => r.id)).not.toContain(fee.id);
     }));
