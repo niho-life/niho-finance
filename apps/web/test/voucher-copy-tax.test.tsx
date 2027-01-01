@@ -196,3 +196,15 @@ it("keeps a split changed by hand and asks to check it while the rate differs", 
   await move("2027-04-01");
   expect(amounts()).toEqual(["107", "1", "108"]);
 });
+
+it("keeps a tax category chosen by hand, even the one that was copied", async () => {
+  open(108);
+  const user = userEvent.setup();
+  const tax = () => fields("tax")[0] as HTMLSelectElement;
+  await user.selectOptions(tax(), "purchase_10");
+  await user.selectOptions(tax(), "purchase_8r");
+  await move("2027-04-01");
+  expect(amounts()).toEqual(["100", "8", "108"]);
+  expect(tax().value).toBe("purchase_8r");
+  expect(host.textContent).toContain(CHECK_SPLIT);
+});

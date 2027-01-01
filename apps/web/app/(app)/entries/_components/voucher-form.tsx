@@ -367,12 +367,16 @@ export function VoucherForm({
         const next = result.data;
         setDraft((current) => {
           const splitOf = current.splitOf ?? previous.original.rows;
-          if (matchesPreview(current.lines, splitOf))
-            return {
-              ...current,
-              lines: repricedLines(current.lines, next.original.rows, date),
-              splitOf: undefined,
-            };
+          if (matchesPreview(current.lines, splitOf)) {
+            const lines = repricedLines(current.lines, next.original.rows, date);
+            // A tax category chosen by hand stays (02 §3), even when it is the one copied.
+            const overridesChoice = current.lines.some(
+              (line) =>
+                line.taxChosen &&
+                lines.find(({ key }) => key === line.key)?.taxCategoryCode !== line.taxCategoryCode,
+            );
+            if (!overridesChoice) return { ...current, lines, splitOf: undefined };
+          }
           // Net amounts belong to their rate: a tax-exclusive entry changes as a whole or not at all.
           if (next.original.accountingMethod === "tax_exclusive") return { ...current, splitOf };
           return {
