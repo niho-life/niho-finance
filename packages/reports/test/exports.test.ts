@@ -6,12 +6,35 @@ import {
   buildFreeeJournalExport,
   pairLines,
   YAYOI_COLUMN_COUNT,
-  yayoiJournalRows,
+  buildYayoiJournalExport,
 } from "../src";
 import { BOOK, ENTRIES, FY1 } from "./fixtures/book";
 import { expectGolden } from "./support/golden";
 
 const range = { from: FY1.startDate, to: FY1.endDate };
+
+/** No. 40 at 8%, then 1%, 1%・インボイスなし and 1%・帳簿のみ特例, all on 2027-04-01. */
+function foodBook() {
+  const sample = ENTRIES.find((entry) => entry.no === 3)!;
+  const codes = ["purchase_8r", "purchase_1r", "purchase_1r_ni", "purchase_1r_books_small"];
+  return {
+    source: {
+      ...BOOK,
+      entries: codes.map((taxCategoryCode, i) => ({
+        ...sample,
+        id: `food-${i}`,
+        no: 40 + i,
+        entryDate: "2027-04-01" as const,
+        lines: sample.lines.map((line) =>
+          line.side === "debit" ? { ...line, taxCategoryCode } : line,
+        ),
+      })),
+    },
+    range: { from: "2027-04-01", to: "2027-04-01" } as const,
+  };
+}
+const noName = (service: string, transitional = false) =>
+  `この税率${transitional ? "と控除割合" : ""}に当たる${service === "freee" ? " freee " : service}の税区分を確認できていません`;
 
 describe("pairLines", () => {
   it("pairs the i-th debit with the i-th credit", () => {
@@ -164,13 +187,24 @@ describe("buildFreeeJournalExport", () => {
     expect(rows.slice(1).map((row) => row.slice(30, 32))).toEqual([["課対仕入（控80）10%", "160"]]);
   });
 
+  it("leaves out the vouchers with 1% and lists them", () => {
+    const { source, range } = foodBook();
+    const exported = buildFreeeJournalExport(source, range);
+    expect(exported.rows.slice(1).map((row) => row[2])).toEqual(["40"]);
+    expect(exported.warnings.slice(1)).toEqual([
+      ["41", "2027/04/01", "1", "借方", "通信費", "", noName("freee")],
+      ["42", "2027/04/01", "1", "借方", "通信費", "70%", noName("freee", true)],
+      ["43", "2027/04/01", "1", "借方", "通信費", "", noName("freee")],
+    ]);
+  });
+
   it("matches the golden file", () => {
     expectGolden("freee.csv", csvText(rows));
   });
 });
 
-describe("yayoiJournalRows", () => {
-  const rows = yayoiJournalRows(BOOK, range);
+describe("buildYayoiJournalExport", () => {
+  const { rows } = buildYayoiJournalExport(BOOK, range);
 
   it("has 25 columns, no header, and the voucher flags", () => {
     for (const row of rows) expect(row).toHaveLength(YAYOI_COLUMN_COUNT);
@@ -186,6 +220,24 @@ describe("yayoiJournalRows", () => {
     const reversal = rows.find((row) => row[1] === "13")!;
     expect(reversal[21]).toBe("No.13 ・ 反対仕訳（No.12 の取消）");
     expect(rows.find((row) => row[1] === "12")![16]).toBe("書籍代（取消済み）");
+  });
+
+  it("leaves out the vouchers with 1% and lists them", () => {
+    expect(buildYayoiJournalExport(BOOK, range).warnings).toHaveLength(1);
+    const { source, range: day } = foodBook();
+    const exported = buildYayoiJournalExport(source, day);
+    expect(exported.rows.map((row) => row[1])).toEqual(["40"]);
+    expect(exported.warnings.slice(1)).toEqual(
+      ["41", "42", "43"].map((no) => [
+        no,
+        "2027/04/01",
+        "1",
+        "借方",
+        "通信費",
+        "",
+        noName("弥生会計"),
+      ]),
+    );
   });
 
   it("encodes as Shift_JIS and matches the golden file", () => {

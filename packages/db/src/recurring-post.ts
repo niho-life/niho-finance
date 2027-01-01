@@ -25,6 +25,7 @@ import {
   recurringOccurrences,
   recurringSourceId,
   recurringSourcePrefix,
+  taxCategoryCodeOn,
   walletAccountIdsOf,
   type CalendarDate,
   type JournalEntryInput,
@@ -211,7 +212,10 @@ function entryInputOf(
     counterpart: { kind: "wallet", walletId: plan.wallet.id },
     accountId: plan.accountId,
     amount: occurrence.amount,
-    taxCategoryCode: plan.taxCategoryCode,
+    taxCategoryCode: taxCategoryCodeOn(plan.taxCategoryCode, {
+      date: occurrence.date,
+      origin: "saved",
+    }),
     segmentId: plan.segmentId,
     partnerId: plan.partnerId,
   };

@@ -713,6 +713,7 @@ export async function getServiceContract(db: Db, id: string) {
           invoiceRegistrationNumber: true,
           isSpecifiedContractor: true,
           defaultTaxCategoryCode: true,
+          defaultAccount: { select: { code: true } },
           mergedIntoId: true,
         },
       },

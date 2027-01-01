@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   buildBeancount,
@@ -11,7 +11,7 @@ import {
   handoverPeriod,
   journalCsvRows,
   planHandoverBooks,
-  yayoiJournalRows,
+  buildYayoiJournalExport,
   type ReportSource,
 } from "@niho-finance/reports";
 import {
@@ -298,6 +298,13 @@ async function makeEntries(tx: Tx) {
 }
 
 describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
+  // The cash plan starts on the day it is made, and its months are checked below.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(`${today}T00:00:00Z`));
+  });
+  afterEach(() => vi.useRealTimers());
+
   it("round-trips permissions, clears them on role changes and records both values", async () => {
     await expect(
       testPrisma().$transaction(async (tx) => {
@@ -466,7 +473,7 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
               ledger: buildGeneralLedger(source, period, { accountId }),
               cashbook: buildCashbook(source, period, wallet),
               freee: buildFreeeJournalExport(source, period),
-              yayoi: yayoiJournalRows(source, period),
+              yayoi: buildYayoiJournalExport(source, period),
               beancount: buildBeancount(source, period),
               handover: books.entries.map((entry) =>
                 new TextDecoder(entry.path.includes("yayoi") ? "shift_jis" : "utf-8").decode(

@@ -1,7 +1,7 @@
 import { automaticReadingEnabled } from "@/lib/reader/automatic";
 import { actorNames } from "@/lib/actor-names";
 import { APPROVAL_SKIPPED_LABEL } from "@niho-finance/db";
-import { bookOnlyPurchase, expenseTaxRate } from "@niho-finance/ledger";
+import { bookOnlyPurchase } from "@niho-finance/ledger";
 import {
   expenseClosedPeriods,
   expenseReportHistory,
@@ -273,6 +273,7 @@ export async function ReportDetail({
                 transportDefault,
                 unitPriceTenths,
                 taxCategoryCode,
+                account,
                 bookOnlyReason,
               }) => ({
                 id,
@@ -281,7 +282,8 @@ export async function ReportDetail({
                 available: isActive && (!problem || (accounting && canPost)),
                 transportDefault,
                 unitPriceTenths,
-                taxRate: expenseTaxRate(taxCategoryCode),
+                taxCategoryCode,
+                accountCode: account.code,
                 exception: bookOnlyReason ?? bookOnlyPurchase(taxCategoryCode)?.reason.key ?? null,
               }),
             )}

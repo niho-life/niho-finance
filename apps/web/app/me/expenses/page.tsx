@@ -11,6 +11,7 @@ import {
   PREAPPROVAL_LABELS,
   preapprovalForHandoff,
 } from "@niho-finance/db";
+import { EXPENSE_TAX_RATES } from "@niho-finance/ledger";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
@@ -274,7 +275,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
                 <p className="text-xs text-muted">
                   {card.description} ·{" "}
                   {expenseLineDetails({
-                    taxRate: card.taxRate === "8" ? "8" : card.taxRate === "10" ? "10" : "none",
+                    taxRate: EXPENSE_TAX_RATES.find((rate) => rate === card.taxRate) ?? "none",
                     registration:
                       card.registration === "registered"
                         ? "registered"

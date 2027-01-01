@@ -6,6 +6,7 @@ export * from "./period";
 export * from "./validate";
 export * from "./tax";
 export * from "./tax-categories";
+export * from "./food-tax";
 export * from "./chart-template";
 export * from "./balance";
 export * from "./reversal";

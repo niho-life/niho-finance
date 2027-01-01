@@ -13,7 +13,12 @@ import {
 import { useRouter } from "next/navigation";
 import {
   distanceAmount,
+  EXPENSE_TAX_RATES,
   expenseNeedsRegistration,
+  expenseTaxRate,
+  expenseTaxRateOn,
+  expenseTaxRateProblem,
+  offersTaxCategory,
   parseTenths,
   tenthsText,
   expenseLineDetails,
@@ -68,8 +73,36 @@ interface Kind {
   available: boolean;
   transportDefault?: boolean;
   unitPriceTenths: number | null;
-  taxRate: NonNullable<ExpenseReportLine["taxRate"]>;
+  /** With the account: what decides the rate on a date (02 §3). */
+  taxCategoryCode: string;
+  accountCode: string;
   exception?: string | null;
+}
+
+const RATE_LABELS: Record<(typeof EXPENSE_TAX_RATES)[number], string> = {
+  "10": "10%",
+  "8": "8%（軽減）",
+  "1": "1%（飲食料品）",
+};
+
+/** The rate of food that stands beside 10% on a receipt of this date. */
+function foodRateOn(spentOn: string): "8" | "1" {
+  return expenseTaxRateOn({ taxCategoryCode: "purchase_8r" }, spentOn) === "1" ? "1" : "8";
+}
+
+/** A rate still at the kind's default follows the date; one chosen or read from the receipt stays. */
+function rateOnDate(
+  line: EditorLine,
+  type: Kind | undefined,
+  spentOn: string,
+  read: string | undefined,
+): EditorLine["taxRate"] {
+  return type &&
+    !line.touched?.taxRate &&
+    !read &&
+    line.taxRate === expenseTaxRateOn(type, line.spentOn)
+    ? expenseTaxRateOn(type, spentOn)
+    : line.taxRate;
 }
 
 /** `parts`: the other lines of the same purchase, which count toward the limit of an exception. */
@@ -81,7 +114,7 @@ function needsRegistration(
   return (
     !type.unitPriceTenths &&
     expenseNeedsRegistration({
-      taxRate: line.taxRate ?? type.taxRate,
+      taxRate: line.taxRate ?? expenseTaxRate(type.taxCategoryCode),
       exception: line.transport ? "public_transport" : type.exception,
       amount: [line, ...parts].reduce(
         (sum, { amount }) => sum + (/^\d+$/.test(amount) ? BigInt(amount) : 0n),
@@ -183,7 +216,10 @@ export function ReportEditor({
   const other = useRef<{ line: EditorLine | null; lines: EditorLine[] } | null>(null);
   const [savedId, setSavedId] = useState(report?.id);
   const [lines, setLines] = useState<EditorLine[]>(() =>
-    ((report ?? copy)?.lines ?? []).map((line, key) => {
+    ((report ?? copy)?.lines ?? []).map((saved, key) => {
+      // A copy is another purchase: its rate follows the new date.
+      const line: Omit<EditorLine, "key"> =
+        report && saved.taxRateChosen ? { ...saved, touched: { taxRate: true } } : saved;
       const price = types.find((type) => type.id === line.itemId)?.unitPriceTenths;
       if (!allowSubmit || !line.distance || !price) return { ...line, key };
       // Saving a draft uses the current price, so show the amount it will become.
@@ -268,7 +304,7 @@ export function ReportEditor({
     const transport = !card && type.transportDefault ? EMPTY_TRANSPORT : undefined;
     return {
       key,
-      taxRate: type.taxRate,
+      taxRate: expenseTaxRateOn(type, today),
       ...(needsRegistration(type, { transport, amount: "" })
         ? { registration: "unknown" as const }
         : {}),
@@ -323,6 +359,8 @@ export function ReportEditor({
       const problem = number && invoiceRegistrationNumberProblem(number);
       if (problem) return problem;
     }
+    const rateProblem = expenseTaxRateProblem(item.taxRate, item.spentOn);
+    if (rateProblem) return rateProblem;
     const route = item.transport ?? item.distance;
     if (route && (!route.departure.trim() || !route.arrival.trim())) {
       return "利用区間を確認してください";
@@ -357,7 +395,7 @@ export function ReportEditor({
       if (!line.touched?.description && line.description === values?.description)
         reset.description = "";
       if (!line.touched?.taxRate && line.taxRate === values?.taxRate)
-        reset.taxRate = kind?.taxRate ?? "10";
+        reset.taxRate = kind ? expenseTaxRateOn(kind, reset.spentOn ?? line.spentOn) : "10";
       if (
         !line.touched?.registrationNumber &&
         values?.registrationNumber &&
@@ -409,8 +447,15 @@ export function ReportEditor({
         !current.documentId &&
         current.spentOn === today &&
         values.spentOn
-      )
+      ) {
         next.spentOn = values.spentOn;
+        next.taxRate = rateOnDate(
+          current,
+          types.find((type) => type.id === current.itemId),
+          values.spentOn,
+          values.taxRate,
+        );
+      }
       if (!current.transport && !current.distance) {
         if (!current.touched?.amount && !current.amount && /^[1-9][0-9]{0,8}$/.test(values.amount))
           next.amount = values.amount;
@@ -422,7 +467,7 @@ export function ReportEditor({
           values.taxRate &&
           current.taxRate !== "none"
         )
-          next.taxRate = values.taxRate === "8" ? "8" : "10";
+          next.taxRate = values.taxRate;
         if (
           !current.touched?.registrationNumber &&
           !current.registrationNumber &&
@@ -498,6 +543,8 @@ export function ReportEditor({
       ? { full, reduced }
       : null;
 
+  const foodRate = foodRateOn(line?.spentOn ?? today);
+
   function splitRate() {
     if (!line || withLine(line).length >= 30) return;
     setLines(withLine(split ? { ...line, amount: split.full.amount } : line));
@@ -506,7 +553,7 @@ export function ReportEditor({
       ...line,
       key: seq.current,
       amount: split ? split.reduced.amount : "",
-      taxRate: "8",
+      taxRate: split ? "8" : foodRate,
       taxOverride: undefined,
       touched: { ...line.touched, amount: true, taxRate: true },
     });
@@ -573,6 +620,7 @@ export function ReportEditor({
           }
           item.documentId = saved.data.id;
         }
+        item.taxRateChosen = touched?.taxRate || undefined;
         payload.push(item as ExpenseReportLine);
       }
       if (card) {
@@ -847,25 +895,25 @@ export function ReportEditor({
                     };
                     // The rate has a field only for an entered amount: elsewhere it is the kind's,
                     // and it starts over on the way back.
-                    const fixedRate = next.taxRate === "none" || !!transport || !!distance;
+                    const nextRate = expenseTaxRateOn(next, line.spentOn);
+                    const fixedRate = nextRate === "none" || !!transport || !!distance;
                     const wasFixed = line.taxRate === "none" || !!line.transport || !!line.distance;
                     update({
                       itemId: e.target.value,
                       distance,
                       taxRate: fixedRate
-                        ? next.taxRate
+                        ? nextRate
                         : wasFixed
                           ? values?.taxRate === "8"
                             ? "8"
-                            : next.taxRate
+                            : nextRate
                           : line.touched?.taxRate || values?.taxRate
                             ? line.taxRate
-                            : next.taxRate,
+                            : nextRate,
                       ...(fixedRate ? { touched: { ...line.touched, taxRate: false } } : {}),
                       registration:
-                        next.taxRate !== "none" ? (line.registration ?? "unknown") : undefined,
-                      registrationNumber:
-                        next.taxRate !== "none" ? line.registrationNumber : undefined,
+                        nextRate !== "none" ? (line.registration ?? "unknown") : undefined,
+                      registrationNumber: nextRate !== "none" ? line.registrationNumber : undefined,
                       taxOverride: undefined,
                       transport,
                       amount: transport
@@ -916,7 +964,11 @@ export function ReportEditor({
                   type="date"
                   value={line.spentOn}
                   onChange={(e) =>
-                    touch("spentOn", { spentOn: e.target.value, taxOverride: undefined })
+                    touch("spentOn", {
+                      spentOn: e.target.value,
+                      taxRate: rateOnDate(line, kind, e.target.value, values?.taxRate),
+                      taxOverride: undefined,
+                    })
                   }
                   required
                 />
@@ -951,20 +1003,31 @@ export function ReportEditor({
               ) : null}
             </div>
           </div>
-          {kind && kind.taxRate !== "none" && !line.transport && !line.distance ? (
+          {kind &&
+          expenseTaxRate(kind.taxCategoryCode) !== "none" &&
+          !line.transport &&
+          !line.distance ? (
             <FormField label="税率" htmlFor={prefix + "-rate"}>
               <Select
                 id={prefix + "-rate"}
-                value={line.taxRate ?? kind?.taxRate}
+                value={line.taxRate ?? expenseTaxRateOn(kind, line.spentOn)}
                 onChange={(event) =>
                   touch("taxRate", {
-                    taxRate: event.target.value === "8" ? "8" : "10",
+                    taxRate: EXPENSE_TAX_RATES.find((rate) => rate === event.target.value) ?? "10",
                     taxOverride: undefined,
                   })
                 }
               >
-                <option value="10">10%</option>
-                <option value="8">8%（軽減）</option>
+                {EXPENSE_TAX_RATES.filter(
+                  (rate) =>
+                    rate === line.taxRate ||
+                    rate !== "1" ||
+                    offersTaxCategory("purchase_1r", line.spentOn),
+                ).map((rate) => (
+                  <option key={rate} value={rate}>
+                    {RATE_LABELS[rate]}
+                  </option>
+                ))}
               </Select>
               {suggestion("taxRate")}
             </FormField>
@@ -976,7 +1039,7 @@ export function ReportEditor({
           !line.distance &&
           (line.receipt || line.documentId) &&
           reading?.rates?.length !== 1 &&
-          !sharing.some((row) => row.taxRate === "8") ? (
+          !sharing.some((row) => row.taxRate === "8" || row.taxRate === "1") ? (
             <Button
               type="button"
               disabled={!!lineErrorFor(line) || withLine(line).length >= 30}
@@ -984,7 +1047,7 @@ export function ReportEditor({
             >
               {split
                 ? `8% の ${yen(BigInt(split.reduced.amount))} 円を分ける`
-                : "8% の金額を分ける"}
+                : `${foodRate}% の金額を分ける`}
             </Button>
           ) : null}
           {asksRegistration ? (

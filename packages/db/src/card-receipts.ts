@@ -4,7 +4,7 @@ import { getCompanyFeatures } from "./company-features";
 import { fromDbDate, toDbDate } from "./dates";
 import { lockAvailableEvidence } from "./entries";
 import { SettingsError } from "./errors";
-import { resolveExpenseItem } from "./expense-items";
+import { expenseItemTaxOn, resolveExpenseItem } from "./expense-items";
 import {
   checkReportUse,
   expensePostingTaxes,
@@ -71,7 +71,7 @@ export function submitCardReceipt(db: Db, input: unknown, actor: ExpenseReportAc
       throw new SettingsError("この証憑は立替の申請で使われています");
     const item = await resolveExpenseItem(tx, itemId);
     if (item.unitPriceTenths) throw new SettingsError("金額を入力する種類を選んでください");
-    const base = expenseTaxRate(item.taxCategoryCode);
+    const base = expenseTaxRate(expenseItemTaxOn(item, spentOn));
     const taxRate = line.taxRate ?? base;
     if ((base === "none") !== (taxRate === "none"))
       throw new SettingsError("税率を確認してください");

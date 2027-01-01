@@ -37,6 +37,8 @@ export type PayableLineDraft = {
   segmentId: string;
   description: string;
   withholding: boolean;
+  /** 税区分 picked by hand or read from the evidence: another 請求日 keeps it (02 §3). */
+  taxChosen?: boolean;
   /** The added line keeps taking the rest until its own amount is typed. */
   rest?: boolean;
 };

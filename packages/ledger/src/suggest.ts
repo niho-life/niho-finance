@@ -1,4 +1,5 @@
 import { addDays, daysBetween, type CalendarDate } from "./date";
+import { differsOnlyInFoodRate, taxCategoryCodeOn, type TaxCategoryOnInput } from "./food-tax";
 import { abs, formatYen, type Money } from "./money";
 import { recurringMonth, recurringOccurrences, type RecurringSchedule } from "./recurring";
 import { isReservedAccount, TAX_LINE_ACCOUNT_CODES, walletAccountIdsOf } from "./simple-entry";
@@ -447,6 +448,8 @@ export interface SuggestContext {
   candidates: readonly TransferCandidate[];
   /** The active recurring items (§10.6); absent = the 定期取引 stage is skipped. */
   recurring?: readonly SuggestRecurringItem[];
+  /** The result is posted without a look: a saved 8% is not read as 1% (02 §3). */
+  unattended?: boolean;
 }
 
 export type SuggestionSource =
@@ -563,8 +566,16 @@ function findPartner(
   return best?.partner ?? null;
 }
 
-function emptySuggestion(): Suggestion {
+/** Where the tax category comes from: `evidence` (the app's own record) is taken as it is. */
+type TaxOrigin = TaxCategoryOnInput["origin"] | "evidence";
+
+interface SuggestionDraft extends Suggestion {
+  taxOrigin: TaxOrigin;
+}
+
+function emptySuggestion(): SuggestionDraft {
   return {
+    taxOrigin: "default",
     mode: "register",
     source: "none",
     ruleId: null,
@@ -585,6 +596,7 @@ function emptySuggestion(): Suggestion {
 interface Fields {
   accountId: string | null;
   taxCategoryCode: string | null;
+  taxOrigin: TaxOrigin;
   partnerId: string | null;
   segmentId: string | null;
 }
@@ -595,7 +607,7 @@ interface Fields {
  * tax categories of the other direction are dropped; partners must be known and active.
  */
 function fill(
-  suggestion: Suggestion,
+  suggestion: SuggestionDraft,
   fields: Partial<Fields>,
   source: SuggestionSource,
   line: StatementLine,
@@ -614,6 +626,7 @@ function fill(
   if (suggestion.taxCategoryCode === null && fields.taxCategoryCode) {
     if (taxFits(fields.taxCategoryCode, direction)) {
       suggestion.taxCategoryCode = fields.taxCategoryCode;
+      suggestion.taxOrigin = fields.taxOrigin ?? "default";
       sources.taxCategory = source;
     }
   }
@@ -650,7 +663,7 @@ function transferTarget(
 }
 
 function applyRule(
-  suggestion: Suggestion,
+  suggestion: SuggestionDraft,
   rule: SuggestRule,
   line: StatementLine,
   context: SuggestContext,
@@ -736,7 +749,7 @@ function matchRecurring(
 }
 
 function applyRecurring(
-  suggestion: Suggestion,
+  suggestion: SuggestionDraft,
   item: SuggestRecurringItem,
   line: StatementLine,
   context: SuggestContext,
@@ -755,7 +768,7 @@ function applyRecurring(
     return;
   }
   // 摘要 stays the line's own (§10.6).
-  fill(suggestion, item, "recurring", line, context, walletAccountIds);
+  fill(suggestion, { ...item, taxOrigin: "saved" }, "recurring", line, context, walletAccountIds);
   if (suggestion.accountId) suggestion.accountEvidence = { source: "recurring", label: item.name };
 }
 
@@ -770,8 +783,28 @@ function historyItem(
   return items.find((item) => item.walletId === walletId) ?? items[0] ?? null;
 }
 
-/** Later stages fill gaps only. Only the winning rule may settle a line on import (15 §11). */
+/**
+ * Later stages fill gaps only. Only the winning rule may settle a line on import (15 §11). The tax
+ * category found is read on the line's date (`taxCategoryCodeOn`), with the account finally chosen.
+ */
 export function suggest(line: StatementLine, context: SuggestContext): Suggestion {
+  const { taxOrigin, ...suggestion } = draftSuggestion(line, context);
+  const recorded = line.suggestedTaxCategoryCode;
+  if (taxOrigin === "evidence") return suggestion;
+  // A rule or the history knows food, and the app's record the rate that was charged.
+  if (recorded && differsOnlyInFoodRate(recorded, suggestion.taxCategoryCode ?? ""))
+    return { ...suggestion, taxCategoryCode: recorded };
+  return {
+    ...suggestion,
+    taxCategoryCode: taxCategoryCodeOn(suggestion.taxCategoryCode, {
+      date: line.txnDate,
+      origin: suggestion.autoPost || context.unattended ? "saved" : taxOrigin,
+      accountCode: context.accounts.get(suggestion.accountId ?? "")?.code,
+    }),
+  };
+}
+
+function draftSuggestion(line: StatementLine, context: SuggestContext): SuggestionDraft {
   const suggestion = emptySuggestion();
   if (line.amount === 0n) {
     suggestion.mode = "ignore";
@@ -812,7 +845,7 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
     if (line.suggestedTaxCategoryCode) {
       fill(
         suggestion,
-        { taxCategoryCode: line.suggestedTaxCategoryCode },
+        { taxCategoryCode: line.suggestedTaxCategoryCode, taxOrigin: "evidence" },
         "default",
         line,
         context,
@@ -831,14 +864,28 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
         suggestion.candidate = nearest ? { kind: nearest.kind, id: nearest.id } : null;
       }
     } else if (item) {
-      fill(suggestion, item, "history", line, context, walletAccountIds);
+      fill(
+        suggestion,
+        { ...item, taxOrigin: item.txnDate },
+        "history",
+        line,
+        context,
+        walletAccountIds,
+      );
       if (hasAnyField(suggestion)) suggestion.source = "history";
       if (suggestion.accountId)
         suggestion.accountEvidence = { source: "history", date: item.txnDate };
     }
     const previous = book?.byDescription.get(key);
     if (suggestion.mode === "register" && !suggestion.accountId && previous) {
-      fill(suggestion, previous, "book", line, context, walletAccountIds);
+      fill(
+        suggestion,
+        { ...previous, taxOrigin: previous.entryDate },
+        "book",
+        line,
+        context,
+        walletAccountIds,
+      );
       if (suggestion.accountId) {
         suggestion.source = "book";
         suggestion.accountEvidence = {
@@ -854,7 +901,7 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
   if (line.suggestedTaxCategoryCode) {
     fill(
       suggestion,
-      { taxCategoryCode: line.suggestedTaxCategoryCode },
+      { taxCategoryCode: line.suggestedTaxCategoryCode, taxOrigin: "evidence" },
       "default",
       line,
       context,
@@ -887,7 +934,14 @@ export function suggest(line: StatementLine, context: SuggestContext): Suggestio
       walletAccountIds,
     );
     if (previous) {
-      fill(suggestion, previous, "partner", line, context, walletAccountIds);
+      fill(
+        suggestion,
+        { ...previous, taxOrigin: previous.entryDate },
+        "partner",
+        line,
+        context,
+        walletAccountIds,
+      );
       if (suggestion.accountId) {
         suggestion.accountEvidence = {
           source: "partner",

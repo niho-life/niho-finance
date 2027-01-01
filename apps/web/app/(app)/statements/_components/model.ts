@@ -15,6 +15,7 @@ import {
   parseYenInput,
   getTaxCategory,
   statementDirection,
+  taxCategoryCodeOn,
   walletAccountIdsOf,
   type AccountKind,
   type CalendarDate,
@@ -183,11 +184,24 @@ export function accountChoices(
     .filter((group) => group.accounts.length > 0);
 }
 
+/** The 税区分 an account gives a line of this date (02 §3); `null` when none fits the direction. */
+export function accountTaxOn(
+  account: Account | undefined,
+  direction: StatementDirection,
+  date: string,
+): string | null {
+  const code = account?.defaultTaxCategoryCode ?? null;
+  return taxFits(code, direction)
+    ? taxCategoryCodeOn(code, { date, origin: "default", accountCode: account?.code })
+    : null;
+}
+
 /** A new 科目: the 税区分 and セグメント not chosen by hand follow its defaults (11 §4). */
 export function withAccount(
   draft: RowDraft,
   accountId: string,
   context: {
+    date: CalendarDate;
     direction: StatementDirection;
     accounts: ReadonlyMap<string, Account>;
     walletSegmentId: string | null;
@@ -195,11 +209,9 @@ export function withAccount(
 ): RowDraft {
   const account = context.accounts.get(accountId);
   const next: RowDraft = { ...draft, accountId, schedule: undefined };
-  if (
-    !draft.touched.taxCategoryCode &&
-    taxFits(account?.defaultTaxCategoryCode, context.direction)
-  ) {
-    next.taxCategoryCode = account?.defaultTaxCategoryCode ?? next.taxCategoryCode;
+  if (!draft.touched.taxCategoryCode) {
+    next.taxCategoryCode =
+      accountTaxOn(account, context.direction, context.date) ?? next.taxCategoryCode;
   }
   if (!draft.touched.segmentId) {
     const segment = account?.defaultSegmentId ?? context.walletSegmentId;

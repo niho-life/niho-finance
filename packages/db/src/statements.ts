@@ -710,6 +710,7 @@ export async function applyNihoAppCorrection(
       const suggestion = suggest(lineOf(revised, hints.get(id)), {
         ...(await loadSuggestBase(tx)),
         candidates: [],
+        unattended: true,
       });
       if (
         suggestion.source !== "rule" ||
@@ -856,7 +857,7 @@ export async function registerNihoAppSalesStatement(
           suggestedTaxCategoryCode: bucket.taxCategoryCode,
           salesRefund: amount < 0n,
         },
-        { ...base, candidates: [] },
+        { ...base, candidates: [], unattended: true },
       );
       const tax = suggestion.taxCategoryCode;
       const segmentId = commonSegment ?? suggestion.segmentId;
@@ -2493,7 +2494,11 @@ export async function settlePendingLines(
     const own = (candidates.get(row.id) ?? []).filter(
       (candidate) => !(candidate.kind === "txn" && settled.has(candidate.id)),
     );
-    const suggestion = suggest(lineOf(row, hints.get(row.id)), { ...base, candidates: own });
+    const suggestion = suggest(lineOf(row, hints.get(row.id)), {
+      ...base,
+      candidates: own,
+      unattended: true,
+    });
     if (options.storeSuggestion) {
       await db.walletTransaction.updateMany({
         where: { cancelledAt: null, id: row.id, status: "pending" },

@@ -25,7 +25,12 @@ import {
   ContractEditSheet,
   ContractRenewalPicker,
   ContractForm,
+  ReceiptDateField,
+  ReceiptInvoiceField,
+  ReceiptScope,
+  ReceiptTaxField,
   TextField,
+  type InvoiceOption,
   type Option,
 } from "../form";
 import { compensationLabels, feeLabels } from "../labels";
@@ -273,7 +278,7 @@ function Payments({
 }: {
   row: Contract;
   today: string;
-  invoices: Option[];
+  invoices: InvoiceOption[];
   taxes: Option[];
   paymentStates: ReadonlyMap<string, string>;
 }) {
@@ -366,66 +371,53 @@ function Payments({
         <details>
           <summary className="cursor-pointer text-sm font-semibold">受領を記録</summary>
           <div className="mt-3">
-            <ContractForm id={row.id} operation="receipt" label="受領を登録">
-              {row.compensationKind === "monthly" ? (
-                <Choice
-                  name="installmentId"
-                  label="対象の予定"
-                  options={awaiting.map((payment) => ({
-                    id: payment.id,
-                    label: `${payment.plannedOn.slice(0, 7)} · ${yen(payment.plannedAmount)}`,
-                  }))}
-                  required
-                />
-              ) : null}
-              <TextField
-                name="receivedOn"
-                label="実際の受領日"
-                type="date"
-                defaultValue={today}
-                max={today}
-                required
-              />
-              <Choice
-                name="documentId"
-                label="受領した請求書"
-                options={invoices}
-                placeholder="選んでください"
-                required
-              />
-              {row.compensationKind === "hourly" ? (
-                <TextField
-                  name="minutes"
-                  label="受領した作業時間（分）"
-                  type="number"
-                  min={1}
-                  required
-                />
-              ) : null}
-              <TextField
-                name="actualAmount"
-                label="報酬を変更する場合の額（円）"
-                inputMode="numeric"
-              />
-              <TextField name="reductionReason" label="減額する場合の理由" maxLength={500} />
-              <details>
-                <summary className="cursor-pointer text-sm text-muted">経理の詳細</summary>
-                <div className="mt-2 grid gap-3">
+            <ReceiptScope today={today}>
+              <ContractForm id={row.id} operation="receipt" label="受領を登録">
+                {row.compensationKind === "monthly" ? (
                   <Choice
-                    name="taxCategoryCode"
-                    label="税区分"
-                    defaultValue={row.partner.defaultTaxCategoryCode ?? "purchase_10"}
-                    options={taxes}
+                    name="installmentId"
+                    label="対象の予定"
+                    options={awaiting.map((payment) => ({
+                      id: payment.id,
+                      label: `${payment.plannedOn.slice(0, 7)} · ${yen(payment.plannedAmount)}`,
+                    }))}
                     required
                   />
+                ) : null}
+                <ReceiptDateField max={today} />
+                <ReceiptInvoiceField invoices={invoices} />
+                {row.compensationKind === "hourly" ? (
                   <TextField
-                    name="baseAmount"
-                    label="報酬と源泉徴収の対象額が異なる場合（円）"
-                    inputMode="numeric"
+                    name="minutes"
+                    label="受領した作業時間（分）"
+                    type="number"
+                    min={1}
+                    required
                   />
-                </div>
-              </details>
-            </ContractForm>
+                ) : null}
+                <TextField
+                  name="actualAmount"
+                  label="報酬を変更する場合の額（円）"
+                  inputMode="numeric"
+                />
+                <TextField name="reductionReason" label="減額する場合の理由" maxLength={500} />
+                <details>
+                  <summary className="cursor-pointer text-sm text-muted">経理の詳細</summary>
+                  <div className="mt-2 grid gap-3">
+                    <ReceiptTaxField
+                      defaultCode={row.partner.defaultTaxCategoryCode ?? "purchase_10"}
+                      accountCode={row.partner.defaultAccount?.code ?? null}
+                      taxes={taxes}
+                    />
+                    <TextField
+                      name="baseAmount"
+                      label="報酬と源泉徴収の対象額が異なる場合（円）"
+                      inputMode="numeric"
+                    />
+                  </div>
+                </details>
+              </ContractForm>
+            </ReceiptScope>
           </div>
         </details>
       )}
@@ -444,7 +436,7 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
     prisma.taxCategory.findMany({
       where: { isActive: true, direction: { in: ["purchase", "none"] } },
       select: { code: true, name: true },
-      orderBy: { code: "asc" },
+      orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
     }),
   ]);
   if (!row) notFound();

@@ -18,7 +18,7 @@ import { DefaultWalletsButton } from "@/components/wallets/default-wallets-butto
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import { useReadingStates } from "@/lib/documents/use-reading-states";
-import { selectedEvidenceTax } from "@/lib/evidence-tax";
+import { evidenceFoodRate, selectedEvidenceTax } from "@/lib/evidence-tax";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { DiscardDocumentButton } from "../../documents/_components/discard-document";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
@@ -234,6 +234,7 @@ export function ExpenseRecordFlow({
       descriptionTruncated: (next.description?.length ?? 0) > 200,
       suggestedAccountId: next.suggestedAccountId ?? undefined,
       taxCategoryCode: selectedEvidenceTax(next)?.proposal ?? current.taxCategoryCode,
+      evidenceFoodRate: evidenceFoodRate(next.taxCategoryCode),
       registrationNumberPresent: next.registrationNumberPresent ?? undefined,
     }));
   });
@@ -263,6 +264,7 @@ export function ExpenseRecordFlow({
       setFormInitial((current) => ({
         ...current,
         taxCategoryCode: ownTaxCategoryCode,
+        evidenceFoodRate: null,
         registrationNumberPresent: undefined,
         suggestedAccountId: undefined,
         documentId: undefined,
@@ -293,6 +295,7 @@ export function ExpenseRecordFlow({
         : next.cardReceipt
           ? (next.taxCategoryCode ?? undefined)
           : (selectedEvidenceTax(next)?.proposal ?? ownTaxCategoryCode),
+      evidenceFoodRate: evidenceFoodRate(next.taxCategoryCode),
       registrationNumberPresent: next.registrationNumberPresent ?? undefined,
       ...(next.cardReceipt ? { accountId: next.suggestedAccountId ?? undefined } : {}),
       suggestedAccountId: next.cardReceipt ? undefined : (next.suggestedAccountId ?? undefined),
@@ -317,6 +320,8 @@ export function ExpenseRecordFlow({
       ? { suggestedAccountId: formInitial.suggestedAccountId }
       : {}),
     ...(formInitial.taxCategoryCode ? { taxCategoryCode: formInitial.taxCategoryCode } : {}),
+    ...(formInitial.taxByDefault ? { taxByDefault: true } : {}),
+    evidenceFoodRate: formInitial.evidenceFoodRate ?? null,
     ...(formInitial.segmentId ? { segmentId: formInitial.segmentId } : {}),
     ...(formInitial.partnerId ? { partnerId: formInitial.partnerId } : {}),
     ...(formInitial.partnerNameCandidate

@@ -1,5 +1,6 @@
 import {
   bookOnlyPurchase,
+  isFoodTaxCategory,
   resolveTaxRule,
   STANDARD_TAX_RATE_RULES,
   type CalendarDate,
@@ -7,7 +8,8 @@ import {
 
 /**
  * The tax category names of freee and 弥生 (14-reports §11.4). Names change between versions; this
- * is the one place to correct them. freee's are the ones its own screens list.
+ * is the one place to correct them. freee's are the ones its own screens list. The names of
+ * 1%（飲食料品） are not confirmed for either, so a voucher with one is left out with a warning.
  */
 export const FREEE_TAX_NAMES: Readonly<Record<string, string>> = {
   sales_10: "課税売上10%",
@@ -51,6 +53,7 @@ export function freeeTaxName(
   date: CalendarDate,
 ): { name?: string; deductiblePercent: number | null } {
   if (!isTransitionalPurchase(code)) {
+    if (isFoodTaxCategory(code)) return { deductiblePercent: 100 };
     return {
       name: FREEE_TAX_NAMES[bookOnlyPurchase(code)?.ordinaryCode ?? code] ?? TAX_NAME_OUT_OF_SCOPE,
       deductiblePercent: 100,
@@ -65,11 +68,13 @@ export function freeeTaxName(
     : { deductiblePercent };
 }
 
-export function yayoiTaxName(code: string): string {
+/** `undefined` for a category whose name is not confirmed. */
+export function yayoiTaxName(code: string): string | undefined {
+  if (isFoodTaxCategory(code)) return undefined;
   return YAYOI_TAX_NAMES[bookOnlyPurchase(code)?.ordinaryCode ?? code] ?? TAX_NAME_OUT_OF_SCOPE;
 }
 
 /** Purchases without a qualified invoice (経過措置): the ratio cannot be expressed in 弥生's name. */
 export function isTransitionalPurchase(code: string): boolean {
-  return code === "purchase_10_ni" || code === "purchase_8r_ni";
+  return code === "purchase_10_ni" || code === "purchase_8r_ni" || code === "purchase_1r_ni";
 }
