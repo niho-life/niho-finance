@@ -65,7 +65,8 @@ import {
   type DocumentVoidInput,
   type RecordsPolicyInput,
 } from "./schemas";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+import { requireCompanyRow } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /** Rows per page of the list (13 §3.3). */

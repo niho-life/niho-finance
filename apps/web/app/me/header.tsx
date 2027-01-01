@@ -1,6 +1,6 @@
 import { PageHeader, type PageHeaderProps } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
-import { loadSelfServiceAccess } from "@/lib/data";
+import { loadSelfServiceAccess } from "@/lib/self-service";
 import { SelfServiceNav } from "./nav";
 
 export async function SelfServiceHeader(props: PageHeaderProps) {

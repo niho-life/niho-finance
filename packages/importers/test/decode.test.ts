@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeCsvBytes } from "../src/csv/decode";
+import { decodeCsvBytes } from "@niho-finance/ledger";
 
 const encoder = new TextEncoder();
 

@@ -13,8 +13,8 @@ import { fromDbDate } from "./dates";
 import { replaceJournalEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, loadStoredEntry } from "./journal";
+import { requireCompanyRow } from "./settings-read";
 import {
-  requireCompanyRow,
   listAccounts,
   listWallets,
   listSubAccounts,

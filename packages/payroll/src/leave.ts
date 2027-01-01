@@ -7,73 +7,15 @@ import {
   type Money,
 } from "@niho-finance/ledger";
 import { type PayrollFilingSlot } from "./bonus";
-import { shiftYearMonth, yearMonthOf, type YearMonth } from "./month";
-import { PAYROLL_RULE_KEY_PREFIX, type PremiumTiming } from "./run";
+import { premiumDueForMonth, socialInsuranceLossDate } from "./employment";
+import { yearMonthOf, type YearMonth } from "./month";
+import { PAYROLL_RULE_KEY_PREFIX } from "./payment-keys";
+import { type PremiumTiming } from "./run";
 
 /**
- * 退職 (22-payroll §12.3・§12.4) as pure rules: the 資格喪失日 and the premium months it ends, who a
- * run of a month includes, the second premium month of a final pay under 翌月控除, whether a leaver
- * is in 年末調整, and the filing deadlines leaving adds to the calendar.
+ * 退職 (22-payroll §12.3・§12.4) as pure rules: the second premium month of a final pay under
+ * 翌月控除, whether a leaver is in 年末調整, and the filing deadlines leaving adds to the calendar.
  */
-
-/** 社会保険の資格喪失日 = 退職日の翌日. */
-export function socialInsuranceLossDate(leftOn: CalendarDate): CalendarDate {
-  return addDays(leftOn, 1);
-}
-
-/** 資格喪失月: the month of the 資格喪失日 (a month-end leaver's is the next month). */
-export function lossMonthOf(leftOn: CalendarDate): YearMonth {
-  return yearMonthOf(socialInsuranceLossDate(leftOn));
-}
-
-/**
- * Whether 社会保険料 are due for `premiumMonth` given the 退職日: premiums are due for the months
- * before the 資格喪失月 (so a month-end leaver owes the leaving month, a mid-month leaver does not).
- */
-export function premiumDueForMonth(
-  leftOn: CalendarDate | null,
-  premiumMonth: YearMonth,
-  insuredFrom: CalendarDate | null = null,
-): boolean {
-  if (leftOn === null) return true;
-  const lossMonth = lossMonthOf(leftOn);
-  return (
-    premiumMonth < lossMonth ||
-    (premiumMonth === lossMonth && insuredFrom !== null && yearMonthOf(insuredFrom) === lossMonth)
-  );
-}
-
-/**
- * Whether a person is in the runs of `payMonth` (monthly and bonus): not after leaving, i.e. no
- * 退職日 or one in `payMonth` or later.
- */
-export function employedInPayMonth(
-  leftOn: CalendarDate | null,
-  payMonth: YearMonth,
-  hiredOn: CalendarDate | null = null,
-): boolean {
-  return (
-    (!hiredOn || yearMonthOf(hiredOn) <= payMonth) && (!leftOn || yearMonthOf(leftOn) >= payMonth)
-  );
-}
-
-/** Monthly pay only. CSV can supply the missing summary up to two months after leaving. */
-export function monthlyPayStatus(
-  leftOn: CalendarDate | null,
-  payMonth: YearMonth,
-  hiredOn: CalendarDate | null,
-  attendance: "summary" | "csv" | null,
-) {
-  if (employedInPayMonth(leftOn, payMonth, hiredOn)) return "employed";
-  if (!leftOn || yearMonthOf(leftOn) >= payMonth || (hiredOn && yearMonthOf(hiredOn) > payMonth))
-    return null;
-  if (
-    attendance === "summary" ||
-    (attendance === "csv" && yearMonthOf(leftOn) >= shiftYearMonth(payMonth, -2))
-  )
-    return "after_leave";
-  return null;
-}
 
 /**
  * The second premium month of a final pay (§12.3): with 翌月控除 the pay of `payMonth` deducts the
@@ -129,8 +71,6 @@ export type LeaveFilingType = (typeof LEAVE_FILING_TYPES)[number];
 export function leaveFilingRuleKey(employeeId: string, type: LeaveFilingType): string {
   return `${PAYROLL_RULE_KEY_PREFIX}leave.${employeeId}.${type}`;
 }
-
-export { addMonthsClamped } from "@niho-finance/ledger";
 
 /** The 10th of the month after `date`'s month. */
 function tenthOfNextMonth(date: CalendarDate): CalendarDate {

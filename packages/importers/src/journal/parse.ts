@@ -15,7 +15,7 @@ import {
 import { cellAt, headerKey, readAmountCell } from "../csv/cells";
 import { parseStatementDate } from "../csv/fields";
 import { rowFailure } from "../csv/rows";
-import { isBlankRow } from "../csv/table";
+import { isBlankRow } from "@niho-finance/ledger";
 import { sha256Hex } from "../hash";
 import { readFile } from "./file";
 import { SUSPENSE_ACCOUNTS } from "./mapping";

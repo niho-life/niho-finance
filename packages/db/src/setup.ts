@@ -4,7 +4,7 @@
  * Steps 4 and 5 can be postponed (「あとで」); that choice is the only state stored for the wizard.
  */
 import { appendAuditLog, type Db } from "./audit";
-import { hasStandardData } from "./bootstrap";
+import { hasStandardData } from "./standard-data";
 import { SettingsError } from "./errors";
 import { lockSettings, runInTransaction } from "./transaction";
 

@@ -1,14 +1,22 @@
+import {
+  toCompanySettings,
+  toFiscalYearSettings,
+  fiscalYearInclude,
+  requireCompanyRow,
+  listFiscalYears,
+  readPreBookTax,
+  type CompanySettings,
+  type FiscalYearSettings,
+} from "./settings-read";
 /**
  * Settings repository (10-settings-and-setup §4, §5): 事業所・会計期間・勘定科目・補助科目・税区分・
  * 口座・取引先・セグメント・タグ. Every write is validated with the schemas in `schemas.ts`, runs in
  * one transaction and appends to the audit log. Nothing is deleted: rows are deactivated instead.
  */
 import {
-  STANDARD_LOCAL_TAX,
   firstFiscalYear,
   isTokyoWard,
   addDays,
-  type LocalTaxSetting,
   bookOnlyPurchase,
   CHART_TEMPLATE,
   isAddedStandardAccount,
@@ -21,7 +29,6 @@ import {
   deriveFirstFiscalYear,
   isFoundingYear,
   deriveNextFiscalYear,
-  fiscalYearEndMonthFromStartMonth,
   fiscalYearStartMonthFromEndMonth,
   isAccountGroupOf,
   CORPORATE_SEGMENT_CODE,
@@ -31,12 +38,10 @@ import {
   WALLET_DEFAULT_ACCOUNT_CODES,
   WALLET_KIND_LABELS,
   type AccountGroup,
-  type AccountingMethod,
   type AccountKind,
   type CalendarDate,
   type ConsumptionTaxMethod,
   type FiscalYearPeriod,
-  type FiscalYearStatus,
   type Money,
   type PartnerKind,
   type TaxDirection,
@@ -64,14 +69,11 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
-import { loadCurrentFiscalYear } from "./queries";
+import { loadCurrentFiscalYear } from "./fiscal-year-read";
 import {
   accountCreateSchema,
   accountUpdateSchema,
   activeToggleSchema,
-  preBookTaxSchema,
-  localTaxSchema,
-  type PreBookTax,
   companyInputSchema,
   firstFiscalYearSchema,
   fiscalYearUpdateSchema,
@@ -108,6 +110,7 @@ import {
   type WalletCreateInput,
   type WalletUpdateInput,
 } from "./schemas";
+import { preBookTaxSchema, localTaxSchema, type PreBookTax } from "./company-tax-schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 export interface WriteOptions {
@@ -159,58 +162,6 @@ function rethrowUnique(error: unknown, message: string, field: string): never {
 // Company (事業所)
 // ---------------------------------------------------------------------------
 
-export function readLocalTax(value: Company["localTax"]): LocalTaxSetting {
-  if (value === null) return STANDARD_LOCAL_TAX;
-  const { prefecture, municipality } = localTaxSchema.parse(value);
-  return {
-    prefecture: { ...prefecture, perCapitaAnnual: BigInt(prefecture.perCapitaAnnual) },
-    municipality: { ...municipality, perCapitaAnnual: BigInt(municipality.perCapitaAnnual) },
-  };
-}
-
-export function readPreBookTax(value: Company["preBookTax"]): PreBookTax {
-  return value === null ? { years: [], losses: [] } : preBookTaxSchema.parse(value);
-}
-
-export interface CompanySettings {
-  localTax: LocalTaxSetting;
-  preBookTax: PreBookTax;
-  id: string;
-  name: string;
-  nameKana: string | null;
-  representative: string | null;
-  address: string | null;
-  invoiceBuildingName: string | null;
-  foundedOn: CalendarDate;
-  /** 決算月 (stored as the first month of the fiscal year). */
-  fiscalYearEndMonth: number;
-  corporateNumber: string | null;
-  invoiceRegistrationNumber: string | null;
-  invoiceRegisteredOn: CalendarDate | null;
-  electronicBooksNoticeFiledOn: CalendarDate | null;
-  electronicBooksNoticeOptedOut: boolean;
-}
-
-function toCompanySettings(row: Company): CompanySettings {
-  return {
-    id: row.id,
-    localTax: readLocalTax(row.localTax),
-    preBookTax: readPreBookTax(row.preBookTax),
-    name: row.name,
-    nameKana: row.nameKana,
-    representative: row.representative,
-    address: row.address,
-    invoiceBuildingName: row.invoiceBuildingName,
-    foundedOn: fromDbDate(row.foundedOn),
-    fiscalYearEndMonth: fiscalYearEndMonthFromStartMonth(row.fiscalYearStartMonth),
-    corporateNumber: row.corporateNumber,
-    invoiceRegistrationNumber: row.invoiceRegistrationNumber,
-    invoiceRegisteredOn: fromDbDateOrNull(row.invoiceRegisteredOn),
-    electronicBooksNoticeFiledOn: fromDbDateOrNull(row.electronicBooksNoticeFiledOn),
-    electronicBooksNoticeOptedOut: row.electronicBooksNoticeOptedOut,
-  };
-}
-
 function companyAuditSnapshot({ invoiceSealImage, ...settings }: Company) {
   return settings;
 }
@@ -228,19 +179,6 @@ function companyData(input: CompanyInput) {
     invoiceRegistrationNumber: data.invoiceRegistrationNumber,
     invoiceRegisteredOn: data.invoiceRegisteredOn ? toDbDate(data.invoiceRegisteredOn) : null,
   };
-}
-
-const NO_COMPANY = "事業所がまだ登録されていません。初期設定から登録してください";
-
-export async function requireCompanyRow(db: Db): Promise<Company> {
-  const company = await db.company.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!company) throw new SettingsError(NO_COMPANY);
-  return company;
-}
-
-export async function getCompany(db: Db): Promise<CompanySettings | null> {
-  const company = await db.company.findFirst({ orderBy: { createdAt: "asc" } });
-  return company ? toCompanySettings(company) : null;
 }
 
 /** Registers the company (Step 1 of the setup). There is only ever one. */
@@ -393,47 +331,6 @@ export async function savePreBookTax(db: Db, input: unknown, options: WriteOptio
 // ---------------------------------------------------------------------------
 // Fiscal years (会計期間)
 // ---------------------------------------------------------------------------
-
-export interface FiscalYearSettings {
-  id: string;
-  no: number;
-  startDate: CalendarDate;
-  endDate: CalendarDate;
-  status: FiscalYearStatus;
-  consumptionTax: ConsumptionTaxMethod;
-  accountingMethod: AccountingMethod;
-  lockedThrough: CalendarDate | null;
-  invoiceRegistrationApplies?: boolean | null;
-  /** Journal entries in the year (changing the tax method of a year with entries is confirmed). */
-  entryCount: number;
-}
-
-const fiscalYearInclude = { _count: { select: { journalEntries: true } } } as const;
-
-type FiscalYearRow = Prisma.FiscalYearGetPayload<{ include: typeof fiscalYearInclude }>;
-
-function toFiscalYearSettings(row: FiscalYearRow): FiscalYearSettings {
-  return {
-    id: row.id,
-    no: row.no,
-    startDate: fromDbDate(row.startDate),
-    endDate: fromDbDate(row.endDate),
-    status: row.status,
-    consumptionTax: row.consumptionTax,
-    accountingMethod: row.accountingMethod,
-    lockedThrough: fromDbDateOrNull(row.lockedThrough),
-    invoiceRegistrationApplies: row.invoiceRegistrationApplies,
-    entryCount: row._count.journalEntries,
-  };
-}
-
-export async function listFiscalYears(db: Db): Promise<FiscalYearSettings[]> {
-  const rows = await db.fiscalYear.findMany({
-    orderBy: { no: "asc" },
-    include: fiscalYearInclude,
-  });
-  return rows.map(toFiscalYearSettings);
-}
 
 /** A fiscal year is at most a year and ends in the 決算月; `changedAt` says where to change that. */
 function assertFiscalYearPeriod(

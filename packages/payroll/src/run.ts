@@ -1,5 +1,13 @@
+import { paymentCategoryOfRuleKey } from "./payment-keys";
+import {
+  PAYROLL_RULE_KEY_PREFIX,
+  PAYROLL_PAYMENT_CATEGORIES,
+  type PayrollPaymentCategory,
+} from "./payment-keys";
+import { yearMonthLabel } from "./month";
 import { attendanceDayLimit } from "./attendance";
-import { PRORATION_MODES, type PayrollBreakdown } from "./components";
+import { PRORATION_MODES } from "./proration";
+import { type PayrollBreakdown } from "./components";
 import {
   dateParts,
   lastDayOfMonth,
@@ -86,12 +94,6 @@ export function premiumMonthFor(payMonth: YearMonth, timing: PremiumTiming): Yea
   throw new RangeError(`premiumMonthFor: "${String(timing)}" is not a premium timing`);
 }
 
-/** `"2026-12"` → 「2026 年 12 月」. */
-export function yearMonthLabel(value: YearMonth): string {
-  const { year, month } = yearMonthParts(value);
-  return `${year} 年 ${month} 月`;
-}
-
 function dateOf(year: number, month: number, day: number): CalendarDate {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` as CalendarDate;
 }
@@ -105,22 +107,6 @@ function tenthOfNextMonth(month: YearMonth): CalendarDate {
 // ---------------------------------------------------------------------------------------------
 // Payment deadlines (§7.1)
 // ---------------------------------------------------------------------------------------------
-
-export const PAYROLL_PAYMENT_CATEGORIES = [
-  "withholding",
-  "resident_tax",
-  "social_insurance",
-] as const;
-export type PayrollPaymentCategory = (typeof PAYROLL_PAYMENT_CATEGORIES)[number];
-
-export const PAYROLL_PAYMENT_CATEGORY_LABELS: Readonly<Record<PayrollPaymentCategory, string>> = {
-  withholding: "源泉所得税",
-  resident_tax: "住民税",
-  social_insurance: "社会保険料",
-};
-
-/** Calendar items made by pay runs have rule keys starting with this (07 §4 keeps clear of it). */
-export const PAYROLL_RULE_KEY_PREFIX = "payroll.";
 
 /** One payment deadline: the calendar item a pay run adds to. */
 export interface PayrollPaymentSlot {
@@ -235,14 +221,6 @@ export function paymentSlotFor(
       return socialInsuranceSlot(run.premiumMonth);
   }
 }
-
-/** The category of a pay run's calendar item, or `null` for a rule key not made by pay runs. */
-export function paymentCategoryOfRuleKey(ruleKey: string): PayrollPaymentCategory | null {
-  if (!ruleKey.startsWith(PAYROLL_RULE_KEY_PREFIX)) return null;
-  const rest = ruleKey.slice(PAYROLL_RULE_KEY_PREFIX.length);
-  return PAYROLL_PAYMENT_CATEGORIES.find((category) => rest.startsWith(`${category}.`)) ?? null;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Scheduled amounts (§7.2): derived from the confirmed runs
 // ---------------------------------------------------------------------------------------------

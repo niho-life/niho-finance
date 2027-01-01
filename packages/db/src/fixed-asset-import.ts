@@ -1,4 +1,4 @@
-import { detectDelimiter, parseCsvTable } from "@niho-finance/importers";
+import { detectDelimiter, parseCsvTable } from "@niho-finance/ledger";
 import {
   checkDepreciationChoice,
   DEPRECIATION_METHOD_LABELS,

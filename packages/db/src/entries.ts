@@ -103,7 +103,7 @@ import {
   type StoredJournalEntry,
   type VoidJournalEntryResult,
 } from "./journal";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import {
   copiedVoucherSchema,
   correctEntrySchema,
@@ -120,7 +120,7 @@ import {
   type VoidEntryInput,
   type VoucherEntryFormInput,
 } from "./schemas";
-import { listFiscalYears } from "./settings";
+import { listFiscalYears } from "./settings-read";
 import { runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------

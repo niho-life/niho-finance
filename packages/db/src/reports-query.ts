@@ -18,9 +18,10 @@ import type {
 import type { Prisma } from "./prisma";
 import { isContentWithheld } from "./document-content";
 import { DOCUMENT_ARCHIVE_SCOPE } from "./document-split-scope";
-import { appendAuditLog, type Db } from "./audit";
+import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { requireCompanyRow } from "./settings";
+import { requireCompanyRow } from "./settings-read";
+import { EXPORT_AUDIT_ACTION, type ExportLogInput } from "./export-log";
 
 const entrySelect = {
   id: true,
@@ -337,47 +338,10 @@ export async function loadWalletStatus(
 // Exports: audit log (14-reports §10)
 // ---------------------------------------------------------------------------
 
-export const EXPORT_AUDIT_ACTION = "export.download";
-
-export interface ExportLogInput {
-  /** `trial-balance` … `freee` / `yayoi` / `beancount` / `documents` / `backup`. */
-  kind: string;
-  /** `csv` / `pdf` / `zip` / `beancount`. */
-  format: string;
-  fiscalYearNo?: number | null;
-  from?: CalendarDate | null;
-  to?: CalendarDate | null;
-  segment?: string | null;
-  encoding?: string | null;
-  filters?: { query: string | null; includeInactive: boolean };
-}
-
 export interface ExportLogRow extends ExportLogInput {
   id: string;
   at: Date;
   actor: string;
-}
-
-export async function recordExport(
-  db: Db,
-  input: ExportLogInput,
-  options: { actor: string },
-): Promise<void> {
-  await appendAuditLog(db, {
-    actor: options.actor,
-    action: EXPORT_AUDIT_ACTION,
-    entity: "export",
-    after: {
-      kind: input.kind,
-      format: input.format,
-      fiscalYearNo: input.fiscalYearNo ?? null,
-      from: input.from ?? null,
-      to: input.to ?? null,
-      segment: input.segment ?? null,
-      encoding: input.encoding ?? null,
-      ...(input.filters ? { filters: input.filters } : {}),
-    },
-  });
 }
 
 function text(value: unknown): string | null {

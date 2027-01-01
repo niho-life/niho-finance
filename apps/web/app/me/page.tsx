@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { selfServiceItems } from "@/components/app-shell/nav-items";
 import { selfServiceIdentity } from "@/lib/authz";
-import { db, loadSelfServiceAccess } from "@/lib/data";
+import { db } from "@/lib/data";
+import { loadSelfServiceAccess } from "@/lib/self-service";
 
 export default async function SelfServiceHome() {
   const user = await selfServiceIdentity("payroll");

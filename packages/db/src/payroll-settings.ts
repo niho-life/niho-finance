@@ -1,3 +1,5 @@
+import { getPayrollSettings } from "./payroll-settings-read";
+import type { PayrollSettingsValues } from "./payroll-settings-read";
 import {
   EMPLOYMENT_INSURANCE_BUSINESSES,
   KENPO_BRANCHES,
@@ -5,53 +7,14 @@ import {
   MINUTES_PER_MONTH,
   type InsuranceSettings,
   PRORATION_MODES,
-  type ProrationMode,
 } from "@niho-finance/payroll";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
-import { idField, nonNegativeYen, requiredText } from "./schemas";
+import { idField, nonNegativeYen, requiredText } from "./schema-fields";
 import { lockSettings, runInTransaction } from "./transaction";
-
-interface PayrollSettingsValues {
-  averageWorkMinutes: number | null;
-  kenpoPrefecture: string | null;
-  employmentInsuranceBusiness: InsuranceSettings["employmentInsuranceBusiness"] | null;
-  proration: ProrationMode;
-  weekdays: number[];
-  retiredPaperOnly: boolean;
-  residentTaxSpecialDue: boolean | null;
-  withholdingSpecialDue: boolean | null;
-}
-
-const INITIAL_SETTINGS: PayrollSettingsValues = {
-  averageWorkMinutes: null,
-  kenpoPrefecture: null,
-  employmentInsuranceBusiness: null,
-  proration: "calendar",
-  weekdays: [1, 2, 3, 4, 5],
-  retiredPaperOnly: false,
-  residentTaxSpecialDue: null,
-  withholdingSpecialDue: null,
-};
-
-export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues> {
-  const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
-  return row
-    ? {
-        averageWorkMinutes: row.averageWorkMinutes,
-        kenpoPrefecture: row.kenpoPrefecture,
-        employmentInsuranceBusiness: row.employmentInsuranceBusiness,
-        proration: row.proration,
-        weekdays: row.weekdays,
-        retiredPaperOnly: row.retiredPaperOnly,
-        residentTaxSpecialDue: row.residentTaxSpecialDue,
-        withholdingSpecialDue: row.withholdingSpecialDue,
-      }
-    : INITIAL_SETTINGS;
-}
 
 export function requireInsuranceSettings(settings: PayrollSettingsValues): InsuranceSettings {
   const { kenpoPrefecture, employmentInsuranceBusiness } = settings;

@@ -129,7 +129,7 @@ import {
   type ParsedInvoiceDraft,
   type ParsedInvoiceDocumentLine,
 } from "./schemas";
-import { requireCompanyRow } from "./settings";
+import { requireCompanyRow } from "./settings-read";
 import { settleWalletTransactionWithEntry } from "./statements";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 

@@ -1,7 +1,9 @@
+import { collectActions, type ActionItem } from "../src/action-center";
+import type { Feature } from "../src/features/types";
 import { describe, expect, it } from "vitest";
 import { payrollUnconfirmedActions } from "../src/payroll-edit-draft";
 import type { Db } from "../src/audit";
-import { isLikelyWalletTransfer, matchActionEvidence } from "../src/action-center";
+import { isLikelyWalletTransfer, matchActionEvidence } from "../src/features/books";
 import { expenseEvidenceDetails } from "../src/document-expenses";
 import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
 
@@ -172,4 +174,63 @@ describe("明細の振替候補", () => {
     expect(isLikelyWalletTransfer("カード引落", "bank", -10_000n, [destinations[0]!])).toBe(false);
     expect(isLikelyWalletTransfer("ATM引出", "card", -10_000n, destinations)).toBe(false);
   });
+});
+
+it("keeps the original insertion order for ties and counts only actionable rows", async () => {
+  const today = "2026-12-10";
+  const row = (title: string, fields: Partial<ActionItem> = {}): ActionItem => ({
+    key: "same",
+    category: "record",
+    kind: "problem",
+    date: today,
+    title,
+    status: "未完了",
+    label: "確認",
+    ...fields,
+  });
+  const waiting = row("明細待ち", { kind: "waiting" });
+  const feature = (actions: Feature["actions"]): Feature => ({
+    actions,
+    openWork: () => Promise.resolve({}),
+  });
+  const result = await collectActions(
+    [
+      feature(async function* () {
+        yield;
+        yield Promise.resolve([row("帳簿"), row("明細1", { key: "statement:1", date: null })]);
+        yield [row("発行")];
+        yield [
+          row("明細2", { key: "statement:2", date: null }),
+          row("支払", { category: "payment", dueDate: today }),
+        ];
+        return [waiting];
+      }),
+      feature(async function* () {
+        yield Promise.resolve([row("給与")]);
+        yield [row("変更届")];
+      }),
+      feature(async function* () {
+        yield;
+        yield;
+        yield Promise.resolve([row("勤怠")]);
+      }),
+    ],
+    {} as Db,
+    today,
+    {},
+  );
+  expect(result.items.map((item) => item.title)).toEqual([
+    "支払",
+    "給与",
+    "帳簿",
+    "変更届",
+    "発行",
+    "勤怠",
+    "明細2",
+    "明細1",
+  ]);
+  expect(result.total).toBe(8);
+  expect(result.counts).toEqual({ record: 7, payment: 1, sales: 0, deadline: 0 });
+  expect(result.urgent).toEqual(result.items.slice(0, 3));
+  expect(result.waiting).toEqual([waiting]);
 });

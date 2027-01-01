@@ -1,27 +1,10 @@
-import {
-  claimScheduledJobSlot,
-  getPrismaClient,
-  settleAfterImport,
-  syncAllBankWallets,
-  syncAllStripeWallets,
-  todayInJapan,
-} from "@niho-finance/db";
-import { runAllNihoAppSync } from "@/lib/niho-app/sync";
-import { getNtaLookup } from "@/lib/reader/config";
-import { importEvidenceMailInbox } from "@/lib/evidence-mail/inbox";
+import { claimScheduledJobSlot, getPrismaClient, todayInJapan } from "@niho-finance/db";
 import { appEnv } from "../env";
-import { createRegistryCheckJob } from "../registry/job";
-import { backupExportJob } from "./backup-export";
-import { bankSyncFinished, handleBankSyncJob, type BankSyncJobBody } from "./bank-sync";
-import { calendarNotifyJob } from "./calendar-notify";
-import { scheduledDocumentMailJob } from "./document-mail";
-import { evidenceStagingJob } from "./evidence-staging";
 import { notificationsJob } from "./notify";
 import { logJobFinished, type JobContext, type JobSummary } from "./run";
-import { stripeSyncFinished } from "./stripe-sync-result";
-import { handleStripeSyncJob, type StripeSyncJobBody } from "./stripe-sync";
 import { dueScheduledJobs, loadJobScheduleInventory, scheduledJobs } from "./schedule";
 import { runDueScheduledJobs, type ScheduledExecution } from "./scheduled-runner";
+import { features } from "@/features";
 
 const JOB_LOG_NAMES: Record<string, string> = {
   backup: "backup-export",
@@ -43,68 +26,13 @@ async function runHandler(
   context: JobContext,
   principal: string,
 ): Promise<JobSummary> {
+  for (const feature of features) {
+    const result = await feature.runHandler?.(route, context, principal);
+    if (result) return result;
+  }
   switch (route) {
-    case "backup":
-      return backupExportJob(context);
-    case "calendar":
-      return calendarNotifyJob(context);
-    case "document-mail":
-      return scheduledDocumentMailJob(context);
-    case "evidence-mail":
-      return importEvidenceMailInbox(context);
-    case "evidence-staging":
-      return evidenceStagingJob(context);
     case "notifications":
       return notificationsJob(context);
-    case "bank-sync": {
-      const response = await handleBankSyncJob(
-        new Request("https://jobs.internal/api/jobs/bank-sync", { method: "POST" }),
-        {
-          verify: () => Promise.resolve({ ok: true, principal }),
-          sync: (actor) =>
-            syncAllBankWallets(context.prisma, {
-              actor,
-              now: context.startedAt,
-              afterImport: settleAfterImport,
-            }),
-        },
-      );
-      const result = bankSyncFinished(response.status, (await response.json()) as BankSyncJobBody);
-      return { ok: result.ok, ...result.fields };
-    }
-    case "stripe-sync": {
-      const response = await handleStripeSyncJob(
-        new Request("https://jobs.internal/api/jobs/stripe-sync", { method: "POST" }),
-        {
-          verify: () => Promise.resolve({ ok: true, principal }),
-          sync: (actor) =>
-            syncAllStripeWallets(context.prisma, {
-              actor,
-              now: context.startedAt,
-              afterImport: settleAfterImport,
-            }),
-        },
-      );
-      const result = stripeSyncFinished(
-        response.status,
-        (await response.json()) as StripeSyncJobBody,
-      );
-      return { ok: result.ok, ...result.fields };
-    }
-    case "niho-app-sync": {
-      try {
-        const outcomes = await runAllNihoAppSync(context.prisma, principal);
-        const failed = outcomes.filter((outcome) => outcome.error).length;
-        return { ok: failed === 0, wallets: outcomes.length, failed };
-      } catch {
-        return { ok: false, error: "同期を完了できませんでした" };
-      }
-    }
-    case "registry-check": {
-      const lookup = getNtaLookup();
-      if (!lookup) return { skipped: true };
-      return createRegistryCheckJob({ lookup: () => lookup })(context);
-    }
     default:
       throw new Error(`Unknown scheduled job route: ${route}`);
   }
@@ -148,7 +76,7 @@ export async function runScheduledTick(
 ): Promise<Response> {
   const env = appEnv();
   const inventory = loadJobScheduleInventory();
-  const lookup = getNtaLookup();
+  const lookup = features.find((feature) => feature.getNtaLookup)?.getNtaLookup?.();
   const enabled = scheduledJobs(inventory).filter(
     (job) =>
       (job.trigger !== "evidence-mail" || Boolean(env.NIHO_FINANCE_EVIDENCE_MAIL_URL)) &&

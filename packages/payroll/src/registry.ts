@@ -1,8 +1,9 @@
+import { versions, select, checkMonth } from "./table-versions";
+import { ATTENDANCE_TABLES } from "./attendance-premiums";
 import { dateParts, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import commuting2025 from "../data/2025/commuting.json";
 import commuting2026 from "../data/2026/commuting.json";
 import pension2020 from "../data/2020/pension.json";
-import attendance2023 from "../data/2026/attendance-premiums.json";
 import employment2026 from "../data/2026/employment-insurance.json";
 import agriculture2026 from "../data/2026/employment-insurance-agriculture-sake.json";
 import construction2026 from "../data/2026/employment-insurance-construction.json";
@@ -15,11 +16,10 @@ import pension2027 from "../data/2027/pension.json";
 import bonusWithholding2027 from "../data/2027/withholding-bonus.json";
 import withholding2027 from "../data/2027/withholding-monthly.json";
 import { PayrollInputError, PayrollTableMissingError } from "./errors";
-import { isYearMonth, yearMonthParts, type YearMonth } from "./month";
+import { type YearMonth } from "./month";
 import {
   parseCommutingTable,
   parseBonusWithholdingTable,
-  parseAttendancePremiumTable,
   parseEmploymentInsuranceTable,
   parseKenpoTable,
   parsePensionTable,
@@ -41,27 +41,6 @@ import {
  * `data/<year>/`, import it here and append it to its list. The numbers of a registered version
  * never change: a correction or revision is a new version from the month it applies.
  */
-
-/**
- * Sorts one kind's versions by start and rejects overlaps. `effectiveTo: null` runs until the
- * next version starts; a stated end must come before the next start.
- */
-function versions<T extends PayrollTable>(tables: readonly T[]): readonly T[] {
-  const sorted = [...tables].sort((a, b) =>
-    a.effectiveFrom < b.effectiveFrom ? -1 : a.effectiveFrom > b.effectiveFrom ? 1 : 0,
-  );
-  for (let index = 1; index < sorted.length; index++) {
-    const previous = sorted[index - 1]!;
-    const table = sorted[index]!;
-    if (
-      table.effectiveFrom === previous.effectiveFrom ||
-      (previous.effectiveTo !== null && previous.effectiveTo >= table.effectiveFrom)
-    ) {
-      throw new RangeError(`${previous.id} and ${table.id} overlap`);
-    }
-  }
-  return sorted;
-}
 
 const WITHHOLDING_TABLES = versions([
   parseWithholdingTable(withholding2026),
@@ -138,7 +117,6 @@ export function findCommutingTable(paymentDate: CalendarDate) {
   checkDate(paymentDate);
   return select(COMMUTING_TABLES, paymentDate);
 }
-const ATTENDANCE_TABLES = versions([parseAttendancePremiumTable(attendance2023)]);
 const YEAR_END_TABLES = versions([parseYearEndTable(yearEnd2026)]);
 
 /** Rejects an id registered twice (ids are what a payroll run stores). */
@@ -163,14 +141,6 @@ export const REGISTERED_TABLES: readonly PayrollTable[] = uniqueIds([
   ...ATTENDANCE_TABLES,
 ]);
 
-/** The version in force at `when`: the latest one starting on or before it, unless it has ended. */
-function select<T extends PayrollTable>(tables: readonly T[], when: string): T | undefined {
-  let chosen: T | undefined;
-  for (const table of tables) if (table.effectiveFrom <= when) chosen = table;
-  if (!chosen || (chosen.effectiveTo !== null && when > chosen.effectiveTo)) return undefined;
-  return chosen;
-}
-
 /** A registered version by its `id` (e.g. the id a payroll run stored), or `undefined`. */
 export function findTableById(id: string): PayrollTable | undefined {
   return REGISTERED_TABLES.find((table) => table.id === id);
@@ -186,19 +156,6 @@ function checkDate(paymentDate: CalendarDate): void {
       },
     ]);
   }
-}
-
-function checkMonth(premiumMonth: YearMonth): { year: number; month: number } {
-  if (!isYearMonth(premiumMonth)) {
-    throw new PayrollInputError([
-      {
-        code: "INVALID_PREMIUM_MONTH",
-        field: "premiumMonth",
-        message: `対象月「${String(premiumMonth)}」が正しくありません（YYYY-MM）`,
-      },
-    ]);
-  }
-  return yearMonthParts(premiumMonth);
 }
 
 /** 源泉徴収税額表 月額表 of the year the payment date belongs to (年分). */
@@ -287,17 +244,5 @@ export function findEmploymentInsuranceTable(
     "employment-insurance",
     premiumMonth,
     `対象月 ${year} 年 ${month} 月分の雇用保険料率（${EMPLOYMENT_INSURANCE_LABELS[businessType]}・${fiscalYear} 年度）が登録されていません。${fiscalYear} 年度の雇用保険料率を取り込んでください`,
-  );
-}
-
-/** Statutory overtime, holiday and night premiums in effect in the pay month. */
-export function findAttendancePremiumTable(payMonth: YearMonth) {
-  checkMonth(payMonth);
-  const table = select(ATTENDANCE_TABLES, payMonth);
-  if (table) return table;
-  throw new PayrollTableMissingError(
-    "attendance-premiums",
-    payMonth,
-    `${payMonth} の勤怠の割増率の表が登録されていません`,
   );
 }

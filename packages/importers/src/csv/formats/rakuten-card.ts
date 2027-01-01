@@ -2,7 +2,7 @@ import type { CsvFormat, ParsedStatement, RowFailure, WalletTransactionDraft } f
 import { cellAt, findHeaderRow, headerKey, missingHeaderFailures, readAmountCell } from "../cells";
 import { normalizeText, parseStatementDate } from "../fields";
 import { csvDraft, rowFailure } from "../rows";
-import { isBlankRow } from "../table";
+import { isBlankRow } from "@niho-finance/ledger";
 
 /**
  * 楽天カード（e-NAVI）の利用明細 (12-imports §3.1). A card wallet is a liability: a purchase is money

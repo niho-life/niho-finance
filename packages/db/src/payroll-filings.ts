@@ -20,7 +20,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { employeeCoverage, loadRuns, toEmployeeRecord, type StoredRun } from "./payroll";
-import { getPayrollSettings } from "./payroll-settings";
+import { getPayrollSettings } from "./payroll-settings-read";
 import { loadPriorPay, type PriorPayment } from "./prior-pay";
 import { idField, yearMonthField } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";

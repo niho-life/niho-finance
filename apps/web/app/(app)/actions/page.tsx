@@ -22,7 +22,9 @@ import {
   type ActionFilter,
 } from "@/lib/action-center-view";
 import { currentUser } from "@/lib/authz";
-import { db, loadActions, loadShell } from "@/lib/data";
+import { db } from "@/lib/data";
+import { loadActions } from "@/lib/actions";
+import { loadShell } from "@/lib/shell";
 import type { ClientStatementRow } from "../statements/_components/model";
 import { ActionList } from "./action-list";
 import { DepositEvidence } from "./deposit-evidence";

@@ -5,7 +5,7 @@ import {
   findUnmappedDirection,
   directionValuesOf,
 } from "../src/csv/guess";
-import { parseCsvTable, detectDelimiter } from "../src/csv/table";
+import { parseCsvTable, detectDelimiter } from "@niho-finance/ledger";
 import { parseStatement } from "../src/csv/registry";
 import type { GenericCsvConfig } from "../src/types";
 

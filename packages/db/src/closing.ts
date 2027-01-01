@@ -42,7 +42,7 @@ import {
   type VoidJournalEntryOptions,
   type VoidJournalEntryResult,
 } from "./journal";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import {
   closeFiscalYearSchema,
   yearEndTransitionSchema,

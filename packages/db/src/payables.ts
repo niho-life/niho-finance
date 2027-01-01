@@ -100,7 +100,7 @@ import { documentFoodRate, parseDocumentExtraction } from "./reading";
 import { newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { getPayrollSettings } from "./payroll-settings";
+import { getPayrollSettings } from "./payroll-settings-read";
 import {
   feeKind,
   feePayeeHeadcount,

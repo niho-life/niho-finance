@@ -6,7 +6,7 @@ import {
   detectCsvFormat,
   parseStatement,
 } from "../src/csv/registry";
-import { parseCsvTable } from "../src/csv/table";
+import { parseCsvTable } from "@niho-finance/ledger";
 import {
   CSV_FORMAT_KEYS,
   IMPORT_SOURCES,

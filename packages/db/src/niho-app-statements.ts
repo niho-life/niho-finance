@@ -9,7 +9,7 @@ import {
   type NihoAppRevision,
 } from "./niho-app-feed";
 import { isAppliedNihoAppRevision, isWalletMovement } from "./niho-app-sync";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 
 type Statement = Pick<
   WalletTransaction,

@@ -15,7 +15,7 @@ import {
   loadWithholdingSlip,
   toStoredBonusRun,
 } from "./payroll-yearend";
-import { getPayrollSettings } from "./payroll-settings";
+import { getPayrollSettings } from "./payroll-settings-read";
 import { loadPayslip, toStoredRun } from "./payroll";
 import type { PayrollDeliveryKind, Prisma } from "./prisma";
 import { idField, requiredDate } from "./schemas";

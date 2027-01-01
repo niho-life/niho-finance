@@ -1,3 +1,4 @@
+import { hasStandardData } from "./standard-data";
 /**
  * Standard data of a new book (10-settings-and-setup §3 Step 3, §5): the tax categories and their
  * rate rules, the standard segments and the chart of accounts template. Sub-accounts are not
@@ -147,11 +148,3 @@ async function bootstrapInTransaction(
 }
 
 /** True when the chart has been created (the setup's Step 3 is done). */
-export async function hasStandardData(db: Db): Promise<boolean> {
-  const [accounts, taxCategories, segments] = [
-    await db.account.count(),
-    await db.taxCategory.count(),
-    await db.segment.count(),
-  ];
-  return accounts > 0 && taxCategories > 0 && segments > 0;
-}

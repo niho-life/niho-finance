@@ -3,8 +3,8 @@ import type { AccountNavIdentity } from "./account-nav";
 import type { NavFeatures } from "./nav-items";
 import { BottomTabs } from "./bottom-tabs";
 import { BrandMark } from "./brand-mark";
-import { CreateMenu } from "./create-menu";
-import { SearchLauncher } from "./search/search-launcher";
+import { features as declarations } from "@/features";
+
 import { SideNav } from "./side-nav";
 
 export function Brand({
@@ -52,12 +52,13 @@ export function AppShell({
   account?: AccountNavIdentity | null;
   children: ReactNode;
 }) {
+  const { CreateMenu, SearchLauncher } = declarations.find((feature) => feature.CreateMenu) ?? {};
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[76px_minmax(0,1fr)] lg:grid-cols-[216px_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-surface-2 px-2 py-[18px] md:flex lg:px-3">
         <Brand companyName={companyName} fiscalYearNo={fiscalYearNo} />
-        {viewer ? null : <CreateMenu variant="sidebar" />}
-        {viewer ? null : <SearchLauncher />}
+        {viewer || !CreateMenu ? null : <CreateMenu variant="sidebar" />}
+        {viewer || !SearchLauncher ? null : <SearchLauncher />}
         <SideNav
           features={features}
           viewer={viewer}
@@ -68,7 +69,11 @@ export function AppShell({
       <main className="min-w-0 px-4 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] md:px-7 md:pt-[22px] md:pb-10">
         <div className="mx-auto w-full max-w-[1080px]">{children}</div>
       </main>
-      <BottomTabs viewer={viewer} pendingCount={pendingCount} />
+      <BottomTabs
+        createMenu={CreateMenu ? <CreateMenu variant="tab" /> : null}
+        viewer={viewer}
+        pendingCount={pendingCount}
+      />
     </div>
   );
 }

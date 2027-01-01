@@ -1,4 +1,4 @@
-import { detectDelimiter, parseCsvTable } from "@niho-finance/importers";
+import { detectDelimiter, parseCsvTable } from "@niho-finance/ledger";
 import type { CarriedTradeInput } from "@niho-finance/db";
 
 const headers = {

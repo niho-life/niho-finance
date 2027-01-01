@@ -29,6 +29,7 @@ jobs:
       - name: production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
       - run: npm run check
+      - run: npm run features:check
       - name: prisma validate / format --check
         working-directory: packages/db
         run: |

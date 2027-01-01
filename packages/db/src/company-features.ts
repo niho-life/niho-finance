@@ -1,12 +1,6 @@
-import { syncLaborRenewalDates } from "./labor-insurance";
 import { CORPORATE_SEGMENT_CODE, type JournalLineInput } from "@niho-finance/ledger";
-import { z } from "zod";
-import { optionalSignedYen } from "./schemas";
-import { appendAuditLog, type Db } from "./audit";
+import type { Db } from "./audit";
 import { todayInJapan, toDbDate } from "./dates";
-import { SettingsError } from "./errors";
-import { cancelChatQueue } from "./chat";
-import { lockSettings, runInTransaction } from "./transaction";
 
 export function usesSegments(segments: readonly { isActive: boolean }[]) {
   return segments.filter((segment) => segment.isActive).length >= 2;
@@ -38,7 +32,7 @@ export const COMPANY_FEATURES = [
 ] as const satisfies readonly { key: string; column: string; requires?: string }[];
 export type CompanyFeatureKey = (typeof COMPANY_FEATURES)[number]["key"];
 
-const featureColumns = {
+export const featureColumns = {
   invoicingEnabled: true,
   payablesEnabled: true,
   expenseRequestsEnabled: true,
@@ -110,82 +104,4 @@ export function applyNewEntrySegment<T extends Partial<Pick<JournalLineInput, "s
   segmentId: string | null,
 ) {
   return segmentId ? lines.map((line) => ({ ...line, segmentId })) : lines;
-}
-
-/** 使う機能: one switch (10 §4.9). Nothing but the company's own row changes. */
-export function setCompanyFeature(
-  db: Db,
-  key: CompanyFeatureKey,
-  enabled: boolean,
-  options: { actor: string },
-) {
-  const feature = COMPANY_FEATURES.find((item) => item.key === key);
-  if (!feature) throw new SettingsError("機能が見つかりません");
-  const value = z.boolean().parse(enabled);
-  return runInTransaction(db, async (tx) => {
-    await lockSettings(tx, "company");
-    const before = await tx.company.findFirst({
-      orderBy: { createdAt: "asc" },
-      select: { id: true, ...featureColumns },
-    });
-    if (!before) throw new SettingsError("会社の情報を登録してください");
-    const required =
-      "requires" in feature
-        ? COMPANY_FEATURES.find((item) => item.key === feature.requires)
-        : undefined;
-    if (value && required && !before[required.column]) {
-      throw new SettingsError("先に経費の申請をオンにしてください");
-    }
-    if (before[feature.column] === value) return;
-    if (key === "chatNotifications" && !value) await cancelChatQueue(tx, before.id);
-    await tx.company.update({ where: { id: before.id }, data: { [feature.column]: value } });
-    if (key === "payroll") await syncLaborRenewalDates(tx, options.actor);
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "company.feature",
-      entity: "company",
-      entityId: before.id,
-      before: { [feature.column]: before[feature.column] },
-      after: { [feature.column]: value },
-    });
-  });
-}
-
-/** 事前申請 (23 §10): the switch is in 使う機能, the amount in 設定 › 申請. */
-export async function getPreapprovalSettings(db: Db) {
-  const company = await db.company.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { expenseRequestsEnabled: true, preapprovalEnabled: true, preapprovalThreshold: true },
-  });
-  return {
-    enabled: Boolean(company?.expenseRequestsEnabled && company.preapprovalEnabled),
-    threshold: company?.preapprovalThreshold ?? null,
-  };
-}
-
-export function savePreapprovalThreshold(db: Db, input: unknown, options: { actor: string }) {
-  const threshold = optionalSignedYen("事前申請を求める金額")
-    .refine((amount) => amount === null || amount > 0n, "金額は 1 円以上にしてください")
-    .parse(input);
-  return runInTransaction(db, async (tx) => {
-    await lockSettings(tx, "company");
-    const before = await tx.company.findFirst({
-      orderBy: { createdAt: "asc" },
-      select: { id: true, preapprovalThreshold: true },
-    });
-    if (!before) throw new SettingsError("会社の情報を登録してください");
-    if (before.preapprovalThreshold === threshold) return;
-    await tx.company.update({
-      where: { id: before.id },
-      data: { preapprovalThreshold: threshold },
-    });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "company.preapproval",
-      entity: "company",
-      entityId: before.id,
-      before: { preapprovalThreshold: before.preapprovalThreshold },
-      after: { preapprovalThreshold: threshold },
-    });
-  });
 }

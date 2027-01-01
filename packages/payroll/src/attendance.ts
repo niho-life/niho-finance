@@ -1,5 +1,5 @@
 import type { Money } from "@niho-finance/ledger";
-import { findAttendancePremiumTable } from "./registry";
+import { findAttendancePremiumTable } from "./attendance-premiums";
 import type { YearMonth } from "./month";
 import type { WageTerms } from "./wage";
 import { add, mul, floorToYen, fromDecimalString, ratio } from "./rational";

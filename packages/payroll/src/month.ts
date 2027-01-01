@@ -105,3 +105,9 @@ export function coverageByAge(birthDate: CalendarDate, premiumMonth: YearMonth):
     pension: compareYearMonths(month, pensionUntil) < 0,
   };
 }
+
+/** `"2026-12"` → 「2026 年 12 月」. */
+export function yearMonthLabel(value: YearMonth): string {
+  const { year, month } = yearMonthParts(value);
+  return `${year} 年 ${month} 月`;
+}

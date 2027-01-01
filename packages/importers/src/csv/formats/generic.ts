@@ -10,7 +10,7 @@ import { statementEnd, cellAt, headerKey, readAmountCell, statementDateOf } from
 import { normalizeText } from "../fields";
 import { directionMappingError } from "../guess";
 import { csvDraft, rowFailure } from "../rows";
-import { isBlankRow } from "../table";
+import { isBlankRow } from "@niho-finance/ledger";
 import type { StatementOrder } from "../order";
 
 /** 汎用: any statement CSV, read with the column mapping saved on the wallet (12-imports §3.1). */

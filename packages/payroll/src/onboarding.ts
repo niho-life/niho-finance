@@ -1,6 +1,6 @@
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import { yearMonthOf, shiftYearMonth } from "./month";
-import { PAYROLL_RULE_KEY_PREFIX } from "./run";
+import { PAYROLL_RULE_KEY_PREFIX } from "./payment-keys";
 
 export const ONBOARDING_STEPS = [
   "本人と住所",

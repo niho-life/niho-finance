@@ -18,7 +18,8 @@ import {
   loadFixedAssetRegister,
 } from "./financial-statements-query";
 import { loadFixedAssetLedger } from "./fixed-assets";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+import { requireCompanyRow } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const amount = z

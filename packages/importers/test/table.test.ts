@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isBlankRow, parseCsvTable } from "../src/csv/table";
+import { isBlankRow, parseCsvTable } from "@niho-finance/ledger";
 
 describe("parseCsvTable (RFC 4180)", () => {
   it("splits plain cells and rows", () => {

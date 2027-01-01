@@ -48,7 +48,7 @@ import {
   type OpeningBalanceLine,
 } from "./opening-balance";
 import type { FiscalYear, JournalImport } from "./prisma";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import {
   accountCreateSchema,
   partnerCreateSchema,
@@ -56,7 +56,8 @@ import {
   requiredText,
   subAccountCreateSchema,
 } from "./schemas";
-import { createAccount, createPartner, createSubAccount, requireCompanyRow } from "./settings";
+import { createAccount, createPartner, createSubAccount } from "./settings";
+import { requireCompanyRow } from "./settings-read";
 import { loadTaxRules } from "./tax-rules";
 import { lockSettings, type Tx } from "./transaction";
 

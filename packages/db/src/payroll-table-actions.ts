@@ -12,7 +12,7 @@ import {
 } from "@niho-finance/payroll";
 import type { ActionItem } from "./action-center";
 
-import type { getPayrollSettings } from "./payroll-settings";
+import type { getPayrollSettings } from "./payroll-settings-read";
 
 export function payrollTableActionItems(
   today: CalendarDate,

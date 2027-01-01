@@ -3,7 +3,7 @@ import type { CsvFormat, ParsedStatement, RowFailure, WalletTransactionDraft } f
 import { cellAt } from "../cells";
 import { normalizeText, parseStatementAmount, parseZenginDate } from "../fields";
 import { csvDraft, rowFailure, type CsvDraftFields } from "../rows";
-import { isBlankRow } from "../table";
+import { isBlankRow } from "@niho-finance/ledger";
 
 /** Zengin statement records (12-imports §3.1). */
 /** データ区分 of each record. */

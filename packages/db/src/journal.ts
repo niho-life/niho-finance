@@ -24,8 +24,8 @@ import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { toFiscalYearContext } from "./queries";
-import { listFiscalYears, requireCompanyRow } from "./settings";
+import { toFiscalYearContext } from "./fiscal-year-read";
+import { listFiscalYears, requireCompanyRow } from "./settings-read";
 import { loadTaxRules } from "./tax-rules";
 
 type Tx = Prisma.TransactionClient;

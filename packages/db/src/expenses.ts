@@ -50,7 +50,7 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import {
   documentSearchSchema,
   expenseClaimSubmitSchema,

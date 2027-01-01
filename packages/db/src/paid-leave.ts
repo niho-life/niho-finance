@@ -32,7 +32,7 @@ import {
   leaveRecordsByEmployee,
   leaveSource,
 } from "./paid-leave-records";
-import { requiredText } from "./schemas";
+import { requiredText } from "./schema-fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import {
   assertMonthOpen,

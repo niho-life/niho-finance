@@ -24,7 +24,7 @@ import {
 } from "./labor-insurance";
 import { loadRuns } from "./payroll";
 import { activeRuns } from "./payroll-filings";
-import { getPayrollSettings } from "./payroll-settings";
+import { getPayrollSettings } from "./payroll-settings-read";
 import { toStoredBonusRun } from "./payroll-yearend";
 import { loadPriorPay } from "./prior-pay";
 import { lockSettings, runInTransaction } from "./transaction";

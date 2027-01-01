@@ -10,7 +10,7 @@ import {
 } from "../cells";
 import { normalizeText, parseStatementDate } from "../fields";
 import { csvDraft, rowFailure } from "../rows";
-import { isBlankRow } from "../table";
+import { isBlankRow } from "@niho-finance/ledger";
 
 /** ドコモ SMTB ネット銀行（旧 住信 SBI ネット銀行）: one row per transaction (12-imports §3.1). */
 

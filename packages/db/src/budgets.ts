@@ -6,7 +6,8 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { loadCashPlan } from "./cash-plans";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+import { requireCompanyRow } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const frozenLines = z.array(

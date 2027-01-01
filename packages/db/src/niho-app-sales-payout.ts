@@ -12,7 +12,7 @@ import {
   nihoAppSettlementFee,
 } from "./niho-app-sales";
 import { nihoAppSalesProjection } from "./niho-app-sales-statements";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export const NIHO_APP_SALES_FEE_CATEGORY = "niho_app_sales_fee";

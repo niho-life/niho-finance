@@ -4,8 +4,8 @@
  * bonus in the 資格喪失月, the 年末調整 of a leaver and the filing deadlines. Every person is fictional.
  */
 import { describe, expect, it } from "vitest";
+import { addMonthsClamped } from "@niho-finance/ledger";
 import {
-  addMonthsClamped,
   annualReportDueDate,
   annualReportSlot,
   buildPayrollEntries,

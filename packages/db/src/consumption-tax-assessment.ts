@@ -10,12 +10,8 @@ import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
-import {
-  getCompany,
-  type CompanySettings,
-  type FiscalYearSettings,
-  type WriteOptions,
-} from "./settings";
+import { getCompany, type CompanySettings, type FiscalYearSettings } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { idField } from "./schemas";
 import { lockSettings, runInTransaction } from "./transaction";
 

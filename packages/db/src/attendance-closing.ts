@@ -21,7 +21,7 @@ import { SettingsError } from "./errors";
 import type { ExpenseReportActor as Actor } from "./expense-reports";
 import { getCompanyFeatures } from "./company-features";
 import { absencesByEmployee } from "./payroll-absences";
-import { requiredText } from "./schemas";
+import { requiredText } from "./schema-fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import {
   authorize,

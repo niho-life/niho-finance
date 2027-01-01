@@ -24,7 +24,8 @@ import {
 import { listImportableWallets } from "./imports";
 import { readBankAccount } from "./invoices";
 import { countActiveRecurringItems } from "./recurring";
-import { listPartners, requireCompanyRow, type WriteOptions } from "./settings";
+import { listPartners, type WriteOptions } from "./settings";
+import { requireCompanyRow } from "./settings-read";
 import { lockSettings, runInTransaction } from "./transaction";
 
 // ---------------------------------------------------------------------------

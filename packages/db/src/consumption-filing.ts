@@ -11,7 +11,8 @@ import { lockFiscalYears } from "./closing";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { SettingsError } from "./errors";
 import { loadFinancialStatementsSource } from "./financial-statements-query";
-import { getCompany, listFiscalYears, type WriteOptions } from "./settings";
+import { getCompany, listFiscalYears } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { runInTransaction } from "./transaction";
 
 const currency = z

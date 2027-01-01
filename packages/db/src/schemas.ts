@@ -110,6 +110,8 @@ import {
   problem,
   toHalfWidthDigits,
   convertInteger,
+  enumWithDefault,
+  nonNegativeYen,
 } from "./schema-fields";
 export {
   requiredText,
@@ -124,7 +126,9 @@ export {
   optionalIdField,
   booleanField,
   enumField,
+  nonNegativeYen,
 } from "./schema-fields";
+export * from "./user-schemas";
 
 export function taxCategoryCodeField(label = "税区分") {
   return fromText(label, (text) => {
@@ -170,62 +174,6 @@ export const fiscalYearEndMonthField = integerInRange("決算月", 1, 12);
 // ---------------------------------------------------------------------------
 // Company (事業所)
 // ---------------------------------------------------------------------------
-
-const taxYen = (label: string) =>
-  fromText(label, (text) => {
-    const amount = parseYenInput(text);
-    return amount === null || amount < 0n
-      ? problem(`${label}は 0 円以上の整数で入力してください`)
-      : ok(amount.toString());
-  });
-
-const localAuthority = z.object({
-  name: z.string().trim().max(100),
-  perCapitaAnnual: taxYen("均等割"),
-  corporateTaxRateBp: z
-    .number({ error: "法人税割は小数 1 位までの割合で入力してください" })
-    .int()
-    .min(0)
-    .max(10000)
-    .multipleOf(10),
-});
-
-export const localTaxSchema = z
-  .object({
-    prefecture: localAuthority,
-    municipality: localAuthority,
-  })
-  .refine(({ prefecture, municipality }) => !!prefecture.name === !!municipality.name, {
-    message: "都道府県と市区町村の名前を一緒に入力してください",
-  });
-
-const taxPeriod = z.object({
-  startDate: requiredDate("開始日"),
-  endDate: requiredDate("終了日"),
-});
-
-export const preBookTaxSchema = z.object({
-  years: z
-    .array(
-      taxPeriod.extend({
-        no: z.number().int().positive(),
-        sales: taxYen("課税売上高"),
-        specificSales: taxYen("最初の 6 か月の課税売上高"),
-        payroll: taxYen("給与支払額")
-          .nullish()
-          .transform((value) => value ?? null),
-      }),
-    )
-    .max(2),
-  losses: z
-    .array(
-      taxPeriod.extend({
-        amount: positiveYen("控除未済額").transform(String),
-      }),
-    )
-    .max(10),
-});
-export type PreBookTax = z.output<typeof preBookTaxSchema>;
 
 export const companyInputSchema = z
   .object({
@@ -1990,21 +1938,6 @@ export function optionalEnumField<const T extends readonly [string, ...string[]]
   );
 }
 
-/** One of `values`; a missing key, `null` or "" → `fallback`. */
-function enumWithDefault<const T extends readonly [string, ...string[]]>(
-  label: string,
-  values: T,
-  fallback: T[number],
-) {
-  return fromText(label, (text): Conversion<T[number]> => {
-    if (text === "") return ok(fallback);
-    if (!(values as readonly string[]).includes(text)) return problem(`${label}を選んでください`);
-    return ok(text as T[number]);
-  })
-    .optional()
-    .transform((value): T[number] => value ?? fallback);
-}
-
 /** SHA-256 of the file: 64 hex digits, normalized to lower case. */
 const sha256Field = fromText("SHA-256", (text) => {
   const value = text.toLowerCase();
@@ -2169,19 +2102,6 @@ export type RecordsPolicyInput = z.input<typeof recordsPolicySchema>;
 // ---------------------------------------------------------------------------
 
 /** Whole yen, 0 or more. Empty → `emptyAs` when given, otherwise 「…を入力してください」. */
-export function nonNegativeYen<Empty = Money>(label: string, options: { emptyAs?: Empty } = {}) {
-  return fromText(label, (text): Conversion<Money | Empty> => {
-    if (text === "") {
-      return options.emptyAs === undefined
-        ? problem(`${label}を入力してください`)
-        : ok(options.emptyAs);
-    }
-    const amount = parseYenInput(text);
-    if (amount === null) return problem(`${label}は 0 円以上の円の整数で入力してください`);
-    return ok(amount);
-  });
-}
-
 /** Whole yen, negative allowed (a correction); empty → 0. */
 export function signedYenOrZero(label: string) {
   return fromText(label, (text): Conversion<Money> => {
@@ -2865,66 +2785,6 @@ export const statementSettingsSchema = z.object({
 });
 export type StatementSettingsInput = z.input<typeof statementSettingsSchema>;
 export type StatementSettingsPatch = z.output<typeof statementSettingsSchema>;
-
-// ---------------------------------------------------------------------------
-// 利用者 (23-users-and-expenses §1, §4)
-// ---------------------------------------------------------------------------
-
-/** The roles of 23 §1, strongest first (the order of the list and of the select). */
-export const USER_ROLES = ["owner", "accountant", "viewer", "employee"] as const;
-
-const EMAIL_MAX_LENGTH = 254;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** How an email is compared and stored: without the surrounding spaces, in lower case. */
-export function normalizeUserEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
-
-/** メール: trimmed and lower-cased, then checked for the `name@example.com` shape. */
-const userEmailField = fromText("メール", (text): Conversion<string> => {
-  const email = normalizeUserEmail(text);
-  if (email === "") return problem("メールを入力してください");
-  if (email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email)) {
-    return problem("メールの形式が正しくありません（例: name@example.com）");
-  }
-  return ok(email);
-});
-
-const userNameField = optionalText("名前", 40);
-
-const userOrganizationFields = {
-  employeeId: optionalIdField("従業員台帳"),
-  defaultSegmentId: optionalIdField("既定のセグメント"),
-  managerId: optionalIdField("承認者（上長）"),
-};
-
-/** 追加 (23 §4): the role defaults to 閲覧. */
-export const userCreateSchema = z.object({
-  email: userEmailField,
-  name: userNameField,
-  payrollAccess: z.boolean().default(false),
-  role: enumWithDefault("役割", USER_ROLES, "viewer"),
-  ...userOrganizationFields,
-});
-export type UserCreateInput = z.input<typeof userCreateSchema>;
-
-/** 名前 / 役割 of a row (saved on blur or on change). Omitted keys are left as they are. */
-export const userUpdateSchema = z.object({
-  id: idField("利用者"),
-  name: userNameField.optional(),
-  payrollAccess: z.boolean().optional(),
-  role: enumField("役割", USER_ROLES).optional(),
-  ...z.object(userOrganizationFields).partial().shape,
-});
-export type UserUpdateInput = z.input<typeof userUpdateSchema>;
-
-/** 無効にする / 有効にする. */
-export const userActiveSchema = z.object({
-  id: idField("利用者"),
-  isActive: booleanField("状態"),
-});
-export type UserActiveInput = z.input<typeof userActiveSchema>;
 
 // ---------------------------------------------------------------------------
 // 立替精算 (23-users-and-expenses §5.2)
