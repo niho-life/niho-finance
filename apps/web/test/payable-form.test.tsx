@@ -87,6 +87,15 @@ it("edits a split, fills the remaining amount and returns to one line", () => {
   const click = (text: string) => act(() => button(text).click());
   try {
     act(() => root.render(<PayableForm model={model} />));
+    const dates = [...host.querySelectorAll("input[type=date]")];
+    expect(dates).toHaveLength(2);
+    expect(dates.every((input) => !input.closest("details"))).toBe(true);
+    act(() => {
+      host
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(host.textContent).toContain("請求書の日付を入力してください");
     click("行を分ける");
     const rows = () => [
       ...host.querySelectorAll<HTMLInputElement>("fieldset input[inputmode=numeric]"),
@@ -127,11 +136,25 @@ it("keeps the tax of a split line picked by hand when the date moves to 1%", asy
     feeSpecialDueHeadcount: 0,
     feeSpecialDueApproved: false,
     rates: [],
-    partners: [],
+    partners: [
+      {
+        id: "vendor",
+        name: "架空の委託先",
+        nameKana: null,
+        invoiceRegistrationNumber: null,
+        defaultAccountId: null,
+        defaultTaxCategoryCode: null,
+        defaultSegmentId: null,
+        paymentTerms: null,
+        isActive: true,
+        isIndividual: null,
+        withholdingKind: null,
+      },
+    ],
     accounts: [
       {
         id: "food",
-        code: "5330",
+        code: "5100",
         name: "架空の会議費",
         defaultTaxCategoryCode: "purchase_8r",
         defaultSegmentId: null,
@@ -147,7 +170,7 @@ it("keeps the tax of a split line picked by hand when the date moves to 1%", asy
     taxRules: [...STANDARD_TAX_RATE_RULES],
     defaults: { accountId: "food", segmentId: null },
     initial: {
-      partnerId: "",
+      partnerId: "vendor",
       invoiceDate: "2027-03-31",
       evidenceDueDate: null,
       amount: "2160",
@@ -156,6 +179,12 @@ it("keeps the tax of a split line picked by hand when the date moves to 1%", asy
   };
   try {
     act(() => root.render(<PayableForm model={model} />));
+    const legal = host.querySelector<HTMLSelectElement>("select[id$='-legal']")!;
+    await user.selectOptions(legal, "individual");
+    expect(host.textContent).toContain("源泉徴収");
+    expect(host.querySelector<HTMLSelectElement>("select[id$='-kind']")?.value).toBe("unknown");
+    await user.selectOptions(legal, "company");
+    expect(host.querySelector("select[id$='-kind']")).toBeNull();
     await user.click(
       [...host.querySelectorAll("button")].find((item) => item.textContent === "行を分ける")!,
     );

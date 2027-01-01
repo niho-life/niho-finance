@@ -3,7 +3,7 @@
 import type { InvoiceBankAccount } from "@niho-finance/db";
 import { BANK_ACCOUNT_TYPE_LABELS, BANK_ACCOUNT_TYPES } from "@niho-finance/ledger";
 import { useId } from "react";
-import { useFormSubmit } from "@/components/settings/inline";
+import { useSettingsForm } from "@/components/settings/settings-form";
 import { Button } from "@/components/ui/button";
 import { describedBy, FormField, Input, Select } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
@@ -26,8 +26,7 @@ const FIELDS = [
 export function BankAccountForm({ initial }: { initial: InvoiceBankAccount | null }) {
   const id = useId();
   const toast = useToast();
-  const { onSubmit, pending, error } = useFormSubmit(saveInvoiceSettingsAction, {
-    reset: false,
+  const { props, pending, error, dirty } = useSettingsForm(saveInvoiceSettingsAction, {
     onSuccess: () => toast("振込先を保存しました"),
   });
   const fieldError = (name: string) => error?.fieldErrors[name];
@@ -53,7 +52,7 @@ export function BankAccountForm({ initial }: { initial: InvoiceBankAccount | nul
   );
 
   return (
-    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
+    <form {...props} noValidate className="flex flex-col gap-5">
       {alerts.length > 0 ? (
         <div role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
           {alerts.map((message) => (
@@ -89,8 +88,8 @@ export function BankAccountForm({ initial }: { initial: InvoiceBankAccount | nul
         <span className="text-[12px] text-muted">
           発行した請求書には、発行した時点の振込先が残ります
         </span>
-        <Button type="submit" variant="primary" disabled={pending}>
-          {pending ? "保存中…" : "保存"}
+        <Button type="submit" variant="secondary" disabled={pending || !dirty}>
+          保存
         </Button>
       </div>
     </form>

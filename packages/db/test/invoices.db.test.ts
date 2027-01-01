@@ -1460,6 +1460,36 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     const paidAndSent = sent.rows.find((row) => row.id === e.id);
     expect(paidAndSent).toMatchObject({ status: "paid", sentTo: "paid@example.com" });
     expect(paidAndSent?.sentAt).toBeInstanceOf(Date);
+    expect(await getInvoiceDetail(prisma, b.id, { today })).toMatchObject({
+      lastPartnerSentTo: "paid@example.com",
+    });
+    await recordInvoicePayment(
+      prisma,
+      a.id,
+      payment({ paidOn: "2051-10-20", amount: "10000" }),
+      options,
+    );
+    const sales = await listSales(prisma, {
+      type: "invoice",
+      queue: "receivable",
+      partner: partner.id,
+      page: 1,
+      today,
+    });
+    expect(sales).toMatchObject({ unpaidAmount: 405866n, overdueAmount: 267244n });
+    const overdue = await listSales(prisma, {
+      type: "invoice",
+      queue: "overdue",
+      partner: partner.id,
+      page: 1,
+      today,
+      q: "保守",
+    });
+    expect(overdue.rows.find((row) => row.id === a.id)).toMatchObject({
+      amount: 128622n,
+      total: 138622n,
+    });
+    expect(overdue.unpaidAmount).toBe(267244n);
     expect(await ids({ type: "all", status: "unsent" })).toEqual([a.id, q.id, b.id]);
   });
 

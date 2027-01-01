@@ -99,7 +99,23 @@ function partnerValues(partner: PartnerSettings): RowValues {
 export async function createPartnerAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(async () => createPartner(prisma(), formInput(formData), await by()), nothing);
+  return write(
+    async () =>
+      createPartner(
+        prisma(),
+        {
+          ...formInput(formData),
+          isIndividual:
+            formData.get("isIndividual") === "individual"
+              ? true
+              : formData.get("isIndividual") === "corporate"
+                ? false
+                : null,
+        },
+        await by(),
+      ),
+    nothing,
+  );
 }
 
 export async function updatePartnerAction(

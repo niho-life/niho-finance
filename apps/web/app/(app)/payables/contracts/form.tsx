@@ -1,4 +1,6 @@
 "use client";
+import { PartnerPicker } from "@/components/partners/partner-picker";
+import { Uploader } from "../../documents/_components/uploader";
 
 import {
   offersTaxCategory,
@@ -23,13 +25,21 @@ import { writeContract, type ContractOperation } from "./actions";
 
 import { compensationLabels, feeLabels } from "./labels";
 
-export type Option = { id: string; label: string };
+export type Option = {
+  id: string;
+  label: string;
+  date?: string;
+  email?: boolean;
+  partnerId?: string | null;
+  contract?: boolean;
+};
 export type InvoiceOption = Option & { evidenceRate: number | null };
 export type ContractPartner = Option & {
   closingDay: number;
   dueMonths: number;
   dueDay: number;
   withholdingKind: string | null;
+  isIndividual: boolean | null;
 };
 export type Conditions = {
   work?: string;
@@ -219,9 +229,11 @@ export function ReceiptTaxField({
 export function ContractConditions({
   values = {},
   closed = false,
+  showFee = true,
 }: {
   values?: Conditions;
   closed?: boolean;
+  showFee?: boolean;
 }) {
   const dueDayError = useContext(DueDayError);
   const content = (
@@ -264,12 +276,14 @@ export function ContractConditions({
         max={31}
         defaultValue={values.dueDay ?? 31}
       />
-      <Choice
-        name="feeKind"
-        label="源泉徴収の報酬区分"
-        defaultValue={values.feeKind ?? "none"}
-        options={Object.entries(feeLabels).map(([id, label]) => ({ id, label }))}
-      />
+      {showFee && (
+        <Choice
+          name="feeKind"
+          label="報酬の種類"
+          defaultValue={values.feeKind ?? "none"}
+          options={Object.entries(feeLabels).map(([id, label]) => ({ id, label }))}
+        />
+      )}
       <Checkbox
         name="inspectionRequired"
         label="受領後に検査する"
@@ -304,23 +318,71 @@ export function NewContractForm({
   documents: Option[];
   renewal?: { id: string; partnerId: string; beginsOn: string; terms: Conditions };
 }) {
+  const [added, setAdded] = useState<ContractPartner[]>([]);
+  const [legal, setLegal] = useState("");
   const [partnerId, setPartnerId] = useState(renewal?.partnerId ?? "");
   const [startsOn, setStartsOn] = useState(renewal?.beginsOn ?? `${today.slice(0, 7)}-01`);
   const [endsOn, setEndsOn] = useState(servicePeriodEnd(parseCalendarDate(startsOn), 6) as string);
-  const partner = partners.find((item) => item.id === partnerId);
+  const options = [...partners, ...added];
+  const partner = options.find((item) => item.id === partnerId);
+  const individual = partner?.isIndividual ?? legal === "individual";
   const terms = renewal?.terms ?? { ...partner, feeKind: partner?.withholdingKind ?? undefined };
   return (
     <ContractForm operation="create" label="契約を登録" primary>
       {renewal ? <input name="renewedFromId" type="hidden" value={renewal.id} /> : null}
-      <Choice
-        name="partnerId"
-        label="取引先"
-        options={renewal ? partners.filter((item) => item.id === partnerId) : partners}
-        value={partnerId}
-        onChange={(event) => setPartnerId(event.target.value)}
-        placeholder="選んでください"
-        required
-      />
+      {renewal ? (
+        <Choice
+          name="partnerId"
+          label="取引先"
+          options={partners.filter((item) => item.id === partnerId)}
+          value={partnerId}
+          required
+        />
+      ) : (
+        <FormField label="取引先" htmlFor="contract-partner" required>
+          <PartnerPicker
+            id="contract-partner"
+            kind="vendor"
+            selectedId={partnerId}
+            partners={options.map((p) => ({ ...p, name: p.label, isActive: true }))}
+            onSelect={(id) => {
+              setPartnerId(id);
+              setLegal("");
+            }}
+            onCreated={(created) => {
+              setAdded([
+                ...added,
+                {
+                  id: created.id,
+                  label: created.name,
+                  closingDay: 31,
+                  dueMonths: 1,
+                  dueDay: 31,
+                  isIndividual: null,
+                  withholdingKind: "unknown",
+                },
+              ]);
+              setPartnerId(created.id);
+              setLegal("");
+            }}
+          />
+          <input type="hidden" name="partnerId" value={partnerId} />
+        </FormField>
+      )}
+      {partner?.isIndividual === null && (
+        <Choice
+          name="isIndividual"
+          label="法人・個人"
+          required
+          placeholder="選んでください"
+          value={legal}
+          onChange={(event) => setLegal(event.target.value)}
+          options={[
+            { id: "company", label: "法人" },
+            { id: "individual", label: "個人" },
+          ]}
+        />
+      )}
       <TextField
         name="work"
         label="業務の内容"
@@ -364,14 +426,17 @@ export function NewContractForm({
           options={Object.entries(compensationLabels).map(([id, label]) => ({ id, label }))}
         />
       </div>
-      <Choice
-        name="contractDocumentId"
-        label="契約書の証憑"
-        options={documents}
-        placeholder="選んでください"
-        required
-      />
-      <ContractConditions key={partnerId} values={terms} closed />
+      <ContractDocument key={partnerId} partnerId={partnerId} documents={documents} later />
+      {individual && (
+        <Choice
+          key={"fee-" + partnerId}
+          name="feeKind"
+          label="報酬の種類"
+          defaultValue={partner?.withholdingKind ?? "unknown"}
+          options={Object.entries(feeLabels).map(([id, label]) => ({ id, label }))}
+        />
+      )}
+      <ContractConditions key={"terms-" + partnerId} values={terms} closed showFee={false} />
     </ContractForm>
   );
 }
@@ -448,6 +513,127 @@ export function ContractRenewalPicker({ id, value }: { id: string; value: string
           {error}
         </p>
       ) : null}
+    </>
+  );
+}
+
+function ContractDocument({
+  partnerId,
+  documents,
+  later = false,
+}: {
+  partnerId: string;
+  documents: Option[];
+  later?: boolean;
+}) {
+  const rank = (doc: Option) =>
+    (partnerId && doc.partnerId === partnerId ? 0 : 2) + (doc.contract ? 0 : 1);
+  const [mode, setMode] = useState(documents.some((doc) => rank(doc) === 0) ? "select" : "upload");
+  const [uploaded, setUploaded] = useState("");
+  const choices = [
+    { id: "upload", label: "この画面で預ける" },
+    { id: "select", label: "預けた証憑から選ぶ" },
+  ];
+  if (later) choices.push({ id: "later", label: "あとで登録する" });
+  return (
+    <>
+      <Choice
+        label="契約書"
+        value={mode}
+        options={choices}
+        onChange={(event) => setMode(event.target.value)}
+      />
+      {mode === "upload" && (
+        <>
+          <Uploader
+            stay
+            kind="contract"
+            onDiscarded={(id) => {
+              if (uploaded === id) setUploaded("");
+            }}
+            onSaved={({ saved, duplicates }) => setUploaded(saved[0] ?? duplicates[0] ?? "")}
+          />
+          <input type="hidden" name="contractDocumentId" value={uploaded} />
+        </>
+      )}
+      {mode === "select" && (
+        <Choice
+          name="contractDocumentId"
+          label="契約書の証憑"
+          required
+          placeholder="選んでください"
+          options={[...documents].sort((a, b) => rank(a) - rank(b))}
+        />
+      )}
+      {mode === "upload" && !uploaded && <input type="hidden" name="needsDocument" value="yes" />}
+    </>
+  );
+}
+
+export function AttachContractDocument({
+  id,
+  partnerId,
+  documents,
+}: {
+  id: string;
+  partnerId: string;
+  documents: Option[];
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <span>契約書 未登録</span>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        契約書を登録
+      </Button>
+      <Sheet open={open} onClose={() => setOpen(false)} title="契約書を登録">
+        <ContractForm id={id} operation="attach" label="契約書を登録">
+          <ContractDocument partnerId={partnerId} documents={documents} />
+        </ContractForm>
+      </Sheet>
+    </>
+  );
+}
+
+export function NoticeFields({ today, documents }: { today: string; documents: Option[] }) {
+  const [date, setDate] = useState(today);
+  const [method, setMethod] = useState("書面");
+  return (
+    <>
+      <TextField
+        name="recordedOn"
+        label="通知した日"
+        type="date"
+        value={date}
+        onChange={(event) => setDate(event.target.value)}
+        max={today}
+        required
+      />
+      <Choice
+        name="method"
+        label="方法"
+        options={["書面", "電子メール", "FAX", "その他の電子的方法"].map((label) => ({
+          id: label,
+          label,
+        }))}
+        value={method}
+        onChange={(event) => setMethod(event.target.value)}
+        required
+      />
+      <Choice
+        name="documentId"
+        label="通知の証憑"
+        options={documents}
+        placeholder="選んでください"
+        required
+        onChange={(event) => {
+          const doc = documents.find((d) => d.id === event.target.value);
+          if (doc?.date) {
+            setDate(doc.date);
+            if (doc.email) setMethod("電子メール");
+          }
+        }}
+      />
     </>
   );
 }

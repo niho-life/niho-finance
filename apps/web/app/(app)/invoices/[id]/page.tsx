@@ -30,13 +30,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
-import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { Button, ButtonLink, buttonClass } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { MailAttachments } from "../_components/mail-attachments";
+import { shouldRemind } from "../_lib/mail-draft";
 import { ScheduleControls } from "../../sales/send/schedule-controls";
 import { InvoiceDocument } from "../_components/invoice-document";
 import { InvoiceIssueReview } from "../_components/invoice-issue-review";
@@ -138,13 +139,6 @@ function Bands({
     );
   }
   if (detail.status === "draft") {
-    bands.push(
-      <Band key="draft">
-        {detail.docType === "invoice"
-          ? "発行すると番号が確定し、請求書は売掛金を計上します"
-          : "発行すると番号が確定します"}
-      </Band>,
-    );
     if (actions.blocked.issue) {
       bands.push(
         <Band key="issue" tone="warn">
@@ -167,24 +161,10 @@ function Bands({
     );
   }
   // 発行した PDF の写し (18 §11): kept as a 証憑, or offered again when saving it failed.
-  if (detail.pdfDocumentId) {
-    bands.push(
-      <Band key="pdf">
-        発行した PDF を証憑に保存しました（
-        <Link
-          href={
-            books
-              ? `/documents/${detail.pdfDocumentId}`
-              : `/api/documents/${detail.pdfDocumentId}/file`
-          }
-          className="font-bold underline underline-offset-4"
-        >
-          証憑を開く
-        </Link>
-        ）
-      </Band>,
-    );
-  } else if (detail.status === "issued" || detail.status === "sent" || detail.status === "paid") {
+  if (
+    !detail.pdfDocumentId &&
+    (detail.status === "issued" || detail.status === "sent" || detail.status === "paid")
+  ) {
     bands.push(
       <Band key="pdf" tone="warn">
         <span className="mr-3">発行した PDF がまだ証憑に保存されていません</span>
@@ -192,58 +172,11 @@ function Bands({
       </Band>,
     );
   }
-  if (detail.overdue && detail.dueDate) {
+  if (books && detail.journalEntry?.voided && detail.status !== "void") {
     bands.push(
-      <Band key="overdue" tone="warn">
-        支払期限 {formatDate(detail.dueDate)} を {detail.overdueDays} 日過ぎています
-      </Band>,
-    );
-  }
-  if (detail.status === "paid" && detail.paidOn) {
-    bands.push(<Band key="paid">{formatDate(detail.paidOn)} に入金済み</Band>);
-  }
-  if (detail.recurring) {
-    bands.push(
-      <Band key="recurring">
-        <Link
-          href={`/invoices/recurring/${detail.recurring.id}`}
-          className="font-bold underline underline-offset-4"
-        >
-          定期請求: {detail.recurring.name}（{detail.recurring.monthLabel}の予定）
-        </Link>
-      </Band>,
-    );
-  }
-  if (books && detail.journalEntry && detail.status !== "void") {
-    bands.push(
-      detail.journalEntry.voided ? (
-        <Band key="entry" tone="warn">
-          売掛金の仕訳 <EntryLink entry={detail.journalEntry} />{" "}
-          は取消済みです。書類を無効にして、必要なら複製して発行し直してください
-        </Band>
-      ) : (
-        <Band key="entry">
-          売掛金の仕訳 <EntryLink entry={detail.journalEntry} />
-        </Band>
-      ),
-    );
-  }
-  const paymentsInForce = detail.payments.some((payment) => !payment.cancelled);
-  if ((detail.status === "issued" || detail.status === "sent") && paymentsInForce) {
-    bands.push(
-      <Band key="void-blocked">
-        入金が残っているため無効にできません。無効にするには、先に入金を取り消します
-      </Band>,
-    );
-  }
-  if (detail.status !== "void") {
-    bands.push(
-      <Band key="form">
-        {detail.qualified
-          ? "適格請求書"
-          : detail.issuer.invoiceRegistrationNumber
-            ? "区分記載請求書"
-            : "区分記載請求書（登録番号なし）"}
+      <Band key="entry" tone="warn">
+        売掛金の仕訳 <EntryLink entry={detail.journalEntry} />{" "}
+        は取消済みです。入金できません。書類を無効にして、複製して発行し直してください
       </Band>,
     );
   }
@@ -251,9 +184,23 @@ function Bands({
   return <div className="mb-4 flex flex-col gap-2">{bands}</div>;
 }
 
-function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: string }) {
+function RelatedDocuments({
+  detail,
+  list,
+  books,
+  receipt,
+}: {
+  detail: InvoiceDetail;
+  list: string;
+  books: boolean;
+  receipt?: { id: string; number: string } | null;
+}) {
   const { source, revisionSource, revision, convertedTo, consolidationSources } = detail;
   if (
+    !receipt &&
+    !detail.pdfDocumentId &&
+    !detail.recurring &&
+    !(books && detail.journalEntry) &&
     !source &&
     !revisionSource &&
     !revision &&
@@ -269,6 +216,39 @@ function RelatedDocuments({ detail, list }: { detail: InvoiceDetail; list: strin
       <h2 id="invoice-related" className="mb-2 text-[15px] font-extrabold">
         関連する書類
       </h2>
+      {receipt && (
+        <p className="mb-2 text-sm">
+          <Link className="font-bold underline" href={receiptDetailHref(receipt.id, list)}>
+            領収書 {receipt.number}
+          </Link>
+        </p>
+      )}
+      {detail.recurring && (
+        <p className="mb-2 text-sm">
+          <Link className="font-bold underline" href={`/invoices/recurring/${detail.recurring.id}`}>
+            定期請求 {detail.recurring.name}（{detail.recurring.monthLabel}の予定）
+          </Link>
+        </p>
+      )}
+      {books && detail.journalEntry && (
+        <p className="mb-2 text-sm">
+          売掛金の仕訳 <EntryLink entry={detail.journalEntry} />
+        </p>
+      )}
+      {detail.pdfDocumentId && (
+        <p className="mb-2 text-sm">
+          <Link
+            className="font-bold underline"
+            href={
+              books
+                ? `/documents/${detail.pdfDocumentId}`
+                : `/api/documents/${detail.pdfDocumentId}/file`
+            }
+          >
+            発行した PDF の証憑
+          </Link>
+        </p>
+      )}
       {source ? (
         <p className="mb-2 text-[13px]">
           変換元 <DocumentLink document={source} list={list} />
@@ -396,11 +376,7 @@ export default async function InvoiceDetailPage({
     filename,
     byteSize: document.byteSize,
   }));
-  const remind =
-    (detail.status === "sent" || detail.status === "issued") &&
-    detail.overdue &&
-    detail.balance !== null &&
-    detail.balance > 0n;
+  const remind = shouldRemind(detail);
   const referenceMail = [...history]
     .reverse()
     .find(
@@ -484,7 +460,8 @@ export default async function InvoiceDetailPage({
   const convert = detail.actions.convertTo.includes("invoice");
   const receiptPrimary = Boolean(receiptModel?.canIssue);
   const emailPrimary = Boolean(
-    operations.mailAttempt || (operations.mail && (remind || !detail.sentAt) && !receiptPrimary),
+    operations.mailAttempt ||
+    (operations.mail && (remind || !detail.sentAt) && detail.status !== "paid"),
   );
   const payPrimary = Boolean(paymentModel && !emailPrimary && !receiptPrimary);
   const conversion = (type: (typeof detail.actions.convertTo)[number], primary = false) => (
@@ -530,6 +507,11 @@ export default async function InvoiceDetailPage({
     INVOICE_STATUS_LABELS[detail.status],
     issued ? `${formatDate(detail.issueDate)} 発行` : `発行日 ${formatDate(detail.issueDate)}`,
     detail.recipient.name,
+    !detail.qualified
+      ? detail.issuer.invoiceRegistrationNumber
+        ? "区分記載請求書"
+        : "区分記載請求書（登録番号なし）"
+      : null,
     detail.billing && issued
       ? `請求済み ${formatYenDisplay(detail.billing.billed)} 円 ／ 残り ${formatYenDisplay(detail.billing.remaining)} 円`
       : null,
@@ -572,6 +554,16 @@ export default async function InvoiceDetailPage({
                 )
                 .map((type) => conversion(type))}
               <InvoiceOperations model={operations} />
+              {detail.status !== "void" &&
+                !actions.canVoid &&
+                detail.payments.some((p) => !p.cancelled) && (
+                  <div className="text-sm">
+                    <Button size="sm" disabled>
+                      無効にする
+                    </Button>
+                    <p>先に入金を取り消してください</p>
+                  </div>
+                )}
               <a
                 href={pdfHref}
                 target="_blank"
@@ -590,41 +582,56 @@ export default async function InvoiceDetailPage({
           </>
         }
       />
-      <Bands books={books} detail={detail} blockedEdit={query.blocked === "edit"} />
-      {issued && detail.status !== "void" ? (
-        <section
-          id="invoice-sending"
-          aria-labelledby="invoice-sending-title"
-          className="mb-4 flex flex-wrap items-start justify-between gap-3 rounded-card border border-border p-4"
-        >
-          <div className="min-w-0">
-            <h2 id="invoice-sending-title" className="text-[15px] font-extrabold">
-              {operations.mailAttempt
-                ? operations.mailAttempt.canResolve
-                  ? "結果確認中"
-                  : "送付処理中"
-                : detail.sentAt
-                  ? "送付済み"
-                  : "未送付"}
-            </h2>
-            {detail.sentAt ? (
-              <p className="num mt-1 break-words text-[13px] text-muted">
-                {formatDateTime(detail.sentAt)} · 宛先 {detail.sentTo || "記録なし"}
-              </p>
-            ) : null}
+      <dl id="invoice-sending" className="mb-4 grid grid-cols-2 gap-3 text-sm md:flex md:gap-8">
+        <div>
+          <dt className="font-bold text-muted">合計</dt>
+          <dd className="num">{formatYenDisplay(detail.total)} 円</dd>
+        </div>
+        {detail.docType === "invoice" && (
+          <div>
+            <dt className="font-bold text-muted">残高</dt>
+            <dd className="num">
+              {detail.balance === null ? "—" : formatYenDisplay(detail.balance) + " 円"}
+            </dd>
           </div>
-          {books && remind ? (
-            <p className="basis-full text-sm text-muted">
-              {referenceMail ? `前回の催促 ${formatDateTime(referenceMail.at)} · ` : ""}
-              未処理の入金の候補 {paymentModel?.candidates.length ?? 0} 件
-            </p>
-          ) : null}
-          {operations.mail && (remind || !detail.sentAt) ? (
-            <InvoiceMailOperation model={operations} />
-          ) : null}
-        </section>
-      ) : null}
-      <RelatedDocuments detail={detail} list={listQuery} />
+        )}
+        {detail.docType !== "delivery" && (
+          <div>
+            <dt className="font-bold text-muted">
+              {detail.docType === "quote" ? "有効期限" : "支払期限"}
+            </dt>
+            <dd className="num">
+              {detail.dueDate ? formatDate(detail.dueDate) : "—"}
+              {detail.overdue ? ` · ${detail.overdueDays} 日超過` : null}
+              {detail.paidOn ? ` · ${formatDate(detail.paidOn)} 入金済み` : null}
+              {referenceMail ? ` · 前回の催促 ${formatDateTime(referenceMail.at)}` : null}
+            </dd>
+          </div>
+        )}
+        <div className="min-w-0">
+          <dt className="font-bold text-muted">送付</dt>
+          <dd className="break-words">
+            {operations.mailAttempt
+              ? operations.mailAttempt.canResolve
+                ? "結果確認中"
+                : "送付処理中"
+              : scheduled
+                ? schedule?.status === "processing"
+                  ? "送付処理中"
+                  : "送付予約"
+                : detail.sentAt
+                  ? `送付済み ${formatDateTime(detail.sentAt)} · ${detail.sentTo || "記録なし"}`
+                  : "未送付"}
+          </dd>
+        </div>
+      </dl>
+      <Bands books={books} detail={detail} blockedEdit={query.blocked === "edit"} />
+      <RelatedDocuments
+        detail={detail}
+        list={listQuery}
+        books={books}
+        receipt={receipts?.current}
+      />
       {approval && detail.status === "draft" ? (
         <p className="mb-3 rounded-lg bg-surface-2 p-3 text-sm">
           {approval.status === "pending"
@@ -648,16 +655,6 @@ export default async function InvoiceDetailPage({
         files={attachmentFiles}
         editable={detail.status !== "void" && !unresolved && approval?.status !== "pending"}
       />
-      {receipts?.current ? (
-        <p className="mb-4 text-sm">
-          <Link
-            className="font-bold underline underline-offset-4"
-            href={receiptDetailHref(receipts.current.id, listQuery)}
-          >
-            領収書 {receipts.current.number}
-          </Link>
-        </p>
-      ) : null}
       <div id="invoice-document" className="scroll-mt-20">
         {revenueDate || rounding ? (
           <p className="mb-2 flex flex-wrap gap-x-4 text-sm text-muted">
@@ -674,6 +671,11 @@ export default async function InvoiceDetailPage({
             defaults={buildInvoiceMailDraft(detail, preset)}
             attachments={attachmentFiles}
           >
+            <p className="mb-2 text-sm">
+              {detail.docType === "invoice"
+                ? "発行すると番号が確定し、請求書は売掛金を計上します"
+                : "発行すると番号が確定します"}
+            </p>
             <p className="mb-2 text-sm">
               {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}
               {formatYenDisplay(detail.total)} 円（税込）
@@ -698,7 +700,11 @@ export default async function InvoiceDetailPage({
         </section>
       ) : null}
       {detail.docType === "invoice" && issued ? (
-        <PaymentsSection books={books} detail={detail} />
+        <PaymentsSection
+          books={books}
+          detail={detail}
+          candidates={paymentModel?.candidates.length}
+        />
       ) : null}
       {receiptModel ? <ReceiptSection model={receiptModel} showCreate={!receiptPrimary} /> : null}
       {books && detail.docType === "purchase_order" && issued ? (

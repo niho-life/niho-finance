@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   cancelServiceContract,
   createServiceContract,
+  attachServiceContractDocument,
   createWallet,
   decideServiceRenewal,
   getServiceContract,
@@ -72,6 +73,25 @@ describe.skipIf(!hasTestDatabase)("service contracts", () => {
           await expect(
             createServiceContract(db, { ...input, dueMonths: 3 }, actor),
           ).rejects.toThrow("60 日以内");
+          const other = await db.partner.create({
+            data: { id: newId(), name: "架空の委託先", kind: "vendor" },
+          });
+          const later = await createServiceContract(
+            db,
+            { ...input, partnerId: other.id, isIndividual: true, contractDocumentId: null },
+            actor,
+          );
+          expect(await getServiceContract(db, later)).toMatchObject({
+            contractDocument: null,
+            partner: { isIndividual: true },
+          });
+          await attachServiceContractDocument(db, later, contractDocumentId, actor);
+          expect(await getServiceContract(db, later)).toMatchObject({
+            contractDocument: { id: contractDocumentId },
+          });
+          await expect(
+            attachServiceContractDocument(db, later, contractDocumentId, actor),
+          ).rejects.toThrow("未登録");
           const id = await createServiceContract(db, input, actor);
           const row = (await getServiceContract(db, id))!;
           expect(row.installments).toHaveLength(6);

@@ -18,7 +18,9 @@ import {
   type CalendarDate,
   type PaymentTerms,
   type TaxRateRule,
+  PAYABLE_FEE_ACCOUNT_CODES,
 } from "@niho-finance/ledger";
+import { PartnerPicker } from "@/components/partners/partner-picker";
 import Link from "next/link";
 import { useBooks } from "@/components/app-shell/books-context";
 import { useRouter } from "next/navigation";
@@ -175,7 +177,9 @@ export function PayableForm({
   const [pending, startTransition] = useTransition();
   const [savingTerms, startSavingTerms] = useTransition();
 
-  const partners = new Map(model.partners.map((partner) => [partner.id, partner]));
+  const [added, setAdded] = useState<PayableFormPartner[]>([]);
+  const [legal, setLegal] = useState("");
+  const partners = new Map([...model.partners, ...added].map((partner) => [partner.id, partner]));
   const [fee, setFee] = useState(() =>
     defaultFeeDraft(partners.get(model.initial.partnerId)?.withholdingKind),
   );
@@ -258,12 +262,19 @@ export function PayableForm({
     // Another partner: its own terms, and the description follows unless typed by hand.
     change({ partnerId, terms: termsText(partners.get(partnerId)?.paymentTerms ?? null) });
     setFee(defaultFeeDraft(partners.get(partnerId)?.withholdingKind));
+    setLegal("");
     setSingleTarget(true);
   }
 
   const [lines, setLines] = useState<PayableLineDraft[]>([]);
   const [singleTarget, setSingleTarget] = useState(true);
-  const partner = partners.get(draft.partnerId) ?? null;
+  const selected = partners.get(draft.partnerId);
+  const partner = selected
+    ? {
+        ...selected,
+        isIndividual: selected.isIndividual ?? (legal ? legal === "individual" : null),
+      }
+    : null;
   const first = {
     accountId: draft.accountId,
     taxCategoryCode: draft.taxCategoryCode,
@@ -274,6 +285,14 @@ export function PayableForm({
   };
   const split = lines.length > 0;
   const { remaining, base, valid } = payableLineTotals(draft.amount, lines);
+  const feeAccount = (split ? lines : [first]).some((line) =>
+    PAYABLE_FEE_ACCOUNT_CODES.includes(accounts.get(line.accountId)?.code ?? ""),
+  );
+  const askLegal = selected?.isIndividual === null && feeAccount;
+  const initialKind = feeAccount
+    ? (partner?.withholdingKind ?? partner?.recentFeeKind ?? "unknown")
+    : "none";
+  const feeValue = fee.edited ? fee : { ...fee, kind: initialKind };
   const target = split ? lines.some((line) => line.withholding) : singleTarget;
   function removeLine(index: number) {
     const next = removePayableLine(lines, index);
@@ -369,11 +388,23 @@ export function PayableForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!invoiceDate || (askLegal && !legal)) {
+      setError({
+        ok: false,
+        error: "入力を確認してください",
+        fieldErrors: {
+          ...(!invoiceDate ? { invoiceDate: "請求書の日付を入力してください" } : {}),
+          ...(askLegal && !legal ? { isIndividual: "法人・個人を選んでください" } : {}),
+        },
+      });
+      return;
+    }
     if (split && (!valid || remaining !== 0n)) return;
     const values = {
       externalNumber: draft.externalNumber,
       duplicateReason: draft.duplicateReason,
       documentId: model.documentId,
+      ...(askLegal ? { isIndividual: legal === "individual" } : {}),
       partnerId: draft.partnerId,
       invoiceDate: draft.invoiceDate,
       dueDate: draft.dueDate,
@@ -393,7 +424,7 @@ export function PayableForm({
         : !singleTarget
           ? { lines: [first] }
           : {}),
-      ...(partner?.isIndividual && target ? { withholding: feeDraftInput(fee) } : {}),
+      ...(partner?.isIndividual && target ? { withholding: feeDraftInput(feeValue) } : {}),
     };
     startTransition(async () => {
       const result = await registerPayableAction(values);
@@ -570,28 +601,50 @@ export function PayableForm({
           htmlFor={field("partner")}
           required
           error={fieldError("partnerId")}
-          help={
-            books ? (
-              <Link href="/settings/partners" className="font-bold underline underline-offset-4">
-                取引先を追加
-              </Link>
-            ) : null
-          }
         >
-          <Select
+          <PartnerPicker
             id={field("partner")}
-            value={draft.partnerId}
-            aria-invalid={invalid("partnerId")}
-            onChange={(event) => changePartner(event.currentTarget.value)}
-          >
-            <option value="">選んでください</option>
-            {model.partners.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.isActive ? item.name : `${item.name}（無効）`}
-              </option>
-            ))}
-          </Select>
+            kind="vendor"
+            partners={[...partners.values()]}
+            selectedId={draft.partnerId}
+            invalid={invalid("partnerId")}
+            onSelect={changePartner}
+            onCreated={(created) => {
+              setAdded([
+                ...added,
+                {
+                  ...created,
+                  nameKana: null,
+                  invoiceRegistrationNumber: null,
+                  defaultTaxCategoryCode: null,
+                  paymentTerms: null,
+                  isIndividual: null,
+                  withholdingKind: null,
+                },
+              ]);
+              changePartner(created.id);
+            }}
+          />
         </FormField>
+        {askLegal && (
+          <FormField
+            className="col-span-full"
+            label="法人・個人"
+            htmlFor={field("legal")}
+            required
+            error={fieldError("isIndividual")}
+          >
+            <Select
+              id={field("legal")}
+              value={legal}
+              onChange={(event) => setLegal(event.target.value)}
+            >
+              <option value="">選んでください</option>
+              <option value="company">法人</option>
+              <option value="individual">個人</option>
+            </Select>
+          </FormField>
+        )}
         <FormField
           label="請求額（税込）"
           htmlFor={field("amount")}
@@ -616,6 +669,35 @@ export function PayableForm({
               : "—"}
           </output>
         </div>
+        <FormField
+          label="請求書の日付"
+          htmlFor={field("invoice-date")}
+          required
+          error={fieldError("invoiceDate")}
+          help={invoiceDateHelp}
+        >
+          <Input
+            id={field("invoice-date")}
+            type="date"
+            value={draft.invoiceDate}
+            aria-invalid={invalid("invoiceDate")}
+            onChange={(event) => change({ invoiceDate: event.currentTarget.value })}
+          />
+        </FormField>
+        <FormField
+          label="支払期日"
+          htmlFor={field("due-date")}
+          error={fieldError("dueDate")}
+          help={paymentTermsHelp(termsForHelp)}
+        >
+          <Input
+            id={field("due-date")}
+            type="date"
+            value={draft.dueDate}
+            aria-invalid={invalid("dueDate")}
+            onChange={(event) => change({ dueDate: event.currentTarget.value }, "dueDate")}
+          />
+        </FormField>
         {entries.map(
           ({ note }, index) =>
             note?.warn && (
@@ -702,8 +784,8 @@ export function PayableForm({
         )}
         {partner?.isIndividual && target ? (
           <FeeWithholdingFields
-            value={fee}
-            change={setFee}
+            value={feeValue}
+            change={(next) => setFee({ ...next, edited: true })}
             defaultKind={partner.withholdingKind}
             gross={parseYenInput(draft.amount)}
             defaultBase={split ? base : parseYenInput(draft.amount)}
@@ -757,38 +839,9 @@ export function PayableForm({
         open={error?.fieldErrors ? true : undefined}
       >
         <summary className="cursor-pointer text-sm font-semibold">
-          日付・{split ? "" : "税区分・"}支払条件
+          {split ? "" : "税区分・"}支払条件
         </summary>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <FormField
-            label="請求書の日付"
-            htmlFor={field("invoice-date")}
-            required
-            error={fieldError("invoiceDate")}
-            help={invoiceDateHelp}
-          >
-            <Input
-              id={field("invoice-date")}
-              type="date"
-              value={draft.invoiceDate}
-              aria-invalid={invalid("invoiceDate")}
-              onChange={(event) => change({ invoiceDate: event.currentTarget.value })}
-            />
-          </FormField>
-          <FormField
-            label="支払期日"
-            htmlFor={field("due-date")}
-            error={fieldError("dueDate")}
-            help={paymentTermsHelp(termsForHelp)}
-          >
-            <Input
-              id={field("due-date")}
-              type="date"
-              value={draft.dueDate}
-              aria-invalid={invalid("dueDate")}
-              onChange={(event) => change({ dueDate: event.currentTarget.value }, "dueDate")}
-            />
-          </FormField>
           {!split && fields(first, 0, "tax")}
           <FormField label="支払元の予定" htmlFor={field("wallet")} error={fieldError("walletId")}>
             <Select

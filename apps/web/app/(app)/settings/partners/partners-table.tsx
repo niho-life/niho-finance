@@ -2,6 +2,7 @@
 
 import type { PartnerSettings, SelectOption } from "@niho-finance/db";
 import { PARTNER_KIND_LABELS, PARTNER_KINDS } from "@niho-finance/ledger";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -157,12 +158,13 @@ function PartnerSheet({
   directory: Directory;
   onClose: () => void;
 }) {
+  const [closing, setClosing] = useState(false);
   const row = useRowSave((patch) => updatePartnerAction(partner.id, patch));
   const cell = cells(partner, options, row);
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={() => setClosing(true)}
       title={partner.name}
       description={[
         partner.isIndividual === null ? "未確認" : partner.isIndividual ? "個人" : "法人",
@@ -172,7 +174,13 @@ function PartnerSheet({
         .filter(Boolean)
         .join(" · ")}
     >
-      <PartnerDirectoryFields id={partner.id} data={directory} />
+      <PartnerDirectoryFields
+        id={partner.id}
+        data={directory}
+        closing={closing}
+        close={onClose}
+        cancelClose={() => setClosing(false)}
+      />
       <Link
         href={`/settings/partners/${partner.id}`}
         className="mb-4 block text-sm underline underline-offset-4"

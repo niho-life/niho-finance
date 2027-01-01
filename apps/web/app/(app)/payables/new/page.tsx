@@ -1,7 +1,6 @@
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   loadPayableFormOptions,
-  todayInJapan,
   type PayableFormDocument,
   type PayableFormOptions,
 } from "@niho-finance/db";
@@ -86,30 +85,9 @@ function ChosenDocument({
 }
 
 /** 候補 (25 §7.1): 要対応の証憑か受領した請求書で、支払の登録がないもの, newest first. */
-function Candidates({
-  options,
-  backHref,
-  books,
-}: {
-  options: PayableFormOptions;
-  backHref?: string;
-  books: boolean;
-}) {
+function Candidates({ options, backHref }: { options: PayableFormOptions; backHref?: string }) {
   if (options.candidates.length === 0) {
-    return (
-      <EmptyState
-        title="登録できる証憑がありません"
-        action={
-          books ? (
-            <ButtonLink href="/documents" size="sm">
-              証憑を開く
-            </ButtonLink>
-          ) : (
-            <PayableUploader />
-          )
-        }
-      />
-    );
+    return <EmptyState title="登録できる証憑がありません" />;
   }
   return (
     <section aria-labelledby="payable-candidates">
@@ -127,16 +105,16 @@ function Candidates({
               className="flex min-h-12 flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3.5 py-2.5 hover:bg-black/[0.02]"
             >
               <span className="min-w-0 flex-1 font-bold break-words">
-                {candidate.originalName ?? "ファイル名なし"}
-              </span>
-              <span className="num text-[13px] text-muted">
                 {[
-                  candidate.txnDate ? formatDate(candidate.txnDate) : null,
                   candidate.partnerName,
+                  candidate.txnDate ? formatDate(candidate.txnDate) : null,
                   candidate.amount === null ? null : `${formatYenDisplay(candidate.amount)} 円`,
                 ]
                   .filter(Boolean)
                   .join(" · ") || DOCUMENT_KIND_LABELS[candidate.kind]}
+              </span>
+              <span className="text-[13px] text-muted">
+                {candidate.originalName ?? "ファイル名なし"}
               </span>
             </Link>
           </li>
@@ -156,7 +134,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
   const origin = actionReturn(query.actionReturn);
   const documentId = param(query.document);
   const prisma = await db();
-  const { books, segments } = await loadCompanyFeatures();
+  const { segments } = await loadCompanyFeatures();
   const options = await loadPayableFormOptions(prisma, { documentId });
   if (documentId && !options.document) notFound();
   const { document, values } = options;
@@ -165,8 +143,8 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
   if (!document) {
     body = (
       <>
-        <Candidates options={options} backHref={origin?.back.href} books={books} />
-        {!books && options.candidates.length > 0 ? <PayableUploader /> : null}
+        <PayableUploader />
+        <Candidates options={options} backHref={origin?.back.href} />
       </>
     );
   } else if (document.problem || !values) {
@@ -205,7 +183,7 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
       defaults: options.defaults,
       initial: {
         partnerId: values.partnerId ?? "",
-        invoiceDate: values.invoiceDate ?? todayInJapan(),
+        invoiceDate: values.invoiceDate ?? "",
         evidenceDueDate: document.evidenceDueDate,
         amount: formatYenInput(values.amount),
         walletId: values.walletId ?? "",

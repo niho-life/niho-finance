@@ -514,6 +514,7 @@ packages/db/prisma/migrations/20270101080000_557_webhook/migration.sql
 packages/db/prisma/migrations/20270101090000_561_operations/migration.sql
 packages/db/prisma/migrations/20270101110000_company_branding/migration.sql
 packages/db/prisma/migrations/20270101120000_559_own_value/migration.sql
+packages/db/prisma/migrations/20270102120000_609_contract_document_later/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts

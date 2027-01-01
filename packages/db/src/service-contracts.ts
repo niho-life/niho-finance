@@ -1,3 +1,4 @@
+import { confirmPartnerType } from "./payable-withholding";
 import { calendarId } from "./contract-calendar";
 export { serviceContractCalendarHref } from "./contract-calendar";
 import {
@@ -45,7 +46,8 @@ const conditionFields = {
 const contractInput = z.object({
   ...conditionFields,
   partnerId: idField("取引先"),
-  contractDocumentId: idField("契約書"),
+  isIndividual: z.boolean().optional(),
+  contractDocumentId: optionalIdField("契約書"),
   renewedFromId: optionalIdField("更新元"),
   agreedOn: optionalDate("契約日"),
   startsOn: requiredDate("開始日"),
@@ -82,9 +84,13 @@ export type ContractNoticeInput = z.input<typeof noticeInput>;
 export const effectiveEnd = (row: { endsOn: Date; terminationOn: Date | null }) =>
   fromDbDate(row.terminationOn ?? row.endsOn);
 
-async function documentAvailable(tx: Tx, id: string) {
-  const doc = await tx.document.findUnique({ where: { id }, select: { id: true, status: true } });
-  if (!doc || doc.status === "voided") throw new SettingsError("有効な証憑を選んでください");
+async function documentAvailable(tx: Tx, id: string, contract = false) {
+  const doc = await tx.document.findUnique({
+    where: { id },
+    select: { id: true, status: true, source: true },
+  });
+  if (!doc || doc.status === "voided" || (contract && doc.source === "generated"))
+    throw new SettingsError("有効な証憑を選んでください");
 }
 
 export async function activeContract(tx: Tx, id: string) {
@@ -191,6 +197,31 @@ async function updateContractCalendar(tx: Tx, contract: ServiceContract, actor: 
   });
 }
 
+export async function attachServiceContractDocument(
+  db: Db,
+  id: string,
+  documentId: string,
+  actor: string,
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "serviceContracts");
+    await documentAvailable(tx, idField("契約書").parse(documentId), true);
+    const result = await tx.serviceContract.updateMany({
+      where: { id, cancelledAt: null, contractDocumentId: null },
+      data: { contractDocumentId: documentId },
+    });
+    if (!result.count) throw new SettingsError("契約書が未登録の有効な契約を選んでください");
+    await appendAuditLog(tx, {
+      actor,
+      action: "service_contract.attach_document",
+      entity: "service_contract",
+      entityId: id,
+      before: { contractDocumentId: null },
+      after: { contractDocumentId: documentId },
+    });
+  });
+}
+
 export async function createServiceContract(db: Db, input: ServiceContractInput, actor: string) {
   const data = contractInput.parse(input);
   assertConditions(data);
@@ -200,10 +231,13 @@ export async function createServiceContract(db: Db, input: ServiceContractInput,
   }
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "serviceContracts");
+    if (data.isIndividual !== undefined) await lockSettings(tx, "partners");
     const partner = await tx.partner.findUnique({ where: { id: data.partnerId } });
     if (!partner?.isActive || partner.mergedIntoId)
       throw new SettingsError("有効な取引先を選んでください");
-    await documentAvailable(tx, data.contractDocumentId);
+    if (data.contractDocumentId) await documentAvailable(tx, data.contractDocumentId, true);
+    const { isIndividual, ...fields } = data;
+    await confirmPartnerType(tx, partner, isIndividual, actor);
     const subject = partner.isSpecifiedContractor === true;
     assertPaymentRule(
       data.startsOn,
@@ -248,7 +282,7 @@ export async function createServiceContract(db: Db, input: ServiceContractInput,
     }
     const row = await tx.serviceContract.create({
       data: {
-        ...data,
+        ...fields,
         id: newId(),
         subject,
         agreedOn: toDbDate(agreedOn),
@@ -454,7 +488,25 @@ export async function recordContractNotice(
     ) {
       throw new SettingsError("30 日を超える契約にはこの事由を選べません");
     }
-    if (data.documentId) await documentAvailable(tx, data.documentId);
+    if (data.documentId) {
+      await documentAvailable(tx, data.documentId);
+      const document = await tx.document.findUniqueOrThrow({
+        where: { id: data.documentId },
+        select: { source: true },
+      });
+      if (document.source === "generated" && data.kind === "disclosure") {
+        const order = await tx.invoice.findFirst({
+          where: {
+            pdfDocumentId: data.documentId,
+            docType: "purchase_order",
+            status: { not: "void" },
+            sentAt: { not: null },
+            partner: { OR: [{ id: row.partnerId }, { mergedIntoId: row.partnerId }] },
+          },
+        });
+        if (!order) throw new SettingsError("取引先へ送付した発注書を選んでください");
+      }
+    }
     const notice = await tx.contractNotice.create({
       data: {
         ...data,

@@ -3,6 +3,7 @@ import {
   expenseReportHistory,
   EXPENSE_REPORT_LABELS,
   getPaymentRequest,
+  paymentRequestPartners,
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -97,6 +98,12 @@ export default async function PaymentRequestDetailPage({
       {approver || canCancel ? (
         <PaymentRequestDecision
           fromActions={fromActions}
+          name={request.preset.partnerName}
+          choices={
+            approver && !request.partnerId
+              ? await paymentRequestPartners(prisma, request.preset.partnerName, request.accountId)
+              : null
+          }
           id={id}
           approver={approver}
           canCancel={canCancel}

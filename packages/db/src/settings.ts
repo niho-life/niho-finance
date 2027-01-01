@@ -1569,6 +1569,7 @@ export async function createPartner(
       data: {
         id: newId(),
         name: data.name,
+        isIndividual: data.isIndividual ?? null,
         nameKana: data.nameKana ?? null,
         kind: data.kind,
         invoiceRegistrationNumber: data.invoiceRegistrationNumber ?? null,

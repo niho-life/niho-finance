@@ -14,7 +14,15 @@ const COLUMNS = {
  * 充当額 ・ 仕訳 No. ・ 取消). A cancelled payment stays, muted, with its reason. While a receipt is
  * in force no payment is cancelled (18 §15.1): the reason is said instead of 取消.
  */
-export function PaymentsSection({ detail, books }: { detail: InvoiceDetail; books: boolean }) {
+export function PaymentsSection({
+  detail,
+  books,
+  candidates,
+}: {
+  detail: InvoiceDetail;
+  books: boolean;
+  candidates?: number;
+}) {
   const columns = books ? COLUMNS : { ...COLUMNS, columns: COLUMNS.columns.replace("84px ", "") };
   const balance = detail.balance ?? 0n;
   const cancellable = detail.status !== "void" && detail.actions.canCancelPayment;
@@ -27,6 +35,9 @@ export function PaymentsSection({ detail, books }: { detail: InvoiceDetail; book
         <h2 id="invoice-payments" className="text-[15px] font-extrabold">
           入金
         </h2>
+        {books && candidates !== undefined && (
+          <p className="text-sm text-muted">未処理の入金の候補 {candidates} 件</p>
+        )}
         <p className="text-[13px] text-muted">
           残高{" "}
           <span className="num text-[24px] font-extrabold text-text">

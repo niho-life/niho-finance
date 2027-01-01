@@ -2,7 +2,6 @@ import {
   getServiceContract,
   getPayableDetail,
   SERVICE_EXEMPTIONS,
-  SERVICE_NOTICE_METHODS,
   todayInJapan,
 } from "@niho-finance/db";
 import {
@@ -19,10 +18,12 @@ import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
-import { contractEvidence } from "../evidence";
+import { contractEvidence, sentOrders } from "../evidence";
 import {
   Choice,
   ContractEditSheet,
+  AttachContractDocument,
+  NoticeFields,
   ContractRenewalPicker,
   ContractForm,
   ReceiptDateField,
@@ -39,29 +40,6 @@ export const metadata = { title: "業務委託の契約詳細" };
 const choices = (labels: readonly string[]) => labels.map((label) => ({ id: label, label }));
 const yen = (amount: bigint) => `${formatAmountDisplay(amount)}円`;
 type Contract = NonNullable<Awaited<ReturnType<typeof getServiceContract>>>;
-
-function NoticeFields({ today, documents }: { today: string; documents: Option[] }) {
-  return (
-    <>
-      <TextField
-        name="recordedOn"
-        label="通知した日"
-        type="date"
-        defaultValue={today}
-        max={today}
-        required
-      />
-      <Choice name="method" label="方法" options={choices(SERVICE_NOTICE_METHODS)} required />
-      <Choice
-        name="documentId"
-        label="通知の証憑"
-        options={documents}
-        placeholder="選んでください"
-        required
-      />
-    </>
-  );
-}
 
 function Renewal({ row, today, documents }: { row: Contract; today: string; documents: Option[] }) {
   return (
@@ -472,13 +450,19 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
         meta={`${row.partner.name}${row.partner.isIndividual === null ? "" : row.partner.isIndividual ? "（個人）" : "（法人）"} · ${formatDate(row.startsOn)} – ${formatDate(row.effectiveEnd)} · ${compensationLabels[row.compensationKind as keyof typeof compensationLabels]} ${yen(row.rate)}${row.cancelledAt ? " · 取消済み" : ""}`}
         actions={
           <>
-            <ButtonLink
-              size="sm"
-              variant="secondary"
-              href={`/documents/${row.contractDocument.id}`}
-            >
-              契約書
-            </ButtonLink>
+            {row.contractDocument ? (
+              <ButtonLink
+                size="sm"
+                variant="secondary"
+                href={`/documents/${row.contractDocument.id}`}
+              >
+                契約書
+              </ButtonLink>
+            ) : row.cancelledAt ? (
+              <span>契約書 未登録</span>
+            ) : (
+              <AttachContractDocument id={row.id} partnerId={row.partnerId} documents={documents} />
+            )}
             {row.cancelledAt ? null : (
               <ContractEditSheet
                 id={row.id}
@@ -501,7 +485,11 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
         back={{ href: "/payables/contracts", label: "業務委託の契約" }}
       />
       <Renewal row={row} today={today} documents={documents} />
-      <Details row={row} today={today} documents={documents} />
+      <Details
+        row={row}
+        today={today}
+        documents={[...(await sentOrders(prisma, row.partnerId)), ...documents]}
+      />
       <Payments
         row={row}
         today={today}

@@ -2,9 +2,11 @@
 
 import {
   cancelServiceContract,
+  attachServiceContractDocument,
   createServiceContract,
   decideServiceRenewal,
   getPrismaClient,
+  SettingsError,
   recordContractNotice,
   recordServiceReceipt,
   setPartnerSpecifiedContractor,
@@ -23,6 +25,7 @@ import { authorizeAction } from "@/lib/authz";
 
 export type ContractOperation =
   | "create"
+  | "attach"
   | "conditions"
   | "renewal"
   | "disclosure"
@@ -55,12 +58,14 @@ export async function writeContract(
     feeKind: fields.feeKind as ServiceContractInput["feeKind"],
   };
   const result = await attempt(async () => {
+    if (fields.needsDocument) throw new SettingsError("契約書を預けてください");
     if (operation === "create") {
       return createServiceContract(
         prisma,
         {
           ...conditions,
           partnerId: fields.partnerId,
+          isIndividual: fields.isIndividual ? fields.isIndividual === "individual" : undefined,
           contractDocumentId: fields.contractDocumentId,
           startsOn: fields.startsOn,
           endsOn: fields.endsOn,
@@ -72,6 +77,8 @@ export async function writeContract(
     }
     const key = parseId(id);
     switch (operation) {
+      case "attach":
+        return attachServiceContractDocument(prisma, key, fields.contractDocumentId ?? "", by);
       case "conditions":
         return updateServiceConditions(prisma, key, conditions, by);
       case "renewal":
