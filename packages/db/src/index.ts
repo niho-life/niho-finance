@@ -1320,6 +1320,8 @@ export {
 export {
   getCompanyFeatures,
   COMPANY_FEATURES,
+  requiredFeature,
+  featureRecord,
   isCompanyFeatureKey,
   type CompanyFeatureKey,
 } from "./company-features";

@@ -14,38 +14,128 @@ function activeSegments(db: Db) {
   });
 }
 
+interface FeatureDefinition {
+  key: string;
+  column: string;
+  label: string;
+  contents: string;
+  initial: boolean;
+  requires?: string;
+}
+
+function defineFeatures<const T extends readonly FeatureDefinition[]>(list: T): T {
+  return list;
+}
+
 /**
  * 使う機能 (10 §4.9), in the order of the settings. `column` is on the company; `requires` must be on
  * as well for the feature to count.
  */
-export const COMPANY_FEATURES = [
-  { key: "invoicing", column: "invoicingEnabled" },
-  { key: "payables", column: "payablesEnabled" },
-  { key: "expenseRequests", column: "expenseRequestsEnabled" },
-  { key: "preapproval", column: "preapprovalEnabled", requires: "expenseRequests" },
-  { key: "paidLeave", column: "paidLeaveEnabled" },
-  { key: "attendance", column: "attendanceEnabled" },
-  { key: "payroll", column: "payrollEnabled" },
-  { key: "planning", column: "planningEnabled" },
-  { key: "chatNotifications", column: "chatNotificationsEnabled" },
-  { key: "monthlyAdjustments", column: "monthlyAdjustmentsEnabled" },
-  { key: "externalApi", column: "externalApiEnabled" },
-] as const satisfies readonly { key: string; column: string; requires?: string }[];
-export type CompanyFeatureKey = (typeof COMPANY_FEATURES)[number]["key"];
+export const COMPANY_FEATURES = defineFeatures([
+  {
+    key: "invoicing",
+    column: "invoicingEnabled",
+    label: "請求書・見積書",
+    contents: "見積書・納品書・請求書・領収書、入金待ち",
+    initial: true,
+  },
+  {
+    key: "payables",
+    column: "payablesEnabled",
+    label: "支払予定・振込",
+    contents: "受領した請求書、発注書・支払通知書、業務委託の契約",
+    initial: true,
+  },
+  {
+    key: "expenseRequests",
+    column: "expenseRequestsEnabled",
+    label: "経費の申請",
+    contents: "従業員の立替精算・支払依頼と承認",
+    initial: true,
+  },
+  {
+    key: "preapproval",
+    column: "preapprovalEnabled",
+    requires: "expenseRequests",
+    label: "事前申請",
+    contents: "購入の前の承認",
+    initial: false,
+  },
+  {
+    key: "paidLeave",
+    column: "paidLeaveEnabled",
+    label: "有給休暇",
+    contents: "付与・取得・残日数・管理簿",
+    initial: false,
+  },
+  {
+    key: "attendance",
+    column: "attendanceEnabled",
+    label: "勤怠",
+    contents: "出勤・退勤の打刻、勤務の修正と承認",
+    initial: false,
+  },
+  {
+    key: "payroll",
+    column: "payrollEnabled",
+    label: "給与",
+    contents: "給与計算・明細の公開・年末調整・労働保険",
+    initial: true,
+  },
+  {
+    key: "planning",
+    column: "planningEnabled",
+    label: "資金計画・予算",
+    contents: "資金繰りの計画、予算と実績の差",
+    initial: true,
+  },
+  {
+    key: "chatNotifications",
+    column: "chatNotificationsEnabled",
+    label: "チャットへの通知",
+    contents: "承認の依頼・期限・入金・処理の失敗",
+    initial: false,
+  },
+  {
+    key: "monthlyAdjustments",
+    column: "monthlyAdjustmentsEnabled",
+    label: "月次の決算整理",
+    contents: "月次確認の減価償却・棚卸",
+    initial: false,
+  },
+  {
+    key: "externalApi",
+    column: "externalApiEnabled",
+    label: "外部連携",
+    contents: "自社のシステムからの読み取り・登録（API）",
+    initial: false,
+  },
+]);
+type Feature = (typeof COMPANY_FEATURES)[number];
+export type CompanyFeatureKey = Feature["key"];
 
-export const featureColumns = {
-  invoicingEnabled: true,
-  payablesEnabled: true,
-  expenseRequestsEnabled: true,
-  preapprovalEnabled: true,
-  paidLeaveEnabled: true,
-  attendanceEnabled: true,
-  payrollEnabled: true,
-  planningEnabled: true,
-  chatNotificationsEnabled: true,
-  monthlyAdjustmentsEnabled: true,
-  externalApiEnabled: true,
-} as const satisfies Record<(typeof COMPANY_FEATURES)[number]["column"], true>;
+export function featureRecord<K extends "key" | "column", V>(
+  field: K,
+  value: (feature: Feature) => V,
+): Record<Feature[K], V> {
+  return Object.fromEntries(
+    COMPANY_FEATURES.map((feature) => [feature[field], value(feature)]),
+  ) as Record<Feature[K], V>;
+}
+
+export const featureColumns = featureRecord("column", (): true => true);
+
+export function requiredFeature(feature: FeatureDefinition) {
+  return COMPANY_FEATURES.find(({ key }) => key === feature.requires);
+}
+
+export function enabledFeatures(company: Record<Feature["column"], boolean> | null) {
+  function enabled(feature: Feature): boolean {
+    const required = requiredFeature(feature);
+    return (company?.[feature.column] ?? feature.initial) && (!required || enabled(required));
+  }
+  return featureRecord("key", enabled);
+}
 
 export function isCompanyFeatureKey(value: unknown): value is CompanyFeatureKey {
   return COMPANY_FEATURES.some(({ key }) => key === value);
@@ -82,17 +172,7 @@ export async function getCompanyFeatures(db: Db) {
   ]);
   return {
     segments: usesSegments(segments),
-    invoicing: company?.invoicingEnabled ?? true,
-    payables: company?.payablesEnabled ?? true,
-    expenseRequests: company?.expenseRequestsEnabled ?? true,
-    preapproval: Boolean(company?.expenseRequestsEnabled && company.preapprovalEnabled),
-    paidLeave: company?.paidLeaveEnabled ?? false,
-    attendance: company?.attendanceEnabled ?? false,
-    payroll: company?.payrollEnabled ?? true,
-    planning: company?.planningEnabled ?? true,
-    chatNotifications: company?.chatNotificationsEnabled ?? false,
-    monthlyAdjustments: company?.monthlyAdjustmentsEnabled ?? false,
-    externalApi: company?.externalApiEnabled ?? false,
+    ...enabledFeatures(company),
     employeeSelfService: employee !== null,
     yearEndSelfService: payrollEmployee !== null || linkedAccounting !== null,
     laborRegisters: payrollEmployee !== null,

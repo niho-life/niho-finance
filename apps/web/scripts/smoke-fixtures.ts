@@ -395,8 +395,7 @@ export async function prepareSmokeFixtures(storage: string) {
         description: "架空支払申請",
       },
     });
-    await setCompanyFeature(db, "preapproval", true, { actor: actors.owner });
-    await setCompanyFeature(db, "attendance", true, options);
+    for (const { key } of COMPANY_FEATURES) await setCompanyFeature(db, key, true, options);
     const correction = await requestCorrection(db, {
       employeeId: employee.id,
       actor: staffActor,
@@ -405,7 +404,6 @@ export async function prepareSmokeFixtures(storage: string) {
       after: { start: null, end: null, breaks: [] },
       reason: "架空の修正",
     });
-    await setCompanyFeature(db, "paidLeave", true, options);
     const leave = await requestLeave(db, staffActor, employee.id, {
       kind: "swap",
       startsOn: "2026-12-08",
@@ -424,7 +422,6 @@ export async function prepareSmokeFixtures(storage: string) {
       staffActor,
     );
     await setDocumentApprovalTypes(db, ["quote"], actors.owner);
-    await setCompanyFeature(db, "externalApi", true, options);
     const integration = await createIntegration(
       db,
       { name: "架空の基幹システム", scopes: ["partners:read"] },

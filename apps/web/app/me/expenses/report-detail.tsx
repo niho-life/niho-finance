@@ -17,7 +17,7 @@ import {
 } from "@niho-finance/db";
 import Link from "next/link";
 import { type selfServiceIdentity } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { PreapprovalSummary } from "../preapprovals/reference";
 import { ApplicationDecisionNote } from "./application-decision-note";
@@ -46,10 +46,13 @@ export async function ReportDetail({
     (accounting && report.status === "payable");
   const lines = expenseReportLines(report.lines);
   const taxes = accounting && canEdit ? await expensePostingTaxes(prisma, lines) : [];
-  const [types, recent, settings] = await Promise.all([
+  const [types, recent, settings, canCopy] = await Promise.all([
     canEdit ? listExpenseItems(prisma) : [],
     canEdit ? recentExpenseTransport(prisma, user.id) : [],
     canEdit && draft ? getPreapprovalSettings(prisma) : null,
+    requester && !draft
+      ? loadCompanyFeatures().then(({ expenseRequests }) => expenseRequests)
+      : false,
   ]);
   const photos = canEdit
     ? await prisma.document.findMany({
@@ -170,7 +173,7 @@ export async function ReportDetail({
         </table>
       ) : null}
       <p className="font-semibold">{summary}</p>
-      {requester && !draft ? (
+      {canCopy ? (
         <Link
           className="text-sm font-semibold underline"
           href={"/me/expenses?new=1&copy=" + encodeURIComponent(report.id)}

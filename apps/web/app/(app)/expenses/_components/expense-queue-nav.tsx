@@ -10,18 +10,20 @@ export interface ExpenseQueueCounts {
   all: number;
 }
 
-export function ExpenseQueueNav({
-  filters,
-  counts,
-  contractCount,
-  features,
-}: {
+interface ExpenseQueueOptions {
   filters: ExpenseQueueFilters;
   counts: ExpenseQueueCounts;
   contractCount: number | null;
   /** 使う機能 (10 §4.9): a queue of a feature that is off stays while something is left in it. */
   features: { payables: boolean; expenseRequests: boolean };
-}) {
+}
+
+export function expenseQueueLinks({
+  filters,
+  counts,
+  contractCount,
+  features,
+}: ExpenseQueueOptions) {
   const countFor = (key: (typeof EXPENSE_QUEUES)[number]["key"]): number =>
     key === "missing-evidence" ? counts.missingEvidence : counts[key];
   const shown = EXPENSE_QUEUES.filter(({ key }) => {
@@ -30,14 +32,28 @@ export function ExpenseQueueNav({
     return key !== "claims" || features.expenseRequests;
   });
 
+  return {
+    queues: shown.map(({ key, label }) => ({
+      key,
+      label,
+      href: expenseQueueHref(filters, key),
+      count: countFor(key),
+    })),
+    contracts: contractCount !== null && features.payables ? "/payables/contracts" : null,
+  };
+}
+
+export function ExpenseQueueNav(options: ExpenseQueueOptions) {
+  const { filters, contractCount } = options;
+  const { queues, contracts } = expenseQueueLinks(options);
   return (
     <nav aria-label="経費・支払の状態" className="mb-4 flex flex-wrap items-center gap-2">
-      {shown.map(({ key, label }) => {
+      {queues.map(({ key, label, href, count }) => {
         const active = filters.queue === key;
         return (
           <Link
             key={key}
-            href={expenseQueueHref(filters, key)}
+            href={href}
             aria-current={active ? "page" : undefined}
             className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
               key === "all" && !active ? "border-transparent" : "border-border"
@@ -48,13 +64,13 @@ export function ExpenseQueueNav({
             }`}
           >
             <span>{label}</span>
-            <span className="num text-[12px] text-muted">{countFor(key)}</span>
+            <span className="num text-[12px] text-muted">{count}</span>
           </Link>
         );
       })}
-      {contractCount === null || !features.payables ? null : (
+      {contracts && (
         <Link
-          href="/payables/contracts"
+          href={contracts}
           className="inline-flex min-h-9 items-center gap-1.5 px-2 text-sm font-semibold underline-offset-4 hover:underline"
         >
           <span>業務委託の契約</span>

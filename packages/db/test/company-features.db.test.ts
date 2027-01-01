@@ -1,14 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   COMPANY_FEATURES,
   countOpenFeatureWork,
   createSegment,
   correctJournalEntry,
+  deliverChatNotifications,
   getCompanyFeatures,
   loadEntryFormOptions,
   loadPayrollDraft,
   newId,
   postVoucherEntry,
+  runRecurringInvoiceAutomation,
   saveLaborInsuranceSettings,
   setCompanyFeature,
   setSegmentActive,
@@ -262,27 +264,44 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         expect((await getCompanyFeatures(tx)).attendance).toBe(false);
         await setCompanyFeature(tx, "attendance", true, { actor });
         const before = await logs();
-        for (const { key } of COMPANY_FEATURES) {
-          if (key === "preapproval") continue;
+        const enabled = await getCompanyFeatures(tx);
+        const switches = COMPANY_FEATURES.filter((feature) => !("requires" in feature));
+        for (const { key } of switches) {
           await setCompanyFeature(tx, key, false, { actor });
           await setCompanyFeature(tx, key, false, { actor });
           expect((await getCompanyFeatures(tx))[key]).toBe(false);
         }
-        expect(await logs()).toBe(before + 6);
+        expect(await logs()).toBe(before + switches.filter(({ key }) => enabled[key]).length);
         const last = await tx.auditLog.findFirst({
           where: { action: "company.feature" },
           select: { entity: true, after: true },
         });
         expect(last).toMatchObject({ entity: "company" });
         expect(Object.keys(last!.after as object)).toHaveLength(1);
-        for (const { key } of COMPANY_FEATURES) {
-          if (key !== "preapproval") await setCompanyFeature(tx, key, true, { actor });
+        for (const { key } of switches) {
+          await setCompanyFeature(tx, key, true, { actor });
         }
         expect(await getCompanyFeatures(tx)).toMatchObject({
           invoicing: true,
           attendance: true,
           payroll: true,
         });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("切の定期請求とチャット通知は送信しない", async () => {
+    const db = testPrisma();
+    const rollback = new Error("rollback test data");
+    await expect(
+      db.$transaction(async (tx) => {
+        await setCompanyFeature(tx, "invoicing", false, { actor });
+        await setCompanyFeature(tx, "chatNotifications", false, { actor });
+        const send = vi.fn(() => Promise.reject(new Error("機能が切の間に送信しました")));
+        expect(await runRecurringInvoiceAutomation(tx, "2026-12-07", send)).toEqual({ failed: 0 });
+        await deliverChatNotifications(tx, "https://example.invalid", send);
+        expect(send).not.toHaveBeenCalled();
         throw rollback;
       }),
     ).rejects.toBe(rollback);

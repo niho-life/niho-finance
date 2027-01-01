@@ -32,8 +32,7 @@ export async function PayrollNavigation({
     payrollVisibility(),
     loadCompanyFeatures(),
   ]);
-  const showPayroll = features.payroll && payrollDetail;
-  const sections = payrollSections(features, payrollDetail);
+  const { sections, showPayroll } = payrollSections(features, payrollDetail);
   if (sections.length < 2) return null;
 
   return (
@@ -68,12 +67,14 @@ export function payrollSections(
   features: { attendance: boolean; paidLeave: boolean; payroll: boolean },
   payrollDetail: boolean,
 ) {
-  return [
+  const showPayroll = features.payroll && payrollDetail;
+  const sections = [
     ...(features.attendance ? [{ key: "attendance", href: "/attendance", label: "勤怠" }] : []),
     ...(features.paidLeave ? [{ key: "leave", href: "/leave", label: "休暇" }] : []),
-    ...(features.payroll && payrollDetail ? SECTIONS : []),
+    ...(showPayroll ? SECTIONS : []),
     ...(!features.payroll && (features.attendance || features.paidLeave)
       ? [{ key: "employees", href: "/employees", label: "従業員" }]
       : []),
   ];
+  return { sections, showPayroll };
 }
