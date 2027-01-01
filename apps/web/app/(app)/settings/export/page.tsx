@@ -7,20 +7,16 @@ import { PageHeader } from "@/components/ui/page-header";
 export const metadata = { title: "書き出しとバックアップ" };
 export default async function ExportSettingsPage(props: PageProps<"/settings/export">) {
   const Settings = features.find((feature) => feature.ExportSettings)?.ExportSettings;
+  if (Settings) return <Settings {...props} />;
   const status = await readBackupStatus();
-  if (Settings)
-    return (
-      <>
-        <Settings {...props} />
-        <DailyBackups status={status} />
-      </>
-    );
   const denial = await backupDenial();
   return (
     <>
       <PageHeader title="書き出しとバックアップ" back={{ href: "/settings", label: "設定" }} />
       <section className="border-t border-border pt-5 pb-7">
-        <h2 className="text-[15px] font-extrabold">バックアップ</h2>
+        <h2 className="text-[15px] font-extrabold">
+          バックアップ <span className="ml-2 text-[13px] font-normal text-muted">JSON</span>
+        </h2>
         <div className="mt-3">
           {denial ? (
             <p>{denial}</p>
@@ -33,8 +29,8 @@ export default async function ExportSettingsPage(props: PageProps<"/settings/exp
             </form>
           )}
         </div>
+        <DailyBackups status={status} />
       </section>
-      <DailyBackups status={status} />
     </>
   );
 }

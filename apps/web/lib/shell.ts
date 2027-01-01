@@ -6,7 +6,7 @@ import { db } from "./data";
 
 export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
 
-/** The app needs the setup's steps 1–3 (事業所・会計期間・勘定科目); otherwise the wizard opens. */
+/** The app needs the setup's steps 1–3 (会社情報・会計期間・勘定科目); otherwise the wizard opens. */
 export async function requireSetupReady(): Promise<void> {
   const progress = await loadSetupProgress();
   if (!progress.ready) redirect("/setup");

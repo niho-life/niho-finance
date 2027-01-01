@@ -17,7 +17,7 @@ import { authorizeAction } from "@/lib/authz";
 
 /*
  * Server Actions of 初月のガイド「はじめの手順」(10 §3.1, §4.1): 済みにする / 未了に戻す on the home's
- * card, ホームに表示する on 設定 › 事業所 and 閉じる, as the signed-in user (`lib/actor.ts`), each with
+ * card, ホームに表示する on 設定 › 会社情報 and 閉じる, as the signed-in user (`lib/actor.ts`), each with
  * its audit log entry. Expected failures come back as `{ ok: false }`.
  */
 
@@ -31,7 +31,7 @@ const stepKeySchema = z.enum(FIRST_MONTH_STEP_KEYS, {
 async function write(run: () => Promise<unknown>): Promise<ActionResult> {
   const result = await attempt(run);
   if (!result.ok) return result;
-  // The home's card and 設定 › 事業所 read the guide, the audit log its entries.
+  // The home's card and 設定 › 会社情報 read the guide, the audit log its entries.
   revalidatePath("/", "layout");
   return { ok: true, data: null };
 }
@@ -54,7 +54,7 @@ export async function uncheckFirstMonthStepAction(key: string): Promise<ActionRe
   );
 }
 
-/** ホームに表示する (設定 › 事業所). */
+/** ホームに表示する (設定 › 会社情報). */
 export async function showFirstMonthGuideAction(): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;

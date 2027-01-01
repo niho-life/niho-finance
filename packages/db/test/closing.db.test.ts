@@ -258,6 +258,7 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
 
       const preview = await previewMonthlyClose(tx, "2399-05", "2399-06-05");
       expect(preview).toMatchObject({
+        ended: true,
         no: 23802,
         target: "2399-05-31",
         range: { direction: "close", from: "2399-04-01", to: "2399-05-31" },
@@ -309,7 +310,12 @@ describe.skipIf(!hasTestDatabase)("closing (締め) and the audit log", () => {
         endDate: "2400-04-30",
       });
 
+      expect(await getMonthlyCloseAvailability(tx, "2399-05", "2399-05-31")).toMatchObject({
+        state: "available",
+        ended: false,
+      });
       expect(await getMonthlyCloseAvailability(tx, "2399-05", "2399-06-05")).toEqual({
+        ended: true,
         state: "available",
         fiscalYearId: targetYear.id,
         no: 23803,

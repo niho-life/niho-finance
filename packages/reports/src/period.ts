@@ -1,16 +1,17 @@
 /**
- * The period of a report (14-reports §1): a fiscal year, a preset (今月 / 今期 / 任意) resolved to
+ * The period of a report (14-reports §1): a fiscal year, a preset (今月 / 前月 / 今期 / 任意) resolved to
  * `from`..`to` inside the year, and the segment. The URL's search parameters are the source of
  * truth; this turns them into dates.
  */
-import { dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
+import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
 import type { ReportFiscalYear } from "./source";
 
-export const PERIOD_PRESETS = ["month", "year", "custom"] as const;
+export const PERIOD_PRESETS = ["month", "last-month", "year", "custom"] as const;
 export type PeriodPreset = (typeof PERIOD_PRESETS)[number];
 
 export const PERIOD_PRESET_LABELS: Readonly<Record<PeriodPreset, string>> = {
   month: "今月",
+  "last-month": "前月",
   year: "今期",
   custom: "任意",
 };
@@ -132,6 +133,7 @@ function clamp(date: CalendarDate, year: ReportFiscalYear): CalendarDate {
 /**
  * Resolves the URL's parameters to a period (14-reports §1). `null` without fiscal years.
  * - `fy` picks the year (default: the year of `today`).
+ * - 前月: the whole preceding month, in the year that contains it.
  * - 今月: the month of `today`, clipped to the year (the first / last month when today is outside).
  * - 今期: the whole year. 任意: `from`..`to` clipped to the year, swapped when reversed; a missing
  *   bound falls back to the year's bound.
@@ -148,6 +150,12 @@ export function resolveReportPeriod(
   if (!fiscalYear) return null;
   const preset = query.period ?? "year";
   const segmentId = query.segment ? query.segment : null;
+  if (preset === "last-month") {
+    const to = addDays(firstDayOfMonth(today), -1);
+    const from = firstDayOfMonth(to);
+    const year = fiscalYears.find((year) => year.startDate <= from && to <= year.endDate);
+    if (year) return { fiscalYear: year, preset, from, to, segmentId };
+  }
 
   if (preset === "month") {
     const anchor = clamp(today, fiscalYear);

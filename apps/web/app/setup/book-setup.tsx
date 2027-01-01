@@ -44,7 +44,7 @@ import { FiscalYearStep } from "./_components/fiscal-year-step";
 import { OpeningBalanceTable } from "./_components/opening-balance-table";
 import { OpeningStep } from "./_components/opening-step";
 import { OpeningEntriesTable } from "./_components/opening-table";
-import { bootstrapStandardDataAction, skipOpeningAction } from "./actions";
+import { bootstrapStandardDataAction, skipOpeningAction, handoverOpeningAction } from "./actions";
 import { stepHref, type WizardStep } from "./steps";
 
 export async function BookSetupContent({
@@ -52,16 +52,28 @@ export async function BookSetupContent({
   prisma,
   progress,
   moving,
+  showBalance,
 }: {
   step: WizardStep;
   prisma: PrismaClient;
   progress: SetupProgress;
   moving: boolean;
+  showBalance?: boolean;
 }) {
-  if (moving && step === "opening")
+  if (moving && step === "opening") {
+    const view = await loadOpeningBalance(prisma);
+    if (!view.entryId && !showBalance)
+      return (
+        <div className="flex flex-wrap gap-3">
+          <ActionButton action={handoverOpeningAction} label="ファイルから引き継ぐ" />
+          <ButtonLink href={`${stepHref("opening")}&balance=1`} variant="secondary">
+            開始残高を入力する
+          </ButtonLink>
+        </div>
+      );
     return (
       <div className="mt-4">
-        <OpeningBalanceTable view={await loadOpeningBalance(prisma)} />
+        <OpeningBalanceTable view={view} />
         {progress.done.opening ? (
           <NextLink step="complete" />
         ) : (
@@ -71,6 +83,7 @@ export async function BookSetupContent({
         )}
       </div>
     );
+  }
   switch (step) {
     case "fiscal_year":
       return <FiscalYearStepContent prisma={prisma} />;
@@ -120,6 +133,7 @@ async function FiscalYearStepContent({ prisma }: { prisma: PrismaClient }) {
       startDate={company.foundedOn}
       proposedEndDate={proposeFirstFiscalYear(company).endDate}
       proposal={proposeFiscalYear(company.foundedOn, company.fiscalYearEndMonth, todayInJapan())}
+      hasRegistration={Boolean(company.invoiceRegistrationNumber)}
       fiscalYearEndMonth={company.fiscalYearEndMonth}
     />
   );

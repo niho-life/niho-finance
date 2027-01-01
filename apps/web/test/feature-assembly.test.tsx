@@ -21,6 +21,12 @@ vi.mock("@/lib/data", () => ({
     expenseItem: { count: () => 3 },
     journalEntry: { count: () => 7 },
   }),
+  loadNavigationFeatures: () => ({
+    ...enabledFeatures(null),
+    books: state.books,
+    attendance: true,
+    paidLeave: true,
+  }),
   loadCompanyFeatures: () => ({
     ...enabledFeatures(null),
     books: state.books,

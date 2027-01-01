@@ -660,7 +660,7 @@ async function plan(
     )
   ) {
     reasons.push(
-      "ファイルは税抜経理、この会社は税込経理です。設定 › 事業所 の経理方式をそろえてください",
+      "ファイルは税抜経理、この会社は税込経理です。設定 › 会計期間 の経理方式をそろえてください",
     );
   }
   // Only 一般課税 counts the credit purchase by purchase.

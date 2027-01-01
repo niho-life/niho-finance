@@ -15,15 +15,22 @@ import { db, loadCompanyFeatures } from "@/lib/data";
 import { toCompanyFormValues } from "@/lib/form-values";
 import { ExternalTaxForm } from "@/components/settings/external-tax-form";
 import { updateCompanyTax } from "../external-tax";
-import { authorizeAction } from "@/lib/authz";
+import { authorizeAction, currentUser } from "@/lib/authz";
 import type { ActionResult } from "@/lib/action-types";
 import { requireBooks } from "@/lib/books-guard";
 import { recordNotice } from "../electronic-books-notice";
 import { saveCompanyAction } from "../features/actions";
-import { ElectronicBooksNoticeForm } from "./electronic-books-notice-form";
+import { CompanyDetails } from "./company-details";
 import { InvoiceBuildingNameForm } from "./invoice-building-name-form";
+import { ElectronicBooksNoticeForm } from "./electronic-books-notice-form";
 
-/** 設定 › 事業所: company details and the line printed beneath the issuer's address (10 §4.1). */
+const loadBookSettings = async (
+  client: Awaited<ReturnType<typeof db>>,
+  company: Awaited<ReturnType<typeof getCompany>>,
+) =>
+  features.find((feature) => feature.companyBookSettings)?.companyBookSettings?.(client, company);
+
+/** 設定 › 会社情報: company details and the line printed beneath the issuer's address (10 §4.1). */
 export async function AccountingCompanySettings() {
   async function saveExternalTax(form: FormData): Promise<ActionResult> {
     "use server";
@@ -39,8 +46,27 @@ export async function AccountingCompanySettings() {
     return recordNotice(formData);
   }
   const client = await db();
-  const { books } = await loadCompanyFeatures();
+  const { books, invoicing } = await loadCompanyFeatures();
   const company = await getCompany(client);
+  const user = await currentUser();
+  if (user.state === "unregistered" || user.role !== "owner") {
+    const accountant = user.state !== "unregistered" && user.role === "accountant";
+    const settings = accountant && books ? await loadBookSettings(client, company) : undefined;
+    return (
+      <>
+        <PageHeader title="会社情報" back={{ href: "/settings", label: "設定" }} />
+        <section className="rounded-card border border-border bg-surface px-5 py-5">
+          <CompanyDetails company={company} />
+          {accountant && invoicing && (
+            <div className="mt-5 border-t border-border pt-5">
+              <InvoiceBuildingNameForm initial={company?.invoiceBuildingName ?? null} />
+            </div>
+          )}
+        </section>
+        {settings?.guide}
+      </>
+    );
+  }
   const [fiscalYears, labor] = await Promise.all([
     listFiscalYears(client),
     getLaborInsuranceSettings(client),
@@ -49,18 +75,16 @@ export async function AccountingCompanySettings() {
   const current =
     fiscalYears.find((y) => y.startDate <= today && today <= y.endDate) ?? fiscalYears.at(-1);
   const initial = toCompanyFormValues(company);
-  const bookSettings = await features
-    .find((feature) => feature.companyBookSettings)
-    ?.companyBookSettings?.(client, company);
+  const bookSettings = await loadBookSettings(client, company);
   return (
     <>
-      <PageHeader title="事業所" back={{ href: "/settings", label: "設定" }} />
+      <PageHeader title="会社情報" back={{ href: "/settings", label: "設定" }} />
       <section className="rounded-card border border-border bg-surface px-5 py-5">
         {/* Remounted with the saved values after a save (normalized numbers show as stored). */}
         <CompanyForm
-          key={JSON.stringify(initial)}
           action={saveCompanyAction}
           initial={initial}
+          buildingName={invoicing ? (company?.invoiceBuildingName ?? "") : undefined}
           books={books}
           locked={fiscalYears.length > 0}
           allowFoundingEdit={
@@ -68,7 +92,7 @@ export async function AccountingCompanySettings() {
           }
           submitLabel="保存"
           showRegisteredOn
-          savedMessage="事業所を保存しました"
+          savedMessage="会社情報を保存しました"
         />
         {!books && current && (
           <div className="mt-5 border-t border-border pt-5">
@@ -79,19 +103,12 @@ export async function AccountingCompanySettings() {
             />
           </div>
         )}
-        <div className="mt-5 border-t border-border pt-5">
-          <InvoiceBuildingNameForm
-            key={company?.invoiceBuildingName}
-            initial={company?.invoiceBuildingName ?? null}
-          />
-        </div>
       </section>
       {books && company ? (
         <>
           {bookSettings?.localTax}
           <ElectronicBooksNoticeForm
             action={saveElectronicBooksNoticeAction}
-            key={`${company.electronicBooksNoticeFiledOn}-${company.electronicBooksNoticeOptedOut}`}
             filedOn={company.electronicBooksNoticeFiledOn}
             optedOut={company.electronicBooksNoticeOptedOut}
           />

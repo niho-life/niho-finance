@@ -53,7 +53,7 @@ export function IntegrationDetail({
       <PageHeader
         title={name}
         meta={isActive ? "利用中" : "停止中"}
-        back={{ href: "/settings/integrations", label: "連携" }}
+        back={{ href: "/settings/integrations", label: "外部連携" }}
         actions={<ActiveButton id={id} name={name} isActive={isActive} />}
       />
       <form

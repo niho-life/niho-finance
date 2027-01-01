@@ -143,7 +143,7 @@ function build(): Json {
         key: {
           type: "http",
           scheme: "bearer",
-          description: "設定 › 連携 で発行したキー。操作ごとに権限が要る",
+          description: "設定 › 外部連携 で発行したキー。操作ごとに権限が要る",
         },
       },
       parameters: {

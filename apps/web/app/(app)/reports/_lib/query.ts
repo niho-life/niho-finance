@@ -281,7 +281,21 @@ export function exportHref(
   )}`;
 }
 
-/** The same period with another preset (今月 / 今期 / 任意 keep the year and the segment). */
+/** The same period with another preset (今月 / 前月 / 今期 / 任意 keep the year and the segment). */
 export function withPreset(period: ReportPeriod, preset: ReportPeriod["preset"]): ReportPeriod {
   return { ...period, preset };
+}
+
+/**
+ * The general ledger's period for a drill-down: 今月 still shows every month of the year here
+ * (§4, §15), so the ledger opens on the year and its movement equals the row's 合計.
+ */
+export function ledgerPeriodOf(period: ReportPeriod): ReportPeriod {
+  if (period.preset !== "month") return period;
+  return {
+    ...period,
+    preset: "year",
+    from: period.fiscalYear.startDate,
+    to: period.fiscalYear.endDate,
+  };
 }

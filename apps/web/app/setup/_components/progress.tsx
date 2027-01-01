@@ -3,7 +3,7 @@ import Link from "next/link";
 import { isReachable, stepHref, wizardSteps, type WizardStep } from "../steps";
 
 /**
- * 1 事業所 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了. Steps that can be opened are links
+ * 1 会社情報 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了. Steps that can be opened are links
  * (going back shows what was saved); on phones only the step on screen is named.
  */
 export function SetupProgressBar({

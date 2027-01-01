@@ -23,6 +23,7 @@ vi.mock("@/lib/data", () => ({
     journalEntry: { count: () => 1 },
     expenseItem: { count: () => 1 },
   }),
+  loadNavigationFeatures: () => state.flags,
   loadCompanyFeatures: () => state.flags,
 }));
 vi.mock("@/lib/authz", async (original) => ({

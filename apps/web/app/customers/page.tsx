@@ -18,7 +18,7 @@ export default async function TasksPage({ searchParams }: Query) {
   return (
     <>
       <CustomerHeader current="tasks" context={context} />
-      <form className="mb-4 flex flex-wrap items-end gap-2" method="get">
+      <form key={assigneeId} className="mb-4 flex flex-wrap items-end gap-2" method="get">
         <HandlerField context={context} filter={assigneeId} />
         <Button type="submit" size="sm">
           絞り込む

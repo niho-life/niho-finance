@@ -58,9 +58,9 @@ export default async function InvoiceSettingsPage() {
               </h2>
               <Link
                 href="/settings/company"
-                className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
+                className="hit-target inline-block text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
               >
-                設定 › 事業所 で変更
+                設定 › 会社情報 で変更
               </Link>
             </div>
             {issuer ? (
@@ -76,7 +76,7 @@ export default async function InvoiceSettingsPage() {
               </dl>
             ) : (
               <p className="text-[13px] text-muted">
-                事業所がまだ登録されていません。設定 › 事業所 で登録してください
+                会社情報がまだ登録されていません。設定 › 会社情報 で登録してください
               </p>
             )}
           </section>

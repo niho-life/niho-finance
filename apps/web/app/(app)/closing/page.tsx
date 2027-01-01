@@ -37,6 +37,7 @@ import { InventorySheet } from "./_components/inventory-sheet";
 import { AccrualSheet, type AccrualAccountOption } from "./_components/accrual-sheet";
 import { CheckToggle } from "./_components/check-toggle";
 import { CloseYearButton } from "./_components/close-year-button";
+import { consumptionTaxHref } from "./statements/_lib/links";
 import { ConsumptionTaxSheet } from "./_components/consumption-tax-sheet";
 import { CorporateTaxForm } from "./_components/corporate-tax-form";
 import {
@@ -181,7 +182,13 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     const user = await currentUser();
     const canRecord =
       user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
-    return <MonthlyReview params={params} canRecord={canRecord} />;
+    return (
+      <MonthlyReview
+        canChangeClose={user.state !== "unregistered" && user.role === "owner"}
+        params={params}
+        canRecord={canRecord}
+      />
+    );
   }
   const query = closingQuerySchema.parse(params);
   const prisma = await db();
@@ -469,7 +476,13 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       case "consumption_tax":
         if (!tax.applicable) return {};
         return {
-          details: <ConsumptionTaxDetails tax={tax} readOnly={readOnly} />,
+          details: (
+            <ConsumptionTaxDetails
+              summaryHref={consumptionTaxHref(year.no)}
+              tax={tax}
+              readOnly={readOnly}
+            />
+          ),
           actions:
             mode === "closing" && !tax.posted ? (
               <ConsumptionTaxSheet
@@ -478,7 +491,11 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                 exclusive={tax.accountingMethod === "tax_exclusive"}
                 outputTax={formatYenDisplay(tax.outputTaxBalance)}
                 inputTax={formatYenDisplay(tax.inputTaxBalance)}
-                suggested={tax.suggestedPayable === 0n ? "" : formatYenInput(tax.suggestedPayable)}
+                summaryHref={consumptionTaxHref(year.no)}
+                suggestedFrom={tax.suggestedFrom}
+                suggested={
+                  tax.suggestedPayable === null ? "" : formatYenInput(tax.suggestedPayable)
+                }
               />
             ) : mode === "open" ? (
               <Waiting>{WAIT_FOR_START}</Waiting>

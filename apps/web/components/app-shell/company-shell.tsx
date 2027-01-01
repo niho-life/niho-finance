@@ -10,7 +10,7 @@ import { signInMethods } from "@/lib/sign-in/config";
 import type { CurrentUser } from "@/lib/authz";
 import { loadBranding } from "@/lib/branding";
 import { loadActions } from "@/lib/actions";
-import { loadCompanyFeatures } from "@/lib/data";
+import { loadNavigationFeatures } from "@/lib/data";
 import { loadShell } from "@/lib/shell";
 import type { AccountNavIdentity } from "./account-nav";
 import { ownNav } from "@/lib/own/access";
@@ -31,8 +31,17 @@ export async function CompanyShell({
   user: CurrentUser | undefined;
 }) {
   const { companyName, fiscalYearNo, today } = await loadShell();
-  const { customers, invoicing, payroll, attendance, paidLeave, books } =
-    await loadCompanyFeatures();
+  const {
+    customers,
+    invoicing,
+    payroll,
+    attendance,
+    paidLeave,
+    books,
+    payables,
+    expenseRequests,
+    openPayments,
+  } = await loadNavigationFeatures();
   const viewer = !user || user.state === "unregistered" || user.role === "viewer";
   const pendingCount = user && user.state !== "unregistered" ? (await loadActions(today)).total : 0;
   return (
@@ -44,6 +53,9 @@ export async function CompanyShell({
       features={{
         customers: customers && !!user && user.state !== "unregistered" && canHandleCustomers(user),
         invoicing,
+        payables,
+        expenseRequests,
+        openPayments,
         books,
         attendance: attendance && !viewer,
         paidLeave: paidLeave && !!companyAccount(user),

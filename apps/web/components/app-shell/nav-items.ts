@@ -71,7 +71,7 @@ export const MORE_GROUPS: readonly MoreGroup[] = nav
 export const MORE_SETTINGS_ITEM: MoreItem = {
   label: SETTINGS_NAV_ITEM.label,
   href: SETTINGS_NAV_ITEM.href,
-  summary: "事業所・会計期間・口座・取引先など",
+  summary: "会社情報・会計期間・口座・取引先など",
 };
 
 /** The items of what is in use, in their fixed order. */

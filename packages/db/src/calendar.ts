@@ -1100,7 +1100,7 @@ async function setCalendarItemCompleted(
     // A payroll payment is completed by registering it on the payroll screen, which posts the
     // entry (22 §7): completing or reopening it here would put the schedule and the ledger apart.
     if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY)
-      throw new SettingsError("提出日は 設定 › 事業所 から記録してください");
+      throw new SettingsError("提出日は 設定 › 会社情報 から記録してください");
     if (
       row.ruleKey === STATEMENTS_APPROVAL_KEY ||
       row.ruleKey === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY

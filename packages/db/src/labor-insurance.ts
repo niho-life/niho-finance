@@ -235,7 +235,7 @@ export function saveLaborInsuranceSettings(db: Db, input: unknown, actor: string
     await lockSettings(tx, "company");
     await lockSettings(tx, "initialLaborInsurance");
     const before = await getLaborInsuranceSettings(tx);
-    if (!before) throw new SettingsError("事業所を登録してください");
+    if (!before) throw new SettingsError("会社情報を登録してください");
     if (Object.entries(data).every(([key, value]) => before[key as keyof typeof data] === value))
       return;
     const after = await tx.company.update({

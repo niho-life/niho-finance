@@ -1,3 +1,4 @@
+import { assetReturn } from "./_lib/return";
 import {
   FIXED_ASSET_STATUS_LABELS,
   listFixedAssets,
@@ -43,11 +44,13 @@ function AssetRow({
   ledger,
   viewer,
   periodEnd,
+  suffix,
 }: {
   row: FixedAssetListRow;
   ledger?: FixedAssetLedgerRow;
   viewer: boolean;
   periodEnd?: string;
+  suffix: string;
 }) {
   const voided = row.status === "voided";
   const disposed =
@@ -66,7 +69,7 @@ function AssetRow({
           row.name
         ) : (
           <Link
-            href={`/closing/assets/${row.id}`}
+            href={`/closing/assets/${row.id}${suffix}`}
             className="font-semibold break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
           >
             {row.name}
@@ -114,6 +117,7 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
   const user = await currentUser();
   const viewer = user.state !== "unregistered" && user.role === "viewer";
   const query = await searchParams;
+  const { handover, suffix, back } = assetReturn(query.from);
   const schedule = query.view === "schedule";
   const prisma = await db();
   const showAll = query.scope === "all" || query.voided === "1";
@@ -137,12 +141,13 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
   );
   function href(view: "ledger" | "schedule", all = showAll) {
     const params = new URLSearchParams({ view });
+    if (handover) params.set("from", "handover");
     if (year) params.set("year", String(year.no));
     if (all) params.set("scope", "all");
     return `/closing/assets?${params}`;
   }
   const register = viewer ? null : (
-    <ButtonLink href="/closing/assets/new" variant="primary" size="sm">
+    <ButtonLink href={`/closing/assets/new${suffix}`} variant="primary" size="sm">
       固定資産を登録
     </ButtonLink>
   );
@@ -175,7 +180,9 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
             ? `第 ${year.no} 期（${formatDate(year.startDate)} 〜 ${formatDate(year.endDate)}）`
             : undefined
         }
-        back={viewer ? undefined : { href: "/closing?tab=year-end", label: "決算" }}
+        back={
+          handover ? back : viewer ? undefined : { href: "/closing?tab=year-end", label: "決算" }
+        }
         actions={
           <>
             {year ? (
@@ -203,7 +210,7 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
             {!viewer ? (
               <>
                 {returnLink}
-                <ButtonLink href="/closing/assets/import" variant="secondary" size="sm">
+                <ButtonLink href={`/closing/assets/import${suffix}`} variant="secondary" size="sm">
                   まとめて登録
                 </ButtonLink>
                 {register}
@@ -342,6 +349,7 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
               <AssetRow
                 key={row.id}
                 row={row}
+                suffix={suffix}
                 ledger={ledgerByAsset.get(row.id)}
                 periodEnd={year?.endDate}
                 viewer={viewer}

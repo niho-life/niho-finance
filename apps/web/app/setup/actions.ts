@@ -1,5 +1,6 @@
 "use server";
 import { features } from "@/features";
+import { navigation } from "@/features/destinations";
 import { toOpeningPreviewView, type OpeningPreviewView } from "@/lib/opening-view";
 
 import {
@@ -47,7 +48,7 @@ export async function startWithoutBooks(form: FormData): Promise<ActionResult> {
         throw new SettingsError("帳簿の設定を確認してください");
       const consumptionTax = form.get("consumptionTax");
       if (consumptionTax !== "general" && consumptionTax !== "exempt")
-        throw new SettingsError("消費税を選んでください", { field: "consumptionTax" });
+        throw new SettingsError("消費税の区分を選んでください", { field: "consumptionTax" });
       const today = todayInJapan();
       await createFirstFiscalYear(
         tx,
@@ -69,22 +70,30 @@ export async function startWithoutBooks(form: FormData): Promise<ActionResult> {
 const walletRowsSchema = z.array(z.record(z.string(), z.string())).max(20);
 
 /** Step 4: the wallets checked in the list, in one transaction. */
-export async function createWalletsAction(rows: unknown): Promise<ActionResult> {
+export async function createWalletsAction(rows: unknown, handover = false): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   const result = await attempt(async () =>
     createWallets(prisma(), walletRowsSchema.parse(rows) as WalletCreateInput[], await by()),
   );
   if (!result.ok) return result;
+  if (handover && features.some((feature) => feature.bookSetup)) {
+    revalidatePath("/", "layout");
+    redirect(navigation.books.handover);
+  }
   goTo((await booksEnabled(prisma())) ? "opening" : "complete");
 }
 
 /** 「あとで」 on Step 4 or 5 (done later from the settings or the home). */
-export async function skipWalletsAction(): Promise<ActionResult> {
+export async function skipWalletsAction(handover = false): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   const result = await attempt(async () => skipSetupStep(prisma(), "wallets", await by()));
   if (!result.ok) return result;
+  if (handover && features.some((feature) => feature.bookSetup)) {
+    revalidatePath("/", "layout");
+    redirect(navigation.books.handover);
+  }
   goTo((await booksEnabled(prisma())) ? "opening" : "complete");
 }
 
@@ -133,9 +142,25 @@ export async function bootstrapStandardDataAction(): Promise<ActionResult> {
 export async function skipOpeningAction(): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  return skipOpening(false);
+}
+
+export async function handoverOpeningAction(): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return skipOpening(true);
+}
+
+async function skipOpening(handover: boolean): Promise<ActionResult> {
   if (!(await booksEnabled(prisma()))) goTo("wallets");
   const result = await attempt(async () => skipSetupStep(prisma(), "opening", await by()));
   if (!result.ok) return result;
+  if (handover) {
+    const progress = result.data;
+    revalidatePath("/", "layout");
+    if (progress.current === "complete") redirect(navigation.books.handover);
+    redirect(`${stepHref(progress.current)}&handover=1`);
+  }
   goTo("complete");
 }
 

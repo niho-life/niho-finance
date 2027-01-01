@@ -558,7 +558,7 @@ export function ActionList({
                                 row,
                               })
                             }
-                            className={`${TAG} border-border-2 text-muted hover:text-text ${source === "rule" || draft.edited ? "" : "border-dashed"}`}
+                            className={`hit-target ${TAG} border-border-2 text-muted hover:text-text ${source === "rule" || draft.edited ? "" : "border-dashed"}`}
                           >
                             {name}
                           </button>

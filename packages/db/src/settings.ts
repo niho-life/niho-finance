@@ -13,7 +13,7 @@ import {
   type FiscalYearSettings,
 } from "./settings-read";
 /**
- * Settings repository (10-settings-and-setup §4, §5): 事業所・会計期間・勘定科目・補助科目・税区分・
+ * Settings repository (10-settings-and-setup §4, §5): 会社情報・会計期間・勘定科目・補助科目・税区分・
  * 口座・取引先・セグメント・タグ. Every write is validated with the schemas in `schemas.ts`, runs in
  * one transaction and appends to the audit log. Nothing is deleted: rows are deactivated instead.
  */
@@ -109,7 +109,7 @@ function rethrowUnique(error: unknown, message: string, field: string): never {
 }
 
 // ---------------------------------------------------------------------------
-// Company (事業所)
+// Company (会社情報)
 // ---------------------------------------------------------------------------
 
 export async function saveLocalTax(db: Db, input: unknown, options: WriteOptions) {
@@ -241,7 +241,7 @@ export async function createFirstFiscalYear(
       startDate: data.carryOver?.startDate ?? company.foundedOn,
       endDate: data.endDate,
     };
-    assertFiscalYearPeriod(period, company.fiscalYearEndMonth, " 設定 › 事業所 で変えます");
+    assertFiscalYearPeriod(period, company.fiscalYearEndMonth, " 設定 › 会社情報 で変えます");
     const row = await tx.fiscalYear.create({
       data: {
         id: newId(),
