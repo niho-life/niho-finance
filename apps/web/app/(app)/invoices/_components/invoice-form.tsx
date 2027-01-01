@@ -7,14 +7,11 @@ import type {
   InvoiceRef,
 } from "@niho-finance/db";
 import {
-  defaultDueDate,
   displayDate,
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
   invoiceChecklist,
   isCalendarDate,
-  parseQuantity,
-  parseUnitPrice,
   RECIPIENT_CONTACT_NAME_MAX,
   type CalendarDate,
   type InvoiceDocType,
@@ -29,8 +26,14 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { recipientAddressee } from "@/lib/recipient-addressee";
+import { suggestedDueDate } from "../_lib/suggested-due-date";
 import { draftDocument, type DraftDocumentInput } from "../_lib/draft-document";
-import { defaultRevenueAccountId, defaultSegmentId, draftLineTotals } from "../_lib/line-totals";
+import {
+  lineAmountErrors,
+  defaultRevenueAccountId,
+  defaultSegmentId,
+  draftLineTotals,
+} from "../_lib/line-totals";
 import {
   createInvoiceDraftAction,
   createQuoteRevisionDraftAction,
@@ -38,8 +41,8 @@ import {
   updateInvoiceDraftAction,
 } from "../actions";
 import { InvoiceLivePreview } from "./invoice-live-preview";
-import { InvoiceRecipientPicker } from "./recipient-picker";
-import type { CreatedInvoicePartner } from "../actions";
+import { PartnerPicker } from "@/components/partners/partner-picker";
+
 import { detailHref } from "./list-query";
 import { useDraftNavigation } from "@/lib/use-draft-navigation";
 import {
@@ -140,7 +143,7 @@ export function InvoiceForm({
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
   const [dirty, setDirty] = useState(false);
-  const [newPartners, setNewPartners] = useState<CreatedInvoicePartner[]>([]);
+  const [newPartners, setNewPartners] = useState<InvoiceFormOptions["partners"]>([]);
   const [previewOnly, setPreviewOnly] = useState(false);
   const [showAccounting, setShowAccounting] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -170,7 +173,7 @@ export function InvoiceForm({
             dueDay: company.billingDueDay,
           }
         : null);
-    return isCalendarDate(date) ? (defaultDueDate(docType, date, terms) ?? "") : "";
+    return suggestedDueDate(docType, issueDate, date, terms);
   }
   const defaultAccount = (partnerId: string) => defaultRevenueAccountId(options, partnerId);
   const defaultSegment = (accountId: string, partnerId: string) =>
@@ -388,10 +391,9 @@ export function InvoiceForm({
     const key = `lines.${index}`;
     if (!line.name.trim()) reviewErrors[`${key}.name`] = "品名を入力してください";
     if (line.kind === "text") return;
-    if (parseQuantity(line.quantity) === null)
-      reviewErrors[`${key}.quantity`] = "数量を確認してください（0 より大きく、小数 2 桁まで）";
-    if (parseUnitPrice(line.unitPrice) === null)
-      reviewErrors[`${key}.unitPrice`] = "単価は小数 2 桁までで入力してください";
+    const errors = lineAmountErrors(line.quantity, line.unitPrice);
+    if (errors.quantity) reviewErrors[`${key}.quantity`] = errors.quantity;
+    if (errors.unitPrice) reviewErrors[`${key}.unitPrice`] = errors.unitPrice;
   });
   if (isInvoice && !draft.lines.some((line) => line.kind === "amount")) {
     reviewErrors.lines = "請求書の発行には金額のある行を 1 行以上入れてください";
@@ -552,7 +554,7 @@ export function InvoiceForm({
               required
               error={fieldError("partnerId")}
             >
-              <InvoiceRecipientPicker
+              <PartnerPicker
                 allowCreate={docType !== "purchase_order" && docType !== "payment_notice"}
                 id={field("partner")}
                 partners={partnerOptions}

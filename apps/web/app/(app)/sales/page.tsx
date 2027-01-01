@@ -20,7 +20,6 @@ import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
 import {
-  DEFAULT_SALES_QUEUE,
   LEGACY_INVOICE_STATES,
   parseSalesQuery,
   salesHref,
@@ -168,13 +167,14 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const label = SALES_TYPES.find(([key]) => key === type)?.[1] ?? "書類";
   const hasRows = Boolean(documents?.rows.length || scheduledRows.length);
   const counts: Partial<Record<SalesQuery["queue"], number>> = documents?.counts ?? recurringCounts;
+  const otherQueues = SALES_QUEUES[type].filter(([key]) => key !== queue && (counts[key] ?? 0) > 0);
+  const queueName = SALES_QUEUES[type].find(([key]) => key === queue)?.[1];
   const narrow =
     q ||
     partner ||
     query.status ||
     (salesQueueUsesPeriod(queue) && period === "month") ||
-    (salesQueueUsesPeriod(queue) && period === "previous") ||
-    queue !== DEFAULT_SALES_QUEUE[type];
+    (salesQueueUsesPeriod(queue) && period === "previous");
 
   return (
     <>
@@ -286,8 +286,22 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           {type === "invoice" && (queue === "receivable" || queue === "overdue") ? (
             <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               <span>
-                {queue === "overdue" ? "期日超過の未入金" : "入金待ちの合計"}{" "}
-                <strong className="num">{formatYenDisplay(documents?.queueAmount ?? 0n)} 円</strong>
+                未入金の合計{" "}
+                <strong className="num">
+                  {formatYenDisplay(documents?.unpaidAmount ?? 0n)} 円
+                </strong>
+                {documents && documents.overdueAmount > 0n ? (
+                  <>
+                    （
+                    <Link
+                      className="font-bold underline"
+                      href={salesHref({ type, queue: "overdue", period, q, partner })}
+                    >
+                      期日超過 {formatYenDisplay(documents.overdueAmount)} 円
+                    </Link>
+                    ）
+                  </>
+                ) : null}
               </span>
               {books ? (
                 <ButtonLink href={salesHref({ ...query, tab: "statements", page: 1 })} size="sm">
@@ -303,7 +317,11 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                 </Link>
               ) : null}
               {books ? (
-                <ButtonLink href="/record?type=income&from=sales" size="sm" variant="ghost">
+                <ButtonLink
+                  href="/record?type=income&timing=later&from=sales"
+                  size="sm"
+                  variant="ghost"
+                >
                   入金予定を記録
                 </ButtonLink>
               ) : null}
@@ -338,9 +356,25 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             </>
           ) : (
             <EmptyState
-              title={narrow ? "条件に合う書類がありません" : `${label}がありません`}
+              title={
+                narrow
+                  ? "条件に合う書類がありません"
+                  : `${otherQueues.length && queueName ? queueName + "の" : ""}${label}がありません`
+              }
               action={
-                !narrow && type !== "receipt" ? (
+                !narrow && otherQueues.length ? (
+                  <div className="flex flex-wrap gap-2">
+                    {otherQueues.map(([key, name]) => (
+                      <ButtonLink
+                        key={key}
+                        size="sm"
+                        href={salesHref({ type, queue: key, period, q, partner })}
+                      >
+                        {name} {counts[key]}
+                      </ButtonLink>
+                    ))}
+                  </div>
+                ) : !narrow && type !== "receipt" ? (
                   <ButtonLink
                     href={
                       type === "recurring"

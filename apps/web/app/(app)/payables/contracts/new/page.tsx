@@ -1,6 +1,6 @@
-import { getServiceContract, todayInJapan } from "@niho-finance/db";
+import { getServiceContract, recentFeeKinds, todayInJapan } from "@niho-finance/db";
 import { addDays } from "@niho-finance/ledger";
-import { ButtonLink } from "@/components/ui/button";
+
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -25,12 +25,17 @@ export default async function NewContractPage({
         paymentDueMonths: true,
         paymentDueDay: true,
         withholdingKind: true,
+        isIndividual: true,
       },
       orderBy: { name: "asc" },
     }),
     contractEvidence(prisma),
     typeof renew === "string" ? getServiceContract(prisma, renew) : null,
   ]);
+  const recent = await recentFeeKinds(
+    prisma,
+    partners.map((p) => p.id),
+  );
   const renewal =
     previous && !previous.cancelledAt
       ? {
@@ -57,25 +62,21 @@ export default async function NewContractPage({
         title={renewal ? "契約の更新" : "業務委託の契約登録"}
         back={{ href: "/payables/contracts", label: "業務委託の契約" }}
       />
-      {documents.length ? (
-        <NewContractForm
-          today={todayInJapan()}
-          partners={partners.map((partner) => ({
-            id: partner.id,
-            label: partner.name,
-            closingDay: partner.paymentClosingDay ?? 31,
-            dueMonths: partner.paymentDueMonths ?? 1,
-            dueDay: partner.paymentDueDay ?? 31,
-            withholdingKind: partner.withholdingKind,
-          }))}
-          documents={documents}
-          renewal={renewal}
-        />
-      ) : (
-        <ButtonLink href="/documents" variant="secondary">
-          契約書の証憑を追加する
-        </ButtonLink>
-      )}
+
+      <NewContractForm
+        today={todayInJapan()}
+        partners={partners.map((partner) => ({
+          id: partner.id,
+          label: partner.name,
+          closingDay: partner.paymentClosingDay ?? 31,
+          dueMonths: partner.paymentDueMonths ?? 1,
+          dueDay: partner.paymentDueDay ?? 31,
+          withholdingKind: partner.withholdingKind ?? recent.get(partner.id) ?? "unknown",
+          isIndividual: partner.isIndividual,
+        }))}
+        documents={documents}
+        renewal={renewal}
+      />
     </>
   );
 }

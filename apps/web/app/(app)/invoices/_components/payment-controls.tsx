@@ -2,6 +2,7 @@
 
 import { useBooks } from "@/components/app-shell/books-context";
 import {
+  SUGGESTED_FEE_LIMIT,
   displayDate,
   invoicePaymentStart,
   formatYen,
@@ -57,12 +58,18 @@ interface PaymentDraft {
   walletId: string;
   amount: string;
   feeChecked: boolean;
+  feeEdited?: boolean;
+}
+
+export function suggestedFee(balance: bigint, amount: bigint | null) {
+  const difference = amount && amount > 0n ? balance - amount : 0n;
+  return difference > 0n && difference <= SUGGESTED_FEE_LIMIT;
 }
 
 function startingDraft(model: PaymentSheetModel): PaymentDraft {
   const candidate = model.candidates.find((item) => {
     const difference = BigInt(item.difference);
-    return difference >= -1100n && difference <= 1100n;
+    return difference >= -SUGGESTED_FEE_LIMIT && difference <= SUGGESTED_FEE_LIMIT;
   });
   if (candidate) {
     const difference = BigInt(candidate.difference);
@@ -71,7 +78,7 @@ function startingDraft(model: PaymentSheetModel): PaymentDraft {
       paidOn: candidate.txnDate,
       walletId: candidate.walletId,
       amount: formatYen(BigInt(candidate.amount)),
-      feeChecked: difference > 0n && difference <= 1100n,
+      feeChecked: difference > 0n && difference <= SUGGESTED_FEE_LIMIT,
     };
   }
   const wallet = model.wallets.find((item) => item.isBank) ?? model.wallets[0];
@@ -129,7 +136,9 @@ export function RecordPaymentButton({
             paidOn: candidate.txnDate,
             walletId: candidate.walletId,
             amount: formatYen(BigInt(candidate.amount)),
-            feeChecked: BigInt(candidate.difference) > 0n && BigInt(candidate.difference) <= 1100n,
+            feeChecked:
+              BigInt(candidate.difference) > 0n &&
+              BigInt(candidate.difference) <= SUGGESTED_FEE_LIMIT,
           }
         : { ...draft, source: MANUAL },
     );
@@ -314,7 +323,15 @@ export function RecordPaymentButton({
               id={`${id}-amount`}
               value={draft.amount}
               readOnly={fromStatement}
-              onValueChange={(text) => setDraft({ ...draft, amount: text })}
+              onValueChange={(text) => {
+                const next = parseYenInput(text);
+
+                setDraft({
+                  ...draft,
+                  amount: text,
+                  feeChecked: draft.feeEdited ? draft.feeChecked : suggestedFee(balance, next),
+                });
+              }}
             />
           </FormField>
 
@@ -325,7 +342,7 @@ export function RecordPaymentButton({
                 label={`差額 ${formatYenDisplay(difference)} 円を振込手数料にする`}
                 checked={feeOn}
                 onChange={(event) =>
-                  setDraft({ ...draft, feeChecked: event.currentTarget.checked })
+                  setDraft({ ...draft, feeEdited: true, feeChecked: event.currentTarget.checked })
                 }
               />
               <p className="text-[12px] text-muted">

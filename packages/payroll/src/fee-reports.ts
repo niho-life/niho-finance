@@ -1,4 +1,9 @@
-import { INPUT_TAX_ACCOUNT_CODE, type CalendarDate, type Money } from "@niho-finance/ledger";
+import {
+  FEE_ACCOUNT_CODES,
+  INPUT_TAX_ACCOUNT_CODE,
+  type CalendarDate,
+  type Money,
+} from "@niho-finance/ledger";
 import type { StatementPayer } from "./statements";
 import { digitsOnly, toFullWidth, toHalfWidth, warekiYear2 } from "./statements-csv";
 
@@ -10,8 +15,7 @@ import { digitsOnly, toFullWidth, toHalfWidth, warekiYear2 } from "./statements-
  * lines, the category (区分) is chosen on the report screen and never stored.
  */
 
-/** The accounts whose lines are the payments (標準の勘定科目). */
-export const FEE_ACCOUNT_CODES = ["5410", "5110"] as const;
+export { FEE_ACCOUNT_CODES } from "@niho-finance/ledger";
 export type FeeAccountCode = (typeof FEE_ACCOUNT_CODES)[number];
 
 /** The 預り金 of the withholding (源泉所得税). */

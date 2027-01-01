@@ -100,6 +100,8 @@ export const expenses: Feature = {
           submittedAt: true,
           createdAt: true,
           claimant: { select: { name: true } },
+          partner: { select: { name: true } },
+          document: { select: { partnerName: true } },
         },
       });
       for (const request of requests)
@@ -109,7 +111,7 @@ export const expenses: Feature = {
           category: "payment",
           date: todayInJapan(request.submittedAt ?? request.createdAt),
           title: request.description,
-          partner: request.claimant.name,
+          partner: request.partner?.name ?? request.document.partnerName ?? request.claimant.name,
           amount: request.amount,
           status: "承認待ち",
           label: "支払依頼を開く",

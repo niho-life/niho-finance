@@ -1,6 +1,7 @@
 import {
   canResolveInvoiceMailAttempt,
   getInvoiceDetail,
+  lastPartnerMail,
   activeDocumentMailSchedule,
   readDocumentMailSchedule,
   listDocumentPresets,
@@ -143,12 +144,20 @@ ${detail.issuer.name}`,
     }
   } else if (ids.length) {
     const today = todayInJapan();
+    const selected = await prisma.invoice.findMany({
+      where: { id: { in: ids } },
+      select: { partnerId: true },
+    });
+    const partnerMail = await lastPartnerMail(
+      prisma,
+      selected.map((p) => p.partnerId),
+    );
     // Keep concurrent detail reads within the connection pool on the largest permitted selection.
     for (let index = 0; index < ids.length; index += 5) {
       const details = await Promise.all(
         ids.slice(index, index + 5).map(async (id) => ({
           id,
-          detail: await getInvoiceDetail(prisma, id, { today }),
+          detail: await getInvoiceDetail(prisma, id, { today, partnerMail }),
         })),
       );
       for (const { id, detail } of details) {

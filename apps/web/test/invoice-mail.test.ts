@@ -47,6 +47,17 @@ function source(overrides: Partial<InvoiceMailSource> = {}): InvoiceMailSource {
 }
 
 describe("the default mail of a document", () => {
+  it("prefers the invoice address, then the previous destination and finally the partner history", () => {
+    const invoice = source({
+      sentTo: "previous@example.com",
+      lastPartnerSentTo: "other@example.com",
+    });
+    expect(buildInvoiceMailDraft(invoice).to).toBe("billing@example.com");
+    invoice.recipient.email = null;
+    expect(buildInvoiceMailDraft(invoice).to).toBe("previous@example.com");
+    invoice.sentTo = null;
+    expect(buildInvoiceMailDraft(invoice).to).toBe("other@example.com");
+  });
   it("writes a business letter with the amount, the due date and the 振込先", () => {
     const draft = buildInvoiceMailDraft(source());
     expect(draft.to).toBe("billing@example.com");

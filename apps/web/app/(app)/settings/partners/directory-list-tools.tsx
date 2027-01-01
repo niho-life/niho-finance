@@ -54,6 +54,14 @@ function PartnerCreateSheet({ close }: { close: () => void }) {
           </select>
         </label>
         <label className="grid gap-1 text-sm font-bold">
+          法人・個人
+          <select name="isIndividual" className="control w-full">
+            <option value="">未確認</option>
+            <option value="corporate">法人</option>
+            <option value="individual">個人</option>
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-bold">
           登録番号（任意）
           <input name="invoiceRegistrationNumber" className="control w-full" maxLength={20} />
         </label>

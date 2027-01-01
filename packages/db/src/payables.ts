@@ -100,6 +100,8 @@ import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import { getPayrollSettings } from "./payroll-settings-read";
 import {
   feeKind,
+  confirmPartnerType,
+  recentFeeKinds,
   feePayeeHeadcount,
   feeWithheldForPayment,
   feeWithholdingAccount,
@@ -393,6 +395,7 @@ export interface PayableFormPartner {
   isActive: boolean;
   isIndividual: boolean | null;
   withholdingKind: ReturnType<typeof feeKind>;
+  recentFeeKind?: "unknown" | "none" | ReturnType<typeof feeKind>;
 }
 
 export interface PayableFormAccount {
@@ -1613,6 +1616,10 @@ export async function loadPayableFormOptions(
     },
     orderBy: [{ nameKana: { sort: "asc", nulls: "last" } }, { name: "asc" }],
   });
+  const recent = await recentFeeKinds(
+    db,
+    partnerRows.map((p) => p.id),
+  );
   const partners = partnerRows.map((partner): PayableFormPartner => ({
     id: partner.id,
     name: partner.name,
@@ -1625,6 +1632,7 @@ export async function loadPayableFormOptions(
     isActive: partner.isActive,
     isIndividual: partner.isIndividual,
     withholdingKind: feeKind(partner.withholdingKind),
+    recentFeeKind: recent.get(partner.id) ?? null,
   }));
 
   const walletRows = await db.wallet.findMany({
@@ -2114,6 +2122,7 @@ export async function registerPayable(
     if (problem) throw new SettingsError(problem, { field: "documentId" });
     await lockAvailableEvidence(tx, document.id);
 
+    if (data.isIndividual !== undefined) await lockSettings(tx, "partners");
     const partner = await tx.partner.findUnique({ where: { id: data.partnerId } });
     if (!partner) {
       throw new SettingsError("取引先が見つかりません。画面を読み込み直してください", {
@@ -2126,6 +2135,7 @@ export async function registerPayable(
         { field: "partnerId" },
       );
     }
+    await confirmPartnerType(tx, partner, data.isIndividual, options.actor);
     const invoiceNumber = normalizeEvidenceNumber(
       data.externalNumber ??
         options.invoiceNumber ??

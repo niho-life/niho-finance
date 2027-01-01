@@ -181,6 +181,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     copy: copyParam,
     actionReturn: actionReturnParam,
     from,
+    timing,
     queue: queueParam,
   } = await searchParams;
   const origin = actionReturn(actionReturnParam);
@@ -563,6 +564,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           initial={initial}
           linkDocument={linkDocument}
           completedHref={origin?.completed}
+          initialTiming={timing === "later" ? "later" : "settled"}
         />
       )}
     </>

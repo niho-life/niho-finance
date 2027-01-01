@@ -7,6 +7,7 @@ import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { transferReturn } from "@/lib/transfer-return";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { requireSetupReady } from "@/lib/shell";
 import { authorize } from "@/lib/authz";
@@ -26,11 +27,16 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * 取引先の詳細 (14-reports §15.5): the partner's settings (read-only; edited in the list) and the
  * year containing today: 収益 ・ 費用 ・ 未入金 ・ 未払, each leading to 集計 or the general ledger.
  */
-export default async function PartnerDetailPage({ params }: PageProps<"/settings/partners/[id]">) {
+export default async function PartnerDetailPage({
+  params,
+  searchParams,
+}: PageProps<"/settings/partners/[id]">) {
   await authorize("accountant", { registerFirstOwner: false });
   await requireSetupReady();
   const { id } = await params;
   const prisma = await db();
+  const { from } = await searchParams;
+  const back = transferReturn(from);
   const [partner, directory] = await Promise.all([
     getPartner(prisma, id),
     getPartnerDirectory(prisma, id),
@@ -58,7 +64,9 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
       <PageHeader
         title={partner.name}
         meta={`${PARTNER_KIND_LABELS[partner.kind]}${partner.isActive ? "" : " · 無効"}`}
-        back={{ href: "/settings/partners", label: "取引先" }}
+        back={
+          back ? { href: back, label: "支払" } : { href: "/settings/partners", label: "取引先" }
+        }
         actions={
           books ? (
             <ButtonLink href={`/entries?partner=${partner.id}`} variant="secondary" size="sm">
@@ -68,7 +76,7 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
         }
       />
 
-      <PartnerDirectoryFields id={id} data={directory} />
+      <PartnerDirectoryFields id={id} data={directory} back={back} />
       {details?.before}
       <section aria-labelledby="partner-settings" className="mb-6">
         <h2 id="partner-settings" className="sr-only">

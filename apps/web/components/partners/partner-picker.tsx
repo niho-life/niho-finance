@@ -1,14 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import type { CreatedInvoicePartner } from "../actions";
-import { createInvoicePartnerAction } from "../actions";
+import { createPickerPartnerAction } from "./actions";
 import { Input } from "@/components/ui/form";
-import type { InvoiceFormOptions } from "@niho-finance/db";
+type Recipient = { id: string; name: string; isActive: boolean };
+type CreatedPartner = Extract<
+  Awaited<ReturnType<typeof createPickerPartnerAction>>,
+  { ok: true }
+>["data"];
 
-type Recipient = InvoiceFormOptions["partners"][number];
-
-export function InvoiceRecipientPicker({
+export function PartnerPicker({
   id,
   partners,
   selectedId,
@@ -17,6 +18,9 @@ export function InvoiceRecipientPicker({
   onSelect,
   onCreated,
   allowCreate = true,
+  kind = "customer",
+  freeName,
+  onNameChange,
 }: {
   id: string;
   partners: readonly Recipient[];
@@ -24,12 +28,15 @@ export function InvoiceRecipientPicker({
   disabled?: boolean;
   invalid?: boolean;
   onSelect: (partnerId: string) => void;
-  onCreated: (partner: CreatedInvoicePartner) => void;
+  onCreated: (partner: CreatedPartner) => void;
   allowCreate?: boolean;
+  kind?: "customer" | "vendor";
+  freeName?: string;
+  onNameChange?: (name: string) => void;
 }) {
   const selected = partners.find((partner) => partner.id === selectedId);
   const [query, setQuery] = useState(() =>
-    selected ? `${selected.name}${selected.isActive ? "" : "（無効）"}` : "",
+    selected ? `${selected.name}${selected.isActive ? "" : "（無効）"}` : (freeName ?? ""),
   );
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -53,6 +60,7 @@ export function InvoiceRecipientPicker({
   function choose(partner: Recipient) {
     if (!partner.isActive) return;
     setQuery(partner.name);
+    onNameChange?.(partner.name);
     setOpen(false);
     setCreateError(null);
     onSelect(partner.id);
@@ -62,7 +70,7 @@ export function InvoiceRecipientPicker({
     if (!canCreate || creating) return;
     setCreating(true);
     setCreateError(null);
-    const result = await createInvoicePartnerAction(query.trim());
+    const result = await createPickerPartnerAction(query.trim(), kind);
     setCreating(false);
     if (!result.ok) {
       setCreateError(result.error);
@@ -117,6 +125,7 @@ export function InvoiceRecipientPicker({
         onChange={(event) => {
           const next = event.currentTarget.value;
           setQuery(next);
+          onNameChange?.(next);
           setOpen(true);
           setActiveIndex(0);
           setCreateError(null);
@@ -152,11 +161,13 @@ export function InvoiceRecipientPicker({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void create()}
               >
-                {creating ? "追加中…" : `「${query.trim()}」を顧客に追加`}
+                {creating
+                  ? "追加中…"
+                  : `「${query.trim()}」を${kind === "customer" ? "顧客" : "仕入先"}に追加`}
               </li>
             ) : null}
           </ul>
-          {normalizedQuery && matches.length === 0 && !canCreate ? (
+          {allowCreate && normalizedQuery && matches.length === 0 && !canCreate ? (
             <p role="status" className="px-2.5 py-2 text-[12px] text-muted">
               同名の取引先は無効
             </p>

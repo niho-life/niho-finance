@@ -108,7 +108,9 @@ export function Uploader({
   compact = false,
   home = false,
   stay = false,
+  kind,
   onSaved,
+  onDiscarded,
   actions,
 }: {
   link?: { kind: DocumentLinkKind; id: string };
@@ -116,8 +118,10 @@ export function Uploader({
   /** PC ホームの「証憑をドロップ」。クリックとドラッグドロップで同じ保存処理を使う。 */
   home?: boolean;
   stay?: boolean;
+  kind?: "contract";
   emailOriginalId?: string;
   onSaved?: (outcome: UploadOutcome) => void;
+  onDiscarded?: (id: string) => void;
   actions?: ReactNode;
 }) {
   const router = useRouter();
@@ -149,6 +153,7 @@ export function Uploader({
 
     const results = await uploadDocuments(files, {
       source,
+      kind,
       link: link ?? null,
       emailOriginalId: emailOriginalId ?? null,
       onState: (index, state) => update(index, { phase: state }),
@@ -415,9 +420,10 @@ export function Uploader({
       {stay ? (
         <DepositedEvidence
           files={deposited}
-          onDiscarded={(id) =>
-            setDeposited((previous) => previous.filter((file) => file.id !== id))
-          }
+          onDiscarded={(id) => {
+            setDeposited((previous) => previous.filter((file) => file.id !== id));
+            onDiscarded?.(id);
+          }}
         />
       ) : null}
       {progress}
