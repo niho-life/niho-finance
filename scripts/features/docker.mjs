@@ -575,6 +575,7 @@ try {
     compose("down", "--volumes", "--remove-orphans", "--rmi", "local");
   } finally {
     command(["buildx", "rm", project]);
-    if (tags.length) command(["image", "rm", ...tags]);
+    // compose down may already have removed the image in use.
+    if (tags.length) command(["image", "rm", "--force", ...tags]);
   }
 }
