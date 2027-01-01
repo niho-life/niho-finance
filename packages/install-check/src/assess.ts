@@ -111,8 +111,8 @@ function docker({ docker, composeMajor }: ServerReport): Decision {
   }
 }
 
-/** Provisional until attendance is measured (28 §3.2). A "2 GB" server reports about 1,900 MiB. */
-const MIN_MEMORY_MIB = 1800;
+/** Attendance alone, measured with the image built on the same server (28 §3.2). A "4 GB" server reports about 3,900 MiB. */
+const MIN_MEMORY_MIB = 3700;
 const MIN_FREE_DISK_MIB = 10 * 1024;
 
 function capacity(
@@ -160,7 +160,7 @@ function serverFindings(report: ServerReport, signIn: Answers["signIn"]): Findin
           ),
     ),
     finding("docker", "Docker", docker(report)),
-    finding("memoryMiB", "メモリ", capacity(report.memoryMiB, "メモリ", 2, MIN_MEMORY_MIB)),
+    finding("memoryMiB", "メモリ", capacity(report.memoryMiB, "メモリ", 4, MIN_MEMORY_MIB)),
     finding(
       "freeDiskMiB",
       "空き容量",
