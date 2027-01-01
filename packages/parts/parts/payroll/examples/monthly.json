@@ -1,0 +1,25 @@
+{
+  "insurance": {
+    "kenpoPrefecture": "14"
+  },
+  "paymentDate": "2026-07-25",
+  "premiumMonth": "2026-06",
+  "worker": "employee",
+  "taxablePay": 300000,
+  "nonTaxablePay": 12000,
+  "standardRemuneration": {
+    "health": 320000,
+    "pension": 320000
+  },
+  "coverage": {
+    "health": true,
+    "care": false,
+    "pension": true,
+    "employment": true
+  },
+  "taxColumn": {
+    "column": "kou",
+    "dependents": 1
+  },
+  "residentTax": 14200
+}

@@ -1,0 +1,35 @@
+{
+  "part": "payroll",
+  "version": "1.0.0",
+  "operation": "office-insurance",
+  "result": {
+    "health": {
+      "full": 80737,
+      "employee": 40368,
+      "employer": 40369
+    },
+    "pension": {
+      "full": 133590,
+      "employee": 66795,
+      "employer": 66795
+    },
+    "childContribution": 2628,
+    "employeeTotal": 107163,
+    "employerTotal": 109792,
+    "total": 216955
+  },
+  "basis": [
+    {
+      "id": "kyokai-kenpo-kanagawa-2026",
+      "title": "協会けんぽ 神奈川支部 保険料額表（令和8年3月分から）",
+      "from": "2026-03",
+      "to": "2027-02"
+    },
+    {
+      "id": "pension-2020",
+      "title": "厚生年金保険の保険料率・標準報酬月額等級表（令和2年9月分から）",
+      "from": "2020-09",
+      "to": "2027-08"
+    }
+  ]
+}
