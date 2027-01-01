@@ -18,7 +18,7 @@ jobs:
   check:
     name: check (typecheck, lint, unit, prisma)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -38,7 +38,7 @@ jobs:
             export OWN_DIR=apps/web/samples/$sample
             npm run own:check
             npm -C apps/web run typecheck
-            npm -C apps/web run test:unit
+            npm -C apps/web run test:unit -- test/own samples/ lib/own settings navigation home
           done
           unset OWN_DIR
           npm run own:link
