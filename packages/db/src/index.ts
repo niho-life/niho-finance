@@ -1465,6 +1465,9 @@ export * from "./statement-mail";
 
 export * from "./integrations";
 export * from "./webhooks";
+export { readOwnSnapshot } from "./own-backup";
+export { ownTarget } from "./own-target";
+export { syncOwnChanges } from "./own-changes";
 export * from "./integration-requests";
 export * from "./external-references";
 export { payrollEntryWhere } from "./payroll-privacy";

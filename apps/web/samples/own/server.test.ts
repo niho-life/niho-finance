@@ -1,4 +1,4 @@
-import { type Finance } from "#finance/server";
+import { defineOwn, type Finance } from "#finance/server";
 import { expect, test } from "vitest";
 import own from "./server";
 
@@ -25,4 +25,20 @@ test("取引先を確認して訪問を登録し、一覧に出す", async () =>
   expect(result).toEqual({ id: "visit-1" });
   expect(visits).toEqual({ items: [{ id: "visit-1" }] });
   expect(calls).toEqual(["partners.get", "INSERT", "SELECT"]);
+});
+
+test("処理に許可した操作と項目の型", () => {
+  const declaration = defineOwn({
+    changes: {
+      "invoice.paid": {
+        allow: ["invoices.get"],
+        run: async (finance) => {
+          await finance.call("invoices.get", { id: "i" });
+          // @ts-expect-error Outside allow.
+          await finance.call("partners.get", { id: "p" });
+        },
+      },
+    },
+  });
+  expect(declaration.changes["invoice.paid"]?.allow).toEqual(["invoices.get"]);
 });

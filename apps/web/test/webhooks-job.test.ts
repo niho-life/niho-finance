@@ -8,6 +8,8 @@ const db = vi.hoisted(() => ({
   deliverWebhook: vi.fn(),
 }));
 vi.mock("@niho-finance/db", () => db);
+const ownSend = vi.hoisted(() => vi.fn());
+vi.mock("@/.own/runtime", () => ({ sender: () => ownSend }));
 const context = () => ({
   prisma: {} as JobContext["prisma"],
   today: "2027-01-01" as const,
@@ -71,5 +73,19 @@ it("50 秒の直前に取った行も送信し、50 秒以降は新しく取ら�
     start.prisma,
     { endpointId: "a" },
     expect.any(Function),
+  );
+});
+
+it("会社専用の送り先だけに専用の処理を渡す", async () => {
+  db.queueWebhooks.mockResolvedValue(true);
+  db.claimWebhook.mockResolvedValueOnce({ endpointId: "own" });
+  db.deliverWebhook.mockResolvedValue("done");
+  const start = context();
+  expect(await webhooksJob(start)).toEqual({ sent: 1, failed: 0 });
+  expect(db.deliverWebhook).toHaveBeenCalledWith(
+    start.prisma,
+    { endpointId: "own" },
+    expect.any(Function),
+    ownSend,
   );
 });

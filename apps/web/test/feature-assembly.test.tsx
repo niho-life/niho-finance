@@ -12,6 +12,8 @@ import {
   itemsInUse,
 } from "@/components/app-shell/nav-items";
 
+vi.mock("@/.own/runtime", () => ({ manifest: null }));
+vi.mock("@/.own/server", () => ({ default: { api: [] } }));
 const state = vi.hoisted(() => ({ books: true }));
 vi.mock("@/lib/data", () => ({
   db: () => ({

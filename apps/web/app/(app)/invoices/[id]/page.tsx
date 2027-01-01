@@ -1,3 +1,4 @@
+import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
@@ -735,6 +736,7 @@ export default async function InvoiceDetailPage({
         </p>
       ) : null}
       <InvoiceHistory rows={history} />
+      <OwnDetail on="invoice" id={id} />
     </>
   );
 }
