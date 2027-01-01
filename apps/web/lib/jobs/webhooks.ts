@@ -1,4 +1,5 @@
-import { claimWebhook, deliverWebhook, queueWebhooks } from "@niho-finance/db";
+import { claimWebhook, deliverWebhook, queueWebhooks, stopOwnChanges } from "@niho-finance/db";
+import { sender } from "@/.own/runtime";
 import { sendWebhook } from "./webhook-transport";
 import type { JobContext } from "./run";
 
@@ -10,7 +11,9 @@ export async function webhooksJob({ prisma, startedAt }: JobContext) {
   let failed = 0;
   let claimed = 0;
   let internalError = false;
+  const sendOwn = sender(prisma);
   try {
+    if (!sendOwn) await stopOwnChanges(prisma);
     if (!(await queueWebhooks(prisma))) return { sent, failed };
     while (claimed < 100 && Date.now() < claimUntil) {
       // One in flight per endpoint. A failed endpoint sits out the rest of this tick.
@@ -24,9 +27,13 @@ export async function webhooksJob({ prisma, startedAt }: JobContext) {
         continue;
       }
       claimed++;
-      const task = deliverWebhook(prisma, claim, sendWebhook)
+      const task = (
+        claim.endpointId === "own"
+          ? deliverWebhook(prisma, claim, sendWebhook, sendOwn)
+          : deliverWebhook(prisma, claim, sendWebhook)
+      )
         .then((result) => {
-          if (/^2\d\d$/.test(result)) sent++;
+          if (result === "done" || /^2\d\d$/.test(result)) sent++;
           else {
             if (result !== "paused") failed++;
             skipped.add(claim.endpointId);

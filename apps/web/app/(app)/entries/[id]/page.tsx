@@ -1,3 +1,4 @@
+import { OwnDetail } from "@/lib/own/detail";
 import { AttachExpenseSchedule } from "../_components/expense-schedule-fields";
 import { payrollVisibility } from "@/lib/authz";
 import {
@@ -316,6 +317,7 @@ export default async function EntryDetailPage({
         />
       </div>
       {viewer ? null : <EntryHistory rows={history} />}
+      <OwnDetail on="entry" id={id} />
     </>
   );
 }

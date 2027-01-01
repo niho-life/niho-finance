@@ -16,6 +16,7 @@ import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 
 import { CHAT_SERVICES } from "./chat/services";
+import { manifest } from "@/.own/runtime";
 import { featureSettings } from "./feature-settings";
 
 export const metadata: Metadata = { title: "設定" };
@@ -38,12 +39,16 @@ export default async function SettingsPage() {
   );
   const companyName = extras.find((extra) => extra.companyName !== undefined)?.companyName;
   const title = companyName === undefined ? (await getCompany(prisma))?.name : companyName;
-  const off = availableCompanyFeatures().filter(
+  const installed = availableCompanyFeatures();
+  const off = installed.filter(
     (feature) =>
       !features[feature.key] && (features.books || requiredFeature(feature)?.key !== "books"),
   );
   const visible = featureSettings(features, user.state !== "unregistered" && user.role === "owner");
   const sections = [
+    ...(manifest && user.state !== "unregistered" && user.role === "owner"
+      ? [{ label: "会社専用の部分", href: "/settings/own", summary: manifest.version }]
+      : []),
     {
       label: "使う機能",
       href: "/settings/features",
@@ -120,6 +125,7 @@ export default async function SettingsPage() {
       label: "記録と連携",
       sections: [
         ...base("チャットへの通知", "連携", "監査ログ"),
+        ...(installed.some((feature) => feature.key === "books") ? [] : base("会社専用の部分")),
         ...rows("records"),
         ...base("書き出しとバックアップ"),
       ],

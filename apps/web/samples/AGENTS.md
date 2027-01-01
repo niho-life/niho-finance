@@ -1,79 +1,74 @@
-# 会社専用の表と API を作る
+# 会社専用の部分
 
-## 1. 置き場所
+見本は取引先の訪問記録 `apps/web/samples/own` と従業員の研修記録・勤怠の締め履歴 `apps/web/samples/own-employees`。自社用は `apps/web/own` に置き、非公開で管理する。版と番号は `finance.json` に書く。
 
-リポジトリの根で `cp -R apps/web/samples/own apps/web/own` を実行する。既にある場合はそこへ追記する。自社のファイルはこのフォルダだけに置き、別の非公開リポジトリで管理する。見本を直接試す場合は `export OWN_DIR=apps/web/samples/own` を使う。
+## 表
 
-`finance.json` は `{"version":"1.0.0","contract":1}`。版は記録用。番号が合わなければ、使う本体と専用の部分を合わせる。番号だけを変えて通さない。
-
-## 2. 表を足す
-
-`migrations/0001_visits.sql` に次を書く。続きは `0002_名前.sql` から連番にし、流したファイルは名前も内容も変えない。
+`migrations/0001_visits.sql` から連番で書く。適用済みの名前と内容は固定。取引先とは ID でつなぐ。円は整数。
 
 ```sql
-CREATE TABLE visits (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  partner_id text NOT NULL,
-  visited_on date NOT NULL,
-  memo text NOT NULL
-);
-CREATE INDEX visits_partner_day ON visits (partner_id, visited_on DESC, id);
+ALTER TABLE visits ADD COLUMN change_id text UNIQUE,
+ ADD COLUMN request_key text UNIQUE,
+ ADD COLUMN amount bigint;
 ```
 
-区画は `own`。本体の取引先とは ID でつなぐ。金額は円の整数、削除は取消の記録で扱う。移行は 1 ファイルごとに確定する。取引の開始や確定は書かない。
+## API
 
-## 3. API を足す
-
-`server.ts` に以下を書く。経理と管理者が使える。省略時は管理者だけ。給与を扱う場合は `access: "payroll"` を指定する。
+`server.ts` の `defineOwnApi` で方法・道・権限・入力を決める。権限の既定は管理者。書き込みの `call` は同じ登録に同じキーを使う。専用 SQL は別の取引で、値はテンプレートに渡す。
 
 ```ts
-import { defineOwn, defineOwnApi } from "#finance/server";
-import { z } from "zod";
-
-const partnerId = z.string().min(1);
-const register = defineOwnApi({
-  method: "POST",
-  path: "/visits",
-  access: "accountant",
-  input: z.strictObject({ partnerId, on: z.iso.date(), memo: z.string().trim().min(1).max(500) }),
-  run: async ({ call, sql }, input) => {
     await call("partners.get", { id: input.partnerId });
     const [visit] = await sql<{ id: string }>`
-      INSERT INTO visits (partner_id, visited_on, memo)
-      VALUES (${input.partnerId}, ${input.on}, ${input.memo})
+      INSERT INTO visits (partner_id, visited_on, memo, request_key)
+      VALUES (${input.partnerId}, ${input.on}, ${input.memo}, ${key ?? null})
+      ON CONFLICT (request_key) DO UPDATE SET request_key=excluded.request_key
       RETURNING id
     `;
     return { id: visit!.id };
-  },
-});
-
-const list = defineOwnApi({
-  method: "GET",
-  path: "/visits",
-  access: "accountant",
-  input: z.strictObject({ partnerId }),
-  run: async ({ sql }, input) => ({
-    items: await sql<{ id: string; on: string; memo: string }>`
-      SELECT id, visited_on::text AS "on", memo FROM visits
-      WHERE partner_id = ${input.partnerId}
-      ORDER BY visited_on DESC, id LIMIT 100
-    `,
-  }),
-});
-
-export default defineOwn({ api: [register, list] });
 ```
 
-`finance.user` は利用者の ID・名前・役割、`finance.today()` は日本の日付。複数の専用 SQL は `sql.transaction(async (sql) => { ... })` の中で実行する。値は必ずテンプレートの `${値}` に置く。1 文は 5 秒、要求は 15 秒まで。
+## 項目
 
-本体へ書くときは `call("partners.create", { name: "架空商店", kind: "customer" }, { key: "partner-1" })` のように、登録ごとに異なるキーを使う。同じ登録をやり直すときは同じキーと入力を使う。本体の操作と専用 SQL は別々に確定する。
+`defineOwn` の `items.partner` に書く。キーは固定。任意で最大 30 個。値は `finance.values.get` と `set` で扱う。
 
-## 4. 確かめ方
+```ts
+items: {
+  partner: [
+    { key: "area", label: "担当地域", type: "select", options: ["東", "西"] },
+    { key: "visitedOn", label: "前回の訪問日", type: "date" },
+  ],
+},
+```
 
-1. 根で `npm run own:check`、`npm -C apps/web run typecheck`、`npm -C apps/web run test:unit` を実行する。テストは `server.test.ts` に `vitest` で書く。
-2. 検査用 DB で `DATABASE_URL` に移行ロール、`OWN_DATABASE_URL` に同じ DB の `niho_finance_own` の接続 URL を指定する。パスワードは英数字。DB の所有者に権限の設定を依頼し、`npm run db:migrate`、`npm run own:migrate` の順で実行する。
-3. `npm -C apps/web run dev` で起動し、ログインした画面から `POST /api/own/visits` に JSON で `{"partnerId":"partner-1","on":"2027-01-01","memo":"初回訪問"}` を送る。ID は検査用の取引先に置き換える。続けて `GET /api/own/visits?partnerId=partner-1` で登録を確かめる。存在しない取引先と閲覧の役割でも試す。
+## 画面
 
-## 5. できないこと
+`server.ts` の `pages` と `cards` に題名と権限を書く。対応する部品を `web.tsx` に置く。
 
-読み込みは `#finance/server`、自分のフォルダ、`react`、`zod` に限る（テストは `vitest` も）。型だけの読み込みも同じ。依存の追加、リンク、`package.json`、`node_modules` は使わない。環境変数や秘密、本体の DB、ファイルの保管先に直接触れない。本体の表への外部キーも使わない。画面・追加の項目・変化の処理は後の段で扱う。
+項目とカードは対象の詳細画面があるときだけ使える。書き出したアプリでは `npm run own:check` が不足する画面を示す。
+
+```tsx
+export default defineOwnWeb({ pages: { "/visits": VisitsPage }, cards: { partner: VisitCard } });
+```
+
+## 変化の処理
+
+`changes` の `invoice.paid` に `allow: ["invoices.get"]` を書く。利用者は null。処理は 20 秒まで。専用 SQL は変化 ID の一意制約で重複を防ぐ。
+
+```ts
+const invoice = await call("invoices.get", { id: change.entityId });
+await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, change_id)
+ VALUES (${invoice.partnerId},${today()},'完済後の訪問予定',${invoice.total},${change.id})
+ ON CONFLICT (change_id) DO NOTHING`;
+```
+
+## 確かめ方
+
+勤怠だけなら下の手順で `OWN_DIR=apps/web/samples/own-employees` を使う。勤怠の読み取りは `attendance.employees`・`attendance.monthly`、打刻の登録は `attendance.punch` にキーを付けて呼ぶ。勤怠を締めて送信の定期処理を動かすと、`attendance.closed` が変化 ID ごとに締め月を 1 行記録する。ナビの「勤怠の締め履歴」から `/own/closings` を開き、設定の「会社専用の部分」で処理結果を確かめる。
+
+1. 見本なら根で `export OWN_DIR=apps/web/samples/own`。 `npm run own:check`、`npm -C apps/web run typecheck`、`npm -C apps/web run test:unit` を実行する。
+2. 検査用 DB に移行ロールの `DATABASE_URL` と専用の `OWN_DATABASE_URL` を設定し、`npm run db:migrate`、`npm run own:migrate` の順に実行する。
+3. `npm -C apps/web run dev` で訪問を登録し、取引先の項目とカード、完済後の予定、設定の処理結果を確かめる。
+
+## できないこと
+
+依存・本体の列・外部キー・必須項目の追加、秘密や本体 DB の直接利用は禁止。読み込みは自社フォルダ、`react`、`zod`、`#finance/server`、`#finance/web` に限る。テストは `vitest` も使える。画面からサーバー用の入口を読まない。

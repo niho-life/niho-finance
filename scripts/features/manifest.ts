@@ -119,6 +119,7 @@ export function manifests(files: string[], workspaces: string[], rewritten: Map<
             "start",
             "predev",
             "prebuild",
+            "postbuild",
             "pretypecheck",
             "pretest:unit",
           ].includes(name)

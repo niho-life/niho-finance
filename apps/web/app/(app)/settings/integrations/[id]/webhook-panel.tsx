@@ -45,7 +45,8 @@ const done = {
   test: "送信しました",
 };
 function resultLabel(value: string | null) {
-  if (!value) return "";
+  if (!value || value === "done") return "";
+  if (value === "failed") return "処理失敗";
   return /^\d{3}$/.test(value) ? "HTTP " + value : (reasons[value] ?? "送信失敗");
 }
 
@@ -62,14 +63,7 @@ export function WebhookPanel({
   endpoint: { url: string; names: string[]; enabled: boolean } | null;
   stoppedCount: number;
   names: readonly string[];
-  rows: {
-    id: string;
-    date: string;
-    name: string;
-    state: string;
-    result: string | null;
-    attempts: number;
-  }[];
+  rows: Delivery[];
 }) {
   const field = useId();
   const toast = useToast();
@@ -191,18 +185,31 @@ export function WebhookPanel({
           止まった {stoppedCount} 件を送り直す
         </Button>
       )}
-      <ul className="divide-y divide-border">
-        {rows.map((row) => (
-          <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-[13px]">
-            <span className="num">{row.date}</span>
-            <span className="font-bold">{labels[row.name] ?? "変更"}</span>
-            <span>
-              {states[row.state]} {resultLabel(row.result)}
-            </span>
-            <span>試行 {row.attempts} 回</span>
-          </li>
-        ))}
-      </ul>
+      <DeliveryRows rows={rows} />{" "}
     </section>
+  );
+}
+type Delivery = {
+  id: string;
+  date: string;
+  name: string;
+  state: string;
+  result: string | null;
+  attempts: number;
+};
+export function DeliveryRows({ rows }: { rows: Delivery[] }) {
+  return (
+    <ul className="divide-y divide-border">
+      {rows.map((row) => (
+        <li key={row.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3 text-[13px]">
+          <span className="num">{row.date}</span>
+          <span className="font-bold">{labels[row.name] ?? "変更"}</span>
+          <span>
+            {states[row.state]} {resultLabel(row.result)}
+          </span>
+          <span>試行 {row.attempts} 回</span>
+        </li>
+      ))}
+    </ul>
   );
 }

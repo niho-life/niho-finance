@@ -69,8 +69,18 @@ try {
   } else run("ci", "--no-audit", "--no-fund");
   for (const script of ["typecheck", "lint", "test:unit"]) run("run", script);
   // Turbopack refuses the linked modules of the offline check. Everything else builds like production.
-  run("-C", "apps/web", "run", "build", ...(offline ? ["--", "--webpack"] : []));
+  const buildWeb = () =>
+    run("-C", "apps/web", "run", "build", ...(offline ? ["--", "--webpack"] : []));
+  buildWeb();
   run("-C", "apps/api", "run", "build");
+  if (name === "attendance") {
+    cpSync(join(dir, "apps/web/samples/own-employees"), join(dir, "apps/web/own"), {
+      recursive: true,
+    });
+    run("run", "own:check");
+    for (const script of ["typecheck", "test:unit"]) run("-C", "apps/web", "run", script);
+    buildWeb();
+  }
   if (docker) {
     const project = join(dir, "compose");
     cpSync(join(dist, name), project, { recursive: true });

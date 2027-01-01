@@ -1,3 +1,4 @@
+import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { MoreMenu } from "@/components/ui/more-menu";
 import {
@@ -196,6 +197,7 @@ export default async function SalesReceiptPage({
           ) : null}
         </section>
       ) : null}
+      <OwnDetail on="invoice" id={id} />
     </>
   );
 }

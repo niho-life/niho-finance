@@ -1,15 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
-import {
-  cpSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, promisify } from "node:util";
@@ -315,6 +307,11 @@ async function flow(key) {
   const cookie = await login(owner);
   const html = await page("/attendance", cookie);
   assert.match(html, /勤怠/);
+  assert.match(html, /\/own\/closings/);
+  assert.match(await page("/own/closings", cookie), /勤怠の締め履歴/);
+  assert.match(await page("/settings", cookie), /\/settings\/own/);
+  assert.match(await page("/settings/own", cookie), /会社専用の部分/);
+  assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [] });
   const now = Date.now();
   const yesterday = new Date(now + 9 * 3600000 - 86400000);
   const day = yesterday.getUTCDate();
@@ -361,6 +358,21 @@ async function flow(key) {
   const version = review.match(/\\"version\\":\\"([a-f0-9]{16})\\"/)?.[1];
   assert.ok(version, "Closing version");
   await action(cookie, review, "closeAction", [month, [{ id, version, replace: false }]]);
+  // Run the delivery job directly even if the previous tick claimed this time slot.
+  compose(
+    "exec",
+    "-T",
+    "jobs",
+    "node",
+    "--input-type=module",
+    "-e",
+    `const response = await fetch("http://127.0.0.1:8080/api/jobs/webhooks", {
+      method: "POST", headers: { authorization: "Bearer " + process.env.NIHO_FINANCE_JOB_TOKEN }
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok || result.failed !== 0) process.exitCode = 1;`,
+  );
+  assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [{ month }] });
   const csv = await page("/attendance/export?kind=summary&month=" + month, cookie);
   assert.match(csv, /架空 花子/);
   assert.match(csv, /締め済み/);
@@ -431,14 +443,7 @@ async function verify() {
   );
   compose("config", "--quiet");
   mkdirSync(".fixture", { mode: 0o700 });
-  cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
   const migrations = "packages/db/prisma/migrations";
-  const latest = readdirSync(migrations, { withFileTypes: true })
-    .filter((item) => item.isDirectory())
-    .map((item) => item.name)
-    .sort()
-    .at(-1);
-  renameSync(migrations + "/" + latest, "../previous");
   await build();
   await ready();
   sample();
@@ -451,7 +456,10 @@ async function verify() {
   fixture("await db.registerFirstOwner(book, options.actor, options);");
   const old = release();
   const before = backups();
-  renameSync("../previous", migrations + "/" + latest);
+  // The update brings a migration, and the company adds its own part to a running application.
+  mkdirSync(migrations + "/99999999999998_next");
+  writeFileSync(migrations + "/99999999999998_next/migration.sql", "SELECT 1;");
+  cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
   await build();
   for (let n = 0; n < 30; n++) {
     try {

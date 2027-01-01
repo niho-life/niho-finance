@@ -43,10 +43,29 @@ export function sampleDirs(features: readonly string[]) {
   return dirs;
 }
 
+// Only the visit sample's entry declarations depend on the partner page and invoice reads.
+export function visitSample(source: ts.SourceFile, partner: boolean, invoices: boolean) {
+  const entry = source.statements.find(ts.isExportAssignment)?.expression;
+  const config = entry && ts.isCallExpression(entry) && entry.arguments[0];
+  if (!config || !ts.isObjectLiteralExpression(config)) throw new Error("Invalid visit sample");
+  const fields = config.properties.filter((field) => {
+    const key = field.name?.getText(source);
+    if (key === "items" || key === "cards") return partner;
+    if (key === "changes") return invoices;
+    return true;
+  });
+  if (fields.length === config.properties.length) return source.text;
+  const body = fields.map((field) => field.getFullText(source)).join(",");
+  const end = body.includes("\n") ? ",\n}" : " }";
+  return (
+    source.text.slice(0, config.getStart(source)) + "{" + body + end + source.text.slice(config.end)
+  );
+}
+
 export function sources(features: readonly string[]) {
   const samples = sampleDirs(features);
   const roots = [
-    ...samples.flatMap((dir) => [dir + "/server.ts", dir + "/server.test.ts"]),
+    ...samples.flatMap((dir) => [dir + "/server.ts", dir + "/server.test.ts", dir + "/web.tsx"]),
     ...entries(features),
     ...registries,
     ...(features.includes("attendance") && features.length === 1
@@ -64,7 +83,9 @@ export function sources(features: readonly string[]) {
     "apps/web/scripts/own/link.mjs",
     "apps/web/scripts/own/link.test.mjs",
     "apps/web/lib/own/server.ts",
-    "apps/web/lib/own/contract.ts",
+    "apps/web/lib/own/web.tsx",
+    "apps/web/lib/own/changes.ts",
+    "apps/web/lib/own/detail.tsx",
     "eslint.config.mjs",
   ];
   const files = new Set(closure(roots, { features, all: true }).keys());
@@ -141,6 +162,15 @@ export function sources(features: readonly string[]) {
   for (const file of files) {
     const name = relative(root, file);
     if (registries.includes(name)) rewritten.set(name, registry(read(file), features));
+    else if (name === "apps/web/samples/own/server.ts" || name === "apps/web/samples/own/web.tsx")
+      rewritten.set(
+        name,
+        visitSample(
+          ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest),
+          files.has(join(root, "apps/web/app/(app)/settings/partners/[id]/page.tsx")),
+          features.includes("invoicing"),
+        ),
+      );
     else if (/^packages\/[^/]+\/src\/index\.ts$/.test(name))
       rewritten.set(
         name,

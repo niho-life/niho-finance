@@ -65,8 +65,26 @@ async function setup(client, password) {
       number integer PRIMARY KEY, name text NOT NULL, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
     );
     REVOKE ALL ON own.own_migration FROM niho_finance_own;
+    CREATE OR REPLACE FUNCTION public.own_snapshot() RETURNS jsonb
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $snapshot$
+    DECLARE
+      item record;
+      data jsonb := '{}'::jsonb;
+      content jsonb;
+    BEGIN
+      FOR item IN SELECT relname FROM pg_class WHERE relnamespace='own'::regnamespace
+        AND relkind IN ('r','p') AND NOT relispartition AND relname <> 'own_migration'
+      LOOP
+        EXECUTE format('SELECT coalesce(jsonb_agg(row_to_json(t)::text ORDER BY row_to_json(t)::text),''[]''::jsonb) FROM own.%I t',item.relname) INTO content;
+        data := data || jsonb_build_object(item.relname,content);
+      END LOOP;
+      RETURN jsonb_build_object('tables',data,'migrations',
+        (SELECT jsonb_agg(sha256 ORDER BY number) FROM own.own_migration));
+    END $snapshot$;
+    REVOKE ALL ON FUNCTION public.own_snapshot() FROM PUBLIC;
     DO $$ BEGIN
       IF EXISTS (SELECT FROM pg_roles WHERE rolname='niho_finance_app') THEN
+        GRANT EXECUTE ON FUNCTION public.own_snapshot() TO niho_finance_app;
         GRANT USAGE ON SCHEMA public TO niho_finance_app;
         GRANT TEMPORARY ON DATABASE "${datname}" TO niho_finance_app;
       END IF;
@@ -79,7 +97,7 @@ async function setup(client, password) {
       END IF;
     END $$;
     INSERT INTO public.integration(id,name,scopes,is_active,created_by,updated_at)
-      VALUES ('own','会社専用',ARRAY[]::text[],false,'own',now()) ON CONFLICT(id) DO NOTHING;
+      VALUES ('own','会社専用の処理',ARRAY[]::text[],false,'own',now()) ON CONFLICT(id) DO NOTHING;
   `);
 }
 

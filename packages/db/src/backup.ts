@@ -4,6 +4,7 @@ import { newId } from "./ids";
 import { toAuditJson, type Db } from "./audit";
 
 import { DOCUMENT_CONTENT_FIELDS, isContentWithheld } from "./document-content";
+import { readOwnSnapshot, restoreOwnSnapshot, type OwnSnapshot } from "./own-backup";
 import { backupModels } from "./generated/backup/models";
 
 /*
@@ -24,6 +25,7 @@ export const BACKUP_SNAPSHOT_FORMAT = "niho-finance-snapshot";
 export const BACKUP_SNAPSHOT_VERSION = 1;
 
 export interface BackupSnapshot {
+  own?: OwnSnapshot;
   format: typeof BACKUP_SNAPSHOT_FORMAT;
   version: typeof BACKUP_SNAPSHOT_VERSION;
   exportedAt: string;
@@ -155,6 +157,7 @@ export const BACKUP_TABLES = [
   { table: "company_holiday", model: "CompanyHoliday" },
   { table: "employee_work_terms", model: "EmployeeWorkTerms" },
   { table: "integration", model: "Integration" },
+  { table: "own_value", model: "OwnValue" },
   { table: "attendance_punch", model: "AttendancePunch" },
   { table: "special_leave_type", model: "SpecialLeaveType" },
   { table: "leave_grant", model: "LeaveGrant" },
@@ -345,6 +348,10 @@ export async function exportBackupSnapshot(
   const migration = await latestAppliedMigration(db);
   const tables: Record<string, BackupRow[]> = {};
   for (const spec of backupTableSpecs()) {
+    if (spec.table === "own_value" && !tables.integration?.some((row) => row.id === "own")) {
+      tables.own_value = [];
+      continue;
+    }
     // Keep the schema complete without exporting live credentials.
     if (spec.model === "SignInSession") {
       tables[spec.table] = [];
@@ -373,6 +380,9 @@ export async function exportBackupSnapshot(
     exportedAt,
     migration,
     tables,
+    ...(tables.integration?.some((row) => row.id === "own")
+      ? { own: await readOwnSnapshot(db) }
+      : {}),
   };
 }
 
@@ -602,6 +612,9 @@ export async function restoreBackupSnapshot(
   const specs = backupTableSpecs();
   const rows = readSnapshotTables(snapshot, specs);
   return db.$transaction(async (tx) => {
+    if (snapshot.own) {
+      await tx.integration.deleteMany({ where: { id: "own", createdBy: "own", isActive: false } });
+    }
     await assertEmptyDatabase(tx, specs);
     await tx.changeEvent.deleteMany();
     await tx.changeCursor.update({
@@ -618,6 +631,10 @@ export async function restoreBackupSnapshot(
         continue;
       }
       await insertRows(tx, spec.model, orderBySelfReferences(spec, tableRows));
+    }
+    if (snapshot.own) {
+      await restoreOwnSnapshot(tx, snapshot.own);
+      await tx.integration.update({ where: { id: "own" }, data: { isActive: false, scopes: [] } });
     }
     await tx.wallet.updateMany({
       where: { bankApiStatus: { not: null } },

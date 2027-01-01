@@ -1,12 +1,23 @@
 import type { Db } from "./audit";
 import type { CalendarDate } from "@niho-finance/ledger";
-import type { ZenginAccount, ZenginTransferKind } from "@niho-finance/importers";
+
+/** The transfer file's own types live with the importers, which most features do not carry. */
+interface TransferAccount {
+  bankCode: string;
+  bankKana?: string;
+  branchCode: string;
+  branchKana?: string;
+  accountType: "ordinary" | "checking" | "savings";
+  accountNumber: string;
+  holderKana: string;
+}
+
 export interface TransferSource {
   /** Keep the original order of the general transfer list. */
   order: number;
   load(input: {
     db: Db;
-    kind: ZenginTransferKind;
+    kind: "general" | "payroll" | "bonus";
     today: CalendarDate;
     runId?: string | null;
     has: (ref: string) => boolean;
@@ -20,7 +31,7 @@ export interface TransferCandidate {
   dueOn: CalendarDate;
   amount: bigint;
   withholding?: bigint;
-  recipient: ZenginAccount | null;
+  recipient: TransferAccount | null;
   claimantId?: string;
   registrationId?: string;
   gross?: bigint;
