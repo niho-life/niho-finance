@@ -2,21 +2,13 @@ import type { CompanySettings } from "@niho-finance/db";
 import { formatDate } from "@/lib/format";
 
 /** 設定 › 会社情報 for those who cannot change it (10 §4.1): the saved values, read-only. */
-export function CompanyDetails({
-  company,
-  buildingName,
-}: {
-  company: CompanySettings | null;
-  /** Shown to those without the 建物名・部署名 form (閲覧), when the company issues invoices. */
-  buildingName?: boolean;
-}) {
+export function CompanyDetails({ company }: { company: CompanySettings | null }) {
   if (!company) return null;
   const rows = [
     ["商号", company.name],
     ["カナ", company.nameKana],
     ["代表者", company.representative],
     ["住所", company.address],
-    ...(buildingName ? [["建物名・部署名", company.invoiceBuildingName]] : []),
     ["設立日", formatDate(company.foundedOn)],
     ["決算月", `${company.fiscalYearEndMonth} 月`],
     ["法人番号", company.corporateNumber],

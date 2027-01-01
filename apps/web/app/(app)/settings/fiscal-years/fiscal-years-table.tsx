@@ -505,6 +505,7 @@ function FiscalYearRow({
       </Td>
       <Td>
         <span className="num text-muted">
+          <span className="md:hidden">締め日 </span>
           {year.lockedThrough ? formatDate(year.lockedThrough) : "—"}
         </span>
         {canManage && (

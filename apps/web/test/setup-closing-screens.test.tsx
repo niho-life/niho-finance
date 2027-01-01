@@ -330,21 +330,13 @@ it("振替の日付の理由は手入力で消え、受け取った日付では�
   expect(host.textContent).not.toContain("にしました");
 });
 
-it("会社情報は経理と閲覧に保存した値を見せ、経理には建物名・部署名とはじめの手順を残す", async () => {
-  const screen = async () => {
-    host.innerHTML = renderToStaticMarkup(await AccountingCompanySettings());
-    return host.textContent;
-  };
+it("会社情報は経理に保存した値を見せ、建物名・部署名だけを入力欄で出す", async () => {
   state.invoicing = true;
   state.accountant = true;
-  const accountant = await screen();
-  expect(accountant).toContain("商号架空商会");
-  expect(accountant).toContain("はじめの手順");
+  host.innerHTML = renderToStaticMarkup(await AccountingCompanySettings());
+  expect(host.textContent).toContain("商号架空商会");
+  expect(host.textContent).toContain("はじめの手順");
   expect([...host.querySelectorAll("input")].map((input) => input.defaultValue)).toEqual([
     "架空ビル",
   ]);
-  state.accountant = false;
-  state.viewer = true;
-  expect(await screen()).toContain("建物名・部署名架空ビル");
-  expect(host.querySelectorAll("input, button[type=submit]")).toHaveLength(0);
 });

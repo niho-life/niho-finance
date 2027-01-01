@@ -56,7 +56,7 @@ export async function AccountingCompanySettings() {
       <>
         <PageHeader title="会社情報" back={{ href: "/settings", label: "設定" }} />
         <section className="rounded-card border border-border bg-surface px-5 py-5">
-          <CompanyDetails company={company} buildingName={invoicing && !accountant} />
+          <CompanyDetails company={company} />
           {accountant && invoicing && (
             <div className="mt-5 border-t border-border pt-5">
               <InvoiceBuildingNameForm initial={company?.invoiceBuildingName ?? null} />
