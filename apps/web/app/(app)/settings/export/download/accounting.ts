@@ -1,9 +1,11 @@
+import { manifest } from "@/.own/runtime";
 import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   booksEnabled,
   getSetupProgress,
   loadBackupSource,
+  readOwnSnapshot,
   loadDocumentsForArchive,
   loadReportSource,
   recordExport,
@@ -121,7 +123,16 @@ export async function accountingDownload(request: Request): Promise<Response> {
 
   if (kind === "backup") {
     const now = new Date();
-    const files = await buildBackupFiles(await loadBackupSource(prisma), { now });
+    const source = manifest
+      ? await prisma.$transaction(
+          async (tx) => ({
+            ...(await loadBackupSource(tx)),
+            own: { tables: await readOwnSnapshot(tx), values: await tx.ownValue.findMany() },
+          }),
+          { isolationLevel: "RepeatableRead", timeout: 600000 },
+        )
+      : await loadBackupSource(prisma);
+    const files = await buildBackupFiles(source, { now });
     const zip = zipFiles(files);
     await recordExport(prisma, { kind, format: "zip" }, audit);
     return zipResponse(zip, `backup_${stamp(now)}.zip`);

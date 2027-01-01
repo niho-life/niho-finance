@@ -1,10 +1,17 @@
 import { randomBytes } from "node:crypto";
 import { appendAuditLog, type Db } from "./audit";
-import { canReadChange, changeData, copyChanges, numberChanges, webhookNames } from "./changes";
+import {
+  deliveryEnabled,
+  canReadChange,
+  changeData,
+  copyChanges,
+  numberChanges,
+  webhookNames,
+} from "./changes";
 import { personalDataCipher } from "./crypto";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { lockIntegration, requireExternalApi } from "./integrations";
+import { OWN_INTEGRATION_ID, lockIntegration, requireExternalApi } from "./integrations";
 import type { PrismaClient, WebhookDelivery } from "./prisma";
 import { runInTransaction, type Tx } from "./transaction";
 
@@ -150,25 +157,37 @@ export async function webhookHistory(db: Db, id: string) {
       ? { url: endpoint.url, enabled: endpoint.enabled, names: endpoint.names }
       : null,
     rows,
-    stoppedCount: endpoint?.url
-      ? await db.webhookDelivery.count({ where: stoppedDeliveries(id, endpoint.startPosition) })
-      : 0,
+    stoppedCount:
+      endpoint && (endpoint.url || (id === OWN_INTEGRATION_ID && endpoint.enabled))
+        ? await db.webhookDelivery.count({ where: stoppedDeliveries(id, endpoint.startPosition) })
+        : 0,
   };
 }
 
 export async function retryWebhook(db: Db, id: string, actor: string) {
   return runInTransaction(db, async (tx) => {
-    await requireExternalApi(tx);
-    const integration = await lockIntegration(tx, id);
+    const own = id === OWN_INTEGRATION_ID;
+    if (!own) await requireExternalApi(tx);
+    const integration = own
+      ? await tx.integration.findUniqueOrThrow({ where: { id } })
+      : await lockIntegration(tx, id);
     const endpoint = await tx.webhookEndpoint.findUnique({ where: { integrationId: id } });
-    if (!integration.isActive || !endpoint?.url || !endpoint.enabled)
+    if (!integration.isActive || !endpoint?.enabled || (!own && !endpoint.url))
       throw new SettingsError(unavailable);
     const { count } = await tx.webhookDelivery.updateMany({
       where: stoppedDeliveries(id, endpoint.startPosition),
       data: { state: "waiting", attempts: 0, nextAt: new Date() },
     });
     if (!count) throw new SettingsError("再送対象を確認してください");
-    await audit(tx, actor, id, "retry", endpoint.url, count);
+    if (endpoint.url) await audit(tx, actor, id, "retry", endpoint.url, count);
+    else
+      await appendAuditLog(tx, {
+        actor,
+        action: "integration.webhook_retry",
+        entity: "integration",
+        entityId: id,
+        after: { count },
+      });
     return count;
   });
 }
@@ -177,7 +196,7 @@ export async function hasWebhooks(db: PrismaClient) {
   const [row] = await db.$queryRaw<{ enabled: boolean }[]>`
     SELECT EXISTS (
       SELECT 1 FROM webhook_endpoint e JOIN integration i ON i.id=e.integration_id
-      WHERE e.enabled AND i.is_active AND EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
+      WHERE e.enabled AND i.is_active AND ${deliveryEnabled}
     ) AS enabled
   `;
   return row!.enabled;
@@ -211,7 +230,7 @@ export async function claimWebhook(db: PrismaClient, now: Date, skip: string[] =
       SELECT d.id FROM webhook_delivery d JOIN webhook_endpoint e ON e.integration_id=d.endpoint_id
       JOIN integration i ON i.id=e.integration_id
       WHERE d.state IN ('waiting','sending') AND d.next_at <= ${now} AND d.attempts<8 AND d.name<>'test'
-        AND e.enabled AND i.is_active AND EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
+        AND e.enabled AND i.is_active AND ${deliveryEnabled}
         AND NOT (d.endpoint_id = ANY(${skip}::text[]))
       ORDER BY d.next_at,d.position,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
     )
@@ -225,11 +244,12 @@ export async function claimWebhook(db: PrismaClient, now: Date, skip: string[] =
 
 export function webhookOutcome(attempts: number, result: string, now: Date) {
   const delay = delays[attempts - 1];
-  const state = /^2\d\d$/.test(result)
-    ? "sent"
-    : !delay || result === "410" || result === "excluded"
-      ? "stopped"
-      : "waiting";
+  const state =
+    result === "done" || /^2\d\d$/.test(result)
+      ? "sent"
+      : !delay || result === "410" || result === "excluded"
+        ? "stopped"
+        : "waiting";
   return {
     result,
     state,
@@ -317,7 +337,7 @@ async function prepare(
     FROM webhook_delivery d JOIN webhook_endpoint e ON e.integration_id=d.endpoint_id
     JOIN integration i ON i.id=e.integration_id
     WHERE d.id=${row.id} AND d.token=${token} AND d.state='sending' AND d.next_at>clock_timestamp()
-      AND e.url=${url} AND e.enabled AND i.is_active AND EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
+      AND e.url=${url} AND e.enabled AND i.is_active AND ${deliveryEnabled}
   `;
   if (!endpoint?.secret || !change) return "paused";
   if (
@@ -346,14 +366,50 @@ async function prepare(
   };
 }
 
-export async function deliverWebhook(db: PrismaClient, claim: WebhookClaim, send: WebhookSend) {
+export type OwnSend = (change: {
+  id: string;
+  name: string;
+  entity: string;
+  entityId: string;
+  relatedId: string | null;
+  occurredAt: string;
+}) => Promise<string>;
+export async function deliverWebhook(
+  db: PrismaClient,
+  claim: WebhookClaim,
+  send: WebhookSend,
+  ownSend?: OwnSend,
+) {
   const row = await db.webhookDelivery.findFirst({
     where: { id: claim.id, token: claim.token },
     include: { endpoint: { select: { url: true } } },
   });
   const url = row?.endpoint.url ?? null;
   let result = "paused";
-  if (row && url) {
+  if (row && row.endpointId === OWN_INTEGRATION_ID) {
+    const [endpoint] = await db.$queryRaw<{ names: string[]; scopes: string[] }[]>`
+      SELECT e.names,i.scopes FROM webhook_delivery d JOIN webhook_endpoint e ON e.integration_id=d.endpoint_id
+      JOIN integration i ON i.id=e.integration_id
+      WHERE d.id=${row.id} AND d.token=${claim.token} AND d.state='sending' AND d.next_at>clock_timestamp()
+      AND e.enabled AND i.is_active AND ${deliveryEnabled}`;
+    if (endpoint) {
+      if (
+        !endpoint.names.includes(row.name) ||
+        (row.restricted && !endpoint.scopes.includes("payroll:read:" + row.name)) ||
+        !canReadChange(row, endpoint.scopes)
+      )
+        result = "excluded";
+      else if (ownSend)
+        result = await ownSend({
+          id: row.changeId,
+          name: row.name,
+          entity: row.entity,
+          entityId: row.entityId,
+          relatedId: row.relatedId,
+          occurredAt: row.occurredAt.toISOString(),
+        }).catch(() => "failed");
+    }
+  } else if (row && url) {
     try {
       result = await send(url, () => prepare(db, row, url, claim.token), 10_000);
     } catch {

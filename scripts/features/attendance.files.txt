@@ -221,10 +221,14 @@ apps/web/lib/mail/index.ts
 apps/web/lib/mail/smtp.ts
 apps/web/lib/mail/types.ts
 apps/web/lib/navigation-routes.ts
+apps/web/lib/own/access.ts
 apps/web/lib/own/contract.ts
+apps/web/lib/own/declaration.ts
 apps/web/lib/own/handler.ts
+apps/web/lib/own/items.ts
 apps/web/lib/own/problem.ts
 apps/web/lib/own/server.ts
+apps/web/lib/own/values.ts
 apps/web/lib/pdf/document.tsx
 apps/web/lib/pdf/download.ts
 apps/web/lib/pdf/font.ts
@@ -265,6 +269,7 @@ apps/web/samples/own-employees/finance.json
 apps/web/samples/own-employees/migrations/0001_trainings.sql
 apps/web/samples/own-employees/server.test.ts
 apps/web/samples/own-employees/server.ts
+apps/web/scripts/own/bundle.mjs
 apps/web/scripts/own/link.mjs
 apps/web/scripts/own/link.test.mjs
 apps/web/test/action-center-view.test.ts
@@ -484,6 +489,7 @@ packages/db/prisma/migrations/20270101070000_557_changes/migration.sql
 packages/db/prisma/migrations/20270101080000_557_webhook/migration.sql
 packages/db/prisma/migrations/20270101090000_561_operations/migration.sql
 packages/db/prisma/migrations/20270101110000_company_branding/migration.sql
+packages/db/prisma/migrations/20270101120000_559_own_value/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts
@@ -536,6 +542,8 @@ packages/db/src/integrations.ts
 packages/db/src/invoice-types.ts
 packages/db/src/leave-requests.ts
 packages/db/src/notifications.ts
+packages/db/src/own-backup.ts
+packages/db/src/own-target.ts
 packages/db/src/own.ts
 packages/db/src/paid-leave-records.ts
 packages/db/src/paid-leave.ts

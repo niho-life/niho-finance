@@ -67,6 +67,7 @@ export function formatDateTime(value: Date | string): string {
 
 /** Who did it, in user-facing history: 「自動」 for the system, never the ID of an 連携先. */
 export function displayActor(actor: string): string {
+  if (actor === "integration:own") return "会社専用の処理";
   if (actor === "system") return "自動";
   return actor.startsWith("integration:") ? "外部連携" : actor;
 }

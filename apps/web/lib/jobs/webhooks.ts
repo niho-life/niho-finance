@@ -1,4 +1,5 @@
 import { claimWebhook, deliverWebhook, queueWebhooks } from "@niho-finance/db";
+import { sender } from "@/.own/runtime";
 import { sendWebhook } from "./webhook-transport";
 import type { JobContext } from "./run";
 
@@ -24,9 +25,13 @@ export async function webhooksJob({ prisma, startedAt }: JobContext) {
         continue;
       }
       claimed++;
-      const task = deliverWebhook(prisma, claim, sendWebhook)
+      const task = (
+        claim.endpointId === "own"
+          ? deliverWebhook(prisma, claim, sendWebhook, sender(prisma))
+          : deliverWebhook(prisma, claim, sendWebhook)
+      )
         .then((result) => {
-          if (/^2\d\d$/.test(result)) sent++;
+          if (result === "done" || /^2\d\d$/.test(result)) sent++;
           else {
             if (result !== "paused") failed++;
             skipped.add(claim.endpointId);

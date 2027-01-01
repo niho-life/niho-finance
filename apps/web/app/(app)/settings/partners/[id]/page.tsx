@@ -1,3 +1,4 @@
+import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { payrollVisibility } from "@/lib/authz";
 import {
@@ -266,6 +267,7 @@ export default async function PartnerDetailPage({ params }: PageProps<"/settings
           </Table>
         </section>
       ) : null}
+      <OwnDetail on="partner" id={id} />
     </>
   );
 }

@@ -40,6 +40,8 @@ jobs:
             npm -C apps/web run typecheck
             npm -C apps/web run test:unit
           done
+          unset OWN_DIR
+          npm run own:link
       - name: Check public API compatibility
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main

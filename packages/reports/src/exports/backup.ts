@@ -54,6 +54,7 @@ export interface BackupTaxRateRule {
 
 /** Everything the backup needs beyond the reports' source. */
 export interface BackupSource extends ReportSource {
+  own?: unknown;
   settings: {
     company: Record<string, unknown>;
     taxRateRules: readonly BackupTaxRateRule[];
@@ -165,6 +166,7 @@ export async function buildBackupFiles(
   files.push(text("documents.json", backupJson(source.documents), "application/json"));
   rowCounts.set("documents.json", source.documents.length);
 
+  if (source.own) files.push(text("own.json", backupJson(source.own), "application/json"));
   const manifest: BackupManifest = {
     exportedAt: options.now.toISOString(),
     company: source.company.name,

@@ -347,6 +347,9 @@ describe.skipIf(!hasTestDatabase)("payroll privacy", () => {
       testPrisma().$transaction(
         async (tx) => {
           const { ids, choices, yearId, number, accountId } = await makeEntries(tx);
+          const { ownTarget } = await import("../src/own-target");
+          expect(await ownTarget(tx, "entry", ids[4]!, false, false)).toBeUndefined();
+          expect(await ownTarget(tx, "entry", ids[4]!, true, false)).toBe(false);
           const full = await loadReportSource(tx, { payrollDetail: true });
           const year = full.fiscalYears.find((row) => row.id === yearId)!;
           for (const payrollDetail of [true, false]) {
