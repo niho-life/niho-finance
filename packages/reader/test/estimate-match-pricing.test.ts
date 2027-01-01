@@ -13,15 +13,18 @@ describe("estimatePurchaseTaxCategory (20-reader §6)", () => {
   it("maps registered issuers to the ordinary purchase categories", () => {
     expect(estimatePurchaseTaxCategory(10, "registered")).toBe("purchase_10");
     expect(estimatePurchaseTaxCategory(8, "registered")).toBe("purchase_8r");
+    expect(estimatePurchaseTaxCategory(1, "registered")).toBe("purchase_1r");
   });
 
   it("maps unregistered issuers to the transitional categories", () => {
     expect(estimatePurchaseTaxCategory(10, "not_registered")).toBe("purchase_10_ni");
     expect(estimatePurchaseTaxCategory(8, "not_registered")).toBe("purchase_8r_ni");
+    expect(estimatePurchaseTaxCategory(1, "not_registered")).toBe("purchase_1r_ni");
   });
 
   it("gives an unregistered issuer outside Japan no transitional credit", () => {
     expect(estimatePurchaseTaxCategory(10, "not_registered", true)).toBe("purchase_out");
+    expect(estimatePurchaseTaxCategory(1, "not_registered", true)).toBe("purchase_out");
     expect(estimatePurchaseTaxCategory(10, "registered", true)).toBe("purchase_10");
     expect(estimatePurchaseTaxCategory(10, "unknown", true)).toBeNull();
   });

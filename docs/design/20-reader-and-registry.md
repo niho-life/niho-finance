@@ -95,7 +95,7 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 | `currency` | string | ISO 4217（`JPY` など） |
 | `totalAmount` | integer \| null | 支払う合計（税込） |
 | `rates` | array | 税率ごとの内訳。印字がなければ空 |
-| `rates[].ratePercent` | `10` / `8` / `0` | 税率（8 は軽減税率） |
+| `rates[].ratePercent` | `10` / `8` / `1` / `0` | 税率（8 と 1 は軽減税率。1 は 2027-04-01〜2029-03-31 の飲食料品） |
 | `rates[].amount` | integer | その税率の対価の額（印字どおり） |
 | `rates[].taxIncluded` | boolean | `amount` が税込か |
 | `rates[].taxAmount` | integer \| null | その税率の消費税額（印字がなければ null） |
@@ -174,7 +174,7 @@ Haiku 5.5 では、`anyOf` を使う項目は 1 回の要求で 16 個までで�
 - 照合の結果は「取引日時点の登録状況」として扱う: 公表情報の登録年月日 ≤ 取引年月日 < 失効年月日・取消年月日 なら `registered`、それ以外（登録前・失効後・取消後・見つからない）は `not_registered`、照合していなければ `unknown`。
 - 証憑: 読み取りのときの照合結果（番号・公表名・登録年月日・失効/取消年月日・取引年月日時点の状況・照合日時）を `extraction.registry` に保存する。
 - 取引先: 照合の結果を列に保存する（§8.2）。`partnerRegistrationAt(partner, date)` が任意の取引日の状況を返す。
-- 推定: `estimatePurchaseTaxCategory(ratePercent, status)` が、`registered` なら `purchase_10` / `purchase_8r`、`not_registered` なら `purchase_10_ni` / `purchase_8r_ni`（経過措置。控除割合は `TaxRateRule` が取引日で決める: 2026-10-01〜2028-09-30 は 70%）、`unknown` か税率 0 なら推定しない。国外の発行者（`issuerOverseas`、なければ外貨の証憑）で `not_registered` なら経過措置を使えないので、内訳がなくても `purchase_out` を提案する（[03 §2.7](03-compliance.md)）。提案の欄の税率別の内訳に「推定の税区分」として出す（例「課税仕入 10%（インボイスなし・控除 70%）」）。帳簿のみで控除できる特例（3 万円未満の公共交通機関など、[03 §2.4](03-compliance.md)）は推定しない。
+- 推定: `estimatePurchaseTaxCategory(ratePercent, status)` が、`registered` なら `purchase_10` / `purchase_8r` / `purchase_1r`、`not_registered` なら `purchase_10_ni` / `purchase_8r_ni` / `purchase_1r_ni`（経過措置。控除割合は `TaxRateRule` が取引日で決める: 2026-10-01〜2028-09-30 は 70%）、`unknown` か税率 0 なら推定しない。国外の発行者（`issuerOverseas`、なければ外貨の証憑）で `not_registered` なら経過措置を使えないので、内訳がなくても `purchase_out` を提案する（[03 §2.7](03-compliance.md)）。提案の欄の税率別の内訳に「推定の税区分」として出す（例「課税仕入 10%（インボイスなし・控除 70%）」）。帳簿のみで控除できる特例（3 万円未満の公共交通機関など、[03 §2.4](03-compliance.md)）は推定しない。
 - 取引の登録フォーム（S3）と明細の推定（S5）への接続は §13 の引き継ぎ。
 
 ## 7. DB 層
