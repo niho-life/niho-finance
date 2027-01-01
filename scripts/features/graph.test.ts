@@ -73,3 +73,21 @@ void test("selects only the requested feature in both registries", () => {
     "packages/db/src/features/shared.ts",
   ]);
 });
+
+void test("follows every literal import form and refuses a computed one", () => {
+  const sources = {
+    "apps/web/a.ts": "export = 1;",
+    "apps/web/b.ts": "export const b = 1;",
+  };
+  assert.deepEqual(
+    files({
+      ...sources,
+      "apps/web/page.ts": 'import a = require("./a"); void import(`./b`); export { a };',
+    }),
+    ["apps/web/page.ts", "apps/web/a.ts", "apps/web/b.ts"],
+  );
+  assert.throws(
+    () => files({ "apps/web/page.ts": 'const name = "./a"; void import(name);' }),
+    /computed import in apps\/web\/page\.ts/,
+  );
+});

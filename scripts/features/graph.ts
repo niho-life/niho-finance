@@ -60,6 +60,10 @@ export function closure(entries: readonly string[], options: ClosureOptions) {
         }
       } else add(path);
     }
+    function followExpression(specifier: ts.Expression | undefined) {
+      if (specifier && ts.isStringLiteralLike(specifier)) follow(specifier.text);
+      else throw new Error(`Cannot follow a computed import in ${relative(base, file)}`);
+    }
     function visit(node: ts.Node) {
       if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
         const clause = node.importClause;
@@ -85,11 +89,15 @@ export function closure(entries: readonly string[], options: ClosureOptions) {
           if (names.length) follow(node.moduleSpecifier.text, names);
         } else follow(node.moduleSpecifier.text);
       } else if (
+        ts.isImportEqualsDeclaration(node) &&
+        ts.isExternalModuleReference(node.moduleReference)
+      ) {
+        if (!node.isTypeOnly) followExpression(node.moduleReference.expression);
+      } else if (
         ts.isCallExpression(node) &&
         node.expression.kind === ts.SyntaxKind.ImportKeyword
       ) {
-        const arg = node.arguments[0];
-        if (arg && ts.isStringLiteral(arg)) follow(arg.text);
+        followExpression(node.arguments[0]);
       }
       ts.forEachChild(node, visit);
     }

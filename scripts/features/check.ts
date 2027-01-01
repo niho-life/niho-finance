@@ -16,6 +16,7 @@ const forbidden = [
   /^packages\/db\/src\/(entries|invoices|payables|statements|documents|imports|expenses|expense-reports|fixed-assets|closing|payroll-runs|year-end|labor-insurance)(?:[.-]|\/)/,
   /^packages\/db\/src\/(payroll\.ts|payroll-(edit-draft|yearend|bonus)[.-]|features\/(books|payroll)[./])/,
   /^packages\/(importers|reader|reports|payroll\/data)\//,
+  /^packages\/payroll\/src\/(run|bonus|year-end|withholding|social-insurance|employment-insurance|registry|tables)\./,
   /^apps\/web\/features\/(books|payroll)[./]/,
 ];
 let lines = 0;
