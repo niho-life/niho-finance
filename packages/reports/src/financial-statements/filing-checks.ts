@@ -2,6 +2,14 @@ import { isLossUsable } from "@niho-finance/ledger";
 import { buildTrialBalance } from "../trial-balance";
 import { buildAccountDetails } from "./account-details";
 import type { buildConsumptionFiling } from "./consumption-filing";
+import {
+  nationalTax,
+  netOfTax,
+  ratesOf,
+  roundDown,
+  taxRateKeyOf,
+  totalOf,
+} from "./consumption-rates";
 import type { CorporateFilingReport } from "./corporate-filing";
 import { hot010SourceRows } from "./etax/hot010";
 import type { CorporateFilingInputs } from "./filing-inputs";
@@ -210,27 +218,30 @@ export function buildFilingChecks(args: {
     ...(municipal ? [val("第二十号様式 ⑯", localMonths("municipality", "⑯"))] : []),
   );
   if (consumption) {
-    const baseOnBooks = (code: string, grossRefund: bigint, factor: bigint) => {
-      const net =
-        consumption.summary.categories.find((row) => row.code === code)?.amountInclusive ?? 0n;
-      return (((net + grossRefund) * 100n) / (factor * 1_000n)) * 1_000n;
-    };
-    const reduced = baseOnBooks("sales_8r", consumption.figures.refundGross.reduced, 108n);
-    const standard = baseOnBooks("sales_10", consumption.figures.refundGross.standard, 110n);
+    const base = ratesOf((rate) => {
+      const net = consumption.summary.categories.reduce(
+        (sum, row) =>
+          row.direction === "sales" && taxRateKeyOf(row.code) === rate
+            ? sum + row.amountInclusive
+            : sum,
+        0n,
+      );
+      return roundDown(netOfTax(net + consumption.figures.refundGross[rate], rate), 1_000n);
+    });
     const onBooks = (value: bigint) =>
       val("帳簿の税区分別集計から計算", consumption.validBasis ? value : null);
     add(
       "consumption-base",
       "消費税の課税標準額",
       "#consumption-second",
-      onBooks(reduced + standard),
+      onBooks(totalOf(base)),
       val("申告書第二表 ①", amount(consumption.sections, "consumption-second", "①")),
     );
     add(
       "consumption-tax",
       "消費税の税額",
       "#consumption-first",
-      onBooks((reduced * 624n) / 10_000n + (standard * 78n) / 1_000n),
+      onBooks(totalOf(ratesOf((rate) => nationalTax(base[rate], rate)))),
       val("申告書第一表 ②", amount(consumption.sections, "consumption-first", "②")),
     );
     if (consumption.issues.length || consumption.figures.total === null) {

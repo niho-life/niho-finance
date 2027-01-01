@@ -4,6 +4,8 @@ import {
   atLeastZero,
   nationalPart,
   nationalTax,
+  netOfTax,
+  ratesOf,
   roundDown,
   TAX_RATE_KEYS,
   taxRateKeyOf,
@@ -42,7 +44,7 @@ export function consumptionSalesBasis(lines: readonly CountedLine[]) {
   const output = zeroRates();
   const returnTax = zeroRates();
   for (const rate of TAX_RATE_KEYS) {
-    salesExcludingTax[rate] = (gross[rate] * 100n) / (rate === "standard" ? 110n : 108n);
+    salesExcludingTax[rate] = netOfTax(gross[rate], rate);
     base[rate] = roundDown(salesExcludingTax[rate], 1_000n);
     output[rate] = nationalTax(base[rate], rate);
     returnTax[rate] = nationalPart(refunds[rate], rate);
@@ -50,6 +52,10 @@ export function consumptionSalesBasis(lines: readonly CountedLine[]) {
   return { gross, refunds, salesExcludingTax, base, output, returnTax };
 }
 
+/**
+ * 簡易課税 (17 §8.4). 飲食料品 at 1% is outside the 事業区分 and the 75% test: its credit is its own tax
+ * on sales (令和9年4月1日からの特例).
+ */
 export function calculateSimplifiedConsumption(
   source: FinancialStatementsSource,
   lines: readonly CountedLine[],
@@ -75,7 +81,7 @@ export function calculateSimplifiedConsumption(
   const unclassified: { entryNo: number; lineNo: number; description: string }[] = [];
   for (const item of lines) {
     const rate = taxRateKeyOf(item.code);
-    if (item.direction !== "sales" || !rate) continue;
+    if (item.direction !== "sales" || !rate || rate === "food") continue;
     const original = item.entry.reversalOfId
       ? source.entries.find((entry) => entry.id === item.entry.reversalOfId)
       : undefined;
@@ -110,10 +116,8 @@ export function calculateSimplifiedConsumption(
     unclassified.length > 0 ||
     amounts.some((row) => TAX_RATE_KEYS.some((rate) => classes[row.key][rate] < 0n));
   const candidates: { name: string; credit: RateAmounts }[] = [];
-  const makeCredit = (calculate: (rate: TaxRateKey) => bigint) => ({
-    standard: calculate("standard"),
-    reduced: calculate("reduced"),
-  });
+  const makeCredit = (calculate: (rate: TaxRateKey) => bigint) =>
+    ratesOf((rate) => (rate === "food" ? netByRate.food : calculate(rate)));
   const classTax = (key: SimplifiedTaxClass, rate: TaxRateKey) =>
     nationalTax(classes[key][rate], rate);
   if (!unavailable) {
