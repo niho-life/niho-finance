@@ -686,7 +686,7 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
       const key = await issueIntegrationKey(tx, integrationId, { actor });
       const retirement = await api.call("PATCH", "/employees/" + person.id, {
         key,
-        body: { leftOn: "2026-11-30" },
+        body: { hiredOn: "2026-01-01", leftOn: "2026-11-30" },
       });
       expect(retirement.status).toBe(422);
       expect(retirement.body.errors).toContainEqual(expect.objectContaining({ field: "leftOn" }));
