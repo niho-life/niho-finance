@@ -28,7 +28,13 @@ import {
 import type { FiscalYear, Invoice, Prisma, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
-import { loadTaxRules, lockFiscalYearOn, postSimpleEntry } from "./entries";
+import { booksEnabled } from "./company-features";
+import {
+  loadTaxRules,
+  lockFiscalYearOn,
+  postSimpleEntry,
+  voidJournalEntryWithOpenDate,
+} from "./entries";
 import {
   assertApprovalIssuePeriod,
   assertReceiptApprovalForIssue,
@@ -56,7 +62,11 @@ import {
 } from "./invoices";
 import type { ActorOptions } from "./journal";
 import { tradeOrigin } from "./trade-origin";
-import { postManualTradeSettlement } from "./manual-trades";
+import {
+  cancelManualOpenTrade,
+  cancelManualTradeSettlementInTransaction,
+  postManualTradeSettlement,
+} from "./manual-trades";
 import {
   receiptIssueSchema,
   receiptVoidSchema,
@@ -794,7 +804,9 @@ export async function issueStandaloneReceipt(
       }
       journalEntryId = entry.id;
     }
-    const year = await fiscalYearOn(tx, data.issueDate);
+    const year = (await booksEnabled(tx))
+      ? await fiscalYearOn(tx, data.issueDate)
+      : await lockFiscalYearOn(tx, data.issueDate);
     if (!year) throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
     const row = await tx.receipt.create({
       data: {
@@ -1184,6 +1196,42 @@ export async function issueReceipt(
   });
 }
 
+/** The sale that voiding this receipt also reverses: one recorded as it was issued, with 帳簿 off. */
+export async function receiptSaleToReverse(
+  db: Db,
+  receipt: Pick<Receipt, "id" | "standalone" | "journalEntryId">,
+): Promise<string | null> {
+  const entryId = receipt.journalEntryId;
+  if (!receipt.standalone || !entryId || (await booksEnabled(db))) return null;
+  // A later link to an existing sale only appears in receipt.link.
+  const issued = await db.auditLog.findFirst({
+    where: {
+      entity: "receipt",
+      entityId: receipt.id,
+      action: "receipt.issue",
+      after: { path: ["journalEntryId"], equals: entryId },
+    },
+    select: { id: true },
+  });
+  return issued ? entryId : null;
+}
+
+async function reverseIssuedSale(tx: Tx, receipt: Receipt, reason: string, options: ActorOptions) {
+  const entryId = await receiptSaleToReverse(tx, receipt);
+  if (!entryId) return;
+  const trade = await tx.manualOpenTrade.findUnique({
+    where: { journalEntryId: entryId },
+    select: { id: true, settlements: { where: { reversalEntryId: null }, select: { id: true } } },
+  });
+  if (trade) {
+    for (const payment of trade.settlements)
+      await cancelManualTradeSettlementInTransaction(tx, payment.id, reason, options);
+    await cancelManualOpenTrade(tx, trade.id, reason, options);
+  } else {
+    await voidJournalEntryWithOpenDate(tx, entryId, { reason }, options);
+  }
+}
+
 /**
  * 領収書を無効にする (18 §15.1): the receipt keeps its number with the reason; a new one can then be
  * issued (with a new number), and the invoice's payments can be cancelled again.
@@ -1218,6 +1266,7 @@ export async function voidReceipt(
       after: { voidedAt: row.voidedAt, voidReason: row.voidReason },
       reason: data.reason,
     });
+    await reverseIssuedSale(tx, row, data.reason, options);
     return toView(row);
   });
 }

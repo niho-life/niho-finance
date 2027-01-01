@@ -11,12 +11,14 @@ import {
   getRecordsPolicy,
   getSettingsSummary,
   loadHandover,
+  requiredFeature,
   todayInJapan,
 } from "@niho-finance/db";
 import { CONSUMPTION_TAX_METHOD_LABELS } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
+import { booksPath } from "@/lib/books-paths";
 import { currentUser, payrollVisibility } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, formatDate, formatPeriod } from "@/lib/format";
@@ -75,7 +77,10 @@ export default async function SettingsPage() {
     countActiveIntegrations(prisma),
   ]);
   const { counts, fiscalYear } = summary;
-  const off = COMPANY_FEATURES.filter(({ key }) => !features[key]);
+  const off = COMPANY_FEATURES.filter(
+    (feature) =>
+      !features[feature.key] && (features.books || requiredFeature(feature)?.key !== "books"),
+  );
   const visible = featureSettings(features, user.state !== "unregistered" && user.role === "owner");
   const sections: Section[] = [
     {
@@ -171,7 +176,11 @@ export default async function SettingsPage() {
       href: "/settings/handover",
       summary: handoverSummary(handover),
     },
-    { label: "書き出しとバックアップ", href: "/settings/export", summary: "freee・弥生" },
+    {
+      label: "書き出しとバックアップ",
+      href: "/settings/export",
+      summary: features.books ? "freee・弥生" : "証憑一式・全データ",
+    },
   ];
 
   const groups = [
@@ -205,7 +214,15 @@ export default async function SettingsPage() {
             <h2 className="mb-1 text-sm font-semibold text-muted">{group.label}</h2>
             <ul>
               {group.sections
-                .flatMap((label) => sections.filter((section) => section.label === label))
+                .flatMap((label) =>
+                  sections.filter(
+                    (section) =>
+                      section.label === label &&
+                      (features.books ||
+                        !section.href ||
+                        !booksPath(new URL(section.href, "https://example.invalid"))),
+                  ),
+                )
                 .map((section) => {
                   const content = (
                     <>

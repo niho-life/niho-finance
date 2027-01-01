@@ -253,9 +253,11 @@ export default async function OnboardingManagementPage({
               <>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h3 className="font-bold">届出の元データ</h3>
-                  <ButtonLink href="/calendar" size="sm">
-                    期限を見る
-                  </ButtonLink>
+                  {features.books ? (
+                    <ButtonLink href="/calendar" size="sm">
+                      期限を見る
+                    </ButtonLink>
+                  ) : null}
                 </div>
                 <ul className="divide-y divide-border text-sm">
                   {filings.map(([key, label]) => (

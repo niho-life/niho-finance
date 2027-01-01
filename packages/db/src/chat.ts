@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
-import { calendarVisible } from "./calendar-visibility";
-import { toDbDate } from "./dates";
+import { booksEnabled } from "./company-features";
+import { calendarVisible, deadlinePath } from "./calendar-visibility";
+import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
@@ -166,6 +167,11 @@ export async function queueChatFailure(db: Db, source: string) {
   await queueChatEvent(db, "failure", source).catch(() => undefined);
 }
 
+function deadlineEvent(today: CalendarDate, item: { id: string; dueDate: Date }) {
+  const kind = item.dueDate < toDbDate(today) ? "overdue" : "today";
+  return { kind, key: eventKey(kind, today + ":" + item.id) };
+}
+
 export function queueChatDeadlines(db: Db, today: CalendarDate) {
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "chat");
@@ -183,10 +189,7 @@ export function queueChatDeadlines(db: Db, today: CalendarDate) {
       select: { id: true, dueDate: true },
     });
     await tx.chatEvent.createMany({
-      data: items.map(({ id, dueDate }) => {
-        const kind = dueDate < date ? "overdue" : "today";
-        return { companyId, kind, key: eventKey(kind, today + ":" + id) };
-      }),
+      data: items.map((item) => ({ companyId, ...deadlineEvent(today, item) })),
       skipDuplicates: true,
     });
   });
@@ -215,14 +218,14 @@ async function reserve(tx: Tx, service: ChatService, scope: string) {
   return true;
 }
 
-function message(kind: Category, count: number, overdue: number) {
+function message(kind: Category, count: number, overdue: number, books: boolean) {
   switch (kind) {
     case "approval":
       return { subject: `承認待ちの申請が ${count} 件あります`, path: "/actions" };
     case "deadline":
       return {
         subject: `期限当日 ${count - overdue} 件・期限超過 ${overdue} 件`,
-        path: "/closing?tab=deadlines",
+        path: deadlinePath(books),
       };
     case "deposit":
       return { subject: `入金が ${count} 件あります`, path: "/sales" };
@@ -305,11 +308,32 @@ async function deliver(tx: Tx, appUrl: string, fetcher: ChatFetch, kind?: Catego
     return;
   }
   if (!destination || settings.stoppedAt || !categories(settings.categories).includes(kind)) return;
+  const books = kind !== "deadline" || (await booksEnabled(tx));
   const kinds = kind === "deadline" ? ["today", "overdue"] : [kind];
-  const pendingRows = await tx.chatEvent.findMany({
+  let pendingRows = await tx.chatEvent.findMany({
     where: { companyId, ...pending, kind: { in: kinds } },
-    select: { key: true, attempts: true, kind: true, nextAttemptAt: true },
+    select: { key: true, attempts: true, kind: true, nextAttemptAt: true, createdAt: true },
   });
+  if (!books && pendingRows.length && settings.deadlineDay) {
+    // The company may have switched since the deadline snapshot was queued.
+    const days = new Set([
+      fromDbDate(settings.deadlineDay),
+      ...pendingRows.map((row) => todayInJapan(row.createdAt)),
+    ]);
+    const items = await tx.calendarItem.findMany({
+      where: { AND: [await calendarVisible(tx), { dueDate: { lte: settings.deadlineDay } }] },
+      select: { id: true, dueDate: true },
+    });
+    const visible = new Set<string>();
+    for (const day of days) for (const item of items) visible.add(deadlineEvent(day, item).key);
+    const skipped = pendingRows.filter((row) => !visible.has(row.key));
+    if (skipped.length)
+      await tx.chatEvent.updateMany({
+        where: { key: { in: skipped.map((row) => row.key) } },
+        data: { status: "skipped" },
+      });
+    pendingRows = pendingRows.filter((row) => visible.has(row.key));
+  }
   const now = new Date();
   // A new event must not inherit an earlier batch’s retry limit.
   const retries = pendingRows.filter((item) => item.attempts > 0);
@@ -319,6 +343,7 @@ async function deliver(tx: Tx, appUrl: string, fetcher: ChatFetch, kind?: Catego
     kind,
     rows.length,
     rows.filter((item) => item.kind === "overdue").length,
+    books,
   );
   const result = await send(destination, subject, path);
   if (result === "limited") return;

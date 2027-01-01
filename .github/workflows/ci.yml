@@ -149,6 +149,12 @@ jobs:
       - run: npm run db:seed
       - run: npm -C apps/web run build
       - run: npm -C apps/web run test:smoke
+      - name: Smoke without the books
+        env:
+          DATABASE_URL: postgresql://niho:niho_ci_password@127.0.0.1:5432/niho_finance_ci_smoke_books_off
+        run: |
+          npm run db:migrate
+          npm -C apps/web run test:smoke
       - name: Independent company environments
         run: npm -C apps/web run test:companies
 

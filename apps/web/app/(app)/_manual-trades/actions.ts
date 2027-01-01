@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   cancelManualOpenTrade,
   cancelCarriedTrade,
@@ -18,6 +19,7 @@ import { authorizeAction } from "@/lib/authz";
 export async function recordTradeSettlement(id: string, values: unknown): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () => {
     const input = invoicePaymentSchema.omit({ walletTransactionId: true }).parse(values);
     return postManualTradeSettlement(
@@ -38,6 +40,7 @@ export async function cancelManualTrade(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () => {
     const input = voidEntrySchema.parse({ reason });
     const db = getPrismaClient();

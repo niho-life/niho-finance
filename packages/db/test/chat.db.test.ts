@@ -295,6 +295,36 @@ describe.skipIf(!hasTestDatabase)("chat notifications", () => {
     ).rejects.toBe(rollback);
   });
 
+  it("帳簿が切なら給与の期限を要対応へのリンクで知らせる", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response("ok"));
+    await expect(
+      testPrisma().$transaction(async (tx) => {
+        await setCompanyFeature(tx, "chatNotifications", true, { actor });
+        await requestChatTest(tx, form("deadline"), actor);
+        await deliverChatNotifications(tx, app, fetcher);
+        await tx.calendarItem.updateMany({ data: { completedAt: new Date() } });
+        await tx.calendarItem.create({
+          data: {
+            id: "sample-deadline",
+            kind: "filing",
+            title: "架空の届出",
+            ruleKey: "payroll.bonus_report.example",
+            dueDate: new Date("2027-06-30"),
+          },
+        });
+        await queueChatDeadlines(tx, "2027-06-30");
+        await tx.company.updateMany({ data: { booksEnabled: false } });
+        await deliverChatNotifications(tx, app, fetcher);
+        expect(fetcher.mock.calls[1]?.[1]?.body).toBe(
+          JSON.stringify({
+            text: "期限当日 1 件・期限超過 0 件\nhttps://example.test/actions",
+          }),
+        );
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("takes one daily snapshot of outstanding deadlines independently of mail", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

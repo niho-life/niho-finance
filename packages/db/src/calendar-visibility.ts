@@ -2,6 +2,10 @@ import { FEE_WITHHOLDING_CALENDAR_PREFIX } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { Prisma } from "./prisma";
 
+export function deadlinePath(books: boolean) {
+  return books ? "/closing?tab=deadlines" : "/actions";
+}
+
 export const ASSESSMENT_KEY = "annual.withholding-special-jul";
 
 const feeCalendarVisible = {
@@ -16,8 +20,22 @@ const feeCalendarVisible = {
 export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereInput> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { payrollEnabled: true },
+    select: { payrollEnabled: true, booksEnabled: true },
   });
+  if (company?.booksEnabled === false)
+    return {
+      AND: [
+        feeCalendarVisible,
+        { fiscalYearId: null },
+        {
+          OR: [
+            { ruleKey: { startsWith: "payroll." } },
+            { ruleKey: { startsWith: "labor-insurance." } },
+            { ruleKey: { startsWith: "service_contract." } },
+          ],
+        },
+      ],
+    };
   return company?.payrollEnabled === false
     ? {
         AND: [

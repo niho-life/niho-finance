@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { payrollVisibility } from "@/lib/authz";
 
 import {
@@ -29,6 +30,7 @@ export async function requestHandoverPackage(formData: FormData): Promise<Action
   // 閲覧 (the tax accountant) may take the package too (#55; docs/decisions/2026-10-29-handover-package-viewer.md).
   const denied = await authorizeAction("viewer");
   if (denied) return denied;
+  await requireBooks();
   const conditions = conditionsOfForm(formData);
   const back: (extra: Record<string, string>) => never = (extra) =>
     redirect(`${packagePageHref(conditions, extra)}#packages`);

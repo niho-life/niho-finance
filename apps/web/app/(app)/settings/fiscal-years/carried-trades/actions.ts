@@ -1,4 +1,5 @@
 "use server";
+import { requireBooks } from "@/lib/books-guard";
 import { getPrismaClient, previewCarriedTrades, registerCarriedTrades } from "@niho-finance/db";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -22,12 +23,14 @@ const inputs = z.array(
 export async function previewCarriedTradesAction(rows: unknown) {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => previewCarriedTrades(getPrismaClient(), inputs.parse(rows)));
 }
 
 export async function registerCarriedTradesAction(rows: unknown, splitOpening: boolean) {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const trades = await registerCarriedTrades(getPrismaClient(), inputs.parse(rows), {
       actor: await actor(),

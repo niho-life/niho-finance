@@ -1,4 +1,9 @@
-import { settleAfterImport, syncAllBankWallets, syncAllStripeWallets } from "@niho-finance/db";
+import {
+  booksEnabled,
+  settleAfterImport,
+  syncAllBankWallets,
+  syncAllStripeWallets,
+} from "@niho-finance/db";
 import { runAllNihoAppSync } from "@/lib/niho-app/sync";
 import { getNtaLookup } from "@/lib/reader/config";
 import { importEvidenceMailInbox } from "@/lib/evidence-mail/inbox";
@@ -15,11 +20,14 @@ import { handleStripeSyncJob, type StripeSyncJobBody } from "@/lib/jobs/stripe-s
 import { invoicePdfsJob } from "./invoice-pdfs";
 import { CreateMenu } from "@/components/app-shell/create-menu";
 import { SearchLauncher } from "@/components/app-shell/search/search-launcher";
+import { booksJob } from "@/lib/books-paths";
+
 async function runHandler(
   route: string,
   context: JobContext,
   principal: string,
 ): Promise<JobSummary | undefined> {
+  if (booksJob(route) && !(await booksEnabled(context.prisma))) return { skipped: true };
   switch (route) {
     case "invoice-pdfs":
       return invoicePdfsJob(context);

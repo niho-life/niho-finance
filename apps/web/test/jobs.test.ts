@@ -148,6 +148,16 @@ describe("calendarNoticeText", () => {
     );
   });
 
+  it("帳簿が切なら要対応を通知先にする", () => {
+    expect(
+      calendarNoticeText(
+        [notice("today", "2027-01-01", "架空の届出")],
+        "https://example.invalid",
+        false,
+      ),
+    ).toContain("https://example.invalid/actions");
+  });
+
   it("leaves out the URL when there is none", () => {
     expect(calendarNoticeText([notice("today", "2026-12-10", "届出")])).toBe(
       "本日\n- 2026/12/10 届出\n",

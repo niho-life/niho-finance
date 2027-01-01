@@ -9,6 +9,7 @@ import { notFound } from "next/navigation";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
+import { requireBooks } from "@/lib/books-guard";
 import { db } from "@/lib/data";
 import { detailHref, listContext } from "../../../../invoices/_components/list-query";
 import { PurchasePayableForm } from "./purchase-payable-form";
@@ -18,6 +19,7 @@ export default async function NewPurchasePayablePage({
   searchParams,
 }: PageProps<"/expenses/orders/[id]/payable">) {
   await authorize("accountant");
+  await requireBooks();
   const { id } = await params;
   const list = listContext((await searchParams).list);
   const prisma = await db();

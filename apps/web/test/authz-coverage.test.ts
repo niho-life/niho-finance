@@ -26,6 +26,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
+    "saveExternalTax",
     "saveLocalTaxAction",
     "savePreBookTaxAction",
     "saveOpeningBalanceAction",
@@ -74,6 +75,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "me/expenses/readings/route.ts": '"employee", { json: true }',
   "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
   "(app)/settings/partners/csv/route.ts": '"accountant"',
+  "(app)/export/download/route.ts": '"accountant"',
   "(app)/closing/filing-export/route.ts": '"accountant"',
   "(app)/closing/statements/export/route.ts": '"accountant"',
   "(app)/closing/assets/export/route.ts": '"viewer", { registerFirstOwner: false }',

@@ -1,9 +1,16 @@
 "use server";
 
 import {
+  booksEnabled,
+  runInTransaction,
+  setCompanyFeature,
+  proposeExternalFiscalYear,
+  todayInJapan,
+  SettingsError,
   bootstrapStandardData,
   createCompany,
   createFirstFiscalYear,
+  ensureFiscalYears,
   createWallets,
   getCompany,
   getPrismaClient,
@@ -48,12 +55,48 @@ export async function saveCompanyStepAction(
   const result = await attempt(async () => {
     const values = formInput<CompanyInput>(formData);
     const existing = await getCompany(prisma());
-    return existing
-      ? updateCompany(prisma(), values, await by())
-      : createCompany(prisma(), values, await by());
+    return runInTransaction(prisma(), async (tx) => {
+      const options = await by();
+      const company = existing
+        ? await updateCompany(tx, values, options)
+        : await createCompany(tx, values, options);
+      if (formData.get("books") === "external")
+        await setCompanyFeature(tx, "books", false, options);
+      return company;
+    });
   });
   if (!result.ok) return result;
   goTo("fiscal_year");
+}
+
+export async function startWithoutBooks(form: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const result = await attempt(() =>
+    runInTransaction(prisma(), async (tx) => {
+      const options = await by();
+      const company = await getCompany(tx);
+      if (!company || (await booksEnabled(tx)))
+        throw new SettingsError("帳簿の設定を確認してください");
+      const consumptionTax = form.get("consumptionTax");
+      if (consumptionTax !== "general" && consumptionTax !== "exempt")
+        throw new SettingsError("消費税を選んでください", { field: "consumptionTax" });
+      const today = todayInJapan();
+      await createFirstFiscalYear(
+        tx,
+        {
+          ...proposeExternalFiscalYear(company, today),
+          consumptionTax,
+          accountingMethod: "tax_inclusive",
+        },
+        options,
+      );
+      await ensureFiscalYears(tx, today);
+      await bootstrapStandardData(tx, options);
+    }),
+  );
+  if (!result.ok) return result;
+  goTo("wallets");
 }
 
 /** Step 2: creates the first fiscal year of the book. */
@@ -65,6 +108,7 @@ export async function createFirstFiscalYearAction(values: {
 }): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  if (!(await booksEnabled(prisma()))) goTo("fiscal_year");
   const result = await attempt(async () =>
     createFirstFiscalYear(
       prisma(),
@@ -85,6 +129,7 @@ export async function createFirstFiscalYearAction(values: {
 export async function bootstrapStandardDataAction(): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  if (!(await booksEnabled(prisma()))) goTo("wallets");
   const result = await attempt(async () => bootstrapStandardData(prisma(), await by()));
   if (!result.ok) return result;
   goTo("wallets");
@@ -100,7 +145,7 @@ export async function createWalletsAction(rows: unknown): Promise<ActionResult> 
     createWallets(prisma(), walletRowsSchema.parse(rows) as WalletCreateInput[], await by()),
   );
   if (!result.ok) return result;
-  goTo("opening");
+  goTo((await booksEnabled(prisma())) ? "opening" : "complete");
 }
 
 /** 「あとで」 on Step 4 or 5 (done later from the settings or the home). */
@@ -109,12 +154,13 @@ export async function skipWalletsAction(): Promise<ActionResult> {
   if (denied) return denied;
   const result = await attempt(async () => skipSetupStep(prisma(), "wallets", await by()));
   if (!result.ok) return result;
-  goTo("opening");
+  goTo((await booksEnabled(prisma())) ? "opening" : "complete");
 }
 
 export async function skipOpeningAction(): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  if (!(await booksEnabled(prisma()))) goTo("wallets");
   const result = await attempt(async () => skipSetupStep(prisma(), "opening", await by()));
   if (!result.ok) return result;
   goTo("complete");
@@ -126,6 +172,7 @@ export async function previewOpeningAction(
 ): Promise<ActionResult<OpeningPreviewView>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  if (!(await booksEnabled(prisma()))) goTo("wallets");
   const result = await attempt(() => previewOpeningEntries(prisma(), input));
   return result.ok ? { ok: true, data: toOpeningPreviewView(result.data) } : result;
 }
@@ -134,6 +181,7 @@ export async function previewOpeningAction(
 export async function postOpeningAction(input: OpeningInput): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  if (!(await booksEnabled(prisma()))) goTo("wallets");
   const result = await attempt(async () => postOpeningEntries(prisma(), input, await by()));
   if (!result.ok) return result;
   goTo("complete");

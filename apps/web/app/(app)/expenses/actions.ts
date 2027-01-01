@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   cancelExpensePayment,
   buildReadingProposal,
@@ -235,6 +236,7 @@ export async function loadExpenseCandidatesAction(values: {
 }): Promise<ActionResult<ExpenseCandidateView[]>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const input = candidatesSchema.parse(values);
     const amount = parseYenInput(input.amount);

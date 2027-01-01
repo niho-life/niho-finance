@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import { getPrismaClient, postRecurringOccurrence } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { attempt } from "@/lib/action-result";
@@ -27,6 +28,7 @@ export async function postRecurringOccurrenceAction(
 ): Promise<ActionResult<{ id: string; no: number }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () =>
     postRecurringOccurrence(
       getPrismaClient(),

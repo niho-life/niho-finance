@@ -1,6 +1,12 @@
 "use server";
 
-import { getPrismaClient, searchAll, SEARCH_KIND_LABELS, SEARCH_PER_KIND } from "@niho-finance/db";
+import {
+  booksEnabled,
+  getPrismaClient,
+  searchAll,
+  SEARCH_KIND_LABELS,
+  SEARCH_PER_KIND,
+} from "@niho-finance/db";
 import { z } from "zod";
 import { attempt } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
@@ -21,5 +27,13 @@ export async function searchAction(q: string): Promise<ActionResult<SearchView>>
   const options = await payrollVisibility();
   const result = await attempt(() => searchAll(getPrismaClient(), querySchema.parse(q), options));
   if (!result.ok) return { ...result, error: SEARCH_FAILED, formError: SEARCH_FAILED };
-  return { ok: true, data: searchView(result.data, SEARCH_KIND_LABELS, SEARCH_PER_KIND) };
+  return {
+    ok: true,
+    data: searchView(
+      result.data,
+      SEARCH_KIND_LABELS,
+      SEARCH_PER_KIND,
+      await booksEnabled(getPrismaClient()),
+    ),
+  };
 }

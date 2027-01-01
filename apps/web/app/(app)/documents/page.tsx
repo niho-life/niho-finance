@@ -1,3 +1,4 @@
+import { loadCompanyFeatures } from "@/lib/data";
 import { payrollVisibility } from "@/lib/authz";
 import {
   countDocumentFacets,
@@ -24,6 +25,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { appEnv } from "@/lib/env";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { currentUser } from "@/lib/authz";
 import { DepositEvidence } from "../actions/deposit-evidence";
 import { ArchiveSelection } from "./_components/archive-selection";
 import { DocumentPreview } from "./_components/document-preview";
@@ -51,6 +53,9 @@ function chipClass(active: boolean): string {
 }
 
 export default async function DocumentsPage({ searchParams }: PageProps<"/documents">) {
+  const { books } = await loadCompanyFeatures();
+  const user = books ? null : await currentUser();
+  const viewer = user?.state === "registered" && user.role === "viewer";
   const params = await searchParams;
   const raw = Object.fromEntries(
     Object.entries(params).map(([key, value]) => [key, Array.isArray(value) ? value[0] : value]),
@@ -63,6 +68,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
     status: raw.status ?? (raw.tab === "voided" ? "voided" : undefined),
   });
   const filters = parsed.success ? parsed.data : documentSearchSchema.parse({ tab: "all" });
+  if (!books && filters.status !== "voided") filters.status = null;
   const searchError = parsed.success
     ? null
     : (parsed.error.issues[0]?.message ?? "検索の条件が正しくありません");
@@ -108,33 +114,35 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
   return (
     <>
       <PageHeader
-        title="帳簿"
+        title={books ? "帳簿" : "証憑"}
         actions={
-          <>
-            <a
-              href={`/api/documents/index.csv?${documentsQuery(conditions, { explicitTab: true })}`}
-              download
-              className={buttonClass({ variant: "secondary", size: "sm" })}
-            >
-              索引簿の CSV
-            </a>
-            <DepositEvidence initialOpen={false} primary>
-              {mailAddress ? (
-                <EmailForwarding
-                  address={mailAddress}
-                  lastReceived={
-                    lastMail &&
-                    [formatDateTime(lastMail.receivedAt), lastMail.senderDomain]
-                      .filter(Boolean)
-                      .join(" · ")
-                  }
-                />
-              ) : null}
-            </DepositEvidence>
-          </>
+          viewer ? undefined : (
+            <>
+              <a
+                href={`/api/documents/index.csv?${documentsQuery(conditions, { explicitTab: true })}`}
+                download
+                className={buttonClass({ variant: "secondary", size: "sm" })}
+              >
+                索引簿の CSV
+              </a>
+              <DepositEvidence initialOpen={false} primary>
+                {mailAddress ? (
+                  <EmailForwarding
+                    address={mailAddress}
+                    lastReceived={
+                      lastMail &&
+                      [formatDateTime(lastMail.receivedAt), lastMail.senderDomain]
+                        .filter(Boolean)
+                        .join(" · ")
+                    }
+                  />
+                ) : null}
+              </DepositEvidence>
+            </>
+          )
         }
       />
-      <SectionTabs section="books" current="evidence" />
+      {books ? <SectionTabs section="books" current="evidence" /> : null}
       <DocumentsSearch
         key={currentHref}
         values={{
@@ -166,17 +174,19 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
                   .toLocaleString("ja-JP")}
               </span>
             </Link>
-            {facets.statuses.map(({ value, count }) => (
-              <Link
-                key={value}
-                href={documentsHref({ ...conditions, status: value }, view)}
-                aria-current={value === filters.status ? "page" : undefined}
-                className={chipClass(value === filters.status)}
-              >
-                {DOCUMENT_GALLERY_STATUS_LABELS[value]}
-                <span className="num font-bold text-muted">{count.toLocaleString("ja-JP")}</span>
-              </Link>
-            ))}
+            {facets.statuses
+              .filter(({ value }) => books || value === "voided")
+              .map(({ value, count }) => (
+                <Link
+                  key={value}
+                  href={documentsHref({ ...conditions, status: value }, view)}
+                  aria-current={value === filters.status ? "page" : undefined}
+                  className={chipClass(value === filters.status)}
+                >
+                  {DOCUMENT_GALLERY_STATUS_LABELS[value]}
+                  <span className="num font-bold text-muted">{count.toLocaleString("ja-JP")}</span>
+                </Link>
+              ))}
           </nav>
         }
         displayModes={
@@ -260,7 +270,7 @@ export default async function DocumentsPage({ searchParams }: PageProps<"/docume
               <ButtonLink size="sm" href={`/books/evidence/${detail.id}`}>
                 詳細を開く
               </ButtonLink>
-              {canRecord ? (
+              {books && canRecord ? (
                 <ButtonLink
                   size="sm"
                   variant="primary"

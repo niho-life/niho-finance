@@ -1,3 +1,4 @@
+import { ensureFiscalYears } from "./settings";
 import type { WithdrawalPayment } from "./statement-deposits";
 import {
   payrollEntrySelect,
@@ -150,10 +151,19 @@ function noFiscalYearMessage(date: CalendarDate): string {
  */
 export async function lockFiscalYearOn(tx: Tx, date: CalendarDate): Promise<FiscalYear> {
   const day = toDbDate(date);
-  const years = await tx.fiscalYear.findMany({
-    where: { startDate: { lte: day }, endDate: { gte: day } },
-    select: { id: true },
-  });
+  const findYears = () =>
+    tx.fiscalYear.findMany({
+      where: { startDate: { lte: day }, endDate: { gte: day } },
+      select: { id: true },
+    });
+  let years = await findYears();
+  if (!years.length) {
+    const company = await tx.company.findFirst({ select: { booksEnabled: true } });
+    if (company?.booksEnabled === false) {
+      await ensureFiscalYears(tx, date, false);
+      years = await findYears();
+    }
+  }
   const [only] = years;
   if (!only || years.length > 1) {
     throw new LedgerValidationError([

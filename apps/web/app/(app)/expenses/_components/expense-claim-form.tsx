@@ -1,5 +1,6 @@
 "use client";
 
+import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
 
 import type {
@@ -462,6 +463,7 @@ export function ExpenseClaimForm({
     }
   })();
 
+  const books = useBooks();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     startTransition(async () => {
@@ -476,7 +478,10 @@ export function ExpenseClaimForm({
       setError(null);
       const number = entryNo(result.data.entryNo);
       const onward = nextHref ?? completedHref;
-      if (onward) {
+      if (!books) {
+        toast("立替精算を提出しました");
+        router.push(onward ?? "/expenses?queue=claims");
+      } else if (onward) {
         toast(`立替精算を提出しました（仕訳 ${number}）`, {
           link: { href: `/entries/${result.data.entryId}`, label: "仕訳を開く" },
         });
@@ -806,16 +811,16 @@ export function ExpenseClaimForm({
         ) : null}
       </section>
 
-      {waitResolution ? null : (
+      {waitResolution || !books ? null : (
         <p className="text-[12px] text-muted">
           役員が自分のお金で支払った経費は{" "}
           {ownerWalletId ? (
-            <Link
+            <BooksLink
               href={`/entries/new?type=expense&counterpart=wallet:${ownerWalletId}`}
               className="font-bold text-text underline underline-offset-4"
             >
               役員立替を支払元にして取引を登録
-            </Link>
+            </BooksLink>
           ) : (
             <Link
               href="/settings/wallets#default-wallets"

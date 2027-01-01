@@ -24,6 +24,7 @@ export function stepHref(step: WizardStep): `/setup?step=${string}` {
 
 /** A step can be opened once the steps it builds on are done (4 and 5 need 1–3). */
 export function isReachable(step: WizardStep, progress: SetupProgress): boolean {
+  if (progress.booksOff && (step === "accounts" || step === "opening")) return false;
   switch (step) {
     case "company":
       return true;

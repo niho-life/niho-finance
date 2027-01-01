@@ -190,6 +190,7 @@ describe("buildFreeeJournalExport", () => {
   it("leaves out the vouchers with 1% and lists them", () => {
     const { source, range } = foodBook();
     const exported = buildFreeeJournalExport(source, range);
+    expect(exported.excludedIds).toEqual(["food-1", "food-2", "food-3"]);
     expect(exported.rows.slice(1).map((row) => row[2])).toEqual(["40"]);
     expect(exported.warnings.slice(1)).toEqual([
       ["41", "2027/04/01", "1", "借方", "通信費", "", noName("freee")],
@@ -226,6 +227,7 @@ describe("buildYayoiJournalExport", () => {
     expect(buildYayoiJournalExport(BOOK, range).warnings).toHaveLength(1);
     const { source, range: day } = foodBook();
     const exported = buildYayoiJournalExport(source, day);
+    expect(exported.excludedIds).toEqual(["food-1", "food-2", "food-3"]);
     expect(exported.rows.map((row) => row[1])).toEqual(["40"]);
     expect(exported.warnings.slice(1)).toEqual(
       ["41", "42", "43"].map((no) => [

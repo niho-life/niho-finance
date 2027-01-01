@@ -1,5 +1,6 @@
 "use client";
 
+import { useBooks } from "@/components/app-shell/books-context";
 import {
   displayDate,
   invoicePaymentStart,
@@ -95,6 +96,7 @@ export function RecordPaymentButton({
   model: PaymentSheetModel;
   primary?: boolean;
 }) {
+  const books = useBooks();
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -210,65 +212,67 @@ export function RecordPaymentButton({
             </div>
           ) : null}
 
-          <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 text-[12px] font-bold text-muted">入金のもと</legend>
-            {model.candidates.length === 0 ? (
-              <p className="text-[13px] text-muted">
-                未処理の入金の明細はありません。手入力で登録します
-              </p>
-            ) : null}
-            {!fromStatement && model.candidates.length > 0 ? (
-              <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
-                明細 {model.candidates.length}{" "}
-                件が候補にあります。二重登録を防ぐため確認してください。
-              </p>
-            ) : null}
-            <ul className="flex flex-col">
-              {model.candidates.map((candidate) => (
-                <li key={candidate.id} className="border-b border-border">
-                  <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2">
+          {books ? (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-[12px] font-bold text-muted">入金のもと</legend>
+              {model.candidates.length === 0 ? (
+                <p className="text-[13px] text-muted">
+                  未処理の入金の明細はありません。手入力で登録します
+                </p>
+              ) : null}
+              {!fromStatement && model.candidates.length > 0 ? (
+                <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
+                  明細 {model.candidates.length}{" "}
+                  件が候補にあります。二重登録を防ぐため確認してください。
+                </p>
+              ) : null}
+              <ul className="flex flex-col">
+                {model.candidates.map((candidate) => (
+                  <li key={candidate.id} className="border-b border-border">
+                    <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2">
+                      <input
+                        type="radio"
+                        name={`${id}-source`}
+                        value={candidate.id}
+                        checked={draft.source === candidate.id}
+                        onChange={() => choose(candidate.id)}
+                        className="mt-1 size-4 shrink-0 accent-[var(--primary)]"
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="num text-[13px] text-muted">
+                            {displayDate(candidate.txnDate)} · {candidate.walletName}
+                          </span>
+                          <span className="num font-bold">
+                            {formatYenDisplay(BigInt(candidate.amount))}
+                          </span>
+                        </span>
+                        <span className="truncate text-[13px]">{candidate.description}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+                <li>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-2">
                     <input
                       type="radio"
                       name={`${id}-source`}
-                      value={candidate.id}
-                      checked={draft.source === candidate.id}
-                      onChange={() => choose(candidate.id)}
-                      className="mt-1 size-4 shrink-0 accent-[var(--primary)]"
+                      value={MANUAL}
+                      checked={!fromStatement}
+                      onChange={() => choose(MANUAL)}
+                      className="size-4 shrink-0 accent-[var(--primary)]"
                     />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className="num text-[13px] text-muted">
-                          {displayDate(candidate.txnDate)} · {candidate.walletName}
-                        </span>
-                        <span className="num font-bold">
-                          {formatYenDisplay(BigInt(candidate.amount))}
-                        </span>
-                      </span>
-                      <span className="truncate text-[13px]">{candidate.description}</span>
-                    </span>
+                    <span className="text-[14px] font-bold">手入力</span>
                   </label>
                 </li>
-              ))}
-              <li>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-2">
-                  <input
-                    type="radio"
-                    name={`${id}-source`}
-                    value={MANUAL}
-                    checked={!fromStatement}
-                    onChange={() => choose(MANUAL)}
-                    className="size-4 shrink-0 accent-[var(--primary)]"
-                  />
-                  <span className="text-[14px] font-bold">手入力</span>
-                </label>
-              </li>
-            </ul>
-            {fieldError("walletTransactionId") ? (
-              <p role="alert" className="text-[12px] font-bold text-danger">
-                {fieldError("walletTransactionId")}
-              </p>
-            ) : null}
-          </fieldset>
+              </ul>
+              {fieldError("walletTransactionId") ? (
+                <p role="alert" className="text-[12px] font-bold text-danger">
+                  {fieldError("walletTransactionId")}
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
 
           <FormField
             label="入金日"

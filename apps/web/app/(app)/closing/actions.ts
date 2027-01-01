@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   closeMonthlyPeriod as closeMonthlyPeriodInDb,
   cancelYearEnd,
@@ -88,6 +89,7 @@ export async function previewMonthlyCloseAction(
 ): Promise<ActionResult<MonthlyCloseDialogPreview>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const selectedMonth = monthSchema.parse(month);
     const database = prisma();
@@ -125,6 +127,7 @@ export async function closeMonthlyPeriodAction(
 > {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => closeMonthlyPeriodInDb(prisma(), monthSchema.parse(month), await by()),
     (result) => ({
@@ -172,6 +175,7 @@ export async function startYearEndAction(
 ): Promise<ActionResult<YearEndTransitionData>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       startYearEnd(
@@ -191,6 +195,7 @@ export async function cancelYearEndAction(
 ): Promise<ActionResult<YearEndTransitionData>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       cancelYearEnd(
@@ -209,6 +214,7 @@ export async function closeYearAction(
 ): Promise<ActionResult<YearEndTransitionData>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => closeYear(prisma(), parseId(fiscalYearId), {}, await by()),
     transitionData,
@@ -222,6 +228,7 @@ export async function reopenYearAction(
 ): Promise<ActionResult<YearEndTransitionData>> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       reopenYear(
@@ -245,6 +252,7 @@ export async function setYearEndCheckAction(
 ): Promise<ActionResult<null>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setYearEndCheck(
@@ -267,6 +275,7 @@ export async function postDepreciationAction(
 ): Promise<ActionResult<{ count: number; total: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => postDepreciation(prisma(), parseId(fiscalYearId), {}, await by()),
     (posted) => ({
@@ -283,6 +292,7 @@ export async function postDeferredAmortizationAction(
 ): Promise<ActionResult<PostedEntryNo>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       postDeferredAmortization(
@@ -302,6 +312,7 @@ export async function postMonthlyDepreciationAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => {
       const rows = z.array(z.object({ assetId: z.string(), amount: z.bigint() })).parse(confirmed);
@@ -317,6 +328,7 @@ export async function postMonthlyInventoryAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       postMonthlyInventory(
@@ -336,6 +348,7 @@ export async function voidMonthlyAdjustmentAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => voidMonthlyAdjustment(prisma(), monthSchema.parse(month), kind, reason, await by()),
     () => null,
@@ -348,6 +361,7 @@ export async function postInventoryAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       postInventory(
@@ -366,6 +380,7 @@ export async function voidZeroInventoryAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => voidZeroInventory(prisma(), parseId(fiscalYearId), { reason }, await by()),
     () => null,
@@ -378,6 +393,7 @@ export async function postAccrualAction(
 ): Promise<ActionResult<{ no: number; reversalNo: number | null }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       postAccrual(prisma(), parseId(fiscalYearId), values<AccrualEntryInput>(input), await by()),
@@ -392,6 +408,7 @@ export async function postConsumptionTaxSettlementAction(
 ): Promise<ActionResult<PostedEntryNo>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       postConsumptionTaxSettlement(
@@ -411,6 +428,7 @@ export async function postCorporateTaxAction(
 ): Promise<ActionResult<PostedEntryNo>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       postCorporateTax(
@@ -437,6 +455,7 @@ export async function voidYearEndEntryAction(
 ): Promise<ActionResult<VoidedYearEndEntryData>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       voidYearEndEntry(prisma(), parseId(entryId), values<YearEndVoidInput>(input), await by()),
@@ -456,12 +475,14 @@ export async function voidYearEndEntryAction(
 export async function previewFixedAssetImportAction(text: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => previewFixedAssetImport(prisma(), z.string().parse(text)));
 }
 
 export async function importFixedAssetsAction(text: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => importFixedAssets(prisma(), z.string().parse(text), await by()),
     (count) => count,
@@ -471,6 +492,7 @@ export async function importFixedAssetsAction(text: string) {
 export async function registerCarriedDeferredAssetAction(input: unknown) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       registerCarriedDeferredAsset(prisma(), values<CarriedDeferredAssetInput>(input), await by()),
@@ -483,6 +505,7 @@ export async function registerFixedAssetAction(
 ): Promise<ActionResult<{ id: string; name: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => registerFixedAsset(prisma(), values<FixedAssetRegisterInput>(input), await by()),
     (asset) => ({ id: asset.id, name: asset.name }),
@@ -496,6 +519,7 @@ export async function updateFixedAssetAction(
 ): Promise<ActionResult<{ name: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateFixedAsset(prisma(), parseId(id), values<FixedAssetUpdateInput>(input), await by()),
@@ -510,6 +534,7 @@ export async function voidFixedAssetAction(
 ): Promise<ActionResult<{ name: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       voidFixedAsset(prisma(), parseId(id), values<FixedAssetVoidInput>(input), await by()),
@@ -524,6 +549,7 @@ export async function disposeFixedAssetAction(
 ): Promise<ActionResult<{ entryNo: number | null; bookValue: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       disposeFixedAsset(prisma(), parseId(id), values<FixedAssetDisposeInput>(input), await by()),
@@ -538,6 +564,7 @@ export async function recordMonthlyWalletBalanceAction(
 ) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     await recordMonthlyWalletBalance(prisma(), parseId(id), monthEnd, amount, await actor());
     revalidatePath("/closing");
@@ -547,6 +574,7 @@ export async function recordMonthlyWalletBalanceAction(
 export async function recordInterimFilingAction(id: string, completed: boolean) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const item = await prisma().calendarItem.findFirst({
       where: { id: parseId(id), ruleKey: "annual.interim-return", fiscalYearId: { not: null } },
@@ -565,6 +593,7 @@ export async function postExpensesAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => {
       const options = await by();
@@ -589,6 +618,7 @@ export async function cancelExpenseAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       cancelExpenseSchedule(
@@ -608,6 +638,7 @@ export async function voidYearEndExpensesAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => voidYearEndExpenses(prisma(), parseId(yearId), reason, await by()),
     () => null,

@@ -6,15 +6,17 @@ import {
   getCompany,
   getLaborInsuranceSettings,
   listFiscalYears,
+  todayInJapan,
   loadFilingShareholders,
 } from "@niho-finance/db";
 import type { Metadata } from "next";
 import { CompanyForm } from "@/components/settings/company-form";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { toCompanyFormValues } from "@/lib/form-values";
 import { FirstMonthGuideSetting } from "@/app/(app)/_components/first-month-guide-setting";
-import { saveCompanyAction } from "../actions";
+import { ExternalTaxForm } from "@/components/settings/external-tax-form";
+import { saveExternalTax, saveCompanyAction } from "../actions";
 import { LocalTaxForm } from "./local-tax-form";
 import { ElectronicBooksNoticeForm } from "./electronic-books-notice-form";
 import { InvoiceBuildingNameForm } from "./invoice-building-name-form";
@@ -24,11 +26,15 @@ export const metadata: Metadata = { title: "事業所" };
 /** 設定 › 事業所: company details and the line printed beneath the issuer's address (10 §4.1). */
 export default async function CompanySettingsPage() {
   const prisma = await db();
+  const { books } = await loadCompanyFeatures();
   const company = await getCompany(prisma);
   const [fiscalYears, labor] = await Promise.all([
     listFiscalYears(prisma),
     getLaborInsuranceSettings(prisma),
   ]);
+  const today = todayInJapan();
+  const current =
+    fiscalYears.find((y) => y.startDate <= today && today <= y.endDate) ?? fiscalYears.at(-1);
   const initial = toCompanyFormValues(company);
   const shareholders = await loadFilingShareholders(prisma);
   return (
@@ -40,6 +46,7 @@ export default async function CompanySettingsPage() {
           key={JSON.stringify(initial)}
           action={saveCompanyAction}
           initial={initial}
+          books={books}
           locked={fiscalYears.length > 0}
           allowFoundingEdit={
             !!company && !!fiscalYears[0] && !isFoundingYear(fiscalYears[0], company.foundedOn)
@@ -48,6 +55,15 @@ export default async function CompanySettingsPage() {
           showRegisteredOn
           savedMessage="事業所を保存しました"
         />
+        {!books && current && (
+          <div className="mt-5 border-t border-border pt-5">
+            <h2 className="font-bold">消費税</h2>
+            <ExternalTaxForm
+              action={saveExternalTax}
+              initial={current.consumptionTax === "exempt" ? "exempt" : "general"}
+            />
+          </div>
+        )}
         <div className="mt-5 border-t border-border pt-5">
           <InvoiceBuildingNameForm
             key={company?.invoiceBuildingName}
@@ -55,7 +71,7 @@ export default async function CompanySettingsPage() {
           />
         </div>
       </section>
-      {company ? (
+      {books && company ? (
         <>
           <LocalTaxForm initial={company.localTax} />
           <ElectronicBooksNoticeForm
@@ -65,13 +81,13 @@ export default async function CompanySettingsPage() {
           />
         </>
       ) : null}
-      <FilingShareholdersForm shareholders={shareholders} />
+      {books ? <FilingShareholdersForm shareholders={shareholders} /> : null}
       {labor ? (
         <section className="mt-5 border-t border-border py-5">
           <LaborInsuranceForm initial={labor} industries={WORKERS_COMPENSATION_INDUSTRIES} />
         </section>
       ) : null}
-      <FirstMonthGuideSetting />
+      {books ? <FirstMonthGuideSetting /> : null}
     </>
   );
 }

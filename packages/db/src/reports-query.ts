@@ -96,7 +96,11 @@ function toReportEntry(
  */
 export async function loadReportSource(
   db: Db,
-  options: PayrollVisibility & { evidence?: boolean; evidenceCandidates?: boolean } = {},
+  options: PayrollVisibility & {
+    evidence?: boolean;
+    evidenceCandidates?: boolean;
+    entryIds?: string[];
+  } = {},
 ): Promise<ReportSource> {
   const company = await requireCompanyRow(db);
   const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
@@ -116,6 +120,7 @@ export async function loadReportSource(
   const memoTags = await db.memoTag.findMany({ select: { id: true, name: true } });
   const wallets = await db.wallet.findMany({ orderBy: { createdAt: "asc" } });
   const entries = await db.journalEntry.findMany({
+    where: options.entryIds ? { id: { in: options.entryIds } } : undefined,
     select: entrySelect,
     orderBy: [{ entryDate: "asc" }, { no: "asc" }],
   });

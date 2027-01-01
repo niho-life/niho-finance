@@ -15,17 +15,25 @@ export function SetupProgressBar({
   progress: SetupProgress;
   moving?: boolean;
 }) {
-  const steps = WIZARD_STEPS.map((item) =>
-    moving && item.step === "opening" ? { ...item, label: "開始残高" } : item,
+  const steps = WIZARD_STEPS.filter(
+    (item) => !progress.booksOff || !["accounts", "opening"].includes(item.step),
+  ).map((item) =>
+    progress.booksOff && item.step === "fiscal_year"
+      ? { ...item, label: "消費税" }
+      : moving && item.step === "opening"
+        ? { ...item, label: "開始残高" }
+        : item,
   );
   const index = steps.findIndex((item) => item.step === current);
   const currentItem = steps[index];
   return (
     <nav aria-label="初期設定の進み具合">
       <p className="mb-2 text-[12px] font-bold text-muted md:hidden">
-        {current === "complete" ? "完了" : `${index + 1} / 5 ${currentItem?.label ?? ""}`}
+        {current === "complete"
+          ? "完了"
+          : `${index + 1} / ${steps.length - 1} ${currentItem?.label ?? ""}`}
       </p>
-      <ol className="grid grid-cols-6 gap-1.5">
+      <ol className={progress.booksOff ? "grid grid-cols-4 gap-1.5" : "grid grid-cols-6 gap-1.5"}>
         {steps.map((item, position) => {
           const done = item.step === "complete" ? false : progress.done[item.step];
           const isCurrent = item.step === current;

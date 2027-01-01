@@ -232,6 +232,9 @@ export {
   type JournalEntryListRow,
   type JournalEntryPage,
 } from "./entries";
+export { lockFiscalYearOn } from "./entries";
+export { ensureFiscalYears, updateExternalTax } from "./settings";
+export { deadlinePath } from "./calendar-visibility";
 export {
   assertNihoFinanceDatabase,
   describeDatabaseUrl,
@@ -548,6 +551,7 @@ export {
   type ReceiptLinkCandidate,
   type ReceiptLinkSource,
   issueReceipt,
+  receiptSaleToReverse,
   voidReceipt,
   type InvoiceReceipts,
   type ReceiptPdfData,
@@ -1472,4 +1476,13 @@ export { payrollEntryWhere } from "./payroll-privacy";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
+export {
+  createJournalExport,
+  cancelJournalExport,
+  loadJournalExports,
+  downloadJournalExport,
+  saveExportNames,
+  pendingJournalExport,
+} from "./journal-export";
+export { booksEnabled } from "./company-features";
 export { latestChange, readChanges, eraseChanges } from "./changes";

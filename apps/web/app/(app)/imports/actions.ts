@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   removeNihoAppWalletLink,
@@ -180,6 +181,7 @@ export async function inspectStatementFileAction(
 ): Promise<ActionResult<StatementInspectionView[]>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () =>
     (await inspectStatementFile(prisma(), await statementInput(formData))).map(inspectionView),
   );
@@ -214,6 +216,7 @@ export async function intakeStatementFileAction(
 ): Promise<ActionResult<StatementIntakeView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const input = await statementInput(formData);
     const { inspection, outcome } = await intakeStatementFile(
@@ -237,6 +240,7 @@ export async function previewCsvImportAction(
 ): Promise<ActionResult<CsvPreviewView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () =>
     toPreviewView(await previewCsvImport(prisma(), await csvInput(formData))),
   );
@@ -249,6 +253,7 @@ export async function cancelImportBatchAction(
 ): Promise<ActionResult<number>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => cancelImportBatch(prisma(), parseId(id), reason, await by()),
     (count) => count,
@@ -258,6 +263,7 @@ export async function cancelImportBatchAction(
 export async function importCsvAction(formData: FormData): Promise<ActionResult<CsvImported>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => {
       const input = await csvInput(formData);
@@ -284,6 +290,7 @@ export async function importCsvAction(formData: FormData): Promise<ActionResult<
 export async function updateWalletImporterAction(values: unknown): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateWalletImporter(prisma(), valuesSchema.parse(values) as WalletImporterInput, await by()),
@@ -295,6 +302,7 @@ export async function updateWalletImporterAction(values: unknown): Promise<Actio
 export async function saveStripeAccountLinkAction(values: unknown): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       saveStripeAccountLink(
@@ -310,6 +318,7 @@ export async function saveStripeAccountLinkAction(values: unknown): Promise<Acti
 export async function removeStripeAccountLinkAction(walletId: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => removeStripeAccountLink(prisma(), { walletId: parseId(walletId) }, await by()),
     () => null,
@@ -323,6 +332,7 @@ export async function removeStripeAccountLinkAction(walletId: string): Promise<A
 export async function syncStripeAction(walletId: string): Promise<ActionResult<StripeSyncView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       syncStripeWallet(
@@ -357,6 +367,7 @@ export async function saveNihoAppLinkAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       saveNihoAppWalletLink(
@@ -375,6 +386,7 @@ export async function saveNihoAppLinkAction(
 export async function removeNihoAppLinkAction(walletId: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => removeNihoAppWalletLink(prisma(), parseId(walletId), await by()),
     () => null,
@@ -384,6 +396,7 @@ export async function removeNihoAppLinkAction(walletId: string): Promise<ActionR
 export async function syncNihoAppAction(walletId: string): Promise<ActionResult<StripeSyncView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => runNihoAppSync(prisma(), await actor(), parseId(walletId)),
     ({

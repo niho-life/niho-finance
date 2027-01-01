@@ -1,3 +1,4 @@
+import { ExternalTaxForm } from "@/components/settings/external-tax-form";
 import {
   getCompany,
   todayInJapan,
@@ -53,7 +54,12 @@ import { OpeningStep } from "./_components/opening-step";
 import { OpeningEntriesTable } from "./_components/opening-table";
 import { SetupProgressBar } from "./_components/progress";
 import { WalletsStep } from "./_components/wallets-step";
-import { bootstrapStandardDataAction, saveCompanyStepAction, skipOpeningAction } from "./actions";
+import {
+  startWithoutBooks,
+  bootstrapStandardDataAction,
+  saveCompanyStepAction,
+  skipOpeningAction,
+} from "./actions";
 import { isReachable, stepFromSlug, stepHref, type WizardStep } from "./steps";
 
 const HEADINGS: Record<WizardStep, { title: string; lead: string }> = {
@@ -105,18 +111,39 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
   const first = progress.done.fiscal_year ? (await listFiscalYears(prisma))[0] : undefined;
   const company = first ? await getCompany(prisma) : null;
   const moving = !!first && !!company && !isFoundingYear(first, company.foundedOn);
-  const heading = step === "opening" && moving ? { title: "開始残高", lead: "" } : HEADINGS[step];
+  const heading =
+    progress.booksOff && step === "complete"
+      ? { ...HEADINGS.complete, lead: "" }
+      : progress.booksOff && step === "fiscal_year"
+        ? { title: "消費税", lead: "" }
+        : progress.booksOff && step === "wallets"
+          ? { title: "口座", lead: "" }
+          : step === "opening" && moving
+            ? { title: "開始残高", lead: "" }
+            : HEADINGS[step];
   return (
     <>
       <SetupProgressBar current={step} progress={progress} moving={moving} />
       <section className="rounded-card border border-border bg-surface px-5 py-6 md:px-7">
-        <h1 className="text-[20px] font-extrabold">{heading.title}</h1>
+        <h1 className={`text-[20px] font-extrabold ${heading.lead ? "" : "mb-4"}`}>
+          {heading.title}
+        </h1>
         {heading.lead && (
           <p className="mt-1 mb-6 text-[14px] text-muted">
             {moving ? heading.lead.replace("開始仕訳", "開始残高") : heading.lead}
           </p>
         )}
-        {moving && step === "opening" ? (
+        {progress.booksOff && step === "fiscal_year" ? (
+          (await prisma.fiscalYear.count()) ? (
+            <NextLink step="wallets" />
+          ) : (
+            <ExternalTaxForm action={startWithoutBooks} />
+          )
+        ) : progress.booksOff && step === "complete" ? (
+          <ButtonLink href="/" variant="primary">
+            ホームを開く
+          </ButtonLink>
+        ) : moving && step === "opening" ? (
           <div className="mt-4">
             <OpeningBalanceTable view={await loadOpeningBalance(prisma)} />
             {progress.done.opening ? (
@@ -155,7 +182,7 @@ function StepContent({
     case "accounts":
       return <AccountsStep prisma={prisma} done={progress.done.accounts} />;
     case "wallets":
-      return <WalletsStepContent prisma={prisma} moving={moving} />;
+      return <WalletsStepContent prisma={prisma} moving={moving} booksOff={!!progress.booksOff} />;
     case "opening":
       return <OpeningStepContent prisma={prisma} />;
     case "complete":
@@ -179,6 +206,7 @@ async function CompanyStep({ prisma }: { prisma: PrismaClient }) {
   return (
     <CompanyForm
       action={saveCompanyStepAction}
+      chooseBooks={!company}
       initial={toCompanyFormValues(company)}
       locked={fiscalYears.length > 0}
       allowFoundingEdit={
@@ -264,11 +292,19 @@ async function AccountsStep({ prisma, done }: { prisma: PrismaClient; done: bool
   );
 }
 
-async function WalletsStepContent({ prisma, moving }: { prisma: PrismaClient; moving: boolean }) {
+async function WalletsStepContent({
+  prisma,
+  moving,
+  booksOff,
+}: {
+  prisma: PrismaClient;
+  moving: boolean;
+  booksOff: boolean;
+}) {
   const wallets = await listWallets(prisma);
   if (wallets.length > 0) {
     const columns = {
-      columns: "minmax(0,1.2fr) 100px minmax(0,1.2fr)",
+      columns: booksOff ? "minmax(0,1fr) 100px" : "minmax(0,1.2fr) 100px minmax(0,1.2fr)",
       mobileColumns: "minmax(0,1fr) auto",
     };
     return (
@@ -277,23 +313,25 @@ async function WalletsStepContent({ prisma, moving }: { prisma: PrismaClient; mo
           <TableHead {...columns}>
             <Th>名前</Th>
             <Th>種類</Th>
-            <Th>紐づく科目・補助科目</Th>
+            {booksOff ? null : <Th>紐づく科目・補助科目</Th>}
           </TableHead>
           {wallets.map((wallet) => (
             <TableRow key={wallet.id} {...columns} muted={!wallet.isActive}>
               <Td className="font-bold">{wallet.name}</Td>
               <Td>{WALLET_KIND_LABELS[wallet.kind]}</Td>
-              <Td sm="full" className="text-muted">
-                {wallet.accountCode} {wallet.accountName}
-                {wallet.subAccountName ? ` / ${wallet.subAccountName}` : ""}
-              </Td>
+              {!booksOff ? (
+                <Td sm="full" className="text-muted">
+                  {wallet.accountCode} {wallet.accountName}
+                  {wallet.subAccountName ? ` / ${wallet.subAccountName}` : ""}
+                </Td>
+              ) : null}
             </TableRow>
           ))}
         </Table>
         <p className="mt-4 text-[13px] text-muted">
           登録済みです。口座の追加・変更は 設定 › 口座 で行います。
         </p>
-        <NextLink step="opening" />
+        <NextLink step={booksOff ? "complete" : "opening"} />
       </>
     );
   }
@@ -308,6 +346,7 @@ async function WalletsStepContent({ prisma, moving }: { prisma: PrismaClient; mo
   }
   return (
     <WalletsStep
+      booksOff={booksOff}
       segments={await listSegmentOptions(prisma)}
       accountNames={accountNames}
       moving={moving}

@@ -1,7 +1,7 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { loadOfficerPay, SettingsError } from "@niho-finance/db";
 import { displayDate, formatYen } from "@niho-finance/ledger";
 import { OFFICER_REVISION_LABELS, yearMonthLabel } from "@niho-finance/payroll";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PayrollHeader } from "../../../_components/payroll-header";
 import { requirePageRole, authorize } from "@/lib/authz";
@@ -89,9 +89,9 @@ export default async function OfficerPayPage({ params }: { params: Promise<{ id:
           <section>
             <div className="flex flex-wrap justify-between gap-2">
               <h2 className="font-bold">届出の期限</h2>
-              <Link href="/calendar" className="text-sm underline underline-offset-4">
+              <BooksLink href="/calendar" className="text-sm underline underline-offset-4">
                 期限を見る
-              </Link>
+              </BooksLink>
             </div>
             <ul className="divide-y divide-border text-sm">
               {data.deadlines.map((row) => (

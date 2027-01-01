@@ -1,5 +1,6 @@
 "use client";
 
+import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import Link from "next/link";
 import { useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
@@ -102,6 +103,7 @@ function PaymentSheet({
     }, 300);
   }
 
+  const books = useBooks();
   function post() {
     startPost(async () => {
       const result = await postPayrollPaymentAction(values);
@@ -109,7 +111,9 @@ function PaymentSheet({
         setError(result);
         return;
       }
-      toast(`「${result.data.title}」を登録しました（${entryNo(result.data.no)}）`);
+      toast(
+        `「${result.data.title}」を登録しました${books ? `（${entryNo(result.data.no)}）` : ""}`,
+      );
       onClose();
     });
   }
@@ -223,19 +227,20 @@ function PaymentSheet({
 }
 
 function StateCell({ row, today }: { row: ScheduleRowView; today: string }) {
+  const books = useBooks();
   if (row.completed) {
     return (
       <span className="text-[13px] text-muted">
         納付済み
-        {row.paymentEntry ? (
+        {books && row.paymentEntry ? (
           <>
             {" "}
-            <Link
+            <BooksLink
               href={`/entries/${row.paymentEntry.id}`}
               className="font-bold text-text underline underline-offset-4"
             >
               {entryNo(row.paymentEntry.no)}
-            </Link>
+            </BooksLink>
           </>
         ) : null}
         {row.completedAt ? (

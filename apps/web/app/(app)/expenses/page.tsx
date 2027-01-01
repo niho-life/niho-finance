@@ -213,7 +213,10 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     return <SupplierDocumentsPage type={params.type} params={params} />;
   }
 
+  const features = await loadCompanyFeatures();
   const filters = expenseQueueFilters(params);
+  if (!features.books && ["recorded", "missing-evidence"].includes(filters.queue))
+    filters.queue = "due";
   const prisma = await db();
   const today = todayInJapan();
   const user = await currentUser();
@@ -234,7 +237,6 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     rawWallets,
     contractCount,
     linkedEmployee,
-    features,
   ] = await Promise.all([
     listPayables(prisma, { status: "open", view: "due" }, 1, {
       today,
@@ -251,7 +253,6 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     linkedEmployeeId
       ? prisma.employee.findUnique({ where: { id: linkedEmployeeId }, select: { kind: true } })
       : Promise.resolve(null),
-    loadCompanyFeatures(),
   ]);
   const showProxyClaimAction =
     features.expenseRequests && showProxyExpenseClaim(linkedEmployee?.kind);
@@ -312,8 +313,10 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
       sortDate: date,
       sortName: row.partner.name,
     }));
-  const claimRows = queueRowsForClaims(visibleGroups, wallets, today, listQuery);
-  const recordedExpenseRows: QueueRow[] = recorded.rows.map((row) => ({
+  const claimRows = queueRowsForClaims(visibleGroups, wallets, today, listQuery).map((row) =>
+    features.books ? row : { ...row, href: "/expenses?queue=claims" },
+  );
+  const recordedExpenseRows: QueueRow[] = (features.books ? recorded.rows : []).map((row) => ({
     id: `recorded:${row.id}`,
     kind: "recorded",
     date: row.spentOn,
@@ -373,9 +376,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     sortDate: row.spentOn,
     sortName: row.payee,
   }));
-  const recordedRows = [...recordedExpenseRows, ...recordedManualTradeRows, ...recordedPayableRows];
+  const recordedRows = features.books
+    ? [...recordedExpenseRows, ...recordedManualTradeRows, ...recordedPayableRows]
+    : [];
 
-  const openRows = [...payableRows, ...manualRows];
+  const openRows = features.books ? [...payableRows, ...manualRows] : payableRows;
   const overdueAmount = openRows.reduce((sum, row) => sum + (row.overdue ? row.amount : 0n), 0n);
   const unpaidAmount =
     openRows.reduce((sum, row) => sum + row.amount, 0n) +
@@ -470,9 +475,11 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     <EmptyState
       title="記録済みの経費はありません"
       action={
-        <ButtonLink href="/record?type=expense&from=expenses" size="sm">
-          経費を記録
-        </ButtonLink>
+        features.books ? (
+          <ButtonLink href="/record?type=expense&from=expenses" size="sm">
+            経費を記録
+          </ButtonLink>
+        ) : undefined
       }
     />
   ) : filters.queue === "overdue" ? (
@@ -531,7 +538,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
     <>
       <PageHeader
         title="経費・支払"
-        meta={fiscalYear ? `第${fiscalYear.no}期` : undefined}
+        meta={features.books && fiscalYear ? `第${fiscalYear.no}期` : undefined}
         actions={
           <>
             {canManageContracts && features.payables ? (
@@ -539,7 +546,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
                 支払予定を登録
               </ButtonLink>
             ) : null}
-            {filters.queue !== "claims" ? (
+            {features.books && filters.queue !== "claims" ? (
               <ButtonLink href="/record?type=expense&from=expenses" variant="primary" size="sm">
                 経費を記録
               </ButtonLink>
@@ -610,7 +617,7 @@ export default async function ExpensesPage({ searchParams }: PageProps<"/expense
             </span>
           </p>
         ) : null}
-        {filters.queue === "due" || filters.queue === "overdue" ? (
+        {features.books && (filters.queue === "due" || filters.queue === "overdue") ? (
           <Link
             href="/reports/aging?side=payable"
             className="mb-3 inline-block text-[13px] font-bold underline"

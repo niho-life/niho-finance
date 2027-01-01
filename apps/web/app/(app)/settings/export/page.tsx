@@ -9,7 +9,7 @@ import { FormField, Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { currentUser } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { displayActor, formatPeriod } from "@/lib/format";
 import { formatDateTime, segmentName } from "../../reports/_lib/format";
 import { ExportContents, type ExportContent } from "./_components/export-contents";
@@ -41,14 +41,19 @@ function Section({ id, title, children }: { id: string; title: string; children:
  */
 export default async function ExportSettingsPage({ searchParams }: PageProps<"/settings/export">) {
   const { error } = await searchParams;
+  const { books } = await loadCompanyFeatures();
   const user = await currentUser();
   const viewer = user.state === "unregistered" || user.role === "viewer";
   const prisma = await db();
   const visibility = await payrollVisibility();
   const source = await loadReportSource(prisma, visibility);
-  const recent = viewer ? [] : await listRecentExportsWithPackages(prisma);
+  const recent = viewer
+    ? []
+    : (await listRecentExportsWithPackages(prisma)).filter(
+        (row) => books || row.kind === "documents" || row.kind === "backup",
+      );
   const years = [...source.fiscalYears].sort((a, b) => a.no - b.no);
-  const current = fiscalYearOn(years, todayInJapan());
+  const current = fiscalYearOn(years, todayInJapan()) ?? (books ? undefined : years.at(-1));
   const yearOptions = years.map((year) => ({
     no: year.no,
     label: `第${year.no}期 ${formatPeriod(year.startDate, year.endDate)}`,
@@ -95,9 +100,11 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
       <PageHeader
         title={viewer ? "書き出し" : "書き出しとバックアップ"}
         back={
-          viewer
-            ? { href: "/books?tab=reports", label: "帳簿" }
-            : { href: "/settings", label: "設定" }
+          viewer && !books
+            ? { href: "/export", label: "仕訳の書き出し" }
+            : viewer
+              ? { href: "/books?tab=reports", label: "帳簿" }
+              : { href: "/settings", label: "設定" }
         }
       />
       {errorMessage ? (
@@ -106,40 +113,47 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
         </p>
       ) : null}
 
-      <ExportContents label="書き出せるもの" entries={catalog} />
-      <Section id="export-journal" title="仕訳の書き出し">
-        <JournalExportForm years={yearOptions} defaultYear={current?.no ?? null} />
-      </Section>
+      {books && (
+        <>
+          <ExportContents label="書き出せるもの" entries={catalog} />
+          <Section id="export-journal" title="仕訳の書き出し">
+            <JournalExportForm years={yearOptions} defaultYear={current?.no ?? null} />
+          </Section>
 
-      <Section id="export-beancount" title="beancount">
-        <form
-          method="get"
-          action="/settings/export/download"
-          className="flex flex-wrap items-end gap-3"
-        >
-          <input type="hidden" name="kind" value="beancount" />
-          <FormField label="期" htmlFor="beancount-fy" className="w-full sm:w-80">
-            <Select id="beancount-fy" name="fy" defaultValue={current ? String(current.no) : "all"}>
-              {yearOptions.map((year) => (
-                <option key={year.no} value={year.no}>
-                  {year.label}
-                </option>
-              ))}
-              <option value="all">全期間</option>
-            </Select>
-          </FormField>
-          <Button type="submit" variant="primary">
-            書き出す
-          </Button>
-        </form>
-      </Section>
+          <Section id="export-beancount" title="beancount">
+            <form
+              method="get"
+              action="/settings/export/download"
+              className="flex flex-wrap items-end gap-3"
+            >
+              <input type="hidden" name="kind" value="beancount" />
+              <FormField label="期" htmlFor="beancount-fy" className="w-full sm:w-80">
+                <Select
+                  id="beancount-fy"
+                  name="fy"
+                  defaultValue={current ? String(current.no) : "all"}
+                >
+                  {yearOptions.map((year) => (
+                    <option key={year.no} value={year.no}>
+                      {year.label}
+                    </option>
+                  ))}
+                  <option value="all">全期間</option>
+                </Select>
+              </FormField>
+              <Button type="submit" variant="primary">
+                書き出す
+              </Button>
+            </form>
+          </Section>
 
-      <Section id="export-package" title="受け渡しパッケージ">
-        <ButtonLink href="/settings/export/package" variant="primary">
-          受け渡しパッケージを開く
-        </ButtonLink>
-      </Section>
-
+          <Section id="export-package" title="受け渡しパッケージ">
+            <ButtonLink href="/settings/export/package" variant="primary">
+              受け渡しパッケージを開く
+            </ButtonLink>
+          </Section>
+        </>
+      )}
       {viewer ? null : (
         <>
           <Section id="export-documents" title="証憑一式">
@@ -165,7 +179,11 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
                   type="date"
                   name="to"
                   required
-                  defaultValue={current?.endDate}
+                  defaultValue={
+                    !books && current && current.endDate < todayInJapan()
+                      ? todayInJapan()
+                      : current?.endDate
+                  }
                 />
               </FormField>
               <Button type="submit" variant="primary">
@@ -187,15 +205,18 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
             )}
           </Section>
 
-          <Section id="export-statements" title="決算書と申告用データ">
-            <div className="flex flex-wrap items-center gap-2">
-              <ButtonLink href="/closing/statements" variant="primary">
-                決算書を開く
-              </ButtonLink>
-              <ButtonLink href="/closing/statements/consumption-tax">消費税の集計を開く</ButtonLink>
-            </div>
-          </Section>
-
+          {books && (
+            <Section id="export-statements" title="決算書と申告用データ">
+              <div className="flex flex-wrap items-center gap-2">
+                <ButtonLink href="/closing/statements" variant="primary">
+                  決算書を開く
+                </ButtonLink>
+                <ButtonLink href="/closing/statements/consumption-tax">
+                  消費税の集計を開く
+                </ButtonLink>
+              </div>
+            </Section>
+          )}
           <section aria-labelledby="export-recent" className="border-t border-border pt-5">
             <h2 id="export-recent" className="mb-3 text-[15px] font-extrabold">
               最近の書き出し
@@ -204,9 +225,11 @@ export default async function ExportSettingsPage({ searchParams }: PageProps<"/s
               <EmptyState
                 title="書き出しの記録はまだありません"
                 action={
-                  <ButtonLink href="/books?tab=reports" size="sm">
-                    帳簿を開く
-                  </ButtonLink>
+                  books && (
+                    <ButtonLink href="/books?tab=reports" size="sm">
+                      帳簿を開く
+                    </ButtonLink>
+                  )
                 }
               />
             ) : (
