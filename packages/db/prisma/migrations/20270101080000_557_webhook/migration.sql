@@ -1,5 +1,5 @@
 CREATE TABLE webhook_endpoint (
-  integration_id text PRIMARY KEY REFERENCES integration(id) ON UPDATE CASCADE,
+  integration_id text PRIMARY KEY REFERENCES integration(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   url text,
   names text[] NOT NULL,
   secret text,
@@ -14,7 +14,7 @@ CREATE TABLE webhook_endpoint (
 
 CREATE TABLE webhook_delivery (
   id text PRIMARY KEY,
-  endpoint_id text NOT NULL REFERENCES webhook_endpoint(integration_id) ON UPDATE CASCADE,
+  endpoint_id text NOT NULL REFERENCES webhook_endpoint(integration_id) ON DELETE RESTRICT ON UPDATE CASCADE,
   change_id text NOT NULL,
   position bigint NOT NULL,
   name text NOT NULL,
