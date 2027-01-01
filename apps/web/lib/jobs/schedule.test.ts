@@ -54,6 +54,7 @@ describe("Cloud Scheduler tick の JST 枠", () => {
       "document-mail",
       "evidence-mail",
       "evidence-staging",
+      "invoice-pdfs",
       "notifications",
     ]);
   });

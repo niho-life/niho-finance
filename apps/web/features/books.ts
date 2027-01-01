@@ -12,6 +12,7 @@ import { type JobContext, type JobSummary } from "@/lib/jobs/run";
 import { stripeSyncFinished } from "@/lib/jobs/stripe-sync-result";
 import { handleStripeSyncJob, type StripeSyncJobBody } from "@/lib/jobs/stripe-sync";
 
+import { invoicePdfsJob } from "./invoice-pdfs";
 import { CreateMenu } from "@/components/app-shell/create-menu";
 import { SearchLauncher } from "@/components/app-shell/search/search-launcher";
 async function runHandler(
@@ -20,6 +21,8 @@ async function runHandler(
   principal: string,
 ): Promise<JobSummary | undefined> {
   switch (route) {
+    case "invoice-pdfs":
+      return invoicePdfsJob(context);
     case "backup":
       return backupExportJob(context);
     case "calendar":

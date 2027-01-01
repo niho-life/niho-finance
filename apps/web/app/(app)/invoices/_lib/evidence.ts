@@ -1,6 +1,5 @@
 import {
-  attachInvoicePdf,
-  attachReceiptPdf,
+  saveIssuedPdf,
   getInvoiceDetail,
   getReceiptPdfDataById,
   todayInJapan,
@@ -29,25 +28,25 @@ export async function keepInvoicePdfAsDocument(
     if (detail.pdfDocumentId) return detail.pdfDocumentId;
     const bytes = await renderInvoicePdf(toInvoicePdfData(detail));
     const typeLabel = INVOICE_DOC_TYPE_LABELS[detail.docType];
-    const saved = await saveBytesAsDocument(
-      db,
-      {
-        bytes,
-        mime: "application/pdf",
-        originalName: invoicePdfFileNames(detail).utf8FileName,
-        kind: detail.docType === "invoice" ? "invoice_out" : "other",
-        source: "generated",
-        txnDate: detail.issueDate,
-        amount: detail.total,
-        // A partner deactivated since cannot be chosen on a document: its name is kept instead.
-        partnerId: detail.recipient.partnerIsActive ? detail.recipient.partnerId : null,
-        partnerName: detail.recipient.name,
-        note: `${typeLabel} ${invoiceNumberLabel(detail.number)} の写し（発行した PDF）`,
-      },
-      options,
-    );
-    await attachInvoicePdf(db, invoiceId, { documentId: saved.documentId }, options);
-    return saved.documentId;
+    return await saveIssuedPdf(db, "invoice", invoiceId, options, async (tx) => {
+      return saveBytesAsDocument(
+        tx,
+        {
+          bytes,
+          mime: "application/pdf",
+          originalName: invoicePdfFileNames(detail).utf8FileName,
+          kind: detail.docType === "invoice" ? "invoice_out" : "other",
+          source: "generated",
+          txnDate: detail.issueDate,
+          amount: detail.total,
+          // A partner deactivated since cannot be chosen on a document: its name is kept instead.
+          partnerId: detail.recipient.partnerIsActive ? detail.recipient.partnerId : null,
+          partnerName: detail.recipient.name,
+          note: `${typeLabel} ${invoiceNumberLabel(detail.number)} の写し（発行した PDF）`,
+        },
+        options,
+      );
+    });
   } catch (error) {
     console.error("[niho-finance] the issued PDF was not kept as a document", error);
     return null;
@@ -85,31 +84,31 @@ export async function keepReceiptPdfAsDocument(
         })
       : null;
     const bytes = await renderReceiptPdf(data);
-    const saved = await saveBytesAsDocument(
-      db,
-      {
-        bytes,
-        mime: "application/pdf",
-        originalName: receiptPdfFileNames(data).utf8FileName,
-        kind: "other",
-        source: "generated",
-        txnDate: data.receipt.transactionDate ?? data.receipt.issueDate,
-        amount: data.receipt.amount,
-        // A partner deactivated since cannot be chosen on a document: its name is kept instead.
-        partnerId:
-          recipientPartner?.id ??
-          (invoice?.recipient.partnerIsActive
-            ? invoice.recipient.partnerId
-            : data.sale?.partner?.isActive
-              ? data.sale.partner.id
-              : null),
-        partnerName: data.recipient.name,
-        note: `領収書 ${data.receipt.number} の控え（発行した PDF）`,
-      },
-      { ...options, outgoing: data.receipt.standalone },
-    );
-    await attachReceiptPdf(db, input.receiptId, { documentId: saved.documentId }, options);
-    return saved.documentId;
+    return await saveIssuedPdf(db, "receipt", input.receiptId, options, async (tx) => {
+      return saveBytesAsDocument(
+        tx,
+        {
+          bytes,
+          mime: "application/pdf",
+          originalName: receiptPdfFileNames(data).utf8FileName,
+          kind: "other",
+          source: "generated",
+          txnDate: data.receipt.transactionDate ?? data.receipt.issueDate,
+          amount: data.receipt.amount,
+          // A partner deactivated since cannot be chosen on a document: its name is kept instead.
+          partnerId:
+            recipientPartner?.id ??
+            (invoice?.recipient.partnerIsActive
+              ? invoice.recipient.partnerId
+              : data.sale?.partner?.isActive
+                ? data.sale.partner.id
+                : null),
+          partnerName: data.recipient.name,
+          note: `領収書 ${data.receipt.number} の控え（発行した PDF）`,
+        },
+        { ...options, outgoing: data.receipt.standalone },
+      );
+    });
   } catch (error) {
     console.error("[niho-finance] the issued receipt PDF was not kept as a document", error);
     return null;

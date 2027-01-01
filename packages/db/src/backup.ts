@@ -132,6 +132,7 @@ export const BACKUP_TABLES = [
   { table: "manual_open_trade_settlement", model: "ManualOpenTradeSettlement" },
   // A receipt points at its invoice and at the stored PDF (document), so it comes after both.
   { table: "receipt", model: "Receipt" },
+  { table: "api_receipt_draft", model: "ApiReceiptDraft" },
   { table: "receipt_delivery", model: "ReceiptDelivery" },
   { table: "document_mail_attachment", model: "DocumentMailAttachment" },
   { table: "document_mail_schedule", model: "DocumentMailSchedule" },

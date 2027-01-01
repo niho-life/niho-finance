@@ -7,6 +7,7 @@ export type Scope = `${string}:${"read" | "write"}`;
 export interface OperationContext {
   /** Recorded in the audit log. */
   actor: string;
+  scopes: readonly string[];
   /** Whose 先方の番号 (`externalId`) the input and the output mean. */
   integrationId: string;
 }

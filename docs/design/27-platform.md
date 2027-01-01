@@ -151,14 +151,15 @@ defineOperation({
 | 1 | 科目・税区分・セグメント・口座・会計期間 | 一覧 | `settings:read` |
 | 1 | 取引先 | 一覧・1 件・登録・変更・先方の番号で登録か変更 | `partners:read` `partners:write` |
 | 1 | 取引 | 一覧・1 件・収入か支出の登録・伝票の登録・取消 | `entries:read` `entries:write` |
-| 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録・PDF | `invoices:read` `invoices:write` |
+| 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録 | `invoices:read` `invoices:write` |
 | 1 | 試算表 | 期間を指定して読む | `reports:read` |
-| 2 | 証憑 | 預ける・1 件・先方の番号で探す | `documents:read` `documents:write` |
+| 2 | 証憑 | 預ける・1 件・先方の番号で探す・請求書の PDF の取得 | `documents:read` `documents:write` |
 | 2 | 支払予定 | 一覧・登録（預けた証憑が要る）・支払の記録 | `payables:read` `payables:write` |
 | 2 | 従業員・勤怠 | 従業員の番号と氏名、機器からの打刻の登録、月の集計 | `attendance:read` `attendance:write` |
 | 2 | 経費 | 申請の一覧・状態 | `expenses:read` |
 | 2 | 給与 | 確定した月の従業員別の金額 | `payroll:read` |
 
+- 領収書は専用の下書きに税込金額を税区分ごとに保存し、発行時に単独の領収書として登録する。
 - 取引の変更は作らない。取消と新しい登録で直す（[02](02-accounting-rules.md)）。
 - 給与・賞与・年末調整・退職金から作られた取引は、`payroll:read` の無い連携先には日付と番号だけを返し、摘要と明細を伏せる（`restricted: true`）。一覧の件数は変えないので、受け取る側は欠けに気づける。
 - 機器からの打刻は、本人の打刻とは別の入口にする。受け付ける従業員・打刻した時刻・機器側の記録の番号を確かめ、勤務の状態の検査は本人の打刻と同じ物を使う（[26](26-attendance.md)）。
@@ -230,7 +231,7 @@ defineOperation({
 
 - `GET /api/v1/openapi.json` を操作の一覧から作る。同じ物を `docs/api/openapi.json` に置き、CI が差分を確かめる。
 - `docs/api/README.md` に、最初の 1 件を登録するまでと、よくある組み込みの例（基幹システムの受注から請求書、給与の仕訳の登録、試算表の取得）を、curl・TypeScript・PHP・Python で書く。
-- v1 の中では、項目を足すことだけを行う。消す・意味を変えるときは v2 を並べる。CI が、前の版の文書と比べて消えた物を見つけて止める。
+- v1 の中では、項目を足すことだけを行う。消す・意味を変えるときは v2 を並べる。CI は origin/main の文書があるとき、操作・項目・エラーの code の削除、型の変更、入力の必須項目の追加を検出して止める。
 
 ## 6. 変化の知らせ
 

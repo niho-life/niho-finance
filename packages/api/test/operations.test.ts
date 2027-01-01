@@ -57,12 +57,16 @@ describe("操作の一覧", () => {
     },
   );
 
-  it("権限の一覧に、操作の無い物は出ない", () => {
+  it("給与の明細を読む権限も一覧に出る", () => {
     expect(SCOPE_RESOURCES.map(({ read, write }) => [read, write])).toEqual([
       ["settings:read", null],
       ["partners:read", "partners:write"],
+      ["entries:read", "entries:write"],
+      ["invoices:read", "invoices:write"],
+      ["reports:read", null],
+      ["payroll:read", null],
     ]);
-    for (const scope of ["payroll:read", "settings:write", "partners", "", "__proto__"]) {
+    for (const scope of ["payroll:write", "settings:write", "partners", "", "__proto__"]) {
       expect(isScope(scope), scope).toBe(false);
     }
   });

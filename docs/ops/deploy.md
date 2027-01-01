@@ -151,6 +151,7 @@ Cloud Scheduler は `/api/jobs/tick` に 5 分ごとに POST する 1 件だけ�
 | `document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 失敗した予約は要対応に表示。処理全体は `job.finished ok=false` |
 | `evidence-staging` | `/api/jobs/evidence-staging` | 5 分ごと | 使った写真を仮置きから保管へ写し、取り消した写真を仮置きから消す（13 §4.2）。タイムスタンプがオンなら、保管した写真を依頼する（§4.3） | 残った分は次の回でやり直す。`job.finished ok=false` |
 | `evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 個別の失敗は実行結果に記録。処理全体は `job.finished ok=false` |
+| `invoice-pdfs` | `/api/jobs/invoice-pdfs` | 5 分ごと | 請求を使う会社で、発行済みの書類の PDF を証憑に保存する | 次の回で再試行。レポートは `job.finished ok=false` |
 | `integration-responses` | `/api/jobs/integration-responses` | 毎日 04:00 | 外部連携の書き込みに返した応答のうち、30 日を過ぎた物の本文を消す（27 §5.3）。要求の行は残す | `job.finished ok=false` |
 | `niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | `job.finished ok=false` と取込履歴 |
 | `notifications` | `/api/jobs/notifications` | 5 分ごと | 未送信の利用者通知を宛先・種類ごとにまとめてメールする（23 §9） | 送付結果を通知に保存。処理全体は `job.finished ok=false` |

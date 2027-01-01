@@ -2277,6 +2277,15 @@ model IntegrationRequest {
   @@map("integration_request")
 }
 
+/// 領収書の下書き。発行時に同じ ID の receipt を作り、下書きは履歴として残す。
+model ApiReceiptDraft {
+  id       String    @id
+  body     Json
+  issuedAt DateTime? @map("issued_at") @db.Timestamptz(6)
+
+  @@map("api_receipt_draft")
+}
+
 /// 先方の番号 (27-platform §5.4): the number an 連携先 has for something in the book. Unique per
 /// 連携先 and kind while `removed_at` is null (partial indexes in the migration).
 model ExternalReference {

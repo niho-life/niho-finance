@@ -168,6 +168,77 @@ partner = put("/partners/external/C-001", "partner-C-001-v1", {"name": "架空�
 print(partner["id"])
 ```
 
+## 組み込みの例
+
+次の Python の例は、先に登録した取引先の `partner["id"]` と、`GET /wallets` で確認した入金先の ID を使います。書き込みを送り直すときは同じキーを使います。
+
+```python
+import csv
+import json
+import os
+from urllib.request import Request, urlopen
+
+
+def call(path, body=None, once=None):
+    headers = {"Authorization": "Bearer " + os.environ["FINANCE_KEY"]}
+    if body is not None:
+        headers.update({"Content-Type": "application/json", "Idempotency-Key": once})
+    request = Request(
+        os.environ["FINANCE_URL"] + "/api/v1" + path,
+        headers=headers,
+        data=None if body is None else json.dumps(body).encode(),
+    )
+    with urlopen(request, timeout=30) as response:
+        return json.load(response)
+```
+
+### 基幹システムの売上から請求書を発行する
+
+`invoices:write` と `invoices:read` を使います。下書きの数量と単価は文字列で送り、入金を確認してから入金額を記録します。発行後の `pdf` は保管が済むと `ready` になります。
+
+```python
+draft = call("/invoices", {
+    "docType": "invoice", "externalId": "SALE-17", "partnerId": partner["id"],
+    "issueDate": "2027-01-10", "pricesIncludeTax": True,
+    "lines": [{"name": "作業", "quantity": "1.5", "unitPrice": "2000", "taxCategoryCode": "sales_10"}],
+}, "sale-17-draft")
+path = "/invoices/" + draft["id"]
+call(path + "/issue", {}, "sale-17-issue")
+call(path + "/payments", {
+    "walletId": os.environ["FINANCE_WALLET_ID"], "paidOn": "2027-01-20", "amount": 3000,
+}, "sale-17-payment")
+print(call(path)["pdf"])
+```
+
+領収書の下書きには `docType: "receipt"` と、取引日 `transactionDate`、入金日 `receivedOn`、税区分別の税込金額 `amounts` を使います。各金額は `taxCategoryCode` と `amount` で指定します。
+
+### 給与ソフトの結果を仕訳で登録する
+
+`entries:write` で通常の仕訳を登録します。給与ソフトで集計した例です。科目のコードは会社の設定に合わせます。
+
+```python
+call("/entries/journal", {
+    "externalId": "PAY-2027-01", "entryDate": "2027-01-25", "description": "1月分の給与",
+    "lines": [
+        {"side": "debit", "accountCode": "5210", "taxCategoryCode": "na", "amount": 250000},
+        {"side": "credit", "accountCode": "2100", "taxCategoryCode": "na", "amount": 250000},
+    ],
+}, "pay-2027-01")
+```
+
+### 試算表を表計算に取り込む
+
+`reports:read` で第 1 期を読み、CSV に保存します。期首と期末は科目の通常の貸借方向を正とします。セグメントを指定すると損益の科目に反映されます。
+
+```python
+report = call("/reports/trial-balance?fiscalYearNo=1")
+with open("trial-balance.csv", "w", encoding="utf-8-sig", newline="") as file:
+    writer = csv.writer(file)
+    writer.writerow(["科目コード", "科目名", "期首", "借方", "貸方", "期末"])
+    for row in report["accounts"]:
+        writer.writerow([row[key] for key in ("accountCode", "name", "opening", "debit", "credit", "closing")])
+```
+
 ## 5. 決まり
 
 - 金額は円の整数、日付は `YYYY-MM-DD`、時刻は UTC。科目・税区分・セグメントは画面に出ているコードで送り、コードで返る。
