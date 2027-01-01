@@ -1,13 +1,16 @@
 import type { NextRequest } from "next/server";
 import { appEnv } from "@/lib/env";
 import { signInMethods } from "@/lib/sign-in/config";
-import { finishOidc } from "@/lib/sign-in/oidc";
-import { failure, signIn, sessionCookie } from "@/lib/sign-in/session";
+import { finishOidc, flowCookieName } from "@/lib/sign-in/oidc";
+import { signIn } from "@/lib/sign-in/complete";
+import { failure, sessionCookie } from "@/lib/sign-in/session";
 
 export async function GET(request: NextRequest) {
   const config = signInMethods(appEnv());
   if (config.kind !== "session" || !config.oidc) return new Response(null, { status: 404 });
-  const cookie = sessionCookie(config, "niho_oidc");
+  const state = request.nextUrl.searchParams.get("state");
+  if (!state || !/^[A-Za-z0-9_-]{1,128}$/u.test(state)) return failure(config, "invalid");
+  const cookie = sessionCookie(config, flowCookieName(state));
   let response;
   try {
     const result = await finishOidc(
@@ -19,7 +22,12 @@ export async function GET(request: NextRequest) {
     response =
       typeof result === "string"
         ? failure(config, result)
-        : await signIn(config, { method: "oidc", email: result.email }, result.next);
+        : await signIn(
+            request.headers,
+            config,
+            { method: "oidc", email: result.email },
+            result.next,
+          );
   } catch {
     response = failure(config, "invalid");
   }

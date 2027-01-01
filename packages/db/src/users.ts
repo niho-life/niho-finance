@@ -510,6 +510,12 @@ export async function setUserActive(
       where: { id: current.id },
       data: { isActive: data.isActive },
     });
+    if (!data.isActive) {
+      await tx.signInSession.updateMany({
+        where: { email: row.email, endedAt: null },
+        data: { endedAt: new Date() },
+      });
+    }
     await appendAuditLog(tx, {
       actor: options.actor,
       action: data.isActive ? "user.reactivate" : "user.deactivate",

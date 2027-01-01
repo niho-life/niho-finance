@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { SignOutButton } from "./sign-out-button";
+import { SignOutButton, sidebarRow } from "./sign-out-button";
 import { AccountNavLink, type AccountNavIdentity } from "./account-nav";
 import { NavIcon } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
@@ -43,7 +43,7 @@ function NavLink({
       <Link
         href={item.href}
         aria-current={active ? "page" : undefined}
-        className={`relative flex min-h-11 flex-col items-center justify-center gap-1 rounded-[10px] px-0.5 py-1 text-[10px] leading-tight whitespace-nowrap lg:min-h-9 lg:flex-row lg:justify-start lg:gap-2.5 lg:px-2.5 lg:py-0 lg:text-[14px] ${
+        className={`${sidebarRow} ${
           active
             ? "bg-track font-bold text-text"
             : "font-medium text-muted hover:bg-black/[0.04] hover:text-text"
@@ -89,43 +89,32 @@ export function SideNav({
       aria-label="メイン"
       className="relative -mx-1.5 flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 py-1 [scrollbar-width:thin]"
     >
-      {viewer ? (
-        <ul className="flex flex-col gap-0.5">
-          {VIEWER_NAV_ITEMS.map((item) => (
-            <NavLink key={item.href} item={item} pathname={pathname} pendingCount={pendingCount} />
-          ))}
-        </ul>
-      ) : (
-        <>
-          <ul className="flex grow flex-col gap-0.5">
-            {itemsInUse(NAV_ITEMS, features).map((item) => (
-              <NavLink
-                key={item.href}
-                item={item}
-                pathname={pathname}
-                pendingCount={pendingCount}
+      <ul className="flex grow flex-col gap-0.5">
+        {(viewer ? VIEWER_NAV_ITEMS : itemsInUse(NAV_ITEMS, features)).map((item) => (
+          <NavLink key={item.href} item={item} pathname={pathname} pendingCount={pendingCount} />
+        ))}
+      </ul>
+      {!viewer || signOut ? (
+        <ul className="mt-3 border-t border-border pt-2">
+          {!viewer && account ? (
+            <li>
+              <AccountNavLink
+                account={account}
+                sidebar
+                active={isActivePath(pathname, SELF_SERVICE_PATH)}
               />
-            ))}
-          </ul>
-          <ul className="mt-3 border-t border-border pt-2">
-            {account ? (
-              <li>
-                <AccountNavLink
-                  account={account}
-                  sidebar
-                  active={isActivePath(pathname, SELF_SERVICE_PATH)}
-                />
-              </li>
-            ) : null}
-            {signOut ? (
-              <li>
-                <SignOutButton sidebar />
-              </li>
-            ) : null}
+            </li>
+          ) : null}
+          {!viewer ? (
             <NavLink item={SETTINGS_NAV_ITEM} pathname={pathname} pendingCount={pendingCount} />
-          </ul>
-        </>
-      )}
+          ) : null}
+          {signOut ? (
+            <li>
+              <SignOutButton placement="sidebar" />
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
     </nav>
   );
 }

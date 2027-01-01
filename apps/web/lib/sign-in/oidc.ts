@@ -32,6 +32,10 @@ const pending = z.object({
 
 export const flowSeconds = 600;
 
+export function flowCookieName(state: string) {
+  return "niho_oidc_" + state;
+}
+
 export async function startOidc(oidc: Provider, origin: string, next: unknown) {
   const config = await provider(oidc);
   const flow = {
@@ -51,7 +55,7 @@ export async function startOidc(oidc: Provider, origin: string, next: unknown) {
     code_challenge: await client.calculatePKCECodeChallenge(flow.verifier),
     code_challenge_method: "S256",
   });
-  return { url, value: Buffer.from(JSON.stringify(flow)).toString("base64url") };
+  return { url, state: flow.state, value: Buffer.from(JSON.stringify(flow)).toString("base64url") };
 }
 
 export async function finishOidc(
@@ -73,6 +77,8 @@ export async function finishOidc(
   });
   const claims = tokens.claims();
   if (!claims || (!oidc.preferredUsername && claims.email_verified !== true)) return "invalid";
+  if (oidc.tenant && (typeof claims.tid !== "string" || claims.tid.toLowerCase() !== oidc.tenant))
+    return "invalid";
   const email = signInEmailClaim(oidc.preferredUsername ? claims.preferred_username : claims.email);
   return { email, next: flow.next };
 }

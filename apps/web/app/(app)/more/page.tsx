@@ -2,7 +2,7 @@ import { payrollVisibility } from "@/lib/authz";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { SignOutButton } from "@/components/app-shell/sign-out-button";
+import { SignOutButton, moreRow } from "@/components/app-shell/sign-out-button";
 import { AccountNavLink } from "@/components/app-shell/account-nav";
 import { companyAccount } from "@/components/app-shell/company-shell";
 import {
@@ -24,10 +24,7 @@ export const metadata: Metadata = { title: "その他" };
 function MoreRow({ item }: { item: MoreItem }) {
   return (
     <li>
-      <Link
-        href={item.href}
-        className="flex min-h-12 items-center gap-3 border-b border-border px-1 py-3 hover:bg-black/[0.02]"
-      >
+      <Link href={item.href} className={moreRow}>
         {/* The name stays on one line; the summary gives way on narrow phones. */}
         <span className="shrink-0 font-bold whitespace-nowrap">{item.label}</span>
         <span className="ml-auto min-w-0 truncate text-right text-[12px] text-muted">
@@ -43,7 +40,7 @@ function MoreRow({ item }: { item: MoreItem }) {
 
 /**
  * その他 (10 §1): on phones, the search and the sections the bottom tabs leave out, in the groups of
- * the side navigation (`MORE_GROUPS`), with 設定 last.
+ * the side navigation (`MORE_GROUPS`), with 設定 and, for sessions, ログアウト last.
  */
 export default async function MorePage() {
   const [{ payrollDetail }, { invoicing, payroll, attendance, paidLeave }] = await Promise.all([
@@ -97,12 +94,12 @@ export default async function MorePage() {
               <AccountNavLink account={account} />
             </li>
           ) : null}
+          <MoreRow item={MORE_SETTINGS_ITEM} />
           {signInMethods(appEnv()).kind === "session" ? (
             <li>
-              <SignOutButton />
+              <SignOutButton placement="more" />
             </li>
           ) : null}
-          <MoreRow item={MORE_SETTINGS_ITEM} />
         </ul>
       </div>
     </>

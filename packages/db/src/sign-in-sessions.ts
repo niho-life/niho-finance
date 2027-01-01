@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { Prisma, type PrismaClient } from "./prisma";
+import type { Db } from "./audit";
+import { runInTransaction } from "./transaction";
 import { newId } from "./ids";
 
 type Identity =
@@ -9,40 +10,29 @@ function digest(value: string) {
   return createHash("sha256").update(value).digest("hex");
 }
 
-export async function createSignInSession(db: PrismaClient, identity: Identity, now = new Date()) {
+export async function createSignInSession(db: Db, identity: Identity, now = new Date()) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(now.getTime() + 7 * 86400_000);
   const ticketSha256 = identity.method === "handoff" ? digest(identity.jti) : null;
-  try {
-    await db.$transaction([
-      db.signInSession.deleteMany({ where: { expiresAt: { lte: now } } }),
-      db.signInSession.create({
-        data: {
-          id: newId(),
-          tokenSha256: digest(token),
-          email: identity.email,
-          method: identity.method,
-          ticketSha256,
-          createdAt: now,
-          expiresAt,
-        },
-        select: { id: true },
-      }),
-    ]);
-    return { token, expiresAt };
-  } catch (error) {
-    if (
-      ticketSha256 &&
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return null;
-    }
-    throw error;
-  }
+  return runInTransaction(db, async (tx) => {
+    await tx.signInSession.deleteMany({ where: { expiresAt: { lte: now } } });
+    const { count } = await tx.signInSession.createMany({
+      data: {
+        id: newId(),
+        tokenSha256: digest(token),
+        email: identity.email,
+        method: identity.method,
+        ticketSha256,
+        createdAt: now,
+        expiresAt,
+      },
+      skipDuplicates: true,
+    });
+    return count === 1 ? { token, expiresAt } : null;
+  });
 }
 
-export async function signInEmail(db: PrismaClient, token: string, now = new Date()) {
+export async function signInEmail(db: Db, token: string, now = new Date()) {
   const row = await db.signInSession.findUnique({
     where: { tokenSha256: digest(token), endedAt: null, expiresAt: { gt: now } },
     select: { email: true },
@@ -50,7 +40,7 @@ export async function signInEmail(db: PrismaClient, token: string, now = new Dat
   return row?.email;
 }
 
-export async function endSignInSession(db: PrismaClient, token: string, now = new Date()) {
+export async function endSignInSession(db: Db, token: string, now = new Date()) {
   await db.signInSession.updateMany({
     where: { tokenSha256: digest(token), endedAt: null },
     data: { endedAt: now },

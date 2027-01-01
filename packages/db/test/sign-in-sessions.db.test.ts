@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createSignInSession, endSignInSession, exportBackupSnapshot, signInEmail } from "../src";
+import {
+  createUser,
+  setUserActive,
+  createSignInSession,
+  endSignInSession,
+  exportBackupSnapshot,
+  signInEmail,
+} from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
@@ -31,6 +38,25 @@ describe.skipIf(!hasTestDatabase)("sign-in sessions", () => {
     expect(
       (await db.signInSession.findUniqueOrThrow({ where: { id: row.id } })).endedAt,
     ).toBeInstanceOf(Date);
+  });
+
+  it("ends every session of the disabled user and keeps them ended after reactivation", async () => {
+    const db = testPrisma();
+    const target = randomUUID() + "@example.com";
+    const user = await createUser(db, { email: target, role: "viewer" }, { actor: email });
+    const oidc = (await createSignInSession(db, { method: "oidc", email: target }))!;
+    const ticket = { method: "handoff", email: target, jti: randomUUID() } as const;
+    const handoff = (await createSignInSession(db, ticket))!;
+    const other = (await createSignInSession(db, { method: "oidc", email }))!;
+    await setUserActive(db, { id: user.id, isActive: false }, { actor: email });
+    expect(await db.signInSession.count({ where: { email: target, endedAt: { not: null } } })).toBe(
+      2,
+    );
+    expect(await signInEmail(db, other.token)).toBe(email);
+    await setUserActive(db, { id: user.id, isActive: true }, { actor: email });
+    expect(await signInEmail(db, oidc.token)).toBeUndefined();
+    expect(await signInEmail(db, handoff.token)).toBeUndefined();
+    expect(await createSignInSession(db, ticket)).toBeNull();
   });
 
   it("expires at seven days and removes the row on the next login", async () => {

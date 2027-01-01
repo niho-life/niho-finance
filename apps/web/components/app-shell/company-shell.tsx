@@ -40,7 +40,9 @@ export async function CompanyShell({
       }}
       viewer={viewer}
       account={companyAccount(user)}
-      signOut={!viewer && signInMethods(appEnv()).kind === "session"}
+      signOut={
+        !!user && user.state !== "unregistered" && signInMethods(appEnv()).kind === "session"
+      }
     >
       {children}
     </AppShell>

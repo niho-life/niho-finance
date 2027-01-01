@@ -48,16 +48,30 @@ export function signInMethods(env: Environment) {
   const hasOidc = issuer || clientId || clientSecret || name || claim;
   if (audience && (hasOidc || secret || systemUrl || firstOwner)) invalid();
   if (audience) return { kind: "iap" } as const;
-  if (!hasOidc && !secret && !systemUrl && !firstOwner) {
+  if (!hasOidc && !secret) {
+    const appUrl = env.NIHO_FINANCE_APP_URL;
+    if (systemUrl || firstOwner) invalid();
+    if (appUrl) {
+      const app = webUrl(appUrl);
+      if (env.NIHO_FINANCE_ENV === "prod" || app.protocol !== "http:") invalid();
+    }
     return { kind: env.NIHO_FINANCE_ENV === "prod" ? "disabled" : "local" } as const;
   }
   const app = webUrl(env.NIHO_FINANCE_APP_URL);
   if (app.pathname !== "/" || app.search || app.hash) invalid();
-  if (systemUrl && !secret) invalid();
+  if (Boolean(systemUrl) !== Boolean(secret)) invalid();
   if (secret && Array.from(secret).length < 32) invalid();
-  const handoff = secret ? { secret, systemUrl: systemUrl && webUrl(systemUrl).href } : undefined;
+  const system = systemUrl ? webUrl(systemUrl) : undefined;
+  const handoff =
+    secret && system ? { secret, systemUrl: system.href, origin: system.origin } : undefined;
   if (hasOidc && (!issuer || !clientId || !clientSecret)) invalid();
   if (claim && claim !== "email" && claim !== "preferred_username") invalid();
+  const tenant = issuer
+    ?.match(
+      /^https:\/\/login\.microsoftonline\.com\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/v2\.0$/iu,
+    )?.[1]
+    ?.toLowerCase();
+  if (claim && !tenant) invalid();
   const oidc =
     issuer && clientId && clientSecret
       ? {
@@ -65,6 +79,7 @@ export function signInMethods(env: Environment) {
           clientId,
           clientSecret,
           name: name ?? "Google",
+          tenant: claim ? tenant : undefined,
           preferredUsername: claim === "preferred_username",
         }
       : undefined;

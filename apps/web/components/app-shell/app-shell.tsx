@@ -73,6 +73,7 @@ export function AppShell({
         <div className="mx-auto w-full max-w-[1080px]">{children}</div>
       </main>
       <BottomTabs
+        signOut={signOut}
         createMenu={CreateMenu ? <CreateMenu variant="tab" /> : null}
         viewer={viewer}
         pendingCount={pendingCount}

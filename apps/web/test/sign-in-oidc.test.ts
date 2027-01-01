@@ -6,9 +6,15 @@ import { GET as start } from "../app/sign-in/oidc/route";
 import { GET as callback } from "../app/sign-in/callback/route";
 
 const createSignInSession = vi.hoisted(() => vi.fn());
+const resolveUserAccess = vi.hoisted(() => vi.fn());
+const endSignInSession = vi.hoisted(() => vi.fn());
 vi.mock("@niho-finance/db", async (load) => ({
   ...(await load<typeof Db>()),
   createSignInSession,
+  resolveUserAccess,
+  endSignInSession,
+  lockSettings: vi.fn(),
+  runInTransaction: (_db: unknown, work: (tx: object) => unknown) => work({}),
   getPrismaClient: () => ({}),
 }));
 
@@ -20,10 +26,14 @@ afterEach(() => {
 
 it("checks the code exchange and ID token, and clears the flow cookie on every return", async () => {
   const origin = "https://example.co.jp";
-  const issuer = origin + "/tenant";
+  const tenant = "12345678-1234-1234-1234-123456789abc";
+  const issuer = "https://login.microsoftonline.com/" + tenant + "/v2.0";
+  let tid: string | undefined = tenant;
   const email = "owner@example.com";
   const clientId = "client";
   vi.stubEnv("NIHO_FINANCE_IAP_AUDIENCE", "");
+  vi.stubEnv("NIHO_FINANCE_FIRST_OWNER", email);
+  resolveUserAccess.mockResolvedValue({ state: "first_owner" });
   vi.stubEnv("NIHO_FINANCE_APP_URL", origin);
   vi.stubEnv("NIHO_FINANCE_OIDC_ISSUER", issuer);
   vi.stubEnv("NIHO_FINANCE_OIDC_CLIENT_ID", clientId);
@@ -57,6 +67,7 @@ it("checks the code exchange and ID token, and clears the flow cookie on every r
     const id_token = await new SignJWT({
       email,
       email_verified: verified,
+      tid,
       preferred_username: email,
       nonce,
     })
@@ -80,20 +91,32 @@ it("checks the code exchange and ID token, and clears the flow cookie on every r
   expect(params.get("prompt")).toBe("select_account");
   expect(params.get("redirect_uri")).toBe(origin + "/sign-in/callback");
   const cookie = response.headers.get("set-cookie")!;
-  expect(cookie).toMatch(/__Host-niho_oidc=.*Max-Age=600; Secure; HttpOnly; SameSite=lax/iu);
+  expect(cookie).toMatch(/__Host-niho_oidc_[\w-]+=.*Max-Age=600; Secure; HttpOnly; SameSite=lax/iu);
   const state = params.get("state")!;
   nonce = params.get("nonce")!;
-  const finish = async (returnedState = state) => {
+  const second = await start(new NextRequest(origin + "/sign-in/oidc?next=%2Fbooks"));
+  const secondParams = new URL(second.headers.get("location")!).searchParams;
+  const secondState = secondParams.get("state")!;
+  expect(secondState).not.toBe(state);
+  const secondCookie = second.headers.get("set-cookie")!.split(";")[0]!;
+  expect(secondCookie).toContain("__Host-niho_oidc_" + secondState + "=");
+  const both = cookie.split(";")[0] + "; " + secondCookie;
+  const finish = async (returnedState = state, cookies = both) => {
     const result = await callback(
       new NextRequest(origin + "/sign-in/callback?code=code&state=" + returnedState, {
-        headers: { cookie: cookie.split(";")[0]! },
+        headers: { cookie: cookies },
       }),
     );
-    expect(result.headers.get("set-cookie")).toContain("__Host-niho_oidc=; Path=/; Max-Age=0");
+    const cleared = result.headers.get("set-cookie")!;
+    expect(cleared).toContain("__Host-niho_oidc_" + returnedState + "=; Path=/; Max-Age=0");
+    expect(cleared).not.toContain(
+      "__Host-niho_oidc_" + (returnedState === state ? secondState : state) + "=",
+    );
     return result.headers.get("location");
   };
   const invalid = origin + "/sign-in?reason=invalid";
-  expect(await finish("wrong")).toBe(invalid);
+  expect(await finish("wrong", both.replace(state, "wrong"))).toBe(invalid);
+  expect(await finish("unknown")).toBe(origin + "/sign-in?reason=expired");
   expect(exchanges).toBe(0);
   nonce = "wrong";
   expect(await finish()).toBe(invalid);
@@ -103,14 +126,30 @@ it("checks the code exchange and ID token, and clears the flow cookie on every r
   expect(createSignInSession).not.toHaveBeenCalled();
   createSignInSession.mockResolvedValue({ token: "session", expiresAt: new Date() });
   vi.stubEnv("NIHO_FINANCE_OIDC_EMAIL_CLAIM", "preferred_username");
+  for (tid of [undefined, "00000000-0000-0000-0000-000000000000"]) {
+    expect(await finish()).toBe(invalid);
+  }
+  tid = tenant;
+  resolveUserAccess.mockResolvedValueOnce({ state: "unregistered" });
+  const previous = "x".repeat(43);
+  expect(await finish(state, both + "; __Host-niho_session=" + previous)).toBe(
+    origin + "/forbidden?reason=unregistered",
+  );
+  expect(endSignInSession).toHaveBeenCalledWith({}, previous);
+  expect(createSignInSession).not.toHaveBeenCalled();
   expect(await finish()).toBe(origin + "/me");
   expect(createSignInSession).toHaveBeenCalledWith({}, { method: "oidc", email });
   expect(await (await import("openid-client")).calculatePKCECodeChallenge(verifier)).toBe(
     params.get("code_challenge"),
   );
-  vi.stubEnv("NIHO_FINANCE_OIDC_EMAIL_CLAIM", "");
+  vi.stubEnv("NIHO_FINANCE_OIDC_EMAIL_CLAIM", "email");
   verified = true;
+  tid = undefined;
+  expect(await finish()).toBe(invalid);
+  vi.stubEnv("NIHO_FINANCE_OIDC_EMAIL_CLAIM", "");
   expect(await finish()).toBe(origin + "/me");
+  nonce = secondParams.get("nonce")!;
+  expect(await finish(secondState, secondCookie)).toBe(origin + "/books");
   expect(discoveries).toBe(2);
   vi.useFakeTimers({ now: Date.now() + 601_000 });
   expect(await finish()).toBe(origin + "/sign-in?reason=expired");
