@@ -8,6 +8,16 @@ export function deadlinePath(books: boolean) {
 
 export const ASSESSMENT_KEY = "annual.withholding-special-jul";
 
+/** What a company files because it pays people: due wherever its books are. */
+export const PAYROLL_FILING_KEYS = [
+  "founding.salary-office-notice",
+  "founding.withholding-special-application",
+  "founding.social-insurance-application",
+  "founding.prescheduled-salary-notice",
+  "annual.legal-records",
+  ASSESSMENT_KEY,
+];
+
 const feeCalendarVisible = {
   OR: [
     { ruleKey: null },
@@ -26,12 +36,17 @@ export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereI
     return {
       AND: [
         feeCalendarVisible,
-        { fiscalYearId: null },
         {
           OR: [
-            { ruleKey: { startsWith: "payroll." } },
-            { ruleKey: { startsWith: "labor-insurance." } },
-            { ruleKey: { startsWith: "service_contract." } },
+            {
+              fiscalYearId: null,
+              OR: [
+                { ruleKey: { startsWith: "payroll." } },
+                { ruleKey: { startsWith: "labor-insurance." } },
+                { ruleKey: { startsWith: "service_contract." } },
+              ],
+            },
+            ...(company.payrollEnabled ? [{ ruleKey: { in: PAYROLL_FILING_KEYS } }] : []),
           ],
         },
       ],
