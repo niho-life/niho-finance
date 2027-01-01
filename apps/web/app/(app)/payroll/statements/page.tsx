@@ -126,7 +126,10 @@ function Recipients({ overview }: { overview: StatementsOverview }) {
         return (
           <TableRow key={recipient.employee.id} {...RECIPIENT_COLUMNS}>
             <Td className="font-bold">
-              <Link href={href} className="underline-offset-4 hover:underline">
+              <Link
+                href={href}
+                className="hit-target inline-block underline-offset-4 hover:underline"
+              >
                 {recipient.employee.name}
               </Link>
               <span className="block text-[11px] font-normal text-muted">
@@ -163,7 +166,7 @@ function Recipients({ overview }: { overview: StatementsOverview }) {
             <Td>
               <Link
                 href={href}
-                className="text-[13px] font-bold underline underline-offset-4"
+                className="hit-target inline-block text-[13px] font-bold underline underline-offset-4"
                 aria-label={`${recipient.employee.name} の源泉徴収票`}
               >
                 開く
@@ -415,7 +418,7 @@ export default async function StatementsPage({
                 年末調整の確定待ち {overview.pending} 人 ·{" "}
                 <Link
                   href={`/payroll/year-end?year=${year}`}
-                  className="font-bold underline underline-offset-4"
+                  className="hit-target inline-block font-bold underline underline-offset-4"
                 >
                   年末調整
                 </Link>

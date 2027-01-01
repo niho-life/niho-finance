@@ -74,7 +74,7 @@ export function ExpenseQueueTable({
                   : row.href
               }
               title={row.payee === "支払先なし" ? undefined : row.payee}
-              className={`block break-words underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${row.payee === "支払先なし" ? "text-muted" : "font-semibold"}`}
+              className={`hit-target block break-words underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${row.payee === "支払先なし" ? "text-muted" : "font-semibold"}`}
             >
               {row.payee === "支払先なし" ? "—" : row.payee}
             </Link>
@@ -90,7 +90,10 @@ export function ExpenseQueueTable({
             </span>
           </Td>
           <Td sm="hide" className="break-words">
-            <Link href={row.href} className="underline-offset-4 hover:underline">
+            <Link
+              href={row.href}
+              className="hit-target inline-block underline-offset-4 hover:underline"
+            >
               {row.detail}
             </Link>
           </Td>
@@ -146,7 +149,10 @@ function RecordedTable({ rows }: { rows: readonly ExpenseQueueTableRow[] }) {
               {formatDate(row.date)}
             </Td>
             <Td className="break-words">
-              <Link href={row.href} className="font-semibold underline-offset-4 hover:underline">
+              <Link
+                href={row.href}
+                className="hit-target inline-block font-semibold underline-offset-4 hover:underline"
+              >
                 {title}
               </Link>
               <span className="block text-xs text-muted">
@@ -171,7 +177,7 @@ function RecordedTable({ rows }: { rows: readonly ExpenseQueueTableRow[] }) {
                 (row.actionContent ?? (
                   <Link
                     href={row.evidenceHref ?? row.href}
-                    className="underline underline-offset-4"
+                    className="hit-target inline-block underline underline-offset-4"
                   >
                     証憑を添える
                   </Link>
@@ -225,7 +231,10 @@ function TransferTable({
               {formatDate(row.date)}
             </Td>
             <Td className="min-w-0 break-words">
-              <Link className="font-semibold underline-offset-4 hover:underline" href={row.href}>
+              <Link
+                className="hit-target inline-block font-semibold underline-offset-4 hover:underline"
+                href={row.href}
+              >
                 {row.payee}
               </Link>
               <div className="text-xs text-muted">

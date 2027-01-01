@@ -1,5 +1,6 @@
 import { buildHandover, type HandoverFacts } from "@niho-finance/db";
 import { describe, expect, it } from "vitest";
+import { assetReturn } from "@/app/(app)/closing/assets/_lib/return";
 import { handoverRows } from "@/app/(app)/settings/handover/rows";
 
 const facts: HandoverFacts = {
@@ -7,7 +8,7 @@ const facts: HandoverFacts = {
   journal: { throughDate: "2026-11-30", entryCount: 1320 },
   hasOpening: true,
   trades: { any: true, remaining: 1_200_000n },
-  assets: { any: true, matched: false },
+  assets: { any: true, matched: false, difference: 1200n },
   preBook: { years: [], missing: [], losses: 0 },
   payroll: null,
 };
@@ -16,11 +17,12 @@ const owner = true;
 describe("引き継ぎの一覧 (10 §3.2)", () => {
   it("状態と、最初の残りだけの主ボタンを出す", () => {
     const rows = handoverRows(buildHandover(facts, {}), owner);
+    expect(rows[3]?.link?.href).toBe("/closing/assets?from=handover");
     expect(rows.map((row) => row.state)).toEqual([
       "2026/11/30 まで · 1,320 件",
       "済み",
       "残り 1,200,000 円",
-      "台帳と開始残高に差額",
+      "台帳と開始残高に差額 1,200 円",
       "導入前の期なし",
     ]);
     expect(rows.map((row) => row.link && [row.link.label, row.link.primary])).toEqual([
@@ -84,4 +86,9 @@ describe("引き継ぎの一覧 (10 §3.2)", () => {
       buildHandover({ ...facts, payroll }, {}).left;
     expect(left({ registered: 0, missing: 3 })).toBe(left(null) + 1);
   });
+});
+
+it("固定資産の戻り先は引き継ぎの指定だけ受け取る", () => {
+  expect(assetReturn("handover").back).toEqual({ href: "/settings/handover", label: "引き継ぎ" });
+  expect(assetReturn("https://example.invalid").back.href).toBe("/closing/assets");
 });

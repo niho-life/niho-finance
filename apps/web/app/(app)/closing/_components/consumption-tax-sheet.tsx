@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ export function ConsumptionTaxSheet({
   outputTax,
   inputTax,
   suggested,
+  summaryHref,
+  suggestedFrom,
 }: {
   fiscalYearId: string;
   /** Formatted. */
@@ -33,6 +36,8 @@ export function ConsumptionTaxSheet({
   inputTax: string;
   /** The default of 納付税額 as the input shows it ("" for none). */
   suggested: string;
+  summaryHref: string;
+  suggestedFrom: "filing" | "balance" | null;
 }) {
   const id = useId();
   const router = useRouter();
@@ -100,13 +105,23 @@ export function ConsumptionTaxSheet({
               <dt className="text-muted">仮払消費税（円）</dt>
               <dd className="num text-right">{inputTax}</dd>
             </dl>
-          ) : null}
+          ) : (
+            <Link href={summaryHref} className="font-bold underline">
+              消費税の集計
+            </Link>
+          )}
           <FormField
             label="納付税額（円）"
             htmlFor={`${id}-payable`}
             required
             error={error?.fieldErrors.payable}
-            help="還付はマイナス"
+            help={
+              suggestedFrom === "filing"
+                ? "申告の入力の額"
+                : suggestedFrom === "balance"
+                  ? "仮受と仮払の差額"
+                  : "還付はマイナス"
+            }
           >
             <MoneyInput
               id={`${id}-payable`}

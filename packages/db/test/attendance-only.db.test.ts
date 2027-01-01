@@ -20,7 +20,7 @@ vi.mock("../src/features", () => ({
 }));
 
 describe.skipIf(!hasTestDatabase)("勤怠だけの会社", () => {
-  it("事業所だけの登録で開始でき、従業員が打刻できる", async () => {
+  it("会社情報だけの登録で開始でき、従業員が打刻できる", async () => {
     const owner = { actor: "owner@example.invalid", role: "owner" } as const;
     const admin = testPrisma();
     const url = new URL(process.env.DATABASE_URL!);

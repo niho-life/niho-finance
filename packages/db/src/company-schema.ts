@@ -39,7 +39,7 @@ export const optionalInvoiceRegistrationNumber = orNull(
 export const fiscalYearEndMonthField = integerInRange("決算月", 1, 12);
 
 // ---------------------------------------------------------------------------
-// Company (事業所)
+// Company (会社情報)
 // ---------------------------------------------------------------------------
 
 export const companyInputSchema = z

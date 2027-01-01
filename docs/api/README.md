@@ -7,7 +7,7 @@
 管理者が画面で行います。
 
 1. 設定 › 使う機能 で「外部連携」を入にする。
-2. 設定 › 連携 で「連携先を登録する」を押し、名前（例: 基幹システム）と権限を選ぶ。この後の例には、会計の設定の「読み取り」と、取引先の「読み取り」「書き込み」が要る。
+2. 設定 › 外部連携 で「連携先を登録する」を押し、名前（例: 基幹システム）と権限を選ぶ。この後の例には、会計の設定の「読み取り」と、取引先の「読み取り」「書き込み」が要る。
 3. 「キーを発行する」を押し、出た文字をコピーする。全文は 1 回しか出ない。
 
 キーはパスワードと同じ扱いにし、サーバーの環境変数や秘密の保管場所に置きます。ブラウザやアプリの中には入れません。
@@ -292,7 +292,7 @@ curl -sS "$FINANCE_URL/api/v1/changes?after=$NEXT" -H "Authorization: Bearer $FI
 
 ### 5.1 通知を受け取る
 
-管理者が設定 › 連携 › 連携先で HTTPS の送信先を登録します。登録後の変化を 5 分ごとに POST します。通知対象を選ばなければ、読み取り権限のある全種類が対象です。
+管理者が設定 › 外部連携 › 連携先で HTTPS の送信先を登録します。登録後の変化を 5 分ごとに POST します。通知対象を選ばなければ、読み取り権限のある全種類が対象です。
 
 ```json
 {"type":"partner.created","timestamp":"2027-01-01T00:00:00.000Z","data":{"entity":"partner","id":"partner_1","externalId":null,"relatedId":null}}
@@ -380,7 +380,7 @@ def verify(id, ts, signatures, raw, key):
 | --- | --- | --- |
 | 400 | `invalid_request` | `errors` の項目を直す |
 | 401 | `invalid_key` | キーと、連携先が停止していないかを確かめる |
-| 403 | `insufficient_scope`、`feature_disabled` | 設定 › 連携 の権限、設定 › 使う機能 を確かめる |
+| 403 | `insufficient_scope`、`feature_disabled` | 設定 › 外部連携 の権限、設定 › 使う機能 を確かめる |
 | 404 | `not_found` | 番号を確かめる。本文が無いときは URL の間違い |
 | 409 | `idempotency_mismatch` | 新しい `Idempotency-Key` で送る |
 | 409 | `duplicate_external_id` | 同じ番号の物がある。`existingId` がその ID |

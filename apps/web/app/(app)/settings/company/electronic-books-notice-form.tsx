@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useFormSubmit } from "@/components/settings/inline";
+import { useSettingsForm } from "@/components/settings/settings-form";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { InfoButton } from "@/components/ui/info-button";
@@ -19,8 +19,7 @@ export function ElectronicBooksNoticeForm({
 }) {
   const [status, setStatus] = useState(filedOn ? "filed" : optedOut ? "opted-out" : "pending");
   const toast = useToast();
-  const { onSubmit, pending, error } = useFormSubmit(action, {
-    reset: false,
+  const { props, pending, error, dirty } = useSettingsForm(action, {
     onSuccess: () => toast("届出の状態を保存しました"),
   });
   return (
@@ -34,7 +33,7 @@ export function ElectronicBooksNoticeForm({
           適用を受ける期の法定申告期限までに提出します。
         </InfoButton>
       </h2>
-      <form onSubmit={onSubmit} className="mt-3 max-w-xl space-y-3">
+      <form key={`${filedOn}-${optedOut}`} {...props} className="mt-3 max-w-xl space-y-3">
         <FormField label="届出の状態" htmlFor="electronic-books-notice-state">
           <Select
             id="electronic-books-notice-state"
@@ -68,8 +67,8 @@ export function ElectronicBooksNoticeForm({
             {error.error}
           </p>
         ) : null}
-        <Button type="submit" disabled={pending}>
-          {pending ? "保存中…" : "届出の状態を保存"}
+        <Button type="submit" variant="secondary" disabled={pending || !dirty}>
+          {pending ? "保存中…" : "保存"}
         </Button>
       </form>
     </section>

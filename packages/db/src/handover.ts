@@ -48,7 +48,7 @@ export interface HandoverFacts {
   /** `any`: a balance or a carried trade exists. `remaining`: what no carried trade explains. */
   trades: { any: boolean; remaining: Money };
   /** `any`: 固定資産 in the opening balance or carried into 固定資産台帳. */
-  assets: { any: boolean; matched: boolean };
+  assets: { any: boolean; matched: boolean; difference: bigint };
   /** The years before the book that 消費税の判定 reads, those without sales yet, and 繰越欠損金. */
   preBook: { years: number[]; missing: number[]; losses: number };
   /** People with 導入前の給与, and those still without it; `null` without the payroll feature. */
@@ -85,7 +85,7 @@ const STEP_TEXT: Record<HandoverStepKey, { title: string; href: string; cta: str
     href: "/settings/fiscal-years/carried-trades",
     cta: "登録する",
   },
-  "handover-assets": { title: "固定資産", href: "/closing/assets", cta: "登録する" },
+  "handover-assets": { title: "固定資産", href: "/closing/assets?from=handover", cta: "登録する" },
   "handover-pre-book": {
     title: "導入前の期の売上と繰越欠損金",
     href: "/settings/fiscal-years/pre-book",
@@ -216,7 +216,22 @@ async function loadAssetState(
   // `null`: nothing carried into the ledger yet.
   const reconciliation = await loadAssetReconciliation(db);
   const any = reconciliation !== null || openingLines.some((line) => ids.has(line.accountId));
-  return { any, matched: reconciliation?.matched ?? !any };
+  const differences = reconciliation
+    ? reconciliation.rows.map((row) => row.difference)
+    : [...ids].map((id) =>
+        openingLines.reduce(
+          (sum, line) =>
+            line.accountId !== id
+              ? sum
+              : sum + (line.side === "debit" ? line.amount : -line.amount),
+          0n,
+        ),
+      );
+  const difference = differences.reduce(
+    (sum, amount) => sum + (amount < 0n ? -amount : amount),
+    0n,
+  );
+  return { any, matched: reconciliation?.matched ?? !any, difference };
 }
 
 /**
@@ -246,7 +261,7 @@ export async function loadHandoverFacts(
     },
     hasOpening: false,
     trades: { any: false, remaining: 0n },
-    assets: { any: false, matched: true },
+    assets: { any: false, matched: true, difference: 0n },
     preBook: {
       years,
       missing: years.filter((no) => !saved.some((year) => year.no === no)),

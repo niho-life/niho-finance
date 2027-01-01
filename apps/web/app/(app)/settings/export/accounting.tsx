@@ -12,7 +12,8 @@ import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { displayActor, formatPeriod } from "@/lib/format";
 import { formatDateTime, segmentName } from "../../reports/_lib/format";
-import { ExportContents, type ExportContent } from "./_components/export-contents";
+import { readBackupStatus } from "@/lib/backup/status";
+import { DailyBackups } from "./_components/daily-backups";
 import { JournalExportForm } from "./_components/journal-export-form";
 import { EXPORT_ERRORS, EXPORT_FORMAT_LABELS, EXPORT_KIND_LABELS } from "./labels";
 
@@ -21,11 +22,21 @@ const RECENT_COLUMNS = {
   mobileColumns: "auto minmax(0,1fr)",
 };
 
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+function Section({
+  id,
+  title,
+  format,
+  children,
+}: {
+  id: string;
+  title: string;
+  format: string;
+  children: ReactNode;
+}) {
   return (
     <section aria-labelledby={id} className="border-t border-border pt-5 pb-7">
       <h2 id={id} className="text-[15px] font-extrabold">
-        {title}
+        {title} <span className="ml-2 text-[13px] font-normal text-muted">{format}</span>
       </h2>
       <div className="mt-3">{children}</div>
     </section>
@@ -35,7 +46,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
 /**
  * 設定 › 書き出しとバックアップ (14-reports §10): one GET form per export; 「書き出す」 downloads the
  * file (`/settings/export/download`). Every download is in the audit log and in 最近の書き出し.
- * 閲覧 sees the exports of the books only (freee・弥生・beancount, 23 §3.4), with the way back to 会計帳簿.
+ * 閲覧 sees the exports of the books and the links to the package and statements (23 §3.4).
  */
 export async function AccountingExportSettings({ searchParams }: PageProps<"/settings/export">) {
   const { error } = await searchParams;
@@ -60,39 +71,7 @@ export async function AccountingExportSettings({ searchParams }: PageProps<"/set
   }));
   const errorMessage = typeof error === "string" ? EXPORT_ERRORS[error] : undefined;
 
-  const catalog: ExportContent[] = [
-    {
-      name: "freee 会計",
-      format: "CSV / 警告付き ZIP",
-      encoding: "UTF-8（既定）",
-      contents: "仕訳・取消・反対仕訳",
-    },
-    {
-      name: "弥生会計",
-      format: "CSV",
-      encoding: "Shift_JIS（既定）",
-      contents: "仕訳・取消・反対仕訳",
-    },
-    { name: "beancount", format: "テキスト", encoding: "UTF-8", contents: "会計帳簿" },
-    {
-      name: "受け渡しパッケージ",
-      format: "ZIP",
-      contents: "帳簿・決算書・証憑索引・証憑のファイル（任意）",
-    },
-    ...(viewer
-      ? []
-      : [
-          { name: "証憑一式", format: "ZIP", contents: "索引 CSV・証憑のファイル" },
-          ...(visibility.payrollDetail
-            ? [{ name: "バックアップ", format: "ZIP", contents: "設定・仕訳・明細・証憑の情報" }]
-            : []),
-          {
-            name: "決算・申告",
-            format: "PDF / CSV / HTML",
-            contents: "決算書・申告用データ・決算公告",
-          },
-        ]),
-  ];
+  const status = await readBackupStatus();
   return (
     <>
       <PageHeader
@@ -113,100 +92,23 @@ export async function AccountingExportSettings({ searchParams }: PageProps<"/set
 
       {books && (
         <>
-          <ExportContents label="書き出せるもの" entries={catalog} />
-          <Section id="export-journal" title="仕訳の書き出し">
+          <Section id="export-journal" format="CSV / ZIP" title="仕訳の書き出し">
             <JournalExportForm years={yearOptions} defaultYear={current?.no ?? null} />
           </Section>
 
-          <Section id="export-beancount" title="beancount">
-            <form
-              method="get"
-              action="/settings/export/download"
-              className="flex flex-wrap items-end gap-3"
-            >
-              <input type="hidden" name="kind" value="beancount" />
-              <FormField label="期" htmlFor="beancount-fy" className="w-full sm:w-80">
-                <Select
-                  id="beancount-fy"
-                  name="fy"
-                  defaultValue={current ? String(current.no) : "all"}
-                >
-                  {yearOptions.map((year) => (
-                    <option key={year.no} value={year.no}>
-                      {year.label}
-                    </option>
-                  ))}
-                  <option value="all">全期間</option>
-                </Select>
-              </FormField>
-              <Button type="submit" variant="primary">
-                書き出す
-              </Button>
-            </form>
-          </Section>
-
-          <Section id="export-package" title="受け渡しパッケージ">
-            <ButtonLink href="/settings/export/package" variant="primary">
+          <Section id="export-package" format="ZIP" title="受け渡しパッケージ">
+            <ButtonLink href="/settings/export/package" variant="secondary">
               受け渡しパッケージを開く
             </ButtonLink>
           </Section>
-        </>
-      )}
-      {viewer ? null : (
-        <>
-          <Section id="export-documents" title="証憑一式">
-            <form
-              method="get"
-              action="/settings/export/download"
-              className="flex flex-wrap items-end gap-3"
+          {!viewer && (
+            <Section
+              id="export-statements"
+              format="PDF / CSV / HTML / ZIP"
+              title="決算書と申告用データ"
             >
-              <input type="hidden" name="kind" value="documents" />
-              <input type="hidden" name="fy" value="custom" />
-              <FormField label="開始日" htmlFor="documents-from" className="w-full sm:w-44">
-                <Input
-                  id="documents-from"
-                  type="date"
-                  name="from"
-                  required
-                  defaultValue={current?.startDate}
-                />
-              </FormField>
-              <FormField label="終了日" htmlFor="documents-to" className="w-full sm:w-44">
-                <Input
-                  id="documents-to"
-                  type="date"
-                  name="to"
-                  required
-                  defaultValue={
-                    !books && current && current.endDate < todayInJapan()
-                      ? todayInJapan()
-                      : current?.endDate
-                  }
-                />
-              </FormField>
-              <Button type="submit" variant="primary">
-                書き出す
-              </Button>
-            </form>
-          </Section>
-
-          <Section id="export-backup" title="バックアップ">
-            {denial ? (
-              <p>{denial}</p>
-            ) : (
-              <form method="get" action="/settings/export/download">
-                <input type="hidden" name="kind" value="backup" />
-                <Button type="submit" variant="primary">
-                  今すぐ書き出す
-                </Button>
-              </form>
-            )}
-          </Section>
-
-          {books && (
-            <Section id="export-statements" title="決算書と申告用データ">
               <div className="flex flex-wrap items-center gap-2">
-                <ButtonLink href="/closing/statements" variant="primary">
+                <ButtonLink href="/closing/statements" variant="secondary">
                   決算書を開く
                 </ButtonLink>
                 <ButtonLink href="/closing/statements/consumption-tax">
@@ -215,6 +117,90 @@ export async function AccountingExportSettings({ searchParams }: PageProps<"/set
               </div>
             </Section>
           )}
+        </>
+      )}
+      {!viewer && (
+        <Section id="export-documents" format="ZIP" title="証憑一式">
+          <form
+            method="get"
+            action="/settings/export/download"
+            className="flex flex-wrap items-end gap-3"
+          >
+            <input type="hidden" name="kind" value="documents" />
+            <input type="hidden" name="fy" value="custom" />
+            <FormField label="開始日" htmlFor="documents-from" className="w-full sm:w-44">
+              <Input
+                id="documents-from"
+                type="date"
+                name="from"
+                required
+                defaultValue={current?.startDate}
+              />
+            </FormField>
+            <FormField label="終了日" htmlFor="documents-to" className="w-full sm:w-44">
+              <Input
+                id="documents-to"
+                type="date"
+                name="to"
+                required
+                defaultValue={
+                  !books && current && current.endDate < todayInJapan()
+                    ? todayInJapan()
+                    : current?.endDate
+                }
+              />
+            </FormField>
+            <Button type="submit" variant={books ? "secondary" : "primary"}>
+              書き出す
+            </Button>
+          </form>
+        </Section>
+      )}
+
+      {books && (
+        <Section id="export-beancount" format="テキスト" title="beancount">
+          <form
+            method="get"
+            action="/settings/export/download"
+            className="flex flex-wrap items-end gap-3"
+          >
+            <input type="hidden" name="kind" value="beancount" />
+            <FormField label="期" htmlFor="beancount-fy" className="w-full sm:w-80">
+              <Select
+                id="beancount-fy"
+                name="fy"
+                defaultValue={current ? String(current.no) : "all"}
+              >
+                {yearOptions.map((year) => (
+                  <option key={year.no} value={year.no}>
+                    {year.label}
+                  </option>
+                ))}
+                <option value="all">全期間</option>
+              </Select>
+            </FormField>
+            <Button type="submit" variant="secondary">
+              書き出す
+            </Button>
+          </form>
+        </Section>
+      )}
+      {!viewer && (
+        <>
+          <Section id="export-backup" format="ZIP" title="バックアップ">
+            {denial ? (
+              <p>{denial}</p>
+            ) : (
+              <form method="get" action="/settings/export/download">
+                <input type="hidden" name="kind" value="backup" />
+                <Button type="submit" variant="secondary">
+                  今すぐ書き出す
+                </Button>
+              </form>
+            )}
+            <DailyBackups status={status} />
+          </Section>
+
           <section aria-labelledby="export-recent" className="border-t border-border pt-5">
             <h2 id="export-recent" className="mb-3 text-[15px] font-extrabold">
               最近の書き出し

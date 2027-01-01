@@ -55,11 +55,11 @@ export function checkEntrances(
       [...settings.matchAll(/<span class="font-bold">([^<]+)<\/span>/gu)].map((m) => m[1]),
     ).toEqual([
       "使う機能",
-      "会社の情報",
+      "会社情報",
       ...(feature === "expenses" ? ["経費の種類", "従業員"] : []),
       "利用者",
       "チャットへの通知",
-      "連携",
+      "外部連携",
       "監査ログ",
       "書き出しとバックアップ",
     ]);
@@ -85,7 +85,7 @@ export function checkEntrances(
     );
     expect(
       [...setup.matchAll(/<span class="mt-1.5 hidden [^"]+">([^<]+)<\/span>/gu)].map((m) => m[1]),
-    ).toEqual(["1 事業所", "2 消費税", "3 口座", "完了"]);
+    ).toEqual(["1 会社情報", "2 消費税", "3 口座", "完了"]);
     const actions = renderToStaticMarkup(
       await Actions({ params: Promise.resolve({}), searchParams: Promise.resolve({}) }),
     );

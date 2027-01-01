@@ -19,6 +19,7 @@ import { revalidatePath } from "next/cache";
 import { attempt, formInput } from "@/lib/action-result";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
+import { keepUntouched, toCompanyFormValues } from "@/lib/form-values";
 
 export async function setCompanyFeatureAction(key: string, enabled: boolean) {
   const denied = await authorizeAction("owner");
@@ -64,9 +65,19 @@ export async function saveCompanyAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
-  const result = await attempt(async () =>
-    updateCompany(getPrismaClient(), formInput(formData), { actor: await actor() }),
-  );
+  const result = await attempt(async () => {
+    const stored = await getCompany(prisma());
+    keepUntouched(formData, {
+      ...toCompanyFormValues(stored),
+      buildingName: stored?.invoiceBuildingName ?? "",
+    });
+    return updateCompany(
+      prisma(),
+      formInput(formData),
+      await by(),
+      formData.has("buildingName") ? { buildingName: formData.get("buildingName") } : undefined,
+    );
+  });
   if (!result.ok) return result;
   revalidatePath("/", "layout");
   return { ok: true, data: null };

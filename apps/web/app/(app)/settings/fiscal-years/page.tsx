@@ -39,6 +39,7 @@ export default async function FiscalYearsPage({
         }
         nextAssessment={assessments.proposed}
         canManage={user.state !== "unregistered" && user.role === "owner"}
+        closeNo={typeof query.close === "string" ? query.close : undefined}
         openNext={query.next === "1"}
         today={today}
         next={company ? next : null}

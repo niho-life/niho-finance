@@ -45,9 +45,9 @@ export function buildBusinessOverviewFiling(
     }
   }
   const rows = [
-    filingRow("法人名", "法人名", source.company.name, "事業所"),
+    filingRow("法人名", "法人名", source.company.name, "会社情報"),
     filingRow("事業年度", "事業年度の期間", `${year.startDate}〜${year.endDate}`, "会計期間"),
-    filingRow("所在地", "本店の所在地", source.company.address, "事業所"),
+    filingRow("所在地", "本店の所在地", source.company.address, "会社情報"),
     filingRow("1", "事業内容", null, "事業の実態"),
     filingRow("4", "期末従業員数", employees === null ? null : String(employees), "従業員名簿"),
     filingRow(

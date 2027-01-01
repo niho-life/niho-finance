@@ -234,7 +234,7 @@ async function authorize(
     const label = operation.scope ? required.join(" または ") : "読み取り";
     throw new ApiError(
       "insufficient_scope",
-      `権限 ${label} がありません。設定 › 連携 で確かめてください`,
+      `権限 ${label} がありません。設定 › 外部連携 で確かめてください`,
     );
   }
 }

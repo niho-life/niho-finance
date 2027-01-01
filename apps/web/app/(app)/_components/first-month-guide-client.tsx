@@ -299,7 +299,7 @@ export function FirstMonthGuideCard({
   );
 }
 
-/** 設定 › 事業所 「ホームに表示する」 (10 §4.1). */
+/** 設定 › 会社情報 「ホームに表示する」 (10 §4.1). */
 export function ShowFirstMonthGuideButton() {
   return (
     <ActionButton

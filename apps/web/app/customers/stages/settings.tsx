@@ -1,21 +1,29 @@
 "use client";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormField, Input } from "@/components/ui/form";
 import { useFormSubmit, useRowStatus, SaveStatus } from "@/components/settings/inline";
 import { stageSettingsAction } from "../actions";
 import type { Context, Stage } from "../data";
 
-function StageName({ stage }: { stage?: Stage }) {
+function StageName({ stage, label }: { stage?: Stage; label: string }) {
   const id = useId();
-  const { onSubmit, error, pending } = useFormSubmit(stageSettingsAction, { reset: !stage });
+  const [name, setName] = useState(stage?.name ?? "");
+  const { onSubmit, error, pending } = useFormSubmit(stageSettingsAction, { reset: false });
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-2">
       {stage && <input type="hidden" name="id" value={stage.id} />}
-      <FormField label={stage ? "名前" : "進行中のフェーズを追加"} htmlFor={id}>
-        <Input id={id} name="name" defaultValue={stage?.name} required maxLength={20} />
+      <FormField label={label} htmlFor={id}>
+        <Input
+          id={id}
+          name="name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          required
+          maxLength={20}
+        />
       </FormField>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={pending || name.trim() === (stage?.name ?? "")}>
         {stage ? "保存" : "追加"}
       </Button>
       {error && (
@@ -38,15 +46,15 @@ export function StageSettings({ stages, context }: { stages: Stage[]; context: C
   }
   return (
     <>
-      <StageName />
+      <StageName key={stages.length} label="進行中のフェーズを追加" />
       <SaveStatus asCell={false} status={status} />
       {stages.map((stage, index) => (
         <div key={stage.id} className="flex flex-wrap items-end gap-3 border-b border-border py-3">
-          <span>
-            {context.states[stage.kind]}
-            {!stage.isActive && "・停止中"}
-          </span>
-          <StageName key={stage.name} stage={stage} />
+          <StageName
+            key={stage.name}
+            stage={stage}
+            label={context.states[stage.kind] + (stage.isActive ? "" : "・停止中")}
+          />
           <Button disabled={pending || index === 0} onClick={() => move(index, -1)}>
             上へ
           </Button>

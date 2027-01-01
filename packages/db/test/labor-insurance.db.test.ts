@@ -144,7 +144,7 @@ describe.skipIf(!hasTestDatabase)("初めて従業員を雇った場合の届出
     ).rejects.toBe(rollback);
   });
 
-  it("事業所の変更と同時に保存しても、互いに待ち続けない", async () => {
+  it("会社情報の変更と同時に保存しても、互いに待ち続けない", async () => {
     const db = testPrisma();
     const rollback = new Error("rollback test data");
     const saving: Promise<unknown>[] = [];

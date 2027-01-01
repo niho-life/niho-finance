@@ -20,7 +20,7 @@ export function DailyBackups({ status }: { status: Status }) {
   const details = outside === "invalid" ? null : outside;
   return (
     <section className="border-t border-border pt-5 pb-7">
-      <h2 className="text-[15px] font-extrabold">毎日の控え</h2>
+      <h3 className="text-[15px] font-extrabold">毎日の控え</h3>
       <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2">
         <dt>サーバーの中</dt>
         <dd>{lastTime(inside)}</dd>

@@ -16,6 +16,7 @@ export function ManualTradeSettlementForm({
   incoming,
   wallets,
   date,
+  dateHelp,
   earliest,
   amount: initialAmount,
 }: {
@@ -23,6 +24,7 @@ export function ManualTradeSettlementForm({
   incoming: boolean;
   wallets: { id: string; label: string }[];
   date: string;
+  dateHelp?: string;
   earliest: string;
   amount: string;
 }) {
@@ -31,6 +33,7 @@ export function ManualTradeSettlementForm({
   const toast = useToast();
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
+  const [changed, setChanged] = useState(false);
   const label = incoming ? "入金" : "支払";
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -66,9 +69,17 @@ export function ManualTradeSettlementForm({
         label={`${label}日`}
         htmlFor={`${id}-date`}
         error={error?.fieldErrors.paidOn}
+        help={changed ? undefined : dateHelp}
         required
       >
-        <Input id={`${id}-date`} type="date" name="paidOn" defaultValue={date} min={earliest} />
+        <Input
+          id={`${id}-date`}
+          type="date"
+          name="paidOn"
+          onChange={() => setChanged(true)}
+          defaultValue={date}
+          min={earliest}
+        />
       </FormField>
       <FormField
         label={incoming ? "入金先" : "支払元"}

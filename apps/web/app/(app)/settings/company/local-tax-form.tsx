@@ -9,7 +9,7 @@ import {
   type LocalTaxSetting,
 } from "@niho-finance/ledger";
 import { useState } from "react";
-import { useFormSubmit } from "@/components/settings/inline";
+import { useSettingsForm } from "@/components/settings/settings-form";
 import { Button } from "@/components/ui/button";
 import { FormField, Input } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -20,8 +20,7 @@ export function LocalTaxForm({ initial }: { initial: LocalTaxSetting }) {
   const toast = useToast();
   const [local, setLocal] = useState(initial);
   const tokyo = isTokyoWard(local);
-  const { onSubmit, pending, error } = useFormSubmit(saveLocalTaxAction, {
-    reset: false,
+  const { props, pending, error, dirty } = useSettingsForm(saveLocalTaxAction, {
     onSuccess: () => toast("地方税を保存しました"),
   });
   function nameChange(key: keyof LocalTaxSetting, name: string) {
@@ -47,7 +46,7 @@ export function LocalTaxForm({ initial }: { initial: LocalTaxSetting }) {
           ))}
         </datalist>
       )}
-      <form onSubmit={onSubmit} className="mt-3 grid gap-4">
+      <form {...props} className="mt-3 grid gap-4">
         {(["prefecture", "municipality"] as const).map((key) => {
           const authority = local[key];
           const label = key === "prefecture" ? "都道府県" : "市区町村";
@@ -102,8 +101,8 @@ export function LocalTaxForm({ initial }: { initial: LocalTaxSetting }) {
           </p>
         )}
         <div>
-          <Button type="submit" disabled={pending}>
-            {pending ? "保存中…" : "地方税を保存"}
+          <Button type="submit" variant="secondary" disabled={pending || !dirty}>
+            {pending ? "保存中…" : "保存"}
           </Button>
         </div>
       </form>

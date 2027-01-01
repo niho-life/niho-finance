@@ -19,7 +19,7 @@ export function PolicyForm({
   representative,
 }: {
   values: { effectiveOn: string; manager: string; operator: string };
-  /** 代表者 of 設定 › 事業所: the default 管理責任者. */
+  /** 代表者 of 設定 › 会社情報: the default 管理責任者. */
   representative: string | null;
 }) {
   const id = useId();
@@ -32,7 +32,7 @@ export function PolicyForm({
   const alerts = formLevelErrors(error, (field) => FIELDS.has(field));
   const managerHelp = representative
     ? `空欄なら代表者（${representative}）`
-    : "空欄なら 設定 › 事業所 の代表者。代表者がないときは入力します";
+    : "空欄なら 設定 › 会社情報 の代表者。代表者がないときは入力します";
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">

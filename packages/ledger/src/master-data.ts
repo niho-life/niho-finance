@@ -551,7 +551,7 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   journal_entry: "仕訳",
   fiscal_year: "会計期間",
   fixed_asset: "固定資産",
-  company: "事業所",
+  company: "会社情報",
   account: "勘定科目",
   sub_account: "補助科目",
   tax_rate_rule: "税率規則",

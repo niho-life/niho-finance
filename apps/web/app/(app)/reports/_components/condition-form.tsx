@@ -1,4 +1,10 @@
-import { compareSegments, PERIOD_PRESETS, segmentLabels } from "@niho-finance/reports";
+import { todayInJapan } from "@niho-finance/db";
+import {
+  resolveReportPeriod,
+  compareSegments,
+  PERIOD_PRESETS,
+  segmentLabels,
+} from "@niho-finance/reports";
 import type { ReportPeriod, ReportSource } from "@niho-finance/reports";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -29,7 +35,7 @@ export function ConditionForm({
   period: ReportPeriod;
   /** Tab parameters kept when the conditions change (総勘定元帳's account …). */
   hidden?: ExtraParams;
-  /** Tab parameters that are controls of the form and kept by the 今月 / 今期 / 任意 links. */
+  /** Tab parameters that are controls of the form and kept by the 今月 / 前月 / 今期 / 任意 links. */
   linkParams?: ExtraParams;
   /** Tab controls inside the form (仕訳帳's state). */
   controls?: ReactNode;
@@ -40,6 +46,13 @@ export function ConditionForm({
   const segments = source.segments.filter((segment) => segment.isActive).sort(compareSegments);
   const labels = segmentLabels(segments);
   const showSegment = segmentSwitch ?? SEGMENT_TABS.has(tab);
+  const previous = resolveReportPeriod({ period: "last-month" }, years, todayInJapan());
+  const presetsFor = (year: ReportPeriod["fiscalYear"]) =>
+    PERIOD_PRESETS.filter(
+      (preset) =>
+        preset !== "last-month" ||
+        (previous?.preset === "last-month" && previous.fiscalYear.id === year.id),
+    );
   const custom = period.preset === "custom";
   const keep = Object.entries(hidden).filter(
     (entry): entry is [string, string | number] =>
@@ -56,6 +69,7 @@ export function ConditionForm({
   const periodLabel = (year: ReportPeriod["fiscalYear"], preset: ReportPeriod["preset"]) => {
     const title = `第${year.no}期`;
     if (preset === "custom") return `${title} · 任意の期間…`;
+    if (preset === "last-month") return `${title} · 前月`;
     if (preset === "month") return `${title} · 今月`;
     return `${title}（${year.startDate.replaceAll("-", "/")} – ${year.endDate.replaceAll("-", "/")}）`;
   };
@@ -75,7 +89,7 @@ export function ConditionForm({
         current={periodHref(period.fiscalYear, period.preset)}
         groups={years.map((year) => ({
           label: `第${year.no}期`,
-          entries: PERIOD_PRESETS.map((preset) => ({
+          entries: presetsFor(year).map((preset) => ({
             href: periodHref(year, preset),
             label: periodLabel(year, preset),
           })),
@@ -84,7 +98,7 @@ export function ConditionForm({
       <noscript>
         <ul className="flex flex-wrap gap-2 text-[13px]">
           {years.flatMap((year) =>
-            PERIOD_PRESETS.map((preset) => (
+            presetsFor(year).map((preset) => (
               <li key={`${year.no}-${preset}`}>
                 <Link className="underline" href={periodHref(year, preset)}>
                   {periodLabel(year, preset)}

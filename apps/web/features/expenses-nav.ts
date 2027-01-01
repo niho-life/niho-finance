@@ -1,4 +1,4 @@
-import type { NavItem } from "@/components/app-shell/nav-paths";
+import type { NavItem, NavFeatures, MoreGroup } from "@/components/app-shell/nav-paths";
 const EXPENSES: NavItem = {
   key: "expenses",
   label: "経費・支払",
@@ -6,6 +6,14 @@ const EXPENSES: NavItem = {
   match: ["/payables"],
 };
 export const expensesNav = {
+  resolve<T extends NavItem | MoreGroup>(item: T, features: NavFeatures): readonly T[] {
+    return features.books === false &&
+      !features.payables &&
+      !features.expenseRequests &&
+      !features.openPayments
+      ? []
+      : [item];
+  },
   main: [EXPENSES],
   more: {
     key: "expenses",

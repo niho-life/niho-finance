@@ -115,6 +115,7 @@ export interface Feature {
       progress: SetupProgress;
       prisma: PrismaClient;
       moving: boolean;
+      showBalance?: boolean;
     }>;
     postOpeningEntries(db: Db, input: OpeningInput, options: { actor: string }): Promise<unknown>;
     previewOpeningEntries(db: Db, input: OpeningInput): Promise<OpeningPreview>;
@@ -122,7 +123,13 @@ export interface Feature {
     opening: { step: "opening"; slug: string; label: string };
   };
   setup?: {
-    Page: ComponentType<{ step: WizardStep; progress: SetupProgress; prisma: PrismaClient }>;
+    Page: ComponentType<{
+      handover?: boolean;
+      showBalance?: boolean;
+      step: WizardStep;
+      progress: SetupProgress;
+      prisma: PrismaClient;
+    }>;
     steps: readonly { step: WizardStep; slug: string; label: string }[];
   };
   WaitingExpenses?: ComponentType<SearchPageProps>;

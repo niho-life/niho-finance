@@ -14,6 +14,7 @@ import {
   SIMPLIFIED_TAX_CLASS_LABELS,
 } from "@niho-finance/reports";
 import { useId } from "react";
+import { useSettingsForm } from "@/components/settings/settings-form";
 import { useFormSubmit } from "@/components/settings/inline";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
@@ -215,8 +216,7 @@ export function FilingShareholdersForm({
   shareholders: readonly FilingShareholder[];
 }) {
   const toast = useToast();
-  const { onSubmit, error, pending } = useFormSubmit(saveFilingShareholdersAction, {
-    reset: false,
+  const { props, error, pending, dirty } = useSettingsForm(saveFilingShareholdersAction, {
     onSuccess: () => toast("株主名簿を保存しました"),
   });
   return (
@@ -225,7 +225,7 @@ export function FilingShareholdersForm({
       className="mt-5 rounded-card border border-border bg-surface p-5"
     >
       <h2 className="font-bold">株主名簿</h2>
-      <form className="mt-3 space-y-3" onSubmit={onSubmit}>
+      <form className="mt-3 space-y-3" {...props}>
         <FilingTable
           name="shareholders"
           label="株主と保有株式"
@@ -249,8 +249,8 @@ export function FilingShareholdersForm({
             {error.error}
           </p>
         ) : null}
-        <Button type="submit" disabled={pending}>
-          {pending ? "保存中…" : "株主名簿を保存"}
+        <Button type="submit" variant="secondary" disabled={pending || !dirty}>
+          {pending ? "保存中…" : "保存"}
         </Button>
       </form>
     </section>

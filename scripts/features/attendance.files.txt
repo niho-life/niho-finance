@@ -72,6 +72,7 @@ apps/web/app/(app)/settings/chat/page.tsx
 apps/web/app/(app)/settings/chat/services.ts
 apps/web/app/(app)/settings/company/branding-actions.ts
 apps/web/app/(app)/settings/company/branding-form.tsx
+apps/web/app/(app)/settings/company/company-details.tsx
 apps/web/app/(app)/settings/company/page.tsx
 apps/web/app/(app)/settings/export/_components/daily-backups.tsx
 apps/web/app/(app)/settings/export/download/route.ts
@@ -173,6 +174,7 @@ apps/web/components/settings/company-form.tsx
 apps/web/components/settings/inline.tsx
 apps/web/components/settings/invitation-url.tsx
 apps/web/components/settings/row-parts.tsx
+apps/web/components/settings/settings-form.tsx
 apps/web/components/ui/auto-submit-select.tsx
 apps/web/components/ui/button.tsx
 apps/web/components/ui/confirm-dialog.tsx
@@ -274,6 +276,7 @@ apps/web/lib/sign-in/oidc.ts
 apps/web/lib/sign-in/session.ts
 apps/web/lib/startup.ts
 apps/web/lib/timestamp/config.ts
+apps/web/lib/use-draft-navigation.ts
 apps/web/next.config.ts
 apps/web/package.json
 apps/web/postcss.config.mjs
@@ -310,6 +313,7 @@ apps/web/test/authz.test.ts
 apps/web/test/backup-status.test.tsx
 apps/web/test/fixtures/document-csv/three-documents.csv
 apps/web/test/fixtures/document-csv/three-documents.shift-jis.csv
+apps/web/test/form-values.test.ts
 apps/web/test/format.test.ts
 apps/web/test/info-button.test.tsx
 apps/web/test/mail.test.ts
@@ -321,6 +325,7 @@ apps/web/test/pwa-manifest.test.ts
 apps/web/test/pwa-resume.test.ts
 apps/web/test/security-headers.test.ts
 apps/web/test/service-worker.test.ts
+apps/web/test/settings-form.test.tsx
 apps/web/test/sign-in-navigation.test.tsx
 apps/web/test/sign-in-oidc.test.ts
 apps/web/test/startup.test.ts
@@ -590,6 +595,7 @@ packages/db/src/reopen-result.ts
 packages/db/src/rule-json.ts
 packages/db/src/scheduled-job-slots.ts
 packages/db/src/schema-fields.ts
+packages/db/src/schemas/company.ts
 packages/db/src/schemas/entries.ts
 packages/db/src/schemas/expenses.ts
 packages/db/src/schemas/fields.ts
