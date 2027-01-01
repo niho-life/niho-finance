@@ -149,12 +149,14 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
   it("keeps each partner's last 収入 and 支出 apart", () => {
     expect(candidates.partnerPresets[partner("client")]).toEqual({
       income: {
+        entryDate: "2400-05-03",
         accountId: refs.account("4040"),
         taxCategoryCode: "sales_10",
         segmentId: refs.segment("contract"),
       },
       // Not the 売掛金 line of the newer 収入.
       expense: {
+        entryDate: "2400-05-02",
         accountId: refs.account("5330"),
         taxCategoryCode: "purchase_10",
         segmentId: refs.segment("contract"),
@@ -162,6 +164,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
     });
     expect(candidates.partnerPresets[partner("one")]).toEqual({
       expense: {
+        entryDate: "2400-05-01",
         accountId: refs.account("5320"),
         taxCategoryCode: "purchase_10",
         segmentId: refs.segment("platform"),
@@ -256,11 +259,13 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
       expect(candidates.recentAccounts.expense).not.toContain(refs.account("1200"));
       expect(candidates.partnerPresets[partner("net")]).toEqual({
         income: {
+          entryDate: "2400-06-01",
           accountId: refs.account("4040"),
           taxCategoryCode: "sales_10",
           segmentId: refs.segment("platform"),
         },
         expense: {
+          entryDate: "2400-06-01",
           accountId: refs.account("5400"),
           taxCategoryCode: "purchase_10",
           segmentId: refs.segment("platform"),
@@ -279,6 +284,7 @@ describe.skipIf(!hasTestDatabase)("loadEntryCandidates (最近の候補)", () =>
       expect(whole.recentPartnerIds).toEqual([partner("one"), partner("cut")]);
       expect(whole.partnerPresets[partner("cut")]).toEqual({
         income: {
+          entryDate: "2400-06-02",
           accountId: refs.account("4040"),
           taxCategoryCode: "sales_10",
           segmentId: refs.segment("contract"),

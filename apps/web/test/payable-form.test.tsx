@@ -123,7 +123,7 @@ it("keeps the tax of a split line picked by hand when the date moves to 1%", asy
   const user = userEvent.setup();
   const model: PayableFormModel = {
     documentId: "doc",
-    documentRegistrationNumber: "T1234567890123",
+    documentRegistrationNumber: `T9${"0".repeat(12)}`,
     feeSpecialDueHeadcount: 0,
     feeSpecialDueApproved: false,
     rates: [],
