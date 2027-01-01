@@ -6,6 +6,7 @@ import {
   listCompanyHolidays,
 } from "@niho-finance/db";
 import Link from "next/link";
+import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
 import { PayrollHeader } from "../../payroll/_components/payroll-header";
 import { attendanceData } from "../data";
@@ -16,10 +17,11 @@ export const metadata = { title: "勤怠の設定" };
 export default async function AttendanceSettingsPage() {
   await requirePageRole("accountant");
   const { prisma, actor, settings } = await attendanceData();
-  const [holidays, employees, payment] = await Promise.all([
+  const [holidays, employees, payment, features] = await Promise.all([
     listCompanyHolidays(prisma, actor),
     listAttendanceEmployees(prisma, actor),
     payMonthFor(prisma, yearMonthOf(todayInJapan()), settings),
+    loadCompanyFeatures(),
   ]);
   return (
     <>
@@ -28,7 +30,12 @@ export default async function AttendanceSettingsPage() {
         section="attendance"
         back={{ href: "/attendance", label: "勤怠" }}
       />
-      <CompanySettings offset={payment.offset} settings={settings} holidays={holidays} />
+      <CompanySettings
+        payroll={features.payroll}
+        offset={payment.offset}
+        settings={settings}
+        holidays={holidays}
+      />
       {employees.length > 0 && (
         <section className="mt-8 max-w-xl">
           <h2 className="font-bold">個人の設定</h2>

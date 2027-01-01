@@ -18,6 +18,7 @@ import { wageCertificateFor } from "./labor-registers";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
+import { assertPayrollReady } from "./payroll-employee";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import { normalizeTransferKana } from "./partner-directory";
@@ -1011,6 +1012,7 @@ export async function hasOnboardingRequest(db: Db, userId: string) {
 }
 
 export async function ownEmployeeProfile(db: Db, employeeId: string, actor: string) {
+  await assertPayrollReady(db, employeeId);
   const [row, pending] = await Promise.all([
     db.employeeProfile.findUnique({ where: { employeeId } }),
     db.employeeProfileChangeRequest.count({ where: { employeeId, status: "pending" } }),
@@ -1321,10 +1323,11 @@ export function requestOwnProfileChange(db: Db, employeeId: string, input: unkno
   const change = parseEmployeeProfileChange(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUniqueOrThrow({
+    const employee = await tx.employee.findUnique({
       where: { payrollReady: true, id: employeeId },
       include: { profile: true },
     });
+    if (!employee) throw new SettingsError("給与の情報が未登録です");
     const changeRequestId = newId();
     const encrypted = personalDataCipher().encrypt(
       JSON.stringify(change),
@@ -1431,6 +1434,7 @@ export function returnProfileChange(db: Db, id: string, reasonInput: unknown, ac
 export function withdrawOwnProfileChange(db: Db, id: string, employeeId: string, actor: string) {
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await assertPayrollReady(tx, employeeId);
     const row = await tx.employeeProfileChangeRequest.findFirst({
       where: { id, employeeId, status: "pending" },
       select: { id: true },
@@ -1453,6 +1457,7 @@ export function withdrawOwnProfileChange(db: Db, id: string, employeeId: string,
 }
 
 export async function listOwnProfileChanges(db: Db, employeeId: string, actor: string) {
+  await assertPayrollReady(db, employeeId);
   const rows = await db.employeeProfileChangeRequest.findMany({
     where: { employeeId },
     select: {

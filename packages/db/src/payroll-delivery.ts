@@ -223,7 +223,7 @@ export async function setPayrollDeliveryConsent(
       where: { payrollReady: true, id: employeeId },
       select: recipientFields,
     });
-    if (!employee) throw new SettingsError("本人の登録を確かめてください");
+    if (!employee) throw new SettingsError("給与の情報が未登録です");
     const before = employee.profile?.electronicConsentAt ?? null;
     if (Boolean(before) === value) return;
     const electronicConsentAt = value ? new Date() : null;
@@ -251,13 +251,12 @@ async function readOwnContext(db: Db, employeeId: string, now: Date) {
     }),
     getPayrollSettings(db),
   ]);
-  const consentAt = employee?.profile?.electronicConsentAt ?? null;
+  if (!employee) throw new SettingsError("給与の情報が未登録です");
+  const consentAt = employee.profile?.electronicConsentAt ?? null;
   return {
     consentAt,
-    canRead: Boolean(employee && mayRead(employee, settings.retiredPaperOnly, now)),
-    withinWindow: Boolean(
-      employee && withinDeliveryWindow(employee, settings.retiredPaperOnly, now),
-    ),
+    canRead: mayRead(employee, settings.retiredPaperOnly, now),
+    withinWindow: withinDeliveryWindow(employee, settings.retiredPaperOnly, now),
   };
 }
 
@@ -302,7 +301,7 @@ export async function loadOwnPayrollDelivery(
   const row = await db.payrollDelivery.findFirst({
     where: { id, employeeId, electronic: true, revokedAt: null },
   });
-  if (!row || !(await readOwnContext(db, employeeId, now)).canRead) return null;
+  if (!(await readOwnContext(db, employeeId, now)).canRead || !row) return null;
   if (row.availableAt > now) return { state: "scheduled" } as const;
   if (!(await sourceStillAvailable(db, row))) return null;
   if (row.kind === "monthly") {

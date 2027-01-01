@@ -95,10 +95,12 @@ export function toCurrentUser(email: string, access: UserAccess): CurrentUser {
 }
 
 /** The current request's user, once per request. Throws `ActorError` when the actor is unknown. */
-export const currentUser = cache(async (): Promise<CurrentUser> => {
+async function readCurrentUser(): Promise<CurrentUser> {
   const email = await actor();
   return toCurrentUser(email, await resolveUserAccess(getPrismaClient(), email));
-});
+}
+
+export const currentUser = cache(readCurrentUser);
 
 function deny(minimum: MinimumRole, role: UserRole | null, reason: ForbiddenReason): never {
   logEvent("WARNING", "authz.denied", { minimum, role, reason });
@@ -320,7 +322,9 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
 
 /** Subject IDs come from the authenticated user, never the browser. */
 export async function selfServiceIdentity(scope: "profile" | "payroll" = "profile") {
-  const user = await currentUser();
+  const cached = await currentUser();
+  // The first write can have registered the owner earlier in this request.
+  const user = cached.state === "first_owner" ? await readCurrentUser() : cached;
   if (user.state !== "registered" || !user.id || user.role === "viewer") {
     throw new ForbiddenError("unregistered");
   }

@@ -27,6 +27,7 @@ export default async function EmployeeAttendancePage({
   ]);
   const detail = preview.employees[0];
   if (!detail) notFound();
+  const features = await loadCompanyFeatures();
   const { days } = monthSummary({ days: detail.records }, today);
   const overtime = limits.find((r) => r.employeeId === employeeId);
   return (
@@ -39,6 +40,7 @@ export default async function EmployeeAttendancePage({
       />
       <EmployeeSettings
         employeeId={employeeId}
+        payroll={features.payroll}
         terms={detail.terms}
         individual={detail.individual}
         recordsAttendance={detail.recordsAttendance}
@@ -54,7 +56,7 @@ export default async function EmployeeAttendancePage({
       <Summary summary={{ ...detail.summary, ...totals(detail.days) }} />
       {overtime && <OvertimeSummary row={overtime} />}
       <DayList
-        paidLeave={(await loadCompanyFeatures()).paidLeave}
+        paidLeave={features.paidLeave}
         details={detail.days}
         days={days}
         terms={detail.terms}

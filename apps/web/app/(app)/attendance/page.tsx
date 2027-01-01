@@ -73,8 +73,10 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
       <MonthHeader
         selection={{ ...selection, period }}
         href="/attendance"
-        meta={Number(payment.slice(5)) + " 月の支給に反映"}
-        actions={<ClosingButton rows={candidates} month={month} today={today} />}
+        meta={features.payroll ? Number(payment.slice(5)) + " 月の支給に反映" : undefined}
+        actions={
+          <ClosingButton payroll={features.payroll} rows={candidates} month={month} today={today} />
+        }
       />
       {rows.length ? (
         <Table label="勤怠">
@@ -125,7 +127,7 @@ export default async function AttendancePage({ searchParams }: MonthQuery) {
                 ))}
                 <Td className="col-span-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 md:col-span-1 md:pl-4">
                   {row.closed ? "締め済み" : "未締め"}
-                  {row.closed && row.payMonth !== payment && (
+                  {features.payroll && row.closed && row.payMonth !== payment && (
                     <span className="text-xs">{Number(row.payMonth.slice(5))}月支給</span>
                   )}
                   {row.canReopen && <ReopenButton id={row.id} month={month} name={row.name} />}

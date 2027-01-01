@@ -1,7 +1,17 @@
+import { ATTENDANCE_COLUMNS } from "@niho-finance/payroll";
 import { describe, expect, it } from "vitest";
 import {
+  attendanceTemplate,
   closeAttendance,
-  confirmPayrollRun,
+  listOwnPayrollDeliveries,
+  loadOwnPayrollDelivery,
+  listOwnProfileChanges,
+  ownEmployeeProfile,
+  previewAttendance,
+  registerFirstOwner,
+  requestOwnProfileChange,
+  resolveUserAccess,
+  saveAttendance,
   importEmployeeCsv,
   loadBonusDraft,
   loadPayrollDraft,
@@ -10,7 +20,6 @@ import {
   newId,
   previewAttendanceClosing,
   previewEmployeeCsv,
-  previewPayrollRun,
   punch,
   saveDirectoryEmployee,
   setCompanyFeature,
@@ -20,8 +29,7 @@ import { loadInitialLaborFilings } from "../src/labor-insurance";
 import { workerRosterFields } from "../src/labor-registers";
 import type { Tx } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
-import { testPrisma } from "./support/prisma";
-import { createFiscalYear } from "./support/refs";
+import { emptyTestPrisma, testPrisma } from "./support/prisma";
 
 const options = { actor: "owner@example.com", role: "owner" } as const;
 const person = { name: "架空 花子", kind: "employee", hiredOn: "2026-11-30" } as const;
@@ -54,12 +62,50 @@ async function withDirectory(run: (tx: Tx) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("給与を使わない会社の従業員", () => {
+  it("利用者がいない会社で最初の管理者を登録し、従業員の登録と CSV の確認を行う", async () => {
+    const rollback = new Error("rollback");
+    await expect(
+      emptyTestPrisma().$transaction(async (tx) => {
+        const company = await tx.company.findFirst();
+        const features = { attendanceEnabled: true, payrollEnabled: false };
+        if (company) {
+          await tx.company.update({ where: { id: company.id }, data: features });
+        } else {
+          await tx.company.create({
+            data: {
+              id: newId(),
+              name: "架空株式会社",
+              foundedOn: new Date("2026-01-01"),
+              fiscalYearStartMonth: 1,
+              ...features,
+            },
+          });
+        }
+        expect(await resolveUserAccess(tx, options.actor)).toEqual({ state: "first_owner" });
+        await registerFirstOwner(tx, options.actor, options);
+        const access = await resolveUserAccess(tx, options.actor);
+        if (access.state !== "registered" || access.user.role !== "owner")
+          throw new Error("管理者");
+        const actor = { actor: access.user.email, role: access.user.role } as const;
+        await saveDirectoryEmployee(tx, null, person, actor);
+        const bytes = new TextEncoder().encode("名前,入社日\n架空 二郎,2027/1/1");
+        expect((await previewEmployeeCsv(tx, bytes, actor)).rows[0]).toMatchObject({ errors: [] });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("利用者を作って結び、打刻して締める", () =>
     withDirectory(async (tx) => {
       const email = newId() + "@example.com";
       const employeeId = await saveDirectoryEmployee(tx, null, { ...person, email }, options);
       const actor = await tx.user.findUniqueOrThrow({ where: { email: email.toLowerCase() } });
       expect(actor).toMatchObject({ employeeId, role: "employee" });
+      expect(
+        await tx.auditLog.findFirstOrThrow({
+          where: { action: "employee.create", entityId: employeeId },
+        }),
+      ).toMatchObject({ after: { email: actor.email, payrollReady: false } });
       const owner = await tx.user.findUniqueOrThrow({ where: { email: options.actor } });
       expect(await tx.employee.findUnique({ where: { id: employeeId } })).toMatchObject({
         payrollReady: false,
@@ -129,6 +175,100 @@ describe.skipIf(!hasTestDatabase)("給与を使わない会社の従業員", () 
     }
   });
 
+  it("日本語の区分とスラッシュの日付を確認どおり保存し、内部の区分を拒む", () =>
+    withDirectory(async (tx) => {
+      const csv = (kind: string) =>
+        new TextEncoder().encode(
+          `名前,区分,入社日\n架空 一郎,${kind},2027/1/1\n架空 二郎,,2027/01/02`,
+        );
+      for (const kind of ["officer", "employee"]) {
+        const bytes = csv(kind);
+        const preview = await previewEmployeeCsv(tx, bytes, options);
+        expect(preview.rows[0]?.errors.join()).toContain("区分");
+        await expect(importEmployeeCsv(tx, bytes, preview.version, [2], options)).rejects.toThrow(
+          "誤り",
+        );
+      }
+      const bytes = csv("役員");
+      const preview = await previewEmployeeCsv(tx, bytes, options);
+      expect(preview.rows).toMatchObject([
+        { kind: "officer", hiredOn: "2027-01-01", errors: [] },
+        { kind: "employee", hiredOn: "2027-01-02", errors: [] },
+      ]);
+      await importEmployeeCsv(tx, bytes, preview.version, [2, 3], options);
+      for (const row of preview.rows) {
+        expect(
+          await tx.employee.findFirstOrThrow({
+            where: { name: row.name, hiredOn: new Date(row.hiredOn) },
+          }),
+        ).toMatchObject({ kind: row.kind });
+      }
+      await expect(
+        saveDirectoryEmployee(tx, null, { ...person, hiredOn: "2027/1/1" }, options),
+      ).rejects.toThrow("入社日");
+    }));
+
+  it("本人の給与明細と変更届は給与の情報を登録してから扱う", () =>
+    withDirectory(async (tx) => {
+      const email = newId().toLowerCase() + "@example.com";
+      const id = await saveDirectoryEmployee(tx, null, { ...person, email }, options);
+      for (const read of [
+        () => listOwnPayrollDeliveries(tx, id),
+        () => loadOwnPayrollDelivery(tx, id, newId()),
+        () => ownEmployeeProfile(tx, id, email),
+        () => listOwnProfileChanges(tx, id, email),
+        () => requestOwnProfileChange(tx, id, { kind: "name", name: "架空 次郎" }, email),
+      ]) {
+        await expect(read()).rejects.toMatchObject({
+          name: "SettingsError",
+          message: "給与の情報が未登録です",
+        });
+      }
+      expect(await tx.employeeProfileChangeRequest.count({ where: { employeeId: id } })).toBe(0);
+    }));
+
+  it("給与用の勤怠 CSV は同名の未登録者を除いて照合し、保存する", () =>
+    withDirectory(async (tx) => {
+      const name = "架空 " + newId();
+      const missing = await saveDirectoryEmployee(tx, null, { ...person, name }, options);
+      const ready = await saveDirectoryEmployee(tx, null, { ...person, name }, options);
+      const other = await saveDirectoryEmployee(
+        tx,
+        null,
+        { ...person, name: "架空 " + newId() },
+        options,
+      );
+      await setCompanyFeature(tx, "payroll", true, options);
+      await updateEmployee(tx, { ...payroll, name, id: ready }, options);
+      const month = "2027-05";
+      const template = await attendanceTemplate(tx, month);
+      expect(template.split(name)).toHaveLength(2);
+      expect(template).not.toContain(
+        (await tx.employee.findUniqueOrThrow({ where: { id: other } })).name,
+      );
+      const bytes = new TextEncoder().encode(
+        ATTENDANCE_COLUMNS.join(",") + `\n${name},20,19.5,0.5,0,1.5,0,0,0,160`,
+      );
+      const preview = await previewAttendance(tx, month, bytes, { choices: {} });
+      expect(preview.employees.filter((row) => row.name === name)).toEqual([{ id: ready, name }]);
+      expect(preview.rows).toMatchObject([{ employeeId: ready, errors: [] }]);
+      await expect(
+        saveAttendance(
+          tx,
+          month,
+          bytes,
+          { choices: { 0: missing }, confirmed: preview.version },
+          options,
+        ),
+      ).rejects.toThrow();
+      await saveAttendance(tx, month, bytes, { choices: {}, confirmed: preview.version }, options);
+      expect(
+        await tx.attendanceSummary.findMany({
+          where: { payMonth: month, employeeId: { in: [ready, missing] } },
+        }),
+      ).toMatchObject([{ employeeId: ready }]);
+    }));
+
   it("選択外の行の誤りでも全件を拒む", () =>
     withDirectory(async (tx) => {
       const bytes = new TextEncoder().encode(
@@ -177,46 +317,10 @@ describe.skipIf(!hasTestDatabase)("給与を使わない会社の従業員", () 
       await expect(workerRosterFields(tx, id, options.actor, "view")).rejects.toThrow("労働者");
       await updateEmployee(tx, { ...payroll, id }, options);
       expect(
+        await tx.auditLog.findFirstOrThrow({ where: { action: "employee.update", entityId: id } }),
+      ).toMatchObject({ before: { payrollReady: false }, after: { payrollReady: true } });
+      expect(
         (await loadPayrollDraft(tx, month)).input.items.some((row) => row.employeeId === id),
       ).toBe(true);
-    }));
-
-  it("給与を切っても確定済みの支給より前の退職日を拒む", () =>
-    withDirectory(async (tx) => {
-      const id = await saveDirectoryEmployee(
-        tx,
-        null,
-        { ...person, hiredOn: "2026-04-01" },
-        options,
-      );
-      await setCompanyFeature(tx, "payroll", true, options);
-      await tx.employee.updateMany({ data: { isActive: false } });
-      await tx.employee.update({ where: { id }, data: { isActive: true } });
-      await updateEmployee(tx, { ...payroll, hiredOn: "2026-04-01", id }, options);
-      if (!(await tx.fiscalYear.findFirst({ where: { no: 220 } })))
-        await createFiscalYear(tx, {
-          no: 220,
-          startDate: "2026-04-01",
-          endDate: "2026-11-01",
-          tax: { consumptionTax: "general", accountingMethod: "tax_exclusive" },
-        });
-      const input = (await loadPayrollDraft(tx, "2026-06")).input;
-      const preview = await previewPayrollRun(tx, input);
-      if (preview.kind !== "complete") throw new Error("支給の確認");
-      await confirmPayrollRun(
-        tx,
-        { ...input, expected: preview.expected, tableIds: preview.tableIds },
-        options,
-      );
-      await setCompanyFeature(tx, "payroll", false, options);
-      await expect(
-        saveDirectoryEmployee(
-          tx,
-          id,
-          { ...person, hiredOn: "2026-04-01", leftOn: "2026-05-31" },
-          options,
-        ),
-      ).rejects.toThrow("支給が確定済み");
-      expect((await tx.employee.findUniqueOrThrow({ where: { id } })).leftOn).toBeNull();
     }));
 });

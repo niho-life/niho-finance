@@ -112,14 +112,17 @@ const inputSchema = z.strictObject({
 async function employeesOf(db: Db, month: YearMonth) {
   return (
     await db.employee.findMany({
-      where: { kind: "employee", OR: [{ isActive: true }, { leftOn: { not: null } }] },
+      where: {
+        payrollReady: true,
+        kind: "employee",
+        OR: [{ isActive: true }, { leftOn: { not: null } }],
+      },
       orderBy: { name: "asc" },
       select: {
         id: true,
         name: true,
         hiredOn: true,
         leftOn: true,
-        payrollReady: true,
         payType: true,
         unitPay: true,
         dailyWorkMinutes: true,
@@ -127,11 +130,9 @@ async function employeesOf(db: Db, month: YearMonth) {
         commuteAllowance: true,
       },
     })
-  )
-    .map((row) => (row.payrollReady === false ? { ...row, payType: "monthly" as const } : row))
-    .filter(({ hiredOn, leftOn }) =>
-      monthlyPayStatus(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn), "csv"),
-    );
+  ).filter(({ hiredOn, leftOn }) =>
+    monthlyPayStatus(fromDbDateOrNull(leftOn), month, fromDbDateOrNull(hiredOn), "csv"),
+  );
 }
 
 /** What a person's hours are multiplied by; monthly pay does not depend on the import. */
@@ -317,7 +318,7 @@ export async function previewAttendance(
     throw new SettingsError("見出しの長さと列数を確かめてください");
   const [employees, storedAliases, settings] = await Promise.all([
     employeesOf(db, month),
-    db.attendanceAlias.findMany(),
+    db.attendanceAlias.findMany({ where: { employee: { payrollReady: true } } }),
     db.payrollSettings.findUnique({ where: { id: 1 } }),
   ]);
   const decisions = decisionHeaders(headers, data);

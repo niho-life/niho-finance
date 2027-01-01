@@ -15,8 +15,10 @@ export function CompanySettings({
   settings,
   holidays,
   offset,
+  payroll = true,
 }: {
   offset: number;
+  payroll?: boolean;
   settings: WorkSettings;
   holidays: { date: CalendarDate; name: string }[];
 }) {
@@ -38,8 +40,11 @@ export function CompanySettings({
           return saveSettingsAction(
             {
               weeklyLimitMinutes: Number(form.get("weekly")) as 2400 | 2640,
-              attendancePayMonthOffset:
-                form.get("offset") === "" ? null : Number(form.get("offset")),
+              attendancePayMonthOffset: !payroll
+                ? settings.attendancePayMonthOffset
+                : form.get("offset") === ""
+                  ? null
+                  : Number(form.get("offset")),
               overtimeStartMonth: Number(form.get("startMonth")),
               overtimeSpecialClause: form.has("special"),
               overtimeMonthlyLimitMinutes: Number(form.get("monthlyLimit")),
@@ -77,19 +82,21 @@ export function CompanySettings({
             <option value="31">月末</option>
           </Select>
         </FormField>
-        <FormField label="支給月" htmlFor={id + "offset"}>
-          <Select
-            className="min-h-11"
-            name="offset"
-            id={id + "offset"}
-            defaultValue={settings.attendancePayMonthOffset ?? ""}
-          >
-            <option value="">自動（{offset === 0 ? "当月" : "翌月"}）</option>
-            <option value="0">当月</option>
-            <option value="1">翌月</option>
-            <option value="2">翌々月</option>
-          </Select>
-        </FormField>
+        {payroll && (
+          <FormField label="支給月" htmlFor={id + "offset"}>
+            <Select
+              className="min-h-11"
+              name="offset"
+              id={id + "offset"}
+              defaultValue={settings.attendancePayMonthOffset ?? ""}
+            >
+              <option value="">自動（{offset === 0 ? "当月" : "翌月"}）</option>
+              <option value="0">当月</option>
+              <option value="1">翌月</option>
+              <option value="2">翌々月</option>
+            </Select>
+          </FormField>
+        )}
         <HoursFields
           hours={{
             ...settings,

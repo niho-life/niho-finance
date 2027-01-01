@@ -12,7 +12,7 @@ describe("従業員の CSV", () => {
       parseEmployeeCsv(csv("\uFEFF" + header + "架空 花子,,2027-01-01,"), true)[0],
     ).toMatchObject({
       name: "架空 花子",
-      kind: "従業員",
+      kind: "employee",
       errors: [],
     });
     const bytes = new Uint8Array([
@@ -50,9 +50,19 @@ describe("従業員の CSV", () => {
       csv(header + "架空,,2027/01/01,A@example.com\n架空,役員,2027-02-29,a@example.com"),
       true,
     );
-    expect(rows[0]?.errors.join()).toContain("入社日");
+    expect(rows[0]).toMatchObject({ hiredOn: "2027-01-01", errors: [] });
     expect(rows[1]?.errors.join()).toContain("入社日");
     expect(rows[1]?.errors.join()).toContain("重複");
+  });
+  it("区分は日本語だけを受け、スラッシュの日付も実在を確かめる", () => {
+    const rows = parseEmployeeCsv(
+      csv(header + "架空,役員,2027/1/1,\n架空,officer,2027/1/1,\n架空,employee,2027/2/29,"),
+      true,
+    );
+    expect(rows[0]).toMatchObject({ kind: "officer", hiredOn: "2027-01-01", errors: [] });
+    expect(rows[1]?.errors.join()).toContain("区分");
+    expect(rows[2]?.errors.join()).toContain("区分");
+    expect(rows[2]?.errors.join()).toContain("入社日");
   });
   it("在職者の同名と CSV 内の同名を示す", async () => {
     const db = {

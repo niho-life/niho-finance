@@ -148,20 +148,20 @@ async function save(tx: Tx, input: Input, options: Options, existingId?: string)
         },
         select,
       });
-  await appendAuditLog(tx, {
-    actor: options.actor,
-    action: current ? "employee.update" : "employee.create",
-    entity: "employee",
-    entityId: id,
-    before,
-    after: record(row),
-  });
   if (email) {
     const user = await tx.user.findUnique({ where: { email } });
     if (user?.employeeId) throw new SettingsError(linked, { field: "email" });
     if (user) await updateUser(tx, { id: user.id, employeeId: id }, options);
     else await createUser(tx, { email, role: "employee", employeeId: id }, options);
   }
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: current ? "employee.update" : "employee.create",
+    entity: "employee",
+    entityId: id,
+    before,
+    after: { ...record(row), email: email ?? row.user?.email ?? null },
+  });
   return id;
 }
 
@@ -206,11 +206,17 @@ export function parseEmployeeCsv(bytes: Uint8Array, allowEmail: boolean) {
   const emails = new Set<string>();
   return rows.map(({ cells, line }) => {
     const field = (key: string) => cells[header.indexOf(key)]?.trim() ?? "";
-    const kind = field("区分") || "従業員";
+    const label = field("区分") || "従業員";
+    const kind = label === "従業員" ? "employee" : label === "役員" ? "officer" : null;
+    const hiredOn = field("入社日").replace(
+      /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/,
+      (_, year: string, month: string, day: string) =>
+        `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`,
+    );
     const values = {
       name: field("名前"),
-      kind: kind === "従業員" ? "employee" : kind === "役員" ? "officer" : kind,
-      hiredOn: field("入社日"),
+      kind,
+      hiredOn,
       email: normalizeUserEmail(field("メール")),
     };
     const parsed = employeeInput.safeParse(values);
@@ -218,7 +224,7 @@ export function parseEmployeeCsv(bytes: Uint8Array, allowEmail: boolean) {
     if (cells.length !== header.length) errors.push("列の数を確認してください");
     if (values.email && emails.has(values.email)) errors.push("メールが重複しています");
     emails.add(values.email);
-    return { line, ...values, kind, errors };
+    return { line, ...values, errors };
   });
 }
 
@@ -273,16 +279,7 @@ export async function importEmployeeCsv(
     if (!selected.length || selected.length !== lines.length)
       throw new SettingsError("登録する従業員を選んでください");
     for (const { name, kind, hiredOn, email } of selected)
-      await save(
-        tx,
-        employeeInput.parse({
-          name,
-          kind: kind === "役員" ? "officer" : "employee",
-          hiredOn,
-          email,
-        }),
-        options,
-      );
+      await save(tx, employeeInput.parse({ name, kind, hiredOn, email }), options);
     return selected.length;
   });
 }

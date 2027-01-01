@@ -51,19 +51,6 @@ export default async function NewPayrollRunPage({
   const header = (
     <>
       <PayrollHeader section="monthly" title="給与" />
-      {unregistered.length > 0 && (
-        <section className="mb-4 space-y-2 text-sm">
-          <h2 className="font-bold">給与の情報が未登録</h2>
-          {unregistered.map((row) => (
-            <div key={row.id} className="flex flex-wrap items-center gap-2">
-              <span className="break-all">{row.name}</span>
-              <ButtonLink href={`/payroll/employees/${row.id}`} size="sm">
-                給与の情報を登録する
-              </ButtonLink>
-            </div>
-          ))}
-        </section>
-      )}
       <PayrollPeriod
         selected={{
           month: draft.payMonth,
@@ -71,6 +58,28 @@ export default async function NewPayrollRunPage({
           href: `/payroll/runs/new?month=${draft.payMonth}`,
         }}
       />
+      {unregistered.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-bold">給与の情報が未登録</span>
+          <span className="min-w-0 break-all">
+            {unregistered
+              .slice(0, 3)
+              .map(({ name }) => name)
+              .join("、")}
+          </span>
+          {unregistered.length > 3 && <span>ほか {unregistered.length - 3} 人</span>}
+          <ButtonLink
+            href={
+              unregistered.length === 1
+                ? `/payroll/employees/${unregistered[0]!.id}`
+                : "/payroll/employees"
+            }
+            size="sm"
+          >
+            給与の情報を登録する
+          </ButtonLink>
+        </div>
+      )}
     </>
   );
 

@@ -40,6 +40,14 @@ export interface EmployeeRecord extends Commuting {
   leftOn: CalendarDate | null;
 }
 
+export async function assertPayrollReady(db: Db, employeeId: string) {
+  const employee = await db.employee.findUnique({
+    where: { id: employeeId },
+    select: { payrollReady: true },
+  });
+  if (!employee?.payrollReady) throw new SettingsError("給与の情報が未登録です");
+}
+
 export function toEmployeeRecord(row: Employee): EmployeeRecord {
   if (!row.payrollReady || !row.birthDate) throw new SettingsError("給与の情報が未登録です");
   return {

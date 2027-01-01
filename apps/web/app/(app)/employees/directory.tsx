@@ -4,6 +4,8 @@ import type { DirectoryEmployee, previewEmployeeCsv } from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { Button, buttonClass } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PageHeader } from "@/components/ui/page-header";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
@@ -20,50 +22,67 @@ export function Directory({
   rows,
   owner,
   add,
+  today,
+  children,
 }: {
   rows: DirectoryEmployee[];
   owner: boolean;
   add: boolean;
+  today: string;
+  children: React.ReactNode;
 }) {
   const [editing, setEditing] = useState<DirectoryEmployee | null | undefined>(
     add ? null : undefined,
   );
   const [csv, setCsv] = useState(false);
+  const addButton = (
+    <Button variant="primary" onClick={() => setEditing(null)}>
+      従業員を追加する
+    </Button>
+  );
   return (
     <>
-      <div className="mb-4 flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => setEditing(null)}>
-          従業員を追加する
-        </Button>
-        <Button onClick={() => setCsv(true)}>CSV を取り込む</Button>
-      </div>
-      <Table label="従業員">
-        <TableHead {...columns}>
-          <Th>名前</Th>
-          <Th>区分</Th>
-          <Th>入社日</Th>
-          <Th>メール</Th>
-          <Th>状態</Th>
-        </TableHead>
-        {rows.map((row) => (
-          <TableRow key={row.id} {...columns} muted={!row.isActive}>
-            <Td>
-              <button
-                className="min-h-11 break-all text-left font-bold underline underline-offset-4"
-                onClick={() => setEditing(row)}
-              >
-                {row.name}
-              </button>
-            </Td>
-            <Td>{row.kind === "officer" ? "役員" : "従業員"}</Td>
-            <Td label="入社日">{row.hiredOn ? displayDate(row.hiredOn) : "—"}</Td>
-            <Td className="break-all" sm="full">
-              {row.email ?? "—"}
-            </Td>
-            <Td>{!row.isActive ? "無効" : row.leftOn ? "退職" : "在職"}</Td>
-          </TableRow>
-        ))}
-      </Table>
+      <PageHeader
+        title="従業員"
+        actions={
+          <>
+            {rows.length > 0 && addButton}
+            <Button onClick={() => setCsv(true)}>CSV を取り込む</Button>
+          </>
+        }
+      />
+      {children}
+      {rows.length === 0 ? (
+        <EmptyState title="従業員がいません" action={addButton} />
+      ) : (
+        <Table label="従業員">
+          <TableHead {...columns}>
+            <Th>名前</Th>
+            <Th>区分</Th>
+            <Th>入社日</Th>
+            <Th>メール</Th>
+            <Th>状態</Th>
+          </TableHead>
+          {rows.map((row) => (
+            <TableRow key={row.id} {...columns} muted={!row.isActive}>
+              <Td>
+                <button
+                  className="min-h-11 break-all text-left font-bold underline underline-offset-4"
+                  onClick={() => setEditing(row)}
+                >
+                  {row.name}
+                </button>
+              </Td>
+              <Td>{row.kind === "officer" ? "役員" : "従業員"}</Td>
+              <Td label="入社日">{row.hiredOn ? displayDate(row.hiredOn) : "—"}</Td>
+              <Td className="break-all" sm="full">
+                {row.email ?? "—"}
+              </Td>
+              <Td>{!row.isActive ? "無効" : row.leftOn && row.leftOn < today ? "退職" : "在職"}</Td>
+            </TableRow>
+          ))}
+        </Table>
+      )}
       {editing !== undefined && (
         <EmployeeSheet row={editing} owner={owner} close={() => setEditing(undefined)} />
       )}
@@ -273,7 +292,8 @@ function CsvSheet({ owner, close }: { owner: boolean; close: () => void }) {
                   {row.line} 行目 {row.name}
                 </span>
                 <span className="block text-muted">
-                  {row.kind} {row.hiredOn} {row.email}
+                  {row.kind === "officer" ? "役員" : row.kind === "employee" ? "従業員" : "—"}{" "}
+                  {row.hiredOn} {row.email}
                 </span>
                 {row.duplicate && <span className="block">登録済みの名前</span>}
                 {row.repeated && <span className="block">CSV 内の同名</span>}

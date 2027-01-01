@@ -113,8 +113,9 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
   const rows = await workMonths(db, settings, [month], ids, true);
   const employeeIds = rows.map((row) => row.employeeId);
   const { payMonth } = payment;
+  const features = getCompanyFeatures(db);
   const [pendingLeaves, absences, company, run, summaries, earlier] = await Promise.all([
-    getCompanyFeatures(db).then(({ paidLeave }) =>
+    features.then(({ paidLeave }) =>
       paidLeave
         ? db.leaveRequest.findMany({
             where: { employeeId: { in: employeeIds }, status: "pending" },
@@ -134,6 +135,7 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
       select: { employeeId: true, workDate: true },
     }),
   ]);
+  const { payroll } = await features;
   const closed = rows.flatMap(({ closing }) => (closing ? [closing] : []));
   const [paid, closers] = await Promise.all([
     db.payrollRun.findMany({
@@ -200,7 +202,7 @@ async function preview(db: Db, month: YearMonth, ids?: string[]) {
       !closing &&
       (source === "closing" || history.some((c) => c.payMonth === payMonth && c.month !== month))
     )
-      reasons.push("同じ支給月に別の締めがあります");
+      reasons.push(payroll ? "同じ支給月に別の締めがあります" : "同じ集計月に別の締めがあります");
     const applied = closing?.applied ?? !run;
     const version = createHash("sha256")
       .update(
@@ -409,7 +411,14 @@ export function reopenAttendance(
       where: { payMonth: { in: rows.filter((row) => row.applied).map((row) => row.payMonth) } },
       select: { id: true },
     });
-    if (paid) throw new SettingsError("支給が確定しているため締めを解除できません");
+    if (paid) {
+      const { payroll } = await getCompanyFeatures(tx);
+      throw new SettingsError(
+        payroll
+          ? "支給が確定しているため締めを解除できません"
+          : "集計が確定しているため締めを解除できません",
+      );
+    }
     for (const { employeeId, payMonth, applied } of rows) {
       if (applied)
         await tx.attendanceSummary.delete({

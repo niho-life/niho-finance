@@ -589,9 +589,10 @@ export async function updateEmployee(
       action: "employee.update",
       entity: "employee",
       entityId: id,
-      before,
+      before: { ...before, payrollReady: current.payrollReady },
       after: {
         ...employee,
+        payrollReady: row.payrollReady,
         ...(leftOnChanged ? { leaveFilings: leaveFilings.map((filing) => filing.ruleKey) } : {}),
       },
     });
