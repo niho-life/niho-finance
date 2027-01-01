@@ -138,8 +138,8 @@ const get = defineOperation({
     };
   },
 });
-export const payrollOperations: OperationGroup = {
+export const payrollOperations = {
   resource: payrollResource.resource,
   label: payrollResource.label,
   operations: [list, get],
-};
+} as const satisfies OperationGroup;

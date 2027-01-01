@@ -149,8 +149,8 @@ const monthly = defineOperation({
     };
   },
 });
-export const attendanceOperations: OperationGroup = {
+export const attendanceOperations = {
   resource: attendanceResource.resource,
   label: attendanceResource.label,
   operations: [employees, punch, monthly],
-};
+} as const satisfies OperationGroup;

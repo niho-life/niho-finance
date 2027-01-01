@@ -68,6 +68,8 @@ export async function integrationActorNames(
 // 設定 › 連携
 // ---------------------------------------------------------------------------
 
+export const OWN_INTEGRATION_ID = "own";
+
 export interface IntegrationSummary {
   id: string;
   name: string;
@@ -91,6 +93,7 @@ export interface IntegrationDetail extends Omit<IntegrationSummary, "lastUsedAt"
 
 export async function listIntegrations(db: Db): Promise<IntegrationSummary[]> {
   const rows = await db.integration.findMany({
+    where: { id: { not: OWN_INTEGRATION_ID } },
     orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
     include: {
       keys: {
@@ -111,10 +114,11 @@ export async function listIntegrations(db: Db): Promise<IntegrationSummary[]> {
 }
 
 export async function countActiveIntegrations(db: Db): Promise<number> {
-  return db.integration.count({ where: { isActive: true } });
+  return db.integration.count({ where: { isActive: true, id: { not: OWN_INTEGRATION_ID } } });
 }
 
 export async function getIntegration(db: Db, id: string): Promise<IntegrationDetail | null> {
+  if (id === OWN_INTEGRATION_ID) return null;
   const row = await db.integration.findUnique({
     where: { id },
     include: {
@@ -150,6 +154,7 @@ export async function requireExternalApi(tx: Tx): Promise<void> {
 
 /** The row, locked: changes of one 連携先 and its keys wait for each other. */
 export async function lockIntegration(tx: Tx, id: string) {
+  if (id === OWN_INTEGRATION_ID) throw new SettingsError(NOT_FOUND);
   await tx.$queryRaw`SELECT 1 AS "locked" FROM "integration" WHERE "id" = ${id} FOR UPDATE`;
   const row = await tx.integration.findUnique({ where: { id } });
   if (!row) throw new SettingsError(NOT_FOUND);
@@ -285,7 +290,11 @@ export interface IntegrationCaller {
 export async function findIntegrationByKey(db: Db, key: string): Promise<IntegrationCaller | null> {
   if (!WHOLE_KEY.test(key)) return null;
   const row = await db.integrationKey.findUnique({
-    where: { sha256: sha256(key), revokedAt: null, integration: { isActive: true } },
+    where: {
+      sha256: sha256(key),
+      revokedAt: null,
+      integration: { isActive: true, id: { not: OWN_INTEGRATION_ID } },
+    },
     select: { id: true, lastUsedAt: true, integration: { select: { id: true, scopes: true } } },
   });
   return (

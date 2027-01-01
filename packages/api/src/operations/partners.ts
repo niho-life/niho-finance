@@ -268,8 +268,8 @@ const putExternal = defineOperation({
   },
 });
 
-export const partnerOperations: OperationGroup = {
+export const partnerOperations = {
   resource: partnersResource.resource,
   label: partnersResource.label,
   operations: [list, get, create, update, putExternal],
-};
+} as const satisfies OperationGroup;

@@ -85,9 +85,9 @@ const trialBalance = defineOperation({
     return { fiscalYearNo: fiscalYear.no, from, to, segmentCode: segment?.code ?? null, accounts };
   },
 });
-export const reportOperations: OperationGroup = {
+export const reportOperations = {
   resource: reportsResource.resource,
   label: reportsResource.label,
   contents: reportsResource.contents,
   operations: [trialBalance],
-};
+} as const satisfies OperationGroup;

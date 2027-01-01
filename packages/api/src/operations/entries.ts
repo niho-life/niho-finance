@@ -344,8 +344,8 @@ const cancel = defineOperation({
   },
 });
 
-export const entryOperations: OperationGroup = {
+export const entryOperations = {
   resource: entriesResource.resource,
   label: entriesResource.label,
   operations: [list, get, incomeExpense, journal, cancel],
-};
+} as const satisfies OperationGroup;

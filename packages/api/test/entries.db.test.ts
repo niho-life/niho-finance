@@ -124,7 +124,7 @@ describe.skipIf(!hasTestDatabase)("API: 取引", () => {
     const once = newId();
     const caller = await findIntegrationByKey(db, key);
     const op = entryOperations.operations.find((item) => item.name === "entries.create_journal");
-    if (!caller || !op || op.method === "GET") throw new Error("missing journal operation");
+    if (!caller || !op) throw new Error("missing journal operation");
     await expect(
       runOperation(
         db,

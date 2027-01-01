@@ -1,4 +1,4 @@
-import { effectiveBooks } from "./company-features";
+import { enabledFeatures, featureColumns } from "./company-features";
 import { FEE_WITHHOLDING_CALENDAR_PREFIX } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { Prisma } from "./prisma";
@@ -8,6 +8,16 @@ export function deadlinePath(books: boolean) {
 }
 
 export const ASSESSMENT_KEY = "annual.withholding-special-jul";
+
+/** What a company files because it pays people: due wherever its books are. */
+export const PAYROLL_FILING_KEYS = [
+  "founding.salary-office-notice",
+  "founding.withholding-special-application",
+  "founding.social-insurance-application",
+  "founding.prescheduled-salary-notice",
+  "annual.legal-records",
+  ASSESSMENT_KEY,
+];
 
 const feeCalendarVisible = {
   OR: [
@@ -19,30 +29,34 @@ const feeCalendarVisible = {
 
 /** The deadlines in use: 源泉 with a payment behind it, and 算定基礎届 while 給与 is on. */
 export async function calendarVisible(db: Db): Promise<Prisma.CalendarItemWhereInput> {
-  const company = await db.company.findFirst({
-    orderBy: { createdAt: "asc" },
-    select: { payrollEnabled: true, booksEnabled: true },
-  });
-  if (!effectiveBooks(company))
+  const { books, payroll } = enabledFeatures(
+    await db.company.findFirst({ orderBy: { createdAt: "asc" }, select: featureColumns }),
+  );
+  if (!books)
     return {
       AND: [
         feeCalendarVisible,
-        { fiscalYearId: null },
         {
           OR: [
-            { ruleKey: { startsWith: "payroll." } },
-            { ruleKey: { startsWith: "labor-insurance." } },
-            { ruleKey: { startsWith: "service_contract." } },
+            {
+              fiscalYearId: null,
+              OR: [
+                { ruleKey: { startsWith: "payroll." } },
+                { ruleKey: { startsWith: "labor-insurance." } },
+                { ruleKey: { startsWith: "service_contract." } },
+              ],
+            },
+            ...(payroll ? [{ ruleKey: { in: PAYROLL_FILING_KEYS } }] : []),
           ],
         },
       ],
     };
-  return company?.payrollEnabled === false
-    ? {
+  return payroll
+    ? feeCalendarVisible
+    : {
         AND: [
           feeCalendarVisible,
           { OR: [{ ruleKey: null }, { ruleKey: { not: ASSESSMENT_KEY } }] },
         ],
-      }
-    : feeCalendarVisible;
+      };
 }

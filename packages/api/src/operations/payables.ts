@@ -307,8 +307,8 @@ const payment = defineOperation({
     return { id: result.entry.id };
   },
 });
-export const payablesOperations: OperationGroup = {
+export const payablesOperations = {
   resource: payablesResource.resource,
   label: payablesResource.label,
   operations: [list, get, create, payment],
-};
+} as const satisfies OperationGroup;

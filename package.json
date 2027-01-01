@@ -11,7 +11,10 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "postinstall": "npm -C packages/db run generate",
+    "postinstall": "npm -C packages/db run generate && npm run own:link",
+    "own:link": "node --import tsx apps/web/scripts/own/link.mjs",
+    "own:check": "node --import tsx apps/web/scripts/own/link.mjs --check",
+    "own:migrate": "node --import tsx packages/db/scripts/own-migrate.mjs",
     "check": "npm run typecheck && npm run lint && npm run test:unit",
     "features:check": "node --import tsx --test scripts/features/graph.test.ts && node --import tsx scripts/features/check.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
@@ -19,7 +22,7 @@
     "format": "prettier --write .",
     "parts:build": "npm -C packages/parts run build --",
     "parts:verify": "npm -C packages/parts run verify --",
-    "test:unit": "npm run test:unit --workspaces --if-present",
+    "test:unit": "node --import tsx --test apps/web/scripts/own/link.test.mjs && npm run test:unit --workspaces --if-present",
     "test:db": "npm -C packages/db run test:db --",
     "dev:api": "npm -C apps/api run dev",
     "db:up": "docker compose up -d --wait",

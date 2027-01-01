@@ -5,7 +5,8 @@ import { booksPath, booksJob } from "@/lib/books-paths";
 import { featureEntrances, entranceUrls } from "../scripts/feature-entrances";
 import { itemsInUse, NAV_ITEMS, MORE_GROUPS } from "@/components/app-shell/nav-items";
 import { exportReminder } from "../../../packages/db/src/features/books";
-import { calendarVisible } from "../../../packages/db/src/calendar-visibility";
+import { CALENDAR_RULES } from "../../../packages/db/src/calendar";
+import { calendarVisible, PAYROLL_FILING_KEYS } from "../../../packages/db/src/calendar-visibility";
 import { requireBooks } from "@/lib/books-guard";
 import { postSupplierOrderPayableAction } from "@/app/(app)/expenses/_components/supplier-document-actions";
 import {
@@ -113,5 +114,18 @@ describe("帳簿を使わない会社の入口", () => {
       typeof calendarVisible
     >[0];
     expect(JSON.stringify(await calendarVisible(db))).toContain('"fiscalYearId":null');
+  });
+  it("給与を使う会社にだけ、給与に関わる届出の期限を残す", async () => {
+    const keys = CALENDAR_RULES.map((rule) => rule.key);
+    expect(PAYROLL_FILING_KEYS.filter((key) => !keys.includes(key))).toEqual([]);
+    const visible = async (payrollEnabled: boolean) =>
+      JSON.stringify(
+        await calendarVisible({
+          company: { findFirst: () => ({ booksEnabled: false, payrollEnabled }) },
+        } as unknown as Parameters<typeof calendarVisible>[0]),
+      );
+    expect(await visible(true)).toContain("annual.withholding-special-jul");
+    expect(await visible(true)).not.toContain("annual.tax-return");
+    expect(await visible(false)).not.toContain("annual.withholding-special-jul");
   });
 });
