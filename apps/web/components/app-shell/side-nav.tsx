@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SignOutButton } from "./sign-out-button";
 import { AccountNavLink, type AccountNavIdentity } from "./account-nav";
 import { NavIcon } from "./icons";
 import { NavPendingHint } from "./nav-pending-hint";
@@ -73,11 +74,13 @@ export function SideNav({
   features,
   pendingCount = 0,
   account = null,
+  signOut = false,
 }: {
   viewer?: boolean;
   features: NavFeatures;
   pendingCount?: number;
   account?: AccountNavIdentity | null;
+  signOut?: boolean;
 }) {
   const pathname = useNavigationPathname();
   return (
@@ -112,6 +115,11 @@ export function SideNav({
                   sidebar
                   active={isActivePath(pathname, SELF_SERVICE_PATH)}
                 />
+              </li>
+            ) : null}
+            {signOut ? (
+              <li>
+                <SignOutButton sidebar />
               </li>
             ) : null}
             <NavLink item={SETTINGS_NAV_ITEM} pathname={pathname} pendingCount={pendingCount} />

@@ -1,5 +1,7 @@
 import { canHandlePayroll, USER_ROLE_LABELS, userDisplayName } from "@niho-finance/db";
 import type { ReactNode } from "react";
+import { appEnv } from "@/lib/env";
+import { signInMethods } from "@/lib/sign-in/config";
 import type { CurrentUser } from "@/lib/authz";
 import { loadActions } from "@/lib/actions";
 import { loadCompanyFeatures } from "@/lib/data";
@@ -38,6 +40,7 @@ export async function CompanyShell({
       }}
       viewer={viewer}
       account={companyAccount(user)}
+      signOut={!viewer && signInMethods(appEnv()).kind === "session"}
     >
       {children}
     </AppShell>

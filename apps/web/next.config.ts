@@ -26,6 +26,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  logging: { incomingRequests: { ignore: [/^\/sign-in(?:\/|\?|$)/u] } },
   headers: () => Promise.resolve([{ source: "/:path*", headers: securityHeaders }]),
   // Workspace packages ship TypeScript source.
   transpilePackages: [
@@ -39,7 +40,13 @@ const nextConfig: NextConfig = {
   ],
   // The GCS client (evidence files, lib/storage/gcs.ts) is Node-only and loaded on first use:
   // keep it out of the server bundle and load it from node_modules.
-  serverExternalPackages: ["@google-cloud/storage", "@napi-rs/canvas", "pdfjs-dist"],
+  // Both OIDC routes must use the same openid-client instance for its configuration WeakMap.
+  serverExternalPackages: [
+    "@google-cloud/storage",
+    "@napi-rs/canvas",
+    "openid-client",
+    "pdfjs-dist",
+  ],
   poweredByHeader: false,
   // Preserve the router's origin for internal rewrites, including explicit loopback bind addresses.
   skipProxyUrlNormalize: true,

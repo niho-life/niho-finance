@@ -339,13 +339,22 @@ defineOperation({
 | すること | 形 |
 | --- | --- |
 | 動かす | `docker compose up` で、アプリと PostgreSQL が立ち上がる。自社のサーバーでも、借りているサーバーでもよい。相手のシステムの言語は問わない |
-| ログインをそろえる | 次のどれかを設定で選ぶ。(1) 自社システムからの引き継ぎ、(2) OpenID Connect（Google・Microsoft など）、(3) 手前の認証の署名つきヘッダー（IAP など） |
+| ログインをそろえる | 設定で選ぶ。(1) と (2) は併用可、(3) は単独。(1) 自社システムからの引き継ぎ、(2) OpenID Connect（Google・Microsoft など）、(3) 手前の認証の署名つきヘッダー（IAP など） |
 | 名簿をそろえる | 従業員を、先方の番号（§5.4）で API か CSV から登録・更新する |
 | 画面を置く | 自社システムからリンクで開く。中に埋め込むときは、許す親のアドレスを設定に書く。会社名・ロゴ・主の色も設定で変える |
 | データを受け取る | API（§5）・変化の知らせ（§6）・CSV |
 | 作りを変える | 会社専用の部分（§3）。本体の側のファイルも直せるが、直した所は版の入れ替えのときに自分で合わせる |
 
-自社システムからの引き継ぎは、自社システムの**サーバー**が、連携先の鍵で署名した短い札（利用者の番号・宛先・期限 60 秒・1 回限りの番号）を作り、フォームの POST で渡す。札は URL に載せない。使い終わった番号は期限まで覚えて、2 回目を断る。利用者は先に登録してある人だけで、札だけで利用者を増やしたり、権限を上げたりはできない。
+#### 画面のログイン（#570）
+
+- `apps/web/lib/sign-in/config.ts` の `signInMethods(env)` が設定だけで決める。NIHO_FINANCE_IAP_AUDIENCE があれば IAP 単独。下の方式の設定と混在、設定の不足・誤りは最初の要求から拒否。方式の設定が無ければ local は NIHO_FINANCE_ACTOR、prod は拒否。自社運用のどちらの方式も NIHO_FINANCE_APP_URL（HTTPS または http://localhost）が必要。
+- OpenID Connect は NIHO_FINANCE_OIDC_ISSUER・NIHO_FINANCE_OIDC_CLIENT_ID・NIHO_FINANCE_OIDC_CLIENT_SECRET の 3 つをそろえる。NIHO_FINANCE_OIDC_NAME の既定は Google。openid-client で GET /sign-in/oidc から認可コード、PKCE、state、nonce を使う。途中の値は HttpOnly・SameSite=Lax のクッキー 1 個に 10 分だけ置き、GET /sign-in/callback で成否を問わず消す。発行元の設定はプロセスごとに初回の成功を覚える。email_verified が true の email を使う。単一組織の発行元に限り NIHO_FINANCE_OIDC_EMAIL_CLAIM=preferred_username を選べる。Microsoft の common・organizations・consumers・{tenantid} は拒否。
+- 引き継ぎは自社システムの**サーバー**が API キーとは別の NIHO_FINANCE_HANDOFF_SECRET（32 文字以上）で署名した JWT をフォームの POST /sign-in/handoff に渡す。本文は 8 KiB まで、項目は ticket と任意の next。GET は 405。HS256 の署名、aud と画面の origin の一致、iat・exp（寿命は正の 60 秒以内、時計のずれは 5 秒まで）、16 文字以上の jti、email を確認。札は URL に載せず、札・鍵・トークン・メールはエラーやログに出さない。
+- sign_in_session は id、token_sha256（一意）、email、method（oidc / handoff）、ticket_sha256（jti の SHA-256、一意、空可）、created_at、expires_at、ended_at を持つ。重複は拒否。乱数 32 バイトの札だけを __Host-niho_session（HttpOnly・Secure・SameSite=Lax・Path=/）に置く。http://localhost だけ Secure と __Host- を外す。作成から 7 日で失効し、次のログインで期限切れを消す。台帳外のため監査・控えの対象外。
+- actor はメール。毎回 resolveUserAccess で有効状態と役割を確認し、未登録は /forbidden?reason=unregistered。札や ID トークンから利用者・役割は追加しない。空の DB の最初の管理者は NIHO_FINANCE_FIRST_OWNER のメールに一致する人だけ。未設定・不一致は未登録。proxy と authorize が toCurrentUser で共通判定する。IAP・local は従来どおり。
+- 未ログインの画面 GET は /sign-in?next=元のパス へ。Server Action・API は 401 の 1 行。next は / で始まり、//・バックスラッシュ・制御文字・/sign-in・/api/ を含まない同一アプリのパスに限る。不正なら /。
+- /sign-in は権限の画面と同じ枠で「ログイン」「Google でログイン」（名前は設定に従う）。引き継ぎだけなら「自社のシステムから開いてください」と NIHO_FINANCE_HANDOFF_SYSTEM_URL がある場合の「自社のシステムへ」。失敗は期限切れ・使い回し・確認できない理由を 1 文で示す。応答は no-store。
+- 同一 origin からの POST /sign-out で ended_at を記録し、行は期限まで残す。クッキーを消して /sign-in へ。本人の画面のナビ、その他、サイドバーの本人欄、権限の画面に「ログアウト」を置く。未登録には「別のアカウントでログイン」。IAP・local では表示しない。
 
 #### 合格の条件
 

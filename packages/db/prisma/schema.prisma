@@ -4056,3 +4056,17 @@ model ExpenseSchedulePosting {
   @@index([journalEntryId])
   @@map("expense_schedule_posting")
 }
+
+model SignInSession {
+  id           String    @id
+  tokenSha256  String    @unique @map("token_sha256")
+  email        String
+  method       String
+  ticketSha256 String?   @unique @map("ticket_sha256")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("sign_in_session")
+}

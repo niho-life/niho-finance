@@ -42,6 +42,7 @@ export function AppShell({
   viewer = false,
   features,
   account = null,
+  signOut = false,
   children,
 }: {
   companyName: string | null;
@@ -50,6 +51,7 @@ export function AppShell({
   viewer?: boolean;
   features: NavFeatures;
   account?: AccountNavIdentity | null;
+  signOut?: boolean;
   children: ReactNode;
 }) {
   const { CreateMenu, SearchLauncher } = declarations.find((feature) => feature.CreateMenu) ?? {};
@@ -64,6 +66,7 @@ export function AppShell({
           viewer={viewer}
           pendingCount={pendingCount}
           account={account}
+          signOut={signOut}
         />
       </aside>
       <main className="min-w-0 px-4 pt-5 pb-[calc(96px+env(safe-area-inset-bottom))] md:px-7 md:pt-[22px] md:pb-10">

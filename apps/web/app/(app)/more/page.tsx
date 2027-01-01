@@ -2,6 +2,7 @@ import { payrollVisibility } from "@/lib/authz";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
+import { SignOutButton } from "@/components/app-shell/sign-out-button";
 import { AccountNavLink } from "@/components/app-shell/account-nav";
 import { companyAccount } from "@/components/app-shell/company-shell";
 import {
@@ -12,6 +13,8 @@ import {
 } from "@/components/app-shell/nav-items";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
+import { appEnv } from "@/lib/env";
+import { signInMethods } from "@/lib/sign-in/config";
 import { currentUser } from "@/lib/authz";
 import { loadCompanyFeatures } from "@/lib/data";
 
@@ -92,6 +95,11 @@ export default async function MorePage() {
           {account ? (
             <li>
               <AccountNavLink account={account} />
+            </li>
+          ) : null}
+          {signInMethods(appEnv()).kind === "session" ? (
+            <li>
+              <SignOutButton />
             </li>
           ) : null}
           <MoreRow item={MORE_SETTINGS_ITEM} />
