@@ -16,7 +16,8 @@ export const externalApi: Feature = {
       WHERE e.url IS NOT NULL AND EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
         AND EXISTS (SELECT 1 FROM webhook_delivery d WHERE d.endpoint_id=e.integration_id
           AND d.state='stopped' AND d.result IS DISTINCT FROM 'excluded'
-          AND (d.position>e.start_position OR (d.name='test' AND d.result='410' AND NOT e.enabled)))
+          AND CASE WHEN d.name='test' THEN d.result='410' AND NOT e.enabled
+            ELSE d.position>e.start_position END)
     `;
     yield endpoints.map((e) => ({
       key: "webhook:" + e.integrationId,
