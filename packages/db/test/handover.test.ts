@@ -7,7 +7,7 @@ const MOVED: HandoverFacts = {
   journal: null,
   hasOpening: false,
   trades: { any: false, remaining: 0n },
-  assets: { any: false, matched: true },
+  assets: { any: false, matched: true, difference: 0n },
   preBook: { years: [6, 7], missing: [6, 7], losses: 0 },
   payroll: null,
 };
@@ -40,13 +40,14 @@ describe("buildHandover (10 §3.2)", () => {
       statuses({
         hasOpening: true,
         trades: { any: true, remaining: 0n },
-        assets: { any: true, matched: true },
+        assets: { any: true, matched: true, difference: 0n },
         preBook: { years: [6, 7], missing: [], losses: 0 },
       }),
     ).toEqual({ left: 1, status: ["open", "done", "done", "done", "done"] });
-    expect(statuses({ hasOpening: true, assets: { any: true, matched: false } }).status[3]).toBe(
-      "open",
-    );
+    expect(
+      statuses({ hasOpening: true, assets: { any: true, matched: false, difference: 1200n } })
+        .status[3],
+    ).toBe("open");
   });
 
   it("1 期でも売上が無ければ、導入前の期を残す", () => {

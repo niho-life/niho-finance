@@ -2,7 +2,14 @@ import type { NavIconName } from "./icons";
 import { navigation } from "../../features/destinations";
 export type NavFeature = "invoicing" | "payroll";
 export type NavFeatures = Readonly<
-  Record<NavFeature, boolean> & { attendance: boolean; paidLeave?: boolean; books?: boolean }
+  Record<NavFeature, boolean> & {
+    attendance: boolean;
+    paidLeave?: boolean;
+    books?: boolean;
+    payables?: boolean;
+    expenseRequests?: boolean;
+    openPayments?: boolean;
+  }
 >;
 
 export interface NavItem {

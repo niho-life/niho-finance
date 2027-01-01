@@ -53,11 +53,13 @@ const INITIAL_ROWS: WalletRow[] = [
  */
 export function WalletsStep({
   booksOff,
+  handover,
   segments,
   accountNames,
   moving,
 }: {
   booksOff: boolean;
+  handover?: boolean;
   segments: readonly { value: string; label: string }[];
   /** `1100` → `普通預金`, for the account each kind posts to. */
   accountNames: Readonly<Record<string, string>>;
@@ -106,6 +108,7 @@ export function WalletsStep({
           kind: row.kind,
           defaultSegmentId: row.defaultSegmentId,
         })),
+        handover,
       );
       if (result && !result.ok) setError(result);
     });
@@ -227,7 +230,7 @@ export function WalletsStep({
         </p>
       ) : null}
       <div className="flex flex-wrap items-start justify-end gap-2">
-        <ActionButton action={skipWalletsAction} label="あとで" variant="ghost" />
+        <ActionButton action={() => skipWalletsAction(handover)} label="あとで" variant="ghost" />
         <Button variant="primary" onClick={submit} disabled={pending}>
           {pending ? "保存中…" : "次へ"}
         </Button>

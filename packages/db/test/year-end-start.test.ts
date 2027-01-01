@@ -1,3 +1,4 @@
+import { suggestConsumptionTax } from "../src/year-end";
 import { describe, expect, it } from "vitest";
 import { checkYearEndStart, lockedThroughAfterStart } from "../src/closing";
 
@@ -58,5 +59,28 @@ describe("the start of the year-end adjustments", () => {
     expect(checkYearEndStart({ ...year, status: "closed" }, null, "2028-04-01").reason).toBe(
       "第 2 期は締め済みです",
     );
+  });
+});
+
+it("納付税額の既定は申告を優先し、税抜の正の差額だけを切り捨てる", () => {
+  expect(suggestConsumptionTax("tax_inclusive", 0n, 501n)).toEqual({
+    suggestedPayable: 0n,
+    suggestedFrom: "filing",
+  });
+  expect(suggestConsumptionTax("tax_exclusive", 199n, 501n)).toEqual({
+    suggestedPayable: 199n,
+    suggestedFrom: "filing",
+  });
+  expect(suggestConsumptionTax("tax_inclusive", null, 501n)).toEqual({
+    suggestedPayable: null,
+    suggestedFrom: null,
+  });
+  expect(suggestConsumptionTax("tax_exclusive", null, 501n)).toEqual({
+    suggestedPayable: 500n,
+    suggestedFrom: "balance",
+  });
+  expect(suggestConsumptionTax("tax_exclusive", null, -501n)).toEqual({
+    suggestedPayable: -501n,
+    suggestedFrom: "balance",
   });
 });

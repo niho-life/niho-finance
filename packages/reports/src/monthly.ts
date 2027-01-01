@@ -63,7 +63,7 @@ export interface MonthlyReport {
 
 /** The months shown: the whole year, or the months of a custom range (14-reports §4). */
 export function monthlyColumns(period: ReportPeriod): MonthRange[] {
-  return period.preset === "custom"
+  return period.preset === "custom" || period.preset === "last-month"
     ? monthsBetween(period.from, period.to)
     : monthsBetween(period.fiscalYear.startDate, period.fiscalYear.endDate);
 }

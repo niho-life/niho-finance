@@ -5,6 +5,7 @@ import {
   type CalendarDate,
   type FiscalYearPeriod,
 } from "@niho-finance/ledger";
+import { invoiceBuildingNameSchema } from "./schemas/company";
 import { companyInputSchema, type CompanyInput } from "./company-schema";
 import { type PreBookTax } from "./company-tax-schemas";
 import {
@@ -87,7 +88,7 @@ export async function createCompany(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "company");
     if ((await tx.company.count()) > 0) {
-      throw new SettingsError("事業所はすでに登録しています。直すときは 設定 › 事業所 から");
+      throw new SettingsError("会社情報はすでに登録しています。直すときは 設定 › 会社情報 から");
     }
     const row = await tx.company.create({ data: { id: newId(), ...data, ...startingFeatures() } });
     await audit(tx, options, {
@@ -107,8 +108,14 @@ export async function updateCompany(
   db: Db,
   input: CompanyInput,
   options: WriteOptions,
+  building?: { buildingName: unknown },
 ): Promise<CompanySettings> {
-  const data = companyData(input);
+  const data = {
+    ...companyData(input),
+    ...(building && {
+      invoiceBuildingName: invoiceBuildingNameSchema.parse(building).buildingName,
+    }),
+  };
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "company");
     await lockSettings(tx, "fiscalYears");

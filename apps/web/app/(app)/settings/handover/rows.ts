@@ -13,7 +13,8 @@ export interface HandoverRow {
 
 function openText(key: HandoverStepKey, facts: Handover["facts"]): string {
   if (key === "handover-trades") return `残り ${formatYenDisplay(facts.trades.remaining)} 円`;
-  if (key === "handover-assets") return "台帳と開始残高に差額";
+  if (key === "handover-assets")
+    return `台帳と開始残高に差額 ${formatYenDisplay(facts.assets.difference)} 円`;
   if (key === "handover-pre-book")
     return `${facts.preBook.missing.map((no) => `第 ${no} 期`).join("・")}の売上が未登録`;
   if (key === "handover-payroll" && facts.payroll) return `${facts.payroll.missing} 人が未登録`;

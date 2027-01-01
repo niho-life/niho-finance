@@ -1,6 +1,6 @@
 /**
  * Progress of the setup wizard (10-settings-and-setup §3), derived from the database so that the
- * wizard resumes where it was left: 1 事業所 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳.
+ * wizard resumes where it was left: 1 会社情報 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳.
  * Steps 4 and 5 can be postponed (「あとで」); that choice is the only state stored for the wizard.
  */
 import { appendAuditLog, type Db } from "./audit";
@@ -58,7 +58,7 @@ export async function skipSetupStep(
     await lockSettings(tx, "company");
     const progress = await getSetupProgress(tx);
     if (!progress.ready) {
-      throw new SettingsError("先に事業所・会計期間・勘定科目を登録してください");
+      throw new SettingsError("先に会社情報・会計期間・勘定科目を登録してください");
     }
     const company = await tx.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });
     const column = step === "wallets" ? "setupWalletsSkippedAt" : "setupOpeningSkippedAt";

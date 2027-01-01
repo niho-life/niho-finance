@@ -540,7 +540,7 @@ export function UsersTable({
               <Td>
                 <button
                   type="button"
-                  className="max-w-full break-words text-left font-semibold hover:underline"
+                  className="hit-target max-w-full break-words text-left font-semibold hover:underline"
                   onClick={() => setEditing(user.id)}
                 >
                   {displayName(user)}
@@ -554,7 +554,7 @@ export function UsersTable({
                     type="button"
                     onClick={() => setLinking(user.id)}
                     aria-label={`${displayName(user)}の従業員台帳の紐づけ（${employeeLabel}）`}
-                    className="block max-w-full break-words text-left text-xs text-muted underline underline-offset-2"
+                    className="hit-target block max-w-full break-words text-left text-xs text-muted underline underline-offset-2"
                   >
                     {employeeLabel}
                   </button>

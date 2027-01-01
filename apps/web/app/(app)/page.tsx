@@ -5,7 +5,7 @@ import { itemsInUse, NAV_ITEMS } from "@/components/app-shell/nav-items";
 import { DEADLINE_WINDOW_DAYS } from "@niho-finance/db";
 import { daysBetween } from "@niho-finance/ledger";
 import type { Metadata } from "next";
-import { loadCompanyFeatures } from "@/lib/data";
+import { loadCompanyFeatures, loadNavigationFeatures } from "@/lib/data";
 import { loadActions } from "@/lib/actions";
 import { loadShell, requireSetupReady } from "@/lib/shell";
 import { HomeMetric } from "./_home/home-metric";
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "ホーム" };
 export default async function HomePage() {
   await requireSetupReady();
   if (!features.some((feature) => feature.home)) {
-    const flags = await loadCompanyFeatures();
+    const flags = await loadNavigationFeatures();
     const items = itemsInUse(NAV_ITEMS, {
       ...flags,
       payroll: flags.payroll && (await payrollVisibility()).payrollDetail,

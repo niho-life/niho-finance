@@ -68,10 +68,17 @@ it("会社の決算月は未選択で始まり、空欄では保存できない"
       action={vi.fn()}
       locked={false}
       initial={initial}
+      chooseBooks
+      buildingName="架空ビル"
       submitLabel="保存"
       showRegisteredOn={false}
     />,
   );
+  expect(html).toContain("帳簿の付け方");
+  expect(html).toContain('value="niho">このアプリで付ける');
+  expect(html).toContain('value="external">別の会計ソフトに仕訳を渡す');
+  expect(html).toContain('name="buildingName"');
+  expect(html).toContain('value="架空ビル"');
   expect(html).toContain('value="" selected="">選んでください');
   const input = { ...initial, name: "架空商会", foundedOn: "2026-04-01" };
   expect(companyInputSchema.safeParse(input).success).toBe(false);

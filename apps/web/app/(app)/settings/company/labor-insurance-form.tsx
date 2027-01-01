@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useToast } from "@/components/ui/toast";
+import { useSettingsForm } from "@/components/settings/settings-form";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { saveLaborInsuranceAction } from "./labor-insurance-action";
@@ -16,22 +17,12 @@ export function LaborInsuranceForm({
   };
   industries: { code: string; label: string }[];
 }) {
-  const [pending, start] = useTransition();
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const toast = useToast();
+  const { props, pending, error, dirty } = useSettingsForm(saveLaborInsuranceAction, {
+    onSuccess: () => toast("保存しました"),
+  });
   return (
-    <form
-      className="grid max-w-xl gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        start(async () => {
-          const result = await saveLaborInsuranceAction(form);
-          setMessage(
-            result.ok ? { ok: true, text: "保存しました" } : { ok: false, text: result.error },
-          );
-        });
-      }}
-    >
+    <form {...props} className="grid max-w-xl gap-3">
       <h2 className="text-base font-bold">労働保険・雇用保険</h2>
       <FormField label="労働保険番号" htmlFor="labor-number" help="14 桁">
         <Input
@@ -63,16 +54,13 @@ export function LaborInsuranceForm({
           ))}
         </Select>
       </FormField>
-      {message ? (
-        <p
-          role={message.ok ? "status" : "alert"}
-          className={message.ok ? "text-sm" : "text-sm text-danger"}
-        >
-          {message.text}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error.error}
         </p>
-      ) : null}
-      <Button type="submit" variant="primary" className="w-fit" disabled={pending}>
-        保存する
+      )}
+      <Button type="submit" variant="secondary" className="w-fit" disabled={pending || !dirty}>
+        保存
       </Button>
     </form>
   );

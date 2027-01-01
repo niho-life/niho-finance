@@ -51,7 +51,7 @@ function nextValues(current: TaxValues, consumptionTax: ConsumptionTaxMethod): T
 }
 
 const COLUMNS = {
-  columns: "minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1fr)",
+  columns: "minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1fr)",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
@@ -70,12 +70,14 @@ function impactText(preview: ClosePreview): string | null {
  * it back), then a confirmation. Mounted while open, so it always starts from the saved close.
  */
 function CloseSheet({
+  today,
   year,
   options,
   onClose,
 }: {
   year: FiscalYearSettings;
   options: readonly CalendarDate[];
+  today: CalendarDate;
   onClose: () => void;
 }) {
   const id = useId();
@@ -110,6 +112,9 @@ function CloseSheet({
 
   const direction = preview.range?.direction ?? null;
   const impact = impactText(preview);
+  const warning = direction === "close" && value >= today && (
+    <span className="block text-warn">{Number(value.slice(5, 7))} 月は終わっていません</span>
+  );
   const date = value ? displayDate(value as CalendarDate) : null;
   const title =
     direction === "close"
@@ -183,7 +188,10 @@ function CloseSheet({
           {previewing ? (
             <span className="text-muted">件数を数えています…</span>
           ) : impact ? (
-            <span className="font-bold">{impact}</span>
+            <span className="font-bold">
+              {impact}
+              {warning}
+            </span>
           ) : (
             <span className="text-muted">締め日は変わりません</span>
           )}
@@ -219,7 +227,12 @@ function CloseSheet({
         onCancel={() => setConfirming(false)}
         onConfirm={save}
       >
-        {impact ? <p className="font-bold">{impact}</p> : null}
+        {impact ? (
+          <p className="font-bold">
+            {impact}
+            {warning}
+          </p>
+        ) : null}
         {direction === "close" ? (
           <p>
             締め日までの仕訳は登録・取消・訂正できなくなります。訂正と取消の仕訳は、開いている最初の日に登録します。
@@ -240,21 +253,30 @@ function CloseSheet({
 }
 
 function PeriodLock({
+  today,
+  initiallyOpen,
   year,
   options,
 }: {
   year: FiscalYearSettings;
   options: readonly CalendarDate[];
+  today: CalendarDate;
+  initiallyOpen: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   if (year.status === "closed") return <p className="text-muted">締め済み</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="num text-muted">締め日 {formatDate(year.lockedThrough)}</span>
-      <Button size="sm" onClick={() => setOpen(true)} aria-label={`第 ${year.no} 期の締め`}>
-        締め
+      <Button
+        size="sm"
+        onClick={() => setOpen(true)}
+        aria-label={`第 ${year.no} 期の締め日を変える`}
+      >
+        締め日を変える
       </Button>
-      {open ? <CloseSheet year={year} options={options} onClose={() => setOpen(false)} /> : null}
+      {open ? (
+        <CloseSheet today={today} year={year} options={options} onClose={() => setOpen(false)} />
+      ) : null}
     </div>
   );
 }
@@ -345,7 +367,7 @@ function TaxAssessmentDetails({
             });
           }}
         >
-          <option value="company">事業所の設定を使う</option>
+          <option value="company">会社情報の設定を使う</option>
           <option value="registered">適用あり</option>
           <option value="unregistered">適用なし</option>
         </Select>
@@ -379,6 +401,7 @@ function FiscalYearRow({
   founding,
   closeOptions,
   canEditPeriod,
+  openClose,
   canManage,
   assessment,
   today,
@@ -390,6 +413,7 @@ function FiscalYearRow({
   assessment?: ConsumptionTaxAssessment;
   closeOptions: readonly CalendarDate[];
   canEditPeriod: boolean;
+  openClose: boolean;
   canManage: boolean;
 }) {
   const [values, setValues] = useState<TaxValues>({
@@ -455,7 +479,6 @@ function FiscalYearRow({
                   ))}
                 </Select>
               </FormField>
-              <PeriodLock year={year} options={closeOptions} />
               {canEditPeriod ? (
                 <div>
                   <Button size="sm" variant="ghost" onClick={() => setEditingPeriod(true)}>
@@ -479,6 +502,14 @@ function FiscalYearRow({
         {year.status === "open" && year.startDate > today
           ? "開始前"
           : FISCAL_YEAR_STATUS_LABELS[year.status]}
+      </Td>
+      <Td>
+        <span className="num text-muted">
+          {year.lockedThrough ? formatDate(year.lockedThrough) : "—"}
+        </span>
+        {canManage && (
+          <PeriodLock year={year} today={today} initiallyOpen={openClose} options={closeOptions} />
+        )}
       </Td>
       <Td>
         {canManage ? (
@@ -685,6 +716,7 @@ function NextFiscalYearSheet({
 }
 
 export function FiscalYearsTable({
+  closeNo,
   fiscalYears,
   founding,
   nextAssessment,
@@ -706,6 +738,7 @@ export function FiscalYearsTable({
   assessments: Readonly<Record<string, ConsumptionTaxAssessment>>;
 
   fiscalYearEndMonth: number | null;
+  closeNo?: string;
   /** The month ends each year can be closed through, by fiscal year id (`listCloseOptions`). */
   closeOptions: Readonly<Record<string, readonly CalendarDate[]>>;
 }) {
@@ -742,6 +775,7 @@ export function FiscalYearsTable({
         <TableHead {...COLUMNS}>
           <Th>期</Th>
           <Th>状態</Th>
+          <Th>締め日</Th>
           <Th>消費税の区分</Th>
         </TableHead>
         {years.map((year) => (
@@ -751,6 +785,7 @@ export function FiscalYearsTable({
             first={year.id === fiscalYears[0]?.id}
             founding={founding && year.id === fiscalYears[0]?.id}
             today={today}
+            openClose={closeNo === String(year.no)}
             assessment={assessments[year.id]}
             closeOptions={closeOptions[year.id] ?? []}
             canManage={canManage}

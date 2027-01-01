@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { PrepaidExpenses } from "../app/(app)/closing/_components/monthly-adjustments";
 import { MonthlyReview } from "../app/(app)/closing/_components/monthly-review";
-import { loadMonthlyReview } from "@niho-finance/db";
+import { loadMonthlyReview, getMonthlyCloseAvailability } from "@niho-finance/db";
 import type * as Db from "@niho-finance/db";
 
 vi.mock("@niho-finance/db", async (actual) => ({
@@ -23,6 +23,7 @@ vi.mock("@niho-finance/db", async (actual) => ({
   }),
   getMonthlyCloseAvailability: vi.fn().mockResolvedValue({
     state: "available",
+    ended: true,
     fiscalYearId: "fixture-year",
     no: 43,
     target: "2026-12-31",
@@ -43,7 +44,7 @@ vi.mock("next/navigation", () => ({
 
 it("shows two completed rows for the monthly close", async () => {
   const html = renderToStaticMarkup(
-    await MonthlyReview({ params: { month: "2026-12" }, canRecord: true }),
+    await MonthlyReview({ canChangeClose: true, params: { month: "2026-12" }, canRecord: true }),
   );
   const host = document.createElement("div");
   host.innerHTML = html;
@@ -54,7 +55,7 @@ it("shows two completed rows for the monthly close", async () => {
   expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toContain(
     "12月を締める",
   );
-  expect(host.textContent).toContain("設定 › 会計期間");
+  expect(host.textContent).not.toContain("締めを戻すときは");
   expect(host.textContent).not.toContain("月次の決算整理");
 });
 
@@ -63,7 +64,7 @@ it("記録の未完了に取込待ちの口座を数え、取込へ案内する"
   const baseline = await review({} as Db.Db, "2026-12-01", "2026-12-31", "2027-01-01");
   review.mockResolvedValueOnce({ ...baseline, statementGaps: 2, statements: 1 });
   const html = renderToStaticMarkup(
-    await MonthlyReview({ params: { month: "2026-12" }, canRecord: true }),
+    await MonthlyReview({ canChangeClose: true, params: { month: "2026-12" }, canRecord: true }),
   );
   const host = document.createElement("div");
   host.innerHTML = html;
@@ -73,7 +74,7 @@ it("記録の未完了に取込待ちの口座を数え、取込へ案内する"
 
 it("does not show a monthly close control to a viewer", async () => {
   const html = renderToStaticMarkup(
-    await MonthlyReview({ params: { month: "2026-12" }, canRecord: false }),
+    await MonthlyReview({ canChangeClose: true, params: { month: "2026-12" }, canRecord: false }),
   );
   expect(html).not.toContain("月次の締め");
   expect(html).not.toContain("12月を締める");
@@ -114,7 +115,7 @@ it.each([true, false])(
       },
     });
     const html = renderToStaticMarkup(
-      await MonthlyReview({ params: { month: "2026-12" }, canRecord }),
+      await MonthlyReview({ canChangeClose: true, params: { month: "2026-12" }, canRecord }),
     );
     const host = document.createElement("div");
     host.innerHTML = html;
@@ -188,4 +189,25 @@ it("前期末へのリンクと費用・返金・振替を分けて表示する"
   expect(host.querySelector("a")?.getAttribute("href")).toBe("/closing?tab=review&month=2023-03");
   expect(host.querySelector("a")?.textContent).toBe("2023-03 の前払費用を先に登録してください");
   expect(host.querySelector("button")?.textContent).toBe("取り消す");
+});
+
+it("締め済みの月は管理者だけが該当期の締めを開ける", async () => {
+  for (const canChangeClose of [true, false]) {
+    vi.mocked(getMonthlyCloseAvailability).mockResolvedValueOnce({
+      state: "closed",
+      canReopen: true,
+      no: 43,
+      target: "2026-12-31",
+      ended: true,
+    });
+    const html = renderToStaticMarkup(
+      await MonthlyReview({
+        params: { month: "2026-12" },
+        canRecord: true,
+        canChangeClose,
+      }),
+    );
+    expect(html.includes("/settings/fiscal-years?close=43")).toBe(canChangeClose);
+    expect(html.includes("締め日を変える")).toBe(canChangeClose);
+  }
 });

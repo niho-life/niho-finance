@@ -65,7 +65,12 @@ export async function saveCompanyAction(
   const denied = await authorizeAction("owner");
   if (denied) return denied;
   const result = await attempt(async () =>
-    updateCompany(getPrismaClient(), formInput(formData), { actor: await actor() }),
+    updateCompany(
+      getPrismaClient(),
+      formInput(formData),
+      { actor: await actor() },
+      formData.has("buildingName") ? { buildingName: formData.get("buildingName") } : undefined,
+    ),
   );
   if (!result.ok) return result;
   revalidatePath("/", "layout");

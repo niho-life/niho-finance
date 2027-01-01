@@ -115,7 +115,7 @@ export function StatementTable({
         const accountLink = line.accountId ? (
           <Link
             href={ledgerHref(line.accountId)}
-            className="underline-offset-4 hover:underline"
+            className="hit-target inline-block underline-offset-4 hover:underline"
             prefetch={false}
           >
             {line.label}
@@ -148,7 +148,7 @@ export function StatementTable({
                   {sub.accountId && sub.subAccountId ? (
                     <Link
                       href={ledgerHref(sub.accountId, sub.subAccountId)}
-                      className="underline-offset-4 hover:underline"
+                      className="hit-target inline-block underline-offset-4 hover:underline"
                       prefetch={false}
                     >
                       {sub.label}

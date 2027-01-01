@@ -789,7 +789,9 @@ describe.skipIf(!hasTestDatabase)("year-end closing (決算)", () => {
     });
     expect(checklist.steps[5]?.state).toBe("todo");
 
-    const payable = tax.suggestedPayable - 100n;
+    expect(tax.suggestedFrom).toBe("balance");
+    expect(tax.suggestedPayable).not.toBeNull();
+    const payable = tax.suggestedPayable! - 100n;
     const entry = await postConsumptionTaxSettlement(
       prisma,
       taxable.id,

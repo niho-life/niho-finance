@@ -570,7 +570,10 @@ export async function PaymentsPage({ searchParams }: PageProps<"/expenses">) {
           <ul className="mt-2 space-y-1 text-[13px]">
             {pendingReports.map((row) => (
               <li key={row.id}>
-                <Link href={`/me/expenses/${row.id}`} className="font-bold underline">
+                <Link
+                  href={`/me/expenses/${row.id}`}
+                  className="hit-target inline-block font-bold underline"
+                >
                   {row.title}
                 </Link>
                 {" · "}

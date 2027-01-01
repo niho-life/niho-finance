@@ -2099,7 +2099,7 @@ export async function saveRecordsPolicy(
     const manager = data.manager ?? company.representative;
     if (!manager) {
       throw new SettingsError(
-        "管理責任者を入力してください（設定 › 事業所 に代表者があれば、それが既定になります）",
+        "管理責任者を入力してください（設定 › 会社情報 に代表者があれば、それが既定になります）",
         { field: "manager" },
       );
     }

@@ -331,7 +331,7 @@ async function outputOf(
           ["日付", "摘要", "相手科目", "取引先", "入金", "出金", "残高", "証憑"],
           [
             slashDate(period.from),
-            period.preset === "month" ? "前月繰越" : "開始残高",
+            period.preset === "month" || period.preset === "last-month" ? "前月繰越" : "開始残高",
             "",
             "",
             "",
@@ -351,7 +351,7 @@ async function outputOf(
           ]),
           [
             slashDate(period.to),
-            period.preset === "month" ? "次月繰越" : "終了残高",
+            period.preset === "month" || period.preset === "last-month" ? "次月繰越" : "終了残高",
             "",
             "",
             "",

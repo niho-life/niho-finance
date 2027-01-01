@@ -38,5 +38,7 @@ export const navigation = {
     employees: workforce.employees,
   },
   expenses: { employees: workforce.employees },
+  invoicing: { newInvoice: "/invoices/new" },
+  books: { handover: "/settings/handover" },
   payroll: { payroll: workforce.payroll, settings: "/payroll/settings" },
 } as const;

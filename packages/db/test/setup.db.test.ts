@@ -60,6 +60,7 @@ import {
   fromDbDate,
   toDbDate,
   getCompany,
+  loadHandoverFacts,
   getSettingsSummary,
   getSetupProgress,
   listFiscalYears,
@@ -110,7 +111,7 @@ function issues(error: unknown): Record<string, string> {
 
 /**
  * The whole setup on an empty book, in order (one test depends on the previous ones):
- * 1 事業所 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了.
+ * 1 会社情報 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了.
  */
 describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
   let prisma: PrismaClient;
@@ -219,6 +220,7 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
           await updateFixedAsset(tx, a.id, { carriedAccumulated: "440000" }, { actor });
           const mismatch = await loadAssetReconciliation(tx);
           expect(mismatch?.matched).toBe(false);
+          expect((await loadHandoverFacts(tx, { payroll: false }))?.assets.difference).toBe(10000n);
           expect(mismatch?.rows.find((row) => row.code === "1590")?.difference).toBe(10000n);
           await updateFixedAsset(tx, a.id, { carriedAccumulated: "450000" }, { actor });
           const ledger = await loadFixedAssetLedger(tx, year.id);
@@ -956,7 +958,15 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     const representative = "代表取締役 架空 花子";
     await prisma.company.update({ where: { id: company.id }, data: { invoiceSealImage: seal } });
     try {
-      const renamed = await updateCompany(prisma, { ...COMPANY, representative }, { actor });
+      const before = await prisma.auditLog.count({ where: { entityId: company.id } });
+      const renamed = await updateCompany(
+        prisma,
+        { ...COMPANY, representative },
+        { actor },
+        { buildingName: "架空ビル" },
+      );
+      expect(renamed.invoiceBuildingName).toBe("架空ビル");
+      expect(await prisma.auditLog.count({ where: { entityId: company.id } })).toBe(before + 1);
       expect(renamed.representative).toBe(representative);
       const log = await prisma.auditLog.findFirstOrThrow({
         where: {
@@ -967,8 +977,12 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       });
       expect(log.before).not.toHaveProperty("invoiceSealImage");
       expect(log.after).not.toHaveProperty("invoiceSealImage");
+      expect(log.after).toMatchObject({ invoiceBuildingName: "架空ビル" });
     } finally {
-      await prisma.company.update({ where: { id: company.id }, data: { invoiceSealImage: null } });
+      await prisma.company.update({
+        where: { id: company.id },
+        data: { invoiceSealImage: null, invoiceBuildingName: company.invoiceBuildingName },
+      });
     }
   });
 

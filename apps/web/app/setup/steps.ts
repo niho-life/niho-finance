@@ -9,7 +9,7 @@ export function wizardSteps(): readonly { step: WizardStep; slug: string; label:
   const books = features.find((feature) => feature.bookSetup)?.bookSetup;
   const steps = setup?.steps ?? [];
   return [
-    { step: "company", slug: "company", label: "事業所" },
+    { step: "company", slug: "company", label: "会社情報" },
     ...steps.flatMap((item) =>
       books && item.step === "fiscal_year" ? [item, books.accounts] : [item],
     ),

@@ -17,7 +17,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
-import { defaultEntryDate } from "../entries/_components/entry-date";
+import { defaultEntryDateWithReason, entryDateHelp } from "../entries/_components/entry-date";
 import { addDays } from "@niho-finance/ledger";
 import { newSaleReceiptHref, receiptDetailHref } from "../sales/receipt-links";
 import { CancelManualTradeButton, ManualTradeSettlementForm } from "./controls";
@@ -116,7 +116,11 @@ export async function ManualTradePage({
           .filter((deposit) => deposit.remaining === item.balance)
           .slice(0, 3)
       : [];
-  const paymentDate = defaultEntryDate(today < earliest ? earliest : today, options.fiscalYears);
+  const initialDate = defaultEntryDateWithReason(
+    today < earliest ? earliest : today,
+    options.fiscalYears,
+  );
+  const paymentDate = initialDate.date < entryDate ? entryDate : initialDate.date;
   const settlementForm = (
     <ManualTradeSettlementForm
       key={item.balance.toString()}
@@ -129,7 +133,8 @@ export async function ManualTradePage({
             (wallet.accountKind === "asset" || (!incoming && wallet.accountKind === "liability")),
         )
         .map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) }))}
-      date={paymentDate < entryDate ? entryDate : paymentDate}
+      date={paymentDate}
+      dateHelp={today >= earliest ? entryDateHelp(initialDate, paymentDate) : undefined}
       earliest={entryDate}
       amount={formatYenDisplay(item.balance)}
     />

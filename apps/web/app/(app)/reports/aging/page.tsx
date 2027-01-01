@@ -107,12 +107,15 @@ export default async function AgingPage({ searchParams }: PageProps<"/reports/ag
                 key={row.entryId}
               >
                 <div>
-                  <Link className="font-medium underline" href={row.href}>
+                  <Link className="hit-target inline-block font-medium underline" href={row.href}>
                     {row.title}
                   </Link>
                   <div className="text-muted">
                     期日 {formatDate(row.dueDate)} ·{" "}
-                    <Link className="underline" href={ledger(row.accountId, selected.id)}>
+                    <Link
+                      className="hit-target inline-block underline"
+                      href={ledger(row.accountId, selected.id)}
+                    >
                       補助元帳
                     </Link>
                   </div>
@@ -123,7 +126,7 @@ export default async function AgingPage({ searchParams }: PageProps<"/reports/ag
             {selected.unknown ? (
               <li className="flex justify-between gap-3 px-3 py-2 text-sm">
                 <Link
-                  className="underline"
+                  className="hit-target inline-block underline"
                   href={agingHref(side, asOf, selected.id ?? "none", true)}
                 >
                   期日の分からない残高の内訳を開く
@@ -145,12 +148,15 @@ export default async function AgingPage({ searchParams }: PageProps<"/reports/ag
                     <li key={item.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
                       <span>{formatDate(item.date)}</span>
                       <Link
-                        className="mr-auto underline"
+                        className="hit-target mr-auto underline"
                         href={item.href ?? `/entries/${item.entryId}`}
                       >
                         {item.description}
                       </Link>
-                      <Link className="underline" href={ledger(item.accountId, row.id)}>
+                      <Link
+                        className="hit-target inline-block underline"
+                        href={ledger(item.accountId, row.id)}
+                      >
                         補助元帳
                       </Link>
                       <Amount amount={item.amount} />
@@ -163,7 +169,7 @@ export default async function AgingPage({ searchParams }: PageProps<"/reports/ag
               {report.accounts.map(({ id, name }) => (
                 <Link
                   key={id}
-                  className="underline"
+                  className="hit-target inline-block underline"
                   href={reportHref(
                     "ledger",
                     { ...period, from: period.fiscalYear.startDate },
@@ -201,7 +207,7 @@ export default async function AgingPage({ searchParams }: PageProps<"/reports/ag
                     scope="row"
                     className="sticky left-0 bg-surface px-3 py-2 text-left font-medium"
                   >
-                    <Link className="underline" href={details(row)}>
+                    <Link className="hit-target inline-block underline" href={details(row)}>
                       {row.name}
                     </Link>
                   </th>
@@ -220,7 +226,10 @@ export default async function AgingPage({ searchParams }: PageProps<"/reports/ag
               <tfoot>
                 <tr className="border-t border-border">
                   <th className="px-3 py-2 text-left" colSpan={8}>
-                    <Link className="underline" href={agingHref(side, asOf, undefined, true)}>
+                    <Link
+                      className="hit-target inline-block underline"
+                      href={agingHref(side, asOf, undefined, true)}
+                    >
                       期日の分からない残高の内訳を開く
                     </Link>
                   </th>

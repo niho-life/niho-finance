@@ -1,4 +1,9 @@
-import { getCompanyFeatures, getPrismaClient, type PrismaClient } from "@niho-finance/db";
+import {
+  countOpenFeatureWork,
+  getCompanyFeatures,
+  getPrismaClient,
+  type PrismaClient,
+} from "@niho-finance/db";
 import { connection } from "next/server";
 import { cache } from "react";
 
@@ -12,3 +17,11 @@ export async function db(): Promise<PrismaClient> {
 }
 
 export const loadCompanyFeatures = cache(async () => getCompanyFeatures(await db()));
+
+export const loadNavigationFeatures = cache(async () => {
+  const flags = await loadCompanyFeatures();
+  if (flags.books || flags.payables || flags.expenseRequests)
+    return { ...flags, openPayments: false };
+  const open = await countOpenFeatureWork(await db());
+  return { ...flags, openPayments: open.payables > 0 || open.expenseRequests > 0 };
+});

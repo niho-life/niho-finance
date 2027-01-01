@@ -42,7 +42,7 @@ export function IntegrationList({
   return (
     <>
       <PageHeader
-        title="連携"
+        title="外部連携"
         back={{ href: "/settings", label: "設定" }}
         actions={rows.length > 0 ? register : null}
       />

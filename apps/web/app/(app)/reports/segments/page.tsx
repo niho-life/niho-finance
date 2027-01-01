@@ -123,15 +123,15 @@ export default async function SegmentsPage({ searchParams }: PageProps<"/reports
                   >
                     <span
                       role="rowheader"
-                      className={`min-w-0 truncate ${stickyCell({ indent: row.kind === "account" ? 1 : 0 })}`}
+                      className={`min-w-0 ${stickyCell({ indent: row.kind === "account" ? 1 : 0 })}`}
                     >
                       {row.accountId ? (
                         <Link
                           href={reportHref("ledger", companyPeriod, { account: row.accountId })}
-                          className="underline-offset-4 hover:underline"
+                          className="hit-target block underline-offset-4 hover:underline"
                           prefetch={false}
                         >
-                          {row.label}
+                          <span className="block truncate">{row.label}</span>
                         </Link>
                       ) : (
                         row.label

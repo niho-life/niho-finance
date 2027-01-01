@@ -70,14 +70,14 @@ export default async function SettingsPage() {
     ...(visible.externalApi
       ? [
           {
-            label: "連携",
+            label: "外部連携",
             href: visible.externalApi,
             summary: integrationCount > 0 ? `利用中 ${integrationCount} 件` : "未登録",
           },
         ]
       : []),
     {
-      label: "会社の情報",
+      label: "会社情報",
       href: "/settings/company",
       summary: companyName === undefined ? "名前・住所" : "名前・住所・登録番号",
     },
@@ -95,7 +95,7 @@ export default async function SettingsPage() {
       label: "書き出しとバックアップ",
       href: "/settings/export",
       summary: features.books
-        ? "freee・弥生"
+        ? "仕訳・証憑・バックアップ"
         : declarations.some((feature) => feature.ExportSettings)
           ? "証憑一式・全データ"
           : "全データ",
@@ -110,7 +110,7 @@ export default async function SettingsPage() {
   const base = (...labels: string[]) =>
     labels.flatMap((label) => sections.filter((section) => section.label === label));
   const groups = [
-    { label: "会社と会計", sections: [...base("使う機能", "会社の情報"), ...rows("company")] },
+    { label: "会社と会計", sections: [...base("使う機能", "会社情報"), ...rows("company")] },
     { label: "取引先と支払", sections: [...rows("partners"), ...rows("payments")] },
     {
       label: "人と権限",
@@ -124,7 +124,7 @@ export default async function SettingsPage() {
     {
       label: "記録と連携",
       sections: [
-        ...base("チャットへの通知", "連携", "監査ログ"),
+        ...base("チャットへの通知", "外部連携", "監査ログ"),
         ...(installed.some((feature) => feature.key === "books") ? [] : base("会社専用の部分")),
         ...rows("records"),
         ...base("書き出しとバックアップ"),

@@ -35,7 +35,7 @@ export async function ReportsFrame({
   period: ReportPeriod;
   /** Tab parameters the condition form keeps (総勘定元帳's account and sub-account). */
   hidden?: ExtraParams;
-  /** Tab parameters that are form controls, kept by the 今月 / 今期 / 任意 links (仕訳帳's state). */
+  /** Tab parameters that are form controls, kept by the 今月 / 前月 / 今期 / 任意 links (仕訳帳's state). */
   linkParams?: ExtraParams;
   controls?: ReactNode;
   /** Tab parameters of the CSV / PDF links. */

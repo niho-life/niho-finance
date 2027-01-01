@@ -88,7 +88,8 @@ function IssueList({
     <ul className="divide-y divide-border rounded-card border border-border bg-surface">
       {issues.map((issue, index) => {
         const link = issueLink(issue.kind, fyNo);
-        const linkClass = "shrink-0 text-[13px] font-bold text-primary-ink hover:underline";
+        const linkClass =
+          "hit-target inline-block shrink-0 text-[13px] font-bold text-primary-ink hover:underline";
         return (
           <li
             key={`${issue.kind}-${index}`}
@@ -498,7 +499,7 @@ export default async function StatementsPage({ searchParams }: PageProps<"/closi
               </summary>
               <Link
                 href="/settings/accounts"
-                className="my-2 inline-block text-sm font-bold underline underline-offset-4"
+                className="hit-target my-2 inline-block text-sm font-bold underline underline-offset-4"
               >
                 勘定科目の設定
               </Link>

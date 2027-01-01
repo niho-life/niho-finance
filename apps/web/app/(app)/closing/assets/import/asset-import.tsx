@@ -9,7 +9,7 @@ import { importFixedAssetsAction, previewFixedAssetImportAction } from "../../ac
 
 type Preview = { line: number; cells: string[]; error: string; duplicate: boolean };
 
-export function AssetImport({ header }: { header: string[] }) {
+export function AssetImport({ header, returnHref }: { returnHref: string; header: string[] }) {
   const router = useRouter();
   const toast = useToast();
   const [text, setText] = useState("");
@@ -37,7 +37,7 @@ export function AssetImport({ header }: { header: string[] }) {
       const result = await importFixedAssetsAction(text);
       if (!result.ok) return setError(result.error);
       toast(`${result.data} 件の資産を登録しました`);
-      router.push("/closing/assets");
+      router.push(returnHref);
     });
   }
   return (

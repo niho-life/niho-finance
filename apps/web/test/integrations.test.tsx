@@ -44,7 +44,7 @@ const RESOURCES: typeof Resources = [
   },
 ];
 
-describe("設定 › 連携", () => {
+describe("設定 › 外部連携", () => {
   let host: HTMLDivElement;
   let root: Root;
 

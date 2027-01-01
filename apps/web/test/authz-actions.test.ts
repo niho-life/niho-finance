@@ -242,7 +242,7 @@ describe("経理 (accountant)", () => {
     for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
   });
 
-  it("refuses every action of 設定 › 連携 and its pages", async () => {
+  it("refuses every action of 設定 › 外部連携 and its pages", async () => {
     const { default: ListPage } = await import("@/app/(app)/settings/integrations/page");
     const { default: DetailPage } = await import("@/app/(app)/settings/integrations/[id]/page");
     const actions = await import("@/app/(app)/settings/integrations/actions");

@@ -89,6 +89,22 @@
 }
 
 @layer components {
+  /* Extend the hit area without changing the line box or clipping it to the text. */
+  .hit-target,
+  details > summary {
+    position: relative;
+  }
+  .hit-target::after,
+  details > summary::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 100%;
+    min-height: 24px;
+  }
+
   /* Numbers: tabular figures, right-aligned in tables (05-ui-ux §3). */
   .num {
     font-variant-numeric: tabular-nums;

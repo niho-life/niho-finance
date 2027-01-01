@@ -80,7 +80,7 @@ function FinancialStatementTable({
                     <Link
                       href={ledgerHref(line.accountId, line.subAccountId)}
                       prefetch={false}
-                      className="underline-offset-4 hover:underline"
+                      className="hit-target inline-block underline-offset-4 hover:underline"
                     >
                       {line.label}
                     </Link>
