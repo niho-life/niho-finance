@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AuditEntry, Db } from "./audit";
 import { newId } from "./ids";
-import type { Prisma } from "./prisma";
+import type { ChangeEvent, Prisma } from "./prisma";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 const readScopes = {
@@ -10,16 +10,18 @@ const readScopes = {
   invoice: "invoices:read",
 } as const;
 
-type ChangeName =
-  | "partner.created"
-  | "partner.updated"
-  | "entry.posted"
-  | "entry.voided"
-  | "invoice.issued"
-  | "invoice.voided"
-  | "invoice.payment_recorded"
-  | "invoice.paid"
-  | "invoice.payment_cancelled";
+export const webhookNames = [
+  "partner.created",
+  "partner.updated",
+  "entry.posted",
+  "entry.voided",
+  "invoice.issued",
+  "invoice.voided",
+  "invoice.payment_recorded",
+  "invoice.paid",
+  "invoice.payment_cancelled",
+] as const;
+type ChangeName = (typeof webhookNames)[number];
 
 interface Change {
   name: ChangeName;
@@ -168,7 +170,7 @@ export async function writeAuditWithChanges(
 }
 
 /** Acquire before taking the snapshot of unnumbered rows. Waiting readers need a fresh snapshot. */
-async function numberChanges(tx: Tx) {
+export async function numberChanges(tx: Tx) {
   await lockSettings(tx, "changes");
   await tx.$executeRaw`
     UPDATE change_event AS event SET position = numbered.position
@@ -225,11 +227,23 @@ export async function readChanges(
   });
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit);
-  const visible = page.filter(
-    (row) =>
-      scopes.includes(readScopes[row.entity as keyof typeof readScopes]) &&
-      (!row.restricted || scopes.includes("payroll:read")),
+  const visible = page.filter((row) => canReadChange(row, scopes));
+  const data = await changeData(tx, integrationId, visible);
+  return { data, next: encode(generation, page.at(-1)?.position ?? latest), hasMore };
+}
+
+export function canReadChange(row: { entity: string; restricted: boolean }, scopes: string[]) {
+  return (
+    scopes.includes(readScopes[row.entity as keyof typeof readScopes]) &&
+    (!row.restricted || scopes.includes("payroll:read"))
   );
+}
+
+export async function changeData(
+  tx: Tx,
+  integrationId: string,
+  visible: Pick<ChangeEvent, "id" | "name" | "entity" | "entityId" | "relatedId" | "createdAt">[],
+) {
   const partners = visible.filter((row) => row.entity === "partner").map((row) => row.entityId);
   const aliases = partners.length
     ? await tx.partner.findMany({
@@ -258,25 +272,51 @@ export async function readChanges(
     const target = `partner:${alias.mergedIntoId}`;
     if (number && !numbers.has(target)) numbers.set(target, number);
   }
-  return {
-    data: visible.map(({ id, name, entity, entityId, relatedId, createdAt }) => ({
-      id,
-      name,
-      entity,
-      entityId,
-      relatedId,
-      externalId: numbers.get(`${entity}:${entityId}`) ?? null,
-      occurredAt: createdAt.toISOString(),
-    })),
-    next: encode(generation, page.at(-1)?.position ?? latest),
-    hasMore,
-  };
+  return visible.map(({ id, name, entity, entityId, relatedId, createdAt }) => ({
+    id,
+    name,
+    entity,
+    entityId,
+    relatedId,
+    externalId: numbers.get(`${entity}:${entityId}`) ?? null,
+    occurredAt: createdAt.toISOString(),
+  }));
+}
+
+/** Called under the numbering lock, including immediately before retention. */
+export async function copyChanges(tx: Tx) {
+  return tx.$executeRaw`
+    WITH targets AS MATERIALIZED (
+      SELECT e.integration_id, e.position, e.names, i.scopes
+      FROM webhook_endpoint e JOIN integration i ON i.id = e.integration_id
+      WHERE e.enabled AND i.is_active AND EXISTS (SELECT 1 FROM company WHERE external_api_enabled)
+      FOR UPDATE OF e
+    ), copied AS (
+      INSERT INTO webhook_delivery (id, endpoint_id, change_id, position, name, entity,
+        entity_id, related_id, restricted, occurred_at)
+      SELECT gen_random_uuid()::text, t.integration_id, c.id, c.position, c.name, c.entity,
+        c.entity_id, c.related_id, c.restricted, c.created_at
+      FROM targets t JOIN change_event c ON c.position > t.position
+      WHERE (cardinality(t.names) = 0 OR c.name = ANY(t.names))
+        AND (CASE c.entity WHEN 'partner' THEN ${readScopes.partner}
+          WHEN 'journal_entry' THEN ${readScopes.journal_entry}
+          WHEN 'invoice' THEN ${readScopes.invoice} END) = ANY(t.scopes)
+        AND (NOT c.restricted OR 'payroll:read' = ANY(t.scopes))
+      ORDER BY c.position
+      ON CONFLICT (endpoint_id, change_id) DO NOTHING
+    )
+    UPDATE webhook_endpoint e SET position = last.position
+    FROM (SELECT t.integration_id, max(c.position) AS position FROM targets t
+          JOIN change_event c ON c.position > t.position GROUP BY t.integration_id) last
+    WHERE e.integration_id = last.integration_id
+  `;
 }
 
 export async function eraseChanges(db: Db, now: Date) {
   const cutoff = new Date(now.getTime() - 30 * 86_400_000);
   return runInTransaction(db, async (tx) => {
     await numberChanges(tx);
+    await copyChanges(tx);
     const [result] = await tx.$queryRaw<{ count: number }[]>`
       WITH removed AS (
         DELETE FROM change_event WHERE created_at < ${cutoff} AND position IS NOT NULL

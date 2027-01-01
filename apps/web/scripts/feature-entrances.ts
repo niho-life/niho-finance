@@ -96,7 +96,7 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
   // 月次確認の中の操作で、専用の URL はない。
   monthlyAdjustments: {},
   // integration-responses は切でも保存期限を過ぎた応答を消去する。
-  externalApi: { settings: "/settings/integrations", jobs: ["integration-responses"] },
+  externalApi: { settings: "/settings/integrations", jobs: ["integration-responses", "webhooks"] },
 };
 
 export function entranceUrls({
