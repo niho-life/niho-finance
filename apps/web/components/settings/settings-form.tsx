@@ -111,6 +111,8 @@ export function useSettingsForm<T>(
       ref,
       onSubmit: form.onSubmit,
       onChange: () => setVersion((v) => v + 1),
+      // Adding or deleting a row changes the fields without a change event.
+      onClick: () => setVersion((v) => v + 1),
     },
   };
 }

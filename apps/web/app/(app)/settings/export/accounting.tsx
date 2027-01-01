@@ -101,18 +101,22 @@ export async function AccountingExportSettings({ searchParams }: PageProps<"/set
               受け渡しパッケージを開く
             </ButtonLink>
           </Section>
-          <Section
-            id="export-statements"
-            format="PDF / CSV / HTML / ZIP"
-            title="決算書と申告用データ"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <ButtonLink href="/closing/statements" variant="secondary">
-                決算書を開く
-              </ButtonLink>
-              <ButtonLink href="/closing/statements/consumption-tax">消費税の集計を開く</ButtonLink>
-            </div>
-          </Section>
+          {!viewer && (
+            <Section
+              id="export-statements"
+              format="PDF / CSV / HTML / ZIP"
+              title="決算書と申告用データ"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <ButtonLink href="/closing/statements" variant="secondary">
+                  決算書を開く
+                </ButtonLink>
+                <ButtonLink href="/closing/statements/consumption-tax">
+                  消費税の集計を開く
+                </ButtonLink>
+              </div>
+            </Section>
+          )}
         </>
       )}
       {!viewer && (

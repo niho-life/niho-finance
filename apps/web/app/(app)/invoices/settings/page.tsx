@@ -58,7 +58,7 @@ export default async function InvoiceSettingsPage() {
               </h2>
               <Link
                 href="/settings/company"
-                className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
+                className="hit-target inline-block text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
               >
                 設定 › 会社情報 で変更
               </Link>

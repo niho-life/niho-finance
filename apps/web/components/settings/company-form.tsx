@@ -81,6 +81,7 @@ export function CompanyForm({
       noValidate
       className="flex flex-col gap-5"
     >
+      <input type="hidden" name="shown" value={JSON.stringify({ ...initial, buildingName })} />
       <div className="grid gap-4 md:grid-cols-2">
         <FormField label="商号" htmlFor={field("name")} required error={fieldError("name")}>
           <Input

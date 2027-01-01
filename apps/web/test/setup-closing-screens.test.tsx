@@ -266,12 +266,7 @@ it("書き出しの順と毎日の控えを確認し、閲覧には許可され�
   expect(host.querySelectorAll("button.bg-primary")).toHaveLength(1);
   expect(host.textContent).not.toContain("書き出せるもの");
   state.viewer = true;
-  expect(await screen()).toEqual([
-    "export-journal",
-    "export-package",
-    "export-statements",
-    "export-beancount",
-  ]);
+  expect(await screen()).toEqual(["export-journal", "export-package", "export-beancount"]);
 });
 
 it("会計期間の締め日から対象の期を開き、月末当日も警告する", async () => {

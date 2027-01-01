@@ -386,7 +386,14 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                     {label}を作る
                   </ButtonLink>
                 ) : narrow ? (
-                  <ButtonLink href={salesHref({ type, queue })} size="sm">
+                  <ButtonLink
+                    href={salesHref({
+                      type,
+                      queue,
+                      ...(salesQueueUsesPeriod(queue) && { period: "all" }),
+                    })}
+                    size="sm"
+                  >
                     絞り込みを外す
                   </ButtonLink>
                 ) : null

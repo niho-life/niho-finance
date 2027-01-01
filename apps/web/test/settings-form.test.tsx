@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import userEvent from "@testing-library/user-event";
 import { it, expect, vi } from "vitest";
@@ -43,6 +43,41 @@ it("saves only the changed section and keeps the other section dirty", async () 
     expect(first?.disabled).toBe(true);
     expect(second?.disabled).toBe(false);
     expect(subject?.value).toBe("初期値変更");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+function Rows() {
+  const [rows, setRows] = useState(["架空 太郎"]);
+  const form = useSettingsForm(() => Promise.resolve({ ok: true, data: null } as const), {
+    onSuccess: () => {},
+  });
+  return (
+    <form {...form.props}>
+      {rows.map((row) => (
+        <input key={row} name="row" defaultValue={row} />
+      ))}
+      <button type="button" onClick={() => setRows([])}>
+        行を削除
+      </button>
+      <button disabled={!form.dirty}>保存</button>
+    </form>
+  );
+}
+
+it("行を削除しただけでも保存できる", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<Rows />));
+    const [remove, save] = host.querySelectorAll("button");
+    expect(save?.disabled).toBe(true);
+    await userEvent.setup().click(remove!);
+    expect(save?.disabled).toBe(false);
   } finally {
     act(() => root.unmount());
     host.remove();
