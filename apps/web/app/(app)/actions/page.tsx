@@ -204,7 +204,8 @@ export default async function ActionsPage({ searchParams }: PageProps<"/actions"
       <Details
         completeCalendarItem={completeCalendarItem}
         reopenCalendarItem={reopenCalendarItem}
-        key={actionHref({ ...query, page })}
+        // The address, not the page shown: finishing the last row of a page must keep its undo.
+        key={actionHref(query)}
         rows={rows}
         viewer={viewer}
         books={books}
