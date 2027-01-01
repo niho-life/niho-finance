@@ -1,6 +1,7 @@
 import { formatYen, parseYenInput, type FeeWithholdingKind } from "@niho-finance/ledger";
 
 export type FeeDraft = {
+  edited?: boolean;
   kind: FeeWithholdingKind | "unknown" | "none";
   baseAmount: string;
   invoiceTax: string;

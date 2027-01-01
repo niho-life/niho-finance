@@ -28,6 +28,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { DocTypeSwitch } from "../_components/doc-type-switch";
+import { suggestedDueDate } from "../_lib/suggested-due-date";
 import { InvoiceForm } from "../_components/invoice-form";
 import { detailHref, documentName, listContext, listHref } from "../_components/list-query";
 
@@ -166,7 +167,11 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       ...source.values,
       issueDate: today,
       revenueDate: reissue ? source.values.revenueDate : "",
-      dueDate: defaultDueDate(source.docType, today) ?? "",
+      dueDate: suggestedDueDate(
+        source.docType,
+        today,
+        reissue ? (source.values.revenueDate ?? today) : today,
+      ),
       sourceInvoiceId: "",
       note,
     };

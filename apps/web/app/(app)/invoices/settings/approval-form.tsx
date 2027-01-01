@@ -3,7 +3,7 @@
 import type { DocumentPresetType } from "@niho-finance/db";
 import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
 import { useState } from "react";
-import { useFormSubmit } from "@/components/settings/inline";
+import { useSettingsForm } from "@/components/settings/settings-form";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { saveDocumentApprovalSettingsAction } from "../actions";
@@ -26,8 +26,7 @@ export function DocumentApprovalSettings({
 }) {
   const toast = useToast();
   const [enabled, setEnabled] = useState(selected.length > 0);
-  const form = useFormSubmit(saveDocumentApprovalSettingsAction, {
-    reset: false,
+  const form = useSettingsForm(saveDocumentApprovalSettingsAction, {
     onSuccess: () => toast("発行の承認設定を保存しました"),
   });
 
@@ -39,7 +38,7 @@ export function DocumentApprovalSettings({
       <h2 id="issue-approval-settings" className="mb-3 font-bold">
         発行の承認
       </h2>
-      <form onSubmit={form.onSubmit} className="space-y-3">
+      <form {...form.props} className="space-y-3">
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -80,8 +79,8 @@ export function DocumentApprovalSettings({
             {form.error.error}
           </p>
         ) : null}
-        <Button type="submit" variant="primary" disabled={form.pending}>
-          保存する
+        <Button type="submit" variant="secondary" disabled={form.pending || !form.dirty}>
+          保存
         </Button>
       </form>
     </section>

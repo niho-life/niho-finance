@@ -238,6 +238,7 @@ export type WalletUpdateInput = z.input<typeof walletUpdateSchema>;
 // ---------------------------------------------------------------------------
 
 export const partnerCreateSchema = z.object({
+  isIndividual: z.boolean().nullish(),
   name: requiredText("名前", 200),
   nameKana: optionalText("カナ", 200),
   kind: enumField("区分", PARTNER_KINDS),
@@ -249,6 +250,7 @@ export const partnerCreateSchema = z.object({
 export type PartnerCreateInput = z.input<typeof partnerCreateSchema>;
 
 export const partnerUpdateSchema = z.object({
+  isIndividual: z.boolean().nullish(),
   id: idField("取引先"),
   name: requiredText("名前", 200).optional(),
   nameKana: optionalText("カナ", 200).optional(),

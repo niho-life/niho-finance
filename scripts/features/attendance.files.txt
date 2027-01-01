@@ -522,6 +522,7 @@ packages/db/prisma/migrations/20270101120000_559_own_value/migration.sql
 packages/db/prisma/migrations/20270102090000_603_customers/migration.sql
 packages/db/prisma/migrations/20270102100000_612_deal_profit/migration.sql
 packages/db/prisma/migrations/20270102110000_613_hours/migration.sql
+packages/db/prisma/migrations/20270102120000_609_contract_document_later/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts

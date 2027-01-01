@@ -274,7 +274,7 @@ function MailButton({
           dialog.show();
         }}
       >
-        {model.remind ? "催促のメールを送る" : sent ? "メールで再送" : "メールで送る"}
+        {model.remind ? "催促のメールを送る" : sent ? "メールで再送" : "メールで送付"}
       </Button>
       <ConfirmDialog
         open={dialog.open}

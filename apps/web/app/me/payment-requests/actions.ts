@@ -60,7 +60,18 @@ export async function savePaymentRequestAction(id: string, submit: boolean, form
     await savePaymentRequest(
       getPrismaClient(),
       parseId(id),
-      { partnerId, invoiceNumber, invoiceDate, dueDate, amount, description },
+      {
+        partnerId,
+        invoiceNumber,
+        invoiceDate,
+        dueDate,
+        amount,
+        description,
+        partnerName: form.get("partnerName"),
+        isIndividual: form.get("isIndividual")
+          ? form.get("isIndividual") === "individual"
+          : undefined,
+      },
       await selfServiceIdentity(),
       submit === true,
     );
@@ -69,7 +80,12 @@ export async function savePaymentRequestAction(id: string, submit: boolean, form
   });
 }
 
-export async function decidePaymentRequestAction(id: string, command: string, reason: string) {
+export async function decidePaymentRequestAction(
+  id: string,
+  command: string,
+  reason: string,
+  choice?: { partnerId?: string; isIndividual?: boolean },
+) {
   const denied = await authorizeAction("employee");
   if (denied) return denied;
   return attempt(async () => {
@@ -79,6 +95,7 @@ export async function decidePaymentRequestAction(id: string, command: string, re
       command,
       reason,
       await selfServiceIdentity(),
+      choice,
     );
     revalidatePath("/", "layout");
     return null;

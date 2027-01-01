@@ -122,7 +122,7 @@ async function readJournals(db: Db, seeds: string[]) {
         next.add(id);
       }
     };
-    const [nodes, lines, links] = await Promise.all([
+    const [nodes, schedules, links] = await Promise.all([
       db.journalEntry.findMany({
         where: { id: { in: frontier }, sourceKind: { not: "payroll" } },
         select: {
@@ -133,15 +133,19 @@ async function readJournals(db: Db, seeds: string[]) {
           sourceId: true,
         },
       }),
-      db.journalLine.findMany({
+      // 毎月の計上からも元の予定へ戻る。年度末の振替は複数の予定を 1 本にまとめるので、つながりに使わない。
+      db.expenseSchedule.findMany({
         where: {
-          journalEntryId: { in: frontier },
-          OR: [{ expenseSchedule: { isNot: null } }, { originalSchedule: { isNot: null } }],
+          OR: [
+            { paymentLine: { journalEntryId: { in: frontier } } },
+            { originalLine: { journalEntryId: { in: frontier } } },
+            { postings: { some: { journalEntryId: { in: frontier }, kind: { not: "transfer" } } } },
+          ],
         },
         select: {
-          journalEntryId: true,
-          expenseSchedule: { select: { id: true } },
-          originalSchedule: { select: { id: true } },
+          paymentLine: { select: { journalEntryId: true } },
+          originalLine: { select: { journalEntryId: true } },
+          postings: { where: { kind: { not: "transfer" } }, select: { journalEntryId: true } },
         },
       }),
       db.documentLink.findMany({
@@ -158,10 +162,7 @@ async function readJournals(db: Db, seeds: string[]) {
       if (source?.purpose === "accrual_reversal") add(source.originalEntryId);
     }
     const documentIds = [...new Set(links.map((l) => l.documentId))];
-    const scheduleIds = lines.flatMap((l) =>
-      [l.expenseSchedule, l.originalSchedule].flatMap((s) => (s ? [s.id] : [])),
-    );
-    const [related, postings, documents, registrations] = await Promise.all([
+    const [related, documents, registrations] = await Promise.all([
       db.journalEntry.findMany({
         where: {
           sourceKind: { not: "payroll" },
@@ -174,10 +175,6 @@ async function readJournals(db: Db, seeds: string[]) {
         },
         select: { id: true },
       }),
-      db.expenseSchedulePosting.findMany({
-        where: { scheduleId: { in: scheduleIds } },
-        select: { scheduleId: true, journalEntryId: true },
-      }),
       db.document.findMany({
         where: { id: { in: documentIds } },
         select: { id: true, payableEntryId: true },
@@ -188,14 +185,12 @@ async function readJournals(db: Db, seeds: string[]) {
       }),
     ]);
     for (const r of related) add(r.id);
-    const bySchedule = groupBy(postings, (p) => p.scheduleId);
-    for (const line of lines) {
-      for (const schedule of [line.expenseSchedule, line.originalSchedule]) {
-        if (!schedule) continue;
-        const group = (bySchedule.get(schedule.id) ?? []).map((p) => p.journalEntryId);
-        group.forEach(add);
-        connections.push([line.journalEntryId, ...group]);
-      }
+    for (const { paymentLine, originalLine, postings } of schedules) {
+      const group = [paymentLine, ...(originalLine ? [originalLine] : []), ...postings].map(
+        (l) => l.journalEntryId,
+      );
+      group.forEach(add);
+      connections.push(group);
     }
     // payable.register の entityId は書類 ID、after.entryId は計上 ID。証憑の添付先は使わない。
     const payable = documents.flatMap((d) =>
@@ -741,7 +736,11 @@ export function searchDealTargets(
           continue;
         rows.push(targetView(t, dealId, data.exempt));
       }
-    const excluded = new Set(data.entries.map((e) => e.id));
+    const excluded = new Set(
+      [...data.targets.values()]
+        .filter((t) => t.kind === "journal" && (t.marks.length > 0 || t.blocked))
+        .flatMap((t) => t.entries.map((e) => e.id)),
+    );
     const where: Prisma.JournalEntryWhereInput = {
       status: "posted",
       reversalOfId: null,

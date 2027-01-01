@@ -355,6 +355,7 @@ export {
   createQuoteRevisionDraft,
   discardInvoiceDraft,
   getInvoiceDetail,
+  lastPartnerMail,
   getInvoiceSettings,
   loadBillingSettings,
   updateBillingSettings,
@@ -1368,6 +1369,7 @@ export {
 } from "./expense-items";
 
 export * from "./service-contracts";
+export { recentFeeKinds } from "./payable-withholding";
 export * from "./service-contract-receipts";
 export {
   getDefaultExpenseApprover,
@@ -1401,6 +1403,7 @@ export {
   attachPaymentRequestInvoice,
   getPaymentRequest,
   listPaymentRequests,
+  paymentRequestPartners,
   savePaymentRequest,
   transitionPaymentRequest,
 } from "./payment-requests";

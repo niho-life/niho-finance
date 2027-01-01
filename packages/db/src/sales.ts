@@ -40,6 +40,7 @@ interface SalesRowFields {
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   amount: bigint;
+  total?: bigint;
   queue: Exclude<SalesQueue, "all"> | null;
   status: InvoiceStatus;
   sentAt: Date | null;
@@ -246,6 +247,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       partnerId: invoice.partnerId,
       issueDate: fromDbDate(invoice.issueDate),
       dueDate,
+      total: invoice.total,
       amount:
         queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
       status: invoice.status,
@@ -310,6 +312,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       partnerId: trade.partnerId,
       issueDate,
       dueDate,
+      total: trade.amount,
       amount: active && trade.balance > 0n ? trade.balance : trade.amount,
       status: active ? (trade.balance === 0n ? "paid" : "issued") : "void",
       sentAt: null,
@@ -368,6 +371,12 @@ export async function listSales(db: Db, filters: SalesFilters) {
     if (b.queue === "overdue" && a.queue !== "overdue") return 1;
     return b.issueDate.localeCompare(a.issueDate) || b.id.localeCompare(a.id);
   });
+  const unpaid = rows.filter((row) => row.queue === "receivable" || row.queue === "overdue");
+  const unpaidAmount = unpaid.reduce((sum, row) => sum + row.amount, 0n);
+  const overdueAmount = unpaid.reduce(
+    (sum, row) => (row.queue === "overdue" ? sum + row.amount : sum),
+    0n,
+  );
   const pageSize = 50;
   const total = selected.length;
   const queueAmount = selected.reduce((sum, row) => sum + row.amount, 0n);
@@ -378,6 +387,8 @@ export async function listSales(db: Db, filters: SalesFilters) {
     counts,
     outstanding,
     queueAmount,
+    unpaidAmount,
+    overdueAmount,
     total,
     page,
     pageCount,

@@ -33,7 +33,7 @@ describe.skipIf(!hasTestDatabase)("fees withheld from payables", () => {
       testPrisma().$transaction(async (db) => {
         const refs = await seededRefs(db);
         const partner = await db.partner.create({
-          data: { id: newId(), name: "架空の制作所", kind: "vendor", isIndividual: true },
+          data: { id: newId(), name: "架空の制作所", kind: "vendor" },
         });
         for (const taxable of [true, false]) {
           const { document } = await registerDocument(
@@ -55,6 +55,7 @@ describe.skipIf(!hasTestDatabase)("fees withheld from payables", () => {
             {
               documentId: document.id,
               partnerId: partner.id,
+              isIndividual: true,
               invoiceDate: "2026-12-01",
               dueDate: "2026-12-20",
               amount: "11000",
@@ -71,7 +72,19 @@ describe.skipIf(!hasTestDatabase)("fees withheld from payables", () => {
             await db.payableWithholding.count({
               where: { registrationEntryId: registered.entry.id },
             }),
-          ).toBe(0);
+          ).toBe(taxable ? 1 : 0);
+          expect(await db.partner.findUniqueOrThrow({ where: { id: partner.id } })).toMatchObject({
+            isIndividual: true,
+          });
+          expect(
+            (await getPayableDetail(db, document.id, { today: "2026-12-20" }))?.withholding,
+          ).toBeNull();
+          if (taxable)
+            expect(
+              await db.payableWithholding.findUniqueOrThrow({
+                where: { registrationEntryId: registered.entry.id },
+              }),
+            ).toMatchObject({ kind: "none" });
           const change = { kind: "creative" as const, baseAmount: "" };
           if (taxable) {
             await updatePayableWithholding(db, document.id, change, options);
