@@ -217,7 +217,7 @@ export function parseJson(text: string): unknown {
   return value;
 }
 
-async function readJsonObject(request: Request, limitMB: number): Promise<object> {
+export async function readJsonObject(request: Request, limitMB: number): Promise<object> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") {
     throw new ApiError("unsupported_media_type", "Content-Type を application/json にしてください");

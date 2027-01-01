@@ -137,8 +137,8 @@ const get = defineOperation({
     };
   },
 });
-export const payrollOperations: OperationGroup = {
+export const payrollOperations = {
   resource: "payroll",
   label: "給与",
   operations: [list, get],
-};
+} as const satisfies OperationGroup;

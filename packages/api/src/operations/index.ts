@@ -12,7 +12,7 @@ import { partnerOperations } from "./partners";
 import { settingsOperations } from "./settings";
 
 /** Every operation there is. The API, its document and the permissions are made from this list. */
-export const OPERATION_GROUPS: readonly OperationGroup[] = [
+const groups = [
   settingsOperations,
   partnerOperations,
   entryOperations,
@@ -24,4 +24,9 @@ export const OPERATION_GROUPS: readonly OperationGroup[] = [
   expensesOperations,
   payrollOperations,
   changeOperations,
-];
+] as const satisfies readonly OperationGroup[];
+export const OPERATION_GROUPS: readonly OperationGroup[] = groups;
+export type DeclaredOperation = Exclude<
+  (typeof groups)[number]["operations"][number],
+  { scope: null }
+>;

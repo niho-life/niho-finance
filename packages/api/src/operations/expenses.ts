@@ -145,8 +145,8 @@ const get = defineOperation({
     };
   },
 });
-export const expensesOperations: OperationGroup = {
+export const expensesOperations = {
   resource: "expenses",
   label: "経費",
   operations: [list, get],
-};
+} as const satisfies OperationGroup;

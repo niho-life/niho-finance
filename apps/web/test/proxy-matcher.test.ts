@@ -23,6 +23,7 @@ describe("proxy config.matcher", () => {
       "/documents",
       "/documents/doc_1",
       "/api/documents/prepare",
+      "/api/own/visits",
       "/settings/export",
       "/settings/export/download",
       "/reports",

@@ -553,8 +553,8 @@ const payment = defineOperation({
     );
   },
 });
-export const invoiceOperations: OperationGroup = {
+export const invoiceOperations = {
   resource: "invoices",
   label: "請求書",
   operations: [list, get, create, update, issue, payment],
-};
+} as const satisfies OperationGroup;
