@@ -6,7 +6,7 @@ import {
 } from "@niho-finance/ledger";
 import {
   csvText,
-  yayoiJournalRows,
+  buildYayoiJournalExport,
   type ReportLine,
   type ReportSource,
 } from "@niho-finance/reports";
@@ -95,7 +95,7 @@ export function exportBook(lines: ReportLine[]) {
       },
     ],
   };
-  return csvText(yayoiJournalRows(book, { from: date, to: date }));
+  return csvText(buildYayoiJournalExport(book, { from: date, to: date }).rows);
 }
 export function yayoi(
   flag = "2000",

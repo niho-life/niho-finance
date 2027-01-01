@@ -23,7 +23,7 @@ names.set("対外仕入", "purchase_out");
 
 /** 返 is a return of the same sale or purchase: it stands on the opposite side. */
 const taxable =
-  /^(課税売上|課税売返|課対仕入|課対仕返|課税仕入)(\(控(?:80|70|50|30|除(?:80|70|50|30)%)\))?([内込外別]?)(軽減|\(軽\))?(10|8)%(\(軽(?:減)?\))?(適格|区分(?:80|70|50|30)%|(?:80|70|50|30)%控除|控除なし)?$/;
+  /^(課税売上|課税売返|課対仕入|課対仕返|課税仕入)(\(控(?:80|70|50|30|除(?:80|70|50|30)%)\))?([内込外別]?)(軽減|\(軽\))?(10|8|1)%(\(軽(?:減)?\))?(適格|区分(?:80|70|50|30)%|(?:80|70|50|30)%控除|控除なし)?$/;
 
 /**
  * The creditable share a name of 経過措置 states: 「区分80%」 (弥生), 「（控80）」 (freee), 「80%控除」 and
@@ -60,23 +60,16 @@ export function parseSourceTaxName(name: string, _side: Side): SourceTax {
   const match = taxable.exec(key);
   if (!match) return { unknown: name };
   const [, category, share, , before, rate, after, invoice] = match;
-  const reduced = Boolean(before || after);
-  if ((rate === "8") !== reduced || (before && after) || (share && invoice))
+  // 8% is 軽減 with its mark only (the old rate has none), and 10% never has one. 1% is food alone.
+  const marked = Boolean(before || after);
+  if ((rate !== "1" && (rate === "8") !== marked) || (before && after) || (share && invoice))
     return { unknown: name };
+  const suffix = rate === "10" ? "10" : rate === "8" ? "8r" : "1r";
   const input = sourceTaxInput(name);
   if (category!.startsWith("課税売")) {
     if (share || (invoice && invoice !== "適格")) return { unknown: name };
-    return { code: reduced ? "sales_8r" : "sales_10", input };
+    return { code: `sales_${suffix}`, input };
   }
   const transitional = Boolean(share) || (invoice !== undefined && invoice !== "適格");
-  return {
-    code: reduced
-      ? transitional
-        ? "purchase_8r_ni"
-        : "purchase_8r"
-      : transitional
-        ? "purchase_10_ni"
-        : "purchase_10",
-    input,
-  };
+  return { code: transitional ? `purchase_${suffix}_ni` : `purchase_${suffix}`, input };
 }

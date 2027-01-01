@@ -13,10 +13,14 @@ export const nationalTax = (base: bigint, rate: TaxRateKey) =>
 export const nationalPart = (gross: bigint, rate: TaxRateKey) =>
   rate === "standard" ? (gross * 78n) / 1_100n : (gross * 624n) / 10_800n;
 
-/** 10% / 8% by the category code (the 1% food rate is not handled, 17 §8.4). */
+/**
+ * 10% / 8% by the category code. `null` for a category without a tax and for 1%（飲食料品）, which
+ * the estimates and the filing do not compute yet: they show no figures for a year that has it.
+ */
 export function taxRateKeyOf(code: string): TaxRateKey | null {
   if (code === "sales_10" || code === "purchase_10" || code === "purchase_10_ni") return "standard";
   if (code === "sales_8r" || code === "purchase_8r" || code === "purchase_8r_ni") return "reduced";
   const purchase = bookOnlyPurchase(code);
-  return purchase ? (purchase.ratePercent === 10 ? "standard" : "reduced") : null;
+  if (purchase?.ratePercent === 10) return "standard";
+  return purchase?.ratePercent === 8 ? "reduced" : null;
 }

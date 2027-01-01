@@ -43,6 +43,7 @@ import { db } from "@/lib/data";
 import { currentUser } from "@/lib/authz";
 import { actor } from "@/lib/actor";
 import { isReadingPending } from "@/lib/documents/reading-summary";
+import { evidenceFoodRate } from "@/lib/evidence-tax";
 import { nextRecordHref, parseRecordQueue, recordDocumentHref } from "@/lib/record-queue";
 import { EntryTypeSwitch } from "../_components/entry-type-switch";
 import { ExpenseRecordFlow } from "../_components/expense-record-flow";
@@ -140,7 +141,9 @@ function simpleInitialOf(template: FlowTemplate): SimpleEntryInitial {
   return {
     counterpart: `wallet:${template.walletId}`,
     accountId: template.accountId,
-    ...(template.taxCategoryCode ? { taxCategoryCode: template.taxCategoryCode } : {}),
+    ...(template.taxCategoryCode
+      ? { taxCategoryCode: template.taxCategoryCode, taxByDefault: true }
+      : {}),
     ...(template.segmentId ? { segmentId: template.segmentId } : {}),
     ...(template.partnerId ? { partnerId: template.partnerId } : {}),
     amount: formatYenInput(template.amount),
@@ -299,7 +302,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       category.code === taxCategoryCode &&
       (category.direction === "purchase" || category.direction === "none"),
   );
-  if (suggestedTaxCategory) initial.taxCategoryCode = suggestedTaxCategory.code;
+  if (suggestedTaxCategory) {
+    initial.taxCategoryCode = suggestedTaxCategory.code;
+    initial.taxByDefault = false;
+  }
   const registered = queryText(registeredParam, 1);
   if (registered === "1") initial.registrationNumberPresent = true;
   if (registered === "0") initial.registrationNumberPresent = false;
@@ -327,6 +333,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     initial.counterpart = `wallet:${waitDraft.walletId}`;
     initial.accountId = waitDraft.form.accountId;
     initial.taxCategoryCode = waitDraft.form.taxCategoryCode;
+    initial.taxByDefault = false;
     initial.segmentId = waitDraft.form.segmentId;
     initial.partnerId = waitDraft.form.partnerId;
     initial.partnerNameCandidate = waitDraft.partnerName ?? undefined;
@@ -406,6 +413,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     }
     if (!initial.taxCategoryCode && draft.taxCategoryCode)
       initial.taxCategoryCode = draft.taxCategoryCode;
+    initial.evidenceFoodRate = evidenceFoodRate(draft.taxCategoryCode);
     if (card && !waitDraft) initial.accountId = card.accountId ?? "";
     else if (draft.suggestedAccountId) initial.suggestedAccountId = draft.suggestedAccountId;
   }

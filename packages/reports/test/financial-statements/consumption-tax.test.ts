@@ -7,7 +7,7 @@ import {
   buildJournal,
   journalCsvRows,
   ledgerCsvRows,
-  yayoiJournalRows,
+  buildYayoiJournalExport,
   consumptionTaxCsv,
   consumptionTaxCsvRows,
   type ConsumptionTaxEstimate,
@@ -343,10 +343,40 @@ it("credits books-only purchases like qualified purchases and keeps the reason i
   expect(freee.rows.find((row) => row[2] === "97")).toEqual(
     expect.arrayContaining(["課対仕入10%", expect.stringContaining("帳簿のみ特例（少額特例）")]),
   );
-  expect(yayoiJournalRows(books, period).find((row) => row[1] === "98")).toEqual(
+  expect(buildYayoiJournalExport(books, period).rows.find((row) => row[1] === "98")).toEqual(
     expect.arrayContaining([
       "課対仕入8%(軽)",
       expect.stringContaining("帳簿のみ特例（自動販売機・自動サービス機）"),
     ]),
   );
+});
+
+it("shows the 1% lines by category and no estimate without them", () => {
+  const food = entry({
+    id: "food",
+    fy: FY2,
+    no: 95,
+    date: "2027-06-15",
+    description: "来客用の飲み物",
+    lines: [
+      { side: "debit", account: "5330", amount: 10_000n, tax: "purchase_1r_ni", taxAmount: 100n },
+      { side: "debit", account: "1400", amount: 70n },
+      { side: "credit", account: "1100", amount: 10_070n, sub: "bank" },
+    ],
+  });
+  const summary = buildConsumptionTaxSummary(
+    withSource({ entries: [...BOOK.entries, food] }),
+    FY2.id,
+  );
+  expect(category(summary, "purchase_1r_ni")).toMatchObject({ lineCount: 1, taxAmount: 70n });
+  for (const estimate of [summary.general, summary.simplified])
+    expect(estimate).toMatchObject({ rows: [], note: "1%（飲食料品）を含むため計算できません" });
+  expect(summary.issues).toEqual([
+    "1%（飲食料品）の取引があるため、納付税額の概算と申告書の税額は計算できません",
+  ]);
+  expect(
+    consumptionTaxCsvRows(summary)
+      .filter((row) => row[1] === summary.general.note)
+      .map((row) => row[0]),
+  ).toEqual(["本則課税（一般課税）の概算", "簡易課税の概算（第5種（サービス業等））"]);
 });

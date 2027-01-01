@@ -1,7 +1,8 @@
 import { corporateTaxDueDate } from "./corporate-tax";
 import { daysBetween, type CalendarDate } from "./date";
 import { SMALL_ASSET_LIMIT, SUPPLIES_EXPENSE_CODE } from "./depreciation";
-import { getTaxCategory } from "./tax-categories";
+import { isFoodTaxCategory, isReducedTaxCategory, NEWSPAPER_ACCOUNT_CODE } from "./food-tax";
+import { FOOD_RATE_PERIOD, getTaxCategory } from "./tax-categories";
 import type { Money } from "./money";
 import type { EntryKind, Side } from "./types";
 
@@ -14,6 +15,7 @@ export const BOOK_CHECK_LABELS = {
   negativeCustody: "預り金・立替金のマイナス残高",
   officerBalance: "役員との貸し借りの残高",
   registrationTax: "登録番号と税区分の食い違い",
+  foodTax: "取引日と飲食料品の税率の食い違い",
   previousYearOpen: "前期の締め忘れ",
 } as const;
 
@@ -39,6 +41,8 @@ export interface BookCheckLine {
   partnerId: string | null;
   defaultTax: string | null;
   tax: string;
+  /** The date of the entry this one replaces (訂正). */
+  replacesDate?: CalendarDate | null;
   registration?: "registered" | "not_registered" | "unknown";
 }
 
@@ -216,6 +220,29 @@ function balanceChecks(
   });
 }
 
+/**
+ * 8%（軽減） while food and drink are at 1%, and 1% afterwards (02 §3). A newspaper subscription stays
+ * at 8%; a return, and the correction of an entry dated under the other rate, keep that rate.
+ */
+function foodRateDiffers(line: BookCheckLine): boolean {
+  const direction = getTaxCategory(line.tax)?.direction;
+  if (direction === (line.side === "debit" ? "sales" : "purchase")) return false;
+  const inPeriod = (date: CalendarDate) =>
+    FOOD_RATE_PERIOD.from <= date && date <= FOOD_RATE_PERIOD.to;
+  if (inPeriod(line.date)) {
+    return (
+      isReducedTaxCategory(line.tax) &&
+      line.accountCode !== NEWSPAPER_ACCOUNT_CODE &&
+      !(line.replacesDate && line.replacesDate < FOOD_RATE_PERIOD.from)
+    );
+  }
+  return (
+    isFoodTaxCategory(line.tax) &&
+    line.date > FOOD_RATE_PERIOD.to &&
+    !(line.replacesDate && inPeriod(line.replacesDate))
+  );
+}
+
 /** Compute findings from the ledger as of the period end without changing any entries. */
 export function findBookChecks(
   input: readonly BookCheckLine[],
@@ -258,6 +285,7 @@ export function findBookChecks(
     });
   }
   const registrationChecks = new Map<string, BookCheckFinding>();
+  const foodChecks = new Map<string, BookCheckFinding>();
   for (const line of lines) {
     if (line.date < from || !line.inForce || (line.kind !== "normal" && line.kind !== "adjusting"))
       continue;
@@ -272,7 +300,7 @@ export function findBookChecks(
     }
     if (
       line.date >= "2023-10-01" &&
-      (line.tax === "purchase_10" || line.tax === "purchase_8r") &&
+      (line.tax === "purchase_10" || line.tax === "purchase_8r" || line.tax === "purchase_1r") &&
       line.registration === "not_registered"
     ) {
       const item = registrationChecks.get(line.entryId);
@@ -280,6 +308,15 @@ export function findBookChecks(
         ...finding("registrationTax", line, (item?.amount ?? 0n) + line.amount),
         key: line.entryId,
         ...(recorded ? { detail: recorded.name } : {}),
+        destination: { type: "transaction" },
+      });
+    }
+    if (foodRateDiffers(line)) {
+      const item = foodChecks.get(line.entryId);
+      foodChecks.set(line.entryId, {
+        ...finding("foodTax", line, (item?.amount ?? 0n) + line.amount),
+        key: line.entryId,
+        detail: `${line.accountName} · ${recorded?.name ?? ""}`,
         destination: { type: "transaction" },
       });
     }
@@ -294,6 +331,6 @@ export function findBookChecks(
       findings.push(finding("supplies", line));
     }
   }
-  findings.push(...registrationChecks.values());
+  findings.push(...registrationChecks.values(), ...foodChecks.values());
   return findings.sort((a, b) => b.date.localeCompare(a.date) || a.key.localeCompare(b.key));
 }

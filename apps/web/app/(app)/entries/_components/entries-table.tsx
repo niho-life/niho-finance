@@ -63,7 +63,8 @@ export function EntriesTable({
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const eligible = rows.filter((row) => row.bulkBlockedReason === null);
-  const ids = eligible.filter((row) => selected.includes(row.id)).map((row) => row.id);
+  const chosen = eligible.filter((row) => selected.includes(row.id));
+  const ids = chosen.map((row) => row.id);
   const allSelected = eligible.length > 0 && ids.length === eligible.length;
   const copyId =
     ids.length === 1
@@ -120,11 +121,9 @@ export function EntriesTable({
       {bulkOptions && ids.length > 0 ? (
         <SelectionActions
           ids={ids}
+          firstDate={chosen.map((row) => row.entryDate).sort()[0]!}
           copyId={copyId}
-          total={eligible.reduce(
-            (amount, row) => (selected.includes(row.id) ? amount + row.amount : amount),
-            0n,
-          )}
+          total={chosen.reduce((amount, row) => amount + row.amount, 0n)}
           options={bulkOptions}
           onClear={() => {
             setSelected([]);

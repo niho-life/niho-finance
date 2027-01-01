@@ -89,34 +89,38 @@ function EstimateTable({ estimate }: { estimate: ConsumptionTaxEstimate }) {
           {DEEMED_PURCHASE_PERCENT[taxClass]}%）
         </p>
       ) : null}
-      <TableBox label={estimate.label}>
-        <TableHead {...ESTIMATE_COLUMNS}>
-          <Th>項目</Th>
-          <Th align="right" sm="hide">
-            {TAX_RATE_LABELS.standard}
-          </Th>
-          <Th align="right" sm="hide">
-            {TAX_RATE_LABELS.reduced}
-          </Th>
-          <Th align="right">合計（円）</Th>
-        </TableHead>
-        {estimate.rows.map((row) => (
-          <TableRow
-            key={row.key}
-            {...ESTIMATE_COLUMNS}
-            className={row.key === "payable" ? "border-t border-t-border-2 font-bold" : ""}
-          >
-            <Td>{row.label}</Td>
-            <Td align="right" sm="hide">
-              {row.byRate ? formatAmountDisplay(row.byRate.standard) : ""}
-            </Td>
-            <Td align="right" sm="hide">
-              {row.byRate ? formatAmountDisplay(row.byRate.reduced) : ""}
-            </Td>
-            <Td align="right">{formatAmountDisplay(row.total)}</Td>
-          </TableRow>
-        ))}
-      </TableBox>
+      {estimate.rows.length === 0 && estimate.note ? (
+        <p className="text-[14px] text-muted">{estimate.note}</p>
+      ) : (
+        <TableBox label={estimate.label}>
+          <TableHead {...ESTIMATE_COLUMNS}>
+            <Th>項目</Th>
+            <Th align="right" sm="hide">
+              {TAX_RATE_LABELS.standard}
+            </Th>
+            <Th align="right" sm="hide">
+              {TAX_RATE_LABELS.reduced}
+            </Th>
+            <Th align="right">合計（円）</Th>
+          </TableHead>
+          {estimate.rows.map((row) => (
+            <TableRow
+              key={row.key}
+              {...ESTIMATE_COLUMNS}
+              className={row.key === "payable" ? "border-t border-t-border-2 font-bold" : ""}
+            >
+              <Td>{row.label}</Td>
+              <Td align="right" sm="hide">
+                {row.byRate ? formatAmountDisplay(row.byRate.standard) : ""}
+              </Td>
+              <Td align="right" sm="hide">
+                {row.byRate ? formatAmountDisplay(row.byRate.reduced) : ""}
+              </Td>
+              <Td align="right">{formatAmountDisplay(row.total)}</Td>
+            </TableRow>
+          ))}
+        </TableBox>
+      )}
     </div>
   );
 }

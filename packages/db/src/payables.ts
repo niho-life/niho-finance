@@ -96,7 +96,7 @@ import {
 } from "./evidence-review";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { ACTIVE_PAYMENT_REQUESTS, assertInvoiceAvailable } from "./payment-request-identity";
-import { parseDocumentExtraction } from "./reading";
+import { documentFoodRate, parseDocumentExtraction } from "./reading";
 import { newEntrySegmentOverride } from "./company-features";
 import { SettingsError } from "./errors";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
@@ -364,6 +364,8 @@ export interface PayableFormDocument {
   evidenceNumber: string | null;
   evidenceDueDate: CalendarDate | null;
   rates: { ratePercent: number; amount: string }[];
+  /** 8 when the document itself has 8%: a default of the food rate gives way to it. */
+  evidenceRate: number | null;
   /** Why it cannot be registered (owner-facing); `null` when it can. */
   problem: string | null;
   /** It is registered (in force): the screen offers 「支払を開く」 instead. */
@@ -1706,6 +1708,7 @@ export async function loadPayableFormOptions(
               amount: String(rate.inclusiveAmount),
             }))
           : [],
+      evidenceRate: documentFoodRate(chosen.extraction),
       problem,
       registered,
     };
@@ -1726,6 +1729,7 @@ export async function loadPayableFormOptions(
           account,
           fallbackSegmentId: corporate?.id ?? null,
           documentRegistrationNumber: registrationNumber,
+          evidenceRate: document.evidenceRate,
           invoiceDate,
         }),
         ...(dueDate ? { dueDate } : {}),

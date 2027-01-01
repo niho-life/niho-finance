@@ -22,7 +22,7 @@ import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { csvText, encodeCsv, type CsvCell } from "./csv";
 import { archiveFileName, type ArchiveDocument } from "./exports/documents-archive";
 import { buildFreeeJournalExport } from "./exports/freee";
-import { yayoiJournalRows } from "./exports/yayoi";
+import { buildYayoiJournalExport } from "./exports/yayoi";
 import {
   accountDetailsCsv,
   accountDetailsCsvRows,
@@ -376,14 +376,23 @@ export async function planHandoverBooks(input: HandoverBooksInput): Promise<Hand
       content: utf8Csv(freee.warnings),
     });
   }
-  const yayoi = yayoiJournalRows(source, range);
+  const yayoi = buildYayoiJournalExport(source, range);
   entries.push({
     path: `books/${name("journal-yayoi", "csv")}`,
     description: "仕訳（弥生会計の仕訳日記帳の形式。見出し行なし）",
     format: HANDOVER_FORMATS.sjisCsv,
-    rows: yayoi.length,
-    content: encodeCsv(csvText(yayoi), "sjis"),
+    rows: yayoi.rows.length,
+    content: encodeCsv(csvText(yayoi.rows), "sjis"),
   });
+  if (yayoi.warnings.length > 1) {
+    entries.push({
+      path: `books/${name("journal-yayoi-warnings", "csv")}`,
+      description: "弥生会計の取込用 CSV から除いた仕訳の警告",
+      format: HANDOVER_FORMATS.utf8Csv,
+      rows: yayoi.warnings.length - 1,
+      content: utf8Csv(yayoi.warnings),
+    });
+  }
 
   const assets = fixedAssetLedgerCsvRows(input.fixedAssets);
   entries.push({

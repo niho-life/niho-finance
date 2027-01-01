@@ -6,7 +6,8 @@ import type { CalendarDate } from "@niho-finance/ledger";
 import { slashDate } from "../format";
 import { indexSource, type ReportLine, type ReportSource, type SourceIndex } from "../source";
 import { exportBookOnlyNotes, exportDescription, pairLines } from "./pairing";
-import { freeeTaxName } from "./tax-names";
+import { freeeTaxName, isTransitionalPurchase } from "./tax-names";
+import { EXPORT_WARNING_HEADER, exportWarningRow } from "./warnings";
 
 export const FREEE_HEADER = [
   "[表題行]",
@@ -87,7 +88,7 @@ export function buildFreeeJournalExport(
 ): { rows: string[][]; warnings: string[][] } {
   const index = indexSource(source);
   const rows: string[][] = [[...FREEE_HEADER]];
-  const warnings = [["仕訳番号", "日付", "行", "貸借", "勘定科目", "控除割合", "理由"]];
+  const warnings: string[][] = [[...EXPORT_WARNING_HEADER]];
   for (const entry of index.entries) {
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
     // A reversal carries the original transaction's tax amounts and treatment.
@@ -102,17 +103,20 @@ export function buildFreeeJournalExport(
         const tax = (line.taxAmount * BigInt(deductiblePercent ?? 100)) / 100n;
         taxes.set(line, [name, tax.toString()]);
       } else {
-        warnings.push([
-          String(entry.no),
-          slashDate(entry.entryDate),
-          String(line.lineNo),
-          line.side === "debit" ? "借方" : "貸方",
-          index.accountsById.get(line.accountId)?.name ?? "",
-          deductiblePercent === null ? "" : `${deductiblePercent}%`,
-          deductiblePercent === null
-            ? "取引日に適用できる経過措置がありません"
-            : "この税率と控除割合に当たる freee の税区分を確認できていません",
-        ]);
+        const transitional = isTransitionalPurchase(line.taxCategoryCode);
+        warnings.push(
+          exportWarningRow(
+            index,
+            entry,
+            line,
+            transitional ? deductiblePercent : null,
+            !transitional
+              ? "この税率に当たる freee の税区分を確認できていません"
+              : deductiblePercent === null
+                ? "取引日に適用できる経過措置がありません"
+                : "この税率と控除割合に当たる freee の税区分を確認できていません",
+          ),
+        );
       }
     }
     if (taxes.size !== entry.lines.length) continue;

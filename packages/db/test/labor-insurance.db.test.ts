@@ -271,10 +271,14 @@ describe.skipIf(!hasTestDatabase)("労働保険の年度更新", () => {
           const audit = await tx.auditLog.findMany({
             where: { actor, entity: "labor_insurance_year" },
           });
-          expect(audit.map((row) => row.after)).toEqual([
-            { year: 2026, version: 1 },
-            { year: 2026, version: 2 },
-          ]);
+          // Both rows have the time of this one transaction: their order says nothing.
+          expect(audit).toHaveLength(2);
+          expect(audit.map((row) => row.after)).toEqual(
+            expect.arrayContaining([
+              { year: 2026, version: 1 },
+              { year: 2026, version: 2 },
+            ]),
+          );
           const restored = readSnapshotTables(
             await exportBackupSnapshot(tx),
             backupTableSpecs(),

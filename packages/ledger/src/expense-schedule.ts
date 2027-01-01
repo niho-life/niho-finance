@@ -1,5 +1,6 @@
 import { addMonthsClamped, dateParts, lastDayOfMonth, type CalendarDate } from "./date";
 import type { Money } from "./money";
+import { taxCategoryCodeOn } from "./food-tax";
 import { getTaxCategory } from "./tax-categories";
 import { resolveTaxRule } from "./tax";
 import {
@@ -81,6 +82,7 @@ export function expenseAllocation(period: ExpensePeriod, date: CalendarDate, pos
 /**
  * Keeps each month's rounding when several months share an entry. The consumption tax is summed with
  * the rate and the creditable share of the entry's date, so months under another rule get their own.
+ * A saved 1% is 8% in the months outside its period (02 §3).
  */
 export function expenseTaxGroups(
   period: ExpensePeriod,
@@ -90,12 +92,16 @@ export function expenseTaxGroups(
   options: SplitTaxOptions & { exempt?: boolean },
 ) {
   const { elapsed, cumulative } = expenseAllocation(period, date, 0n);
-  const groups: { date: CalendarDate; splits: TaxSplit[] }[] = [];
+  const groups: { date: CalendarDate; taxCategoryCode: string; splits: TaxSplit[] }[] = [];
   const rules = [...options.taxRules];
   if (getTaxCategory(code)?.kind !== "taxable") {
     const amount = cumulative - (period.amount * BigInt(previous)) / BigInt(period.months);
     if (amount > 0n)
-      groups.push({ date, splits: [splitTaxInclusive(amount, code, date, options)] });
+      groups.push({
+        date,
+        taxCategoryCode: code,
+        splits: [splitTaxInclusive(amount, code, date, options)],
+      });
     return groups;
   }
   let lastRule = "";
@@ -105,10 +111,11 @@ export function expenseTaxGroups(
     const amount =
       (period.amount * BigInt(month + 1)) / BigInt(period.months) -
       (period.amount * BigInt(month)) / BigInt(period.months);
-    const split = splitTaxInclusive(amount, code, end, { ...options, taxRules: rules });
-    const rule = options.exempt ? undefined : resolveTaxRule(code, end, rules);
-    const key = rule ? `${rule.ratePercent}/${rule.deductiblePercent ?? 100}` : "";
-    if (key !== lastRule || !groups.length) groups.push({ date: end, splits: [] });
+    const taxCategoryCode = taxCategoryCodeOn(code, { date: end, origin: "saved" });
+    const split = splitTaxInclusive(amount, taxCategoryCode, end, { ...options, taxRules: rules });
+    const rule = options.exempt ? undefined : resolveTaxRule(taxCategoryCode, end, rules);
+    const key = `${taxCategoryCode}/${rule ? `${rule.ratePercent}/${rule.deductiblePercent ?? 100}` : ""}`;
+    if (key !== lastRule || !groups.length) groups.push({ date: end, taxCategoryCode, splits: [] });
     const group = groups.at(-1)!;
     group.date = end;
     if (amount > 0n) group.splits.push(split);

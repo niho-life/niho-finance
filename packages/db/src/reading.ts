@@ -375,6 +375,12 @@ export function parseDocumentExtraction(json: unknown): DocumentExtraction | nul
   };
 }
 
+/** The rate of food written on a read document, which decides its 税区分 (02 §3). */
+export function documentFoodRate(extraction: unknown): number | null {
+  const rates = parseDocumentExtraction(extraction)?.reading?.rates ?? [];
+  return rates.find((rate) => rate.ratePercent === 8)?.ratePercent ?? null;
+}
+
 function readingOf(extraction: DocumentExtraction): Reading | null {
   return extraction.reading === null ? null : fromStoredReading(extraction.reading);
 }

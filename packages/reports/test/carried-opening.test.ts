@@ -4,7 +4,7 @@ import {
   buildAccountDetails,
   journalEntries,
   journalCsvRows,
-  yayoiJournalRows,
+  buildYayoiJournalExport,
   buildCashbook,
   buildCashflowForecast,
   buildCashReport,
@@ -105,7 +105,9 @@ it.each([false, true])(
     const journal = journalEntries(book, period);
     expect(journal).toHaveLength(changed ? 4 : 2);
     expect(journalCsvRows(journal).some((row) => row[2] === "開始残高")).toBe(true);
-    expect(yayoiJournalRows(book, period).some((row) => row.includes("開始残高"))).toBe(true);
+    expect(buildYayoiJournalExport(book, period).rows.some((row) => row.includes("開始残高"))).toBe(
+      true,
+    );
     const trial = buildTrialBalance(book, period);
     for (const [code, amount] of Object.entries({
       "1100": deposit,

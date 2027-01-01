@@ -247,7 +247,12 @@ describe.skipIf(!hasTestDatabase)("settings repository", () => {
         deductiblePercent: 70,
       });
       expect(byCode.get("sales_8r")?.current?.ratePercent).toBe(8);
-      expect(byCode.get("sales_8r")?.rules.some((rule) => !rule.enabled)).toBe(true);
+      // 1%（飲食料品） is a category of its own, with no rate before 2027-04-01.
+      expect(byCode.get("sales_8r")?.rules.every((rule) => rule.ratePercent === 8)).toBe(true);
+      expect(byCode.get("sales_1r")).toMatchObject({
+        current: null,
+        rules: [{ effectiveFrom: "2027-04-01", effectiveTo: null, ratePercent: 1, enabled: true }],
+      });
     });
 
     it("adds rules, checks the deductible ratio and refuses ambiguous periods", async () => {

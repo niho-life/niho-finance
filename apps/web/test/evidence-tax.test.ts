@@ -25,6 +25,7 @@ function tax(source: TaxSource, options: Partial<Parameters<typeof expenseTaxCat
     source,
     defaults: undefined,
     fallback: "purchase_10",
+    date: "2027-03-31",
     ...options,
   });
 }
@@ -87,5 +88,30 @@ describe("税区分 of an expense form", () => {
         ),
       ).toBe("purchase_8r");
     }
+  });
+
+  it("reads the defaults on the date of the transaction", () => {
+    const on = (date: string, source: TaxSource = {}, more = {}) =>
+      tax(source, { date, defaults: "purchase_8r", accountCode: "5330", ...more });
+    expect(on("2027-03-31")).toBe("purchase_8r");
+    expect(on("2027-04-01")).toBe("purchase_1r");
+    expect(on("2029-04-01", {}, { defaults: "purchase_1r" })).toBe("purchase_8r");
+    expect(on("2027-04-01", { evidence: unregistered })).toBe("purchase_1r_ni");
+    expect(on("2027-04-01", {}, { accountCode: "5420" })).toBe("purchase_8r");
+    expect(on("2027-05-01", {}, { defaultsOrigin: "2027-04-10" })).toBe("purchase_8r");
+    expect(on("2027-05-01", {}, { defaultsOrigin: "2027-03-10" })).toBe("purchase_1r");
+  });
+
+  it("keeps what was chosen and what the document says on any date", () => {
+    const date = "2027-04-01";
+    expect(tax({ byHand: "purchase_8r" }, { date })).toBe("purchase_8r");
+    expect(tax({ byHand: "purchase_1r" }, { date: "2027-03-31" })).toBe("purchase_1r");
+    expect(tax({ own: "purchase_8r" }, { date })).toBe("purchase_8r");
+    expect(tax({ own: "purchase_8r", ownByDefault: true }, { date })).toBe("purchase_1r");
+    const atEight = selectedEvidenceTax({
+      registrationNumberPresent: true,
+      taxCategoryCode: "purchase_8r",
+    });
+    expect(tax({ evidence: atEight }, { date, defaults: "purchase_8r" })).toBe("purchase_8r");
   });
 });

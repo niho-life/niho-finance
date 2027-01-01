@@ -1,6 +1,7 @@
 "use client";
 
 import type { BulkCorrectionPreview } from "@niho-finance/db";
+import { offersTaxCategory } from "@niho-finance/ledger";
 import { useState, useTransition, type FormEvent } from "react";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -38,12 +39,15 @@ type Kind = keyof BulkOptions;
 
 export function SelectionActions({
   ids,
+  firstDate,
   copyId,
   total,
   options,
   onClear,
 }: {
   ids: string[];
+  /** The earliest date of the selection: a 税区分 without a rate on it is not offered. */
+  firstDate: string;
   copyId: string | undefined;
   total: bigint;
   options: BulkOptions;
@@ -73,6 +77,7 @@ export function SelectionActions({
       {open ? (
         <BulkCorrectionSheet
           ids={ids}
+          firstDate={firstDate}
           options={options}
           onClose={() => setOpen(false)}
           onDone={(count) => {
@@ -87,11 +92,13 @@ export function SelectionActions({
 
 function BulkCorrectionSheet({
   ids,
+  firstDate,
   options,
   onClose,
   onDone,
 }: {
   ids: string[];
+  firstDate: string;
   options: BulkOptions;
   onClose: () => void;
   onDone: (count: number) => void;
@@ -109,6 +116,7 @@ function BulkCorrectionSheet({
     (option) =>
       option.isActive &&
       option.id !== from &&
+      (kind !== "tax" || offersTaxCategory(option.id, firstDate)) &&
       (!fromDirection ||
         fromDirection === "none" ||
         option.direction === "none" ||

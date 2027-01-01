@@ -687,6 +687,7 @@ describe("the form's defaults and the vocabulary", () => {
   };
   const outsource = {
     id: "acc_outsource",
+    code: "5100",
     defaultTaxCategoryCode: "purchase_10",
     defaultSegmentId: null,
   };

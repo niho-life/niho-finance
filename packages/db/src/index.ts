@@ -997,6 +997,7 @@ export {
   loadReadingStates,
   loadExpenseReadings,
   matchReadingPartner,
+  documentFoodRate,
   parseDocumentExtraction,
   DISCARDED_READING,
   performDocumentReading,

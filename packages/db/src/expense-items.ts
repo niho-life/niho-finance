@@ -3,7 +3,9 @@ import {
   BOOK_ONLY_REASONS,
   expenseTaxRate,
   isReservedAccount,
+  taxCategoryCodeOn,
   walletAccountIdsOf,
+  type CalendarDate,
 } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
@@ -99,6 +101,18 @@ export async function listExpenseItems(db: Db) {
   });
 }
 
+/** The tax category an item gives a line of this date (02 §3). */
+export function expenseItemTaxOn(
+  item: { taxCategoryCode: string; accountCode: string },
+  date: CalendarDate,
+): string {
+  return taxCategoryCodeOn(item.taxCategoryCode, {
+    date,
+    origin: "default",
+    accountCode: item.accountCode,
+  });
+}
+
 export async function resolveExpenseItem(db: Db, id: string) {
   return expenseItemMapping(await listExpenseItems(db), id);
 }
@@ -117,6 +131,7 @@ export function expenseItemMapping(
   return {
     name: row.name,
     accountId: row.accountId,
+    accountCode: row.account.code,
     taxCategoryCode: row.taxCategoryCode,
     unitPriceTenths: row.unitPriceTenths,
   };

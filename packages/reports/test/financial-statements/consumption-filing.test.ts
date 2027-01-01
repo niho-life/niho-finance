@@ -94,6 +94,43 @@ describe("消費税の申告書への転記", () => {
     expect(estimate.rows.find((row) => row.key === "netTax")?.total).toBe(filing.figures.national);
   });
 
+  it.each(["general", "simplified"] as const)("fills no amount with 1% lines (%s)", (method) => {
+    const food = entry({
+      ...inYear,
+      id: "food",
+      no: 5,
+      description: "架空の飲食料品の売上",
+      lines: [
+        { side: "debit", account: "1100", amount: 10_100n, sub: "bank" },
+        { side: "credit", account: "4010", amount: 10_000n, tax: "sales_1r", taxAmount: 100n },
+        { side: "credit", account: "2310", amount: 100n },
+      ],
+    });
+    const report = buildConsumptionFiling(
+      withSource({
+        fiscalYears: [FY1, { ...FY2, consumptionTax: method }],
+        entries: [...entries, food],
+      }),
+      FY2.id,
+      { ...filingInputs, classDefault: 5 },
+      null,
+      0n,
+    )!;
+    expect(report.validBasis).toBe(false);
+    expect(report.figures).toMatchObject({ taxableBase: null, output: null, national: null });
+    const shown = (id: string) =>
+      report.sections
+        .find((section) => section.id === id)!
+        .rows.filter((row) => typeof row.value === "bigint")
+        .map((row) => row.label);
+    expect(shown("consumption-second")).toEqual([]);
+    expect(shown("consumption-rates")).toEqual([]);
+    if (method === "simplified") expect(shown("consumption-credit")).toEqual([]);
+    expect(report.issues).toContain(
+      "1%（飲食料品）の取引があるため、納付税額の概算と申告書の税額は計算できません",
+    );
+  });
+
   it("shows no return for an exempt year and leaves unconfirmed tax values blank", () => {
     expect(buildConsumptionFiling(BOOK, FY1.id, filingInputs, null, null)).toBeNull();
     expect(

@@ -191,6 +191,7 @@ export function EditDialog({
               setProblem(null);
               setDraft(
                 withAccount(draft, event.currentTarget.value, {
+                  date: row.txnDate,
                   direction,
                   accounts: lookups.accounts,
                   walletSegmentId: wallet?.defaultSegmentId ?? null,

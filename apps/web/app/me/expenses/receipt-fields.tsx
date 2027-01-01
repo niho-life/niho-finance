@@ -22,13 +22,18 @@ export async function uploadReceipt(file: File): Promise<ReceiptUpload> {
   }
 }
 
+const READ_RATES: readonly { rate: number; value: "10" | "8" }[] = [
+  { rate: 10, value: "10" },
+  { rate: 8, value: "8" },
+];
+
 export function receiptValues(reading: ReadingSummary) {
-  const rate = reading.rates?.[0]?.rate;
+  const rate = reading.rates?.length === 1 ? reading.rates[0]?.rate : undefined;
   return {
     spentOn: reading.date ?? "",
     amount: reading.amount && /^[1-9][0-9]{0,8}$/.test(reading.amount) ? reading.amount : "",
     description: reading.partnerName?.slice(0, 60) ?? "",
-    taxRate: reading.rates?.length === 1 && (rate === 10 || rate === 8) ? String(rate) : "",
+    taxRate: READ_RATES.find((row) => row.rate === rate)?.value ?? ("" as const),
     registrationNumber: reading.registrationNumber ?? "",
   };
 }

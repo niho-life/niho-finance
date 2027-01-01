@@ -27,6 +27,7 @@ import {
   entryTemplateOn,
   voucherLineTaxAmount,
   CORPORATE_SEGMENT_CODE,
+  differsOnlyInFoodRate,
   displayDate,
   ENTRY_KIND_LABELS,
   firstOpenDate,
@@ -39,6 +40,7 @@ import {
   isMonthlyInventorySource,
   DEPRECIATION_EXPENSE_CODE,
   splitTaxInclusive,
+  taxCategoryCodeOn,
   prepaidPaymentDetail,
   isLocked,
   LedgerValidationError,
@@ -753,7 +755,10 @@ async function templateRows(
         startDate: fromDbDate(year.startDate),
         endDate: fromDbDate(year.endDate),
       })),
-      accounts: [],
+      accounts: await tx.account.findMany({
+        where: { id: { in: body.lines.map((line) => line.accountId) } },
+        select: { id: true, code: true },
+      }),
       taxRules: await loadTaxRules(tx),
     },
     date,
@@ -832,7 +837,11 @@ export async function postVoucherEntry(
       const canReprice =
         !repriced.review &&
         (matches(original.lines) || matches(destinationLines) || matches(displayed.lines)) &&
-        destinationLines.length === data.lines.length;
+        destinationLines.length === data.lines.length &&
+        // Another tax category chosen by hand comes with its own amounts.
+        data.lines.every(
+          (line, index) => line.taxCategoryCode === destinationLines[index]?.taxCategoryCode,
+        );
       const lines = canReprice
         ? data.lines.map((line, index) => ({
             ...line,
@@ -1301,7 +1310,10 @@ function exclusiveTaxCorrection(
   };
 }
 
-/** Reuses the tax split of bulk corrections to preserve the original gross amount on a copy. */
+/**
+ * Reuses the tax split of bulk corrections to preserve the original gross amount on a copy. The tax
+ * categories are those of the copy's date (02 §3).
+ */
 export async function previewVoucherCopyTax(
   db: Db,
   original: {
@@ -1314,19 +1326,32 @@ export async function previewVoucherCopyTax(
 ): Promise<{ lines: readonly JournalLineInput[]; review: boolean }> {
   if (targetDate === original.entryDate) return { lines: original.lines, review: false };
   const taxRules = await loadTaxRules(db);
-  const changed = new Set(
-    original.lines
-      .filter((line) => getTaxCategory(line.taxCategoryCode)?.kind === "taxable")
-      .map((line) => line.taxCategoryCode)
-      .filter((code) => {
-        const before = resolveTaxRule(code, original.entryDate, taxRules);
-        const after = resolveTaxRule(code, targetDate, taxRules);
-        return (
-          before?.ratePercent !== after?.ratePercent ||
-          before?.deductiblePercent !== after?.deductiblePercent
-        );
-      }),
-  );
+  const accounts = await db.account.findMany({
+    where: {
+      OR: [
+        { id: { in: original.lines.map((line) => line.accountId) } },
+        { code: { in: [INPUT_TAX_ACCOUNT_CODE, OUTPUT_TAX_ACCOUNT_CODE] }, isActive: true },
+      ],
+    },
+    select: { id: true, code: true, isActive: true },
+  });
+  const codeById = new Map(accounts.map(({ id, code }) => [id, code]));
+  const changed = new Map<JournalLineInput, string>();
+  for (const line of original.lines) {
+    if (getTaxCategory(line.taxCategoryCode)?.kind !== "taxable") continue;
+    const code = taxCategoryCodeOn(line.taxCategoryCode, {
+      date: targetDate,
+      origin: original.entryDate,
+      accountCode: codeById.get(line.accountId),
+    });
+    const before = resolveTaxRule(line.taxCategoryCode, original.entryDate, taxRules);
+    const after = resolveTaxRule(code, targetDate, taxRules);
+    if (
+      before?.ratePercent !== after?.ratePercent ||
+      before?.deductiblePercent !== after?.deductiblePercent
+    )
+      changed.set(line, code);
+  }
   if (!changed.size) return { lines: original.lines, review: false };
   const target = await db.fiscalYear.findFirst({
     where: { startDate: { lte: toDbDate(targetDate) }, endDate: { gte: toDbDate(targetDate) } },
@@ -1337,34 +1362,27 @@ export async function previewVoucherCopyTax(
   }
   try {
     if (target.accountingMethod === "tax_inclusive") {
-      const lines = original.lines.map((line) =>
-        changed.has(line.taxCategoryCode)
+      const lines = original.lines.map((line) => {
+        const taxCategoryCode = changed.get(line);
+        return taxCategoryCode
           ? {
               ...line,
-              taxAmount: splitTaxInclusive(line.amount, line.taxCategoryCode, targetDate, {
+              taxCategoryCode,
+              taxAmount: splitTaxInclusive(line.amount, taxCategoryCode, targetDate, {
                 accountingMethod: target.accountingMethod,
                 taxRules,
               }).taxAmount,
             }
-          : line,
-      );
+          : line;
+      });
       return { lines, review: false };
     }
-    const accounts = await db.account.findMany({
-      where: {
-        OR: [
-          { id: { in: original.lines.map((line) => line.accountId) } },
-          { code: { in: [INPUT_TAX_ACCOUNT_CODE, OUTPUT_TAX_ACCOUNT_CODE] }, isActive: true },
-        ],
-      },
-      select: { id: true, code: true, isActive: true },
-    });
-    const codeById = new Map(accounts.map(({ id, code }) => [id, code]));
     const taxAccounts = new Map(
       accounts.filter(({ isActive }) => isActive).map(({ code, id }) => [code, id]),
     );
     const source = original.lines.map((line) => ({
       ...line,
+      changedTo: changed.get(line),
       account: { code: codeById.get(line.accountId) ?? "" },
       taxCategory: {
         direction: getTaxCategory(line.taxCategoryCode)?.direction ?? ("none" as const),
@@ -1378,13 +1396,14 @@ export async function previewVoucherCopyTax(
       original.no,
     );
     const lines = vat.apply(
-      source.map((line) =>
-        changed.has(line.taxCategoryCode)
+      source.map(({ changedTo, ...line }) =>
+        changedTo
           ? {
               ...line,
+              taxCategoryCode: changedTo,
               ...vat.split(
                 line,
-                { code: line.taxCategoryCode, direction: line.taxCategory.direction },
+                { code: changedTo, direction: line.taxCategory.direction },
                 targetDate,
               ),
             }
@@ -1423,6 +1442,20 @@ export function bulkTaxFitsAccount(
     (account.kind === "asset" &&
       getTaxCategory(account.defaultTaxCategoryCode ?? "na")?.direction === "purchase")
   );
+}
+
+/** The destination account's tax category on the entry's date; the recorded food rate stays. */
+function accountTaxOn(
+  account: { code: string; defaultTaxCategoryCode: string | null } | null,
+  recorded: string,
+  date: CalendarDate,
+): string {
+  const code = taxCategoryCodeOn(account?.defaultTaxCategoryCode ?? "na", {
+    date,
+    origin: "default",
+    accountCode: account?.code,
+  });
+  return differsOnlyInFoodRate(code, recorded) ? recorded : code;
 }
 
 async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionSchema>) {
@@ -1547,7 +1580,7 @@ async function loadBulkCorrection(db: Db, input: z.output<typeof bulkCorrectionS
         const taxCategory =
           change.kind === "tax"
             ? getTaxCategory(change.to)
-            : (account?.defaultTaxCategory ?? getTaxCategory("na"));
+            : getTaxCategory(accountTaxOn(account, line.taxCategoryCode, date));
         if (!taxCategory) throw new SettingsError("対象外の税区分が設定されていません");
         if (
           change.kind === "tax" &&
@@ -2385,6 +2418,8 @@ const CANDIDATE_LINES = 2_000;
 /** What the last 収入 or 支出 with a partner took (11 §4.7). */
 export interface EntryPreset {
   accountId: string;
+  /** The date of that entry: the tax category is read on the new one's date (02 §3). */
+  entryDate: CalendarDate;
   taxCategoryCode: string;
   segmentId: string | null;
 }
@@ -2453,6 +2488,7 @@ export async function loadEntryCandidates(
     take: lineLimit,
     select: {
       journalEntryId: true,
+      journalEntry: { select: { entryDate: true } },
       side: true,
       taxCategoryCode: true,
       segmentId: true,
@@ -2490,6 +2526,7 @@ export async function loadEntryCandidates(
     const preset = (presets[line.partnerId] ??= {});
     preset[flow] ??= {
       accountId: account.id,
+      entryDate: fromDbDate(line.journalEntry.entryDate),
       taxCategoryCode: line.taxCategoryCode,
       segmentId: line.segmentId,
     };
