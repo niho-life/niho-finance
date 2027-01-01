@@ -295,6 +295,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "stripe_account_link.create": "Stripe の接続",
   "stripe_account_link.update": "Stripe の接続の変更",
   "stripe_account_link.delete": "Stripe の接続を外す",
+  "tax_rate_rule.delete": "税率規則の削除",
   "wallet_transaction.register": "明細の登録",
   "wallet_transaction.transfer": "明細の振替",
   "wallet_transaction.ignore": "明細の無視",

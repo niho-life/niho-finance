@@ -12,15 +12,23 @@ export const BOOK_ONLY_REASONS = [
   { key: "used_goods", label: "古物・質物などの買取り", limit: null },
 ] as const;
 
+/** 飲食料品 1%: the sales dates of the lowered rate. Its records stay possible afterwards (02 §3). */
+export const FOOD_RATE_PERIOD = { from: "2027-04-01", to: "2029-03-31" } as const;
+
 const BOOK_ONLY_START = "2023-10-01";
 const SMALL_EXCEPTION_END = "2029-09-30";
 const BOOK_ONLY_RATES = [
-  { suffix: "10", label: "10%", percent: 10 },
-  { suffix: "8r", label: "8%（軽減）", percent: 8 },
+  { suffix: "10", label: "10%", percent: 10, from: BOOK_ONLY_START },
+  { suffix: "8r", label: "8%（軽減）", percent: 8, from: BOOK_ONLY_START },
+  { suffix: "1r", label: "1%（飲食料品）", percent: 1, from: FOOD_RATE_PERIOD.from },
 ] as const;
+/** The reasons food and drink can have. */
+const FOOD_BOOK_ONLY_REASONS: readonly string[] = ["small", "vending"];
 
 export const BOOK_ONLY_PURCHASES = BOOK_ONLY_REASONS.flatMap((reason, index) =>
-  BOOK_ONLY_RATES.map((rate, rateIndex) => ({
+  BOOK_ONLY_RATES.filter(
+    (rate) => rate.percent !== 1 || FOOD_BOOK_ONLY_REASONS.includes(reason.key),
+  ).map((rate, rateIndex) => ({
     code: `purchase_${rate.suffix}_books_${reason.key}` as const,
     name: `課税仕入 ${rate.label}・帳簿のみ特例（${reason.label}）`,
     note: `帳簿のみ特例（${reason.label}）`,
@@ -28,6 +36,7 @@ export const BOOK_ONLY_PURCHASES = BOOK_ONLY_REASONS.flatMap((reason, index) =>
     sortOrder: 170 + index * 10 + rateIndex,
     reason,
     ratePercent: rate.percent,
+    effectiveFrom: rate.from,
   })),
 );
 const BOOK_ONLY_BY_CODE = new Map<string, (typeof BOOK_ONLY_PURCHASES)[number]>(
@@ -80,13 +89,16 @@ export function bookOnlyPurchaseProblem(
 export const TAX_CATEGORY_CODES = [
   "sales_10",
   "sales_8r",
+  "sales_1r",
   "sales_exempt",
   "sales_out",
   "sales_export",
   "purchase_10",
   "purchase_8r",
+  "purchase_1r",
   "purchase_10_ni",
   "purchase_8r_ni",
+  "purchase_1r_ni",
   "purchase_exempt",
   "purchase_out",
   ...BOOK_ONLY_PURCHASES.map(({ code }) => code),
@@ -119,6 +131,13 @@ export const TAX_CATEGORIES: readonly TaxCategoryDefinition[] = [
     kind: "taxable",
     sortOrder: 20,
   },
+  {
+    code: "sales_1r",
+    name: "課税売上 1%（飲食料品）",
+    direction: "sales",
+    kind: "taxable",
+    sortOrder: 25,
+  },
   { code: "sales_exempt", name: "非課税売上", direction: "sales", kind: "exempt", sortOrder: 30 },
   {
     code: "sales_out",
@@ -143,6 +162,13 @@ export const TAX_CATEGORIES: readonly TaxCategoryDefinition[] = [
     sortOrder: 120,
   },
   {
+    code: "purchase_1r",
+    name: "課税仕入 1%（飲食料品）",
+    direction: "purchase",
+    kind: "taxable",
+    sortOrder: 125,
+  },
+  {
     code: "purchase_10_ni",
     name: "課税仕入 10%（インボイスなし）",
     direction: "purchase",
@@ -155,6 +181,13 @@ export const TAX_CATEGORIES: readonly TaxCategoryDefinition[] = [
     direction: "purchase",
     kind: "taxable",
     sortOrder: 140,
+  },
+  {
+    code: "purchase_1r_ni",
+    name: "課税仕入 1%（飲食料品・インボイスなし）",
+    direction: "purchase",
+    kind: "taxable",
+    sortOrder: 145,
   },
   {
     code: "purchase_exempt",
@@ -206,14 +239,18 @@ const NO_INVOICE_SCHEDULE = [
   { from: "2031-10-01", to: null, deductiblePercent: 0 },
 ] as const;
 
-/** Proposed 1% rate for food and drink (bill submitted, not enacted). Kept disabled until it passes. */
-const FOOD_1_PERCENT = { from: "2027-04-01", to: "2029-03-31" } as const;
-const FOOD_1_PERCENT_NOTE = "飲食料品の税率 1%（法案。成立したら有効にする）";
+/** The periods of the schedule that reach past the start of the 1% rate. */
+const FOOD_NO_INVOICE_SCHEDULE = NO_INVOICE_SCHEDULE.filter(
+  (period) => period.to === null || period.to >= FOOD_RATE_PERIOD.from,
+).map((period) => ({
+  ...period,
+  from: period.from > FOOD_RATE_PERIOD.from ? period.from : FOOD_RATE_PERIOD.from,
+}));
 
 export const STANDARD_TAX_RATE_RULES: readonly TaxRateRule[] = [
-  ...BOOK_ONLY_PURCHASES.map(({ code, ratePercent }): TaxRateRule => ({
+  ...BOOK_ONLY_PURCHASES.map(({ code, ratePercent, effectiveFrom }): TaxRateRule => ({
     taxCategoryCode: code,
-    effectiveFrom: BOOK_ONLY_START,
+    effectiveFrom,
     // New postings enforce eligibility. The rate stays resolvable for later reversals.
     effectiveTo: null,
     ratePercent,
@@ -237,13 +274,13 @@ export const STANDARD_TAX_RATE_RULES: readonly TaxRateRule[] = [
     enabled: true,
   },
   {
-    taxCategoryCode: "sales_8r",
-    effectiveFrom: FOOD_1_PERCENT.from,
-    effectiveTo: FOOD_1_PERCENT.to,
+    taxCategoryCode: "sales_1r",
+    effectiveFrom: FOOD_RATE_PERIOD.from,
+    // No end: 2029-04 以後の返品・取消 and purchases at the seller's rate (02 §3).
+    effectiveTo: null,
     ratePercent: 1,
     deductiblePercent: null,
-    enabled: false,
-    note: FOOD_1_PERCENT_NOTE,
+    enabled: true,
   },
   {
     taxCategoryCode: "sales_exempt",
@@ -286,13 +323,12 @@ export const STANDARD_TAX_RATE_RULES: readonly TaxRateRule[] = [
     enabled: true,
   },
   {
-    taxCategoryCode: "purchase_8r",
-    effectiveFrom: FOOD_1_PERCENT.from,
-    effectiveTo: FOOD_1_PERCENT.to,
+    taxCategoryCode: "purchase_1r",
+    effectiveFrom: FOOD_RATE_PERIOD.from,
+    effectiveTo: null,
     ratePercent: 1,
     deductiblePercent: 100,
-    enabled: false,
-    note: FOOD_1_PERCENT_NOTE,
+    enabled: true,
   },
   ...NO_INVOICE_SCHEDULE.map((period): TaxRateRule => ({
     taxCategoryCode: "purchase_10_ni",
@@ -310,25 +346,14 @@ export const STANDARD_TAX_RATE_RULES: readonly TaxRateRule[] = [
     deductiblePercent: period.deductiblePercent,
     enabled: true,
   })),
-  // The 1% food rate without an invoice follows the same credit schedule, so it is split at 2028-10-01.
-  {
-    taxCategoryCode: "purchase_8r_ni",
-    effectiveFrom: FOOD_1_PERCENT.from,
-    effectiveTo: "2028-09-30",
+  ...FOOD_NO_INVOICE_SCHEDULE.map((period): TaxRateRule => ({
+    taxCategoryCode: "purchase_1r_ni",
+    effectiveFrom: period.from,
+    effectiveTo: period.to,
     ratePercent: 1,
-    deductiblePercent: 70,
-    enabled: false,
-    note: FOOD_1_PERCENT_NOTE,
-  },
-  {
-    taxCategoryCode: "purchase_8r_ni",
-    effectiveFrom: "2028-10-01",
-    effectiveTo: FOOD_1_PERCENT.to,
-    ratePercent: 1,
-    deductiblePercent: 50,
-    enabled: false,
-    note: FOOD_1_PERCENT_NOTE,
-  },
+    deductiblePercent: period.deductiblePercent,
+    enabled: true,
+  })),
   {
     taxCategoryCode: "purchase_exempt",
     effectiveFrom: RATE_10_START,

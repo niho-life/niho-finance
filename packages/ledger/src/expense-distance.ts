@@ -1,3 +1,5 @@
+import type { ExpenseTaxRate } from "./payables";
+
 export function distanceAmount(input: {
   distanceTenths: string;
   unitPriceTenths: number;
@@ -19,7 +21,7 @@ export function parseTenths(value: string): string {
 }
 
 export function expenseLineDetails(line: {
-  taxRate?: "10" | "8" | "none" | undefined;
+  taxRate?: ExpenseTaxRate | undefined;
   registration?: "registered" | "none" | "unknown" | undefined;
   registrationNumber?: string | null | undefined;
   distance?:

@@ -78,11 +78,11 @@ erDiagram
 
 | 項目 | 型 | 備考 |
 | --- | --- | --- |
-| code | string | 例: `sales_10`, `sales_8r`, `sales_exempt`, `sales_out`, `purchase_10`, `purchase_8r`, `purchase_10_ni`（インボイスなし。控除割合は日付で決まる）, `purchase_exempt`, `purchase_out`, `na`（対象外） |
+| code | string | 例: `sales_10`, `sales_8r`, `sales_1r`, `sales_exempt`, `sales_out`, `purchase_10`, `purchase_8r`, `purchase_1r`, `purchase_10_ni`（インボイスなし。控除割合は日付で決まる）, `purchase_exempt`, `purchase_out`, `na`（対象外） |
 | direction | `sales` / `purchase` / `none` | |
 | kind | `taxable` / `exempt` / `out_of_scope` / `export` / `na` | 課税 / 非課税 / 不課税 / 輸出免税 / 対象外 |
 
-税率と控除割合は `TaxRateRule`（taxCategoryCode・effectiveFrom / effectiveTo・ratePercent・deductiblePercent・enabled）に持つ。インボイスなしの仕入は経過措置で 80%（〜2026-09-30）→ 70%（2026-10-01〜2028-09-30）→ 50%（〜2030-09-30）→ 30%（〜2031-09-30）→ 0%。期間が重なる行は開始が遅いものを優先する（飲食料品 1% は `enabled: false` の行として置き、成立したら有効にする）。
+税率と控除割合は `TaxRateRule`（taxCategoryCode・effectiveFrom / effectiveTo・ratePercent・deductiblePercent・enabled）に持つ。インボイスなしの仕入は経過措置で 80%（〜2026-09-30）→ 70%（2026-10-01〜2028-09-30）→ 50%（〜2030-09-30）→ 30%（〜2031-09-30）→ 0%。期間が重なる行は開始が遅いものを優先する。飲食料品 1% は 8%（軽減）と同じ日に並ぶため、税率の行ではなく別の税区分にする（[02 §3](02-accounting-rules.md)）。
 
 ### Segment（セグメント）
 

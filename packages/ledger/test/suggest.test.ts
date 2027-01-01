@@ -1133,3 +1133,65 @@ describe("初月の科目候補", () => {
     });
   });
 });
+
+describe("飲食料品の税率", () => {
+  const accounts = new Map(ACCOUNTS);
+  accounts.set("acc_food", account("acc_food", "5330", "expense", "purchase_8r"));
+  accounts.set("acc_news", account("acc_news", "5420", "expense", "purchase_10"));
+  const key = descriptionKey("ｶｸｳｽｰﾊﾟｰ");
+  const food = (txnDate: StatementLine["txnDate"], overrides: Partial<StatementLine> = {}) =>
+    line({ txnDate, descriptionRaw: "ｶｸｳｽｰﾊﾟｰ", ...overrides });
+  const fromRule = (autoPost: boolean, overrides: Partial<SuggestContext> = {}) =>
+    context({
+      accounts,
+      rules: [
+        rule({
+          id: "r_food",
+          match: { ...NO_MATCH, descriptionContains: "ｽｰﾊﾟｰ" },
+          action: { ...REGISTER, accountId: "acc_food", taxCategoryCode: "purchase_8r" },
+          autoPost,
+        }),
+      ],
+      ...overrides,
+    });
+  const fromHistory = (txnDate: StatementLine["txnDate"], taxCategoryCode = "purchase_8r") =>
+    context({
+      accounts,
+      history: history([{ key, txnDate, accountId: "acc_food", taxCategoryCode }]),
+    });
+  const tax = (txnDate: StatementLine["txnDate"], input: SuggestContext) =>
+    suggest(food(txnDate), input).taxCategoryCode;
+
+  it("reads a candidate on the line's date", () => {
+    expect(tax("2027-03-31", fromRule(false))).toBe("purchase_8r");
+    expect(tax("2027-04-01", fromRule(false))).toBe("purchase_1r");
+    expect(tax("2029-04-01", fromRule(false))).toBe("purchase_8r");
+    expect(tax("2027-04-02", fromHistory("2027-03-02"))).toBe("purchase_1r");
+    expect(tax("2027-05-02", fromHistory("2027-04-02"))).toBe("purchase_8r");
+    expect(tax("2029-04-02", fromHistory("2029-03-02", "purchase_1r"))).toBe("purchase_8r");
+    expect(
+      tax("2027-04-02", context({ accounts, history: history([{ key, accountId: "acc_food" }]) })),
+    ).toBe("purchase_1r");
+  });
+
+  it("keeps a saved 8% that is posted without a look", () => {
+    expect(tax("2027-04-01", fromRule(true))).toBe("purchase_8r");
+    expect(tax("2027-04-01", fromRule(false, { unattended: true }))).toBe("purchase_8r");
+  });
+
+  it("keeps 8% of a newspaper and of the app's own record", () => {
+    const newspaper = context({
+      accounts,
+      history: history([
+        { key, txnDate: "2027-03-02", accountId: "acc_news", taxCategoryCode: "purchase_8r" },
+      ]),
+    });
+    expect(tax("2027-04-02", newspaper)).toBe("purchase_8r");
+    const hinted = suggest(
+      food("2027-04-02", { suggestedTaxCategoryCode: "purchase_8r" }),
+      context({ accounts }),
+    );
+    expect(hinted.taxCategoryCode).toBe("purchase_8r");
+    expect(hinted).not.toHaveProperty("taxOrigin");
+  });
+});

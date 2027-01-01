@@ -588,7 +588,7 @@ export async function postExpenseAllocations(
               code,
               tax,
             )
-          : [{ date, splits: [splitTaxInclusive(amount, code, date, tax)] }];
+          : [{ date, taxCategoryCode: code, splits: [splitTaxInclusive(amount, code, date, tax)] }];
       const plain = { taxCategoryCode: "na", taxAmount: 0n, partnerId };
       let allocated = 0n;
       for (const group of groups) {
@@ -601,7 +601,7 @@ export async function postExpenseAllocations(
           subAccountId: refund ? null : schedule.subAccountId,
           segmentId: refund ? null : schedule.segmentId,
           amount: split.amount,
-          taxCategoryCode: code,
+          taxCategoryCode: group.taxCategoryCode,
           taxAmount: split.taxAmount,
         }));
         const taxAmount = group.splits.reduce((sum, split) => sum + split.taxLineAmount, 0n);

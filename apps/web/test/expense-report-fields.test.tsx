@@ -38,7 +38,8 @@ it("splits one saved receipt into two rates without replacing the first line", a
               name: "架空の費用",
               description: null,
               available: true,
-              taxRate: "10",
+              taxCategoryCode: "purchase_10",
+              accountCode: "5300",
               unitPriceTenths: null,
             },
           ]}
@@ -53,7 +54,7 @@ it("splits one saved receipt into two rates without replacing the first line", a
     const form = save.mock.calls[0]![0];
     expect(JSON.parse(form.get("lines") as string)).toEqual([
       line,
-      { ...line, amount: "108", taxRate: "8" },
+      { ...line, amount: "108", taxRate: "8", taxRateChosen: true },
     ]);
   } finally {
     act(() => root.unmount());
@@ -66,7 +67,12 @@ it("shows the current price of a draft and asks for the number only where it mat
   document.body.append(host);
   const root = createRoot(host);
   const user = userEvent.setup();
-  const kind = { description: null, available: true, taxRate: "10" as const };
+  const kind = {
+    description: null,
+    available: true,
+    taxCategoryCode: "purchase_10",
+    accountCode: "5300",
+  };
   const button = (label: string) =>
     [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
   const field = (id: string) => host.querySelector('[id$="-' + id + '"]');
@@ -141,7 +147,12 @@ it("keeps the route between kinds paid by distance, and the rate of the kind whe
   document.body.append(host);
   const root = createRoot(host);
   const user = userEvent.setup();
-  const kind = { description: null, available: true, taxRate: "10" as const };
+  const kind = {
+    description: null,
+    available: true,
+    taxCategoryCode: "purchase_10",
+    accountCode: "5300",
+  };
   const button = (label: string) =>
     [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
   const field = <T extends HTMLElement>(id: string) =>
@@ -205,4 +216,166 @@ it("keeps the route between kinds paid by distance, and the rate of the kind whe
     act(() => root.unmount());
     host.remove();
   }
+});
+
+it("offers 1% from 2027-04-01 and moves the rate of the kind with the date", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const user = userEvent.setup();
+  const button = (label: string) =>
+    [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
+  const field = <T extends HTMLElement>(id: string) => host.querySelector<T>(`[id$="-${id}"]`)!;
+  const rate = () => field<HTMLSelectElement>("rate");
+  const rates = () => [...rate().options].map((option) => option.textContent);
+  const spend = (value: string) => {
+    const input = host.querySelector<HTMLInputElement>('input[type="date"]')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  try {
+    act(() =>
+      root.render(
+        <ReportEditor
+          today="2027-03-31"
+          report={{
+            id: "report",
+            title: "架空の申請",
+            comment: null,
+            lines: [
+              {
+                itemId: "food",
+                spentOn: "2027-03-31",
+                amount: "1080",
+                description: "架空の飲み物",
+                documentId: "receipt",
+                taxRate: "8",
+                registration: "registered",
+              },
+            ],
+          }}
+          types={[
+            {
+              id: "food",
+              name: "架空の飲食",
+              description: null,
+              available: true,
+              taxCategoryCode: "purchase_8r",
+              accountCode: "5330",
+              unitPriceTenths: null,
+            },
+          ]}
+        />,
+      ),
+    );
+    await user.click(button("架空の飲食"));
+    expect(rates()).toEqual(["10%", "8%（軽減）"]);
+    spend("2027-04-01");
+    expect(rates()).toEqual(["10%", "8%（軽減）", "1%（飲食料品）"]);
+    expect(rate().value).toBe("1");
+    spend("2027-03-31");
+    expect(rate().value).toBe("8");
+    // What the claimant chose stays, and so does its option.
+    spend("2027-04-01");
+    await user.selectOptions(rate(), "8");
+    spend("2027-04-02");
+    expect(rate().value).toBe("8");
+    await user.selectOptions(rate(), "1");
+    spend("2027-03-30");
+    expect(rate().value).toBe("1");
+    expect(rates()).toContain("1%（飲食料品）");
+    // 1% does not exist on that day: the line cannot be kept with it.
+    await user.click(button("明細に入れる"));
+    expect(host.textContent).toContain("税率 1% は利用日が 2027/04/01 以後");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("keeps a rate picked by hand when the saved draft is opened again", async () => {
+  const user = userEvent.setup();
+  const types = [
+    {
+      id: "food",
+      name: "架空の飲食",
+      description: null,
+      available: true,
+      taxCategoryCode: "purchase_8r",
+      accountCode: "5330",
+      unitPriceTenths: null,
+    },
+  ];
+  const saved = {
+    itemId: "food",
+    spentOn: "2027-03-31" as const,
+    amount: "1080",
+    description: "架空の飲み物",
+    documentId: "receipt",
+    taxRate: "8" as const,
+    registration: "registered" as const,
+  };
+  type Saved = typeof saved & { taxRateChosen?: boolean };
+  /** Opens the draft and runs `then` on its line. */
+  async function open(
+    line: Saved,
+    then: (form: {
+      button: (label: string) => HTMLElement;
+      rate: () => HTMLSelectElement;
+      date: () => HTMLInputElement;
+    }) => Promise<void> | void,
+  ) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const button = (label: string) =>
+      [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
+    try {
+      act(() =>
+        root.render(
+          <ReportEditor
+            today="2027-03-31"
+            report={{ id: "report", title: "架空の申請", comment: null, lines: [line] }}
+            types={types}
+          />,
+        ),
+      );
+      await user.click(button("架空の飲食"));
+      await then({
+        button,
+        rate: () => host.querySelector<HTMLSelectElement>('[id$="-rate"]')!,
+        date: () => host.querySelector<HTMLInputElement>('input[type="date"]')!,
+      });
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  }
+  const rateInApril = async (line: Saved) => {
+    let value = "";
+    await open(line, ({ rate, date }) => {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+          date(),
+          "2027-04-01",
+        );
+        date().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      value = rate().value;
+    });
+    return value;
+  };
+  save.mockClear();
+  await open(saved, async ({ button, rate }) => {
+    await user.selectOptions(rate(), "10");
+    await user.selectOptions(rate(), "8");
+    await user.click(button("保存"));
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  });
+  const [line] = JSON.parse(save.mock.calls[0]![0].get("lines") as string) as [Saved];
+  expect(line).toMatchObject({ taxRate: "8", taxRateChosen: true });
+  expect(await rateInApril(line)).toBe("8");
+  expect(await rateInApril(saved)).toBe("1");
 });

@@ -1,4 +1,5 @@
 import type { CalendarDate } from "./date";
+import { taxCategoryCodeOn } from "./food-tax";
 import { TAX_LINE_ACCOUNT_CODES } from "./simple-entry";
 import { resolveTaxRule, type TaxRateRule } from "./tax";
 import type { AccountingMethod, Side } from "./types";
@@ -42,23 +43,44 @@ function methodOn(date: CalendarDate, { fiscalYears }: EntryTemplateContext): Ac
   );
 }
 
+interface DatedLine {
+  side: Side;
+  accountId: string;
+  taxCategoryCode: string;
+  /** Chosen by hand in the form: another date keeps it. */
+  taxChosen?: boolean | undefined;
+}
+
 /**
- * Lines written for `from`, on another date. Amounts of a tax-exclusive year are net and come with
- * the tax lines, so they stay only while the method and the rates are the same; otherwise the
- * amounts are blank, and a tax-inclusive year takes no tax lines.
+ * Lines written for `from`, on another date, with the tax category of that date. Amounts of a
+ * tax-exclusive year are net and come with the tax lines, so they stay only while the method and the
+ * rates are the same; otherwise the amounts are blank, and a tax-inclusive year takes no tax lines.
  */
-function linesOn<T extends { side: Side; accountId: string; taxCategoryCode: string }>(
-  lines: readonly T[],
+function linesOn<T extends DatedLine>(
+  written: readonly T[],
   from: { accountingMethod: AccountingMethod; entryDate: CalendarDate },
   date: CalendarDate,
   context: EntryTemplateContext,
 ): { lines: readonly T[]; amounts: boolean; taxes: boolean } {
   const method = methodOn(date, context);
+  const lines = written.map((line) => {
+    if (line.taxChosen) return line;
+    const taxCategoryCode = taxCategoryCodeOn(line.taxCategoryCode, {
+      date,
+      origin: from.entryDate,
+      accountCode: context.accounts.find((account) => account.id === line.accountId)?.code,
+    });
+    return taxCategoryCode === line.taxCategoryCode ? line : { ...line, taxCategoryCode };
+  });
   const taxes =
     method === from.accountingMethod &&
-    lines.every(({ taxCategoryCode }) => {
+    written.every(({ taxCategoryCode }, index) => {
       const before = resolveTaxRule(taxCategoryCode, from.entryDate, context.taxRules);
-      const after = resolveTaxRule(taxCategoryCode, date, context.taxRules);
+      const after = resolveTaxRule(
+        lines[index]?.taxCategoryCode ?? taxCategoryCode,
+        date,
+        context.taxRules,
+      );
       return (
         before?.ratePercent === after?.ratePercent &&
         before?.deductiblePercent === after?.deductiblePercent
@@ -97,9 +119,7 @@ export function entryTemplateOn(
 }
 
 /** The rows of a form opened from a template, moved from the date they were written for to `date`. */
-export function moveTemplateRows<
-  T extends { side: Side; accountId: string; taxCategoryCode: string; amount: string },
->(
+export function moveTemplateRows<T extends DatedLine & { amount: string }>(
   rows: readonly T[],
   from: { accountingMethod: AccountingMethod; entryDate: CalendarDate },
   date: CalendarDate,

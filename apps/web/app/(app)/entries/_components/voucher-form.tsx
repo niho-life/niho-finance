@@ -10,6 +10,7 @@ import {
   isCalendarDate,
   moveTemplateRows,
   parseYenInput,
+  taxCategoryCodeOn,
   voucherLineTaxAmount,
   type AccountingMethod,
   type CalendarDate,
@@ -67,6 +68,10 @@ export interface VoucherLineDraft {
   memoTagIds?: string[];
   /** Chosen by hand on this row: a change of account no longer overwrites it. */
   edited: { taxCategoryCode: boolean; segmentId: boolean };
+  /** 税区分 picked by hand here: another date keeps it. */
+  taxChosen?: boolean;
+  /** 税区分 filled from the account: another date reads the default again (02 §3). */
+  taxByDefault?: boolean;
 }
 
 export interface VoucherDraft {
@@ -77,6 +82,11 @@ export interface VoucherDraft {
   partnerId: string;
   memoTagIds: string[];
   lines: VoucherLineDraft[];
+  /**
+   * A tax-exclusive copy changed by hand before its date moved: the rows its split belongs to. While
+   * the date's own rows differ, the split is the user's to check.
+   */
+  splitOf?: readonly OriginalRow[] | undefined;
 }
 
 /** A row of the entry being corrected, as the server matches it to keep its tax (amounts as digits). */
@@ -138,7 +148,11 @@ function keptTaxes(
   });
 }
 
-function matchesPreview(lines: readonly VoucherLineDraft[], rows: readonly OriginalRow[]): boolean {
+/** Whether the rows still have the split of the preview (a sub-account decides no tax). */
+function matchesPreview(
+  lines: readonly Pick<VoucherLineDraft, "side" | "accountId" | "amount" | "taxCategoryCode">[],
+  rows: readonly OriginalRow[],
+): boolean {
   return (
     lines.length === rows.length &&
     lines.every((line, index) => {
@@ -147,12 +161,36 @@ function matchesPreview(lines: readonly VoucherLineDraft[], rows: readonly Origi
         row &&
         line.side === row.side &&
         line.accountId === row.accountId &&
-        line.subAccountId === row.subAccountId &&
         parseYenInput(line.amount) === BigInt(row.amount) &&
         line.taxCategoryCode === row.taxCategoryCode
       );
     })
   );
+}
+
+/**
+ * The rows of a copy with the amounts of another date. 仮払・仮受消費税 can come or go with the rate,
+ * so a row is found again by its side and account, in order.
+ */
+function repricedLines(
+  lines: readonly VoucherLineDraft[],
+  rows: readonly OriginalRow[],
+  date: string,
+): VoucherLineDraft[] {
+  const left = [...lines];
+  return rows.map((row, index) => {
+    const at = left.findIndex((line) => line.side === row.side && line.accountId === row.accountId);
+    const [line] = at < 0 ? [] : left.splice(at, 1);
+    return {
+      ...(line ?? {
+        ...blankLine(`tax-${date}-${index}`, row.side),
+        accountId: row.accountId,
+        subAccountId: row.subAccountId,
+      }),
+      amount: formatYen(BigInt(row.amount)),
+      taxCategoryCode: row.taxCategoryCode,
+    };
+  });
 }
 
 /** Header fields with an error line under them. Errors of anything not drawn go above the form. */
@@ -328,17 +366,27 @@ export function VoucherForm({
         }
         const next = result.data;
         setDraft((current) => {
-          if (
-            !matchesPreview(current.lines, previous.original.rows) ||
-            next.original.rows.length !== current.lines.length
-          )
-            return current;
+          const splitOf = current.splitOf ?? previous.original.rows;
+          if (matchesPreview(current.lines, splitOf))
+            return {
+              ...current,
+              lines: repricedLines(current.lines, next.original.rows, date),
+              splitOf: undefined,
+            };
+          // Net amounts belong to their rate: a tax-exclusive entry changes as a whole or not at all.
+          if (next.original.accountingMethod === "tax_exclusive") return { ...current, splitOf };
           return {
             ...current,
-            lines: current.lines.map((line, index) => ({
-              ...line,
-              amount: formatYen(BigInt(next.original.rows[index]!.amount)),
-            })),
+            lines: current.lines.map((line) => {
+              const shown = previous.original.rows.findIndex(
+                (row) =>
+                  row.accountId === line.accountId && row.taxCategoryCode === line.taxCategoryCode,
+              );
+              const row = next.original.rows[shown];
+              return row && !line.taxChosen
+                ? { ...line, taxCategoryCode: row.taxCategoryCode }
+                : line;
+            }),
           };
         });
         setCopyPreview({ entryId: copyId, previewDate: date, ...next });
@@ -374,11 +422,32 @@ export function VoucherForm({
 
   const change = (patch: Partial<VoucherDraft>) => setDraft({ ...draft, ...patch });
 
+  function accountTaxOn(accountId: string, date: string): string {
+    const account = accounts.get(accountId);
+    return taxCategoryCodeOn(account?.defaultTaxCategoryCode ?? "na", {
+      date,
+      origin: "default",
+      accountCode: account?.code,
+    });
+  }
+
   function changeDate(entryDate: string) {
     setDateChanged(true);
     setPreviewError(null);
     if (!template || !isCalendarDate(entryDate) || !fiscalYearOn(entryDate, options.fiscalYears)) {
-      change({ entryDate });
+      change({
+        entryDate,
+        // The same rows otherwise: a template still sees that they are its own.
+        ...(draft.lines.some((line) => line.taxByDefault)
+          ? {
+              lines: draft.lines.map((line) =>
+                line.taxByDefault
+                  ? { ...line, taxCategoryCode: accountTaxOn(line.accountId, entryDate) }
+                  : line,
+              ),
+            }
+          : {}),
+      });
       return;
     }
     const source =
@@ -402,12 +471,17 @@ export function VoucherForm({
         if (line.key !== key) return line;
         const next = { ...line, ...patch, edited: { ...line.edited, ...patch.edited } };
         next.unavailable = line.unavailable?.filter((field) => !(field in patch));
+        if (patch.taxCategoryCode !== undefined) {
+          next.taxChosen = true;
+          next.taxByDefault = false;
+        }
         if (patch.accountId !== undefined && patch.accountId !== line.accountId) {
           // A new account: its sub-accounts differ, and its defaults fill what was not chosen.
           const account = accounts.get(patch.accountId);
           next.subAccountId = "";
           if (!next.edited.taxCategoryCode) {
-            next.taxCategoryCode = account?.defaultTaxCategoryCode ?? "na";
+            next.taxCategoryCode = accountTaxOn(patch.accountId, draft.entryDate);
+            next.taxByDefault = true;
           }
           if (!next.edited.segmentId) next.segmentId = account?.defaultSegmentId ?? "";
         }
@@ -479,7 +553,15 @@ export function VoucherForm({
     description: draft.description,
     partnerId: draft.partnerId,
     memoTagIds: draft.memoTagIds,
-    lines: draft.lines.map(({ key: _key, edited: _edited, ...line }) => line),
+    lines: draft.lines.map(
+      ({
+        key: _key,
+        edited: _edited,
+        taxChosen: _taxChosen,
+        taxByDefault: _taxByDefault,
+        ...line
+      }) => line,
+    ),
   });
 
   function send(keepGoing: boolean) {
@@ -585,7 +667,10 @@ export function VoucherForm({
       ) : null}
       <FormAlerts
         messages={[
-          ...(copyPreview?.review
+          ...(copyPreview?.review ||
+          (draft.splitOf &&
+            copyPreview &&
+            !matchesPreview(draft.splitOf, copyPreview.original.rows))
             ? ["コピー元と消費税の計算条件が異なります。仮払消費税と費用の内訳を確認してください。"]
             : []),
           ...(previewError && dateChangedSincePreview ? [previewError] : []),

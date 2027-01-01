@@ -1,6 +1,11 @@
 "use client";
 
-import { servicePeriodEnd, parseCalendarDate } from "@niho-finance/ledger";
+import {
+  offersTaxCategory,
+  parseCalendarDate,
+  servicePeriodEnd,
+  taxCategoryCodeOn,
+} from "@niho-finance/ledger";
 import {
   createContext,
   useContext,
@@ -19,6 +24,7 @@ import { writeContract, type ContractOperation } from "./actions";
 import { compensationLabels, feeLabels } from "./labels";
 
 export type Option = { id: string; label: string };
+export type InvoiceOption = Option & { evidenceRate: number | null };
 export type ContractPartner = Option & {
   closingDay: number;
   dueMonths: number;
@@ -124,6 +130,89 @@ export function Choice({
         ))}
       </Select>
     </FormField>
+  );
+}
+
+const Receipt = createContext<{
+  date: string;
+  setDate: (date: string) => void;
+  evidenceRate: number | null;
+  setEvidenceRate: (rate: number | null) => void;
+}>({
+  date: "",
+  setDate: () => undefined,
+  evidenceRate: null,
+  setEvidenceRate: () => undefined,
+});
+
+/** 受領日, 請求書 and 税区分 of 受領を記録: the first two decide the default of the last (02 §3). */
+export function ReceiptScope({ today, children }: { today: string; children: ReactNode }) {
+  const [date, setDate] = useState(today);
+  const [evidenceRate, setEvidenceRate] = useState<number | null>(null);
+  return (
+    <Receipt.Provider value={{ date, setDate, evidenceRate, setEvidenceRate }}>
+      {children}
+    </Receipt.Provider>
+  );
+}
+
+export function ReceiptInvoiceField({ invoices }: { invoices: readonly InvoiceOption[] }) {
+  const { setEvidenceRate } = useContext(Receipt);
+  return (
+    <Choice
+      name="documentId"
+      label="受領した請求書"
+      options={invoices}
+      placeholder="選んでください"
+      onChange={(event) =>
+        setEvidenceRate(
+          invoices.find(({ id }) => id === event.currentTarget.value)?.evidenceRate ?? null,
+        )
+      }
+      required
+    />
+  );
+}
+
+export function ReceiptDateField({ max }: { max: string }) {
+  const { date, setDate } = useContext(Receipt);
+  return (
+    <TextField
+      name="receivedOn"
+      label="実際の受領日"
+      type="date"
+      value={date}
+      onChange={(event) => setDate(event.currentTarget.value)}
+      max={max}
+      required
+    />
+  );
+}
+
+export function ReceiptTaxField({
+  defaultCode,
+  accountCode,
+  taxes,
+}: {
+  defaultCode: string;
+  /** The partner's account, which the receipt is booked to. */
+  accountCode: string | null;
+  taxes: readonly Option[];
+}) {
+  const { date, evidenceRate } = useContext(Receipt);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const value =
+    chosen ??
+    taxCategoryCodeOn(defaultCode, { date, origin: "default", accountCode, evidenceRate });
+  return (
+    <Choice
+      name="taxCategoryCode"
+      label="税区分"
+      value={value}
+      onChange={(event) => setChosen(event.currentTarget.value)}
+      options={taxes.filter(({ id }) => offersTaxCategory(id, date, value))}
+      required
+    />
   );
 }
 

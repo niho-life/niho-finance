@@ -1,4 +1,8 @@
-import { defaultPayableDueDate } from "@niho-finance/ledger";
+import {
+  defaultPayableDueDate,
+  purchaseTaxCategoryOfRate,
+  taxCategoryCodeOn,
+} from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
@@ -37,8 +41,7 @@ function readTaxCategory(
   reading: NonNullable<ReturnType<typeof parseDocumentExtraction>>["reading"] | undefined,
 ) {
   if (reading?.rates.length !== 1) return null;
-  const rate = reading.rates[0]?.ratePercent;
-  return rate === 8 ? "purchase_8r" : rate === 10 ? "purchase_10" : null;
+  return purchaseTaxCategoryOfRate(reading.rates[0]?.ratePercent);
 }
 
 function visible(actor: ExpenseReportActor): Prisma.PaymentRequestWhereInput {
@@ -350,8 +353,11 @@ export async function savePaymentRequest(
     const taxCategoryCode =
       savedTaxCategory ??
       readTaxCategory(parseDocumentExtraction(extraction)?.reading) ??
-      partner.defaultTaxCategoryCode ??
-      "purchase_10";
+      // No screen of the request shows it, so a saved 8% stays (02 §3).
+      taxCategoryCodeOn(partner.defaultTaxCategoryCode ?? "purchase_10", {
+        date: data.invoiceDate,
+        origin: "saved",
+      });
     const stored = await tx.paymentRequest.update({
       where: { id },
       data: {

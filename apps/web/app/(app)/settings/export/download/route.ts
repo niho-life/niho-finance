@@ -19,8 +19,8 @@ import {
   encodeCsv,
   fiscalYearOn,
   buildFreeeJournalExport,
+  buildYayoiJournalExport,
   isCsvEncoding,
-  yayoiJournalRows,
   zipFiles,
   type CsvEncoding,
   type ReportSource,
@@ -146,32 +146,39 @@ export async function GET(request: Request): Promise<Response> {
   const name = `${compactDate(range.from)}-${compactDate(range.to)}`;
   const logged = { fiscalYearNo: range.fiscalYearNo, from: range.from, to: range.to };
 
+  /** The import file; with the list of the vouchers left out of it, a zip of the two. */
+  const journalFile = async (
+    { rows, warnings }: { rows: string[][]; warnings: string[][] },
+    encoding: CsvEncoding,
+  ): Promise<Response> => {
+    const content = encodeCsv(csvText(rows), encoding);
+    const fileName = `${kind}_${name}.csv`;
+    const zipped = warnings.length > 1;
+    await recordExport(
+      prisma,
+      { kind, format: zipped ? "zip" : "csv", encoding, ...logged },
+      audit,
+    );
+    if (!zipped) return csvResponse(content, fileName, CSV_CONTENT_TYPES[encoding]);
+    const zip = zipFiles([
+      { path: fileName, content, contentType: CSV_CONTENT_TYPES[encoding] },
+      {
+        path: `${kind}-warnings_${name}.csv`,
+        content: encodeCsv(csvText(warnings), "utf8"),
+        contentType: CSV_CONTENT_TYPES.utf8,
+      },
+    ]);
+    return zipResponse(zip, `${kind}_${name}.zip`);
+  };
+
   switch (kind) {
     case "freee": {
       const encoding = encodingOf(params, "utf8");
-      const { rows, warnings } = buildFreeeJournalExport(source, range);
-      const content = encodeCsv(csvText(rows), encoding);
-      const fileName = `freee_${name}.csv`;
-      if (warnings.length > 1) {
-        const zip = zipFiles([
-          { path: fileName, content, contentType: CSV_CONTENT_TYPES[encoding] },
-          {
-            path: `freee-warnings_${name}.csv`,
-            content: encodeCsv(csvText(warnings), "utf8"),
-            contentType: CSV_CONTENT_TYPES.utf8,
-          },
-        ]);
-        await recordExport(prisma, { kind, format: "zip", encoding, ...logged }, audit);
-        return zipResponse(zip, `freee_${name}.zip`);
-      }
-      await recordExport(prisma, { kind, format: "csv", encoding, ...logged }, audit);
-      return csvResponse(content, fileName, CSV_CONTENT_TYPES[encoding]);
+      return journalFile(buildFreeeJournalExport(source, range), encoding);
     }
     case "yayoi": {
       const encoding = encodingOf(params, "sjis");
-      const content = encodeCsv(csvText(yayoiJournalRows(source, range)), encoding);
-      await recordExport(prisma, { kind, format: "csv", encoding, ...logged }, audit);
-      return csvResponse(content, `yayoi_${name}.csv`, CSV_CONTENT_TYPES[encoding]);
+      return journalFile(buildYayoiJournalExport(source, range), encoding);
     }
     case "beancount": {
       const text = buildBeancount(source, { from: range.from, to: range.to });

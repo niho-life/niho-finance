@@ -13,6 +13,7 @@
  */
 import {
   getTaxCategory,
+  isFoodTaxCategory,
   INPUT_TAX_ACCOUNT_CODE,
   OUTPUT_TAX_ACCOUNT_CODE,
   resolveTaxRule,
@@ -141,6 +142,10 @@ export const CONSUMPTION_TAX_DISCLAIMER =
 export const EXEMPT_REFERENCE_NOTE =
   "免税事業者の期です。下の数字は課税事業者だった場合の参考値で、納付はありません";
 export const SIMPLIFIED_NOTE = "申告の事業区分を入力すると計算できます";
+/** The rate of 飲食料品 is not computed yet: no estimate, rather than one without its lines. */
+export const FOOD_RATE_NOTE = "1%（飲食料品）を含むため計算できません";
+export const FOOD_RATE_ISSUE =
+  "1%（飲食料品）の取引があるため、納付税額の概算と申告書の税額は計算できません";
 
 const METHOD_LABELS: Readonly<Record<ConsumptionTaxMethod, string>> = {
   exempt: "免税",
@@ -151,7 +156,7 @@ const METHOD_LABELS: Readonly<Record<ConsumptionTaxMethod, string>> = {
 const ACCOUNTING_LABELS = { tax_inclusive: "税込経理", tax_exclusive: "税抜経理" } as const;
 
 function isTransitional(code: string): boolean {
-  return code === "purchase_10_ni" || code === "purchase_8r_ni";
+  return code === "purchase_10_ni" || code === "purchase_8r_ni" || code === "purchase_1r_ni";
 }
 
 function floorDiv(a: bigint, b: bigint): bigint {
@@ -492,23 +497,25 @@ function estimates(
       { key: "payable", label: "納付税額（概算）", byRate: null, total: netTax + localTax },
     ];
   };
+  const hasFoodRate = categories.some((row) => isFoodTaxCategory(row.code));
   return {
     general: {
       method: "general",
       label: "本則課税（一般課税）の概算",
       current: method === "general",
-      rows: rowsFor(generalDeductible),
-      note: null,
+      rows: hasFoodRate ? [] : rowsFor(generalDeductible),
+      note: hasFoodRate ? FOOD_RATE_NOTE : null,
     },
     simplified: {
       method: "simplified",
       label: "簡易課税の概算",
       current: method === "simplified",
-      rows: calculation.selected
-        ? rowsFor(calculation.selected.credit, simple.base, simple.output, simple.returnTax)
-        : [],
+      rows:
+        calculation.selected && !hasFoodRate
+          ? rowsFor(calculation.selected.credit, simple.base, simple.output, simple.returnTax)
+          : [],
       ...(taxClass ? { simplifiedTaxClass: taxClass } : {}),
-      note: calculation.selected?.name ?? SIMPLIFIED_NOTE,
+      note: hasFoodRate ? FOOD_RATE_NOTE : (calculation.selected?.name ?? SIMPLIFIED_NOTE),
     },
   };
 }
@@ -611,6 +618,7 @@ export function buildConsumptionTaxSummary(
   );
 
   const issues = [...collected.issues];
+  if (general.note === FOOD_RATE_NOTE) issues.push(FOOD_RATE_ISSUE);
   let taxAccounts: ConsumptionTaxSummary["taxAccounts"] = null;
   if (fiscalYear.accountingMethod === "tax_exclusive") {
     taxAccounts = { output: collected.output, input: collected.input };
@@ -685,6 +693,8 @@ export function consumptionTaxCsvRows(
       estimate.method === "simplified" && estimate.simplifiedTaxClass
         ? `${estimate.label}（${SIMPLIFIED_TAX_CLASS_LABELS[estimate.simplifiedTaxClass]}）`
         : estimate.label;
+    if (estimate.note === FOOD_RATE_NOTE)
+      rows.push([table, FOOD_RATE_NOTE, "", "", "", "", "", "", ""]);
     for (const row of estimate.rows) {
       rows.push([
         table,

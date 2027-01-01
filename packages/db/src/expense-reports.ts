@@ -5,6 +5,7 @@ import {
   distanceAmount,
   expenseTaxCategoryCode,
   expenseTaxRate,
+  expenseTaxRateProblem,
   bookOnlyPurchase,
   isCalendarDate,
   resolveTaxRule,
@@ -32,7 +33,7 @@ import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./tax-rules";
 import { optionalInvoiceRegistrationNumber } from "./schemas";
-import { listExpenseItems, expenseItemMapping } from "./expense-items";
+import { listExpenseItems, expenseItemMapping, expenseItemTaxOn } from "./expense-items";
 import { expenseReportHistory } from "./expense-report-history";
 import { assertExpenseClaimantMaySubmit, submitExpenseClaim, voidExpenseClaim } from "./expenses";
 import { newId } from "./ids";
@@ -67,7 +68,9 @@ export const lineSchema = z
     itemName: z.string().max(40).optional(),
     transport: transportSchema.optional(),
     distance: distanceSchema.optional(),
-    taxRate: z.enum(["10", "8", "none"]).optional(),
+    taxRate: z.enum(["10", "8", "1", "none"]).optional(),
+    /** Picked by hand: another 利用日 keeps it, also after the draft is opened again (02 §3). */
+    taxRateChosen: z.boolean().optional(),
     registration: z.enum(["registered", "none", "unknown"]).optional(),
     registrationNumber: optionalInvoiceRegistrationNumber.optional(),
     taxOverride: id.optional(),
@@ -78,6 +81,10 @@ export const lineSchema = z
     (line) => !line.registrationNumber || line.registration === "registered",
     "登録番号の有無を確認してください",
   )
+  .superRefine((line, context) => {
+    const message = expenseTaxRateProblem(line.taxRate, line.spentOn);
+    if (message) context.addIssue({ code: "custom", message });
+  })
   .transform((line) =>
     line.transport
       ? {
@@ -227,7 +234,8 @@ async function prepareLines(
     const fixedRate = Boolean(line.transport || line.distance);
     if (line.registration || line.distance || (line.taxRate && fixedRate)) {
       next.taxRate =
-        (fixedRate ? undefined : line.taxRate) ?? expenseTaxRate(mapped.taxCategoryCode);
+        (fixedRate ? undefined : line.taxRate) ??
+        expenseTaxRate(expenseItemTaxOn(mapped, line.spentOn));
     }
     result.push(lineSchema.parse(next));
   }
@@ -239,6 +247,7 @@ export async function expensePostingTaxes(db: Db, lines: ExpenseReportLine[]) {
     loadTaxRules(db),
     db.taxCategory.findMany({
       where: { isActive: true, direction: { not: "sales" } },
+      orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
       select: { code: true, name: true },
     }),
     listFiscalYears(db),
@@ -269,7 +278,10 @@ export async function expensePostingTaxes(db: Db, lines: ExpenseReportLine[]) {
     const year = years.find((y) => y.startDate <= line.spentOn && line.spentOn <= y.endDate);
     const taxable = !!year && year.consumptionTax !== "exempt";
     const assessment = year && assessments?.years[year.id];
-    const base = item.taxCategoryCode;
+    const base = expenseItemTaxOn(
+      { taxCategoryCode: item.taxCategoryCode, accountCode: item.account.code },
+      line.spentOn,
+    );
     const exception = item.bookOnlyReason ?? bookOnlyPurchase(base)?.reason.key;
     const gross = totals.get(purchase(line) ?? "") ?? BigInt(line.amount);
     const publicTransport = line.transport && gross < 30_000n && expenseTaxRate(base) !== "none";

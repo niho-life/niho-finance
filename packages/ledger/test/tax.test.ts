@@ -7,6 +7,7 @@ import {
   exclusiveToInclusive,
   inclusiveTaxAmount,
   resolveTaxRule,
+  isFoodTaxCategory,
   STANDARD_TAX_RATE_RULES,
   sumByRateWithSingleRounding,
   TAX_CATEGORIES,
@@ -72,7 +73,8 @@ describe("tax rate rules", () => {
 
   it("has a rule for every standard tax category code", () => {
     for (const code of TAX_CATEGORY_CODES) {
-      expect(rule(code, "2026-11-02"), code).toBeDefined();
+      const first = isFoodTaxCategory(code) ? "2027-04-01" : "2026-11-02";
+      expect(rule(code, first), code).toBeDefined();
     }
     expect(TAX_CATEGORIES.map((category) => category.code)).toEqual([...TAX_CATEGORY_CODES]);
   });
@@ -100,28 +102,38 @@ describe("tax rate rules", () => {
     });
   });
 
-  it("keeps the proposed 1% food rate disabled until it is enacted", () => {
-    expect(rule("sales_8r", "2027-06-01")?.ratePercent).toBe(8);
-    const enacted: TaxRateRule[] = STANDARD_TAX_RATE_RULES.map((r) =>
-      r.ratePercent === 1 ? { ...r, enabled: true } : r,
+  it("has 1% for food and drink from 2027-04-01, beside 8%", () => {
+    const food = [
+      "sales_1r",
+      "purchase_1r",
+      "purchase_1r_ni",
+      "purchase_1r_books_small",
+      "purchase_1r_books_vending",
+    ];
+    for (const code of food) {
+      expect(rule(code, "2027-03-31"), code).toBeUndefined();
+      // No end: returns and the seller's rate reach past 2029-03-31.
+      for (const date of ["2027-04-01", "2029-03-31", "2029-04-01", "2033-01-01"]) {
+        expect(rule(code, date)?.ratePercent, code).toBe(1);
+      }
+    }
+    for (const date of ["2027-03-31", "2027-04-01", "2029-04-01"]) {
+      expect(rule("sales_8r", date)?.ratePercent).toBe(8);
+      expect(rule("purchase_8r", date)?.ratePercent).toBe(8);
+    }
+    expect(TAX_CATEGORY_CODES.filter((code) => code.startsWith("purchase_1r_books_"))).toHaveLength(
+      2,
     );
-    const enactedRule = (code: string, date: string) =>
-      resolveTaxRule(code, date as never, enacted);
-    expect(enactedRule("sales_8r", "2027-03-31")?.ratePercent).toBe(8);
-    expect(enactedRule("sales_8r", "2027-04-01")?.ratePercent).toBe(1);
-    expect(enactedRule("sales_8r", "2029-04-01")?.ratePercent).toBe(8);
-    expect(enactedRule("purchase_8r_ni", "2027-06-01")).toMatchObject({
-      ratePercent: 1,
-      deductiblePercent: 70,
-    });
-    expect(enactedRule("purchase_8r_ni", "2028-11-01")).toMatchObject({
-      ratePercent: 1,
-      deductiblePercent: 50,
-    });
-    expect(enactedRule("purchase_8r_ni", "2029-04-01")).toMatchObject({
-      ratePercent: 8,
-      deductiblePercent: 50,
-    });
+  });
+
+  it("credits 1% without an invoice by the same schedule", () => {
+    const ratio = (date: string) => rule("purchase_1r_ni", date)?.deductiblePercent;
+    expect(ratio("2027-04-01")).toBe(70);
+    expect(ratio("2028-09-30")).toBe(70);
+    expect(ratio("2028-10-01")).toBe(50);
+    expect(ratio("2030-09-30")).toBe(50);
+    expect(ratio("2030-10-01")).toBe(30);
+    expect(ratio("2031-10-01")).toBe(0);
   });
 
   it("returns undefined before any rule and rejects ambiguous data", () => {

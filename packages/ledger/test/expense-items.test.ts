@@ -4,6 +4,7 @@ import {
   distanceAmount,
   expenseNeedsRegistration,
   expenseTaxCategoryCode,
+  expenseTaxRate,
   parseTenths,
   resolveTaxRule,
   STANDARD_TAX_RATE_RULES,
@@ -58,16 +59,32 @@ describe("expense purchases", () => {
       expect(resolveTaxRule(code!, date, STANDARD_TAX_RATE_RULES)?.deductiblePercent).toBe(credit);
     }
   });
-  it("uses both rates for every book-only reason", () => {
+  it("uses every rate of a book-only reason", () => {
     for (const row of BOOK_ONLY_PURCHASES) {
       expect(
         expenseTaxCategoryCode("purchase_10", {
-          spentOn,
-          taxRate: row.ratePercent === 10 ? "10" : "8",
+          spentOn: row.ratePercent === 1 ? "2027-04-01" : spentOn,
+          taxRate: row.ratePercent === 10 ? "10" : row.ratePercent === 8 ? "8" : "1",
           registration: "none",
           bookOnlyReason: row.reason.key,
         }),
       ).toBe(row.code);
+    }
+  });
+  it("takes 1% from 2027-04-01, with the registration and the reasons food can have", () => {
+    const tax = (date: string, input: Partial<Parameters<typeof expenseTaxCategoryCode>[1]>) =>
+      expenseTaxCategoryCode("purchase_10", { spentOn: date, taxRate: "1", ...input });
+    expect(tax("2027-03-31", { registration: "registered" })).toBeNull();
+    expect(tax("2027-04-01", { registration: "registered" })).toBe("purchase_1r");
+    expect(tax("2027-04-01", { registration: "none" })).toBe("purchase_1r_ni");
+    expect(tax("2027-04-01", { registration: "none", bookOnlyReason: "vending" })).toBe(
+      "purchase_1r_books_vending",
+    );
+    expect(
+      tax("2027-04-01", { registration: "none", bookOnlyReason: "public_transport" }),
+    ).toBeNull();
+    for (const code of ["purchase_1r", "purchase_1r_ni", "purchase_1r_books_small"]) {
+      expect(expenseTaxRate(code)).toBe("1");
     }
   });
   it("asks for a registration number only where it decides the tax", () => {

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { STANDARD_TAX_RATE_RULES, TAX_CATEGORIES } from "@niho-finance/ledger";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { CancelPayablePaymentButton } from "@/app/(app)/payables/_components/payment-controls";
 import { PayableForm, type PayableFormModel } from "@/app/(app)/payables/_components/payable-form";
@@ -109,6 +111,70 @@ it("edits a split, fills the remaining amount and returns to one line", () => {
     expect(rows()).toHaveLength(0);
   } finally {
     act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps the tax of a split line picked by hand when the date moves to 1%", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const user = userEvent.setup();
+  const model: PayableFormModel = {
+    documentId: "doc",
+    documentRegistrationNumber: "T1234567890123",
+    feeSpecialDueHeadcount: 0,
+    feeSpecialDueApproved: false,
+    rates: [],
+    partners: [],
+    accounts: [
+      {
+        id: "food",
+        code: "5330",
+        name: "架空の会議費",
+        defaultTaxCategoryCode: "purchase_8r",
+        defaultSegmentId: null,
+      },
+    ] as unknown as PayableFormModel["accounts"],
+    taxCategories: TAX_CATEGORIES.map((category) => ({
+      ...category,
+      isActive: true,
+    })),
+    segments: [],
+    wallets: [],
+    fiscalYears: [],
+    taxRules: [...STANDARD_TAX_RATE_RULES],
+    defaults: { accountId: "food", segmentId: null },
+    initial: {
+      partnerId: "",
+      invoiceDate: "2027-03-31",
+      evidenceDueDate: null,
+      amount: "2160",
+      walletId: "",
+    },
+  };
+  try {
+    act(() => root.render(<PayableForm model={model} />));
+    await user.click(
+      [...host.querySelectorAll("button")].find((item) => item.textContent === "行を分ける")!,
+    );
+    const taxes = () => [...host.querySelectorAll<HTMLSelectElement>("select[id$='.tax']")];
+    expect(taxes().map((field) => field.value)).toEqual(["purchase_8r", "purchase_8r"]);
+    await user.selectOptions(taxes()[1]!, "purchase_10");
+    await user.selectOptions(taxes()[1]!, "purchase_8r");
+    const date = host.querySelector<HTMLInputElement>("input[type=date]")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        date,
+        "2027-04-01",
+      );
+      date.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(taxes().map((field) => field.value)).toEqual(["purchase_1r", "purchase_8r"]);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
     vi.unstubAllGlobals();
   }
 });

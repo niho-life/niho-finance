@@ -2,6 +2,7 @@ import {
   firstFiscalYear,
   addDays,
   countMonths,
+  isFoodTaxCategory,
   monthPeriodEnd,
   resolveTaxRule,
   type CalendarDate,
@@ -212,6 +213,7 @@ export function buildConsumptionFiling(
   let unsupportedRate = false;
   for (const item of counted) {
     const rate = taxRateKeyOf(item.code);
+    if (isFoodTaxCategory(item.code)) unsupportedRate = true;
     if (!rate) continue;
     const ratePercent = resolveTaxRule(
       item.code,
@@ -437,7 +439,11 @@ export function buildConsumptionFiling(
           "consumption-credit",
           "消費税 付表5-3 控除対象仕入税額",
           "令和元年10月1日以後終了分",
-          simpleDetails!.rows,
+          validBasis
+            ? simpleDetails!.rows
+            : simpleDetails!.rows.map((row) =>
+                typeof row.value === "bigint" ? { ...row, value: null } : row,
+              ),
         )
       : section(
           "consumption-credit",

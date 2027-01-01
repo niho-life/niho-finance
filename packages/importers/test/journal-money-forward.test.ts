@@ -67,6 +67,9 @@ describe("マネーフォワード形式", () => {
   it.each([
     ["課税仕入 (軽)8%", "purchase_8r"],
     ["課税売上 (軽)8%", "sales_8r"],
+    ["課税売上 (軽)1%", "sales_1r"],
+    ["課税仕入 1%", "purchase_1r"],
+    ["課税仕入 1% 70%控除", "purchase_1r_ni"],
     ["課税仕入 (軽)8% 70%控除", "purchase_8r_ni"],
   ])("%s", (name, code) => expect(parseSourceTaxName(name, "debit")).toMatchObject({ code }));
   it.each(["課税売上 10% 70%控除", "課税仕入 (軽)10%", "課対仕入（控70）10% 70%控除"])(

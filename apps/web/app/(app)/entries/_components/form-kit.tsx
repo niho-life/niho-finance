@@ -8,6 +8,7 @@ import {
   CHART_TEMPLATE,
   displayDate,
   isCalendarDate,
+  offersTaxCategory,
   TAX_DIRECTION_LABELS,
   type CalendarDate,
   type TaxDirection,
@@ -133,9 +134,14 @@ export function TaxCategoryOptions({
   categories,
   first,
   bookOnly,
+  date = bookOnly?.date,
+  selected = bookOnly?.selected,
 }: {
   categories: EntryFormOptions["taxCategories"];
   first?: TaxDirection;
+  /** The transaction's date: 1%（飲食料品） is left out before its first day. */
+  date?: string | undefined;
+  selected?: string | undefined;
   bookOnly?: {
     date: string;
     year: EntryFormFiscalYear | null;
@@ -144,6 +150,7 @@ export function TaxCategoryOptions({
   };
 }) {
   const visible = categories.filter((category) => {
+    if (!offersTaxCategory(category.code, date, selected)) return false;
     if (!bookOnlyPurchase(category.code)) return true;
     if (!bookOnly || first === "sales") return false;
     if (category.code === bookOnly.selected) return true;

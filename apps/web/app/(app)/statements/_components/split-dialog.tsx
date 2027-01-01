@@ -1,7 +1,12 @@
 "use client";
 import { ExpenseScheduleFields } from "../../entries/_components/expense-schedule-fields";
 
-import { ACCOUNT_KIND_LABELS, splitTemplateLines, type Side } from "@niho-finance/ledger";
+import {
+  ACCOUNT_KIND_LABELS,
+  splitTemplateLines,
+  taxCategoryCodeOn,
+  type Side,
+} from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
@@ -113,6 +118,11 @@ export function SplitDialog({
       item.lines.map((line, key) => ({
         ...line,
         key,
+        taxCategoryCode: taxCategoryCodeOn(line.taxCategoryCode, {
+          date: row.txnDate,
+          origin: item.body.entryDate,
+          accountCode: lookups.accounts.get(line.accountId)?.code,
+        }),
         amount: "",
         description: line.description ?? "",
         segmentId: line.segmentId ?? "",
@@ -203,7 +213,12 @@ export function SplitDialog({
         touched: line.touched,
       },
       accountId,
-      { direction: lineDirection(line), accounts: lookups.accounts, walletSegmentId },
+      {
+        date: row.txnDate,
+        direction: lineDirection(line),
+        accounts: lookups.accounts,
+        walletSegmentId,
+      },
     );
     change(index, {
       accountId,

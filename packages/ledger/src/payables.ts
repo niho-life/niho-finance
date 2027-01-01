@@ -3,11 +3,20 @@ import {
   BOOK_ONLY_PURCHASES,
   BOOK_ONLY_REASONS,
   bookOnlyPurchase,
+  FOOD_RATE_PERIOD,
   INVOICE_SYSTEM_START,
   STANDARD_TAX_RATE_RULES,
 } from "./tax-categories";
 import { resolveTaxRule, type TaxRateRule } from "./tax";
-import { isCalendarDate, addDays, dateParts, lastDayOfMonth, type CalendarDate } from "./date";
+import { taxCategoryCodeOn } from "./food-tax";
+import {
+  isCalendarDate,
+  addDays,
+  dateParts,
+  displayDate,
+  lastDayOfMonth,
+  type CalendarDate,
+} from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
 import { SUGGESTED_FEE_LIMIT } from "./simple-entry";
 import { formatYen, type Money } from "./money";
@@ -203,11 +212,17 @@ export function payableDueDateProblem(
 const PURCHASE_RATES = [
   { rate: "10", ordinary: "purchase_10", withoutInvoice: "purchase_10_ni" },
   { rate: "8", ordinary: "purchase_8r", withoutInvoice: "purchase_8r_ni" },
+  { rate: "1", ordinary: "purchase_1r", withoutInvoice: "purchase_1r_ni" },
 ] as const;
+
+/** 課税仕入 of a rate written on a document; `null` for another rate. */
+export function purchaseTaxCategoryOfRate(ratePercent: number | undefined): string | null {
+  return PURCHASE_RATES.find((row) => row.rate === String(ratePercent))?.ordinary ?? null;
+}
 
 /**
  * The tax category of a payable's line: without a qualified invoice (no registration number on the
- * partner or the document) 課税仕入 becomes 「インボイスなし」 (`purchase_10_ni` / `purchase_8r_ni`),
+ * partner or the document) 課税仕入 becomes 「インボイスなし」 (`purchase_10_ni` and so on),
  * so that only the creditable share goes to 仮払消費税 (経過措置, 02 §3). Other categories stay.
  */
 export function payableTaxCategoryCode(taxCategoryCode: string, qualifiedInvoice: boolean): string {
@@ -218,7 +233,9 @@ export function payableTaxCategoryCode(taxCategoryCode: string, qualifiedInvoice
   );
 }
 
-export type ExpenseTaxRate = "10" | "8" | "none";
+/** The rates a claimant can pick, as the field lists them. */
+export const EXPENSE_TAX_RATES = ["10", "8", "1"] as const;
+export type ExpenseTaxRate = (typeof EXPENSE_TAX_RATES)[number] | "none";
 export type ExpenseRegistration = "registered" | "none" | "unknown";
 
 export function expenseTaxRate(code: string): ExpenseTaxRate {
@@ -227,6 +244,30 @@ export function expenseTaxRate(code: string): ExpenseTaxRate {
     PURCHASE_RATES.find((row) => row.ordinary === ordinary || row.withoutInvoice === ordinary)
       ?.rate ?? "none"
   );
+}
+
+/** The rate an item (経費の種類) gives a line of this date (02 §3). */
+export function expenseTaxRateOn(
+  item: { taxCategoryCode: string; accountCode?: string | null | undefined },
+  date: string,
+): ExpenseTaxRate {
+  return expenseTaxRate(
+    taxCategoryCodeOn(item.taxCategoryCode, {
+      date,
+      origin: "default",
+      accountCode: item.accountCode,
+    }),
+  );
+}
+
+/** Why a line of this date cannot have the rate: 1% starts on 2027-04-01 (02 §3). */
+export function expenseTaxRateProblem(
+  taxRate: ExpenseTaxRate | undefined,
+  date: string,
+): string | null {
+  return taxRate === "1" && date < FOOD_RATE_PERIOD.from
+    ? `税率 1% は利用日が ${displayDate(FOOD_RATE_PERIOD.from)} 以後の経費で選んでください`
+    : null;
 }
 
 /** Whether 登録番号 decides the tax of the line: not for 対象外 or a 帳簿のみ特例 within its limit. */
@@ -305,6 +346,7 @@ export interface PayableDefaultsPartner {
 
 export interface PayableDefaultsAccount {
   id: string;
+  code: string;
   defaultTaxCategoryCode: string | null;
   defaultSegmentId: string | null;
 }
@@ -319,10 +361,9 @@ export interface PayableDefaults {
 
 /**
  * The first values of the registration (25 §4.1): the partner's account (else 外注費), the partner's
- * tax category (else the account's; never a sales one) moved to 「インボイスなし」 without a
- * registration number, the
- * partner's segment (else the account's, else 共通), the due date of the partner's terms and
- * 「請求書 <取引先>」.
+ * tax category (else the account's; never a sales one) on the invoice date, moved to
+ * 「インボイスなし」 without a registration number, the partner's segment (else the account's, else
+ * 共通), the due date of the partner's terms and 「請求書 <取引先>」.
  */
 export function payableDefaults(input: {
   partner: PayableDefaultsPartner | null;
@@ -332,16 +373,25 @@ export function payableDefaults(input: {
   fallbackSegmentId: string | null;
   /** The document's own registration number (適格請求書 even when the master has none). */
   documentRegistrationNumber: string | null;
+  /** The only rate written on the document, when it has one. */
+  evidenceRate?: number | null;
   invoiceDate: CalendarDate | null;
 }): PayableDefaults {
   const { partner, account } = input;
   const qualified = Boolean(partner?.invoiceRegistrationNumber || input.documentRegistrationNumber);
   // A sales category (a customer's default) is no default for a purchase.
-  const tax =
+  const tax = taxCategoryCodeOn(
     [partner?.defaultTaxCategoryCode, account?.defaultTaxCategoryCode].find(
       (code): code is string =>
         typeof code === "string" && getTaxCategory(code)?.direction !== "sales",
-    ) ?? null;
+    ) ?? null,
+    {
+      date: input.invoiceDate ?? "",
+      origin: "default",
+      accountCode: account?.code,
+      evidenceRate: input.evidenceRate,
+    },
+  );
   return {
     accountId: account?.id ?? null,
     taxCategoryCode: tax === null ? null : payableTaxCategoryCode(tax, qualified),

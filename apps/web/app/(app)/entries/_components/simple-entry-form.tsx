@@ -31,6 +31,7 @@ import {
   parseYenInput,
   SIMPLE_DETAIL_LIMIT,
   splitTaxInclusive,
+  taxCategoryCodeOn,
   prepaidPaymentDetail,
   walletAccountIdsOf,
   type CalendarDate,
@@ -120,11 +121,13 @@ type Detail = Pick<
 > & {
   key: number;
   deduction: boolean;
+  /** 税区分 is the account's default: the date decides between its 8% and 1% (02 §3). */
+  taxByDefault?: boolean;
   schedule?: ExpenseScheduleInput | undefined;
 };
 
 function detailValues(row: Detail) {
-  const { key: _key, deduction, ...fields } = row;
+  const { key: _key, deduction, taxByDefault: _taxByDefault, ...fields } = row;
   const amount = parseYenInput(fields.amount);
   return {
     ...fields,
@@ -242,6 +245,10 @@ export interface SimpleEntryInitial {
   /** The reading's candidate: after the partner's, and not counted as chosen. */
   suggestedAccountId?: string;
   taxCategoryCode?: string;
+  /** `taxCategoryCode` is a 定期取引's setting, read on the date of the transaction. */
+  taxByDefault?: boolean;
+  /** 8 or 1 when the document itself says so. */
+  evidenceFoodRate?: number | null;
   /** The unmatched read or saved free-text vendor name; shown as a candidate, never auto-created. */
   partnerNameCandidate?: string;
   registrationNumberPresent?: boolean;
@@ -380,7 +387,10 @@ export function SimpleEntryForm({
       resumed: Boolean(waitResolution),
       source: taxSource,
       defaults: tax,
+      defaultsOrigin: !exempt && tax === last?.taxCategoryCode ? last?.entryDate : undefined,
       fallback: text.defaultTax,
+      date: draft.entryDate,
+      accountCode: account?.code,
     });
     return {
       ...draft,
@@ -399,11 +409,13 @@ export function SimpleEntryForm({
     type === "expense" && Boolean(linkDocument ?? initial?.documentId) && !waitResolution;
   const initialTaxSource: TaxSource = {
     own: openedFromDocument ? undefined : initial?.taxCategoryCode,
+    ownByDefault: initial?.taxByDefault,
     evidence:
       type === "expense"
         ? {
             registrationNumberPresent: initial?.registrationNumberPresent,
             proposal: openedFromDocument ? initial?.taxCategoryCode : null,
+            foodRate: initial?.evidenceFoodRate,
           }
         : undefined,
   };
@@ -519,17 +531,25 @@ export function SimpleEntryForm({
 
   const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
   /** `details` keeps what was chosen; these are shown, previewed and registered. */
-  const bookedDetails = details.map((row) =>
-    row.deduction
-      ? row
-      : {
-          ...row,
-          taxCategoryCode: bookedTaxCategory(row.taxCategoryCode, {
+  const bookedDetails = details.map((row) => {
+    const taxCategoryCode = row.taxByDefault
+      ? taxCategoryCodeOn(row.taxCategoryCode, {
+          date: draft.entryDate,
+          origin: "default",
+          accountCode: lookups.accounts.get(row.accountId)?.code,
+          evidenceRate: taxEvidence?.foodRate,
+        })
+      : row.taxCategoryCode;
+    return {
+      ...row,
+      taxCategoryCode: row.deduction
+        ? taxCategoryCode
+        : bookedTaxCategory(taxCategoryCode, {
             exempt: year?.consumptionTax === "exempt",
             evidence: taxEvidence,
           }),
-        },
-  );
+    };
+  });
 
   /** The date's problem is told once the date is changed (11 §4: none on opening). */
   const [dateChanged, setDateChanged] = useState(false);
@@ -1564,7 +1584,7 @@ export function SimpleEntryForm({
                         accountId,
                         schedule: undefined,
                         ...(account?.defaultTaxCategoryCode
-                          ? { taxCategoryCode: account.defaultTaxCategoryCode }
+                          ? { taxCategoryCode: account.defaultTaxCategoryCode, taxByDefault: true }
                           : {}),
                         segmentId: account?.defaultSegmentId ?? row.segmentId,
                       });
@@ -1596,7 +1616,10 @@ export function SimpleEntryForm({
                     id={`${prefix}-tax`}
                     value={row.taxCategoryCode}
                     onChange={(event) =>
-                      changeDetail(row.key, { taxCategoryCode: event.currentTarget.value })
+                      changeDetail(row.key, {
+                        taxCategoryCode: event.currentTarget.value,
+                        taxByDefault: false,
+                      })
                     }
                   >
                     <TaxCategoryOptions

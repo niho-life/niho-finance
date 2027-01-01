@@ -217,18 +217,20 @@ export function buildFilingChecks(args: {
     };
     const reduced = baseOnBooks("sales_8r", consumption.figures.refundGross.reduced, 108n);
     const standard = baseOnBooks("sales_10", consumption.figures.refundGross.standard, 110n);
+    const onBooks = (value: bigint) =>
+      val("帳簿の税区分別集計から計算", consumption.validBasis ? value : null);
     add(
       "consumption-base",
       "消費税の課税標準額",
       "#consumption-second",
-      val("帳簿の税区分別集計から計算", reduced + standard),
+      onBooks(reduced + standard),
       val("申告書第二表 ①", amount(consumption.sections, "consumption-second", "①")),
     );
     add(
       "consumption-tax",
       "消費税の税額",
       "#consumption-first",
-      val("帳簿の税区分別集計から計算", (reduced * 624n) / 10_000n + (standard * 78n) / 1_000n),
+      onBooks((reduced * 624n) / 10_000n + (standard * 78n) / 1_000n),
       val("申告書第一表 ②", amount(consumption.sections, "consumption-first", "②")),
     );
     if (consumption.issues.length || consumption.figures.total === null) {

@@ -11,6 +11,7 @@ import {
   LedgerValidationError,
   parseYenInput,
   payableDefaults,
+  purchaseTaxCategoryOfRate,
   payableTaxCategoryCode,
   paymentTermsProblem,
   splitTaxInclusive,
@@ -47,6 +48,7 @@ export interface PayableFormModel {
   /** The document's own registration number (a qualified invoice even when the partner has none). */
   documentRegistrationNumber: string | null;
   rates: NonNullable<PayableFormOptions["document"]>["rates"];
+  evidenceRate?: number | null;
   documentNumber?: string | null;
   feeSpecialDueHeadcount: number;
   feeSpecialDueApproved: boolean;
@@ -192,6 +194,7 @@ export function PayableForm({
       account: accounts.get(accountId) ?? null,
       fallbackSegmentId: model.defaults.segmentId,
       documentRegistrationNumber: model.documentRegistrationNumber,
+      evidenceRate: model.evidenceRate ?? null,
       invoiceDate: isCalendarDate(draft.invoiceDate) ? draft.invoiceDate : null,
     });
     return {
@@ -236,7 +239,17 @@ export function PayableForm({
   function change(patch: Partial<Draft>, by?: keyof Edited) {
     const nextEdited = by ? { ...edited, [by]: true } : edited;
     if (by) setEdited(nextEdited);
-    setDraft(withDefaults({ ...draft, ...patch }, nextEdited));
+    const next = withDefaults({ ...draft, ...patch }, nextEdited);
+    setDraft(next);
+    // Split lines still at the default follow the date with it (02 §3).
+    if (patch.invoiceDate !== undefined && next.taxCategoryCode !== draft.taxCategoryCode)
+      setLines((current) =>
+        current.map((line) =>
+          !line.taxChosen && line.taxCategoryCode === draft.taxCategoryCode
+            ? { ...line, taxCategoryCode: next.taxCategoryCode }
+            : line,
+        ),
+      );
   }
 
   function changePartner(partnerId: string) {
@@ -370,7 +383,7 @@ export function PayableForm({
       walletId: draft.walletId,
       ...(split
         ? {
-            lines: lines.map(({ rest: _rest, ...line }) => ({
+            lines: lines.map(({ rest: _rest, taxChosen: _taxChosen, ...line }) => ({
               ...line,
               withholding: !!partner?.isIndividual && line.withholding,
             })),
@@ -406,7 +419,10 @@ export function PayableForm({
     const prefix = split ? `lines.${index}.` : "";
     const update = (patch: Partial<PayableLineDraft>, by: keyof Edited) => {
       if (split) {
-        const typed = patch.amount === undefined ? {} : { rest: false };
+        const typed = {
+          ...(patch.amount === undefined ? {} : { rest: false }),
+          ...(patch.taxCategoryCode === undefined ? {} : { taxChosen: true }),
+        };
         setLines(
           fillPayableRest(
             draft.amount,
@@ -663,11 +679,8 @@ export function PayableForm({
                         ...first,
                         amount: rate.amount,
                         taxCategoryCode:
-                          rate.ratePercent === 10
-                            ? "purchase_10"
-                            : rate.ratePercent === 8
-                              ? "purchase_8r"
-                              : "purchase_exempt",
+                          purchaseTaxCategoryOfRate(rate.ratePercent) ?? "purchase_exempt",
+                        taxChosen: true,
                       })),
                     )
                   }

@@ -1,4 +1,4 @@
-import { bookOnlyPurchase, expenseTaxRate } from "@niho-finance/ledger";
+import { bookOnlyPurchase } from "@niho-finance/ledger";
 import {
   cardWallets,
   getCompanyFeatures,
@@ -112,6 +112,7 @@ export async function NewExpenseReportForm({
           transportDefault,
           unitPriceTenths,
           taxCategoryCode,
+          account,
           bookOnlyReason,
         }) => ({
           id,
@@ -120,7 +121,8 @@ export async function NewExpenseReportForm({
           available: isActive && !problem,
           transportDefault,
           unitPriceTenths,
-          taxRate: expenseTaxRate(taxCategoryCode),
+          taxCategoryCode,
+          accountCode: account.code,
           exception: bookOnlyReason ?? bookOnlyPurchase(taxCategoryCode)?.reason.key ?? null,
         }),
       )}

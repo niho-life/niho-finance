@@ -74,6 +74,9 @@ export interface ExpenseClaimInitial {
   accountId?: string;
   suggestedAccountId?: string;
   taxCategoryCode?: string;
+  /** As in `SimpleEntryInitial`. */
+  taxByDefault?: boolean;
+  evidenceFoodRate?: number | null;
   segmentId?: string;
   partnerId?: string;
   partnerNameCandidate?: string;
@@ -214,6 +217,8 @@ export function ExpenseClaimForm({
         source: taxSource,
         defaults: tax,
         fallback: DEFAULT_TAX,
+        date: draft.spentOn,
+        accountCode: account?.code,
       }),
       segmentId: edited.segmentId
         ? draft.segmentId
@@ -229,9 +234,11 @@ export function ExpenseClaimForm({
   const openedFromDocument = Boolean(initial?.documentId) && !waitResolution;
   const initialTaxSource: TaxSource = {
     own: openedFromDocument ? undefined : initial?.taxCategoryCode,
+    ownByDefault: initial?.taxByDefault,
     evidence: {
       registrationNumberPresent: initial?.registrationNumberPresent,
       proposal: openedFromDocument ? initial?.taxCategoryCode : null,
+      foodRate: initial?.evidenceFoodRate,
     },
   };
   const [edited, setEdited] = useState<Edited>(initialEdited);
@@ -694,6 +701,8 @@ export function ExpenseClaimForm({
                     (category) => category.direction !== "sales",
                   )}
                   first="purchase"
+                  date={draft.spentOn}
+                  selected={draft.taxCategoryCode}
                 />
               </Select>
             </FormField>

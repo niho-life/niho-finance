@@ -39,6 +39,8 @@ import {
   DOCUMENT_SOURCE_LABELS,
   ENTRY_STATUS_LABELS,
   formatYenInput,
+  offersTaxCategory,
+  taxCategoryCodeOn,
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -528,9 +530,16 @@ export default async function DocumentDetailPage({
     ]);
     const suggestion = statement?.suggestion;
     const next = inbox.rows.find((row) => row.id !== detail.id);
+    const date = draft.date;
+    // The statement line's date can be later than the document's, on which the expense is recorded.
+    const suggestedTax =
+      suggestion?.mode === "register"
+        ? taxCategoryCodeOn(suggestion.taxCategoryCode, { date, origin: "saved" })
+        : null;
+    const taxCategoryCode = draft.taxCategoryCode ?? (card ? null : suggestedTax) ?? "";
     expenseReview = {
       documentId: detail.id,
-      date: draft.date,
+      date,
       amount: draft.amount.toString(),
       partner: partnerName,
       partnerId,
@@ -539,7 +548,7 @@ export default async function DocumentDetailPage({
         label: `${formatDate(line.txnDate)} · ${line.walletName} · ${line.description}`,
       })),
       accounts,
-      taxes,
+      taxes: taxes.filter((tax) => offersTaxCategory(tax.value, date, taxCategoryCode)),
       segments,
       segmentId: suggestion?.segmentId ?? (segments.length === 1 ? (segments[0]?.value ?? "") : ""),
       readAt: proposal?.readAt.toISOString() ?? "",
@@ -548,10 +557,7 @@ export default async function DocumentDetailPage({
         : suggestion?.mode === "register" && suggestion.sources.account !== "default"
           ? (suggestion.accountId ?? "")
           : "",
-      taxCategoryCode: card
-        ? (draft.taxCategoryCode ?? "")
-        : (draft.taxCategoryCode ??
-          (suggestion?.mode === "register" ? (suggestion.taxCategoryCode ?? "") : "")),
+      taxCategoryCode,
       hasExistingCandidates: Boolean(
         candidates?.journalEntries.length ||
         candidates?.walletTransactions.some((line) => line.status === "registered"),

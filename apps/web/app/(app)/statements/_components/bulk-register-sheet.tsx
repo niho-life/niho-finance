@@ -9,6 +9,7 @@ import { accountLabel, formatYenDisplay } from "@/lib/format";
 import { TaxCategoryOptions } from "../../entries/_components/form-kit";
 import {
   accountChoices,
+  accountTaxOn,
   amountOf,
   bulkTargets,
   taxFits,
@@ -55,6 +56,7 @@ export function BulkRegisterSheet({
   const subs = options.subAccounts.filter((sub) => sub.isActive && sub.accountId === accountId);
   const total = targets.reduce((sum, row) => sum + amountOf(row), 0n);
   const count = targets.length;
+  const firstDate = targets.map((row) => row.txnDate).sort()[0];
   const active = (choices: StatementOptions["partners"] | StatementOptions["segments"]) =>
     choices
       .filter((item) => item.isActive)
@@ -76,8 +78,9 @@ export function BulkRegisterSheet({
     const chosen = groups.flatMap((group) => group.accounts).find((item) => item.id === next);
     setAccountId(next);
     setSubAccountId("");
-    const tax = chosen?.defaultTaxCategoryCode;
-    setTax(tax && taxFits(tax, direction) ? tax : "");
+    // Lines on both sides of a change of rate leave it to the person.
+    const taxes = new Set(targets.map((row) => accountTaxOn(chosen, direction, row.txnDate)));
+    setTax(taxes.size === 1 ? ([...taxes][0] ?? "") : "");
     const defaults = new Set(
       targets.map(
         (row) => options.wallets.find((wallet) => wallet.id === row.walletId)?.defaultSegmentId,
@@ -208,6 +211,8 @@ export function BulkRegisterSheet({
                 (category) => category.isActive && taxFits(category.code, direction),
               )}
               first={direction === "in" ? "sales" : "purchase"}
+              date={firstDate}
+              selected={taxCategoryCode}
             />
           </Select>
         </FormField>

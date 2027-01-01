@@ -15,6 +15,7 @@ import {
   parseYenInput,
   splitTaxInclusive,
   suggestDepreciationMethod,
+  taxCategoryCodeOn,
   walletAccountIdsOf,
   type DepreciationMethod,
   type DepreciationProblem,
@@ -279,8 +280,25 @@ export function FixedAssetForm({
       : [];
   const closedNote = closedYearNote(acquisitionDate, options.fiscalYears);
 
+  /** The account's 税区分 on the date, when it is one of a purchase (02 §3). */
+  function accountTaxOn(accountId: string, date: string): string | null {
+    const account = lookups.accounts.get(accountId);
+    const code = account?.defaultTaxCategoryCode;
+    return fitsPurchase(code)
+      ? taxCategoryCodeOn(code, { date, origin: "default", accountCode: account?.code })
+      : null;
+  }
+
   function change(patch: Partial<Draft>) {
     setDraft((current) => ({ ...current, ...patch }));
+  }
+
+  function changeEntryDate(entryDate: string) {
+    change({
+      entryDate,
+      taxCategoryCode:
+        (taxTouched ? null : accountTaxOn(draft.accountId, entryDate)) ?? draft.taxCategoryCode,
+    });
   }
 
   function chooseCandidate(key: string) {
@@ -295,10 +313,10 @@ export function FixedAssetForm({
   }
 
   function chooseAccount(accountId: string) {
-    const code = lookups.accounts.get(accountId)?.defaultTaxCategoryCode;
     change({
       accountId,
-      taxCategoryCode: !taxTouched && fitsPurchase(code) ? code : draft.taxCategoryCode,
+      taxCategoryCode:
+        (taxTouched ? null : accountTaxOn(accountId, draft.entryDate)) ?? draft.taxCategoryCode,
     });
   }
 
@@ -416,7 +434,7 @@ export function FixedAssetForm({
               id={id + "-acquired"}
               value={draft.entryDate}
               max={service}
-              onChange={(event) => change({ entryDate: event.currentTarget.value })}
+              onChange={(event) => changeEntryDate(event.currentTarget.value)}
             />
           </FormField>
           <FormField
@@ -511,7 +529,7 @@ export function FixedAssetForm({
           <DateField
             id={`${id}-date`}
             value={draft.entryDate}
-            onChange={(entryDate) => change({ entryDate })}
+            onChange={changeEntryDate}
             fiscalYears={options.fiscalYears}
             error={fieldError("entryDate")}
             help={
@@ -602,7 +620,12 @@ export function FixedAssetForm({
                 change({ taxCategoryCode: event.currentTarget.value });
               }}
             >
-              <TaxCategoryOptions categories={options.taxCategories} first="purchase" />
+              <TaxCategoryOptions
+                categories={options.taxCategories}
+                first="purchase"
+                date={draft.entryDate}
+                selected={draft.taxCategoryCode}
+              />
             </Select>
           </FormField>
         </div>
