@@ -5,6 +5,17 @@ import { entries, names, root, selectedFeatures } from "./entries.ts";
 
 import { checkPaths, unusedExceptions } from "./paths.ts";
 import { prepare, inventory } from "./build.ts";
+import { checkHosts } from "./hosts.ts";
+
+const { version } = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8")) as {
+  version: string;
+};
+const heading = readFileSync(resolve(root, "CHANGELOG.md"), "utf8")
+  .match(/^## (.*)$/m)?.[1]
+  ?.match(/^(\d+\.\d+\.\d+)（\d{4}-\d{2}-\d{2}）$/);
+if (!heading || heading[1] !== version)
+  throw new Error("Update the first release in CHANGELOG.md to match package.json");
+checkHosts();
 const attendance = prepare(["attendance"]);
 if (readFileSync(inventory, "utf8") !== attendance.inventory)
   throw new Error("Run npm run features:build -- attendance");

@@ -4,7 +4,9 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   const { checkEmbedOrigins } = await import("./lib/embed");
   const { appEnv } = await import("./lib/env");
+  const { privateHosts } = await import("./lib/jobs/webhook-transport");
   checkEmbedOrigins(appEnv());
+  privateHosts();
   const entry = await import("./.own/server");
   if ("manifest" in entry) {
     checkContract(entry.manifest);

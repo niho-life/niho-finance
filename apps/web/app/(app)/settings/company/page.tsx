@@ -15,11 +15,15 @@ export default async function CompanySettingsPage() {
     user.state !== "unregistered" && user.role === "owner" && company ? await loadBranding() : null;
   const display = branding && <BrandingForm key={JSON.stringify(branding)} initial={branding} />;
   const Settings = features.find((feature) => feature.CompanySettings)?.CompanySettings;
+  const version = (
+    <p className="mt-4 text-sm text-muted">バージョン {process.env.NIHO_FINANCE_VERSION}</p>
+  );
   if (Settings)
     return (
       <>
         <Settings />
         {display}
+        {version}
       </>
     );
   const initial = toCompanyFormValues(company);
@@ -41,6 +45,7 @@ export default async function CompanySettingsPage() {
         />
         {display}
       </section>
+      {version}
     </>
   );
 }

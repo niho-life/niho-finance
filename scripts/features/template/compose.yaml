@@ -19,6 +19,7 @@ x-runtime: &runtime
   volumes:
     - releases:/releases
     - documents:/storage
+    - ./certs:/certs:ro
   command: ["node", "/releases/current/jobs.mjs"]
   healthcheck:
     test: ["CMD", "node", "/releases/current/jobs.mjs", "health"]
@@ -29,6 +30,11 @@ x-runtime: &runtime
 
 x-app-env: &app-env
   NODE_ENV: production
+  NEXT_TELEMETRY_DISABLED: "1"
+  CHECKPOINT_DISABLE: "1"
+  NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+  NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS: ${NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS:-}
+  NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
   HOSTNAME: 0.0.0.0
   PORT: "8080"
   DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
@@ -50,8 +56,53 @@ services:
     healthcheck:
       test: ["CMD", "node", "--check", "setup.mjs"]
 
+  # Only this one-shot service can change ownership of the two named volumes.
+  prepare:
+    image: node:22-bookworm-slim
+    restart: "no"
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    network_mode: none
+    mem_limit: 64m
+    environment:
+      FINANCE_UID: ${FINANCE_UID:-1000}
+      FINANCE_GID: ${FINANCE_GID:-1000}
+      MODE: ${MODE:-}
+      LOGIN: ${LOGIN:-}
+      APP_ENV: ${NIHO_FINANCE_ENV:-}
+      REQUIRED: "${DB_PASSWORD:+1}${APP_PASSWORD:+1}${OWN_PASSWORD:+1}${NIHO_FINANCE_JOB_TOKEN:+1}${NIHO_FINANCE_PERSONAL_DATA_KEYS:+1}${HANDOFF_KEY:+1}${NIHO_FINANCE_UPLOAD_SECRET:+1}${NIHO_FINANCE_APP_URL:+1}"
+      OWNER: ${NIHO_FINANCE_FIRST_OWNER:+1}
+      OIDC: "${NIHO_FINANCE_OIDC_ISSUER:+1}${NIHO_FINANCE_OIDC_CLIENT_ID:+1}${NIHO_FINANCE_OIDC_CLIENT_SECRET:+1}"
+      HANDOFF: "${NIHO_FINANCE_HANDOFF_SYSTEM_URL:+1}${NIHO_FINANCE_HANDOFF_SECRET:+1}"
+    volumes:
+      - releases:/releases
+      - documents:/storage
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        missing() {
+          echo '先に setup を動かす: docker compose run --rm setup' >&2
+          exit 1
+        }
+        [[ "$$REQUIRED" == 11111111 ]] || missing
+        case "$$MODE:$$APP_ENV:$$LOGIN" in
+          local:local:) ;;
+          company:prod:handoff) [[ "$$OWNER" == 1 && "$$HANDOFF" == 11 ]] || missing ;;
+          company:prod:google|company:prod:microsoft|company:prod:oidc)
+            [[ "$$OWNER" == 1 && "$$OIDC" == 111 ]] || missing ;;
+          company:prod:google+handoff|company:prod:microsoft+handoff|company:prod:oidc+handoff)
+            [[ "$$OWNER" == 1 && "$$OIDC" == 111 && "$$HANDOFF" == 11 ]] || missing ;;
+          *) missing ;;
+        esac
+        chown "$$FINANCE_UID:$$FINANCE_GID" /releases /storage
+
   db:
     <<: *service
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
     image: postgres:16
     user: "999:999"
     mem_limit: 768m
@@ -71,23 +122,21 @@ services:
     <<: *service
     restart: "no"
     mem_limit: 1024m
+    image: "@IMAGE@"
     build:
       context: .
-      args:
-        # Compose interpolates the whole file even for setup. Pass presence flags only.
-        FINANCE_UID: ${FINANCE_UID:-1000}
-        FINANCE_GID: ${FINANCE_GID:-1000}
-        READY: "${MODE:-}:${DB_PASSWORD:+1}${APP_PASSWORD:+1}${OWN_PASSWORD:+1}${NIHO_FINANCE_JOB_TOKEN:+1}${NIHO_FINANCE_PERSONAL_DATA_KEYS:+1}${HANDOFF_KEY:+1}${NIHO_FINANCE_UPLOAD_SECRET:+1}:${LOGIN:-}:${NIHO_FINANCE_OIDC_CLIENT_SECRET:+1}${NIHO_FINANCE_HANDOFF_SECRET:+1}"
     depends_on:
       db:
         condition: service_healthy
     environment:
       <<: *postgres
+      NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
       DATABASE_URL: postgresql://niho_finance_migrate:${DB_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
       OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
     volumes:
       - ./backups:/backups
+      - ./apps/web:/source:ro
       - releases:/releases
       - documents:/storage
     healthcheck:
@@ -95,9 +144,13 @@ services:
 
   app:
     <<: *runtime
-    mem_limit: 1024m
+    mem_limit: 768m
     environment:
       <<: *app-env
+      NODE_OPTIONS: --max-old-space-size=384
+      NIHO_FINANCE_SELF_HOSTED_TICK: "1"
+      NIHO_FINANCE_JOB_TOKEN: ${NIHO_FINANCE_JOB_TOKEN:-}
+      NIHO_FINANCE_BACKUP_DIR: /storage/exports
       OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
       NIHO_FINANCE_FIRST_OWNER: ${NIHO_FINANCE_FIRST_OWNER:-}
@@ -115,17 +168,7 @@ services:
     environment:
       <<: *app-env
       SERVICE: api
-
-  jobs:
-    <<: *runtime
-    mem_limit: 768m
-    environment:
-      <<: *app-env
-      NIHO_FINANCE_SERVICE: jobs
-      OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
-      NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
-      NIHO_FINANCE_JOB_TOKEN: ${NIHO_FINANCE_JOB_TOKEN:-}
-      NIHO_FINANCE_BACKUP_DIR: /storage/exports
+      NODE_OPTIONS: --max-old-space-size=256
 
   backup:
     <<: *service
@@ -166,7 +209,10 @@ services:
   proxy:
     <<: *service
     image: caddy:2
-    # No depends_on: the entrance stays open when a migration fails, and it holds requests while
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    # The entrance stays open when a migration fails, and it holds requests while
     # the servers restart. The label recreates it when a new version brings another Caddyfile.
     labels:
       caddyfile: "@CADDYFILE@"

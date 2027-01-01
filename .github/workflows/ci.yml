@@ -136,6 +136,51 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/check-pr-base.mjs
 
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: niho_finance_upgrade
+          POSTGRES_USER: niho_finance_migrate
+          POSTGRES_PASSWORD: niho_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U niho_finance_migrate -d niho_finance_upgrade"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
+            ! git diff --quiet "$BASE" HEAD -- packages/db/prisma/migrations; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.changes.outputs.run == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DATABASE_URL: postgresql://niho_finance_migrate:niho_ci_password@localhost:5432/niho_finance_upgrade
+        run: |
+          current="v$(node -p 'require("./package.json").version')"
+          previous=$({ git tag -l 'v*' | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/'; echo "$current"; } |
+            sort -Vu | awk -v current="$current" '$0 == current {exit} {last=$0} END {print last}')
+          scripts/ci/upgrade.sh "${previous:-$BASE}"
+
   feature-app:
     name: feature-app (${{ matrix.feature }})
     strategy:

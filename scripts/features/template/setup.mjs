@@ -203,7 +203,8 @@ export async function setup(args, input = process.stdin, output = process.stdout
       NIHO_FINANCE_HANDOFF_SECRET: handoff ? env.HANDOFF_KEY : "",
       NIHO_FINANCE_HANDOFF_SYSTEM_URL: system,
     });
-    for (const folder of ["backups", ".caddy"]) mkdirSync(folder, { recursive: true, mode: 0o700 });
+    for (const folder of ["backups", "certs", ".caddy"])
+      mkdirSync(folder, { recursive: true, mode: 0o700 });
     const file = ".env." + process.pid;
     const content = Object.entries(env)
       .map(([key, value]) => key + "='" + value.replaceAll("'", "\\'") + "'\n")
@@ -214,7 +215,7 @@ export async function setup(args, input = process.stdin, output = process.stdout
     } finally {
       rmSync(file, { force: true });
     }
-    print("docker compose up -d --build");
+    print("docker compose up -d");
   } finally {
     reader.close();
   }

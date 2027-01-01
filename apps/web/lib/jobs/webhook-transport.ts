@@ -4,6 +4,13 @@ import { request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import type { WebhookSend } from "@niho-finance/db";
 
+const privateV4 = new BlockList();
+privateV4.addSubnet("10.0.0.0", 8);
+privateV4.addSubnet("172.16.0.0", 12);
+privateV4.addSubnet("192.168.0.0", 16);
+const privateV6 = new BlockList();
+privateV6.addSubnet("fc00::", 7, "ipv6");
+
 const blocked = new BlockList();
 for (const range of [
   "0.0.0.0/8",
@@ -27,24 +34,59 @@ for (const range of [
 }
 const globalV6 = new BlockList();
 globalV6.addSubnet("2000::", 3, "ipv6");
+blocked.addSubnet("fd00:ec2::", 64, "ipv6");
 blocked.addSubnet("2001::", 23, "ipv6");
 blocked.addSubnet("2001:db8::", 32, "ipv6");
 blocked.addSubnet("2002::", 16, "ipv6");
 blocked.addSubnet("3fff::", 20, "ipv6");
 
-export function publicAddress({ address, family }: { address: string; family: number }) {
+function allowedAddress(
+  { address, family }: { address: string; family: number },
+  allowPrivate: boolean,
+) {
   if (isIP(address) !== family || address.includes("%")) return false;
-  if (family === 4) return !blocked.check(address, "ipv4");
-  return family === 6 && globalV6.check(address, "ipv6") && !blocked.check(address, "ipv6");
+  if (family === 4)
+    return (allowPrivate && privateV4.check(address, "ipv4")) || !blocked.check(address, "ipv4");
+  return (
+    family === 6 &&
+    !blocked.check(address, "ipv6") &&
+    (globalV6.check(address, "ipv6") || (allowPrivate && privateV6.check(address, "ipv6")))
+  );
 }
 
-export function webhookUrl(value: string) {
+export function publicAddress(candidate: { address: string; family: number }) {
+  return allowedAddress(candidate, false);
+}
+
+export function privateHosts(value = process.env.NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS) {
+  const hosts = new Set<string>();
+  if (!value?.trim()) return hosts;
+  for (const item of value.split(",")) {
+    const host = item.trim().toLowerCase();
+    const url = URL.parse("https://" + host);
+    if (
+      !url ||
+      (url.host !== host && url.host + ":443" !== host) ||
+      url.port === "0" ||
+      (!url.hostname.startsWith("[") &&
+        (url.hostname.length > 253 ||
+          url.hostname
+            .split(".")
+            .some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))))
+    )
+      throw new Error("NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS の設定を確認してください");
+    hosts.add(url.host);
+  }
+  return hosts;
+}
+
+export function webhookUrl(value: string, hosts = privateHosts()) {
   try {
     const url = new URL(value);
     if (
       !/^https:\/\/[^/\\?#@]+(?:[/?#]|$)/i.test(value) ||
       url.protocol !== "https:" ||
-      url.port ||
+      (url.port && !hosts.has(url.host)) ||
       url.username ||
       url.password ||
       url.hash
@@ -54,6 +96,19 @@ export function webhookUrl(value: string) {
   } catch {
     return null;
   }
+}
+
+export async function webhookTarget(value: string, resolveName: typeof lookup = lookup) {
+  const hosts = privateHosts();
+  const url = webhookUrl(value, hosts);
+  if (!url) return null;
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  const addresses = await resolveName(hostname, { all: true });
+  const address = addresses[0];
+  const allowPrivate = hosts.has(url.host);
+  if (!address || !addresses.every((candidate) => allowedAddress(candidate, allowPrivate)))
+    return null;
+  return { url, address };
 }
 
 export function signWebhook(key: string, id: string, timestamp: string, body: Buffer) {
@@ -82,12 +137,9 @@ export function webhookTransport(resolveName: typeof lookup, post: typeof reques
         resolve(result);
       }
       async function send() {
-        const url = webhookUrl(value);
-        if (!url) return finish("blocked");
-        const hostname = url.hostname.replace(/^\[|\]$/g, "");
-        const addresses = await resolveName(hostname, { all: true });
-        const address = addresses[0];
-        if (!address || !addresses.every(publicAddress)) return finish("blocked");
+        const target = await webhookTarget(value, resolveName);
+        if (!target) return finish("blocked");
+        const { url, address } = target;
         if (controller.signal.aborted) return;
         const message = await prepare();
         if (controller.signal.aborted) return;

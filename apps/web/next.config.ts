@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { frameHeaders } from "./lib/embed";
 import type { NextConfig } from "next";
@@ -24,7 +25,12 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
 ];
 
+const { version } = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
+  version: string;
+};
+
 const nextConfig: NextConfig = {
+  env: { NIHO_FINANCE_VERSION: version },
   logging: { incomingRequests: { ignore: [/^\/sign-in(?:\/|\?|$)/u] } },
   headers: () =>
     Promise.resolve([

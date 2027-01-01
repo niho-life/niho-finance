@@ -5,6 +5,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import { request } from "node:https";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, promisify } from "node:util";
+import { exportImage } from "./image.mjs";
 
 const feature = process.argv[2] ?? "attendance";
 const { start, title } =
@@ -43,13 +44,16 @@ const tail = (text) =>
     .join("\n");
 const read = (file) => readFileSync(file, "utf8");
 const settings = () => parseEnv(read(".env"));
-const up = ["compose", "up", "-d", "--build"];
+const up = ["compose", "up", "-d"];
+const tags = [];
+const arch = process.arch === "x64" ? "amd64" : process.arch;
+assert.ok(["amd64", "arm64"].includes(arch));
 const run = promisify(execFile);
 const owner = "owner@example.com";
 const site = "finance.example.test";
 const origin = "https://" + site;
 const system = "https://system.example.test";
-const services = ["db", "app", "api", "jobs", "backup", "proxy"];
+const services = ["db", "app", "api", "backup", "proxy"];
 const stats = () =>
   command(["stats", "--no-stream", "--format", "{{json .}}"])
     .split("\n")
@@ -75,8 +79,8 @@ function sample() {
   samples.push([...values, values.reduce((sum, value) => sum + value, 0)]);
 }
 
-async function build(expectFailure = false) {
-  const task = run("docker", up, { env, maxBuffer: 16 * 1024 * 1024 }).then(
+async function rebuild(expectFailure = false) {
+  const task = run("docker", [...up, "--build"], { env, maxBuffer: 16 * 1024 * 1024 }).then(
     () => true,
     (error) => {
       if (!expectFailure) console.error(tail(error.stderr));
@@ -98,18 +102,64 @@ async function build(expectFailure = false) {
   assert.equal(await task, !expectFailure, "compose up");
 }
 
-function report() {
+// Never replace a real release tag in the developer's image store.
+function nameImage(version) {
+  const image = "niho-finance-" + feature + ":" + version + "." + process.pid;
+  const yaml = read("compose.yaml");
+  const current = /image: "niho-finance-[^"]+"/;
+  assert.match(yaml, current);
+  writeFileSync("compose.yaml", yaml.replace(current, 'image: "' + image + '"'));
+  tags.push(image);
+  return image;
+}
+
+function loadVersion(version) {
+  const image = nameImage(version);
+  const file = exportImage(process.cwd(), image, arch, "../images", env);
+  console.log("配布イメージ", image, "linux/" + arch);
+  command(["load", "-i", file]);
+  rmSync(file);
+  return command(["image", "inspect", "--format", "{{.Id}}", image]);
+}
+
+async function startLoaded(id, failure) {
+  // Plain up must work even when any attempt to use buildx would fail.
+  const options = { env: { ...env, BUILDX_BUILDER: project + "-missing" } };
+  const result = await run("docker", up, options).then(
+    ({ stdout, stderr }) => {
+      assert.doesNotMatch(stdout + stderr, /Building|Built|buildx build|#\d+ \[.*build/i);
+      return true;
+    },
+    (error) => {
+      if (!failure) console.error(tail(error.stderr));
+      return false;
+    },
+  );
+  assert.equal(result, !failure, "compose up with loaded image");
+  if (failure) {
+    assert.match(compose("logs", "--no-log-prefix", failure.service), failure.reason);
+  } else {
+    const container = compose("ps", "-aq", "migrate");
+    assert.equal(command(["inspect", "--format", "{{.Image}}", container]), id);
+    await ready();
+  }
+}
+
+function report(loadedSamples = 0) {
+  const peak = (rows, index) =>
+    rows.length ? Math.max(...rows.map((row) => row[index])).toFixed(1) : "";
   assert.ok(buildPeak > 0, "Missing BuildKit memory sample");
   const table = [];
   for (const [index, name] of [...services, "合計"].entries()) {
     table.push({
       対象: name,
       "起動直後 MiB": samples[0][index].toFixed(1),
-      "最大 MiB": Math.max(...samples.map((sample) => sample[index])).toFixed(1),
+      "配布版の最大 MiB": peak(samples.slice(0, loadedSamples), index),
+      "作り直した版の最大 MiB": peak(samples.slice(loadedSamples), index),
     });
   }
   table.push({ 対象: "build 中の最大 MiB", "最大 MiB": buildPeak.toFixed(1) });
-  const images = new Set(compose("images", "-q").split("\n"));
+  const images = new Set(compose("images", "-q").split("\n").filter(Boolean));
   for (const image of images) {
     const bytes = command(["image", "inspect", "--format", "{{.Size}}", image]);
     table.push({
@@ -206,7 +256,7 @@ function tick() {
   compose(
     "exec",
     "-T",
-    "jobs",
+    "app",
     "node",
     "--input-type=module",
     "-e",
@@ -359,20 +409,9 @@ async function flow(key) {
   const version = review.match(/\\"version\\":\\"([a-f0-9]{16})\\"/)?.[1];
   assert.ok(version, "Closing version");
   await action(cookie, review, "closeAction", [month, [{ id, version, replace: false }]]);
-  // Run the delivery job directly even if the previous tick claimed this time slot.
-  compose(
-    "exec",
-    "-T",
-    "jobs",
-    "node",
-    "--input-type=module",
-    "-e",
-    `const response = await fetch("http://127.0.0.1:8080/api/jobs/webhooks", {
-      method: "POST", headers: { authorization: "Bearer " + process.env.NIHO_FINANCE_JOB_TOKEN }
-    });
-    const result = await response.json();
-    if (!response.ok || !result.ok || result.failed !== 0) process.exitCode = 1;`,
-  );
+  // A background tick may already have claimed this slot in the disposable database.
+  fixture('await book.scheduledJobSlot.deleteMany({ where: { jobName: "webhooks" } });');
+  tick();
   assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [{ month }] });
   const csv = await page("/attendance/export?kind=summary&month=" + month, cookie);
   assert.match(csv, /架空 花子/);
@@ -385,12 +424,8 @@ async function flow(key) {
 
 const backups = () => readdirSync("backups").filter((name) => name.endsWith(".dump"));
 const release = () => compose("exec", "-T", "app", "readlink", "/releases/current");
-async function rejectMissingSettings() {
-  const result = await run("docker", up, { env }).then(
-    () => "",
-    (error) => error.stderr + error.stdout,
-  );
-  assert.ok(result.includes("先に setup を動かす"), "Missing setup instructions");
+async function rejectMissingSettings(id) {
+  await startLoaded(id, { service: "prepare", reason: /先に setup を動かす/ });
   assert.equal(compose("ps", "-q"), "");
 }
 
@@ -438,6 +473,7 @@ async function checkEvidence(cookie) {
 }
 
 async function verify() {
+  const first = feature === "attendance" && loadVersion("0.0");
   const setup = [
     "run",
     "--rm",
@@ -455,12 +491,14 @@ async function verify() {
     "--system-url",
     system + "/start",
   ];
-  if (feature === "attendance") await rejectMissingSettings();
+  if (first) await rejectMissingSettings(first);
   compose(...setup);
   writeFileSync("Caddyfile", read("Caddyfile").replace("{$SITE} {", "{$SITE} {\n tls internal"));
   if (feature !== "attendance") {
-    await build();
+    nameImage("0.0");
+    await rebuild();
     await ready();
+    sample();
     const invoiceId = fixture(`
       await db.registerFirstOwner(book, options.actor, options);
       const company = await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
@@ -496,12 +534,14 @@ async function verify() {
       assert.match(await page("/payroll/employees", cookie), /<title>従業員/);
     }
     tick();
+    sample();
+    report();
     return;
   }
   const config = settings();
   const contents = read(".env");
   writeFileSync(".env", contents.replace(/^NIHO_FINANCE_JOB_TOKEN=.*$/m, ""));
-  await rejectMissingSettings();
+  await rejectMissingSettings(first);
   writeFileSync(".env", contents);
   compose("run", "--rm", "-T", "setup", "--yes");
   assert.ok(
@@ -511,23 +551,49 @@ async function verify() {
   compose("config", "--quiet");
   mkdirSync(".fixture", { mode: 0o700 });
   const migrations = "packages/db/prisma/migrations";
-  await build();
-  await ready();
+  await startLoaded(first);
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "-e",
+    'for (const dir of ["/storage", "/releases"]) require("node:fs").accessSync(dir, require("node:fs").constants.W_OK);',
+  );
   sample();
   assert.equal((await http("/api/jobs/tick", {}, "")).status, 404);
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "--input-type=module",
+    "-e",
+    `
+    const response = await fetch("http://127.0.0.1:8080/api/jobs/tick", {
+      method: "POST", headers: {authorization: "Bearer incorrect"}
+    });
+    if (![401, 403, 503].includes(response.status)) process.exitCode = 1;
+  `,
+  );
   assert.ok(
     backups().some((file) => file.includes("-daily-")),
     "Missing daily backup",
   );
   assert.equal(command(["port", compose("ps", "-q", "db")]), "");
   fixture("await db.registerFirstOwner(book, options.actor, options);");
+  const key = register();
+  assert.match(await page("/attendance", await login(owner)), /勤怠/);
+  assert.deepEqual((await api(key, "employees")).items, []);
+  sample();
   const old = release();
   const before = backups();
-  // The update brings a migration, and the company adds its own part to a running application.
+  // Upgrade an unmodified installation with a second archive and a new migration.
   mkdirSync(migrations + "/99999999999998_next");
   writeFileSync(migrations + "/99999999999998_next/migration.sql", "SELECT 1;");
-  cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
-  await build();
+  const next = loadVersion("0.1");
+  assert.notEqual(next, first);
+  await startLoaded(next);
   for (let n = 0; n < 30; n++) {
     try {
       if (release() !== old) break;
@@ -545,8 +611,19 @@ async function verify() {
   fixture(
     'if (!await book.user.findUnique({ where: { email: options.actor } })) throw new Error("Lost owner");',
   );
-  const key = register();
-  tick();
+  assert.match(await page("/attendance", await login(owner)), /勤怠/);
+  assert.deepEqual((await api(key, "employees")).items, []);
+  sample();
+  const updated = release();
+  const loadedSamples = samples.length;
+  cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
+  await startLoaded(next, { service: "migrate", reason: /会社専用の部分.*--build/ });
+  assert.equal(release(), updated);
+  await rebuild();
+  await ready();
+  assert.notEqual(release(), updated);
+  const custom = command(["image", "inspect", "--format", "{{.Id}}", tags.at(-1)]);
+  assert.notEqual(custom, next);
   const employee = await flow(key);
   const prior = backups();
   compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
@@ -559,8 +636,10 @@ async function verify() {
   assert.equal((await api(key, "employees")).items.length, 1);
   const current = release();
   const beforeRestart = backups();
-  await build();
-  await ready();
+  // Finder and tools leave files that the image does not hold.
+  writeFileSync("apps/web/own/.DS_Store", "x");
+  writeFileSync("apps/web/own/debug.log", "x");
+  await startLoaded(custom);
   assert.deepEqual(
     backups().filter((name) => name.includes("-before-")),
     beforeRestart.filter((name) => name.includes("-before-")),
@@ -572,13 +651,13 @@ async function verify() {
     "compose.yaml",
     read("compose.yaml").replace(/caddyfile: ".*"/, 'caddyfile: "new"'),
   );
-  await build(true);
+  await rebuild(true);
   await ready();
   assert.equal(release(), current);
   assert.match(compose("logs", "--no-log-prefix", "migrate"), /移行失敗 控え .*\.dump 理由/);
   assert.match(await page("/attendance", await login(owner)), /架空 花子/);
   sample();
-  report();
+  report(loadedSamples);
 }
 
 try {
@@ -601,5 +680,7 @@ try {
     compose("down", "--volumes", "--remove-orphans", "--rmi", "local");
   } finally {
     command(["buildx", "rm", project]);
+    // compose down may already have removed the image in use.
+    if (tags.length) command(["image", "rm", "--force", ...tags]);
   }
 }

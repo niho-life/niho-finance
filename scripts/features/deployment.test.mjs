@@ -37,7 +37,7 @@ function fixture(t) {
 
 test("local defaults, private secrets and repeated setup", (t) => {
   const { run, file, env } = fixture(t);
-  assert.equal(run(["--yes"]), "docker compose up -d --build\n");
+  assert.equal(run(["--yes"]), "docker compose up -d\n");
   const local = env();
   assert.equal(local.BIND_ADDRESS, "127.0.0.1");
   assert.equal(local.NIHO_FINANCE_APP_URL, "http://localhost");
@@ -122,14 +122,21 @@ test("compose publishes only Caddy and waits for successful migration", () => {
     "app",
     "backup",
     "db",
-    "jobs",
     "migrate",
+    "prepare",
     "proxy",
     "restore",
     "setup",
   ]);
   for (const [name, service] of Object.entries(services)) {
     assert.equal(Boolean(service.ports), name === "proxy");
+    if (name === "prepare") {
+      assert.equal(service.network_mode, "none");
+      assert.deepEqual(service.cap_add, ["CHOWN"]);
+      assert.deepEqual(service.volumes, ["releases:/releases", "documents:/storage"]);
+      assert.equal(service.restart, "no");
+      continue;
+    }
     assert.ok(!service.network_mode);
     assert.ok(service.mem_limit && service.healthcheck && !service.user.startsWith("0"));
     assert.equal(
@@ -137,18 +144,74 @@ test("compose publishes only Caddy and waits for successful migration", () => {
       ["setup", "restore", "migrate"].includes(name) ? "no" : "unless-stopped",
     );
   }
-  for (const name of ["app", "api", "jobs", "backup"]) {
+  for (const name of ["app", "api", "backup"]) {
     assert.equal(services[name].depends_on.migrate.condition, "service_completed_successfully");
   }
   assert.equal(services.app.image, services.api.image);
+  const { environment, volumes } = services.app;
   assert.equal(
-    services.jobs.environment.NIHO_FINANCE_APP_URL,
-    services.app.environment.NIHO_FINANCE_APP_URL,
+    environment.NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS,
+    "${NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS:-}",
   );
-  assert.equal(services.jobs.environment.NIHO_FINANCE_BACKUP_DIR, "/storage/exports");
+  assert.equal(environment.NODE_EXTRA_CA_CERTS, "${NODE_EXTRA_CA_CERTS:-}");
+  assert.ok(volumes.includes("./certs:/certs:ro"));
+  assert.equal(environment.NIHO_FINANCE_SELF_HOSTED_TICK, "1");
+  assert.equal(environment.NIHO_FINANCE_BACKUP_DIR, "/storage/exports");
+  assert.ok(environment.NIHO_FINANCE_JOB_TOKEN);
+  assert.ok(!services.api.environment.NIHO_FINANCE_JOB_TOKEN);
+  assert.equal(services.db.depends_on.prepare.condition, "service_completed_successfully");
+  assert.deepEqual(services.migrate.build, { context: "." });
+  assert.equal(services.migrate.image, "@IMAGE@");
+  assert.doesNotMatch(read("Dockerfile"), /READY|FINANCE_UID|FINANCE_GID/);
   assert.match(read("Caddyfile"), /respond 404/);
   assert.match(read(".dockerignore"), /^\.env$/m);
 });
+
+test(
+  "startup checks the setup flags before assigning the shared volumes",
+  { skip: process.platform === "win32" },
+  (t) => {
+    const { run, env } = fixture(t);
+    const { prepare } = load(read("compose.yaml")).services;
+    const script = prepare.entrypoint[2].replaceAll("$$", "$").replace("chown ", "echo ");
+    const flags = (settings) =>
+      Object.fromEntries(
+        Object.entries(prepare.environment).map(([key, value]) => [
+          key,
+          value.replace(/\$\{(\w+):([+-])([^}]*)\}/g, (_, name, op, fallback) =>
+            op === "+" ? (settings[name] ? fallback : "") : settings[name] || fallback,
+          ),
+        ]),
+      );
+    const check = (settings) =>
+      execFileSync("bash", ["-ec", script], {
+        env: flags(settings),
+        encoding: "utf8",
+        stdio: "pipe",
+      });
+    assert.throws(() => check({}), /先に setup を動かす/);
+    run(["--yes"]);
+    assert.match(check(env()), /\/releases \/storage/);
+    run([...company, ...handoff]);
+    assert.match(check(env()), /\/releases \/storage/);
+    assert.throws(() => check({ ...env(), NIHO_FINANCE_JOB_TOKEN: "" }), /先に setup を動かす/);
+    assert.throws(() => check({ ...env(), NIHO_FINANCE_FIRST_OWNER: "" }), /先に setup を動かす/);
+    assert.throws(() => check({ ...env(), NIHO_FINANCE_ENV: "local" }), /先に setup を動かす/);
+    const combined = {
+      ...env(),
+      LOGIN: "google+handoff",
+      NIHO_FINANCE_OIDC_ISSUER: "issuer",
+      NIHO_FINANCE_OIDC_CLIENT_ID: "id",
+      NIHO_FINANCE_OIDC_CLIENT_SECRET: "secret",
+    };
+    assert.match(check(combined), /\/releases \/storage/);
+    assert.throws(
+      () => check({ ...combined, NIHO_FINANCE_OIDC_CLIENT_ID: "" }),
+      /先に setup を動かす/,
+    );
+    assert.match(check({ ...env(), FINANCE_UID: "2000", FINANCE_GID: "3000" }), /2000:3000/);
+  },
+);
 
 test("a failed tick does not prevent the next authenticated request", async () => {
   let calls = 0;
