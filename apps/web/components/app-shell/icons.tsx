@@ -17,7 +17,11 @@ export type NavIconName =
   | "export";
 
 /** Line icons of the mock (docs/design/mock/v1.html), 24px grid. */
-const PATHS: Record<NavIconName | "camera" | "more" | "link" | "upload" | "warning", ReactNode> = {
+const PATHS: Record<
+  NavIconName | "signOut" | "camera" | "more" | "link" | "upload" | "warning",
+  ReactNode
+> = {
+  signOut: <path d="M10 4H4v16h6M9 12h12m-4-4 4 4-4 4" />,
   home: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
   statements: <path d="M4 6h16M4 12h16M4 18h10" />,
   entries: (

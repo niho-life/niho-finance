@@ -219,6 +219,8 @@ async function verifyRole(
       const denied = status === 403 || html.includes(refusal);
       // A screen of a feature that is off may move, or not be found: it only must not fail.
       if (featuresOff && status === 404) return;
+      // ログインの方式を選ばない環境では、ログインの画面を出さない。
+      if (pattern === "/sign-in" && status === 404) return;
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
         throw new Error(`描画エラー (HTTP ${status})`);
       }

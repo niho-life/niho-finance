@@ -147,6 +147,7 @@ export const BACKUP_TABLES = [
   { table: "segment_allocation", model: "SegmentAllocation" },
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
+  { table: "sign_in_session", model: "SignInSession" },
   { table: "app_user", model: "User" },
   { table: "company_holiday", model: "CompanyHoliday" },
   { table: "employee_work_terms", model: "EmployeeWorkTerms" },
@@ -336,6 +337,11 @@ export async function exportBackupSnapshot(
   const migration = await latestAppliedMigration(db);
   const tables: Record<string, BackupRow[]> = {};
   for (const spec of backupTableSpecs()) {
+    // Keep the schema complete without exporting live credentials.
+    if (spec.model === "SignInSession") {
+      tables[spec.table] = [];
+      continue;
+    }
     const rows = await delegateOf(db, spec.model).findMany({
       orderBy: spec.primaryKey.map((field) => ({ [field]: "asc" as const })),
     });
@@ -475,6 +481,9 @@ export function readSnapshotTables(
   const result = new Map<string, Row[]>();
   for (const spec of specs) {
     const rows = snapshot.tables[spec.table] ?? [];
+    if (spec.model === "SignInSession" && rows.length > 0) {
+      throw new Error("ログインの情報は復元できません");
+    }
     result.set(
       spec.table,
       rows.map((row) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { SignOutButton } from "@/components/app-shell/sign-out-button";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -13,13 +14,15 @@ import { SectionTabLinks } from "@/components/app-shell/section-tabs";
 export function SelfServiceNav({
   access,
   inline = false,
+  signOut = false,
 }: {
   access: SelfServiceAccess;
   inline?: boolean;
+  signOut?: boolean;
 }) {
   const pathname = usePathname();
   const items = selfServiceItems(access);
-  if (items.length === 0) return null;
+  if (items.length === 0 && !signOut) return null;
   const selected =
     items.find(({ href }) => isActivePath(pathname, href)) ??
     items.find((item) => isActiveItem(pathname, item));
@@ -55,6 +58,11 @@ export function SelfServiceNav({
             </li>
           );
         })}
+        {signOut ? (
+          <li className="flex items-center">
+            <SignOutButton />
+          </li>
+        ) : null}
       </ul>
     </nav>
   );
