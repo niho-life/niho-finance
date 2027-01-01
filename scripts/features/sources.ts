@@ -90,6 +90,7 @@ export function sources(features: readonly string[]) {
     ".prettierrc.json",
     ".prettierignore",
     "ops/job-schedules.tsv",
+    "docs/integration/samples",
     "scripts/db",
     "scripts/features/tsconfig.json",
     "packages/db/prisma",

@@ -1,0 +1,25 @@
+{
+	admin off
+}
+
+:2016 {
+	respond /health 200
+}
+
+{$SITE} {
+	@jobs path /api/jobs /api/jobs/*
+	@api path /api/v1 /api/v1/*
+	handle @jobs {
+		respond 404
+	}
+	handle @api {
+		reverse_proxy api:8080 {
+			lb_try_duration 30s
+		}
+	}
+	handle {
+		reverse_proxy app:8080 {
+			lb_try_duration 30s
+		}
+	}
+}

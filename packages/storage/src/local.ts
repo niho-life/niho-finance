@@ -15,9 +15,9 @@ import {
 } from "./types";
 
 /**
- * Local storage for development (no documents bucket set, 13-documents §6): files live in a
+ * Local storage (13-documents §6): files live in a
  * folder, and the browser uploads to `PUT /api/documents/upload` with a signed, expiring URL (the
- * local stand-in for a GCS signed URL). Never used in production (`index.ts` refuses it).
+ * local stand-in for a GCS signed URL). Production requires explicit opt-in.
  */
 
 /** The upload endpoint of the local storage. */

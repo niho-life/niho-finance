@@ -156,7 +156,7 @@
 
 ## 6. 保存層 `apps/web/lib/storage/`
 
-- 保存先は環境変数で決める（`config.ts` の `documentStorageConfig`）: `NIHO_FINANCE_DOCUMENTS_BUCKET`（S8 の `scripts/deploy.sh` が Cloud Run に設定する）があれば `gcs`、なければ `local`。`NIHO_FINANCE_STORAGE=local | gcs` で明示もできる。`NIHO_FINANCE_ENV=prod` で `local` になるときは起動時でなく最初の利用時にエラー（本番でローカルディスクに保存しない）。
+- 保存先は環境変数で決める（`config.ts` の `documentStorageConfig`）: `NIHO_FINANCE_DOCUMENTS_BUCKET`（S8 の `scripts/deploy.sh` が Cloud Run に設定する）があれば `gcs`、なければ `local`。`NIHO_FINANCE_STORAGE=local | gcs` で明示もできる。`NIHO_FINANCE_ENV=prod` で `local` を使うには明示が必要。未指定で `local` になるときは最初の利用時にエラー。
 - 共通の型 `DocumentStorage`（`types.ts`）: `createUploadTarget({ key, mime, byteSize })`（ブラウザが PUT する先: `url` / `method` / `headers` / `expiresAt`）、`stat(key)`（`{ byteSize }` か `null`）、`read(key)`（全体。20 MB 上限）、`write(key, bytes, mime)`（サーバー側の保存。S4 の CSV、#16 の PDF、差し替え）、`fileResponse(key, { mime, filename })`（GCS は署名付き GET URL への 302、ローカルは本体の `Response`）。`getDocumentStorage()` が env から 1 つ選ぶ（プロセスで 1 つ）。
 - キー（`keys.ts`）: `documents/<yyyy>/<mm>/<ulid>.<ext>`。yyyy/mm は保存時刻の JST、拡張子は MIME から。キーに元のファイル名を入れない。
 - `local`（`local.ts`）: `NIHO_FINANCE_STORAGE_DIR`（既定 `<repo root>/tmp/documents`。`tmp/` は `.gitignore` 済み）。送信先は `PUT /api/documents/upload?key=…&mime=…&size=…&exp=…&sig=…`（`key` `mime` `size` `exp` の HMAC-SHA256。鍵は `NIHO_FINANCE_UPLOAD_SECRET`、未設定ならプロセスごとの乱数）。受け口は署名と期限を確かめ、`Content-Type` と大きさが一致する本体だけを書き、既にあるキーには書かない。

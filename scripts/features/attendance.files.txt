@@ -1,7 +1,13 @@
+.dockerignore
+.gitattributes
+.gitignore
 .prettierignore
 .prettierrc.json
 CHANGELOG.md
+Caddyfile
+Dockerfile
 LICENSE
+README.md
 THIRD_PARTY_NOTICES.txt
 apps/api/package.json
 apps/api/scripts/build.mjs
@@ -290,7 +296,13 @@ apps/web/test/startup.test.ts
 apps/web/test/webhooks-job.test.ts
 apps/web/tsconfig.json
 apps/web/vitest.config.mts
+backup.sh
+compose.yaml
+docs/integration/samples/handoff.mjs
+docs/integration/samples/handoff.php
+docs/integration/samples/handoff.py
 eslint.config.mjs
+jobs.mjs
 ops/job-schedules.tsv
 package-lock.json
 package.json
@@ -722,4 +734,5 @@ scripts/db/grants.sql
 scripts/db/migrate.sh
 scripts/features/graph.ts
 scripts/features/tsconfig.json
+setup.mjs
 tsconfig.base.json
