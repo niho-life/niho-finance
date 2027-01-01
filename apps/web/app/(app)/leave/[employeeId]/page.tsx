@@ -7,7 +7,7 @@ import { InfoButton } from "@/components/ui/info-button";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { formatDate, formatPeriod } from "@/lib/format";
 import { EmployeeSettings } from "../../attendance/settings/employee-settings";
-import { PayrollHeader } from "../../payroll/_components/payroll-header";
+import { WorkforceHeader } from "@/components/attendance/workforce-header";
 import { leaveData, type Person } from "../data";
 import { PersonActions, Cancel } from "../person-actions";
 import { balanceMetrics, nextGrant } from "../summary";
@@ -213,7 +213,7 @@ export default async function LeaveDetail({ params }: { params: Promise<{ employ
   if (!person) notFound();
   return (
     <>
-      <PayrollHeader
+      <WorkforceHeader
         title="有給休暇"
         section="leave"
         meta={<span className="break-all">{person.name}</span>}

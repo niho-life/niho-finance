@@ -1,3 +1,4 @@
+import { redactYearEndAuditPayload } from "./audit-redaction";
 /**
  * 賞与 (22-payroll §10) and 年末調整 (§11): the bonus run (計算 → 確定), its payslips and what it adds
  * to the payment schedule; the year-end declarations, the year-end adjustment (計算 → 確定 with the
@@ -171,11 +172,7 @@ import {
   type PriorPayment,
 } from "./prior-pay";
 
-import {
-  redactYearEndAuditPayload,
-  restoreYearEndAddresses,
-  storeYearEndDeclaration,
-} from "./year-end-addresses";
+import { restoreYearEndAddresses, storeYearEndDeclaration } from "./year-end-addresses";
 
 // ---------------------------------------------------------------------------------------------
 // Stored bonus runs

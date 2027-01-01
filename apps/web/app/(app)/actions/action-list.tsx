@@ -2,10 +2,10 @@
 
 import { useBooks } from "@/components/app-shell/books-context";
 import type { ActionItem } from "@niho-finance/db";
-import { daysBetween, INVOICE_DOC_TYPE_LABELS, type CalendarDate } from "@niho-finance/ledger";
+import { type CalendarDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { NavIcon, type NavIconName } from "@/components/app-shell/icons";
+import { ActionRow, TAG } from "./action-row";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
@@ -26,8 +26,6 @@ import {
   primaryPlan,
   registerInput,
   ruleIdOf,
-  shortDate,
-  signedAmount,
   transferInput,
   type ClientStatementRow,
   type RowDraft,
@@ -52,28 +50,6 @@ import {
 } from "../statements/_components/undo-bar";
 import { EvidenceReview } from "./evidence-review";
 
-const KIND_LABELS: Record<ActionItem["kind"], [string, NavIconName]> = {
-  statement: ["明細", "statements"],
-  document: ["証憑", "documents"],
-  receivedInvoice: ["受領請求書", "invoices"],
-  deposit: ["入金", "receivables"],
-  invoice: ["請求書", "invoices"],
-  payment: ["支払", "payables"],
-  deadline: ["期限", "calendar"],
-  problem: ["要確認", "settings"],
-  waiting: ["経費", "documents"],
-  comment: ["コメント", "statements"],
-};
-
-const GRID =
-  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3.5 py-3 lg:grid-cols-[minmax(5.75rem,auto)_minmax(0,1.65fr)_auto_minmax(0,1.1fr)_minmax(7rem,auto)]";
-const TAG =
-  "max-w-full rounded-md border px-1.5 py-0.5 text-[11px] leading-tight font-semibold break-words";
-const TONES = {
-  ok: "border-transparent bg-primary-soft text-primary-ink",
-  warn: "border-transparent bg-warn-soft text-warn",
-  danger: "border-transparent bg-danger-soft text-danger",
-};
 const UNCERTAIN = "処理結果を確認できません。画面を読み直して状態を確認してください";
 const SHORTCUTS = [
   ["↑ / ↓", "行を移動"],
@@ -467,29 +443,8 @@ export function ActionList({
           {visible.map((item) => {
             const row = item.statementId ? statementById.get(item.statementId) : undefined;
             const draft = row ? draftOf(row) : null;
-            const [kind, icon] = KIND_LABELS[item.kind];
-            const documentType = item.salesDocumentType;
-            const kindLabel = documentType
-              ? documentType === "receipt"
-                ? "領収書"
-                : INVOICE_DOC_TYPE_LABELS[documentType]
-              : kind;
-            const date = item.dueDate ?? item.date;
-            const due = item.dueDate ? daysBetween(today, item.dueDate) : null;
-            const dueText =
-              due === null
-                ? null
-                : due < 0
-                  ? `${-due} 日超過`
-                  : due === 0
-                    ? "本日が期日"
-                    : `あと ${due} 日`;
-            const statusTone =
-              due !== null && due < 0
-                ? "danger"
-                : (item.tone ?? (due !== null && due <= 7 ? "warn" : null));
             const issue = errors[item.key]?.error ?? row?.error;
-            const amount = item.amount ?? null;
+
             const label =
               draft && !item.evidence?.length
                 ? { register: "記録", transfer: "振替", ignore: "無視" }[draft.mode]
@@ -499,90 +454,20 @@ export function ActionList({
             const href = item.calendarId ? undefined : item.href;
             const workHref = href ? workLink(item, href) : undefined;
             return (
-              <li
+              <ActionRow
                 key={item.key}
-                ref={(element) => {
-                  if (element) rowRefs.current.set(item.key, element);
-                  else rowRefs.current.delete(item.key);
-                }}
-                tabIndex={current === item.key ? 0 : -1}
-                onFocus={() => setSelected(item.key)}
+                item={item}
+                today={today}
+                thisYear={thisYear}
+                mode={draft?.mode}
+                workHref={workHref}
+                rememberReturn={rememberReturn}
+                issue={issue}
+                current={current}
+                rowRefs={rowRefs}
+                setSelected={setSelected}
                 onKeyDown={(event) => onRowKey(event, item, row)}
-                className={`${GRID} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${current === item.key ? "bg-surface-2" : ""}`}
               >
-                <div className="min-w-0 lg:contents">
-                  <div className="mb-1 flex min-w-0 items-center gap-1.5 text-[12px] text-muted lg:mb-0">
-                    <span
-                      className={`grid size-7 shrink-0 place-items-center rounded-lg ${statusTone ? TONES[statusTone] : "bg-track"}`}
-                    >
-                      <NavIcon
-                        name={
-                          item.kind === "statement" && item.documentId
-                            ? "link"
-                            : item.kind === "problem"
-                              ? "warning"
-                              : icon
-                        }
-                        className="size-4"
-                      />
-                    </span>
-                    <span>
-                      <span
-                        className={`num lg:block ${item.estimated?.date ? "border-b border-dotted border-current" : ""}`}
-                        title={item.estimated?.date ? "読み取りの推定" : undefined}
-                      >
-                        {date ? shortDate(date, thisYear) : "—"}
-                      </span>
-                      <span className="ml-1 lg:ml-0">{kindLabel}</span>
-                    </span>
-                  </div>
-                  <div className="min-w-0 break-words">
-                    <p className="text-[14px] font-semibold">{item.title}</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-muted">
-                      {(draft?.mode === "transfer" && item.status === "証憑なし") ||
-                      (draft?.mode === "transfer" && item.status === "入金") ? null : (
-                        <span
-                          className={`${TAG} ${statusTone ? TONES[statusTone] : "border-border bg-track text-muted"}`}
-                        >
-                          {item.status}
-                        </span>
-                      )}
-                      {dueText ? <span>{dueText}</span> : null}
-                      {item.partner && item.partner !== item.title ? (
-                        <span
-                          className={
-                            item.estimated?.partner ? "border-b border-dotted border-current" : ""
-                          }
-                          title={item.estimated?.partner ? "読み取りの推定" : undefined}
-                        >
-                          {item.partner}
-                        </span>
-                      ) : null}
-                      {item.detail ? <span>{item.detail}</span> : null}
-                    </div>
-                    {item.canRecordReceipt && workHref ? (
-                      <ButtonLink
-                        href={workHref}
-                        size="sm"
-                        variant="ghost"
-                        className="mt-1 px-0"
-                        onNavigate={() => rememberReturn(item)}
-                      >
-                        証憑を確認
-                      </ButtonLink>
-                    ) : null}
-                  </div>
-                </div>
-                <span
-                  className={`num self-start text-right text-[14px] font-semibold lg:self-auto ${amount === null && !item.foreignAmount ? "text-muted" : ""} ${item.estimated?.amount ? "border-b border-dotted border-current" : ""}`}
-                  title={item.estimated?.amount ? "読み取りの推定" : undefined}
-                >
-                  {amount !== null
-                    ? signedAmount(amount)
-                    : item.foreignAmount
-                      ? `${item.foreignAmount.currency} ${item.foreignAmount.amount}`
-                      : "—"}
-                </span>
                 <div className="flex min-w-0 flex-wrap items-center gap-1">
                   {row && draft && lookups
                     ? [
@@ -728,12 +613,7 @@ export function ActionList({
                     />
                   ) : null}
                 </div>
-                {issue ? (
-                  <p role="alert" className="col-span-full text-[13px] text-danger">
-                    {issue}
-                  </p>
-                ) : null}
-              </li>
+              </ActionRow>
             );
           })}
         </ul>

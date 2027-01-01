@@ -1,9 +1,5 @@
-import {
-  getCompany,
-  getSetupProgress,
-  loadCurrentFiscalYear,
-  todayInJapan,
-} from "@niho-finance/db";
+import { getCompany, getSetupProgress, todayInJapan } from "@niho-finance/db";
+import { features } from "@/features";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { db } from "./data";
@@ -27,6 +23,8 @@ export const loadShell = cache(async (): Promise<ShellContext> => {
   const prisma = await db();
   const today = todayInJapan();
   const company = await getCompany(prisma);
-  const fiscalYear = await loadCurrentFiscalYear(prisma, today);
-  return { today, companyName: company?.name ?? null, fiscalYearNo: fiscalYear?.no ?? null };
+  const fiscalYearNo = await features
+    .find((feature) => feature.fiscalYearNo)
+    ?.fiscalYearNo?.(prisma, today);
+  return { today, companyName: company?.name ?? null, fiscalYearNo: fiscalYearNo ?? null };
 });

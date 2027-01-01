@@ -1,14 +1,9 @@
+import { features } from "@/features";
 import {
   deliverChatNotifications,
-  activePayrollNoticeIds,
-  activeLaborNoticeIds,
   claimNotificationDelivery,
-  captureCashPlanMonthStart,
   expireUnconfirmedNotifications,
   finishNotificationDelivery,
-  queueDuePayrollDeliveries,
-  queueOverdueExpenseApprovals,
-  queueYearEndReminders,
 } from "@niho-finance/db";
 import { chatFetch } from "./chat-fetch";
 import { appEnv } from "../env";
@@ -113,11 +108,12 @@ export function notificationMessage(
 export async function notificationsJob({ prisma, startedAt }: JobContext): Promise<JobSummary> {
   const appUrl = appEnv().NIHO_FINANCE_APP_URL;
   if (!appUrl) throw new Error("本人の画面の URL を設定してください");
-  const cashPlanCaptured = await captureCashPlanMonthStart(prisma, startedAt);
+  const cashPlanCaptured =
+    (await features
+      .find((feature) => feature.captureCashPlanMonthStart)
+      ?.captureCashPlanMonthStart?.(prisma, startedAt)) ?? false;
   await expireUnconfirmedNotifications(prisma, startedAt);
-  await queueDuePayrollDeliveries(prisma, startedAt);
-  await queueYearEndReminders(prisma, startedAt);
-  await queueOverdueExpenseApprovals(prisma, startedAt);
+  for (const feature of features) await feature.notify?.(prisma, startedAt);
   const counts = { sent: 0, retry: 0, uncertain: 0, skipped: 0 };
   for (let batch = 0; batch < 20; batch += 1) {
     const delivery = await claimNotificationDelivery(prisma, startedAt);
@@ -127,18 +123,19 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
       select: { email: true },
     });
     let outcome: keyof typeof counts = "skipped";
+    const payroll = features.find((feature) => feature.payrollNotices)?.payrollNotices;
     const resources =
       delivery.kind === "payroll_published"
-        ? await activePayrollNoticeIds(
+        ? await payroll?.activePayrollNoticeIds(
             prisma,
             delivery.recipientId,
             delivery.resourceIds,
             startedAt,
           )
         : delivery.kind === "labor_notice_issued"
-          ? await activeLaborNoticeIds(prisma, delivery.recipientId, delivery.resourceIds)
+          ? await payroll?.activeLaborNoticeIds(prisma, delivery.recipientId, delivery.resourceIds)
           : delivery.resourceIds;
-    if (recipient && resources.length > 0) {
+    if (recipient && resources && resources.length > 0) {
       const message = notificationMessage(
         delivery.kind,
         resources,

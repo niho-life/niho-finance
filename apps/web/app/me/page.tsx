@@ -1,3 +1,4 @@
+import { features } from "@/features";
 import { redirect } from "next/navigation";
 import { selfServiceItems } from "@/components/app-shell/nav-items";
 import { selfServiceIdentity } from "@/lib/authz";
@@ -6,7 +7,7 @@ import { loadSelfServiceAccess } from "@/lib/self-service";
 
 export default async function SelfServiceHome() {
   const user = await selfServiceIdentity("payroll");
-  if (!user.payrollOnly) {
+  if (!user.payrollOnly && features.some((feature) => feature.payrollNotices)) {
     const onboarding = await (
       await db()
     ).employeeOnboarding.findUnique({

@@ -1,3 +1,4 @@
+import { loadActiveRules } from "./active-rules";
 import type { WithdrawalPayment } from "./statement-deposits";
 import { assertStatementDate } from "./imports";
 /**
@@ -18,7 +19,6 @@ import {
   describeRuleMatch,
   descriptionKey,
   displayDate,
-  formatYen,
   isTaxCategoryCode,
   LedgerValidationError,
   normalizeText,
@@ -68,7 +68,7 @@ import {
   type ActorOptions,
 } from "./journal";
 import { loadRecurringSuggestItems } from "./recurring-post";
-import { loadActiveRules, parseRuleMatch } from "./rule-json";
+import { parseRuleMatch } from "./rule-json";
 import {
   documentSearchSchema,
   ignoreStatementSchema,
@@ -2624,6 +2624,3 @@ export const settleAfterImport: AfterImportHook = async (tx, batch, options) => 
 };
 
 /** 「1,650」 with the sign of the line: 「−88,000」 for money out (U+2212), as the list shows it. */
-export function formatStatementAmount(amount: Money): string {
-  return amount < 0n ? `−${formatYen(-amount)}` : formatYen(amount);
-}

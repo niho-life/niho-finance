@@ -1,3 +1,6 @@
+import { workforceNav } from "./workforce-nav";
+import type { Feature } from "./types";
+import { attendanceResource } from "@niho-finance/api";
 import { listPendingCorrections, listPendingLeaveRequests } from "@niho-finance/db";
 import { cache } from "react";
 import { currentUser } from "@/lib/authz";
@@ -22,4 +25,17 @@ const hasLeaveApprovals = cache(async () => {
   );
 });
 
-export const attendance = { hasAttendanceApprovals, hasLeaveApprovals };
+export const attendance: Feature = {
+  scopes: [attendanceResource],
+  nav: {
+    ...workforceNav,
+    personFirst: true,
+    morePaths: ["/attendance", "/leave", "/employees"],
+    selfService: [
+      { href: "/me/attendance", label: "勤怠", enabled: true },
+      { href: "/me/leave", label: "休暇", enabled: true },
+    ],
+  },
+  hasAttendanceApprovals,
+  hasLeaveApprovals,
+};

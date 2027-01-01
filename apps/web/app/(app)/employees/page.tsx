@@ -2,7 +2,7 @@ import { listDirectoryEmployees, todayInJapan } from "@niho-finance/db";
 import { redirect } from "next/navigation";
 import { currentUser, requirePageRole } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
-import { PayrollNavigation } from "../payroll/_components/payroll-header";
+import { WorkforceNavigation } from "@/components/attendance/workforce-header";
 import { Directory } from "./directory";
 
 export const metadata = { title: "従業員" };
@@ -25,7 +25,7 @@ export default async function EmployeesPage({
       owner={user.state !== "unregistered" && user.role === "owner"}
       add={(await searchParams).add === "1"}
     >
-      <PayrollNavigation section="employees" />
+      <WorkforceNavigation section="employees" />
     </Directory>
   );
 }

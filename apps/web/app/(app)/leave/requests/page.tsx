@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { requirePageRole, selfServiceIdentity } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { Requests } from "@/app/me/leave/requests";
-import { PayrollHeader } from "../../payroll/_components/payroll-header";
+import { WorkforceHeader } from "@/components/attendance/workforce-header";
 
 export const metadata = { title: "休暇申請" };
 export default async function LeaveRequests() {
@@ -12,7 +12,7 @@ export default async function LeaveRequests() {
   const rows = await listCompanyLeaveRequests(await db(), await selfServiceIdentity());
   return (
     <>
-      <PayrollHeader
+      <WorkforceHeader
         title="休暇申請"
         section="leave"
         back={{ href: "/leave", label: "有給休暇" }}

@@ -1,3 +1,4 @@
+import { effectiveBooks } from "./company-features";
 import { ensureFiscalYears } from "./settings";
 import type { WithdrawalPayment } from "./statement-deposits";
 import {
@@ -159,7 +160,7 @@ export async function lockFiscalYearOn(tx: Tx, date: CalendarDate): Promise<Fisc
   let years = await findYears();
   if (!years.length) {
     const company = await tx.company.findFirst({ select: { booksEnabled: true } });
-    if (company?.booksEnabled === false) {
+    if (!effectiveBooks(company)) {
       await ensureFiscalYears(tx, date, false);
       years = await findYears();
     }

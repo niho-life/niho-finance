@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { isActivePath } from "../nav-items";
+import { isActivePath } from "../nav-paths";
 import { SEARCH_PALETTE_ID, SEARCH_PALETTE_INPUT_ID, SearchPalette } from "./search-palette";
 
 function isTyping(target: EventTarget | null): boolean {

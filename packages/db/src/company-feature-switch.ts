@@ -1,10 +1,9 @@
 import { z } from "zod";
-import { ensureFiscalYears } from "./settings";
-import { todayInJapan } from "./dates";
+
 import { appendAuditLog, type Db } from "./audit";
 import { cancelChatQueue } from "./chat";
 import {
-  COMPANY_FEATURES,
+  availableCompanyFeatures,
   enabledFeatures,
   featureColumns,
   requiredFeature,
@@ -21,7 +20,7 @@ export function setCompanyFeature(
   enabled: boolean,
   options: { actor: string },
 ) {
-  const feature = COMPANY_FEATURES.find((item) => item.key === key);
+  const feature = availableCompanyFeatures().find((item) => item.key === key);
   if (!feature) throw new SettingsError("機能が見つかりません");
   const value = z.boolean().parse(enabled);
   return runInTransaction(db, async (tx) => {
@@ -89,7 +88,7 @@ export function setCompanyFeature(
     }
     if (key === "chatNotifications" && !value) await cancelChatQueue(tx, before.id);
     await tx.company.update({ where: { id: before.id }, data: { [feature.column]: value } });
-    if (key === "books" && !value) await ensureFiscalYears(tx, todayInJapan());
+
     for (const feature of features) {
       if (feature.onSwitch)
         await feature.onSwitch(tx, {

@@ -1,3 +1,4 @@
+import { enabledFeatures, featureColumns } from "./company-features";
 import { createHash } from "node:crypto";
 import { decodeCsvBytes, isBlankRow, parseCsvTable } from "@niho-finance/ledger";
 import { z } from "zod";
@@ -88,10 +89,9 @@ async function lockDirectory(tx: Tx, options: Options) {
   await lockSettings(tx, "company");
   await lockSettings(tx, "payroll");
   await lockSettings(tx, "users");
-  const company = await tx.company.findFirst({
-    select: { payrollEnabled: true, attendanceEnabled: true, paidLeaveEnabled: true },
-  });
-  if (company?.payrollEnabled !== false || !(company.attendanceEnabled || company.paidLeaveEnabled))
+  const company = await tx.company.findFirst({ select: featureColumns });
+  const { payroll, attendance, paidLeave } = enabledFeatures(company);
+  if (!company || payroll || !(attendance || paidLeave))
     throw new SettingsError("従業員の登録先を確認してください");
   const user = await tx.user.findUnique({ where: { email: normalizeUserEmail(options.actor) } });
   if (!user?.isActive || user.role !== options.role || !["owner", "accountant"].includes(user.role))

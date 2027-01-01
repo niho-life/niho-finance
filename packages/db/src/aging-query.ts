@@ -1,5 +1,5 @@
 import { carriedTradeCutoff } from "./carried-trades";
-import { journalSummary } from "./manual-trades";
+import { journalSummary } from "./trade-origin";
 import { tradeOrigin } from "./trade-origin";
 import { defaultPayableDueDate, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import {

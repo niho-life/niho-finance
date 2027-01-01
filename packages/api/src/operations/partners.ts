@@ -1,3 +1,4 @@
+import { partnersResource } from "../resources";
 import {
   createPartner,
   DuplicateExternalIdError,
@@ -268,7 +269,7 @@ const putExternal = defineOperation({
 });
 
 export const partnerOperations = {
-  resource: "partners",
-  label: "取引先",
+  resource: partnersResource.resource,
+  label: partnersResource.label,
   operations: [list, get, create, update, putExternal],
 } as const satisfies OperationGroup;

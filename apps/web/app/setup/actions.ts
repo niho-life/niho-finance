@@ -3,12 +3,10 @@
 import {
   booksEnabled,
   runInTransaction,
-  setCompanyFeature,
   proposeExternalFiscalYear,
   todayInJapan,
   SettingsError,
   bootstrapStandardData,
-  createCompany,
   createFirstFiscalYear,
   ensureFiscalYears,
   createWallets,
@@ -17,15 +15,13 @@ import {
   postOpeningEntries,
   previewOpeningEntries,
   skipSetupStep,
-  updateCompany,
-  type CompanyInput,
   type OpeningInput,
   type WalletCreateInput,
 } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { attempt, formInput } from "@/lib/action-result";
+import { attempt } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
@@ -43,30 +39,6 @@ const by = async () => ({ actor: await actor() });
 function goTo(step: WizardStep): never {
   revalidatePath("/", "layout");
   redirect(stepHref(step));
-}
-
-/** Step 1: registers the company, or updates it when the owner came back to this step. */
-export async function saveCompanyStepAction(
-  _previous: ActionResult | null,
-  formData: FormData,
-): Promise<ActionResult> {
-  const denied = await authorizeAction("owner");
-  if (denied) return denied;
-  const result = await attempt(async () => {
-    const values = formInput<CompanyInput>(formData);
-    const existing = await getCompany(prisma());
-    return runInTransaction(prisma(), async (tx) => {
-      const options = await by();
-      const company = existing
-        ? await updateCompany(tx, values, options)
-        : await createCompany(tx, values, options);
-      if (formData.get("books") === "external")
-        await setCompanyFeature(tx, "books", false, options);
-      return company;
-    });
-  });
-  if (!result.ok) return result;
-  goTo("fiscal_year");
 }
 
 export async function startWithoutBooks(form: FormData): Promise<ActionResult> {

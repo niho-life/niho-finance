@@ -1,0 +1,15 @@
+import type { NavItem } from "@/components/app-shell/nav-paths";
+const EXPENSES: NavItem = {
+  key: "expenses",
+  label: "経費・支払",
+  href: "/expenses",
+  match: ["/payables"],
+};
+export const expensesNav = {
+  main: [EXPENSES],
+  more: {
+    key: "expenses",
+    label: "経費・支払",
+    items: [{ label: "経費・支払", href: "/expenses", summary: "経費の記録と支払" }],
+  },
+} as const;

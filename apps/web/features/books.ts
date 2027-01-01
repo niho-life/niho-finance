@@ -1,3 +1,23 @@
+import { AccountingExportSettings } from "@/app/(app)/settings/export/accounting";
+import { accountingDownload } from "@/app/(app)/settings/export/download/accounting";
+import { AccountingCompanySettings } from "@/app/(app)/settings/company/accounting";
+import {
+  settingsResource,
+  partnersResource,
+  entriesResource,
+  reportsResource,
+  documentsResource,
+} from "@niho-finance/api";
+import { BooksActions } from "./books-actions";
+import { DepositEvidence } from "@/app/(app)/actions/deposit-evidence";
+import { booksHome } from "./books-home";
+import { booksSettings } from "./books-settings";
+import { booksNav } from "./books-nav";
+import { accountingSetup } from "./accounting-setup";
+import { BooksSearch } from "./books-search";
+import { loadCurrentFiscalYear, captureCashPlanMonthStart } from "@niho-finance/db";
+import { backupBook } from "@/lib/jobs/backup-book";
+import type { Feature } from "./types";
 import {
   booksEnabled,
   settleAfterImport,
@@ -8,7 +28,6 @@ import { runAllNihoAppSync } from "@/lib/niho-app/sync";
 import { getNtaLookup } from "@/lib/reader/config";
 import { importEvidenceMailInbox } from "@/lib/evidence-mail/inbox";
 import { createRegistryCheckJob } from "@/lib/registry/job";
-import { backupExportJob } from "@/lib/jobs/backup-export";
 import { bankSyncFinished, handleBankSyncJob, type BankSyncJobBody } from "@/lib/jobs/bank-sync";
 import { calendarNotifyJob } from "@/lib/jobs/calendar-notify";
 import { scheduledDocumentMailJob } from "@/lib/jobs/document-mail";
@@ -31,8 +50,6 @@ async function runHandler(
   switch (route) {
     case "invoice-pdfs":
       return invoicePdfsJob(context);
-    case "backup":
-      return backupExportJob(context);
     case "calendar":
       return calendarNotifyJob(context);
     case "document-mail":
@@ -94,4 +111,34 @@ async function runHandler(
   return undefined;
 }
 
-export const books = { CreateMenu, SearchLauncher, runHandler, getNtaLookup };
+export const books: Feature = {
+  scopes: [settingsResource, partnersResource, entriesResource, reportsResource, documentsResource],
+  actionDetails: BooksActions,
+  DepositEvidence,
+  nav: booksNav,
+  home: ({ books, ...props }) => (books ? booksHome(props) : Promise.resolve(null)),
+  settings: booksSettings,
+  ExportSettings: AccountingExportSettings,
+  exportDownload: accountingDownload,
+  CompanySettings: AccountingCompanySettings,
+  setup: accountingSetup,
+  search: BooksSearch,
+  fiscalYearNo: async (db, today) => (await loadCurrentFiscalYear(db, today))?.no,
+  captureCashPlanMonthStart,
+  backupBook,
+  jobs: [
+    "invoice-pdfs",
+    "calendar",
+    "document-mail",
+    "evidence-mail",
+    "evidence-staging",
+    "bank-sync",
+    "stripe-sync",
+    "niho-app-sync",
+    "registry-check",
+  ],
+  CreateMenu,
+  SearchLauncher,
+  runHandler,
+  getNtaLookup,
+};

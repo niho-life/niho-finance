@@ -1,3 +1,4 @@
+import { payrollResource } from "../resources";
 import { fromDbDate, toStoredRun, toStoredBonusRun } from "@niho-finance/db";
 import { z } from "zod";
 import { dateRange, dates, pageInput, pageOf, pageOutput, safeYen, updated, yen } from "../fields";
@@ -138,7 +139,7 @@ const get = defineOperation({
   },
 });
 export const payrollOperations = {
-  resource: "payroll",
-  label: "給与",
+  resource: payrollResource.resource,
+  label: payrollResource.label,
   operations: [list, get],
 } as const satisfies OperationGroup;

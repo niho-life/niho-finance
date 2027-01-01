@@ -645,9 +645,7 @@ interface LoadedPayable extends PayableListRow {
   payments: LoadedPayment[];
 }
 
-function documentTitle(row: { note: string | null; originalName: string | null }): string {
-  return row.note?.trim() || row.originalName || "請求書";
-}
+import { documentTitle } from "./audit-labels";
 
 function toLoaded(row: PayableRow, today: CalendarDate | null): LoadedPayable | null {
   const entry = row.payableEntry;
@@ -2833,15 +2831,6 @@ export async function cancelPayable(
       reopenedIds: [],
     };
   });
-}
-
-/** For the audit log screen: what an `entity = payable` row names (「支払 <取引先> <内容>」). */
-export function payableAuditName(row: {
-  partnerName: string | null;
-  note: string | null;
-  originalName: string | null;
-}): string {
-  return [row.partnerName ?? "", documentTitle(row)].filter((part) => part !== "").join(" ");
 }
 
 /** Open received invoices for matching outgoing bank lines. */

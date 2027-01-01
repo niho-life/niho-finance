@@ -11,6 +11,7 @@ import {
   trialBalancesForBackup,
   type BackupSnapshot,
 } from "@niho-finance/db";
+import { backupBook } from "../lib/jobs/backup-book";
 import { backupExportJob, backupFolder } from "../lib/jobs/backup-export";
 import { getDocumentStorage } from "@niho-finance/storage";
 
@@ -35,7 +36,7 @@ export async function backup(pair: Pair, folder: string) {
   const balances = await trialBalancesForBackup(prisma);
   assert.ok(balances.length > 0);
   await evidence(pair);
-  const result = await backupExportJob({ prisma, startedAt, today: "2026-12-29" });
+  const result = await backupExportJob({ prisma, startedAt, today: "2026-12-29" }, backupBook);
   const path = join(folder, backupFolder(startedAt));
   assert.equal(result.location, path);
   const snapshot = await readFile(join(path, "snapshot.json"), "utf8");

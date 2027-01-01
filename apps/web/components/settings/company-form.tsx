@@ -39,6 +39,7 @@ const PERIOD_HELP = (
 export function CompanyForm({
   chooseBooks,
   books = true,
+  accounting = true,
   action,
   initial,
   locked,
@@ -49,6 +50,8 @@ export function CompanyForm({
 }: {
   chooseBooks?: boolean;
   books?: boolean;
+  /** Off where nothing uses the registration numbers: the stored ones are kept. */
+  accounting?: boolean;
   action: (previous: ActionResult | null, formData: FormData) => Promise<ActionResult>;
   initial: CompanyFormValues;
   locked: boolean;
@@ -222,60 +225,68 @@ export function CompanyForm({
             </Select>
           </FormField>
         )}
-        <FormField
-          label="法人番号"
-          htmlFor={field("corporateNumber")}
-          help="13 桁"
-          error={fieldError("corporateNumber")}
-        >
-          <Input
-            id={field("corporateNumber")}
-            name="corporateNumber"
-            defaultValue={initial.corporateNumber}
-            inputMode="numeric"
-            autoComplete="off"
-            {...describedBy(field("corporateNumber"), {
-              help: true,
-              error: fieldError("corporateNumber"),
-            })}
-          />
-        </FormField>
-        <FormField
-          label="インボイス登録番号"
-          htmlFor={field("invoiceRegistrationNumber")}
-          help="T と 13 桁"
-          error={fieldError("invoiceRegistrationNumber")}
-        >
-          <Input
-            id={field("invoiceRegistrationNumber")}
-            name="invoiceRegistrationNumber"
-            defaultValue={initial.invoiceRegistrationNumber}
-            autoComplete="off"
-            {...describedBy(field("invoiceRegistrationNumber"), {
-              help: true,
-              error: fieldError("invoiceRegistrationNumber"),
-            })}
-          />
-        </FormField>
-        {showRegisteredOn ? (
-          <FormField
-            label="登録日"
-            htmlFor={field("invoiceRegisteredOn")}
-            error={fieldError("invoiceRegisteredOn")}
-          >
-            <Input
-              id={field("invoiceRegisteredOn")}
-              name="invoiceRegisteredOn"
-              type="date"
-              defaultValue={initial.invoiceRegisteredOn}
-              {...describedBy(field("invoiceRegisteredOn"), {
-                help: true,
-                error: fieldError("invoiceRegisteredOn"),
-              })}
-            />
-          </FormField>
+        {accounting ? (
+          <>
+            <FormField
+              label="法人番号"
+              htmlFor={field("corporateNumber")}
+              help="13 桁"
+              error={fieldError("corporateNumber")}
+            >
+              <Input
+                id={field("corporateNumber")}
+                name="corporateNumber"
+                defaultValue={initial.corporateNumber}
+                inputMode="numeric"
+                autoComplete="off"
+                {...describedBy(field("corporateNumber"), {
+                  help: true,
+                  error: fieldError("corporateNumber"),
+                })}
+              />
+            </FormField>
+            <FormField
+              label="インボイス登録番号"
+              htmlFor={field("invoiceRegistrationNumber")}
+              help="T と 13 桁"
+              error={fieldError("invoiceRegistrationNumber")}
+            >
+              <Input
+                id={field("invoiceRegistrationNumber")}
+                name="invoiceRegistrationNumber"
+                defaultValue={initial.invoiceRegistrationNumber}
+                autoComplete="off"
+                {...describedBy(field("invoiceRegistrationNumber"), {
+                  help: true,
+                  error: fieldError("invoiceRegistrationNumber"),
+                })}
+              />
+            </FormField>
+            {showRegisteredOn ? (
+              <FormField
+                label="登録日"
+                htmlFor={field("invoiceRegisteredOn")}
+                error={fieldError("invoiceRegisteredOn")}
+              >
+                <Input
+                  id={field("invoiceRegisteredOn")}
+                  name="invoiceRegisteredOn"
+                  type="date"
+                  defaultValue={initial.invoiceRegisteredOn}
+                  {...describedBy(field("invoiceRegisteredOn"), {
+                    help: true,
+                    error: fieldError("invoiceRegisteredOn"),
+                  })}
+                />
+              </FormField>
+            ) : (
+              <input type="hidden" name="invoiceRegisteredOn" value={initial.invoiceRegisteredOn} />
+            )}
+          </>
         ) : (
-          <input type="hidden" name="invoiceRegisteredOn" value={initial.invoiceRegisteredOn} />
+          (["corporateNumber", "invoiceRegistrationNumber", "invoiceRegisteredOn"] as const).map(
+            (name) => <input key={name} type="hidden" name={name} value={initial[name]} />,
+          )
         )}
       </div>
 

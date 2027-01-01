@@ -1,3 +1,4 @@
+import { payablesResource } from "../resources";
 import {
   getPayableDetail,
   payablesForApi,
@@ -307,7 +308,7 @@ const payment = defineOperation({
   },
 });
 export const payablesOperations = {
-  resource: "payables",
-  label: "支払予定",
+  resource: payablesResource.resource,
+  label: payablesResource.label,
   operations: [list, get, create, payment],
 } as const satisfies OperationGroup;

@@ -1,13 +1,22 @@
 "use server";
+import { redirect } from "next/navigation";
+import { features } from "@/features";
+import { stepHref } from "@/app/setup/steps";
+import type { ActionResult } from "@/lib/action-types";
 
 import {
   getPrismaClient,
+  createCompany,
+  updateCompany,
+  getCompany,
+  runInTransaction,
+  type CompanyInput,
   isCompanyFeatureKey,
   setCompanyFeature,
   SettingsError,
 } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
-import { attempt } from "@/lib/action-result";
+import { attempt, formInput } from "@/lib/action-result";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
@@ -20,4 +29,45 @@ export async function setCompanyFeatureAction(key: string, enabled: boolean) {
     revalidatePath("/", "layout");
     return null;
   });
+}
+
+const prisma = () => getPrismaClient();
+const by = async () => ({ actor: await actor() });
+/** Step 1: registers the company, or updates it when the owner came back to this step. */
+export async function saveCompanyStepAction(
+  _previous: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const result = await attempt(async () => {
+    const values = formInput<CompanyInput>(formData);
+    const existing = await getCompany(prisma());
+    return runInTransaction(prisma(), async (tx) => {
+      const options = await by();
+      const company = existing
+        ? await updateCompany(tx, values, options)
+        : await createCompany(tx, values, options);
+      if (formData.get("books") === "external")
+        await setCompanyFeature(tx, "books", false, options);
+      return company;
+    });
+  });
+  if (!result.ok) return result;
+  revalidatePath("/", "layout");
+  redirect(features.some((feature) => feature.setup) ? stepHref("fiscal_year") : "/");
+}
+
+export async function saveCompanyAction(
+  _previous: ActionResult | null,
+  formData: FormData,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  const result = await attempt(async () =>
+    updateCompany(getPrismaClient(), formInput(formData), { actor: await actor() }),
+  );
+  if (!result.ok) return result;
+  revalidatePath("/", "layout");
+  return { ok: true, data: null };
 }

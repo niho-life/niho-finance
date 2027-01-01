@@ -4,7 +4,7 @@ import { cache } from "react";
 import { db, loadCompanyFeatures } from "./data";
 
 export const hasSelfServiceYearEndRequest = cache(async (employeeId: string | null | undefined) =>
-  employeeId
+  employeeId && declarations.some((feature) => feature.payrollNotices)
     ? Boolean(
         await (
           await db()
@@ -31,7 +31,8 @@ export const loadSelfServiceAccess = cache(
     ]);
     const approvals = declarations.find((feature) => feature.hasAttendanceApprovals);
     // Payslips already published stay readable after 給与 is turned off.
-    const payrollReady = employee?.payrollReady === true;
+    const payrollReady =
+      declarations.some((feature) => feature.payrollNotices) && employee?.payrollReady === true;
     const payslips =
       payrollReady &&
       (features.payroll ||

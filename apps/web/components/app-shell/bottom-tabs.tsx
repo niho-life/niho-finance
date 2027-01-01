@@ -1,20 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { NavIcon, type NavIconName } from "./icons";
 import { SignOutButton } from "./sign-out-button";
 import { NavPendingHint } from "./nav-pending-hint";
-import {
-  EXPORT_NAV,
-  itemsInUse,
-  isActiveItem,
-  EVIDENCE_NAV,
-  BOTTOM_TAB_ITEMS,
-  isActivePath,
-  isMorePath,
-  VIEWER_NAV_ITEMS,
-} from "./nav-items";
+import { isActiveItem, isActivePath, type NavItem } from "./nav-paths";
 import { useNavigationPathname } from "./use-navigation-pathname";
 
 interface TabItem {
@@ -59,22 +50,18 @@ const BAR =
 
 /** 閲覧 on phones (23 §3.4). */
 function ViewerTabs({
+  items,
   booksEnabled,
   pathname,
   pendingCount,
   signOut,
 }: {
+  items: readonly NavItem[];
   booksEnabled: boolean;
   pathname: string;
   pendingCount: number;
   signOut: boolean;
 }) {
-  const items = itemsInUse(VIEWER_NAV_ITEMS, {
-    books: booksEnabled,
-    invoicing: false,
-    payroll: false,
-    attendance: false,
-  });
   const columns = booksEnabled
     ? signOut
       ? "grid-cols-5"
@@ -102,12 +89,19 @@ function ViewerTabs({
  * own sections, `/search` and `/more` (`isMorePath`, 10 §1).
  */
 export function BottomTabs({
+  items,
+  sections = false,
+  morePaths,
   booksEnabled = true,
   createMenu,
   viewer = false,
   signOut = false,
   pendingCount = 0,
 }: {
+  items: readonly NavItem[];
+  /** Each tab is current on its whole section, not only on its own path. */
+  sections?: boolean;
+  morePaths: readonly string[];
   booksEnabled?: boolean;
   createMenu: ReactNode;
   viewer?: boolean;
@@ -118,24 +112,34 @@ export function BottomTabs({
   if (viewer)
     return (
       <ViewerTabs
+        items={items}
         booksEnabled={booksEnabled}
         signOut={signOut}
         pathname={pathname}
         pendingCount={pendingCount}
       />
     );
-  const [home, actions, ledger] = BOTTOM_TAB_ITEMS;
-  const books = booksEnabled ? ledger : { ...EXPORT_NAV, label: "書き出し" };
+  const columns =
+    items.length === 3 && createMenu
+      ? "grid-cols-5"
+      : items.length === 3
+        ? "grid-cols-4"
+        : items.length === 2
+          ? "grid-cols-3"
+          : "grid-cols-2";
   return (
-    <nav aria-label="メイン" className={`${BAR} grid-cols-5`}>
-      <Tab item={home} active={isActivePath(pathname, home.href)} />
-      <Tab item={actions} active={isActivePath(pathname, actions.href)} count={pendingCount} />
-      {createMenu}
-      <Tab item={books} active={isActivePath(pathname, books.href)} />
-      <Tab
-        item={MORE_TAB}
-        active={isMorePath(pathname) || (!booksEnabled && isActiveItem(pathname, EVIDENCE_NAV))}
-      />
+    <nav aria-label="メイン" className={`${BAR} ${columns}`}>
+      {items.map((item) => (
+        <Fragment key={item.href}>
+          <Tab
+            item={item}
+            active={sections ? isActiveItem(pathname, item) : isActivePath(pathname, item.href)}
+            {...(item.showCount ? { count: pendingCount } : {})}
+          />
+          {item.showCount ? createMenu : null}
+        </Fragment>
+      ))}
+      <Tab item={MORE_TAB} active={morePaths.some((path) => isActivePath(pathname, path))} />
     </nav>
   );
 }

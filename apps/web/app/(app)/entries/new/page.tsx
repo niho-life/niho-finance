@@ -32,7 +32,7 @@ import {
 import type { Metadata } from "next";
 import Form from "next/form";
 import { cache } from "react";
-import { BOOKS } from "@/components/app-shell/nav-items";
+import { BOOKS } from "@/features/books-nav";
 import { RECORD_TYPES, recordType } from "@/components/app-shell/record-items";
 import { notFound, redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";

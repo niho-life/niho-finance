@@ -3,25 +3,21 @@
 import { SignOutButton } from "@/components/app-shell/sign-out-button";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  isActiveItem,
-  isActivePath,
-  selfServiceItems,
-  type SelfServiceAccess,
-} from "@/components/app-shell/nav-items";
-import { SectionTabLinks } from "@/components/app-shell/section-tabs";
+import { isActiveItem, isActivePath } from "@/components/app-shell/nav-paths";
+import type { selfServiceItems } from "@/components/app-shell/nav-items";
+import { SectionTabLinks } from "@/components/app-shell/section-tab-links";
 
 export function SelfServiceNav({
-  access,
+  items,
   inline = false,
   signOut = false,
 }: {
-  access: SelfServiceAccess;
+  items: ReturnType<typeof selfServiceItems>;
   inline?: boolean;
   signOut?: boolean;
 }) {
   const pathname = usePathname();
-  const items = selfServiceItems(access);
+
   if (items.length === 0 && !signOut) return null;
   const selected =
     items.find(({ href }) => isActivePath(pathname, href)) ??

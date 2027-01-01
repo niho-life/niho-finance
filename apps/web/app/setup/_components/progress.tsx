@@ -1,6 +1,6 @@
 import type { SetupProgress } from "@niho-finance/db";
 import Link from "next/link";
-import { isReachable, stepHref, WIZARD_STEPS, type WizardStep } from "../steps";
+import { isReachable, stepHref, wizardSteps, type WizardStep } from "../steps";
 
 /**
  * 1 事業所 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了. Steps that can be opened are links
@@ -15,15 +15,15 @@ export function SetupProgressBar({
   progress: SetupProgress;
   moving?: boolean;
 }) {
-  const steps = WIZARD_STEPS.filter(
-    (item) => !progress.booksOff || !["accounts", "opening"].includes(item.step),
-  ).map((item) =>
-    progress.booksOff && item.step === "fiscal_year"
-      ? { ...item, label: "消費税" }
-      : moving && item.step === "opening"
-        ? { ...item, label: "開始残高" }
-        : item,
-  );
+  const steps = wizardSteps()
+    .filter((item) => !progress.booksOff || !["accounts", "opening"].includes(item.step))
+    .map((item) =>
+      progress.booksOff && item.step === "fiscal_year"
+        ? { ...item, label: "消費税" }
+        : moving && item.step === "opening"
+          ? { ...item, label: "開始残高" }
+          : item,
+    );
   const index = steps.findIndex((item) => item.step === current);
   const currentItem = steps[index];
   return (
