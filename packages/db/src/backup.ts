@@ -248,9 +248,11 @@ let tableSpecs: BackupTableSpec[] | undefined;
 export function backupTableSpecs(): BackupTableSpec[] {
   if (tableSpecs) return tableSpecs;
   const models = new Map(backupModels.map((model) => [model.name, model]));
-  // The feed expires. Its positions and generation belong to the destination database.
+  // Feed positions and delivery credentials belong to the live database. Re-register after restore.
   models.delete("ChangeEvent");
   models.delete("ChangeCursor");
+  models.delete("WebhookEndpoint");
+  models.delete("WebhookDelivery");
   const listed = new Set<string>(BACKUP_TABLES.map((entry) => entry.model));
   const unlisted = [...models.keys()].filter((name) => !listed.has(name));
   if (unlisted.length > 0) {

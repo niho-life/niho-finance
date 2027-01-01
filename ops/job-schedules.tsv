@@ -15,3 +15,4 @@ notifications	tick	niho-finance-notifications	*/5 * * * *
 read-document	task	-	-
 registry-check	activation-pending	niho-finance-registry-check	35 6 1 * *
 stripe-sync	tick	niho-finance-stripe-sync	30 6 * * *
+webhooks	tick	niho-finance-webhooks	*/5 * * * *

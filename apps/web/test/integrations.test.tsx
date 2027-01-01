@@ -9,6 +9,10 @@ import {
 } from "@/app/(app)/settings/integrations/[id]/integration-detail";
 import { IntegrationList } from "@/app/(app)/settings/integrations/integration-list";
 
+import { WebhookPanel } from "@/app/(app)/settings/integrations/[id]/webhook-panel";
+
+const webhookAction = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(app)/settings/integrations/[id]/webhook-actions", () => ({ webhookAction }));
 const actions = vi.hoisted(() => ({
   createIntegrationAction: vi.fn(),
   updateIntegrationAction: vi.fn(),
@@ -88,6 +92,68 @@ describe("設定 › 連携", () => {
     host.remove();
     vi.unstubAllGlobals();
     vi.clearAllMocks();
+  });
+
+  it("通知の選択、署名鍵の一時表示、試験送信、再送", async () => {
+    const url = "https://hooks.example.co.jp/notify";
+    const names = ["partner.created", "partner.updated"];
+    const rows = [
+      {
+        id: "delivery",
+        name: "partner.created",
+        date: "2027/01/01 10:00",
+        attempts: 8,
+        state: "stopped",
+        result: "503",
+      },
+    ];
+    const render = (saved: boolean, stoppedCount = 21, active = true, enabled = true) =>
+      act(() =>
+        root.render(
+          <WebhookPanel
+            id="i"
+            names={names}
+            active={active}
+            stoppedCount={stoppedCount}
+            endpoint={saved ? { url, names: [names[0]!], enabled } : null}
+            rows={saved ? rows : []}
+          />,
+        ),
+      );
+    render(false);
+    expect(host.textContent).toContain("未選択時は全件");
+    const input = host.querySelector<HTMLInputElement>('input[name="url"]')!;
+    input.value = url;
+    act(() => host.querySelector<HTMLInputElement>('input[name="names"]')!.click());
+    const key = "whsec_" + Buffer.alloc(32).toString("base64");
+    webhookAction.mockResolvedValueOnce({ ok: true, data: { key } });
+    await click("登録する");
+    const { form } = webhookAction.mock.calls[0]![1] as { form: FormData };
+    expect(form.getAll("names")).toEqual(["partner.created"]);
+    expect(host.textContent).toContain(key);
+    await click("閉じる");
+    expect(host.textContent).not.toContain(key);
+    render(true);
+    expect(host.textContent).toContain("試行 8 回");
+    webhookAction.mockResolvedValueOnce({ ok: true, data: { key } });
+    await click("署名鍵を更新する");
+    expect(host.textContent).toContain(key);
+    webhookAction.mockResolvedValueOnce({ ok: true, data: { result: "204" } });
+    await click("試しに送る");
+    expect(host.textContent).toContain("HTTP 204");
+    expect(host.textContent).toContain(key);
+    webhookAction.mockResolvedValueOnce({ ok: true, data: {} });
+    await click("止まった 21 件を送り直す");
+    expect(webhookAction).toHaveBeenLastCalledWith("i", { type: "retry" });
+    for (const [count, active, enabled] of [
+      [0, true, true],
+      [21, false, true],
+      [21, true, false],
+    ] as const) {
+      render(true, count, active, enabled);
+      expect(host.textContent).not.toContain("送り直す");
+    }
+    expect(host.textContent).not.toContain("partner.created");
   });
 
   const row = (id: string, revokedAt: string | null = null): KeyRow => ({
