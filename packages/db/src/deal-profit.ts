@@ -608,7 +608,11 @@ export function calculateProfit(
           cost: labourCost,
           missing:
             months.some((m) => m.cost === null) ||
-            (!completed && !!hours?.plannedMinutes && labour.currentRate === null),
+            (!start &&
+              !end &&
+              !completed &&
+              !!hours?.plannedMinutes &&
+              labour.currentRate === null),
           plannedMinutes: hours?.plannedMinutes ?? null,
           revision: hours?.revision ?? 0,
           isOpen: hours?.isOpen ?? null,

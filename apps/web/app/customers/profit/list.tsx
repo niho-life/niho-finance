@@ -59,6 +59,7 @@ export function ProfitList({
   function cells(d: ReturnType<typeof totals>, row?: Row) {
     const late = row && !row.completed && row.due && row.due < context.today;
     const negative = d.forecast !== null && d.forecast < 0n;
+    const unpriced = (row ? [row] : deals).filter((item) => item.labour?.missing).length;
     function amount(key: "order" | "outstanding" | "forecast") {
       if (row) return yen(d[key]);
       const unknown = deals.filter((item) => item.ordered && item[key] === null).length;
@@ -94,7 +95,14 @@ export function ProfitList({
       ),
       !row || d.order !== null ? amount("order") : row.ordered ? "金額未定" : "未受注",
       yen(d.sales),
-      yen(d.cost),
+      <>
+        {yen(d.cost)}
+        {unpriced > 0 && (
+          <span className="block text-sm text-muted">
+            {row ? "時間単価がありません" : "時間単価なし " + unpriced + " 件"}
+          </span>
+        )}
+      </>,
       yen(d.gross),
       rate(d.gross, d.sales),
       ...(period
