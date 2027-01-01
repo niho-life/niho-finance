@@ -76,6 +76,7 @@ import type {
   RecordedExpensePaymentMethod,
   RecordedExpenseRow,
 } from "./expenses";
+import { isPayrollEntry } from "./payroll-privacy";
 import { buildReadingProposal } from "./reading";
 import { linkDocument, updateDocument } from "./documents";
 import {
@@ -601,8 +602,9 @@ const payableInclude = {
     },
   },
   links: {
-    where: { journalEntryId: { not: null } },
+    where: { OR: [{ journalEntryId: { not: null } }, { walletTransactionId: { not: null } }] },
     select: {
+      walletTransaction: { select: { journalEntry: { select: { sourceKind: true } } } },
       journalEntry: {
         select: {
           id: true,
@@ -748,7 +750,11 @@ export async function payablesForApi(
   const rows = await loadPayables(db, where, today);
   return rows.map((row) => ({
     ...toListRow(row),
-    payroll: row.row.payableEntry?.sourceKind === "payroll",
+    payroll:
+      isPayrollEntry(row.row.payableEntry) ||
+      row.row.links.some((link) =>
+        isPayrollEntry(link.journalEntry ?? link.walletTransaction?.journalEntry ?? null),
+      ),
   }));
 }
 

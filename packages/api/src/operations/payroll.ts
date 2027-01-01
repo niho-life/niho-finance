@@ -46,7 +46,7 @@ type Bonus = ReturnType<typeof toStoredBonusRun>["items"][number];
 function money(name: string, value: bigint) {
   return { name, amount: safeYen(value) };
 }
-function employee(item: Monthly | Bonus) {
+export function payrollEmployee(item: Monthly | Bonus) {
   const { result } = item;
   const deductions = [
     money("健康保険", result.socialInsurance.health.employee),
@@ -68,8 +68,11 @@ function employee(item: Monthly | Bonus) {
   const pay = breakdown
     ? [money("基本給", breakdown.basePay), money("通勤手当", breakdown.commutePay)]
     : [money("課税支給", input.taxablePay), money("非課税支給", input.nonTaxablePay)];
-  for (const line of breakdown?.allowances ?? [])
-    (line.kind === "payment" ? pay : deductions).push(money(line.name, line.amount));
+  for (const line of breakdown?.allowances ?? []) {
+    if (line.kind === "payment") pay.push(money(line.name, line.amount));
+    else if (line.taxable) pay.push(money(line.name, -line.amount));
+    else deductions.push(money(line.name, line.amount));
+  }
   deductions.push(
     money("住民税", result.residentTax),
     money("所得税調整", result.adjustments.incomeTax),
@@ -110,7 +113,7 @@ const list = defineOperation({
         employees: (item.kind === "monthly"
           ? toStoredRun(item.row)
           : toStoredBonusRun(item.row)
-        ).items.map(employee),
+        ).items.map(payrollEmployee),
       })),
     };
   },
@@ -124,10 +127,14 @@ const get = defineOperation({
   output: detail,
   async run(db, { id }) {
     const row = await db.payrollRun.findUnique({ where: { id } });
-    if (row) return { ...header(row, "monthly"), employees: toStoredRun(row).items.map(employee) };
+    if (row)
+      return { ...header(row, "monthly"), employees: toStoredRun(row).items.map(payrollEmployee) };
     const bonus = await db.payrollBonusRun.findUnique({ where: { id } });
     if (!bonus) return missing();
-    return { ...header(bonus, "bonus"), employees: toStoredBonusRun(bonus).items.map(employee) };
+    return {
+      ...header(bonus, "bonus"),
+      employees: toStoredBonusRun(bonus).items.map(payrollEmployee),
+    };
   },
 });
 export const payrollOperations: OperationGroup = {

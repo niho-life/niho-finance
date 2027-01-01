@@ -99,13 +99,21 @@ const list = defineOperation({
   output: pageOutput(z.discriminatedUnion("restricted", [hidden, visible])),
   async run(db, input, context) {
     const ids = await numberedIds(db, context, "payable", input.externalId);
+    const since = input.updatedFrom ? { gte: new Date(input.updatedFrom) } : undefined;
+    const changed = { OR: [{ postedAt: since }, { voidedAt: since }] };
     const rows = await payablesForApi(
       db,
       {
         discardedAt: null,
         id: ids ? { in: ids } : undefined,
         payableEntry: { entryDate: dateRange(input) },
-        updatedAt: input.updatedFrom ? { gte: new Date(input.updatedFrom) } : undefined,
+        OR: since
+          ? [
+              { updatedAt: since },
+              { payableEntry: changed },
+              { links: { some: { OR: [{ createdAt: since }, { journalEntry: changed }] } } },
+            ]
+          : undefined,
       },
       todayInJapan(context.now),
     );

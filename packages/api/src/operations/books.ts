@@ -1,6 +1,7 @@
 import {
   DuplicateExternalIdError,
   lockExternalId,
+  listExternalIds,
   setExternalId,
   type Tx,
   type Db,
@@ -8,12 +9,12 @@ import {
 import { ApiError } from "../errors";
 import type { OperationContext } from "../operation";
 
-type Entity = "journal_entry" | "invoice" | "payable" | "document" | "attendance_punch";
+type Entity = "journal_entry" | "invoice" | "payable" | "attendance_punch" | "document";
 
 export async function createNumbered<T extends { id: string }>(
   tx: Tx,
   context: OperationContext,
-  entity: Entity,
+  entity: Exclude<Entity, "document">,
   externalId: string | undefined,
   create: () => Promise<T>,
 ) {
@@ -34,15 +35,11 @@ export async function createNumbered<T extends { id: string }>(
   }
   const result = await create();
   if (externalId) {
-    if (entity === "document" || entity === "attendance_punch") {
-      const existing = await tx.externalReference.findFirst({
-        where: { ...kind, entityId: result.id, removedAt: null },
-        select: { externalId: true },
-      });
-      if (existing && entity === "attendance_punch")
-        throw new DuplicateExternalIdError(externalId, result.id);
-      if (existing) return result;
-    }
+    if (
+      entity === "attendance_punch" &&
+      (await listExternalIds(tx, kind, [result.id])).has(result.id)
+    )
+      throw new DuplicateExternalIdError(externalId, result.id);
     await setExternalId(tx, kind, result.id, externalId, context);
   }
   return result;

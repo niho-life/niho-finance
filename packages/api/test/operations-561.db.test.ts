@@ -1,5 +1,9 @@
+import type { CalendarDate } from "@niho-finance/ledger";
 import { assert, describe, expect, it, vi } from "vitest";
 import {
+  cancelPayable,
+  cancelPayablePayment,
+  voidJournalEntryInTransaction,
   closeAttendance,
   payExpenseClaims,
   transitionExpenseReport,
@@ -26,7 +30,7 @@ import { getEvidenceStorages } from "@niho-finance/storage";
 import { hasTestDatabase } from "../../db/test/support/database";
 import { testPrisma } from "../../db/test/support/prisma";
 import { createFiscalYear, seededRefs } from "../../db/test/support/refs";
-import { testApi } from "./support/api";
+import { newIntegration, setExternalApi, testApi } from "./support/api";
 import { OPERATION_GROUPS } from "../src/operations";
 
 const scopes = [
@@ -106,6 +110,81 @@ const employee = {
   taxColumn: "kou" as const,
 };
 
+async function payrollEntry(tx: Tx, date: CalendarDate) {
+  const refs = await seededRefs(tx);
+  const actor = "system";
+  return postJournalEntryInTransaction(
+    tx,
+    {
+      kind: "normal",
+      entryDate: date,
+      description: "架空の給与",
+      sourceKind: "payroll",
+      sourceId: newId(),
+      lines: [
+        {
+          side: "debit",
+          accountId: refs.account("2100"),
+          amount: 500n,
+          taxCategoryCode: "na",
+          taxAmount: 0n,
+        },
+        {
+          side: "credit",
+          accountId: refs.account("2110"),
+          amount: 500n,
+          taxCategoryCode: "na",
+          taxAmount: 0n,
+        },
+      ],
+    },
+    { actor },
+  );
+}
+
+async function payableFixture(tx: Tx, api: ReturnType<typeof testApi>, year: 2367 | 2368) {
+  await createFiscalYear(tx, {
+    no: year + 3245,
+    startDate: `${year}-04-01`,
+    endDate: `${year + 1}-03-31`,
+  });
+  const wallet = await createWallet(
+    tx,
+    { name: "架空の銀行" + year, kind: "bank" },
+    { actor: "system" },
+  );
+  const partner = await api.call("POST", "/partners", {
+    body: { kind: "vendor", name: "架空商店" + year },
+  });
+  const { document } = await registerDocument(
+    tx,
+    {
+      kind: "invoice_in",
+      storageKey: "documents/" + year + "/06/" + newId() + ".pdf",
+      sha256: year.toString().repeat(16),
+      mime: "application/pdf",
+      byteSize: 12,
+      source: "upload",
+    },
+    { actor: "system" },
+  );
+  const bill = await api.call("POST", "/payables", {
+    body: {
+      documentId: document.id,
+      partnerId: partner.body.id,
+      invoiceDate: `${year}-06-01`,
+      accountCode: "5100",
+      taxCategoryCode: "purchase_10",
+      amount: 11000,
+    },
+  });
+  expect(bill.status).toBe(201);
+  return {
+    id: document.id,
+    payment: { paidOn: `${year}-06-02`, walletId: wallet.id, amount: 11000 },
+  };
+}
+
 describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
   it("各操作で権限と機能を本文より先に検査する", () =>
     scenario(async (tx, api, { empty, payroll }) => {
@@ -129,6 +208,126 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
           await tx.company.updateMany({ data: { [column]: true } });
         }
       }
+    }));
+  it("同じキーの同時送信は先方の番号が確定しても同じ成功応答になる", async () => {
+    const db = testPrisma();
+    await setExternalApi(db, true);
+    const { key } = await newIntegration(db, "架空の同時送信", ["documents:write"]);
+    const api = testApi(db);
+    const once = newId();
+    const body = {
+      ...file,
+      content: Buffer.from("%PDF-1.4\n%" + once + "\n%%EOF\n").toString("base64"),
+    };
+    const write = vi.spyOn(getEvidenceStorages().kept, "write").mockResolvedValue(undefined);
+    try {
+      const send = () => api.call("POST", "/documents", { key, once, body });
+      const answers = await Promise.all([send(), send()]);
+      expect(answers.map((answer) => answer.status)).toEqual([201, 201]);
+      expect(answers[0].body).toEqual(answers[1].body);
+      expect(answers[0].body).toMatchObject({ duplicate: false });
+      expect(
+        answers.filter((answer) => answer.headers.get("Idempotency-Replayed") === "true"),
+      ).toHaveLength(1);
+    } finally {
+      write.mockRestore();
+    }
+  });
+  it("同じファイルには同じ番号か番号なしで再送でき、別の番号は断る", () =>
+    scenario(async (tx, api) => {
+      const write = vi.spyOn(getEvidenceStorages().kept, "write").mockResolvedValue(undefined);
+      try {
+        const first = await api.call("POST", "/documents", { body: file });
+        expect(first.status).toBe(201);
+        const id = first.body.id;
+        for (const externalId of [file.externalId, undefined]) {
+          const again = await api.call("POST", "/documents", { body: { ...file, externalId } });
+          expect(again.body).toEqual({ id, duplicate: true });
+        }
+        const other = await api.call("POST", "/documents", {
+          body: { ...file, externalId: "D-2" },
+        });
+        expect(other.status).toBe(409);
+        expect(other.body).toMatchObject({ code: "duplicate_external_id", existingId: id });
+        expect((await api.call("GET", "/documents/" + id)).body.externalId).toBe("D-1");
+        expect(write).toHaveBeenCalledTimes(1);
+        const differentFile = {
+          ...file,
+          content: Buffer.from("%PDF-1.4\n%2\n%%EOF\n").toString("base64"),
+        };
+        const taken = await api.call("POST", "/documents", { body: differentFile });
+        expect(taken.status).toBe(409);
+        expect(taken.body).toMatchObject({ code: "duplicate_external_id", existingId: id });
+      } finally {
+        write.mockRestore();
+      }
+    }));
+  it("給与の仕訳が紐づいた支払予定は内訳を伏せ、支払を断る", () =>
+    scenario(async (tx, api, { payroll }) => {
+      const { id, payment } = await payableFixture(tx, api, 2367);
+      const entry = await payrollEntry(tx, "2367-06-01");
+      await linkDocument(
+        tx,
+        { documentId: id, kind: "journal_entry", id: entry.id },
+        { actor: "system" },
+      );
+      const path = "/payables/" + id;
+      const hidden = (await api.call("GET", path)).body;
+      expect(hidden).toEqual({
+        invoiceDate: "2367-06-01",
+        no: expect.any(Number) as number,
+        status: "partial",
+        restricted: true,
+      });
+      expect((await api.call("GET", "/payables?from=2367-06-01&to=2367-06-01")).body.items).toEqual(
+        [hidden],
+      );
+      expect((await api.call("GET", path, { key: payroll })).body).toMatchObject({
+        restricted: false,
+        paid: 500,
+        remaining: 10500,
+      });
+      expect(
+        (await api.call("POST", path + "/payments", { body: { ...payment, amount: 10500 } }))
+          .status,
+      ).toBe(422);
+    }));
+  it("支払予定の更新時刻に支払の紐づけ・登録・支払取消・計上取消を含める", () =>
+    scenario(async (tx, api) => {
+      const { id, payment } = await payableFixture(tx, api, 2368);
+      const path = "/payables?from=2368-06-01&to=2368-06-01&updatedFrom=";
+      const since = async (at: Date) => (await api.call("GET", path + at.toISOString())).body.items;
+      const old = new Date("2000-01-01");
+      const resetDocument = () => tx.document.update({ where: { id }, data: { updatedAt: old } });
+      const doc = await resetDocument();
+      const journal = (id: string) => tx.journalEntry.findUniqueOrThrow({ where: { id } });
+      const registered = await journal(doc.payableEntryId!);
+      expect(await since(registered.postedAt)).toMatchObject([{ id, status: "unpaid" }]);
+      const paid = await api.call("POST", "/payables/" + id + "/payments", { body: payment });
+      expect(paid.status).toBe(201);
+      const entryId = paid.body.id;
+      const link = await tx.documentLink.findFirstOrThrow({
+        where: { documentId: id, journalEntryId: entryId },
+      });
+      const posted = await journal(entryId);
+      await resetDocument();
+      const linkedAt = new Date("2100-01-01");
+      await tx.documentLink.update({ where: { id: link.id }, data: { createdAt: linkedAt } });
+      expect(await since(linkedAt)).toMatchObject([{ id, remaining: 0 }]);
+      await tx.documentLink.update({ where: { id: link.id }, data: { createdAt: link.createdAt } });
+      expect(await since(linkedAt)).toEqual([]);
+      expect(await since(posted.postedAt)).toMatchObject([{ id, remaining: 0 }]);
+      const options = { actor: "system" };
+      await cancelPayablePayment(tx, id, { entryId, reason: "訂正" }, options);
+      await resetDocument();
+      expect(await since((await journal(entryId)).voidedAt!)).toMatchObject([
+        { id, remaining: 11000 },
+      ]);
+      await cancelPayable(tx, id, { reason: "訂正" }, options);
+      await resetDocument();
+      expect(await since((await journal(registered.id)).voidedAt!)).toMatchObject([
+        { id, status: "cancelled" },
+      ]);
     }));
   it("証憑から支払までの再送・先方の番号・変化", () =>
     scenario(async (tx, api) => {
@@ -161,10 +360,6 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
           return first.body.id;
         };
         const documentId = await send("/documents", file, "document");
-        expect((await api.call("POST", "/documents", { body: file })).body).toMatchObject({
-          code: "duplicate_external_id",
-          existingId: documentId,
-        });
         expect(
           (await api.call("POST", "/documents", { body: { ...file, externalId: undefined } })).body,
         ).toEqual({ id: documentId, duplicate: true });
@@ -372,7 +567,13 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
       });
       expect((await api.call("GET", "/expenses/" + removed.id)).status).toBe(404);
       const report = await tx.expenseReport.create({
-        data: { ...request, id: newId(), status: "pending", approverId: owner.id },
+        data: {
+          ...request,
+          id: newId(),
+          status: "pending",
+          approverId: owner.id,
+          segmentId: (await seededRefs(tx)).segment("corporate"),
+        },
       });
       expect((await api.call("GET", "/expenses/" + draft.id)).status).toBe(404);
       const list = await api.call("GET", "/expenses");
@@ -392,6 +593,7 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
         { kind: "bank", name: "架空の精算銀行" },
         { actor: owner.email },
       );
+      const beforePayment = new Date();
       await payExpenseClaims(
         tx,
         {
@@ -402,6 +604,11 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
         },
         { actor: owner.email },
       );
+      const changed = await api.call(
+        "GET",
+        "/expenses?status=paid&updatedFrom=" + beforePayment.toISOString(),
+      );
+      expect(changed.body.items).toContainEqual(expect.objectContaining({ id: report.id }));
       const paid = await api.call("GET", "/expenses/" + report.id);
       expect(paid.body).toMatchObject({
         status: "paid",
@@ -505,41 +712,14 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
   it("給与の取引に結びついた証憑を伏せ、仮置き中の原本を断る", () =>
     scenario(async (tx, api, { payroll }) => {
       await createFiscalYear(tx, { no: 5611, startDate: "2366-04-01", endDate: "2367-03-31" });
-      const refs = await seededRefs(tx);
       const actor = "system";
-      const entry = await postJournalEntryInTransaction(
-        tx,
-        {
-          kind: "normal",
-          entryDate: "2366-06-01",
-          description: "架空の給与",
-          sourceKind: "payroll",
-          sourceId: newId(),
-          lines: [
-            {
-              side: "debit",
-              accountId: refs.account("2100"),
-              amount: 500n,
-              taxCategoryCode: "na",
-              taxAmount: 0n,
-            },
-            {
-              side: "credit",
-              accountId: refs.account("2110"),
-              amount: 500n,
-              taxCategoryCode: "na",
-              taxAmount: 0n,
-            },
-          ],
-        },
-        { actor },
-      );
+      const entry = await payrollEntry(tx, "2366-06-01");
       const { document } = await registerDocument(
         tx,
         {
           kind: "receipt",
           storageKey: "documents/2366/06/" + newId() + ".pdf",
-          sha256: "a".repeat(64),
+          sha256: "561a".repeat(16),
           mime: "application/pdf",
           byteSize: 12,
           source: "upload",
@@ -558,12 +738,62 @@ describe.skipIf(!hasTestDatabase)("API 第 2 段", () => {
         expect.objectContaining({ id: document.id }),
       );
       expect((await api.call("GET", path, { key: payroll })).status).toBe(200);
+      const { reversal } = await voidJournalEntryInTransaction(tx, entry.id, {
+        actor,
+        reason: "訂正",
+      });
+      const wallet = await createWallet(tx, { name: "架空の振込口座", kind: "bank" }, { actor });
+      const line = await tx.walletTransaction.create({
+        data: {
+          id: newId(),
+          walletId: wallet.id,
+          txnDate: new Date("2366-06-01"),
+          amount: -500n,
+          descriptionRaw: "架空の振込",
+          externalId: newId(),
+          status: "registered",
+          journalEntryId: reversal.id,
+        },
+      });
+      const write = vi.spyOn(getEvidenceStorages().kept, "write").mockResolvedValue(undefined);
+      try {
+        const upload = await api.call("POST", "/documents", { body: file });
+        expect(upload.status).toBe(201);
+        const id = upload.body.id;
+        await linkDocument(
+          tx,
+          { documentId: id, kind: "wallet_transaction", id: line.id },
+          { actor },
+        );
+        const url = "/documents/" + id;
+        expect((await api.call("GET", url, { key: payroll })).status).toBe(200);
+        expect((await api.call("GET", url)).status).toBe(404);
+        expect((await api.call("GET", url + "/file")).status).toBe(404);
+        expect((await api.call("GET", "/documents?externalId=D-1")).body.items).toEqual([]);
+        expect((await api.call("POST", "/documents", { body: file })).status).toBe(404);
+        expect(
+          (
+            await api.call("POST", "/payables", {
+              body: {
+                documentId: id,
+                invoiceDate: "2366-06-01",
+                partnerId: newId(),
+                amount: 500,
+                accountCode: "5100",
+                taxCategoryCode: "purchase_10",
+              },
+            })
+          ).status,
+        ).toBe(404);
+      } finally {
+        write.mockRestore();
+      }
       const staged = await registerDocument(
         tx,
         {
           kind: "receipt",
           storageKey: "documents/2366/06/" + newId() + ".jpg",
-          sha256: "b".repeat(64),
+          sha256: "561b".repeat(16),
           mime: "image/jpeg",
           byteSize: 12,
           source: "camera",

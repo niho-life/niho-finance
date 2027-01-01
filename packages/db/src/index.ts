@@ -165,6 +165,7 @@ export {
   linkDocument,
   listDocumentLinks,
   loadDocumentIndex,
+  lockDocument,
   loadSelectedDocumentsForArchive,
   loadDocumentIdsForArchive,
   countDocumentFacets,
@@ -1466,6 +1467,7 @@ export * from "./statement-mail";
 export * from "./integrations";
 export * from "./integration-requests";
 export * from "./external-references";
+export { payrollEntryWhere } from "./payroll-privacy";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";

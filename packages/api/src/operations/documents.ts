@@ -8,7 +8,11 @@ import {
   type Db,
   type Prisma,
   DuplicateExternalIdError,
-  findByExternalId,
+  lockDocument,
+  lockExternalId,
+  listExternalIds,
+  setExternalId,
+  payrollEntryWhere,
   fromDbDateOrNull,
 } from "@niho-finance/db";
 import { getEvidenceStorages, StoredFileNotFoundError } from "@niho-finance/storage";
@@ -27,7 +31,7 @@ import {
   yen,
 } from "../fields";
 import { defineOperation, type OperationContext, type OperationGroup } from "../operation";
-import { createNumbered, missing, numberedIds, numbers } from "./books";
+import { missing, numberedIds, numbers } from "./books";
 import { onePartner, partnerError, partnerIdOf, partnerSchema } from "./entries";
 
 const read = { method: "GET", scope: "documents:read", access: "viewer", feature: null } as const;
@@ -73,8 +77,15 @@ export function visibleDocument(context: OperationContext): Prisma.DocumentWhere
   return {
     discardedAt: null,
     ...(!context.scopes.includes("payroll:read") && {
-      links: { none: { journalEntry: { sourceKind: "payroll" } } },
-      NOT: { payableEntry: { sourceKind: "payroll" } },
+      links: {
+        none: {
+          OR: [
+            { journalEntry: payrollEntryWhere },
+            { walletTransaction: { journalEntry: payrollEntryWhere } },
+          ],
+        },
+      },
+      NOT: { payableEntry: payrollEntryWhere },
     }),
   };
 }
@@ -217,18 +228,6 @@ const create = defineOperation({
     const bytes = Buffer.from(input.content, "base64");
     if (bytes.length > 10 * 1024 * 1024)
       throw new ApiError("payload_too_large", "ファイルは 10 MB までにしてください");
-    if (input.externalId) {
-      const taken = await findByExternalId(
-        db,
-        { integrationId: context.integrationId, entity: "document" },
-        input.externalId,
-      );
-      if (taken) {
-        await document(db, taken, context);
-        throw new DuplicateExternalIdError(input.externalId, taken);
-      }
-    }
-
     return prepareDocument(
       db,
       {
@@ -245,12 +244,25 @@ const create = defineOperation({
       { actor: context.actor, storage: getEvidenceStorages().kept, now: context.now },
     );
   },
-  run(tx, input, context, register) {
-    return createNumbered(tx, context, "document", input.externalId, async () => {
-      const { documentId, duplicate } = await register(tx);
-      if (duplicate) await document(tx, documentId, context);
-      return { id: documentId, duplicate };
-    });
+  async run(tx, { externalId }, context, register) {
+    const kind = { integrationId: context.integrationId, entity: "document" };
+    const taken = externalId && (await lockExternalId(tx, kind, externalId));
+    const { documentId, duplicate } = await register(tx);
+    if (duplicate) {
+      // Two new numbers for an unnumbered file must not replace each other.
+      if (externalId && !taken) await lockDocument(tx, documentId);
+      await document(tx, documentId, context);
+    }
+    if (externalId && taken !== documentId) {
+      if (duplicate && (await listExternalIds(tx, kind, [documentId])).has(documentId))
+        throw new DuplicateExternalIdError(externalId, documentId);
+      if (taken) {
+        await document(tx, taken, context);
+        throw new DuplicateExternalIdError(externalId, taken);
+      }
+      await setExternalId(tx, kind, documentId, externalId, context);
+    }
+    return { id: documentId, duplicate };
   },
 });
 export const documentsOperations: OperationGroup = {
