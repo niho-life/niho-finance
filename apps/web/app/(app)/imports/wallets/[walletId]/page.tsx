@@ -17,11 +17,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { countsText, firstLine, formatJapanDate } from "../../_lib/format";
+import { countsText, firstLine, formatJapanDate, importErrorMessage } from "../../_lib/format";
 import { csvFormatOptions, isCsvFormatKey, isCsvWalletKind } from "../../_lib/labels";
 import { ImporterForm } from "./importer-form";
 import { StatementSourceForm } from "./statement-source-form";
 import { NihoAppLinkForm } from "./niho-app-link-form";
+import { loadCompanyFeatures } from "@/lib/data";
 import { StripeLinkActions, StripeLinkForm } from "./stripe-forms";
 
 export const metadata: Metadata = { title: "取込の設定" };
@@ -72,9 +73,7 @@ function StripeStatus({
         {link.keyConfigured ? (
           "設定済み"
         ) : (
-          <span className="font-bold text-danger">
-            見つかりません（環境変数 {link.secretName}）
-          </span>
+          <span className="font-bold text-danger">見つかりません</span>
         )}
       </Item>
       <Item label="最終同期">
@@ -94,7 +93,7 @@ function StripeStatus({
             {batch.error ? (
               <>
                 <span className="font-bold text-danger">失敗</span>{" "}
-                <span className="text-[13px]">{firstLine(batch.error)}</span>
+                <span className="text-[13px]">{firstLine(importErrorMessage(batch.error))}</span>
               </>
             ) : (
               <span className="num">{countsText(batch)}</span>
@@ -175,6 +174,9 @@ export default async function WalletImportSettingsPage({
             walletId={wallet.id}
             stripeAccountId={link?.stripeAccountId ?? ""}
             secretName={link?.secretName ?? ""}
+            paymentSecretName={
+              (await loadCompanyFeatures()).invoicing ? (link?.paymentSecretName ?? "") : undefined
+            }
           />
         </Section>
         <Section id="stripe-status" title="状態">

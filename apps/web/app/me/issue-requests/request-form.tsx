@@ -14,6 +14,10 @@ import {
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import {
+  initialPaymentMethods,
+  PaymentMethods,
+} from "@/app/(app)/invoices/_components/payment-methods";
 import { DeliveryFields } from "@/components/documents/delivery-fields";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
@@ -73,6 +77,17 @@ export function IssueRequestForm({
       : "");
   const router = useRouter();
   const [error, setError] = useState("");
+  const cardAvailable = "cardPaymentAvailable" in choices && !!choices.cardPaymentAvailable;
+  const [paymentMethods, setPaymentMethods] = useState(() =>
+    initialPaymentMethods(
+      values ?? {},
+      {
+        cardPaymentAvailable: cardAvailable,
+        paymentMethods: "paymentMethods" in choices ? choices.paymentMethods : undefined,
+      },
+      !!id,
+    ),
+  );
   const [pending, startTransition] = useTransition();
   const [lines, setLines] = useState<NumberedLine[]>(() =>
     (values?.lines ?? [emptyLine()]).map((line, key) => ({ ...line, key })),
@@ -92,6 +107,7 @@ export function IssueRequestForm({
       className="max-w-3xl space-y-4 rounded-card border border-border bg-surface p-4"
       onSubmit={(event) => {
         event.preventDefault();
+        if (type === "invoice" && !advance && !paymentMethods.length) return;
         const data = Object.fromEntries(new FormData(event.currentTarget));
         const source = typeof data.source === "string" ? data.source.split(":") : [];
         const input =
@@ -108,6 +124,7 @@ export function IssueRequestForm({
                   ...values,
                   ...data,
                   advance,
+                  ...(type === "invoice" && !advance ? { paymentMethods } : {}),
                   pricesIncludeTax: advance || data.pricesIncludeTax === "on",
                   lines: lines.map(({ key: _key, ...line }) => line),
                 };
@@ -235,6 +252,13 @@ export function IssueRequestForm({
                 onChange={(e) => setManualDue(e.currentTarget.value)}
               />
             </FormField>
+          ) : null}
+          {type === "invoice" && !advance ? (
+            <PaymentMethods
+              value={paymentMethods}
+              onChange={setPaymentMethods}
+              cardAvailable={cardAvailable}
+            />
           ) : null}
           {!advance && type !== "receipt" && (type !== "payment_notice" || editNotice) ? (
             <DeliveryFields

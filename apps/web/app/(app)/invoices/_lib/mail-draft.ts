@@ -1,6 +1,9 @@
 import type { InvoiceDetail } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
+  CARD_PAYMENT_NOTE,
+  CARD_URL_TOKEN,
+  invoicePaymentInstructions,
   dateParts,
   formatYen,
   INVOICE_DOC_TYPE_LABELS,
@@ -23,6 +26,11 @@ export interface InvoiceMailDraft {
 export type InvoiceMailSource = Pick<
   InvoiceDetail,
   | "docType"
+  | "paymentMethods"
+  | "cardPaymentSkipped"
+  | "cardPaymentUrl"
+  | "cardPaymentActive"
+  | "cardPaymentPaid"
   | "number"
   | "dueDate"
   | "total"
@@ -91,6 +99,27 @@ export function applyDocumentMailPreset(
   };
 }
 
+function paymentInstructions(invoice: InvoiceMailSource, includeCard: boolean) {
+  const facts: string[] = [];
+  const methods = invoicePaymentInstructions(invoice);
+  const bank = methods.bank ? invoice.issuer.bankAccount : null;
+  if (bank) {
+    const account = [
+      bank.bankName,
+      bank.branchName,
+      bank.accountType ? BANK_ACCOUNT_TYPE_LABELS[bank.accountType] : null,
+      bank.accountNumber,
+    ].filter(Boolean);
+    if (account.length > 0) facts.push(`お振込先：${account.join(" ")}`);
+    if (bank.accountHolder) facts.push(`口座名義：${bank.accountHolder}`);
+    if (bank.note) facts.push(bank.note);
+  }
+  if (methods.card && includeCard && !invoice.cardPaymentSkipped)
+    facts.push("カードでのお支払い", invoice.cardPaymentUrl ?? CARD_URL_TOKEN, CARD_PAYMENT_NOTE);
+  if (methods.directDebit) facts.push("お支払方法: 口座振替");
+  return facts;
+}
+
 export function buildInvoiceMailDraft(
   invoice: InvoiceMailSource,
   preset?: Parameters<typeof applyDocumentMailPreset>[1],
@@ -105,18 +134,9 @@ export function buildInvoiceMailDraft(
     invoice.total - (invoice.advances ?? []).reduce((sum, a) => sum + BigInt(a.amount), 0n);
   const facts = [`${AMOUNT_LABELS[invoice.docType]}：¥ ${formatYen(amount)}（税込）`];
   if (dueLabel && invoice.dueDate) facts.push(`${dueLabel}：${japaneseDate(invoice.dueDate)}`);
-  const bank = invoice.docType === "invoice" ? invoice.issuer.bankAccount : null;
-  if (bank) {
-    const account = [
-      bank.bankName,
-      bank.branchName,
-      bank.accountType ? BANK_ACCOUNT_TYPE_LABELS[bank.accountType] : null,
-      bank.accountNumber,
-    ].filter(Boolean);
-    if (account.length > 0) facts.push(`お振込先：${account.join(" ")}`);
-    if (bank.accountHolder) facts.push(`口座名義：${bank.accountHolder}`);
-    if (bank.note) facts.push(bank.note);
-  }
+  facts.push(
+    ...paymentInstructions(invoice, !invoice.cardPaymentUrl || invoice.cardPaymentActive !== false),
+  );
   const lines = [
     `${invoice.recipient.name} ご担当者様`,
     "",
@@ -181,6 +201,13 @@ export function buildInvoiceReminderDraft(
       `請求書（${number}）のお支払いについてご連絡いたしました。`,
       ...(invoice.dueDate ? [`お支払期限：${japaneseDate(invoice.dueDate)}`] : []),
       `未入金額：¥ ${formatYen(invoice.balance ?? 0n)}`,
+      ...paymentInstructions(
+        invoice,
+        invoice.balance === invoice.total &&
+          !!invoice.cardPaymentUrl &&
+          !!invoice.cardPaymentActive &&
+          !invoice.cardPaymentPaid,
+      ),
       "",
       "お手数ですが、お支払いの状況をご確認いただけますでしょうか。",
       "行き違いでお支払い済みの場合はご容赦ください。",

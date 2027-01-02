@@ -8,7 +8,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { withDocumentPdf } from "@/lib/documents/thumbnail";
 import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
-import { renderInvoicePdf } from "@/lib/pdf/invoice";
+import { renderInvoicePdf, type InvoicePdfData } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
 import { recipientAddressee } from "@/lib/recipient-addressee";
 
@@ -108,7 +108,14 @@ it("normalizes and embeds a PNG seal in invoices and receipts", async () => {
   receipt.recipient.contactName = "架空担当";
   receipt.issuer.sealImage = `data:image/png;base64,${png.toString("base64")}`;
   const receiptPdf = await renderReceiptPdf(receipt);
-  const invoicePdf = await renderInvoicePdf({
+  const invoicePdf = await renderInvoicePdf(invoiceData(receipt));
+  for (const pdf of [invoicePdf, receiptPdf]) {
+    expect(Buffer.from(pdf).toString("latin1")).toMatch(/\/Subtype\s+\/Image/);
+  }
+}, 30_000);
+
+function invoiceData(receipt: ReceiptPdfData): InvoicePdfData {
+  return {
     docType: "invoice",
     number: receipt.invoice!.number,
     status: "issued",
@@ -136,10 +143,28 @@ it("normalizes and embeds a PNG seal in invoices and receipts", async () => {
     hasReducedRate: true,
     total: receipt.receipt.amount,
     voidReason: null,
+  };
+}
+
+it("wraps the card URL and keeps the full link destination in the PDF", async () => {
+  const url = "https://pay.example.invalid/" + "a".repeat(144);
+  const pdf = await renderInvoicePdf({
+    ...invoiceData(receiptData()),
+    paymentMethods: ["card"],
+    cardPaymentUrl: url,
   });
-  for (const pdf of [invoicePdf, receiptPdf]) {
-    expect(Buffer.from(pdf).toString("latin1")).toMatch(/\/Subtype\s+\/Image/);
-  }
+  await withDocumentPdf(new Uint8Array(pdf), async (document) => {
+    const page = await document.getPage(1);
+    const annotations = (await page.getAnnotations()) as { subtype: string; url?: string }[];
+    const links = annotations.filter((item) => item.subtype === "Link");
+    expect(links.length).toBeGreaterThan(0);
+    expect(links.every((item) => item.url === url)).toBe(true);
+    const { items } = await page.getTextContent();
+    const lines = items.flatMap((item) => ("str" in item ? [item.str] : []));
+    expect(lines.join("").replaceAll(/\s/g, "")).toContain(url);
+    expect(lines.filter((line) => line.includes("aaaa")).length).toBeGreaterThan(1);
+    expect(lines.join("")).not.toContain("振込先");
+  });
 }, 30_000);
 
 it("marks 8% and 1% alike on an invoice, and prints a tax of 0 yen", async () => {

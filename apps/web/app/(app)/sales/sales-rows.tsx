@@ -18,6 +18,8 @@ function documentHref(row: SalesRow, list: string): string {
 }
 
 function statusLabel(row: SalesRow, today: CalendarDate): string {
+  if (row.missingCardLink && row.status === "issued")
+    return "カードの支払いページを作れませんでした";
   if (row.approvalPending) return "申請中";
   const partial = row.total !== undefined && row.amount > 0n && row.amount < row.total;
   if (row.queue === "overdue" && row.dueDate)
@@ -216,6 +218,7 @@ export function SalesRows({
             ("mailAttemptStatus" in row &&
               row.status === "issued" &&
               !row.sentAt &&
+              !row.missingCardLink &&
               !row.mailScheduled &&
               row.mailAttemptStatus !== "processing" &&
               row.mailAttemptStatus !== "uncertain"));

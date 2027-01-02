@@ -1,5 +1,6 @@
 import type { SalesQueue } from "./invoice-types";
 export type { SalesQueue } from "./invoice-types";
+import { needsInvoiceCardLink } from "./invoice-card-links";
 import { tradeOrigin } from "./trade-origin";
 import { loadBillingCapacity } from "./invoice-billing";
 import {
@@ -54,6 +55,7 @@ interface SalesRowFields {
   status: InvoiceStatus;
   sentAt: Date | null;
   mailScheduled?: boolean;
+  missingCardLink?: boolean;
   approvalPending?: boolean;
 }
 
@@ -80,6 +82,8 @@ const saleSelect = {
   advance: true,
   dealOrderId: true,
   lines: true,
+  paymentMethods: true,
+  cardLink: { select: { url: true, skippedAt: true } },
   sourceInvoiceId: true,
   id: true,
   docType: true,
@@ -287,6 +291,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
         queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
       status: invoice.status,
       sentAt: invoice.sentAt,
+      missingCardLink: needsInvoiceCardLink(invoice, invoice.cardLink),
       mailScheduled: invoice.mailSchedules.length > 0,
       approvalPending: invoice.issueApproval?.status === "pending",
       converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
@@ -389,7 +394,8 @@ export async function listSales(db: Db, filters: SalesFilters) {
     if (
       (row.queue === "ordered" || row.queue === "billed" || row.type === "invoice") &&
       row.status === "issued" &&
-      !row.sentAt
+      !row.sentAt &&
+      !row.missingCardLink
     )
       states.push("unsent");
     if (row.queue === "unsent" && row.type === "quote") states.push("awaiting-reply");

@@ -18,7 +18,7 @@ import {
 } from "@niho-finance/db";
 import { appEnv } from "../env";
 import { displayDate } from "@niho-finance/ledger";
-import { keepInvoicePdfAsDocument } from "@/app/(app)/invoices/_lib/evidence";
+import { prepareIssuedInvoice } from "@/app/(app)/invoices/_lib/evidence";
 import { deliverReviewedInvoiceMail } from "@/app/(app)/invoices/_lib/mail";
 import { buildInvoiceMailDraft } from "@/app/(app)/invoices/_lib/mail-draft";
 import { checkMail, sendMail, invoiceSenderReady } from "../mail";
@@ -64,7 +64,8 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
   if (!books) await runInTransaction(prisma, (tx) => ensureFiscalYears(tx, today));
   const automation = await runRecurringInvoiceAutomation(prisma, today, async (id, key, send) => {
     const options = { actor: JOB_ACTOR };
-    const pdfDocumentId = await keepInvoicePdfAsDocument(prisma, id, options);
+    const { pdfDocumentId, error } = await prepareIssuedInvoice(prisma, id, options);
+    if (error) return error;
     if (!pdfDocumentId) return "発行した PDF を証憑に保存してください";
     if (!send) return null;
     if (!invoiceSenderReady()) return "差出の設定を確認してください";
