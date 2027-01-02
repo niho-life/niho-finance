@@ -15,7 +15,7 @@ describe("offline.html", () => {
     expect(html).toMatch(/^<!doctype html>/i);
     expect(html).toContain('<html lang="ja">');
     expect(html).toContain('<meta charset="utf-8" />');
-    expect(html).toContain("<title>接続がありません | NIHO finance</title>");
+    expect(html).toContain("<title>接続がありません | NIHO Office</title>");
     expect(html).toContain("<h1>接続がありません</h1>");
     expect(html).toContain(
       "帳簿は最新の内容だけを表示するため、つながっていない間は開けません。つながったら開き直してください。",

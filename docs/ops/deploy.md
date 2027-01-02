@@ -1,6 +1,6 @@
 # 配備（S8）
 
-NIHO finance を GCP に配備し、毎月使える状態に保つ手順です。設計は [06 技術構成](../design/06-architecture.md) §3〜§9、決定は [D7](../decisions/2026-10-28-gcp-shared-project.md)（既存の本番プロジェクトに同居）と [ジョブ用サービスの分離](../decisions/2026-10-28-jobs-service-without-iap.md)。
+NIHO Office を GCP に配備し、毎月使える状態に保つ手順です。設計は [06 技術構成](../design/06-architecture.md) §3〜§9、決定は [D7](../decisions/2026-10-28-gcp-shared-project.md)（既存の本番プロジェクトに同居）と [ジョブ用サービスの分離](../decisions/2026-10-28-jobs-service-without-iap.md)。
 
 このリポジトリは公開なので、プロジェクト ID・プロジェクト番号・URL・バケット名・許可するメールアドレスは書きません。それらは手元の `scripts/deploy.env`（`.gitignore` 済み。雛形は [`scripts/deploy.env.example`](../../scripts/deploy.env.example)）に置き、スクリプトが読みます。
 
@@ -218,6 +218,15 @@ NIHO アプリ連携は、非公開の配備設定に `NIHO_FINANCE_NIHO_APP_API
 4. 証明書が出るまで待つ（数分〜1 時間）。`scripts/deploy.env` の `APP_URL` にその URL を書き、`scripts/deploy.sh --no-build` でメールに載る URL を、`scripts/gcp-bootstrap.sh access` で証憑バケットの CORS を更新する
 
 IAP はサービスに掛かっているので、独自ドメイン経由でも `run.app` 経由でも同じ許可リストで通る。
+
+アドレスを変えるときは、上の 1〜4 を新しいアドレスで行ってから、前のアドレスを転送する。
+
+1. 新しいアドレスで画面が開き、サインインできることを確かめる。
+2. 前のアドレスへの要求を、パスとクエリを保って新しいアドレスへ 302 で転送する。Cloudflare なら、前のアドレスの CNAME を「プロキシ済み」にし、Redirect Rules に 1 件足す。前のドメインマッピングは、戻せるように残す。
+3. 外のサービスに登録したアドレス（銀行 API のリダイレクト URI、OpenID Connect の戻り先、外部連携の送信元）を新しいアドレスに直す。
+4. 利用者に、サインインのし直しと、ホーム画面のアプリの追加し直しを伝える。
+
+戻すときは、転送の規則を止めて CNAME を「DNS のみ」にし、`APP_URL` を前のアドレスにして `scripts/deploy.sh --no-build` と `scripts/gcp-bootstrap.sh access` を実行する。
 
 ### 証憑の自動読み取り
 

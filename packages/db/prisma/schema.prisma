@@ -1,4 +1,4 @@
-// NIHO finance data model. Design: docs/design/01-domain-model.md
+// NIHO Office data model. Design: docs/design/01-domain-model.md
 //
 // Conventions
 // - Tables and columns are snake_case (@@map / @map).

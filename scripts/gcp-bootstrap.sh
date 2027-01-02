@@ -90,8 +90,8 @@ resources() {
     cloudbuild.googleapis.com monitoring.googleapis.com logging.googleapis.com
 
   log "service accounts"
-  ensure_service_account "$RUNNER_SA_EMAIL" "NIHO finance runtime (Cloud Run)"
-  ensure_service_account "$SCHEDULER_SA_EMAIL" "NIHO finance scheduler (OIDC)"
+  ensure_service_account "$RUNNER_SA_EMAIL" "NIHO Office runtime (Cloud Run)"
+  ensure_service_account "$SCHEDULER_SA_EMAIL" "NIHO Office scheduler (OIDC)"
   gcp projects add-iam-policy-binding "$GCP_PROJECT" --condition=None \
     --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/cloudsql.client > /dev/null
   # Signed URLs (documents) are signed through the IAM credentials API with the runtime's own identity.
@@ -170,7 +170,7 @@ resources() {
   log "Artifact Registry $ARTIFACT_REPO"
   gcp artifacts repositories describe "$ARTIFACT_REPO" --location "$GCP_REGION" > /dev/null 2>&1 \
     || gcp artifacts repositories create "$ARTIFACT_REPO" --location "$GCP_REGION" \
-      --repository-format docker --description "NIHO finance images"
+      --repository-format docker --description "NIHO Office images"
   gcp artifacts repositories update "$ARTIFACT_REPO" --location "$GCP_REGION" \
     --update-labels "$COST_LABEL" > /dev/null
   gcp artifacts repositories set-cleanup-policies "$ARTIFACT_REPO" --location "$GCP_REGION" \
@@ -202,7 +202,7 @@ staging() {
 api() {
   [[ -n "$API_SERVICE" ]] || die "API_SERVICE is not set in $DEPLOY_ENV"
   log "API: service account of $API_SERVICE"
-  ensure_service_account "$API_SA_EMAIL" "NIHO finance API (Cloud Run)"
+  ensure_service_account "$API_SA_EMAIL" "NIHO Office API (Cloud Run)"
   for role in roles/storage.objectCreator roles/storage.objectViewer; do
     gcp storage buckets add-iam-policy-binding "gs://$DOCUMENTS_BUCKET" \
       --member "serviceAccount:$API_SA_EMAIL" --role "$role" > /dev/null
