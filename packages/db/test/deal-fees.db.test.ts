@@ -188,7 +188,7 @@ describe.skipIf(!hasTestDatabase)("成果報酬", () => {
     }));
 
   it("売上の税率が無く下書きを作れないときも、受け取った成果を残す", () =>
-    fixture(async ({ tx, id, send, link, read }) => {
+    fixture(async ({ tx, send, link, read }) => {
       await link();
       const rules = (enabled: boolean) =>
         tx.taxRateRule.updateMany({ where: { taxCategoryCode: "sales_10" }, data: { enabled } });
