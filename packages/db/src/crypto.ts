@@ -22,6 +22,7 @@ type PersonalDataField =
   | "labor_notice"
   | "retirement_payment"
   | "partner_bank_account"
+  | "workflow_attachment"
   | "preapproval_attachment"
   | "transfer_batch"
   | "year_end_submission"

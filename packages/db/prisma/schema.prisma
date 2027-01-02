@@ -362,6 +362,7 @@ model Company {
   externalApiEnabled            Boolean            @default(false) @map("external_api_enabled")
   booksEnabled                  Boolean            @default(true) @map("books_enabled")
   planningEnabled               Boolean            @default(true) @map("planning_enabled")
+  workflowEnabled               Boolean            @default(false) @map("workflow_enabled")
   preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?            @map("preapproval_threshold")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
@@ -2476,6 +2477,8 @@ model User {
   paymentRequests  PaymentRequest[] @relation("PaymentRequestClaimant")
   paymentApprovals PaymentRequest[] @relation("PaymentRequestApprover")
 
+  workflowRequests    WorkflowRequest[]
+  workflowSteps       WorkflowStep[]
   preapprovalRequests PreapprovalRequest[] @relation("PreapprovalClaimant")
   preapprovalReviews  PreapprovalRequest[] @relation("PreapprovalApprover")
 
@@ -3565,6 +3568,10 @@ enum NotificationKind {
   document_approval_requested
   document_approval_returned
   document_approval_completed
+  workflow_requested
+  workflow_approved
+  workflow_returned
+  workflow_rejected
   preapproval_requested
   preapproval_approved
   preapproval_returned
@@ -3854,6 +3861,102 @@ model DocumentIssueApproval {
   @@index([sourceInvoiceId])
   @@index([journalEntryId])
   @@map("document_issue_approval")
+}
+
+enum WorkflowStatus {
+  draft
+  pending
+  approved
+  returned
+  rejected
+  cancelled
+
+  @@map("workflow_status")
+}
+
+enum WorkflowStepStatus {
+  waiting
+  pending
+  approved
+  returned
+  rejected
+  skipped
+
+  @@map("workflow_step_status")
+}
+
+model WorkflowForm {
+  id                String            @id
+  name              String
+  description       String
+  fields            Json
+  steps             Json
+  attachment        String
+  accountantVisible Boolean           @map("accountant_visible")
+  position          Int
+  isActive          Boolean           @default(true) @map("is_active")
+  revision          Int               @default(0)
+  requests          WorkflowRequest[]
+
+  @@map("workflow_form")
+}
+
+model WorkflowRequest {
+  id                String               @id
+  no                Int?                 @unique
+  formId            String               @map("form_id")
+  applicantId       String               @map("applicant_id")
+  title             String
+  values            Json
+  snapshot          Json?
+  accountantVisible Boolean              @default(false) @map("accountant_visible")
+  amount            BigInt?
+  status            WorkflowStatus       @default(draft)
+  round             Int                  @default(0)
+  currentStep       Int?                 @map("current_step")
+  revision          Int                  @default(0)
+  history           Json
+  submittedAt       DateTime?            @map("submitted_at") @db.Timestamptz(6)
+  decidedAt         DateTime?            @map("decided_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  form              WorkflowForm         @relation(fields: [formId], references: [id], onDelete: Restrict)
+  applicant         User                 @relation(fields: [applicantId], references: [id], onDelete: Restrict)
+  steps             WorkflowStep[]
+  attachments       WorkflowAttachment[]
+
+  @@index([applicantId, updatedAt])
+  @@index([formId, status])
+  @@index([status, updatedAt])
+  @@map("workflow_request")
+}
+
+model WorkflowStep {
+  requestId  String             @map("request_id")
+  round      Int
+  position   Int
+  approverId String?            @map("approver_id")
+  status     WorkflowStepStatus
+  comment    String?
+  decidedAt  DateTime?          @map("decided_at") @db.Timestamptz(6)
+  request    WorkflowRequest    @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  approver   User?              @relation(fields: [approverId], references: [id], onDelete: Restrict)
+
+  @@id([requestId, round, position])
+  @@index([approverId, status])
+  @@map("workflow_step")
+}
+
+model WorkflowAttachment {
+  id        String          @id
+  requestId String          @map("request_id")
+  name      String
+  mime      String
+  encrypted String
+  removedAt DateTime?       @map("removed_at") @db.Timestamptz(6)
+  request   WorkflowRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+
+  @@index([requestId])
+  @@map("workflow_attachment")
 }
 
 enum PreapprovalStatus {
