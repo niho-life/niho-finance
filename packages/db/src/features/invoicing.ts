@@ -2,6 +2,7 @@ import { features } from "./index";
 import { deliveryActions } from "./delivery-actions";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
+import { billingDocuments } from "../sales";
 import { CARD_LINK_ERROR } from "../invoice-card-links";
 import {
   listActionInvoices,
@@ -45,6 +46,7 @@ export const invoicing: Feature = {
   },
   partnerInvoices: (db, partnerId) => db.invoice.count({ where: { partnerId } }),
   invoices: listActionInvoices,
+  billingDocuments,
   async *actions(db, today, options) {
     if (options.commentRole === "viewer") return;
     const items: ActionItem[] = [];
