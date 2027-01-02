@@ -123,7 +123,9 @@ describe("文書", () => {
     expect(cleaned.content[0]!.content![0]!.content![0]!.attrs?.colspan).toBe(2);
     expect(cleaned.content[0]!.content![1]!.content![1]!.attrs?.colspan).toBe(2);
     expect(cleanDoc(cleaned)).toEqual(cleaned);
-    const vertical = cleanDoc(doc({ type: "table", content: [row(cell(2, 2), cell(1)), row(cell(1))] }));
+    const vertical = cleanDoc(
+      doc({ type: "table", content: [row(cell(2, 2), cell(1)), row(cell(1))] }),
+    );
     expect(vertical.content[0]!.content![0]!.content![0]!.attrs).toMatchObject({
       colspan: 2,
       rowspan: 2,

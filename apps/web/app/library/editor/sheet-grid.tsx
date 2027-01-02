@@ -3,6 +3,7 @@
 import type { LibrarySheet } from "@niho-finance/db/library-body";
 import {
   useEffect,
+  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -145,6 +146,15 @@ export function SheetGrid({
   const many = range.top !== range.bottom || range.left !== range.right;
   const arranged = sort !== null || filters.length > 0;
 
+  /** The sheet with what is being typed in the active cell. */
+  const typed = useCallback(
+    () =>
+      draft !== null && row && column
+        ? setCells(sheet, [{ row: row.id, column: column.id, value: draft }])
+        : sheet,
+    [sheet, draft, row, column],
+  );
+
   useImperativeHandle(
     handle,
     () => ({
@@ -154,7 +164,7 @@ export function SheetGrid({
         return navigator.clipboard.writeText(toTsv(current.rows, current.columns));
       },
     }),
-    [sheet, draft, row, column],
+    [typed],
   );
 
   const first = useRef(true);
@@ -225,12 +235,6 @@ export function SheetGrid({
     box.current?.focus({ preventScroll: true });
   }
 
-  /** The sheet with what is being typed in it. */
-  function typed() {
-    return draft !== null && row && column
-      ? setCells(sheet, [{ row: row.id, column: column.id, value: draft }])
-      : sheet;
-  }
   function commit() {
     setDraft(null);
     apply(typed());

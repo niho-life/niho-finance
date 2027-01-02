@@ -42,15 +42,16 @@ export function useLibraryEdit(id: string) {
       const key = draft?.key ?? crypto.randomUUID();
       const result = await startEditAction({ id, key, takeOver }).catch(() => null);
       if (!result?.ok) return setError(result ? result.error : FAILED);
-      if (!result.data.ok) return setHolder(result.data.editing);
-      setHolder(null);
       const recovered = draft?.actorId === result.data.actorId ? draft : undefined;
+      if (!result.data.ok && !recovered) return setHolder(result.data.editing);
+      setHolder(null);
       if (draft && !recovered) drafts.delete(id);
-      const conflict = !!recovered && recovered.seq !== result.data.seq;
+      const initial = result.data.ok ? result.data : recovered!;
+      const conflict = !!recovered && (!result.data.ok || recovered.seq !== initial.seq);
       setSave({ state: conflict ? "lost" : "saved", message: null });
-      let current: Session;
-      const saver = new BodySaver<LibraryContent>(result.data.seq, {
-        read: () => (open.current === current ? (handle.current?.read() ?? current.body) : current.body),
+      const saver = new BodySaver<LibraryContent>(initial.seq, {
+        read: () =>
+          open.current === current ? (handle.current?.read() ?? current.body) : current.body,
         send: async (seq, body) => {
           const saved = await saveBodyAction({ id, key, seq, body });
           if (!saved.ok) return { outcome: "refused", message: saved.error };
@@ -66,11 +67,11 @@ export function useLibraryEdit(id: string) {
         touch: () => touchEditAction({ id, key }),
         onState: (state, message) => setSave({ state, message }),
       });
-      current = {
+      const current: Session = {
         key,
         actorId: result.data.actorId,
-        seq: result.data.seq,
-        body: recovered?.body ?? result.data.body,
+        seq: initial.seq,
+        body: recovered?.body ?? initial.body,
         saver,
       };
       open.current = current;
@@ -107,10 +108,13 @@ export function useLibraryEdit(id: string) {
       if (document.visibilityState === "hidden") flush();
     };
     const stay = (event: BeforeUnloadEvent) => {
-      if (saver.pending) event.preventDefault();
+      if (saver.pending || drafts.get(id)?.key === key) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
     };
     const end = () => {
-      if (!saver.pending)
+      if (!saver.pending && drafts.get(id)?.key !== key)
         navigator.sendBeacon(`/library/${id}/end`, new Blob([JSON.stringify({ key })]));
     };
     // The browser kept this page for "back": its editing has ended, so it opens the newest again.
@@ -169,15 +173,16 @@ export function useLibraryEdit(id: string) {
     finish,
     leave,
     change: () => {
-      if (!session) return;
-      session.body = handle.current?.read() ?? session.body;
+      const current = open.current;
+      if (!current) return;
+      current.body = handle.current?.read() ?? current.body;
       drafts.set(id, {
-        key: session.key,
-        actorId: session.actorId,
-        seq: session.seq,
-        body: session.body,
+        key: current.key,
+        actorId: current.actorId,
+        seq: current.seq,
+        body: current.body,
       });
-      session.saver.change();
+      current.saver.change();
     },
     cancelTakeOver: () => setHolder(null),
   };
