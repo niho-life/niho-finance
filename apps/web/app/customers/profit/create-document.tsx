@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import type { Feature } from "@/features/types";
 import { FormField, Select } from "@/components/ui/form";
 import { CustomerSheet } from "../fields";
-import { linkPartnerAction } from "./actions";
+import { feeInvoiceAction, linkPartnerAction } from "./actions";
 
 export type DocumentOptions = {
   PartnerPicker?: Feature["PartnerPicker"];
@@ -24,7 +24,8 @@ export function DocumentSheet({
   options,
   close,
   type,
-}: Props & { close: () => void; type: keyof typeof documents }) {
+  feeResultId,
+}: Props & { close: () => void; type: keyof typeof documents; feeResultId?: string }) {
   const router = useRouter();
   const { PartnerPicker } = options;
   const [partners, setPartners] = useState(options.partners);
@@ -35,61 +36,81 @@ export function DocumentSheet({
   );
   const purchase = type === "purchase_order";
   return (
-    <CustomerSheet
+    <CustomerSheet<string | null>
       title={documents[type] + "を作る"}
-      label="作成へ進む"
+      label={feeResultId ? "請求書を作る" : "作成へ進む"}
+      errorFields={["partnerId"]}
       close={close}
       save={async (form) => {
         if (purchase || (partnerId && partnerId === options.partnerId))
           return { ok: true, data: null };
-        if (!partnerId) return { ok: false, error: "宛先を選んでください", fieldErrors: {} };
+        if (!partnerId) {
+          const error = "宛先を選んでください";
+          return { ok: false, error, fieldErrors: { partnerId: error } };
+        }
+        if (feeResultId) {
+          form.set("resultId", feeResultId);
+          return feeInvoiceAction(form);
+        }
         return linkPartnerAction(form);
       }}
-      onSuccess={() => {
+      onSuccess={(id) => {
         close();
-        router.push("/invoices/new?type=" + type + "&deal=" + dealId);
+        router.push(
+          id ? "/invoices/" + id + "/edit" : "/invoices/new?type=" + type + "&deal=" + dealId,
+        );
         return false;
       }}
     >
-      <input type="hidden" name="dealId" value={dealId} />
-      {purchase ? (
-        <p>発注先は次の画面で選びます</p>
-      ) : (
+      {(errors) => (
         <>
-          <input type="hidden" name="partnerId" value={partnerId} />
-          <FormField
-            label="宛先"
-            htmlFor="recipient"
-            required
-            help={partnerId ? undefined : "欄を押して、取引先を選ぶか追加してください"}
-          >
-            {PartnerPicker ? (
-              <PartnerPicker
-                id="recipient"
-                partners={partners}
-                selectedId={partnerId}
-                freeName={customer}
-                onSelect={setPartnerId}
-                onCreated={(partner) => {
-                  setPartners([...partners, partner]);
-                  setPartnerId(partner.id);
-                }}
-              />
-            ) : (
-              <Select
-                id="recipient"
-                value={partnerId}
-                onChange={(event) => setPartnerId(event.currentTarget.value)}
+          <input type="hidden" name="dealId" value={dealId} />
+          {purchase ? (
+            <p>発注先は次の画面で選びます</p>
+          ) : (
+            <>
+              <input type="hidden" name="partnerId" value={partnerId} />
+              <FormField
+                label="宛先"
+                htmlFor="recipient"
+                className="[&_[role=option]]:min-h-11"
+                required
+                error={errors.partnerId}
+                help={
+                  partnerId || feeResultId
+                    ? undefined
+                    : "欄を押して、取引先を選ぶか追加してください"
+                }
               >
-                <option value="">{customer}</option>
-                {partners.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </FormField>
+                {PartnerPicker ? (
+                  <PartnerPicker
+                    id="recipient"
+                    partners={partners}
+                    selectedId={partnerId}
+                    freeName={customer}
+                    onSelect={setPartnerId}
+                    onCreated={(partner) => {
+                      setPartners([...partners, partner]);
+                      setPartnerId(partner.id);
+                    }}
+                  />
+                ) : (
+                  <Select
+                    id="recipient"
+                    value={partnerId}
+                    onChange={(event) => setPartnerId(event.currentTarget.value)}
+                  >
+                    <option value="">{customer}</option>
+                    {partners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </FormField>
+            </>
+          )}
         </>
       )}
     </CustomerSheet>
