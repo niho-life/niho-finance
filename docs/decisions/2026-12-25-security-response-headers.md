@@ -1,6 +1,6 @@
 # 画面の応答に共通のヘッダーを付ける
 
-- 状態: 決定
+- 状態: 決定（`script-src` を制限しない部分は、[守りの 4 つの壁](2027-01-02-security-walls.md)で改める。[#688](https://github.com/niho-life/niho-office/issues/688) で作る）
 - 関連: [脆弱性診断](../ops/security-review.md)、[技術構成 §3.2](../design/06-architecture.md)
 
 ## 状況
