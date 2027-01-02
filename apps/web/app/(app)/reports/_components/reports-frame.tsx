@@ -1,4 +1,4 @@
-import type { ReportPeriod, ReportSource } from "@niho-finance/reports";
+import { hasReceipts, type ReportPeriod, type ReportSource } from "@niho-finance/reports";
 import { loadCompanyFeatures } from "@/lib/data";
 import type { ReactNode } from "react";
 import { SectionTabs } from "@/components/app-shell/section-tabs";
@@ -52,14 +52,14 @@ export async function ReportsFrame({
   leadingControls?: ReactNode;
   children: ReactNode;
 }) {
-  const { segments } = await loadCompanyFeatures();
+  const { segments, books } = await loadCompanyFeatures();
   // Plain links (not next/link): a download must not be prefetched or fetched as a page, or the
   // audit log would record exports nobody asked for.
   const combinedTrialBalance = tab === "balance-sheet" || tab === "income-statement";
   const exportLink = (format: "csv" | "pdf", label: string, report: ReportTab = tab) => (
     <a
       href={exportHref(report, format, period, report === tab ? exportParams : {})}
-      className={buttonClass({ variant: "secondary", size: "sm" })}
+      className={buttonClass({ variant: "secondary", size: "sm", className: "min-h-11" })}
     >
       {label}
     </a>
@@ -74,7 +74,7 @@ export async function ReportsFrame({
             {headerActions}
             {exportable || combinedTrialBalance ? (
               <details className="relative">
-                <summary className="control min-h-8 w-max cursor-pointer whitespace-nowrap py-1 text-[13px]">
+                <summary className="control flex min-h-11 w-max cursor-pointer items-center whitespace-nowrap py-1 text-[13px]">
                   書き出す
                 </summary>
                 <div className="absolute right-0 z-20 mt-1 grid w-max gap-1 rounded-card border border-border bg-surface p-2 shadow-md">
@@ -102,6 +102,7 @@ export async function ReportsFrame({
       <ReportTabs
         current={tab}
         showSegments={segments}
+        showReceipts={books && hasReceipts(source, period.fiscalYear)}
         period={period}
         statementParams={
           tab === "balance-sheet" || tab === "income-statement" ? linkParams : undefined
