@@ -1,0 +1,130 @@
+import { listLibrary } from "@niho-finance/db";
+import { notFound } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Checkbox, Input } from "@/components/ui/form";
+import { Pagination } from "@/components/ui/pagination";
+import { selfServiceIdentity } from "@/lib/authz";
+import { db } from "@/lib/data";
+import { formatDateTime } from "@/lib/format";
+import { LibraryBrowser } from "./browser";
+import { LibraryTrail } from "./trail";
+import { accessLabel, fileSize, libraryUrl } from "./view";
+
+const PAGE_SIZE = 50;
+
+export async function LibraryFolderPage({
+  folderId,
+  searchParams,
+}: {
+  folderId: string | null;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const query = await searchParams;
+  const text = (key: string) => (typeof query[key] === "string" ? query[key].trim() : "");
+  const q = text("q").slice(0, 100);
+  const sort = text("sort") === "updated" ? "updated" : "name";
+  const within = Boolean(folderId) && text("within") === "yes";
+  const page = Math.max(1, Number.parseInt(text("page"), 10) || 1);
+  const user = await selfServiceIdentity();
+  const list = await listLibrary(await db(), user, {
+    folderId,
+    sort,
+    page,
+    ...(q ? { q, within } : {}),
+  });
+  if (!list) notFound();
+  const { folder } = list;
+  const url = (values: Record<string, string>) =>
+    libraryUrl(folderId, {
+      q,
+      within: within ? "yes" : "",
+      sort: sort === "updated" ? sort : "",
+      ...values,
+    });
+  return (
+    <>
+      {folder ? <LibraryTrail path={folder.path} /> : null}
+      <LibraryBrowser
+        key={url({ page: String(page) })}
+        title={folder?.name ?? "資料"}
+        restricted={folder ? accessLabel(folder.access) : null}
+        folder={
+          folder
+            ? {
+                id: folder.id,
+                kind: "folder",
+                name: folder.name,
+                note: folder.note ?? "",
+                url: null,
+                revision: folder.revision,
+                canEdit: folder.canEdit,
+              }
+            : null
+        }
+        path={folder?.path ?? []}
+        canAdd={list.canAdd}
+        found={Boolean(q)}
+        sorts={{
+          name: url({ sort: "" }),
+          updated: url({ sort: "updated" }),
+          current: sort,
+        }}
+        rows={list.rows.map((row) => ({
+          id: row.id,
+          kind: row.kind,
+          name: row.name,
+          note: row.note ?? "",
+          url: row.url,
+          mime: row.mime,
+          size: fileSize(row.byteSize),
+          updated: `${formatDateTime(row.updatedAt)} · ${row.updatedBy}`,
+          restricted: accessLabel(row.access),
+          canEdit: row.canEdit,
+          revision: row.revision,
+          place: q ? row.path.map(({ name }) => name).join(" › ") : "",
+        }))}
+        pages={
+          list.total > PAGE_SIZE ? (
+            <Pagination
+              page={page}
+              pageCount={Math.ceil(list.total / PAGE_SIZE)}
+              total={list.total}
+              href={(next) => url({ page: next > 1 ? String(next) : "" })}
+            />
+          ) : null
+        }
+      >
+        <form
+          method="get"
+          role="search"
+          aria-label="資料を探す"
+          className="mb-4 flex flex-wrap items-center gap-2"
+        >
+          {sort === "updated" ? <input type="hidden" name="sort" value={sort} /> : null}
+          <Input
+            name="q"
+            type="search"
+            aria-label="名前・説明で検索"
+            placeholder="名前・説明で検索"
+            defaultValue={q}
+            maxLength={100}
+            className="w-full md:w-72"
+          />
+          {folder ? (
+            <Checkbox
+              id="library-within"
+              name="within"
+              value="yes"
+              defaultChecked={within}
+              label="このフォルダの中だけ"
+              className="max-md:min-h-11"
+            />
+          ) : null}
+          <Button type="submit" className="max-md:min-h-11">
+            検索
+          </Button>
+        </form>
+      </LibraryBrowser>
+    </>
+  );
+}
