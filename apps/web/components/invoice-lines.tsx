@@ -1,6 +1,7 @@
 "use client";
 
-import type { InvoiceFormOptions } from "@niho-finance/db";
+import { invoiceItemValues, itemPriceLabel, type AppliedItem } from "./invoice-item-values";
+import type { InvoiceFormOptions, InvoiceItemValues } from "@niho-finance/db";
 import {
   invoiceRateLabel,
   lineAmount,
@@ -72,6 +73,9 @@ export function InvoiceLinesEditor({
   compact = false,
   allowTextLines = false,
   itemSuggestions = [],
+  items = [],
+  taxRules,
+  supplier,
   controls,
   orderQuantities,
   order,
@@ -94,6 +98,9 @@ export function InvoiceLinesEditor({
   /** A document can contain print-only lines with no amount or tax category. */
   allowTextLines?: boolean;
   itemSuggestions?: readonly string[];
+  items?: readonly InvoiceItemValues[] | undefined;
+  taxRules?: InvoiceFormOptions["taxRules"];
+  supplier?: boolean;
   orderQuantities?: OrderQuantity[];
   order?: boolean;
   controls?: React.ReactNode;
@@ -101,6 +108,50 @@ export function InvoiceLinesEditor({
   ruleProblems: ReadonlyMap<number, string>;
 }) {
   const nextKey = useRef(0);
+  const [applied, setApplied] = useState(new Map<string, AppliedItem>());
+  const suggestions = itemSuggestions.filter((name) => !items.some((item) => item.name === name));
+
+  const typedName = useRef("");
+
+  function enterName(line: EditorLine, event: React.ChangeEvent<HTMLInputElement>) {
+    const name = event.currentTarget.value;
+    const type = (event.nativeEvent as InputEvent).inputType;
+    // A candidate picked from the list replaces the text at once; typed text has an input type.
+    const item =
+      !type || type === "insertReplacementText"
+        ? items.find((item) => item.name === name)
+        : undefined;
+    typedName.current = item ? "" : line.key;
+    if (!item) {
+      changeLine(line.key, { name });
+      return;
+    }
+    applyItem(line, item);
+    setFocusId(`${idPrefix}-line-${line.key}-quantity`);
+  }
+
+  /** Typed names wait for the end of the input: 「保守」 may be the start of 「保守点検」. */
+  function leaveName(line: EditorLine) {
+    if (typedName.current !== line.key) return;
+    typedName.current = "";
+    const text = line.name.trim();
+    const item =
+      items.find((item) => item.name === text) ??
+      items.find((item) => item.code !== null && item.code === text);
+    if (item) applyItem(line, item);
+  }
+
+  function applyItem(line: EditorLine, item: InvoiceItemValues) {
+    const result = invoiceItemValues(item, line, {
+      taxDate,
+      pricesIncludeTax,
+      supplier,
+      taxRules,
+      previous: applied.get(line.key),
+    });
+    if (result) setApplied(new Map(applied).set(line.key, result));
+    changeLine(line.key, { name: item.name, ...result?.values });
+  }
   const [focusId, setFocusId] = useState<string | null>(null);
   const [showExtras, setShowExtras] = useState(false);
 
@@ -129,6 +180,11 @@ export function InvoiceLinesEditor({
   }
 
   function removeLine(key: string) {
+    if (applied.has(key)) {
+      const remaining = new Map(applied);
+      remaining.delete(key);
+      setApplied(remaining);
+    }
     onLinesChange(lines.filter((line) => line.key !== key));
   }
 
@@ -223,6 +279,9 @@ export function InvoiceLinesEditor({
           const at = `${idPrefix}-line-${line.key}`;
           const row = index + 1;
           const input = parsed[index];
+          const selected = items.some((item) => item.name === line.name)
+            ? applied.get(line.key)
+            : undefined;
           const amount = input ? lineAmount(input.quantity, input.unitPrice, rounding) : null;
           const lineError = (name: string) => fieldError(`lines.${index}.${name}`);
           const taxProblem = lineError("taxCategoryCode") ?? ruleProblems.get(index);
@@ -249,11 +308,16 @@ export function InvoiceLinesEditor({
                 <input
                   id={`${at}-name`}
                   className="control"
-                  list={itemSuggestions.length > 0 ? `${idPrefix}-item-suggestions` : undefined}
+                  list={
+                    items.length > 0 || suggestions.length > 0
+                      ? `${idPrefix}-item-suggestions`
+                      : undefined
+                  }
                   value={line.name}
                   maxLength={200}
                   aria-invalid={lineError("name") ? true : undefined}
-                  onChange={(event) => changeLine(line.key, { name: event.currentTarget.value })}
+                  onChange={(event) => enterName(line, event)}
+                  onBlur={() => leaveName(line)}
                 />
                 {errorText(lineError("name"))}
               </div>
@@ -363,6 +427,9 @@ export function InvoiceLinesEditor({
                       aria-invalid={lineError("unitPrice") ? true : undefined}
                       onValueChange={(text) => changeLine(line.key, { unitPrice: text })}
                     />
+                    {selected?.notice && !line.unitPrice && (
+                      <p className="text-xs break-words">{selected.notice}</p>
+                    )}
                     {errorText(lineError("unitPrice"))}
                   </div>
                   <div
@@ -441,9 +508,16 @@ export function InvoiceLinesEditor({
           <span className="text-[12px] text-muted">行は {MAX_LINES} 行までです</span>
         ) : null}
       </div>
-      {itemSuggestions.length > 0 ? (
+      {items.length > 0 || suggestions.length > 0 ? (
         <datalist id={`${idPrefix}-item-suggestions`}>
-          {itemSuggestions.map((name) => (
+          {items.map((item) => (
+            <option
+              key={item.name}
+              value={item.name}
+              label={[item.code, itemPriceLabel(item), item.unit].filter(Boolean).join(" ")}
+            />
+          ))}
+          {suggestions.map((name) => (
             <option key={name} value={name} />
           ))}
         </datalist>

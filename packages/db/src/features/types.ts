@@ -11,7 +11,7 @@ import type { OutgoingAllocation, WithdrawalPayment } from "../outgoing-allocati
 import type { z } from "zod";
 import type { TransferSource } from "../transfer-types";
 import type { BackupTrialBalance } from "../backup";
-import type { InvoiceListRow } from "../invoice-types";
+import type { InvoiceItemValues, InvoiceListRow } from "../invoice-types";
 import type { SeedResult } from "../seed";
 import type { CalendarDate, OrderQuantity } from "@niho-finance/ledger";
 import type { ActionItem, ActionOptions } from "../action-center";
@@ -226,6 +226,7 @@ export interface Feature {
     existing: boolean,
     withoutEntries: boolean,
   ) => Promise<SeedResult>;
+  invoiceItems?: (db: Db) => Promise<InvoiceItemValues[]>;
   invoices?: (db: Db, today: CalendarDate) => Promise<InvoiceListRow[]>;
   setup?: (
     db: Db,

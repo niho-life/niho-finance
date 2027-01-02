@@ -1836,6 +1836,22 @@ enum InvoiceRounding {
   @@map("invoice_rounding")
 }
 
+/// 品目 (18 §24): candidates for document lines. Lines copy the values and never point here.
+model InvoiceItem {
+  id               String   @id
+  name             String
+  code             String?
+  unitPrice        String?  @map("unit_price")
+  pricesIncludeTax Boolean? @map("prices_include_tax")
+  unit             String?
+  taxCategoryCode  String   @map("tax_category_code")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("invoice_item")
+}
+
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {

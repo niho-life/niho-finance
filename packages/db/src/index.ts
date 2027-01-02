@@ -1674,6 +1674,7 @@ export { stopOwnChanges, syncOwnChanges } from "./own-changes";
 export * from "./integration-requests";
 export * from "./external-references";
 export { payrollEntryWhere } from "./payroll-privacy";
+export * from "./invoice-items";
 export * from "./invoice-payment-settings";
 export * from "./invoice-card-links";
 export * from "./invoice-pages";

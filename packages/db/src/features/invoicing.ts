@@ -5,6 +5,7 @@ import { seedAccounting } from "../seed-accounting";
 import { invoicePageSetting } from "../invoice-pages";
 import { CARD_LINK_ERROR } from "../invoice-card-links";
 import {
+  activeInvoiceItems,
   listActionInvoices,
   defaultInvoiceTaxCategory,
   insertInvoiceDraft,
@@ -23,6 +24,13 @@ import type { Feature } from "./types";
 import { accountingSetup } from "./accounting-setup";
 export const invoicing: Feature = {
   keys: ["invoicing"],
+  async invoiceItems(db) {
+    const company = await db.company.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { invoicingEnabled: true },
+    });
+    return company?.invoicingEnabled ? activeInvoiceItems(db) : [];
+  },
   async draftInvoice(tx, input, options) {
     const partner = await requireInvoicePartner(tx, input.partnerId);
     const terms = billingTerms(partner, await loadBillingSettings(tx));

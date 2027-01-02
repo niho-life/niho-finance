@@ -105,6 +105,13 @@ describe.skipIf(!hasTestDatabase)("invoice page, restricted login", () => {
     await owner?.end();
   });
 
+  it("品目をアプリの権限で削除できない", async () => {
+    const { rows } = await owner.query(
+      "SELECT has_table_privilege('niho_finance_app','invoice_item','DELETE') AS remove, has_table_privilege('niho_finance_app','invoice_item','TRUNCATE') AS truncate",
+    );
+    expect(rows[0]).toEqual({ remove: false, truncate: false });
+  });
+
   async function invoice() {
     const draft = await createInvoiceDraft(
       db,

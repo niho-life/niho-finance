@@ -129,6 +129,7 @@ export const BACKUP_TABLES = [
   { table: "deposit_allocation", model: "DepositAllocation" },
   { table: "niho_app_record", model: "NihoAppRecord" },
   { table: "recurring_invoice", model: "RecurringInvoice" },
+  { table: "invoice_item", model: "InvoiceItem" },
   { table: "invoice", model: "Invoice" },
   { table: "invoice_card_link", model: "InvoiceCardLink" },
   { table: "stripe_dispute", model: "StripeDispute" },

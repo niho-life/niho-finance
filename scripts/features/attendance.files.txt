@@ -539,6 +539,7 @@ packages/db/prisma/migrations/20270102230000_643_workflow/migration.sql
 packages/db/prisma/migrations/20270103070000_652_stripe_dispute/migration.sql
 packages/db/prisma/migrations/20270103080000_654_customer_mail_delivery/migration.sql
 packages/db/prisma/migrations/20270103110000_658_invoice_page/migration.sql
+packages/db/prisma/migrations/20270103120000_656_invoice_items/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts

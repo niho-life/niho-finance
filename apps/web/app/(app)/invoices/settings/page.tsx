@@ -67,6 +67,12 @@ export default async function InvoiceSettingsPage() {
       <PageHeader title="書類" back={{ href: "/settings", label: "設定" }} />
       <SettingsNavigation>
         <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
+          <Link
+            href="/invoices/settings/items"
+            className="flex min-h-11 items-center justify-between rounded-card border border-border bg-surface px-4 py-3 font-bold hover:bg-surface-2 md:col-span-2"
+          >
+            品目 <span aria-hidden="true">›</span>
+          </Link>
           <section
             aria-labelledby="issuer"
             className="rounded-card border border-border bg-surface p-4"

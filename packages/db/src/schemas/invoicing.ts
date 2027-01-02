@@ -88,6 +88,31 @@ export const invoiceLineSchema = z.object({
   }),
   taxCategoryCode: salesTaxCategoryField,
 });
+export const invoiceItemSchema = invoiceLineSchema
+  .pick({ name: true, unit: true, taxCategoryCode: true })
+  .extend({
+    code: optionalText("コード", 30).refine(
+      (code) => !code || /^[A-Za-z0-9_-]+$/.test(code),
+      "コードは半角英数字・-・_で入力してください",
+    ),
+    unitPrice: z.preprocess(
+      asText,
+      z.union([z.literal("").transform(() => null), invoiceLineSchema.shape.unitPrice]),
+    ),
+    pricesIncludeTax: z.boolean().nullish(),
+    isActive: z.boolean().default(true),
+  })
+  .refine((v) => v.unitPrice === null || typeof v.pricesIncludeTax === "boolean", {
+    path: ["pricesIncludeTax"],
+    message: "単価の税を選んでください",
+  })
+  .transform((v) => ({
+    ...v,
+    unitPrice: v.unitPrice?.toString() ?? null,
+    pricesIncludeTax: v.unitPrice === null ? null : v.pricesIncludeTax!,
+  }));
+export type { InvoiceItemValues } from "../invoice-types";
+
 export type InvoiceLineFormInput = z.input<typeof invoiceLineSchema>;
 export type ParsedInvoiceLine = z.output<typeof invoiceLineSchema>;
 

@@ -33,6 +33,7 @@ export {
   QUANTITY_SCALE,
   parseQuantity,
   formatQuantity,
+  priceHundredths,
   parseUnitPrice,
   formatUnitPrice,
   type UnitPrice,

@@ -91,6 +91,7 @@ import {
   loadBillingCapacity,
 } from "./invoice-billing";
 import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
+import type { InvoiceItemValues } from "./schemas/invoicing";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import {
   assertApprovalIssuePeriod,
@@ -1953,6 +1954,7 @@ export interface InvoiceFormOptions {
   }[];
   /** Distinct item names from recently issued documents, for suggestions only. */
   itemSuggestions?: string[];
+  items?: InvoiceItemValues[];
   /** 収益の科目 */
   revenueAccounts: {
     id: string;
@@ -1996,6 +1998,26 @@ export interface InvoiceFormOptions {
   };
 }
 
+export const issuedInvoiceItems = {
+  status: { in: ["issued", "sent", "paid"] },
+} satisfies Prisma.InvoiceWhereInput;
+
+export async function activeInvoiceItems(db: Db, includeStopped = false) {
+  return db.invoiceItem.findMany({
+    where: includeStopped ? {} : { isActive: true },
+    orderBy: { name: "asc" },
+    select: {
+      name: true,
+      code: true,
+      unitPrice: true,
+      pricesIncludeTax: true,
+      unit: true,
+      taxCategoryCode: true,
+      isActive: true,
+    },
+  });
+}
+
 export const defaultInvoiceTaxCategory = "sales_10";
 
 /**
@@ -2035,8 +2057,11 @@ export async function loadInvoiceFormOptions(
       isActive: true,
     },
   });
+  const catalog = await activeInvoiceItems(db, true);
+  const registered = new Set(catalog.map((item) => item.name.normalize("NFKC").trim()));
+  const items = catalog.filter((item) => item.isActive);
   const recentItems = await db.invoice.findMany({
-    where: { status: { in: ["issued", "sent", "paid"] } },
+    where: issuedInvoiceItems,
     orderBy: { issuedAt: "desc" },
     take: 60,
     select: { lines: true },
@@ -2046,7 +2071,7 @@ export async function loadInvoiceFormOptions(
       readLines(invoice.lines)
         .filter((line): line is StoredInvoiceAmountLine => line.kind === "amount")
         .map((line) => line.name.trim())
-        .filter(Boolean),
+        .filter((name) => name && !registered.has(name.normalize("NFKC").trim())),
     ),
   ).slice(0, 20);
   const revenueAccounts = await db.account.findMany({
@@ -2093,6 +2118,7 @@ export async function loadInvoiceFormOptions(
       ),
     })),
     itemSuggestions,
+    items,
     revenueAccounts,
     segments,
     taxCategories: categories
