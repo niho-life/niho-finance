@@ -8,7 +8,7 @@ import {
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Td } from "@/components/ui/table";
-import { formatAmountDisplay } from "@/lib/format";
+import { formatAmountDisplay, formatMonth } from "@/lib/format";
 import { DisclosureRows } from "./disclosure-rows";
 import { FilterChips } from "./filter-chips";
 import { NoEntries } from "./empty";
@@ -21,10 +21,26 @@ import {
   MONTHLY_COMPARISON_LABELS,
   type MonthlyView,
 } from "../_lib/monthly-view";
-import { ledgerPeriodOf, reportHref, type ReportParams } from "../_lib/query";
+import { reportHref, type ReportParams } from "../_lib/query";
 import type { StatementTab } from "../_lib/tabs";
 import { ReportSwitch } from "./report-switch";
 import { StatementDisplaySwitch } from "./statement-display-switch";
+
+function monthlyLedgerHref(view: MonthlyView, account: string, index?: number) {
+  const { period, columns } = view.report;
+  const column = index === undefined ? undefined : columns[index];
+  return reportHref(
+    "ledger",
+    {
+      ...period,
+      preset: "custom",
+      from: column?.from ?? columns[0]?.from ?? period.from,
+      to: column?.to ?? columns.at(-1)?.to ?? period.to,
+      segmentId: view.statement === "balance-sheet" ? null : period.segmentId,
+    },
+    { account, adjustments: "include" },
+  );
+}
 
 function AmountCells({
   row,
@@ -36,6 +52,9 @@ function AmountCells({
   className?: string;
 }) {
   return row.value.map((value, i) => {
+    const amount = formatAmountDisplay(value);
+    const column = view.report.columns[i];
+    const label = column ? formatMonth(column.from) : "合計";
     const compared = view.comparisonValue(row, i);
     return (
       <Td
@@ -43,7 +62,18 @@ function AmountCells({
         align="right"
         className={`${i === row.value.length - 1 ? "font-bold" : ""} ${className}`}
       >
-        {formatAmountDisplay(value)}
+        {row.kind === "account" && row.accountId && value !== 0n ? (
+          <Link
+            href={monthlyLedgerHref(view, row.accountId, i)}
+            aria-label={`${row.label} ${label} ${amount}`}
+            className="hit-target underline-offset-4 hover:underline focus-visible:underline"
+            prefetch={false}
+          >
+            {amount}
+          </Link>
+        ) : (
+          amount
+        )}
         {view.comparisonLabel ? (
           <span className="relative block text-[11px] leading-tight font-normal text-muted">
             <span className="sr-only">前年同月との{view.comparisonLabel} </span>
@@ -125,10 +155,7 @@ export function MonthlyStatement({
       <span role="rowheader" className={`min-w-0 ${stickyCell({ indent: 2 })}`}>
         {row.accountId ? (
           <Link
-            href={reportHref("ledger", ledgerPeriodOf(report.period), {
-              account: row.accountId,
-              adjustments: "include",
-            })}
+            href={monthlyLedgerHref(view, row.accountId)}
             className="hit-target block underline-offset-4 hover:underline"
             prefetch={false}
           >

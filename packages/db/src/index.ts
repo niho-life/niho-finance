@@ -242,6 +242,7 @@ export {
   type JournalEntryFilters,
   type JournalEntryListRow,
   type JournalEntryPage,
+  type JournalEntryTotals,
 } from "./entries";
 export { lockFiscalYearOn } from "./entries";
 export { ensureFiscalYears, updateExternalTax } from "./settings";

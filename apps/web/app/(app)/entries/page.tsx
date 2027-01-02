@@ -5,6 +5,7 @@ import {
   loadCurrentFiscalYear,
   loadEntryFormOptions,
   todayInJapan,
+  type JournalEntryTotals,
 } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { periodPresets } from "@/lib/period-presets";
@@ -16,12 +17,40 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { currentUser } from "@/lib/authz";
+import { formatAmountDisplay } from "@/lib/format";
 import { db } from "@/lib/data";
 import { EntriesFilter } from "./_components/entries-filter";
 import { EntriesTable } from "./_components/entries-table";
 import { entriesQuery } from "./_components/list-query";
 
 export const metadata: Metadata = { title: BOOKS.label };
+
+function Totals({ count, totals }: { count: number; totals: JournalEntryTotals }) {
+  const amounts =
+    "revenue" in totals
+      ? ([
+          ["収益", totals.revenue],
+          ["費用", totals.expense],
+        ] as const)
+      : ([
+          ["借方", totals.debit],
+          ["貸方", totals.credit],
+        ] as const);
+  return (
+    <dl className="mb-2 flex flex-wrap gap-x-5 gap-y-1 text-sm tabular-nums">
+      <div>
+        <dt className="sr-only">件数</dt>
+        <dd>{count.toLocaleString("ja-JP")} 件</dd>
+      </div>
+      {[...amounts, ["差引", totals.difference] as const].map(([label, amount]) => (
+        <div key={label} className="flex gap-1">
+          <dt>{label}</dt>
+          <dd className={amount < 0n ? "text-muted" : ""}>{formatAmountDisplay(amount)} 円</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 /** 取引 (11 §3): the journal of the period, narrowed by the URL's parameters, 50 per page. */
 export default async function EntriesPage({ searchParams }: PageProps<"/entries">) {
@@ -37,7 +66,10 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
     ? { from: thisYear?.from ?? null, to: thisYear?.to ?? null }
     : { from: filters.from, to: filters.to };
   const query = { ...filters, ...period };
-  const result = await listJournalEntries(prisma, query, filters.page, await payrollVisibility());
+  const result = await listJournalEntries(prisma, query, filters.page, {
+    ...(await payrollVisibility()),
+    includeTotals: true,
+  });
   const options = await loadEntryFormOptions(prisma, {
     includeIds: [
       ...[filters.account, filters.partner, filters.segment, filters.tag].flatMap((id) =>
@@ -54,6 +86,9 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
     filters.partner ||
     filters.segment ||
     filters.tag ||
+    filters.minimum !== null ||
+    filters.maximum !== null ||
+    filters.evidence ||
     filters.q ||
     filters.status !== "posted",
   );
@@ -125,6 +160,9 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
           partner: filters.partner ?? "",
           segment: filters.segment ?? "",
           tag: filters.tag ?? "",
+          minimum: filters.minimum?.toString() ?? "",
+          maximum: filters.maximum?.toString() ?? "",
+          evidence: filters.evidence ?? "",
           status: filters.status,
           q: filters.q ?? "",
         }}
@@ -157,6 +195,7 @@ export default async function EntriesPage({ searchParams }: PageProps<"/entries"
         )
       ) : (
         <>
+          {result.totals ? <Totals count={result.total} totals={result.totals} /> : null}
           <EntriesTable
             showSegments={options.showSegments}
             key={listQuery}
