@@ -125,6 +125,17 @@ async function writableComment(ctx: LibraryContext, id: string) {
   return { item, comment };
 }
 
+async function threadAt(ctx: LibraryContext, id: string, itemId?: string) {
+  const thread = await ctx.tx.libraryComment.findFirst({
+    where: { id, threadId: null, ...(itemId !== undefined && { itemId }) },
+    include: {
+      replies: { where: { deletedAt: null }, select: { id: true, authorId: true, mentions: true } },
+    },
+  });
+  if (!thread || (thread.deletedAt && !thread.replies.length)) missing();
+  return thread;
+}
+
 function content(input: Content, people: Person[]) {
   const body = input.body.trim();
   if (!body || [...body].length > COMMENT_MAX || body.includes("\0"))
@@ -194,15 +205,7 @@ export function addLibraryComment(db: Db, actor: LibraryActor, input: AddInput, 
     checkAnchor(item, input);
     const people = libraryReaders(ctx, item);
     const { body, mentions } = content(input, people);
-    const thread = threadId
-      ? await ctx.tx.libraryComment.findFirst({
-          where: { id: threadId, itemId, threadId: null, deletedAt: null },
-          include: {
-            replies: { where: { deletedAt: null }, select: { authorId: true, mentions: true } },
-          },
-        })
-      : null;
-    if (threadId !== null && !thread) missing();
+    const thread = threadId !== null ? await threadAt(ctx, threadId, itemId) : null;
     const previous = await ctx.tx.libraryComment.findFirst({
       where: {
         itemId,
@@ -301,7 +304,8 @@ export function resolveLibraryComment(
   now = new Date(),
 ) {
   return write(db, actor, async (ctx) => {
-    const { comment } = await writableComment(ctx, id);
+    const comment = await threadAt(ctx, id);
+    await writableItem(ctx, comment.itemId);
     await setResolved(ctx, comment, resolved, now);
   });
 }

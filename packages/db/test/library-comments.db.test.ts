@@ -130,8 +130,18 @@ describe.skipIf(!hasTestDatabase)("資料のコメント", () => {
         mentions: [],
         replies: [{ id: reply.id }],
       });
+      await resolveLibraryComment(db, staff, { id, resolved: true }, time);
+      expect((await read()).threads[0]).toMatchObject({ resolvedAt: time });
+      const continued = await add({ threadId: id });
+      expect((await read()).threads[0]).toMatchObject({ resolvedAt: null });
+      await resolveLibraryComment(db, viewer, { id, resolved: true }, time);
+      await resolveLibraryComment(db, viewer, { id, resolved: false }, time);
+      await expect(editLibraryComment(db, viewer, { id, ...message })).rejects.toThrow();
+      await deleteLibraryComment(db, viewer, continued);
       await deleteLibraryComment(db, staff, reply);
       expect((await read()).threads).toEqual([]);
+      await expect(add({ threadId: id })).rejects.toThrow();
+      await expect(resolveLibraryComment(db, viewer, { id, resolved: true })).rejects.toThrow();
     }));
 
   it("閲覧できる人だけを呼び、編集や返信で相手が重なっても一人一回だけ知らせる", () =>
