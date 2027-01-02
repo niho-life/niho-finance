@@ -17,15 +17,26 @@ type Props = { dealId: string; customer: string; options: DocumentOptions };
 function normalized(name: string) {
   return name.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
 }
-export const documents = { quote: "見積書", invoice: "請求書", purchase_order: "発注書" } as const;
+export const documents = {
+  delivery: "納品書",
+  quote: "見積書",
+  invoice: "請求書",
+  purchase_order: "発注書",
+} as const;
 export function DocumentSheet({
   dealId,
   customer,
   options,
   close,
   type,
+  orderId,
   feeResultId,
-}: Props & { close: () => void; type: keyof typeof documents; feeResultId?: string }) {
+}: Props & {
+  close: () => void;
+  type: keyof typeof documents;
+  orderId?: string;
+  feeResultId?: string;
+}) {
   const router = useRouter();
   const { PartnerPicker } = options;
   const [partners, setPartners] = useState(options.partners);
@@ -57,7 +68,9 @@ export function DocumentSheet({
       onSuccess={(id) => {
         close();
         router.push(
-          id ? "/invoices/" + id + "/edit" : "/invoices/new?type=" + type + "&deal=" + dealId,
+          id
+            ? "/invoices/" + id + "/edit"
+            : "/invoices/new?type=" + type + (orderId ? "&order=" + orderId : "&deal=" + dealId),
         );
         return false;
       }}

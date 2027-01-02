@@ -67,6 +67,8 @@ describe("売上・請求の URL", () => {
   it("uses each document tab's queue and preserves recurring filters on return", async () => {
     expect(parseSalesQuery({ type: "quote", queue: "receivable" }).queue).toBe("awaiting-reply");
     expect(parseSalesQuery({ type: "delivery" }).queue).toBe("awaiting-invoice");
+    expect(parseSalesQuery({ type: "advance" }).queue).toBe("remaining");
+    expect(parseSalesQuery({ type: "advance", queue: "receivable" }).queue).toBe("receivable");
     expect(parseSalesQuery({ type: "receipt" }).queue).toBe("all");
     expect(parseSalesQuery({ type: "all" }).type).toBe("invoice");
     const filter = "queue=paused&type=recurring&period=month&q=sample&page=2";
