@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 
+import { mailSummary } from "./mail/settings";
 import { CHAT_SERVICES } from "./chat/services";
 import { manifest } from "@/.own/runtime";
 import { featureSettings } from "./feature-settings";
@@ -57,6 +58,9 @@ export default async function SettingsPage() {
       href: "/settings/features",
       summary: off.length ? `オフ: ${off.map(({ label }) => label).join("、")}` : "すべてオン",
     },
+    ...(visible.mail
+      ? [{ label: "送信メール", href: visible.mail, summary: await mailSummary(prisma) }]
+      : []),
     ...(visible.chatNotifications
       ? [
           {
@@ -130,7 +134,7 @@ export default async function SettingsPage() {
     {
       label: "記録と連携",
       sections: [
-        ...base("チャットへの通知", "外部連携", "監査ログ"),
+        ...base("送信メール", "チャットへの通知", "外部連携", "監査ログ"),
         ...(installed.some((feature) => feature.key === "books") ? [] : base("会社専用の部分")),
         ...rows("records"),
         ...base("書き出しとバックアップ"),

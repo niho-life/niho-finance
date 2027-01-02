@@ -72,6 +72,11 @@ function literal(node: ts.Node): string | undefined {
 // Keep exceptions specific to both source and target. A new use in another file is checked.
 const optional = [
   [
+    "packages/db/src/features/delivery-actions.ts",
+    "/sales/send",
+    "請求書・見積書が使える会社で、確認待ちの予約を開く",
+  ],
+  [
     "app/customers/profit/create-document.tsx",
     "/invoices/new /invoices/recurring/new",
     "請求書か発注書を使う場合だけ表示",

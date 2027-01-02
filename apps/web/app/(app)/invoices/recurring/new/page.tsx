@@ -65,7 +65,7 @@ export default async function NewRecurringInvoicePage({
         deal={deal && { ...deal, split: null }}
         copiedFrom={form.source?.id}
         options={form.options}
-        senderReady={invoiceSenderReady()}
+        senderReady={await invoiceSenderReady()}
         approvalRequired={form.approvalRequired}
         showSegments={showSegments}
         initial={form.values}

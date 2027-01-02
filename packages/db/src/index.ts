@@ -777,6 +777,8 @@ export * from "./customer-import";
 export * from "./customer-export";
 export * from "./customer-merge";
 export * from "./customer-erase";
+export * from "./mail-senders";
+export { mailDeliveryActions, type MailDeliveryStatus } from "./features/delivery-actions";
 export * from "./customer-mail-delivery";
 export * from "./customer-mail";
 export { customerImportName } from "./audit-labels";
@@ -1514,6 +1516,7 @@ export {
   activeDocumentMailSchedule,
   cancelDocumentMailSchedule,
   claimScheduledDocumentMail,
+  holdScheduledDocumentMail,
   closeStalledDocumentMail,
   documentMailScheduleSummary,
   finishScheduledDocumentMail,

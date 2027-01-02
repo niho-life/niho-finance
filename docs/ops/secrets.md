@@ -28,6 +28,8 @@ scripts/set-smtp-password.sh
 
 スクリプトは Secret に新しい版を足し、`scripts/deploy.sh --no-build`（いま動いているイメージのまま、サービスを新しい版で起動し直す）と `scripts/run-job.sh mail-check` まで続けて行う。「[NIHO Office] 送信の確認」が届けば完了。Google アカウントのパスワードを変えるとアプリパスワードは無効になる。そのときは毎朝の `calendar-notify` が SMTP のログインで失敗し、「ジョブの失敗」のアラートが届くので、発行し直す。
 
+設定 › 送信メール に登録した会社では、この Secret を送信に使わない。アプリパスワードは画面から入れ直し、個人情報の鍵で暗号化してデータベースに置く。3 回続けて断られると送信を止め、要対応に出す。控えから復元した後と、鍵を変えて読めなくなったときも止まるので、設定の画面から試しに送って切り替える。
+
 - Stripe: 法人アカウント（D4）で制限付きキー（Balance transactions / Payouts / Charges / Invoices の read だけ）を発行し、口座の取込の設定に「鍵の名前」（例 `NIHO_FINANCE_STRIPE_KEY_PLATFORM`）を入れてから、端末で `scripts/set-stripe-key.sh NIHO_FINANCE_STRIPE_KEY_PLATFORM` を実行してキーを貼り付ける（画面に出ない。`rk_live_` / `rk_test_` で始まらなければ保存しない）。スクリプトは Secret `niho-finance-stripe-key-platform` を作って版を足し、実行サービスアカウントに読み取りを許し、`scripts/deploy.sh --no-build` まで行う。以後の配備でも自動で結ばれる。
 
 ## 3. 更新（ローテーション）

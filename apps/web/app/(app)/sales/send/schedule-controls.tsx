@@ -11,6 +11,7 @@ import { cancelSaleMailScheduleAction } from "./actions";
 export interface ScheduleSummary {
   id: string;
   scheduledAt: Date;
+  heldAt?: Date | null;
   status: "pending" | "processing" | "failed";
 }
 
@@ -46,7 +47,9 @@ export function ScheduleControls({
           ? "送付処理中"
           : schedule.status === "failed"
             ? "予約した送付に失敗"
-            : "送付予約"}
+            : schedule.heldAt
+              ? "送付予約（確認待ち）"
+              : "送付予約"}
       </span>
       <time dateTime={schedule.scheduledAt.toISOString()}>
         {formatDateTime(schedule.scheduledAt)}

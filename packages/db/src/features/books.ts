@@ -1,4 +1,4 @@
-import { deliveryActions } from "./delivery-actions";
+import { deliveryActions } from "./document-delivery-actions";
 import { loadClaims, payableActions, claimActions } from "./payment-actions";
 import { loadDeadlines, deadlineActions } from "./deadline-actions";
 import { bookExpenses } from "./book-expenses";

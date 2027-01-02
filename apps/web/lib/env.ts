@@ -39,7 +39,7 @@ const environmentSchema = z.object({
    */
   NIHO_FINANCE_ACTOR: z.preprocess(unsetIfBlank, z.string().max(200).default("owner@example.com")),
   /** `log` writes the mail to the log instead of sending it (local); `smtp` sends it. */
-  NIHO_FINANCE_MAIL: z.preprocess(unsetIfBlank, z.enum(["log", "smtp"]).default("log")),
+  NIHO_FINANCE_MAIL: z.preprocess(unsetIfBlank, z.enum(["log", "smtp"]).optional()),
   NIHO_FINANCE_MAIL_FROM: optionalText,
   /** Recipients of the notices (comma-separated). */
   NIHO_FINANCE_MAIL_TO: z.preprocess(splitList, z.array(z.string()).default([])),

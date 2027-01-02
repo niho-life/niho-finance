@@ -375,6 +375,7 @@ model Company {
   updatedAt                     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   chatSettings ChatSettings?
+  mailSenders  MailSender[]
   fiscalYears  FiscalYear[]
   cashPlan     CashPlan?
 
@@ -3954,6 +3955,7 @@ model DocumentMailSchedule {
   id            String                     @id @db.Uuid
   invoiceId     String?                    @map("invoice_id")
   receiptId     String?                    @map("receipt_id")
+  heldAt        DateTime?                  @map("held_at") @db.Timestamptz(6)
   scheduledAt   DateTime                   @map("scheduled_at") @db.Timestamptz(6)
   scheduledBy   String                     @map("scheduled_by")
   status        DocumentMailScheduleStatus @default(pending)
@@ -5086,4 +5088,30 @@ model InvoicePageReceiptRequest {
   page        InvoicePage @relation(fields: [invoiceId], references: [invoiceId], onDelete: Restrict)
 
   @@map("invoice_page_receipt_request")
+}
+
+model MailSender {
+  id             String    @id @db.Uuid
+  companyId      String    @map("company_id")
+  purpose        String
+  status         String
+  kind           String
+  host           String
+  port           Int
+  username       String
+  passwordCipher String    @map("password_cipher")
+  fromName       String    @map("from_name")
+  fromAddress    String    @map("from_address")
+  testTo         String?   @map("test_to")
+  testedAt       DateTime? @map("tested_at") @db.Timestamptz(6)
+  testResult     String?   @map("test_result")
+  authFailures   Int       @default(0) @map("auth_failures")
+  stoppedAt      DateTime? @map("stopped_at") @db.Timestamptz(6)
+  stopReason     String?   @map("stop_reason")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, purpose, status])
+  @@map("mail_sender")
 }

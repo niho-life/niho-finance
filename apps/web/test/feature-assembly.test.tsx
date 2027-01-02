@@ -73,6 +73,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   getDefaultExpenseApprover: () => null,
   getPreapprovalSettings: () => ({ threshold: null }),
   loadHandover: () => null,
+  mailSenderRows: () => [],
   getChatSettings: () => ({}),
   countActiveIntegrations: () => 1,
   loadReportSource: () => ({ wallets: [], entries: [], fiscalYears: [] }),

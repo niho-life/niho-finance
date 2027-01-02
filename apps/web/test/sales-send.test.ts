@@ -16,7 +16,8 @@ const fakes = vi.hoisted(() => ({
   finishInvoiceMail: vi.fn(),
   matchDocumentMailAttachments: vi.fn(),
   invoicePdfBytes: vi.fn(),
-  sendMail: vi.fn(),
+  sendMail: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  source: vi.fn(() => ({ mode: "smtp" })),
   startCustomerDelivery: vi.fn(),
   finishCustomerDelivery: vi.fn(),
   customerReplyTo: vi.fn(),
@@ -40,7 +41,10 @@ vi.mock("../app/(app)/invoices/_lib/issued-pdf", () => ({
   invoicePdfBytes: fakes.invoicePdfBytes,
 }));
 vi.mock("../lib/env", () => ({ appEnv: () => ({ NIHO_FINANCE_MAIL: "smtp" }) }));
-vi.mock("../lib/mail", () => ({ sendMail: fakes.sendMail }));
+vi.mock("../lib/mail/source", () => ({ mailSource: () => Promise.resolve(fakes.source()) }));
+vi.mock("../lib/mail", () => ({
+  sendMail: (message: unknown, _env: unknown, source: unknown) => fakes.sendMail(message, source),
+}));
 vi.mock("../lib/pdf/invoice", () => ({
   toInvoicePdfData: (detail: unknown) => detail,
   renderInvoicePdf: fakes.renderInvoicePdf,
@@ -59,6 +63,7 @@ const send = (id = "invoice-a") => deliverReviewedInvoiceMail(db, id, review, ma
 
 beforeEach(() => {
   vi.resetAllMocks();
+  fakes.source.mockClear();
   fakes.startCustomerDelivery.mockResolvedValue(review.key);
   fakes.finishCustomerDelivery.mockResolvedValue(undefined);
   fakes.customerReplyTo.mockResolvedValue("reply@example.test");
@@ -95,6 +100,7 @@ describe("売上の書類ごとの送付", () => {
         text: "お支払いの状況と領収書: " + url,
         attachments: [expect.objectContaining({ contentType: "application/pdf" })],
       }),
+      { mode: "smtp" },
     );
   });
 
@@ -121,7 +127,9 @@ describe("売上の書類ごとの送付", () => {
     expect(fakes.sendMail).not.toHaveBeenCalled();
     expect(await send()).toEqual({ status: "sent" });
     expect(fakes.ensureInvoicePageUrl).toHaveBeenCalledTimes(1);
-    expect(fakes.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: mail.text }));
+    expect(fakes.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: mail.text }), {
+      mode: "smtp",
+    });
   });
 
   it("stops before mail reservation and retries with the saved PDF and final URL", async () => {
@@ -161,7 +169,9 @@ describe("売上の書類ごとの送付", () => {
     expect(fakes.saveIssuedPdf.mock.invocationCallOrder[0]).toBeLessThan(
       fakes.sendMail.mock.invocationCallOrder[0]!,
     );
-    expect(fakes.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: url }));
+    expect(fakes.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: url }), {
+      mode: "smtp",
+    });
   });
 
   it("omits an empty reply address and stops before SMTP in a transaction", async () => {
@@ -182,6 +192,19 @@ describe("売上の書類ごとの送付", () => {
     expect(fakes.finishInvoiceMail).toHaveBeenCalledTimes(1);
   });
 
+  it("uses a single source when the sender changes after reservation", async () => {
+    fakes.source.mockReturnValueOnce({ mode: "smtp" });
+    fakes.startCustomerDelivery.mockImplementationOnce(() => {
+      fakes.source.mockReturnValueOnce({ mode: "log" });
+      return Promise.resolve(review.key);
+    });
+    expect(await send()).toEqual({ status: "sent" });
+    expect(fakes.source).toHaveBeenCalledTimes(1);
+    expect(fakes.sendMail).toHaveBeenCalledTimes(1);
+    expect(fakes.sendMail.mock.calls[0]?.[1]).toEqual({ mode: "smtp" });
+    fakes.source.mockReset();
+  });
+
   it("reserves before SMTP and uses the reviewed message and issued PDF", async () => {
     expect(await send()).toEqual({ status: "sent" });
     expect(fakes.reserveInvoiceMail).toHaveBeenCalledWith(
@@ -190,20 +213,24 @@ describe("売上の書類ごとの送付", () => {
       { ...review, attachmentIds: [], scheduleId: undefined },
       actor,
     );
-    expect(fakes.sendMail).toHaveBeenCalledWith({
-      ...mail,
-      trackDelivery: true,
-      prefixSubject: false,
-      replyTo: "reply@example.test",
-      headers: { "X-Delivery-Id": review.key },
-      attachments: [
-        {
-          filename: "発行した請求書.pdf",
-          content: Buffer.from([1, 2, 3]),
-          contentType: "application/pdf",
-        },
-      ],
-    });
+    expect(fakes.sendMail).toHaveBeenCalledWith(
+      {
+        ...mail,
+        purpose: "customer",
+        trackDelivery: true,
+        prefixSubject: false,
+        replyTo: "reply@example.test",
+        headers: { "X-Delivery-Id": review.key },
+        attachments: [
+          {
+            filename: "発行した請求書.pdf",
+            content: Buffer.from([1, 2, 3]),
+            contentType: "application/pdf",
+          },
+        ],
+      },
+      { mode: "smtp" },
+    );
     expect(fakes.reserveInvoiceMail.mock.invocationCallOrder[0]).toBeLessThan(
       fakes.sendMail.mock.invocationCallOrder[0]!,
     );

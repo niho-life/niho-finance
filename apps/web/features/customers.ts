@@ -1,5 +1,5 @@
 import { queueCustomerTasksDue } from "@niho-finance/db";
-import { appEnv } from "@/lib/env";
+import { mailSource } from "@/lib/mail";
 import type { Feature } from "./types";
 import { navigation, notifications } from "./destinations";
 
@@ -8,7 +8,8 @@ export const customers: Feature = {
   routes: ["customers"],
   notificationPaths: Object.values(notifications.customers),
   async notify(db, startedAt) {
-    if (appEnv().NIHO_FINANCE_MAIL === "smtp") await queueCustomerTasksDue(db, startedAt);
+    if ((await mailSource("internal", { db })).mode === "smtp")
+      await queueCustomerTasksDue(db, startedAt);
   },
   nav: {
     main: [{ ...entry, key: "customers", feature: "customers" }],

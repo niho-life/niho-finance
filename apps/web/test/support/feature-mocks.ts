@@ -60,6 +60,7 @@ vi.mock("@niho-finance/db", async (original) => ({
   getPrismaClient: () => ({}),
   getCompany: () => null,
   listFiscalYears: () => [],
+  mailSenderRows: () => [],
   getChatSettings: () => ({}),
   countActiveIntegrations: () => 0,
   countUsers: () => ({ active: 1 }),

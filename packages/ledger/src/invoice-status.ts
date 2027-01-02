@@ -6,6 +6,9 @@ export const INVOICE_DOC_TYPES = [
 ] as const;
 export type InvoiceDocType = (typeof INVOICE_DOC_TYPES)[number];
 
+/** 一度に確かめて送れる書類の数。 */
+export const SALE_SEND_LIMIT = 50;
+
 export function isSupplierDocument(
   type: InvoiceDocType,
 ): type is "purchase_order" | "payment_notice" {

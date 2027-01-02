@@ -29,6 +29,7 @@ import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
 import { InvitationUrl } from "@/components/settings/invitation-url";
 import { entrance, signInMethods } from "@/lib/sign-in/config";
+import { mailSource } from "@/lib/mail";
 import { appEnv } from "@/lib/env";
 
 import { STATUS } from "./status";
@@ -59,6 +60,7 @@ export default async function OnboardingManagementPage({
   const profile = profiles.find((row) => row.employeeId === staff?.id);
   const form = review?.profile;
   const env = appEnv();
+  const mailMode = (await mailSource("internal", { db: prisma })).mode === "log" ? "log" : "smtp";
   const gateway = entrance(signInMethods(env));
   const appUrl = env.NIHO_FINANCE_APP_URL ?? "";
   const filings = staff
@@ -116,7 +118,7 @@ export default async function OnboardingManagementPage({
               key={`${startRequest ? "request" : "staff"}-${selected ?? ""}`}
               initialId={available.some(({ id }) => id === selected) ? selected : undefined}
               startRequest={startRequest}
-              mailMode={env.NIHO_FINANCE_MAIL}
+              mailMode={mailMode}
               appUrl={appUrl}
               entrance={gateway}
               employees={available.map(({ id, name, kind, hiredOn }) => ({
@@ -143,10 +145,9 @@ export default async function OnboardingManagementPage({
               {review.kind === "officer" ? "就任日" : "入社日"} {displayDate(review.hiredOn)} ·{" "}
               {STATUS[review.status]}
             </p>
-            {env.NIHO_FINANCE_MAIL === "log" &&
-              ["requested", "draft", "returned"].includes(review.status) && (
-                <InvitationUrl name={review.name} appUrl={appUrl} entrance={gateway} />
-              )}
+            {mailMode === "log" && ["requested", "draft", "returned"].includes(review.status) && (
+              <InvitationUrl name={review.name} appUrl={appUrl} entrance={gateway} />
+            )}
             {form ? (
               <>
                 <dl className="grid gap-3 border-y border-border py-3 text-sm sm:grid-cols-3">

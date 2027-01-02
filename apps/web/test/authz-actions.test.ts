@@ -233,6 +233,17 @@ describe("経理 (accountant)", () => {
       ).toBe(403);
     for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
   });
+  it("refuses mail settings actions and page", async () => {
+    const { default: MailPage } = await import("@/app/(app)/settings/mail/page");
+    const { testMailAction, changeMailAction } = await import("@/app/(app)/settings/mail/actions");
+    await expect(MailPage()).rejects.toThrow("Redirected to /forbidden?reason=owner_only");
+    for (const result of [
+      await testMailAction(new FormData()),
+      await changeMailAction("activate", "customer", "id"),
+    ])
+      expect(result).toMatchObject({ ok: false, error: OWNER_ONLY_MESSAGE });
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
   it("refuses both chat settings actions and the settings page", async () => {
     const { default: ChatPage } = await import("@/app/(app)/settings/chat/page");
     await expect(ChatPage()).rejects.toThrow("Redirected to /forbidden?reason=owner_only");

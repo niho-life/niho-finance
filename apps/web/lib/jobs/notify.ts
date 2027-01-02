@@ -8,7 +8,7 @@ import {
 } from "@niho-finance/db";
 import { chatFetch } from "./chat-fetch";
 import { appEnv } from "../env";
-import { sendMail } from "../mail";
+import { sendMail, mailSource } from "../mail";
 import type { JobContext, JobSummary } from "./run";
 
 type Delivery = NonNullable<Awaited<ReturnType<typeof claimNotificationDelivery>>>;
@@ -121,6 +121,8 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
   for (const feature of features) await feature.notify?.(prisma, startedAt);
   const counts = { sent: 0, retry: 0, uncertain: 0, skipped: 0 };
   for (let batch = 0; batch < 20; batch += 1) {
+    const source = await mailSource("internal", { db: prisma });
+    if (source.mode === "stopped") break;
     const delivery = await claimNotificationDelivery(prisma, startedAt);
     if (!delivery) break;
     const recipient = await prisma.user.findFirst({
@@ -177,7 +179,11 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
             }
           : undefined,
       );
-      const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });
+      const result = await sendMail(
+        { ...message, to: [recipient.email], trackDelivery: true },
+        undefined,
+        source,
+      );
       outcome = result.ok
         ? "sent"
         : result.deliveryFailure === "smtp_unknown"

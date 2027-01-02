@@ -13,6 +13,7 @@ import { db, loadCompanyFeatures } from "@/lib/data";
 import { registerFirstOwnerAction } from "./actions";
 import { UsersTable } from "./users-table";
 import { entrance, signInMethods } from "@/lib/sign-in/config";
+import { mailSource } from "@/lib/mail";
 import { appEnv } from "@/lib/env";
 
 export const metadata: Metadata = { title: "利用者" };
@@ -92,7 +93,7 @@ export default async function UsersPage() {
       currentEmail={user.email}
       canEdit={isOwner}
       entrance={entrance(signInMethods(appEnv()))}
-      mailMode={appEnv().NIHO_FINANCE_MAIL}
+      mailMode={(await mailSource("internal", { db: prisma })).mode === "log" ? "log" : "smtp"}
       appUrl={appEnv().NIHO_FINANCE_APP_URL ?? ""}
     />
   );

@@ -58,6 +58,7 @@ export function checkEntrances(
       "会社情報",
       ...(feature === "expenses" ? ["経費の種類", "従業員"] : []),
       "利用者",
+      "送信メール",
       "チャットへの通知",
       "外部連携",
       "監査ログ",

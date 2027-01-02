@@ -1,12 +1,12 @@
 import { DEFAULT_BRAND_NAME } from "@niho-finance/db";
 import { appEnv } from "../env";
-import { sendMail } from "../mail";
+import { sendMail, mailRecipients } from "../mail";
 import type { JobContext, JobSummary } from "./run";
 
 /*
  * mail-check (manual: `scripts/run-job.sh mail-check`; docs/ops/secrets.md §3): sends one short
  * mail through the same route as the deadline notices, to confirm that they arrive (after the SMTP
- * app password is issued or rotated). Nothing is read from or written to the database.
+ * app password is issued or rotated).
  */
 
 const JAPAN_TIME = new Intl.DateTimeFormat("sv-SE", {
@@ -33,7 +33,9 @@ export function mailCheckText(context: { sentAt: Date; gitSha?: string; appUrl?:
 
 export async function mailCheckJob({ startedAt }: JobContext): Promise<JobSummary> {
   const env = appEnv();
+  const to = await mailRecipients(env);
   const result = await sendMail({
+    to,
     subject: "送信の確認",
     text: mailCheckText({
       sentAt: startedAt,
@@ -44,7 +46,7 @@ export async function mailCheckJob({ startedAt }: JobContext): Promise<JobSummar
   if (!result.ok) throw new Error(result.error);
   return {
     transport: result.transport,
-    recipients: env.NIHO_FINANCE_MAIL_TO.length,
+    recipients: to.length,
     accepted: result.messageId !== null || result.transport === "log",
   };
 }

@@ -207,6 +207,7 @@ export const BACKUP_TABLES = [
   { table: "employee_onboarding", model: "EmployeeOnboarding" },
   { table: "employee_onboarding_attachment", model: "EmployeeOnboardingAttachment" },
   { table: "notification", model: "Notification" },
+  { table: "mail_sender", model: "MailSender" },
   { table: "chat_settings", model: "ChatSettings" },
   { table: "chat_event", model: "ChatEvent" },
   { table: "chat_attempt", model: "ChatAttempt" },
@@ -508,6 +509,16 @@ export function readSnapshotTables(
             );
           }
           data[column.field] = fromBackupValue(spec.table, column, value);
+        }
+        if (spec.table === "mail_sender") {
+          if (data.status === "active") {
+            data.stoppedAt = new Date();
+            data.stopReason = "restored";
+          } else {
+            data.testResult = null;
+            data.testedAt = null;
+            data.testTo = null;
+          }
         }
         if (spec.table === "chat_settings") {
           data.candidate = null;

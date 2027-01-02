@@ -13,6 +13,7 @@ const MESSAGE = "個人情報の暗号化設定または保存内容を確認し
 type PersonalDataField =
   | "invoice_page_url"
   | "webhook_secret"
+  | "mail_sender"
   | "chat_destination"
   | "audit_log_export"
   | "employee_address"

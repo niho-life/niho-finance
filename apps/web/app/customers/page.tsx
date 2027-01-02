@@ -1,4 +1,4 @@
-import { appEnv } from "@/lib/env";
+import { mailSource } from "@/lib/mail";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { CustomerEditor } from "./customer-editor";
 import { MorningMail } from "./morning-mail";
@@ -20,7 +20,7 @@ export default async function TasksPage({ searchParams }: Query) {
   const limit = Math.max(50, pageNumber(query.limit));
   const groups = await listCustomerTasks(prisma, assigneeId || undefined, context.today);
   const mail =
-    appEnv().NIHO_FINANCE_MAIL === "smtp"
+    (await mailSource("internal", { db: prisma })).mode === "smtp"
       ? await prisma.user.findUniqueOrThrow({
           where: { id: context.userId },
           select: { customerMail: true },

@@ -733,7 +733,9 @@ export default async function InvoiceDetailPage({
               : scheduled
                 ? schedule?.status === "processing"
                   ? "送付処理中"
-                  : "送付予約"
+                  : schedule?.heldAt
+                    ? "送付予約（確認待ち）"
+                    : "送付予約"
                 : detail.sentAt
                   ? `送付済み ${formatDateTime(detail.sentAt)} · ${detail.sentTo || "記録なし"}`
                   : "未送付"}

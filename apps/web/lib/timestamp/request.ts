@@ -9,7 +9,7 @@ import {
 } from "@niho-finance/db";
 import { extensionForMime } from "@niho-finance/ledger";
 import { logEvent } from "@/lib/log";
-import { sendMail } from "@/lib/mail";
+import { mailSource, sendMail } from "@/lib/mail";
 import { getDocumentStorage } from "@niho-finance/storage";
 import { sha256Hex } from "@niho-finance/storage/save";
 import type { DocumentStorage } from "@niho-finance/storage/types";
@@ -92,6 +92,8 @@ export async function requestTimestamp(
 /** The job: every waiting photo, oldest first, while the month's allowance lasts. */
 export async function requestWaitingTimestamps(prisma: PrismaClient, sending: TimestampSending) {
   const counts = { sent: 0, failed: 0 };
+  // A stopped sender would use up every photo's attempts, so the photos wait for it instead.
+  if ((await mailSource("internal", { db: prisma })).mode === "stopped") return counts;
   for (const file of await listTimestampWaiting(prisma, sending.config.from)) {
     try {
       const outcome = await requestTimestamp(prisma, file.documentId, sending);

@@ -4,6 +4,7 @@ import {
   loadActionCenter,
   type todayInJapan,
 } from "@niho-finance/db";
+import { mailSources } from "./mail/source";
 import { cache } from "react";
 import { currentUser, payrollVisibility } from "./authz";
 import { timestampConfig } from "./timestamp/config";
@@ -34,5 +35,7 @@ export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) 
         }
       : {}),
     timestamp: timestampConfig(),
+    ...(user.state === "registered" &&
+      (owner || user.role === "accountant") && { mailStatus: (await mailSources(prisma)).status }),
   });
 });

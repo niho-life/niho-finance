@@ -326,8 +326,7 @@ export function MailButton({
               toast(
                 (sent.recorded
                   ? `${model.name} を ${sent.to.join(", ")} にメールで送付しました`
-                  : "開発用の設定（NIHO_FINANCE_MAIL=log）のため、メールは送らずにログに出しました。送付の記録はしていません") +
-                  notice,
+                  : "メールは送っていません。設定の「送信メール」を確認してください") + notice,
               );
               router.refresh();
             },

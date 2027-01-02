@@ -67,8 +67,8 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 | `NIHO_FINANCE_SERVICE` | `web` | `jobs` | `jobs` のときだけ `/api/jobs/*` が動く（画面側では 404） |
 | `NIHO_FINANCE_IAP_AUDIENCE` | `/projects/<番号>/locations/<リージョン>/services/niho-finance` | — | IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）の audience。`scripts/deploy.sh` が組み立てる |
 | `DATABASE_URL` | Secret | Secret | `niho_finance_app` ロール |
-| `NIHO_FINANCE_MAIL` | `smtp` | `smtp` | `log`（ローカル。送らずにログに出す）/ `smtp` |
-| `NIHO_FINANCE_MAIL_FROM` / `_TO` | ○ | ○ | 送信元と通知の宛先（カンマ区切り） |
+| `NIHO_FINANCE_MAIL` | `smtp` | `smtp` | `smtp` は、設定 › 送信メール に登録が無い間、下の SMTP の値で送る。登録があればそちらを使い、止まっても下の値には戻さない。`log`（ローカル）は、登録があっても送らずにログに出す。空なら、登録した送信メールだけで送る（[04 §8.2](../design/04-integrations.md)） |
+| `NIHO_FINANCE_MAIL_FROM` / `_TO` | ○ | ○ | 送信元と、期限の知らせの宛先（カンマ区切り）。宛先が空なら、有効な管理者の全員 |
 | `NIHO_FINANCE_SMTP_HOST` / `_PORT` / `_USER` | ○ | ○ | 既定 `smtp.gmail.com` / `465` |
 | `NIHO_FINANCE_SMTP_PASSWORD` | Secret | Secret | アプリパスワード |
 | `NIHO_FINANCE_BACKUP_BUCKET` | ○ | ○ | 日次エクスポートと受け渡しパッケージ（`packages/`）の書き先（ローカルは `NIHO_FINANCE_BACKUP_DIR`）。画面は受け渡しパッケージの署名付き URL を作るのに読む |

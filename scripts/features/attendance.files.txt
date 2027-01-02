@@ -91,6 +91,10 @@ apps/web/app/(app)/settings/integrations/integration-fields.tsx
 apps/web/app/(app)/settings/integrations/integration-list.tsx
 apps/web/app/(app)/settings/integrations/page.tsx
 apps/web/app/(app)/settings/integrations/scopes.ts
+apps/web/app/(app)/settings/mail/actions.ts
+apps/web/app/(app)/settings/mail/mail-form.tsx
+apps/web/app/(app)/settings/mail/page.tsx
+apps/web/app/(app)/settings/mail/settings.ts
 apps/web/app/(app)/settings/own/actions.ts
 apps/web/app/(app)/settings/own/page.tsx
 apps/web/app/(app)/settings/own/retry.tsx
@@ -223,6 +227,7 @@ apps/web/lib/jobs/auth.ts
 apps/web/lib/jobs/backup-export.ts
 apps/web/lib/jobs/chat-fetch.ts
 apps/web/lib/jobs/integration-responses.ts
+apps/web/lib/jobs/mail-check.ts
 apps/web/lib/jobs/notify.test.ts
 apps/web/lib/jobs/notify.ts
 apps/web/lib/jobs/run.ts
@@ -234,8 +239,10 @@ apps/web/lib/jobs/tick.ts
 apps/web/lib/jobs/webhook-transport.ts
 apps/web/lib/jobs/webhooks.ts
 apps/web/lib/log.ts
+apps/web/lib/mail/failure.ts
 apps/web/lib/mail/index.ts
 apps/web/lib/mail/smtp.ts
+apps/web/lib/mail/source.ts
 apps/web/lib/mail/types.ts
 apps/web/lib/navigation-routes.ts
 apps/web/lib/own/access.ts
@@ -264,6 +271,7 @@ apps/web/lib/pdf/fonts/subset.py
 apps/web/lib/pdf/render.ts
 apps/web/lib/pdf/styles.ts
 apps/web/lib/pdf/table.tsx
+apps/web/lib/public-address.ts
 apps/web/lib/pwa/resume.ts
 apps/web/lib/sales-query.ts
 apps/web/lib/self-service.ts
@@ -316,6 +324,8 @@ apps/web/test/fixtures/document-csv/three-documents.shift-jis.csv
 apps/web/test/form-values.test.ts
 apps/web/test/format.test.ts
 apps/web/test/info-button.test.tsx
+apps/web/test/mail-settings.test.tsx
+apps/web/test/mail-tls.test.ts
 apps/web/test/mail.test.ts
 apps/web/test/notification-links.test.ts
 apps/web/test/offline-page.test.ts
@@ -544,6 +554,7 @@ packages/db/prisma/migrations/20270103080000_654_customer_mail_delivery/migratio
 packages/db/prisma/migrations/20270103090000_645_contracts/migration.sql
 packages/db/prisma/migrations/20270103110000_658_invoice_page/migration.sql
 packages/db/prisma/migrations/20270103120000_656_invoice_items/migration.sql
+packages/db/prisma/migrations/20270103140000_715_mail_sender/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts
@@ -590,6 +601,7 @@ packages/db/src/expense-report-history.ts
 packages/db/src/export-log.ts
 packages/db/src/external-references.ts
 packages/db/src/features/attendance.ts
+packages/db/src/features/delivery-actions.ts
 packages/db/src/features/external-api.ts
 packages/db/src/features/index.ts
 packages/db/src/features/types.ts
@@ -600,6 +612,7 @@ packages/db/src/integrations.ts
 packages/db/src/invoice-types.ts
 packages/db/src/journal-types.ts
 packages/db/src/leave-requests.ts
+packages/db/src/mail-senders.ts
 packages/db/src/notifications.ts
 packages/db/src/opening-preview.ts
 packages/db/src/order-documents.ts
@@ -653,6 +666,7 @@ packages/db/test/expense-approver.db.test.ts
 packages/db/test/expense-approver.test.ts
 packages/db/test/food-tax-migration.db.test.ts
 packages/db/test/integrations.db.test.ts
+packages/db/test/mail-senders.db.test.ts
 packages/db/test/notifications.db.test.ts
 packages/db/test/paid-leave.test.ts
 packages/db/test/payroll-privacy.test.ts

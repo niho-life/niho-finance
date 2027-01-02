@@ -130,6 +130,7 @@ export async function scheduleDocumentMail(
       if (!files) throw new SettingsError("添付が変わりました。送付内容を確認し直してください");
       const data = {
         scheduledAt: timestamp,
+        heldAt: null,
         scheduledBy: options.actor,
         pdfDocumentId: review.pdfDocumentId,
         mail: toAuditJson(mail),
@@ -153,7 +154,7 @@ export async function scheduleDocumentMail(
         before: active
           ? { scheduledAt: active.scheduledAt, scheduledBy: active.scheduledBy }
           : null,
-        after: { scheduledAt: timestamp, scheduledBy: options.actor },
+        after: { scheduledAt: timestamp, heldAt: null, scheduledBy: options.actor },
       });
     }
   });
@@ -183,11 +184,31 @@ export async function cancelDocumentMailSchedule(
   });
 }
 
+export async function holdScheduledDocumentMail(db: Db, now: Date, options: ActorOptions) {
+  return runInTransaction(db, async (tx) => {
+    const held = await tx.documentMailSchedule.updateManyAndReturn({
+      where: { status: "pending", scheduledAt: { lte: now }, heldAt: null },
+      data: { heldAt: now },
+      select: { id: true, invoiceId: true, receiptId: true },
+    });
+    for (const row of held) {
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        entity: row.invoiceId ? "invoice" : "receipt",
+        entityId: row.invoiceId ?? row.receiptId!,
+        action: "document.mail.hold",
+        after: { schedule: row.id, heldAt: now },
+      });
+    }
+    return held.length;
+  });
+}
+
 export async function claimScheduledDocumentMail(db: Db, now: Date, jobStartedAt = now) {
   return runInTransaction(db, async (tx) => {
     const claimed = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "document_mail_schedule"
-      WHERE "status" = 'pending' AND "scheduled_at" <= ${now}
+      WHERE "status" = 'pending' AND "held_at" IS NULL AND "scheduled_at" <= ${now}
       AND ("started_at" IS NULL OR "started_at" < ${jobStartedAt})
       ORDER BY "scheduled_at", "id" LIMIT 1 FOR UPDATE SKIP LOCKED
     `;
@@ -208,13 +229,18 @@ export async function finishScheduledDocumentMail(
 ) {
   return runInTransaction(db, async (tx) => {
     const at = new Date();
-    const status = result.sent ? "sent" : result.failure === "card_link" ? "pending" : "failed";
+    const status = result.sent
+      ? "sent"
+      : result.failure === "card_link" || result.failure === "mail_sender"
+        ? "pending"
+        : "failed";
     const failure = result.failure ?? null;
     const updated = await tx.documentMailSchedule.updateMany({
       where: { id: row.id, status: "processing" },
       data: { status, finishedAt: status === "pending" ? null : at, failure },
     });
-    if (!result.sent) await queueChatEvent(tx, "failure", "mail:" + row.id);
+    if (!result.sent && failure !== "mail_sender")
+      await queueChatEvent(tx, "failure", "mail:" + row.id);
     if (!updated.count) return;
     await appendAuditLog(tx, {
       actor: options.actor,
@@ -230,15 +256,21 @@ export async function closeStalledDocumentMail(db: Db, now: Date, options: Actor
   const stalled = await db.documentMailSchedule.findMany({
     where: { status: "processing", startedAt: { lt: new Date(now.getTime() - STALLED) } },
     include: {
-      invoice: { select: { mailAttemptKey: true, mailAttemptStatus: true } },
-      receipt: { select: { delivery: { select: { attemptKey: true, status: true } } } },
+      invoice: { select: { mailAttemptKey: true, mailAttemptStatus: true, sentAt: true } },
+      receipt: {
+        select: { delivery: { select: { attemptKey: true, status: true, sentAt: true } } },
+      },
     },
     take: 100,
   });
   for (const row of stalled) {
     const sent =
-      (row.invoice?.mailAttemptKey === row.id && row.invoice.mailAttemptStatus === "succeeded") ||
-      (row.receipt?.delivery?.attemptKey === row.id && row.receipt.delivery.status === "succeeded");
+      ((row.invoice?.mailAttemptKey === row.id ||
+        (row.failure === "mail_sender" && Boolean(row.invoice?.sentAt))) &&
+        row.invoice?.mailAttemptStatus === "succeeded") ||
+      ((row.receipt?.delivery?.attemptKey === row.id ||
+        (row.failure === "mail_sender" && Boolean(row.receipt?.delivery?.sentAt))) &&
+        row.receipt?.delivery?.status === "succeeded");
     await finishScheduledDocumentMail(
       db,
       row,
@@ -252,13 +284,14 @@ export async function closeStalledDocumentMail(db: Db, now: Date, options: Actor
 export async function documentMailScheduleSummary(db: Db, target: DocumentMailTarget) {
   const row = await db.documentMailSchedule.findFirst({
     where: target,
-    select: { id: true, status: true, scheduledAt: true, failure: true },
+    select: { id: true, status: true, scheduledAt: true, heldAt: true, failure: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   if (!row || row.status === "sent" || row.status === "canceled") return null;
   return {
     id: row.id,
     scheduledAt: row.scheduledAt,
+    heldAt: row.heldAt,
     status: row.status,
     pageFailure: row.failure === "invoice_page",
   };
