@@ -70,7 +70,7 @@ export async function lockProfitWrite(
   if (dealId.length) {
     const deals = await tx.$queryRaw<
       { id: string }[]
-    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id IN (${Prisma.join([dealId].flat())}) AND d.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY d.id FOR SHARE OF c FOR UPDATE OF d`;
+    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id IN (${Prisma.join([dealId].flat())}) AND d.deleted_at IS NULL AND c.deleted_at IS NULL AND c.erased_at IS NULL ORDER BY d.id FOR SHARE OF c FOR UPDATE OF d`;
     if (!deals.length && carry === "claim") return null;
     if (!deals.length) throw new SettingsError("案件が見つかりません");
   }

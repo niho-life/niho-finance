@@ -9,7 +9,7 @@ import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { useToast } from "@/components/ui/toast";
 import type { ActionResult } from "@/lib/action-types";
 import type { Context, Handler, Stage } from "./data";
-import { day, handlerName } from "./view";
+import { day, handlerName, MENU_ITEM } from "./view";
 
 export function Revision({ row }: { row: { id: string; revision: number } }) {
   return (
@@ -201,8 +201,13 @@ export function Remove({
   const { pending, track, status } = useRowStatus();
   return (
     <>
-      <Button size="sm" variant="ghost" className="min-h-11" onClick={() => setOpen(true)}>
-        削除
+      <Button
+        size={name === "顧客" ? "md" : "sm"}
+        variant="ghost"
+        className={name === "顧客" ? MENU_ITEM : "min-h-11"}
+        onClick={() => setOpen(true)}
+      >
+        {name === "顧客" ? "顧客を削除" : "削除"}
       </Button>
       <ConfirmDialog
         open={open}

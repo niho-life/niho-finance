@@ -545,12 +545,16 @@ export function ProfitDetail(props: Props) {
               key={o.id}
               title={
                 <>
-                  <Link
-                    className="font-bold inline-flex min-h-11 items-center"
-                    href={"/customers/orders/" + o.id}
-                  >
-                    {o.title}
-                  </Link>
+                  {deal.customer.erased ? (
+                    <span className="font-bold">{o.title}</span>
+                  ) : (
+                    <Link
+                      className="font-bold inline-flex min-h-11 items-center"
+                      href={"/customers/orders/" + o.id}
+                    >
+                      {o.title}
+                    </Link>
+                  )}
                   <Meta
                     items={[
                       formatDate(day(o.orderedOn)),

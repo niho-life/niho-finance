@@ -4,6 +4,7 @@ import type { ActorOptions } from "./actor-types";
 import { appendAuditLogs, type AuditEntry, type Db } from "./audit";
 import {
   active,
+  visibleCustomer,
   customerActor,
   customerAuditFields,
   customerSearchText,
@@ -27,7 +28,7 @@ export type ImportChoice = "append" | "separate" | "skip";
 type Choices = Record<number, ImportChoice>;
 type Relation = "新規" | "一致" | "要確認" | "変更なし" | "取り込めない";
 type Identity = Pick<Customer, "phone" | "mobile" | "email">;
-function keys(value: Identity) {
+export function keys(value: Identity) {
   return [value.phone, value.mobile]
     .flatMap((phone) => (phone ? ["電話:" + normalizeCustomerText(phone, true)] : []))
     .concat(value.email ? ["メール:" + normalizeCustomerText(value.email)] : []);
@@ -286,7 +287,7 @@ async function plan(db: Db, input: ImportInput) {
   const { columns, hasName, rows } = readCustomerImport(input, handlers, now);
   const customers = hasName
     ? await db.customer.findMany({
-        where: active,
+        where: visibleCustomer,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         include: {
           contacts: { where: active, orderBy: { id: "asc" } },
@@ -450,7 +451,7 @@ export async function importCustomers(
   return runInTransaction(db, async (tx) => {
     const user = await customerActor(tx, options);
     await lockSettings(tx, "customerImport");
-    await tx.$queryRaw`SELECT id FROM customer WHERE deleted_at IS NULL ORDER BY id FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM customer WHERE deleted_at IS NULL AND erased_at IS NULL ORDER BY id FOR UPDATE`;
     const { token, choices = {}, ...table } = input;
     const { result, rows, decisions, now } = await plan(tx, table);
     if (token !== result.token)
@@ -525,6 +526,8 @@ async function undoPlan(db: Db, id: string) {
         select: { id: true, revision: true, importId: true, contactId: true, deletedAt: true },
       },
       fills: { where: { importId: id } },
+      mergeInto: { where: { undoneAt: null }, select: { id: true } },
+      mergeFrom: { where: { undoneAt: null }, select: { id: true } },
       _count: { select: { tasks: { where: active }, deals: { where: active } } },
     },
   });
@@ -532,6 +535,10 @@ async function undoPlan(db: Db, id: string) {
     kept: typeof customers = [],
     appended: typeof customers = [];
   for (const customer of customers) {
+    if (customer.erasedAt || customer.mergeInto.length || customer.mergeFrom.length) {
+      kept.push(customer);
+      continue;
+    }
     if (customer.importId !== id) {
       appended.push(customer);
       continue;

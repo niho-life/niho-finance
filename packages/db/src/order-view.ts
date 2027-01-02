@@ -8,6 +8,7 @@ import {
   type SalesTaxCategoryCode,
 } from "@niho-finance/ledger";
 import { orderRecords, orderLines } from "./order-documents";
+import { visibleCustomer } from "./customers";
 import { customerPartnerId } from "./deal-profit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { loadTaxRules } from "./tax-rules";
@@ -46,7 +47,7 @@ export async function listOrders(
       deal: {
         deletedAt: null,
         assigneeId: filter.assigneeId || undefined,
-        customer: { deletedAt: null },
+        customer: visibleCustomer,
       },
       ...(q && {
         OR: [
@@ -66,6 +67,7 @@ export async function listOrders(
             select: {
               id: true,
               name: true,
+              erasedAt: true,
               partner: {
                 select: {
                   id: true,

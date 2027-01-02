@@ -14,6 +14,7 @@ import type { JobContext, JobSummary } from "./run";
 type Delivery = NonNullable<Awaited<ReturnType<typeof claimNotificationDelivery>>>;
 
 const SUBJECTS: Record<Delivery["kind"], string> = {
+  customer_tasks_due: "今日の予定",
   user_invited: "利用者の登録",
   onboarding_requested: "入社の入力依頼",
   onboarding_returned: "差し戻された入社の入力",
@@ -54,6 +55,7 @@ function notificationTarget(
   if (kind.startsWith("attendance_correction_"))
     return single ? attendance.correction : attendance.attendance;
   if (kind === "onboarding_requested" || kind === "onboarding_returned") return payroll.onboarding;
+  if (kind === "customer_tasks_due") return notifications.customers.tasks;
   if (kind === "user_invited") return common.home;
   if (paymentRequest) return single ? expenses.payment : expenses.expenses;
   if (kind.startsWith("preapproval_") && single) return expenses.preapproval;
@@ -87,6 +89,8 @@ export function notificationMessage(
     enabled ? target.replace("[id]", encodeURIComponent(single ?? "")) : common.home,
     appUrl,
   );
+  if (kind === "customer_tasks_due")
+    return { subject: SUBJECTS[kind] + " " + details[0], text: url.href };
   return {
     subject: `${SUBJECTS[kind]}が ${count} 件あります`,
     text: onboarding

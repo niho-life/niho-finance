@@ -68,3 +68,18 @@ it("勤怠修正の通知から申請と一覧を開く", () => {
     );
   }
 });
+
+it("朝のメールは件数を件名にだけ入れる", () => {
+  const message = notificationMessage(
+    "customer_tasks_due",
+    [null],
+    "https://fictional.example",
+    false,
+    ["3 件（期限超過 1 件）"],
+  );
+  expect(message.subject).toBe("今日の予定 3 件（期限超過 1 件）");
+  expect(message.text).toBe(
+    "https://fictional.example" +
+      (features.some((f) => f.routes?.includes("customers")) ? "/customers" : "/me"),
+  );
+});

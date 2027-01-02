@@ -230,6 +230,17 @@ export interface Feature {
     tx: Tx,
     change: { before: EmployeeDates | null; after: EmployeeDates; actor: string },
   ): Promise<void>;
+  customerEraseCounts?(
+    db: Db,
+    input: { dealIds: string[] },
+  ): Promise<{
+    orders?: number;
+    items?: number;
+    hours?: number;
+    documents?: number;
+    entries?: number;
+  }>;
+  onCustomerErase?(tx: Tx, input: { dealIds: string[] }): Promise<void>;
   onDealRestore?(
     tx: Tx,
     change: { dealId?: string; customerId?: string; actor: string; userId: string },

@@ -37,6 +37,7 @@ const customerSelect = {
   select: {
     id: true,
     name: true,
+    erasedAt: true,
     partner: {
       select: { id: true, isActive: true, mergedInto: { select: { id: true, isActive: true } } },
     },
@@ -651,7 +652,7 @@ export function calculateProfit(
     return {
       id: d.id,
       title: d.title,
-      customer: { id: d.customer.id, name: d.customer.name },
+      customer: { id: d.customer.id, name: d.customer.name, erased: !!d.customer.erasedAt },
       stage: d.stage.name,
       stageId: d.stageId,
       stageKind: d.stage.kind,
@@ -779,7 +780,7 @@ export function getDealProfit(db: Db, id: string) {
       select: { dueOn: true, content: true },
     });
     const others = data.deals
-      .filter((d) => d.id !== id)
+      .filter((d) => d.id !== id && !d.customer.erasedAt)
       .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
     const records = await orderRecords(
       tx,
