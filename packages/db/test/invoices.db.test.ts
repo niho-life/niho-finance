@@ -4,7 +4,12 @@ import {
   buildConsumptionTaxSummary,
   resolveReportPeriod,
 } from "@niho-finance/reports";
-import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
+import {
+  LedgerValidationError,
+  RECEIPT_STAMP_HELP,
+  RECEIPT_STAMP_NOTE,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import type { Company, FiscalYear, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
@@ -15,6 +20,7 @@ import {
   refundInvoiceAdvance,
   decidePartnerDuplicate,
   getInvoiceReceipts,
+  getReceiptPdfData,
   cancelInvoicePayment,
   createInvoiceDraft,
   saveDocumentPreset,
@@ -3205,9 +3211,23 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         { ...options, today: date },
       );
       expect(receipt.amount).toBe(770000n);
-      expect((await getInvoiceReceipts(prisma, target.id, { today: date }))?.defaults.amount).toBe(
-        770000n,
-      );
+      expect(
+        (await getInvoiceReceipts(prisma, target.id, { today: date }))?.defaults,
+      ).toMatchObject({ amount: 770000n, stampHelp: RECEIPT_STAMP_HELP });
+      const pdf = (id: string) => getReceiptPdfData(prisma, id);
+      expect(await pdf(target.id)).toMatchObject({ rates: [], stampNote: RECEIPT_STAMP_NOTE });
+      const receiptOf = async (amount: string) => {
+        const advance = await paid(amount);
+        await issueReceipt(
+          prisma,
+          advance.id,
+          { issueDate: date, proviso: "", note: "", recipientName: "" },
+          { ...options, today: date },
+        );
+        return (await pdf(advance.id))?.stampNote;
+      };
+      expect(await receiptOf("50000")).toBe(RECEIPT_STAMP_NOTE);
+      expect(await receiptOf("49999")).toBeNull();
     });
     it("splits and combines advances, including full payment", async () => {
       const a = await paid(),

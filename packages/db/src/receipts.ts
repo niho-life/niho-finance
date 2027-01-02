@@ -166,6 +166,10 @@ function receiptProviso(invoice: Invoice) {
 function receiptRates(invoice: Invoice) {
   return receiptAmount(invoice) === invoice.total ? storedRates(invoice) : [];
 }
+/** Without the tax per rate the 収入印紙 is judged on the whole amount (18 §15.1). */
+function stampNote(rates: InvoiceRateRow[], amount: Money): string | null {
+  return receiptStampNote(rates.length ? rates : [{ amountExclusive: amount }]);
+}
 function lastPaidOn(invoice: Pick<Invoice, "payments">): CalendarDate | null {
   return paymentsInForce(invoice).reduce<CalendarDate | null>(
     (latest, payment) => (latest === null || payment.paidOn > latest ? payment.paidOn : latest),
@@ -581,7 +585,10 @@ export async function getInvoiceReceipts(
       amount: receiptAmount(invoice),
       recipientName: recipient?.name ?? "",
       recipientContactName: recipient?.contactName ?? null,
-      stampHelp: receiptStampNote(receiptRates(invoice)) === null ? null : RECEIPT_STAMP_HELP,
+      stampHelp:
+        stampNote(receiptRates(invoice), receiptAmount(invoice)) === null
+          ? null
+          : RECEIPT_STAMP_HELP,
     },
   };
 }
@@ -665,7 +672,7 @@ function receiptPdfData(
     rates,
     amountExclusive,
     taxTotal,
-    stampNote: receiptStampNote(rates),
+    stampNote: stampNote(rates, row.amount),
   };
 }
 
