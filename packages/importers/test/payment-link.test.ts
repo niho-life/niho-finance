@@ -61,11 +61,6 @@ describe("Stripe balance transaction sources", () => {
         new Stripe.errors.StripePermissionError({ type: "invalid_request_error" }),
       )
       .mockResolvedValue(page as Awaited<ReturnType<Stripe["balanceTransactions"]["list"]>>);
-    const retrieveRefund = vi
-      .spyOn(Stripe.resources.Refunds.prototype, "retrieve")
-      .mockResolvedValue({ id: refund, charge } as Awaited<
-        ReturnType<Stripe["refunds"]["retrieve"]>
-      >);
     try {
       const source = createStripeBalanceTransactionSource({
         apiKey: "fake-read",
@@ -73,14 +68,12 @@ describe("Stripe balance transaction sources", () => {
       });
       const result = await source.list({ limit: 10 });
       expect(result.data).toEqual([
-        { ...transaction(refund), chargeId: charge },
+        transaction(refund),
         { ...transaction(dispute, "dispute"), disputeId: dispute },
       ]);
       expect(list).toHaveBeenLastCalledWith({ limit: 10 });
-      expect(retrieveRefund).toHaveBeenCalledWith(refund);
     } finally {
       list.mockRestore();
-      retrieveRefund.mockRestore();
     }
   });
 });

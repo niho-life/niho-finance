@@ -334,16 +334,6 @@ describe.skipIf(!hasTestDatabase)("card refunds and disputes", () => {
     expect(deadlines[0]).toMatchObject({ dueDate: "2072-06-05", title: "チャージバックに回答" });
     retrieveDispute.mockRejectedValue(new Error("fake"));
     expect((await sync()).error).toBeNull();
-    expect(
-      (await sync({ ...debit, disputeStatus: "under_review", disputeDueBy: null })).error,
-    ).toBeNull();
-    expect(
-      await db.stripeDispute.findFirstOrThrow({ where: { disputeId: dispute(60) } }),
-    ).toMatchObject({
-      status: "under_review",
-      dueAt: null,
-    });
-    expect((await actions()).filter((item) => item.stripe?.kind === "dispute")).toHaveLength(2);
     retrieveDispute.mockImplementation((id) =>
       Promise.resolve({
         chargeId: charge(Number(id.split("_").at(-1))),

@@ -55,20 +55,6 @@ export function createStripeBalanceTransactionSource(options: {
         ) {
           bt.source = await stripe.charges.retrieve(bt.source);
         }
-        if (
-          options.requireChargeMetadata &&
-          typeof bt.source === "string" &&
-          bt.source.startsWith("re_") &&
-          ["refund", "payment_refund", "refund_failure"].includes(bt.reporting_category)
-        ) {
-          try {
-            const refund = await stripe.refunds.retrieve(bt.source);
-            data.push({ ...toBalanceTransaction(bt), chargeId: sourceIdOf(refund.charge) });
-            continue;
-          } catch (error) {
-            if (!(error instanceof Stripe.errors.StripePermissionError)) throw error;
-          }
-        }
         data.push(toBalanceTransaction(bt));
       }
       return { data, hasMore: page.has_more };
