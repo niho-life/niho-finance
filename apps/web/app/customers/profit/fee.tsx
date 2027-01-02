@@ -308,7 +308,7 @@ export function FeeSection({
                 items={[
                   formatDate(day(row.occurredOn)),
                   yen(row.baseAmount) + " 円",
-                  states[row.state],
+                  documents?.invoicing && row.state === "draft" ? null : states[row.state],
                 ]}
               />
               {documents?.invoicing && row.invoice && (

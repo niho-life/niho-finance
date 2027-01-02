@@ -3,7 +3,7 @@ import { formatAmountDisplay as yen } from "@/lib/format";
 import { Table, TableRow } from "@/components/ui/table";
 import { FormField, Input } from "@/components/ui/form";
 
-const columns = "minmax(0,1fr) 9rem 15rem";
+const columns = "minmax(0,1fr) 9rem 17rem";
 export function Field({
   name,
   label,
