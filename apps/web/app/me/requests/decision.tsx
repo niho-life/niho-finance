@@ -16,6 +16,59 @@ const REFUSALS = {
   reject: { open: "却下する", confirm: "却下する", done: "却下しました" },
 } as const;
 
+/** Takes an unsent draft off the list. */
+export function DiscardDraft({
+  id,
+  revision,
+  back,
+}: {
+  id: string;
+  revision: number;
+  back: string;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [pending, start] = useTransition();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <>
+      <Button
+        variant="ghost"
+        onClick={() => {
+          setError("");
+          setOpen(true);
+        }}
+      >
+        破棄
+      </Button>
+      <ConfirmDialog
+        open={open}
+        title="下書きを破棄します"
+        confirmLabel="破棄"
+        variant="danger"
+        pending={pending}
+        error={error}
+        onCancel={() => setOpen(false)}
+        onConfirm={() =>
+          start(async () => {
+            const result = await changeRequestAction(id, revision, "cancel", "");
+            if (!result.ok) {
+              setError(result.error);
+              return;
+            }
+            toast("下書きを破棄しました");
+            router.push(back);
+            router.refresh();
+          })
+        }
+      >
+        一覧から外れ、元に戻せません。
+      </ConfirmDialog>
+    </>
+  );
+}
+
 /** What the signed-in person can do with a request that has been handed in. */
 export function RequestDecision({
   id,

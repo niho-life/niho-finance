@@ -102,7 +102,7 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
   workflow: {
     personal: "/me/requests",
     settings: "/settings/request-forms",
-    retained: { "/me/requests": ["/me/requests/", "/me/expenses"] },
+    retained: { "/me/requests": ["/me/requests", "/me/expenses"] },
   },
   preapproval: { settings: "/settings/requests", personalActions: ["/me/preapprovals/new"] },
   paidLeave: {

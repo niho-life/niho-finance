@@ -103,11 +103,12 @@ export function RequestForm({
         onAmount={changeAmount}
         {...(initial ? { values: initial.values } : {})}
       />
-      {form.attachment !== "none" ? (
+      {/* A form that stopped taking files still lets the earlier ones be taken off. */}
+      {form.attachment !== "none" || kept.length ? (
         <FormField
           label="添付"
           htmlFor={`${prefix}-attachments`}
-          help="PDF・PNG・JPEG、1 件 3 MB・5 件まで"
+          {...(form.attachment === "none" ? {} : { help: "PDF・PNG・JPEG、1 件 3 MB・5 件まで" })}
           error={errors.attachments}
           required={form.attachment === "required"}
         >
@@ -129,14 +130,16 @@ export function RequestForm({
               ))}
             </ul>
           ) : null}
-          <Input
-            id={`${prefix}-attachments`}
-            name="attachments"
-            type="file"
-            multiple
-            accept="application/pdf,image/png,image/jpeg"
-            required={form.attachment === "required" && !kept.length}
-          />
+          {form.attachment === "none" ? null : (
+            <Input
+              id={`${prefix}-attachments`}
+              name="attachments"
+              type="file"
+              multiple
+              accept="application/pdf,image/png,image/jpeg"
+              required={form.attachment === "required" && !kept.length}
+            />
+          )}
         </FormField>
       ) : null}
       <RoutePreview route={route} />

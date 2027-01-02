@@ -13,7 +13,7 @@ import { actorNames } from "@/lib/actor-names";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
-import { RequestDecision } from "../decision";
+import { DiscardDraft, RequestDecision } from "../decision";
 import { Progress } from "../progress";
 import { RequestForm } from "../request-form";
 
@@ -48,6 +48,11 @@ export default async function RequestPage({
   ]);
   const editable = can.edit && current ? current : null;
   const holder = request.steps.find(({ status }) => status === "pending")?.approverId;
+  const back = fromActions
+    ? { href: "/actions", label: "要対応" }
+    : features.expenseRequests && request.applicant.id === user.id
+      ? { href: "/me/expenses", label: "申請" }
+      : { href: "/me/requests", label: "申請" };
   const returned = [...request.history].reverse().find(({ action }) => action === "差戻し");
 
   return (
@@ -61,15 +66,12 @@ export default async function RequestPage({
         ]
           .filter(Boolean)
           .join(" · ")}
-        back={
-          fromActions
-            ? { href: "/actions", label: "要対応" }
-            : features.expenseRequests && request.applicant.id === user.id
-              ? { href: "/me/expenses", label: "申請" }
-              : { href: "/me/requests", label: "申請" }
-        }
+        back={back}
         actions={
           <>
+            {can.cancel ? (
+              <DiscardDraft id={id} revision={request.revision} back={back.href} />
+            ) : null}
             {can.copy && current?.isActive && features.workflow ? (
               <ButtonLink
                 href={`/me/requests/new?form=${encodeURIComponent(request.formId)}&copy=${encodeURIComponent(id)}`}

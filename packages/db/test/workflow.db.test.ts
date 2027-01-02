@@ -137,6 +137,32 @@ describe.skipIf(!hasTestDatabase)("稟議・届出", () => {
       const all = await listWorkflowRequests(db, owner, { scope: "all" });
       expect(all.rows.map((row) => row.id)).not.toContain(id);
     }));
+  it("使わなくなった様式の下書きも、本人だけが取り消せる", () =>
+    fixture(async ({ db, staff, manager, form, input, submit }) => {
+      const { id, revision } = await saveWorkflowRequest(db, null, input, staff);
+      await db.workflowForm.update({ where: { id: form.id }, data: { isActive: false } });
+      expect(await getWorkflowRequest(db, id, staff)).toMatchObject({
+        can: { edit: false, cancel: true },
+      });
+      await expect(
+        transitionWorkflowRequest(db, id, "cancel", "", manager, revision),
+      ).rejects.toThrow();
+      expect(await transitionWorkflowRequest(db, id, "cancel", "", staff, revision)).toBe(
+        "cancelled",
+      );
+      const own = await listWorkflowRequests(db, staff, { scope: "own" });
+      expect(own.rows.map((row) => row.id)).not.toContain(id);
+      expect(
+        await db.auditLog.count({ where: { entityId: id, actor: staff.email } }),
+      ).toBeGreaterThan(1);
+      await db.workflowForm.update({ where: { id: form.id }, data: { isActive: true } });
+      const sent = await submit();
+      const row = await getWorkflowRequest(db, sent, staff);
+      expect(row!.can.cancel).toBe(false);
+      await expect(
+        transitionWorkflowRequest(db, sent, "cancel", "", staff, row!.revision),
+      ).rejects.toThrow();
+    }));
   it("様式を変えても提出済みの内容と閲覧範囲を固定し、切でも承認できる", () =>
     fixture(
       async ({
