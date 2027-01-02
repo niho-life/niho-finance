@@ -32,7 +32,7 @@ export const DEAL_LOSS_REASON_LABELS = {
 export const INITIAL_DEAL_STAGES = [
   { name: "問い合わせ", kind: "open" },
   { name: "面談", kind: "open" },
-  { name: "見積提出", kind: "open" },
+  { name: "見積提出", kind: "open", inOutlook: true },
   { name: "受注", kind: "won" },
   { name: "失注", kind: "lost" },
   { name: "保留", kind: "hold" },

@@ -117,6 +117,7 @@ const auditValues = new Set([
   "deletedById",
   "position",
   "isActive",
+  "inOutlook",
 ]);
 export function customerAuditFields(before: object | undefined, after: object) {
   const fields = changedFields({ before, after }).filter(

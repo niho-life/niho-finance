@@ -126,6 +126,8 @@ const deal: DealProfitDetail["deal"] = {
   cost: 80n,
   gross: -20n,
   outstanding: 40n,
+  netOutstanding: 40n,
+  actualExpenses: 80n,
   purchase: 30n,
   forecastSales: 100n,
   forecastCost: 110n,

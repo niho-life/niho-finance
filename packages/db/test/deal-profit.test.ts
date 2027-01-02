@@ -209,6 +209,14 @@ it("見込みは原価と人件費の予定を別々に比較する", () => {
     plannedLabour: 120n,
   };
   expect(profitNumbers(input)).toMatchObject({ cost: 190n, gross: 310n, forecastCost: 290n });
+  const result = profitNumbers({
+    ...input,
+    cost: 200_000n,
+    labour: 100_000n,
+    plannedCost: 500_000n,
+    plannedLabour: 300_000n,
+  });
+  expect(result.breakdown.expenses - result.actualExpenses).toBe(300_000n);
   expect(profitNumbers({ ...input, plannedCost: 80n, plannedLabour: 30n })).toMatchObject({
     forecastCost: 240n,
   });

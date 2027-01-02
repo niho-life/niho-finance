@@ -60,9 +60,9 @@ const context: Context = {
   states: { open: "進行中", hold: "保留", won: "受注", lost: "失注" },
 };
 const stages: Stage[] = [
-  { id: "open", kind: "open", name: "面談", isActive: true, position: 0 },
-  { id: "hold", kind: "hold", name: "保留", isActive: true, position: 1 },
-  { id: "lost", kind: "lost", name: "失注", isActive: true, position: 2 },
+  { id: "open", kind: "open", name: "面談", isActive: true, position: 0, inOutlook: false },
+  { id: "hold", kind: "hold", name: "保留", isActive: true, position: 1, inOutlook: false },
+  { id: "lost", kind: "lost", name: "失注", isActive: true, position: 2, inOutlook: false },
 ];
 const deal = { id: "deal", stageId: "open", revision: 2, stage: stages[0]!, title: "相談" };
 const customer = { id: "c", contacts: [], deals: [deal] };

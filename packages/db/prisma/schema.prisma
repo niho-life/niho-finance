@@ -487,26 +487,27 @@ model CashPlan {
 }
 
 model CashPlanLine {
-  id           String    @id
-  planId       String    @map("plan_id")
-  kind         String
-  name         String
-  direction    String
-  amount       BigInt
-  startMonth   String    @map("start_month")
-  endMonth     String?   @map("end_month")
-  growthYen    BigInt    @default(0) @map("growth_yen")
-  growthBps    Int       @default(0) @map("growth_bps")
-  timing       Int       @default(0)
-  accountId    String?   @map("account_id")
-  segmentId    String?   @map("segment_id")
-  partnerId    String?   @map("partner_id")
-  counterparty String?
-  insured      Boolean   @default(false)
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  plan         CashPlan  @relation(fields: [planId], references: [id])
+  id             String    @id
+  planId         String    @map("plan_id")
+  kind           String
+  name           String
+  direction      String
+  amount         BigInt
+  startMonth     String    @map("start_month")
+  endMonth       String?   @map("end_month")
+  growthYen      BigInt    @default(0) @map("growth_yen")
+  growthBps      Int       @default(0) @map("growth_bps")
+  timing         Int       @default(0)
+  accountId      String?   @map("account_id")
+  segmentId      String?   @map("segment_id")
+  partnerId      String?   @map("partner_id")
+  counterparty   String?
+  insured        Boolean   @default(false)
+  settledThrough String?   @map("settled_through")
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plan           CashPlan  @relation(fields: [planId], references: [id])
 
   @@index([planId, deletedAt])
   @@map("cash_plan_line")
@@ -2225,6 +2226,7 @@ model RecurringItem {
   /// Signed from the wallet's point of view: deposits are positive
   amount           BigInt
   paidByPayroll    Boolean             @default(false) @map("paid_by_payroll")
+  countSeparately  Boolean             @default(false) @map("count_separately")
   frequency        RecurrenceFrequency
   dayOfMonth       Int?                @map("day_of_month")
   monthOfYear      Int?                @map("month_of_year")
@@ -4765,6 +4767,7 @@ model DealStage {
   kind        DealStageKind
   position    Int
   isActive    Boolean           @default(true) @map("is_active")
+  inOutlook   Boolean           @default(false) @map("in_outlook")
   deals       Deal[]            @relation("DealStage")
   changesFrom DealStageChange[] @relation("DealStageChangeFromStage")
   changesTo   DealStageChange[] @relation("DealStageChangeToStage")

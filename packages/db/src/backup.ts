@@ -504,6 +504,8 @@ export function readSnapshotTables(
           }
           data[column.field] = fromBackupValue(spec.table, column, value);
         }
+        if (spec.table === "deal_stage" && data.inOutlook === undefined)
+          data.inOutlook = data.kind === "open" && data.name === "見積提出";
         if (spec.table === "chat_settings") {
           data.candidate = null;
           data.candidateCategories = [];

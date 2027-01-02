@@ -78,6 +78,7 @@ const invoiceSelect = {
   title: true,
   issueDate: true,
   revenueDate: true,
+  dueDate: true,
   number: true,
   total: true,
   taxByRate: true,
@@ -251,7 +252,7 @@ export async function readProfitSources(
       where: active,
       include: {
         customer: customerSelect,
-        stage: { select: { name: true, kind: true } },
+        stage: { select: { name: true, kind: true, inOutlook: true, isActive: true } },
         assignee: { select: { id: true, name: true, email: true } },
         dealOrders: { where: { deletedAt: null }, orderBy: { orderedOn: "desc" } },
         dealItems: { where: { deletedAt: null }, orderBy: { occurredOn: "desc" } },

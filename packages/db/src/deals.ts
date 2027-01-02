@@ -78,6 +78,24 @@ export function renameDealStage(db: Db, id: string, input: unknown, options: Act
   });
 }
 
+export function setDealStageInOutlook(
+  db: Db,
+  id: string,
+  inOutlook: boolean,
+  options: ActorOptions,
+) {
+  return runInTransaction(db, async (tx) => {
+    const stages = await lockStageSettings(tx, options);
+    const before = stages.find((stage) => stage.id === id);
+    if (!before?.isActive || before.kind !== "open")
+      throw new SettingsError("進行中のフェーズを選んでください");
+    if (before.inOutlook === inOutlook) return before;
+    const row = await tx.dealStage.update({ where: { id }, data: { inOutlook } });
+    await auditCustomer(tx, options, "deal_stage.update", before, row);
+    return row;
+  });
+}
+
 export function reorderDealStages(db: Db, ids: string[], options: ActorOptions) {
   return runInTransaction(db, async (tx) => {
     const stages = await lockStageSettings(tx, options);

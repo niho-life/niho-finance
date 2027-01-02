@@ -538,6 +538,7 @@ packages/db/prisma/migrations/20270102200000_634_order_lines/migration.sql
 packages/db/prisma/migrations/20270102210000_635_advance_invoices/migration.sql
 packages/db/prisma/migrations/20270102230000_643_workflow/migration.sql
 packages/db/prisma/migrations/20270103090000_645_contracts/migration.sql
+packages/db/prisma/migrations/20270103120000_712_sales_outlook/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts

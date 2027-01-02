@@ -510,6 +510,7 @@ export {
   loadCashflowInputs,
   updateRecurringItem,
   type RecurringItemSettings,
+  setRecurringItemCountSeparately,
 } from "./recurring";
 export {
   runRecurringInvoiceAutomation,
@@ -889,6 +890,7 @@ export {
   renameDealStage,
   reorderDealStages,
   setDealStageActive,
+  setDealStageInOutlook,
 } from "./deals";
 export {
   taxCategoryCodeField,
@@ -1402,6 +1404,7 @@ export {
   saveCashPlanLine,
   setCashPlanLineDeleted,
   type CashPlanLineInput,
+  settleCashPlanLine,
 } from "./cash-plans";
 
 export { freezeBudget, loadFrozenBudget, previewBudget } from "./budgets";

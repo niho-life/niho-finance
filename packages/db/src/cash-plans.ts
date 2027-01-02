@@ -4,6 +4,8 @@ import type { YearMonth } from "@niho-finance/payroll";
 import {
   buildCashflowForecast,
   buildCashPlan,
+  remainingAssumptionMovements,
+  recurringOccurrences,
   buildMonthlyCashflow,
   cashPlanAssumptionMovements,
   CASH_PLAN_KINDS,
@@ -24,6 +26,7 @@ import { cashPlanPayroll, estimateCashPlanHiringCost } from "./cash-plan-payroll
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
+import { loadSalesOutlook } from "./sales-outlook";
 import { loadCashflowInputs } from "./recurring";
 import { loadReportSource } from "./reports-query";
 import { requireCompanyRow } from "./settings-read";
@@ -74,8 +77,9 @@ function readLines(
   lines: readonly (Omit<CashPlanAssumption, "kind" | "direction"> & {
     kind: string;
     direction: string;
+    updatedAt: Date;
   })[],
-): CashPlanAssumption[] {
+): (CashPlanAssumption & { updatedAt: Date })[] {
   return lines.map((line) => ({
     ...line,
     kind: z.enum(CASH_PLAN_KINDS).parse(line.kind),
@@ -248,12 +252,62 @@ export async function setCashPlanLineDeleted(
   });
 }
 
+export function settleCashPlanLine(
+  db: Db,
+  id: string,
+  settledThrough: string | null,
+  expectedUpdatedAt: Date | string,
+  options: WriteOptions & PayrollVisibility,
+) {
+  const value = month.nullable().parse(settledThrough);
+  return withCashPlanWrite(db, async (tx, plan) => {
+    const before = await tx.cashPlanLine.findFirst({
+      where: { id, planId: plan.id, deletedAt: null },
+    });
+    if (!before || before.direction !== "in" || before.partnerId)
+      throw new SettingsError("取引先のない売上の行を選んでください");
+    if (before.updatedAt.getTime() !== new Date(expectedUpdatedAt).getTime())
+      throw new SettingsError("行が更新されました。画面を読み込み直してください");
+    if (before.settledThrough === value) return;
+    const after = await tx.cashPlanLine.update({
+      where: { id },
+      data: {
+        settledThrough: value,
+        updatedAt: new Date(Math.max(Date.now(), before.updatedAt.getTime() + 1)),
+      },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "cash_plan_line.update",
+      entity: "cash_plan_line",
+      entityId: id,
+      before,
+      after,
+    });
+  });
+}
+
 export async function loadCashPlan(
   db: Db,
   today = todayInJapan(),
   existingSource?: ReportSource,
   monthCount = 12,
-  options: { payrollDetail?: boolean } = {},
+  options: { payrollDetail?: boolean; prospects?: boolean; customerDetail?: boolean } = {},
+) {
+  if ("$transaction" in db)
+    return db.$transaction((tx) => readCashPlan(tx, today, existingSource, monthCount, options), {
+      isolationLevel: "RepeatableRead",
+      timeout: 30000,
+    });
+  return readCashPlan(db, today, existingSource, monthCount, options);
+}
+
+async function readCashPlan(
+  db: Db,
+  today: CalendarDate,
+  existingSource: ReportSource | undefined,
+  monthCount: number,
+  options: { payrollDetail?: boolean; prospects?: boolean; customerDetail?: boolean },
 ) {
   const [settings, source, plan] = await Promise.all([
     getPayrollSettings(db),
@@ -271,10 +325,20 @@ export async function loadCashPlan(
     loadCashflowInputs(db, { start: today, days: Math.max(0, daysBetween(today, end)) }),
     insurance ? cashPlanPayroll(db, source, start, today, settings, monthCount) : [],
   ]);
-  const forecast = buildCashflowForecast(source, inputs, {
-    start: today,
-    days: Math.max(0, daysBetween(today, end)),
-  });
+  const outlook = await loadSalesOutlook(
+    db,
+    { today, from: start, through: end },
+    source,
+    inputs.recurring,
+  );
+  const forecast = buildCashflowForecast(
+    source,
+    { ...inputs, recurringInvoiceMonths: outlook.recurringInvoiceMonths },
+    {
+      start: today,
+      days: Math.max(0, daysBetween(today, end)),
+    },
+  );
   const actual = buildMonthlyCashflow(source, forecast, { actualFrom: start });
   const accounts = new Map(source.accounts.map((account) => [account.id, account]));
   const payrollEntries = new Set(
@@ -397,7 +461,7 @@ export async function loadCashPlan(
       previousPlan: version.success ? BigInt(version.data.closing) : null,
     });
   }
-  const manual = cashPlanAssumptionMovements(
+  const planned = cashPlanAssumptionMovements(
     lines,
     { from: start.slice(0, 7), to: end.slice(0, 7) },
     (line, salary) =>
@@ -408,26 +472,86 @@ export async function loadCashPlan(
       (account) => account.isActive && account.planningRole === "employer_insurance",
     )?.id ?? null,
   );
-  const view = buildCashPlan(
+  const matchingLines = lines.map((line) =>
+    line.partnerId
+      ? { ...line, partnerId: outlook.canonicalPartners.get(line.partnerId) ?? line.partnerId }
+      : line,
+  );
+  const manual = remainingAssumptionMovements(planned, matchingLines, source, today);
+  const byId = new Map(matchingLines.map((line) => [line.id, line]));
+  const overlaps = new Set<string>();
+  for (const move of planned) {
+    const line = byId.get(move.assumptionId ?? "");
+    if (
+      line?.kind === "sale" &&
+      line.partnerId &&
+      outlook.sales.some(
+        (sale) => sale.partnerId === line.partnerId && sale.month === move.profitMonth,
+      )
+    )
+      overlaps.add(line.id);
+  }
+  for (const payment of inputs.contractPayments ?? []) {
+    if (
+      !payment.posted &&
+      outlook.costs.some(
+        (cost) => cost.partnerId === payment.partnerId && cost.month === payment.dueOn.slice(0, 7),
+      )
+    )
+      overlaps.add(payment.contractId);
+  }
+  for (const item of inputs.recurring) {
+    if (!item.isActive || item.amount >= 0n || !item.partnerId) continue;
+    const dates = recurringOccurrences(item, { after: today, through: end });
+    if (
+      outlook.costs.some(
+        (cost) =>
+          cost.partnerId === item.partnerId &&
+          dates.some((date) => date.slice(0, 7) === cost.month),
+      )
+    )
+      overlaps.add(item.id);
+  }
+  const excludedReceipts = { count: 0, amount: 0n };
+  for (const note of forecast.notes) {
+    if (note.kind === "receivablesOverdue" || note.kind === "receivablesWithoutDate") {
+      excludedReceipts.count += note.count;
+      excludedReceipts.amount += note.amount;
+    }
+  }
+  const hires = new Set(lines.filter((line) => line.kind === "hire").map((line) => line.id));
+  const base = [...automatic, ...payroll, ...manual];
+  const visible = options.payrollDetail ? base : summarizePersonnel(base, hires);
+  const sales = options.customerDetail ? outlook.movements : summarizeOutlook(outlook.movements);
+  const certain = [...visible, ...sales.filter((move) => move.layer !== "prospect")];
+  const certainView = buildCashPlan(
     start,
     today,
     forecast.opening.total,
-    [...automatic, ...payroll, ...manual],
+    certain,
+    closed,
+    monthCount,
+  );
+  const prospectView = buildCashPlan(
+    start,
+    today,
+    forecast.opening.total,
+    [...certain, ...sales.filter((move) => move.layer === "prospect")],
     closed,
     monthCount,
   );
   return {
     source,
     lines: options.payrollDetail ? lines : lines.filter((line) => line.kind !== "hire"),
-    view: options.payrollDetail
-      ? view
-      : {
-          ...view,
-          movements: summarizePersonnel(
-            view.movements,
-            new Set(lines.filter((line) => line.kind === "hire").map((line) => line.id)),
-          ),
-        },
+    view: options.prospects ? prospectView : certainView,
+    certainView,
+    prospectView,
+    undated: outlook.undated,
+    prospectsWithoutDate: outlook.prospectsWithoutDate,
+    recurringInvoiceOverlap: outlook.recurringInvoiceOverlap,
+    hasProspects: outlook.hasProspects,
+    overlaps: [...overlaps],
+    excludedReceipts,
     start,
     end,
     today,
@@ -459,7 +583,7 @@ export async function captureCashPlanMonthStart(db: Db, now: Date = new Date()) 
     const forecast = await loadCashPlan(tx, today, undefined, 13, { payrollDetail: true });
     // A forecast without the payroll would be kept as the plan of the month.
     if (forecast.insuranceSettingsMissing) return false;
-    const closing = forecast.view.columns.find((column) => column.key === key)?.closing;
+    const closing = forecast.certainView.columns.find((column) => column.key === key)?.closing;
     if (closing === null || closing === undefined) return false;
     const saved = await tx.cashPlanVersion.create({
       data: {
@@ -675,6 +799,30 @@ export async function importCashPlanLines(
     });
     return written.length;
   });
+}
+
+function summarizeOutlook(movements: readonly CashPlanMovement[]) {
+  const totals = new Map<string, CashPlanMovement>();
+  const recurring: CashPlanMovement[] = [];
+  for (const move of movements) {
+    if (move.layer === "recurring") {
+      recurring.push(move);
+      continue;
+    }
+    const key = JSON.stringify([
+      move.layer,
+      move.cashMonth,
+      move.profitMonth,
+      move.accountId,
+      move.segmentId,
+    ]);
+    const { item: _, ...summary } = move;
+    const total = totals.get(key) ?? { ...summary, amount: 0n, profit: 0n };
+    total.amount += move.amount;
+    total.profit += move.profit;
+    totals.set(key, total);
+  }
+  return [...totals.values(), ...recurring];
 }
 
 function summarizePersonnel(movements: readonly CashPlanMovement[], hires: Set<string>) {

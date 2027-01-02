@@ -53,6 +53,7 @@ export interface CashflowRecurringItem {
   /** Inactive items are not in the forecast. */
   isActive: boolean;
   paidByPayroll?: boolean;
+  countSeparately?: boolean;
 }
 
 /** An open payment deadline (§3.3). */
@@ -95,6 +96,7 @@ export interface CashflowContractPayment {
  */
 export interface CashflowInputs {
   recurring: readonly CashflowRecurringItem[];
+  recurringInvoiceMonths?: ReadonlyMap<string, ReadonlySet<string>>;
   deadlines: readonly CashflowDeadline[] | null;
   receivables: readonly CashflowInvoice[] | null;
   payables: readonly CashflowInvoice[] | null;
@@ -512,6 +514,7 @@ export function buildCashflowForecast(
     const wallet = item.walletId ? walletsById.get(item.walletId) : undefined;
     const walletName = wallet?.name ?? null;
     for (const date of dates) {
+      if (inputs.recurringInvoiceMonths?.get(item.id)?.has(date.slice(0, 7))) continue;
       if (item.partnerId && effect < 0n) {
         const key = duplicateKey(date, item.partnerId, item.accountId, -effect);
         const count = matches.get(key) ?? 0;
