@@ -14,7 +14,8 @@ import {
 } from "@niho-finance/db";
 import { CARD_URL_TOKEN } from "@niho-finance/ledger";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
-import { sendMail, type MailTransport } from "@/lib/mail";
+import type { MailTransport } from "@/lib/mail";
+import { sendCustomerMail } from "./customer-mail";
 import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
 import { prepareIssuedInvoice } from "./evidence";
 import { invoicePdfBytes } from "./issued-pdf";
@@ -113,15 +114,18 @@ export async function deliverReviewedInvoiceMail(
   }
 
   try {
-    const result = await sendMail({
-      to: data.to,
-      cc: data.cc,
-      subject: data.subject,
-      text,
-      prefixSubject: false,
-      trackDelivery: true,
-      attachments,
-    });
+    const result = await sendCustomerMail(
+      db,
+      { invoiceId: id },
+      {
+        to: data.to,
+        cc: data.cc,
+        subject: data.subject,
+        text,
+        attachments,
+      },
+      options.actor,
+    );
     if (!result.ok) {
       const error = result.deliveryFailure;
       if (error === "before_smtp" || error === "smtp_rejected") {

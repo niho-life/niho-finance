@@ -3,6 +3,7 @@ import { BooksLink } from "@/components/app-shell/books-context";
 import { MoreMenu } from "@/components/ui/more-menu";
 import {
   canResolveReceiptMail,
+  customerMailReturns,
   getReceiptPdfDataById,
   listReceiptLinkCandidates,
   receiptSaleToReverse,
@@ -19,6 +20,7 @@ import { actionReturn } from "@/lib/action-center-view";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { salesHref, salesListHref } from "@/lib/sales-query";
 import { detailHref, listContext } from "../../../invoices/_components/list-query";
+import { MailReturn } from "../../../invoices/_components/mail-return";
 import { MailAttachments } from "../../../invoices/_components/mail-attachments";
 import {
   SaveReceiptPdfButton,
@@ -49,17 +51,24 @@ export default async function SalesReceiptPage({
   const { receipt } = detail;
   const { books } = await loadCompanyFeatures();
   const unlinked = books && receipt.standalone && !receipt.invoiceId && !receipt.journalEntryId;
-  const [schedule, files, sendLog, linkCandidates, saleToReverse] = await Promise.all([
-    documentMailScheduleSummary(prisma, { receiptId: id }),
-    listDocumentMailAttachments(prisma, { receiptId: id }),
-    prisma.auditLog.findFirst({
-      where: { entity: "receipt", entityId: id, action: "receipt.mail.finish" },
-      orderBy: { at: "desc" },
-      select: { after: true },
-    }),
-    unlinked && !receipt.voided ? listReceiptLinkCandidates(prisma, id) : [],
-    receipt.voided ? null : receiptSaleToReverse(prisma, receipt),
-  ]);
+  const [schedule, files, sendLog, linkCandidates, saleToReverse, returns, failed] =
+    await Promise.all([
+      documentMailScheduleSummary(prisma, { receiptId: id }),
+      listDocumentMailAttachments(prisma, { receiptId: id }),
+      prisma.auditLog.findFirst({
+        where: { entity: "receipt", entityId: id, action: "receipt.mail.finish" },
+        orderBy: { at: "desc" },
+        select: { after: true },
+      }),
+      unlinked && !receipt.voided ? listReceiptLinkCandidates(prisma, id) : [],
+      receipt.voided ? null : receiptSaleToReverse(prisma, receipt),
+      customerMailReturns(prisma, { receiptId: id }),
+      prisma.auditLog.findMany({
+        where: { entity: "receipt", entityId: id, action: "customer_mail.failed" },
+        select: { id: true, at: true },
+        orderBy: { at: "asc" },
+      }),
+    ]);
   const sentDetails = sendLog?.after;
   const sentFiles =
     sentDetails &&
@@ -75,12 +84,12 @@ export default async function SalesReceiptPage({
   const canSend = !receipt.voided && !blocked && !delivery?.sentAt && !scheduleActive;
   const status = receipt.voided
     ? "無効"
-    : delivery?.sentAt
-      ? "送付済み"
-      : resolvable
-        ? "結果確認中"
-        : blocked
-          ? "送付処理中"
+    : resolvable
+      ? "結果確認中"
+      : blocked
+        ? "送付処理中"
+        : delivery?.sentAt
+          ? "送付済み"
           : "送付待ち";
   const pdf = receiptPdfHref(id);
   const send = new URLSearchParams({ type: "receipt", id, list });
@@ -130,6 +139,19 @@ export default async function SalesReceiptPage({
           </>
         }
       />
+      {returns.map((notice) => (
+        <MailReturn key={notice.id} notice={notice} id={id} receipt>
+          {!blocked && !scheduleActive ? (
+            <ButtonLink
+              className="min-h-11"
+              variant="primary"
+              href={`/sales/send?${send}&retry=${notice.id}`}
+            >
+              宛先を直して送る
+            </ButtonLink>
+          ) : null}
+        </MailReturn>
+      ))}
       {canSchedule && schedule ? (
         <ScheduleControls id={id} receipt href={scheduleHref} schedule={schedule} />
       ) : null}
@@ -192,6 +214,11 @@ export default async function SalesReceiptPage({
           <p className="text-sm">
             {formatDateTime(delivery.sentAt)} · {delivery.sentTo ?? "郵送・手渡し"}
           </p>
+          {failed.map((row) => (
+            <p className="text-sm" key={row.id}>
+              {formatDateTime(row.at)} · メールが届きませんでした
+            </p>
+          ))}
           {sentFiles.length ? (
             <p className="text-sm break-words">添付 {sentFiles.join("、")}</p>
           ) : null}

@@ -61,6 +61,7 @@ const AMOUNT =
 const BODY_LIMIT = 200_000;
 
 export interface MailContent {
+  contentType?: string;
   subject: string;
   text?: string;
   html?: string;
@@ -131,6 +132,13 @@ export function isPaymentMail({ subject, text = "", html = "", attachments = [] 
   );
 }
 
+export function isDeliveryReport(contentType?: string) {
+  return (
+    /^\s*multipart\/report\s*;/i.test(contentType ?? "") &&
+    /;\s*report-type\s*=\s*(?:"delivery-status"|delivery-status)\s*(?:;|$)/i.test(contentType ?? "")
+  );
+}
+
 export type EnvelopeRejection =
   | "sender_missing"
   | "authentication_failed"
@@ -141,7 +149,8 @@ export type EnvelopeRejection =
   | "not_payment";
 
 export type EnvelopeRoute =
-  { kind: "verification" | "manual" | "automatic" } | { kind: null; reason: EnvelopeRejection };
+  | { kind: "verification" | "manual" | "automatic" | "delivery" }
+  | { kind: null; reason: EnvelopeRejection };
 
 export function classifyEnvelope(
   {
@@ -163,13 +172,15 @@ export function classifyEnvelope(
   const rejected = (reason: EnvelopeRejection): EnvelopeRoute => ({ kind: null, reason });
   if (!from) return rejected("sender_missing");
   if (!authenticated) return rejected("authentication_failed");
+  const report = isDeliveryReport(content.contentType);
+  if (report && recipient !== config.forwardAddress) return rejected("forwarder_mismatch");
   if (recipient === config.manualAddress) {
     return config.manualSenders.includes(from)
       ? { kind: "manual" }
       : rejected("manual_sender_not_registered");
   }
   if (recipient !== config.forwardAddress) return rejected("unknown_address");
-  if (from === "forwarding-noreply@google.com") return { kind: "verification" };
+  if (!report && from === "forwarding-noreply@google.com") return { kind: "verification" };
   const [forwarderUser, forwarderDomain] = (config.forwarder ?? "").split("@");
   const [envelopeUser, envelopeDomain] = (via ?? "").split("@");
   const deliveredByForwarder = Boolean(
@@ -179,6 +190,10 @@ export function classifyEnvelope(
     (envelopeUser === forwarderUser || envelopeUser?.startsWith(forwarderUser + "+caf_=")),
   );
   if (!deliveredByForwarder) return rejected("forwarder_mismatch");
+  if (report)
+    return /^(?:mailer-daemon|postmaster)@/i.test(from)
+      ? { kind: "delivery" }
+      : rejected("not_payment");
   // The application keeps these with their photo; they never become evidence.
   if (config.timestampSender && from === config.timestampSender) return { kind: "automatic" };
   // Receipts and refund notices we send to customers carry the same words, but they are sales.

@@ -1,6 +1,6 @@
 import { type Conversion, fromText, ok, problem } from "../schema-fields";
 /** A mail address as the mail form takes it (no display names, no lists inside). */
-const MAIL_ADDRESS_PATTERN = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+export const MAIL_ADDRESS_PATTERN = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 
 /** 宛先 of a mail: addresses separated by commas or spaces, 1 to 5, duplicates dropped. */
 export const mailRecipientsField = fromText("宛先", (text): Conversion<string[]> => {

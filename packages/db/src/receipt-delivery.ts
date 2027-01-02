@@ -34,20 +34,27 @@ export async function reserveReceiptMail(
     to,
     attachmentIds,
     scheduleId,
+    retryId,
   }: ActorOptions & {
     pdfDocumentId: string | null;
     to: string;
     attachmentIds?: string[];
     scheduleId?: string;
+    retryId?: string;
   },
 ) {
   return runInTransaction(db, async (tx) => {
     const { row } = await lockReceipt(tx, receiptId);
     if (row.voidedAt) throw new SettingsError("無効の領収書は送れません");
     const delivery = await tx.receiptDelivery.findUnique({ where: { receiptId } });
-    if (delivery?.sentAt) return "sent" as const;
     if (delivery?.status === "processing" || delivery?.status === "uncertain")
       return "pending" as const;
+    if (retryId) {
+      const failed = await tx.customerMailDelivery.findFirst({
+        where: { id: retryId, receiptId, failedAt: { not: null }, resolvedAt: null },
+      });
+      if (!failed || !delivery?.sentAt || scheduleId) return "changed" as const;
+    } else if (delivery?.sentAt) return "sent" as const;
     if (!(await canReserveScheduledDelivery(tx, { receiptId }, scheduleId)))
       return "changed" as const;
     if (
@@ -60,7 +67,7 @@ export async function reserveReceiptMail(
       status: "processing" as const,
       attemptKey: key,
       attemptedAt: new Date(),
-      sentTo: to,
+      ...(!delivery?.sentAt ? { sentTo: to } : {}),
     };
     await tx.receiptDelivery.upsert({
       where: { receiptId },
@@ -90,10 +97,11 @@ export async function finishReceiptMail(
   return runInTransaction(db, async (tx) => {
     await lockReceipt(tx, receiptId);
     const successful = result.status === "succeeded";
+    const previous = await tx.receiptDelivery.findUnique({ where: { receiptId } });
     const updated = await tx.receiptDelivery.updateMany({
       where: { receiptId, attemptKey: key, status: "processing" },
       data: {
-        status: result.status,
+        status: previous?.sentAt && result.status === "failed" ? "succeeded" : result.status,
         ...(successful ? { sentAt: new Date(), sentTo: result.to } : {}),
       },
     });
@@ -150,7 +158,7 @@ export async function resolveReceiptMail(
       throw new SettingsError("送付の状態を読み込み直してください");
     const data = delivered
       ? { status: "succeeded" as const, sentAt: new Date() }
-      : { status: "failed" as const };
+      : { status: row?.sentAt ? ("succeeded" as const) : ("failed" as const) };
     await tx.receiptDelivery.update({ where: { receiptId }, data });
     await appendAuditLog(tx, {
       actor,

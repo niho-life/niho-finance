@@ -8,6 +8,8 @@ import {
   createQuoteRevisionDraft,
   discardInvoiceDraft,
   getPrismaClient,
+  saveCustomerReplyTo,
+  recordOtherDelivery,
   getInvoiceDetail,
   todayInJapan,
   invoicePaymentSchema,
@@ -578,6 +580,28 @@ export async function recoverCardPaymentAction(id: string, skip: boolean): Promi
       if (result.error) throw new SettingsError(result.error);
       if (!result.pdfDocumentId) throw new SettingsError(PDF_NOT_SAVED);
     },
+    () => null,
+  );
+}
+
+export async function saveReplyToAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => saveCustomerReplyTo(prisma(), formData.get("customerReplyTo"), await by()),
+    () => null,
+  );
+}
+
+export async function recordOtherDeliveryAction(
+  id: string,
+  receipt: boolean,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () =>
+      recordOtherDelivery(prisma(), receipt ? { receiptId: id } : { invoiceId: id }, await by()),
     () => null,
   );
 }

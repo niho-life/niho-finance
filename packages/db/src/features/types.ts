@@ -220,7 +220,10 @@ export interface Feature {
     documents?: number;
     entries?: number;
   }>;
-  onCustomerErase?(tx: Tx, input: { dealIds: string[] }): Promise<void>;
+  onCustomerErase?(
+    tx: Tx,
+    input: { dealIds: string[]; partnerIds: string[]; emails: string[] },
+  ): Promise<void>;
   onDealRestore?(
     tx: Tx,
     change: { dealId?: string; customerId?: string; actor: string; userId: string },

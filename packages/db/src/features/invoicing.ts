@@ -12,6 +12,57 @@ import type { Feature } from "./types";
 import { accountingSetup } from "./accounting-setup";
 export const invoicing: Feature = {
   keys: ["invoicing"],
+  async onCustomerErase(tx, { dealIds, partnerIds, emails }) {
+    const linked = { some: { dealId: { in: dealIds } } };
+    const invoice = {
+      OR: [
+        { partnerId: { in: partnerIds } },
+        { dealLinks: linked },
+        { purchaseLinks: linked },
+        { recurringInvoice: { dealLinks: linked } },
+      ],
+    };
+    const addresses = new Set(emails.map((email) => email.toLowerCase()));
+    const related = await tx.customerMailDelivery.findMany({
+      where: {
+        OR: [
+          { invoice },
+          {
+            receipt: {
+              OR: [
+                { recipientPartnerId: { in: partnerIds } },
+                { invoice },
+                { journalEntry: { dealLinks: linked } },
+              ],
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    const linkedIds = new Set(related.map((row) => row.id));
+    const rows = await tx.$queryRaw<
+      { id: string; to: string[]; cc: string[]; failedTo: string[]; reasons: string[] }[]
+    >`
+      SELECT id, "to", cc, failed_to AS "failedTo", reasons FROM customer_mail_delivery
+      WHERE id = ANY(${[...linkedIds]}::uuid[])
+        OR EXISTS (SELECT 1 FROM unnest("to" || cc) AS email WHERE lower(email) = ANY(${[...addresses]}::text[]))
+      FOR UPDATE`;
+    for (const row of rows) {
+      const keep = (email: string) => !linkedIds.has(row.id) && !addresses.has(email.toLowerCase());
+      const failedTo = row.failedTo.filter(keep);
+      await tx.customerMailDelivery.update({
+        where: { id: row.id },
+        data: {
+          to: row.to.filter(keep),
+          cc: row.cc.filter(keep),
+          failedTo,
+          reasons: row.reasons.filter((_, index) => keep(row.failedTo[index]!)),
+          ...(failedTo.length ? {} : { resolvedAt: new Date() }),
+        },
+      });
+    }
+  },
   partnerInvoices: (db, partnerId) => db.invoice.count({ where: { partnerId } }),
   invoices: listActionInvoices,
   async *actions(db, today, options) {
