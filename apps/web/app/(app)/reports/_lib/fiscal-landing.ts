@@ -17,10 +17,14 @@ function comparisonLabel(kind: "budget" | "previous") {
   return kind === "budget" ? "予算" : "前の期";
 }
 
-export function landingDifference({ certain, comparison }: FiscalLanding["profit"]) {
+export function landingDifference(
+  { certain, comparison }: FiscalLanding["profit"],
+  showSince = true,
+) {
   if (!comparison) return null;
   const difference = certain - comparison.amount;
-  return `${comparisonLabel(comparison.kind)}との差 ${difference > 0n ? "+" : ""}${formatAmountDisplay(difference)} 円`;
+  const since = showSince && comparison.from ? `（${comparison.from.replace("-", "/")} から）` : "";
+  return `${comparisonLabel(comparison.kind)}${since}との差 ${difference > 0n ? "+" : ""}${formatAmountDisplay(difference)} 円`;
 }
 
 export function landingTables(landing: FiscalLanding | null, hasProspects: boolean) {
@@ -46,11 +50,17 @@ export function landingTables(landing: FiscalLanding | null, hasProspects: boole
       ...(kinds.size ? [comparison?.amount, comparison ? certain - comparison.amount : null] : []),
     ];
   });
+  const budgetFrom = landing.sales.comparison?.from;
   return {
     title: ["今期の着地", landingPeriod(landing)],
     columns,
     rows,
-    note: landing.beforeConsumptionTax ? "利益は消費税の納付を引く前です" : null,
+    notes: [
+      ...(landing.beforeConsumptionTax ? ["利益は消費税の納付を引く前です"] : []),
+      ...(budgetFrom
+        ? [`予算は ${budgetFrom.replace("-", "/")} からの額に、それより前の月の実績を足した額です`]
+        : []),
+    ],
     expenses: landing.uncovered.map(({ name, average }) => [name, average] as const),
   };
 }

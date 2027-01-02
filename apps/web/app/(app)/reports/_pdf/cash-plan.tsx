@@ -51,7 +51,9 @@ export function CashPlanPdf({
               </PdfRow>
             ))}
           </PdfTable>
-          {landing.note ? <Text>{landing.note}</Text> : null}
+          {landing.notes.map((note) => (
+            <Text key={note}>{note}</Text>
+          ))}
           {landing.expenses.length ? (
             <PdfTable>
               <PdfRow variant="header">

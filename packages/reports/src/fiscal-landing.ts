@@ -34,12 +34,16 @@ export interface FiscalLandingInput {
   payrollDetail?: boolean;
 }
 
-function actual(source: ReportSource, fiscalYear: ReportFiscalYear) {
+function actual(
+  source: ReportSource,
+  fiscalYear: ReportFiscalYear,
+  to: CalendarDate = fiscalYear.endDate,
+) {
   const period: ReportPeriod = {
     fiscalYear,
     from: fiscalYear.startDate,
-    to: fiscalYear.endDate,
-    preset: "year",
+    to,
+    preset: to === fiscalYear.endDate ? "year" : "custom",
     segmentId: null,
   };
   const { incomeStatement, balanceSheet } = buildTrialBalance(source, period);
@@ -155,12 +159,24 @@ export function buildFiscalLanding(input: FiscalLandingInput) {
     if (account.kind === "revenue") target.profit += row.amount;
     if (account.kind === "expense") target.profit -= row.amount;
   }
+  // A budget frozen during the year has no months before the plan started. The landing covers the
+  // whole year, so those months count with what was booked, and the difference is the budget's own.
+  const budgetStart = budget.reduce<string | null>(
+    (first, row) => (!first || row.month < first ? row.month : first),
+    null,
+  );
+  const budgetFrom = budgetStart && budgetStart > from ? budgetStart : null;
+  if (budgetFrom) {
+    const before = actual(source, fiscalYear, addDays(`${budgetFrom}-01` as CalendarDate, -1));
+    target.sales += before.sales;
+    target.profit += before.profit;
+  }
   function metric(key: "sales" | "profit" | "cash") {
     const comparison =
       key !== "cash" && budget.length
-        ? { kind: "budget" as const, amount: target[key] }
+        ? { kind: "budget" as const, amount: target[key], from: budgetFrom }
         : prior
-          ? { kind: "previous" as const, amount: prior[key] }
+          ? { kind: "previous" as const, amount: prior[key], from: null }
           : null;
     return { certain: certain[key], withProspects: withProspects[key], comparison };
   }

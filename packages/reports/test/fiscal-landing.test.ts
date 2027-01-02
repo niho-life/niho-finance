@@ -148,10 +148,19 @@ describe("今期の着地", () => {
     expect(prior.state).toBe("ready");
     expect(prior.sales.comparison).toEqual({
       kind: "previous",
+      from: null,
       amount: buildTrialBalance(BOOK, FY1_YEAR).incomeStatement.groupTotals.sales.period,
     });
-    expect(prior.profit.comparison).toEqual({ kind: "previous", amount: FY1_TOTALS.netIncome });
-    expect(prior.cash.comparison).toEqual({ kind: "previous", amount: FY1_TOTALS.cashTotal });
+    expect(prior.profit.comparison).toEqual({
+      kind: "previous",
+      from: null,
+      amount: FY1_TOTALS.netIncome,
+    });
+    expect(prior.cash.comparison).toEqual({
+      kind: "previous",
+      from: null,
+      amount: FY1_TOTALS.cashTotal,
+    });
     const budget = freezeBudgetAmounts(BOOK, FY1_YEAR, [
       movement("acc:4040", 10n),
       movement("acc:4040", 20n, "order"),
@@ -175,9 +184,34 @@ describe("今期の着地", () => {
       today: "2027-04-01",
       budget: budget.map((row) => ({ ...row, month: "2027-04" })),
     });
-    expect(report.sales.comparison).toEqual({ kind: "budget", amount: 100n });
-    expect(report.profit.comparison).toEqual({ kind: "budget", amount: 50n });
+    expect(report.sales.comparison).toEqual({ kind: "budget", from: null, amount: 100n });
+    expect(report.profit.comparison).toEqual({ kind: "budget", from: null, amount: 50n });
     expect(report.cash.comparison).toEqual(prior.cash.comparison);
+  });
+
+  it("期の途中からの予算には、それより前の月の実績を足して同じ範囲で比べる", () => {
+    const budget = [
+      { month: "2027-02", accountId: "acc:4040", segmentId: null, amount: 100n },
+      { month: "2027-03", accountId: "acc:5320", segmentId: null, amount: 30n },
+    ];
+    const report = landing({ budget });
+    const { incomeStatement } = buildTrialBalance(BOOK, {
+      ...FY1_YEAR,
+      to: "2027-01-31",
+      preset: "custom",
+    });
+    const before = incomeStatement.groupTotals.sales.period;
+    expect(before).toBeGreaterThan(0n);
+    expect(report.sales.comparison).toEqual({
+      kind: "budget",
+      from: "2027-02",
+      amount: before + 100n,
+    });
+    expect(report.profit.comparison).toEqual({
+      kind: "budget",
+      from: "2027-02",
+      amount: incomeStatement.subtotals.pretaxIncome.period + 70n,
+    });
   });
 
   it("開始残高と将来の仕訳を除き、最初の取引から1か月で ready になる", () => {

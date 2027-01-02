@@ -1,5 +1,5 @@
 import { currentUser, payrollVisibility } from "@/lib/authz";
-import { listCalendarItems, loadReportSource } from "@niho-finance/db";
+import { listCalendarItems, loadFrozenBudget, loadReportSource } from "@niho-finance/db";
 
 import {
   buildCashReport,
@@ -46,6 +46,10 @@ export async function booksHome({
     user.state !== "unregistered" &&
     (user.role === "owner" || user.role === "accountant");
   const fiscalYear = fiscalYearOn(source.fiscalYears, today);
+  const budgeted =
+    showForecast && fiscalYear !== null
+      ? (await loadFrozenBudget(prisma, fiscalYear.id)).length > 0
+      : false;
   const asOf = fiscalYear && today < fiscalYear.startDate ? fiscalYear.startDate : today;
   const cashPeriod = fiscalYear
     ? resolveReportPeriod(
@@ -110,8 +114,17 @@ export async function booksHome({
               unit={profit === null ? undefined : "円"}
             />
             {showForecast ? (
-              <Suspense fallback={<ForecastPlaceholder>計算しています</ForecastPlaceholder>}>
-                <FiscalLandingMetric prisma={prisma} today={today} source={source} />
+              <Suspense
+                fallback={
+                  <ForecastPlaceholder budgeted={budgeted}>計算しています</ForecastPlaceholder>
+                }
+              >
+                <FiscalLandingMetric
+                  prisma={prisma}
+                  today={today}
+                  source={source}
+                  budgeted={budgeted}
+                />
               </Suspense>
             ) : null}
           </>

@@ -13,26 +13,48 @@ import { HomeMetric } from "./home-metric";
 
 const href = reportHref("cashflow", null, outlookParams("profit", false));
 
-export function ForecastPlaceholder({ children }: { children: ReactNode }) {
+/** The height of the figures, so that the home does not move when they arrive. */
+function Detail({ budgeted, children }: { budgeted: boolean; children: ReactNode }) {
+  return (
+    <span className={`block min-h-8 ${budgeted ? "min-[1000px]:min-h-16" : ""}`}>{children}</span>
+  );
+}
+
+export function ForecastPlaceholder({
+  budgeted,
+  children,
+}: {
+  budgeted: boolean;
+  children: ReactNode;
+}) {
   return (
     <HomeMetric
       href={href}
       label="今期の見込み"
       value="—"
-      detail={<span className="block min-h-16">{children}</span>}
+      detail={<Detail budgeted={budgeted}>{children}</Detail>}
     />
   );
 }
 
-function budgetDifference(metric: FiscalLanding["profit"]) {
-  return metric.comparison?.kind === "budget" ? " · " + landingDifference(metric) : null;
+function Figure({ label, metric }: { label: string; metric: FiscalLanding["profit"] }) {
+  return (
+    <span className="block">
+      <span className="mr-2 inline-block">{label}</span>
+      {metric.comparison?.kind === "budget" ? (
+        <span className="inline-block">{landingDifference(metric, false)}</span>
+      ) : null}
+    </span>
+  );
 }
 
 export async function FiscalLandingMetric({
   prisma,
   today,
   source,
+  budgeted,
 }: {
+  budgeted: boolean;
   prisma: Parameters<typeof loadCashPlan>[0];
   today: CalendarDate;
   source: ReportSource;
@@ -49,11 +71,15 @@ export async function FiscalLandingMetric({
     logEvent("ERROR", "home.fiscal_landing.failed", {
       name: error instanceof Error ? error.name : "UnknownError",
     });
-    return <ForecastPlaceholder>集計できませんでした</ForecastPlaceholder>;
+    return <ForecastPlaceholder budgeted={budgeted}>集計できませんでした</ForecastPlaceholder>;
   }
   if (!landing) return null;
   if (landing.state === "starting")
-    return <ForecastPlaceholder>帳簿が始まって 1 か月たつと出ます</ForecastPlaceholder>;
+    return (
+      <ForecastPlaceholder budgeted={budgeted}>
+        帳簿が始まって 1 か月たつと出ます
+      </ForecastPlaceholder>
+    );
   const { profit, sales } = landing;
   return (
     <HomeMetric
@@ -62,12 +88,10 @@ export async function FiscalLandingMetric({
       value={formatAmountDisplay(profit.certain)}
       unit="円"
       detail={
-        <span className="block min-h-16">
-          <span className="block">利益（税引前）{budgetDifference(profit)}</span>
-          <span className="block">
-            売上 {formatAmountDisplay(sales.certain)} 円{budgetDifference(sales)}
-          </span>
-        </span>
+        <Detail budgeted={budgeted}>
+          <Figure label="利益（税引前）" metric={profit} />
+          <Figure label={`売上 ${formatAmountDisplay(sales.certain)} 円`} metric={sales} />
+        </Detail>
       }
     />
   );

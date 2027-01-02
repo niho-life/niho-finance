@@ -129,7 +129,10 @@ export function FiscalLanding({
                 万円以上で、これからの予定に無い費用です。足すと、着地の利益と現預金に入ります。
               </Note>
               {uncovered.map(({ name, average, accountId }) => (
-                <div key={accountId} className="flex min-h-10 flex-wrap items-center gap-3">
+                <div
+                  key={accountId}
+                  className="flex min-h-10 max-w-xl flex-wrap items-center gap-3"
+                >
                   <span className="mr-auto">{name}</span>
                   <span className="num">月平均 {formatAmountDisplay(average)} 円</span>
                   {editable ? (

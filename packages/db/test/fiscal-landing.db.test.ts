@@ -333,6 +333,7 @@ describe.skipIf(!hasTestDatabase)("今期の着地", () => {
       expect(await loadFrozenBudget(tx, year.id)).toEqual([{ ...old[0], amount: 123n }]);
       expect((await loadCashPlan(tx)).landing?.sales.comparison).toEqual({
         kind: "budget",
+        from: "2046-08",
         amount: 123n,
       });
       const certain = await previewBudget(tx, year.no);
@@ -360,6 +361,7 @@ describe.skipIf(!hasTestDatabase)("今期の着地", () => {
       expect(all.sales).toBe("2010000");
       expect((await loadCashPlan(tx)).landing?.sales.comparison).toEqual({
         kind: "budget",
+        from: "2046-08",
         amount: 2010000n,
       });
     }));

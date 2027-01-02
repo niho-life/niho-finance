@@ -23,6 +23,7 @@ import {
 } from "@/app/(app)/reports/cashflow/budget-actions";
 import { cashPlanOutput } from "@/app/(app)/reports/_lib/export";
 import { cashPlanViewRows, type Plan } from "@/app/(app)/reports/_lib/cash-plan-view";
+import { landingDifference } from "@/app/(app)/reports/_lib/fiscal-landing";
 import { FiscalLandingMetric } from "@/app/(app)/_home/fiscal-landing-metric";
 import { booksHome } from "@/features/books-home";
 import { renderPdf } from "@/lib/pdf/render";
@@ -46,6 +47,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   freezeBudget: mocks.freeze,
   loadReportSource: mocks.source,
   listCalendarItems: () => [],
+  loadFrozenBudget: () => [],
 }));
 vi.mock("../../../packages/db/src/reports-query", () => ({ loadReportSource: () => BOOK }));
 vi.mock("@/lib/authz", () => ({
@@ -75,17 +77,17 @@ const landing: Landing = {
   sales: {
     certain: 11_500_000n,
     withProspects: 12_000_000n,
-    comparison: { kind: "budget", amount: 11_000_000n },
+    comparison: { kind: "budget", from: null, amount: 11_000_000n },
   },
   profit: {
     certain: -100_000n,
     withProspects: 400_000n,
-    comparison: { kind: "budget", amount: -100_000n },
+    comparison: { kind: "budget", from: null, amount: -100_000n },
   },
   cash: {
     certain: 1_000_000n,
     withProspects: 1_500_000n,
-    comparison: { kind: "previous", amount: 1_500_000n },
+    comparison: { kind: "previous", from: null, amount: 1_500_000n },
   },
   uncovered: [
     { accountId: "ads", name: "広告宣伝費", average: 32_000n },
@@ -267,6 +269,19 @@ it("着地を含むCSVをそのまま貼り付けて手入力の行を取り込�
     },
   };
   expect(cashPlanOutput(plain, "profit", false).csv()[2]).toEqual(["項目", "確かな分"]);
+  const midYear = {
+    ...landing,
+    sales: {
+      ...landing.sales,
+      comparison: { kind: "budget" as const, from: "2027-01", amount: 11_000_000n },
+    },
+  };
+  expect(landingDifference(midYear.sales)).toBe("予算（2027/01 から）との差 +500,000 円");
+  expect(
+    cashPlanOutput({ ...data, landing: midYear }, "profit", false)
+      .csv()
+      .flat(),
+  ).toContain("予算は 2027/01 からの額に、それより前の月の実績を足した額です");
 });
 it.each([true, false])(
   "顧客機能が %s のとき予算の確認と保存に同じ選択を渡す",
@@ -309,10 +324,12 @@ it("ホームの表示は資金計画と権限と記帳に従う", async () => {
 });
 it("ホームは帳簿を再利用し、集計失敗のときも表示を返す", async () => {
   const show = async () =>
-    renderToStaticMarkup(await FiscalLandingMetric({ prisma: {} as never, source: BOOK, today }));
+    renderToStaticMarkup(
+      await FiscalLandingMetric({ prisma: {} as never, source: BOOK, today, budgeted: true }),
+    );
   const html = await show();
   expect(html).toContain("/reports/cashflow?view=plan&amp;mode=profit");
-  expect(html).toContain("売上 11,500,000 円 · 予算との差 +500,000 円");
+  expect(html.replace(/<[^>]+>/g, "")).toContain("売上 11,500,000 円予算との差 +500,000 円");
   expect(mocks.load).toHaveBeenCalledWith({}, today, BOOK, 12, {
     payrollDetail: false,
     customerDetail: false,

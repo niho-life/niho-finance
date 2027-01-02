@@ -170,7 +170,7 @@ export function cashPlanOutput(plan: Plan, mode: CashPlanMode, prospects: boolea
             landing.title,
             landing.columns,
             ...landing.rows,
-            ...(landing.note ? [[landing.note]] : []),
+            ...landing.notes.map((note) => [note]),
             ...(landing.expenses.length
               ? [["予定に入っていない費用", "月平均"], ...landing.expenses.map((row) => [...row])]
               : []),
