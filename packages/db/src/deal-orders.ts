@@ -1,5 +1,6 @@
 // Requires features: deal-profit
 import { features } from "./features";
+import { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, changedFields, type Db } from "./audit";
 import type { ActorOptions } from "./actor-types";
@@ -25,10 +26,13 @@ import {
 } from "./users";
 import { invoiceNet } from "./deal-profit";
 
-/** `copy`: 書類の複製（案件の権限は見ない）。`claim`: 申請の承認（申請した人が案件を選び済み）。 */
+/**
+ * 案件と粗利のロックは、会計期間や書類のロックより先に取る。複数の案件は一度に渡す。
+ * `copy`: 書類の複製（案件の権限は見ない）。`claim`: 申請の承認（申請した人が案件を選び済み）。
+ */
 export async function lockProfitWrite(
   tx: Tx,
-  dealId: string,
+  dealId: string | string[],
   options: ActorOptions,
   carry?: "copy" | "claim",
 ) {
@@ -45,12 +49,12 @@ export async function lockProfitWrite(
   )
     throw new SettingsError(DEAL_PROFIT_ACCESS_MESSAGE);
   if (!company?.enabled) throw new SettingsError("受注・粗利をオンにしてください");
-  if (dealId) {
-    const [deal] = await tx.$queryRaw<
+  if (dealId.length) {
+    const deals = await tx.$queryRaw<
       { id: string }[]
-    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id=${dealId} AND d.deleted_at IS NULL AND c.deleted_at IS NULL FOR SHARE OF c FOR UPDATE OF d`;
-    if (!deal && carry === "claim") return null;
-    if (!deal) throw new SettingsError("案件が見つかりません");
+    >`SELECT d.id FROM deal d JOIN customer c ON c.id=d.customer_id WHERE d.id IN (${Prisma.join([dealId].flat())}) AND d.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY d.id FOR SHARE OF c FOR UPDATE OF d`;
+    if (!deals.length && carry === "claim") return null;
+    if (!deals.length) throw new SettingsError("案件が見つかりません");
   }
   await lockSettings(tx, "dealProfit");
   return access.user.id;

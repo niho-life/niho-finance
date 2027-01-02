@@ -46,7 +46,12 @@ export type ClaimDeal = { id: string; title: string; customer: string };
 export interface ClaimDeals {
   list(db: Db): Promise<ClaimDeal[] | null>;
   names(db: Db, ids: string[]): Promise<ClaimDeal[]>;
-  attach(tx: Tx, input: { dealId: string; entryId: string; actor: string }): Promise<void>;
+  /** 仕訳を登録する前に呼ぶ。付けられる案件が無ければ null。 */
+  lock(tx: Tx, dealIds: string[], actor: string): Promise<string | null>;
+  attach(
+    tx: Tx,
+    input: { dealId: string; entryId: string; actor: string; userId: string },
+  ): Promise<void>;
 }
 export interface Feature {
   claimDeals?: ClaimDeals;

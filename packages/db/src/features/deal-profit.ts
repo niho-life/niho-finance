@@ -32,12 +32,12 @@ export const dealProfit: Feature = {
       });
       return rows.map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
     },
-    async attach(tx, { dealId, entryId, actor }) {
-      const userId = await lockProfitWrite(tx, dealId, { actor }, "claim");
-      if (!userId) return;
+    lock: (tx, dealIds, actor) => lockProfitWrite(tx, dealIds, { actor }, "claim"),
+    async attach(tx, { dealId, entryId, actor, userId }) {
       const ref = { id: entryId, kind: "journal" as const, amount: null, purchaseOrderId: null };
       await lockTargets(tx, [ref]);
       const data = await readProfitSources(tx, undefined, [entryId]);
+      if (!data.deals.some((d) => d.id === dealId)) return;
       const target = data.targets.get(data.root(entryId));
       if (target?.candidate && target.kind === "journal")
         await addDealLink(tx, data, target, dealId, ref, actor, userId);

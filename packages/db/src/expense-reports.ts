@@ -744,6 +744,11 @@ export async function transitionExpenseReport(
             : `${month} は締めています。差し戻すか、経理に締めを戻すよう頼んでください`,
         );
       }
+      const claimDeals = features.find((f) => f.claimDeals)?.claimDeals;
+      const dealIds = lines.flatMap((line) => line.dealId ?? []);
+      const dealUserId = dealIds.length
+        ? await claimDeals?.lock(tx, dealIds, actor.email)
+        : undefined;
       await checkReceiptAmounts(tx, lines);
       await lockExternalDocumentNumbers(
         tx,
@@ -777,14 +782,13 @@ export async function transitionExpenseReport(
           undefined,
           { id: report.id, ...(line.transport ? { transport: line.transport } : {}) },
         );
-        if (line.dealId)
-          await features
-            .find((f) => f.claimDeals)
-            ?.claimDeals?.attach(tx, {
-              dealId: line.dealId,
-              entryId: posted.entry.id,
-              actor: actor.email,
-            });
+        if (line.dealId && dealUserId)
+          await claimDeals?.attach(tx, {
+            dealId: line.dealId,
+            entryId: posted.entry.id,
+            actor: actor.email,
+            userId: dealUserId,
+          });
         if (line.taxRate || line.registration || line.distance) line.claimId = posted.claim.id;
       }
       data.lines = toAuditJson(lines);
