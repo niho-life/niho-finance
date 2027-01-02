@@ -111,7 +111,10 @@ export default async function InvoiceSettingsPage() {
             </h2>
             <BankAccountForm initial={settings.bankAccount} />
           </section>
-          <section className="min-w-0 p-4" aria-labelledby="payment-methods">
+          <section
+            aria-labelledby="payment-methods"
+            className="min-w-0 rounded-card border border-border bg-surface p-4"
+          >
             <h2 id="payment-methods" className="mb-3 font-bold">
               お支払い方法
             </h2>

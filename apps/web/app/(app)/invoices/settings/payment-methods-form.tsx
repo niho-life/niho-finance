@@ -55,8 +55,8 @@ export function PaymentMethodsForm({
         <Button
           className="min-h-11"
           type="submit"
-          variant="primary"
-          disabled={pending || !value.length}
+          variant="secondary"
+          disabled={pending || !value.length || value.join() === methods.join()}
         >
           {pending ? "保存中…" : "保存"}
         </Button>
