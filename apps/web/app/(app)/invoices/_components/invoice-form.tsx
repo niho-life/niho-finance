@@ -64,7 +64,7 @@ import {
 
 const ADVANCE_COLUMNS = {
   columns: "minmax(0,1fr) 94px 110px 132px",
-  mobileColumns: "minmax(0,1fr) auto",
+  mobileColumns: "minmax(0,1fr) 112px",
 };
 
 export type InvoiceFormMode =
@@ -925,7 +925,7 @@ export function InvoiceForm({
                         {selected ? (
                           <MoneyInput
                             aria-label={`${source.number} の充当額（円）`}
-                            className="w-28"
+                            className="w-full"
                             value={selected.amount}
                             onValueChange={(amount) => chooseAdvance(source, amount)}
                           />

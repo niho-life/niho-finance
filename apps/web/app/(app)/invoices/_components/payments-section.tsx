@@ -33,7 +33,7 @@ export function PaymentsSection({
   // A 充当 printed on the invoice goes with the invoice; a 返金 never holds a receipt (18 §20.4, §20.5).
   const canCancel = (payment: InvoiceDetail["payments"][number]) =>
     !payment.printed && (cancellable || (payment.kind === "refund" && detail.status !== "void"));
-  const inForce = detail.payments.some((payment) => !payment.cancelled);
+  const inForce = detail.payments.some((payment) => !payment.cancelled && !payment.printed);
   const withAdvance = detail.payments.some((payment) => payment.kind === "advance");
   const cancelBlocked =
     detail.status !== "void" && inForce ? detail.actions.blocked.cancelPayment : null;
@@ -107,7 +107,7 @@ export function PaymentsSection({
                   </span>
                 ) : null}
               </Td>
-              <Td sm="hide" className="truncate">
+              <Td sm="hide" className={payment.kind === "advance" ? "break-words" : "truncate"}>
                 {payment.walletName}
               </Td>
               <Td sm="hide" align="right">

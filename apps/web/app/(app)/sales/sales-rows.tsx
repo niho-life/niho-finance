@@ -45,7 +45,7 @@ function statusLabel(row: SalesRow, today: CalendarDate): string {
 }
 
 const ADVANCE_COLUMNS = {
-  columns: "minmax(0,1.3fr) minmax(0,1fr) 94px 104px 104px 104px 104px",
+  columns: "minmax(0,1fr) 92px 92px 96px 92px",
   mobileColumns: "minmax(0,1fr) auto",
 };
 
@@ -63,8 +63,6 @@ function AdvanceRows({
     <Table label="前受金の一覧">
       <TableHead {...ADVANCE_COLUMNS}>
         <Th>取引先</Th>
-        <Th sm="hide">番号</Th>
-        <Th sm="hide">発行日</Th>
         <Th sm="hide" align="right">
           請求額（円）
         </Th>
@@ -93,13 +91,10 @@ function AdvanceRows({
                 className="block break-words font-bold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
               >
                 <span className="relative">{row.partnerName}</span>
-                {row.title ? (
-                  <span className="relative block break-words text-xs font-normal text-muted">
-                    {row.title}
-                  </span>
-                ) : null}
-                <span className="relative block text-xs font-normal text-muted md:hidden">
-                  {number} · {formatDate(row.issueDate)}
+                <span className="relative block break-words text-xs font-normal text-muted">
+                  <span className="num whitespace-nowrap">{number}</span> ·{" "}
+                  <span className="num whitespace-nowrap">{formatDate(row.issueDate)}</span>
+                  {row.title ? ` · ${row.title}` : null}
                 </span>
                 {settled ? null : (
                   <span
@@ -109,12 +104,6 @@ function AdvanceRows({
                   </span>
                 )}
               </Link>
-            </Td>
-            <Td sm="hide" className="num break-words text-xs">
-              {number}
-            </Td>
-            <Td sm="hide" className="num text-xs">
-              {formatDate(row.issueDate)}
             </Td>
             <Td sm="hide" align="right">
               {formatYenDisplay(row.total ?? row.amount)}

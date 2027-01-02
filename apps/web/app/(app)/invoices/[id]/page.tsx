@@ -23,6 +23,7 @@ import {
   formatYen,
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_STATUS_LABELS,
+  invoiceDueNow,
   isSupplierDocument,
   type CalendarDate,
   INVOICE_ROUNDING_LABELS,
@@ -708,6 +709,14 @@ export default async function InvoiceDetailPage({
             <p className="mb-2 text-sm">
               {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}
               {formatYenDisplay(detail.total)} 円（税込）
+              {detail.advances?.length
+                ? ` · 今回の請求額 ${formatYenDisplay(
+                    invoiceDueNow(
+                      detail.total,
+                      detail.advances.map((item) => ({ amount: BigInt(item.amount) })),
+                    ),
+                  )} 円`
+                : ""}
             </p>
             <iframe
               title="発行前のPDF"

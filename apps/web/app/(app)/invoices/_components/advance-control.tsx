@@ -2,7 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
-import { advanceLimit, advanceStart, formatYen, type CalendarDate } from "@niho-finance/ledger";
+import {
+  advanceLimit,
+  advanceStart,
+  formatYen,
+  parseYenInput,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import type { InvoiceFormOptions } from "@niho-finance/db";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
@@ -48,6 +54,11 @@ export function AdvanceControl({ model }: { model: AdvanceControlModel }) {
   const [draft, setDraft] = useState(starting);
   const source = model.sources.find((item) => item.invoiceId === draft.sourceId);
   const label = refund ? "返金を登録" : "前受金を充てる";
+  const amount = parseYenInput(draft.amount);
+  const after = (value: string) => {
+    const left = amount === null ? -1n : BigInt(value) - amount;
+    return left < 0n ? "—" : formatYenDisplay(left);
+  };
   const fields = new Set([
     "paidOn",
     "amount",
@@ -191,6 +202,16 @@ export function AdvanceControl({ model }: { model: AdvanceControlModel }) {
               onValueChange={(amount) => setDraft({ ...draft, amount })}
             />
           </FormField>
+          <p aria-live="polite" className="text-[14px]">
+            {refund ? null : (
+              <>
+                登録後の残高 <span className="num font-bold">{after(model.balance)}</span> 円 ·{" "}
+              </>
+            )}
+            {refund ? "登録後の前受金の残り" : "前受金の残り"}{" "}
+            <span className="num font-bold">{after(model.refund ?? source?.remaining ?? "0")}</span>{" "}
+            円
+          </p>
           {refund ? (
             <FormField label="メモ" htmlFor={`${id}-memo`} error={fieldError("memo")}>
               <Input

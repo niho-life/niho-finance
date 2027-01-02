@@ -285,7 +285,7 @@ export function InvoiceDocument({
               <>
                 <span
                   role="cell"
-                  className={`col-span-2 min-w-0 break-words ${compact ? "" : "md:col-span-1"}`}
+                  className={`min-w-0 break-words ${advance ? "" : compact ? "col-span-2" : "col-span-2 md:col-span-1"}`}
                 >
                   {line.name}
                   {line.reduced ? <span aria-label="軽減税率対象"> ※</span> : null}

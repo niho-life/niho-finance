@@ -3247,6 +3247,34 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       expect((await cancel(source, 1)).status).toBe("paid");
       expect(await remaining(source)).toBe(330000n);
     });
+    it("refunds the rest of a partly applied advance and lists it as settled", async () => {
+      const source = await paid();
+      await issued({ ...input("1100000"), advances: [selection(source, "130000")] });
+      const list = async () => {
+        const page = await listSales(prisma, {
+          type: "advance",
+          queue: "all",
+          page: 1,
+          today: date,
+          q: source.number,
+        });
+        return { ...page.counts, queue: page.rows[0]?.queue };
+      };
+      expect(await list()).toMatchObject({ remaining: 1, paid: 0, queue: "paid" });
+      await refundInvoiceAdvance(
+        prisma,
+        source.id,
+        { amount: "200000", paidOn: date, walletId: bankWalletId },
+        { ...options, today: date },
+      );
+      // The application belongs to the other invoice; it is never copied here.
+      expect((await storedPayments(source.id)).map((p) => p.kind)).toEqual([undefined, "refund"]);
+      expect(await remaining(source)).toBe(0n);
+      expect(await list()).toMatchObject({ remaining: 0, paid: 1, queue: "paid" });
+      await cancel(source, 1);
+      expect(await storedPayments(source.id)).toHaveLength(2);
+      expect(await remaining(source)).toBe(200000n);
+    });
     it("allows only one concurrent issue to use an advance", async () => {
       const source = await paid();
       const drafts = await Promise.all(

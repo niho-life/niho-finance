@@ -3996,7 +3996,8 @@ export async function advanceStates(
 ) {
   const states = new Map(
     sources.map((source) => {
-      const payments = readPayments(source.payments);
+      // Applications are added below; the caller's own row must not see them.
+      const payments = [...readPayments(source.payments)];
       const deposits = payments.filter((p) => !p.cancelledAt && !p.kind);
       const lastPaid = deposits.reduce<CalendarDate | null>(
         (last, p) => (!last || p.paidOn > last ? p.paidOn : last),
