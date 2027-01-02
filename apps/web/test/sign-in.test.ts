@@ -141,6 +141,7 @@ describe("Cloudflare Access", () => {
       await expect(actorFromHeaders(new Headers(headers))).rejects.toBeInstanceOf(ActorError);
       const response = await proxy(request(headers));
       expect(response.status).toBe(401);
+      expect(response.headers.get("content-security-policy")).toContain("script-src");
       expect(response.headers.get("location")).toBeNull();
     }
     expect((await proxy(request({}, "/sign-in"))).status).toBe(401);
@@ -177,6 +178,9 @@ describe("Cloudflare Access", () => {
     });
     const refused = await proxy(request(headers, "/settings"));
     expect(refused.status).toBe(403);
+    expect(refused.headers.get("x-middleware-request-content-security-policy")).toBe(
+      refused.headers.get("content-security-policy"),
+    );
     expect(refused.headers.get("x-middleware-rewrite")).toBe(
       "http://proxy/forbidden?reason=employee",
     );
@@ -475,10 +479,56 @@ describe("handoff", () => {
 });
 
 describe("requests", () => {
+  it("要求ごとに nonce を作り、みせかけの見出しを捨てる", async () => {
+    configure();
+    const headers = {
+      "content-security-policy": "script-src 'nonce-forged'",
+      "content-security-policy-report-only": "script-src 'nonce-forged'",
+      "x-nonce": "forged",
+    };
+    const nonces = new Set<string>();
+    for (const path of ["/sign-in", "/sign-in", "/forbidden"]) {
+      const response = await proxy(new NextRequest(origin + path, { headers }));
+      const policy = response.headers.get("content-security-policy");
+      const nonce = policy?.match(/'nonce-([^']+)'/u)?.[1];
+      expect(Buffer.from(nonce!, "base64").length).toBeGreaterThanOrEqual(16);
+      expect(response.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
+      expect(response.headers.has("x-middleware-request-x-nonce")).toBe(false);
+      expect(response.headers.has("x-middleware-request-content-security-policy-report-only")).toBe(
+        false,
+      );
+      nonces.add(nonce!);
+    }
+    expect(nonces.size).toBe(3);
+  });
+  it("書き換え先の画面に nonce を渡し、証憑ではプログラムを動かさない", async () => {
+    configure();
+    const headers = { cookie: "__Host-niho_session=" + "x".repeat(43) };
+    db.signInEmail.mockResolvedValue(email);
+    db.resolveUserAccess.mockResolvedValue({
+      state: "registered",
+      user: { role: "owner", acceptedAt: new Date() },
+    });
+    const page = await proxy(new NextRequest(origin + "/books/evidence/id", { headers }));
+    expect(page.headers.get("x-middleware-rewrite")).toBe(origin + "/documents/id");
+    expect(page.headers.get("x-middleware-request-content-security-policy")).toBe(
+      page.headers.get("content-security-policy"),
+    );
+    expect(page.headers.get("content-security-policy")).toContain("'nonce-");
+    const file = await proxy(new NextRequest(origin + "/api/documents/id/file", { headers }));
+    expect(file.headers.get("x-middleware-next")).toBe("1");
+    expect(file.headers.get("content-security-policy")).toContain("script-src 'none'");
+    db.resolveUserAccess.mockRejectedValueOnce(new Error("lookup failed"));
+    const failure = await proxy(new NextRequest(origin + "/api/documents/id/file", { headers }));
+    expect(failure.status).toBe(500);
+    expect(failure.headers.get("content-security-policy")).toContain("script-src 'none'");
+  });
   it("redirects pages only and checks the registered user on every request", async () => {
     configure();
     const page = new NextRequest(origin + "/books?tab=reports&_rsc=abc");
-    expect((await proxy(page)).headers.get("location")).toBe(
+    const redirect = await proxy(page);
+    expect(redirect.headers.get("content-security-policy")).toContain("'nonce-");
+    expect(redirect.headers.get("location")).toBe(
       origin + "/sign-in?next=%2Fbooks%3Ftab%3Dreports",
     );
     const entry = await proxy(new NextRequest(origin + "/sign-in"));
@@ -486,7 +536,7 @@ describe("requests", () => {
     vi.stubEnv("NIHO_FINANCE_EMBED_ORIGINS", "https://portal.example.co.jp");
     for (const path of ["/sign-in", "/sign-in/handoff", "/books"]) {
       const embedded = await proxy(new NextRequest(origin + path));
-      expect(embedded.headers.get("content-security-policy")).toBe(
+      expect(embedded.headers.get("content-security-policy")).toContain(
         "base-uri 'self'; frame-ancestors 'self' https://portal.example.co.jp",
       );
       expect(embedded.headers.get("x-frame-options")).toBeNull();
@@ -496,7 +546,9 @@ describe("requests", () => {
     vi.stubEnv("NIHO_FINANCE_EMBED_ORIGINS", "");
     expect(entry.headers.get("x-middleware-next")).toBe("1");
     expect(entry.headers.get("cache-control")).toBe("no-store");
-    expect((await proxy(new NextRequest(origin + "/api/comments"))).status).toBe(401);
+    const denied = await proxy(new NextRequest(origin + "/api/comments"));
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get("content-security-policy")).toContain("script-src 'none'");
     expect(
       (
         await proxy(
@@ -523,7 +575,9 @@ describe("requests", () => {
   it("fails closed on conflicting settings", async () => {
     configure();
     vi.stubEnv("NIHO_FINANCE_IAP_AUDIENCE", "audience");
-    expect((await proxy(new NextRequest(origin + "/sign-in"))).status).toBe(500);
+    const error = await proxy(new NextRequest(origin + "/sign-in"));
+    expect(error.status).toBe(500);
+    expect(error.headers.get("content-security-policy")).toContain("script-src 'none'");
   });
 
   it("keeps more unavailable to viewers while allowing the session sign-out route", async () => {

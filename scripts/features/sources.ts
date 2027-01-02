@@ -77,6 +77,7 @@ export function sources(features: readonly string[]) {
       : ["apps/web/app/(app)/settings/partners/zengin-code.d.ts"]),
     "apps/web/next.config.ts",
     "apps/web/postcss.config.mjs",
+    "apps/web/scripts/static-errors.mjs",
     "apps/api/src/main.ts",
     "apps/api/scripts/build.mjs",
     "packages/offsite/scripts/build.mjs",

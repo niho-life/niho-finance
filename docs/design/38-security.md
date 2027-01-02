@@ -98,6 +98,11 @@ worker-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'; frame
 ```
 
 - `<証憑>` は、保管先が Google Cloud Storage のときだけ、署名つき URL のホストにする。プレビューは署名つき URL に転送されるので、画像・枠・送信の 3 つに要る。
+- 署名つき URL は `https://storage.googleapis.com/<バケット>/` に絞る。仮置きがあるときはそのバケットも許す。開発サーバーだけ `script-src` に `'unsafe-eval'`、`connect-src` に `ws:` を加える。
+- PDF・証憑・CSV・JSON を返す経路では、プログラムとフォームの送信を禁じる。読み込みの制限と `sandbox` はブラウザの PDF の表示も止めるので付けない。画面とファイルの区別は 1 つの一覧に置き、実際の全画面・全経路と食い違わないことを試験で確かめる。
+- 内部で道を書き換えるときは、拒否画面も含めて実際の送り先で画面とファイルを判定する。
+- 接続がない画面は同梱のスクリプトとスタイルのハッシュだけを許す。サービスワーカーは同じサイトへの通信を許し、マニフェストは外部の読み込みを禁止する。
+- `'strict-dynamic'` は、動いているプログラムが作ったプログラムも許す。HTML に混ざった物は止まる。会社が書いた画面を同じ文書で動かさず、枠に分ける（§3.5）のはこのため。
 - OpenID Connect はリンクから始まるので、発行元を `form-action` に足さない。Cloudflare Access のログアウトはフォームの送信から転送されるので、チームの `cloudflareaccess.com` だけを足す。
 - 先に `Content-Security-Policy-Report-Only` で全部の画面の自動試験を通し、違反が 0 件になってから効かせる。報告を外に送らない。画面の移動・登録・エラーの画面・ログインの期限切れ・証憑の表示を、本番用の build で確かめる。
 - [前の決定](../decisions/2026-12-25-security-response-headers.md)のうち、`script-src` を制限しないという部分を置き換える。
