@@ -6,6 +6,7 @@ import {
   fromDbDate,
   getDealProfit,
   listDealProfit,
+  receiveDealFeeResults,
   saveDealItem,
   saveDealOrder,
   saveDealPlan,
@@ -13,7 +14,7 @@ import {
 } from "@niho-finance/db";
 import { z } from "zod";
 import { ApiError } from "../errors";
-import { pageInput, pageOf, pageOutput, safeYen, yen } from "../fields";
+import { externalIdField, pageInput, pageOf, pageOutput, safeYen, yen } from "../fields";
 import { defineOperation, type OperationGroup } from "../operation";
 import { dealsResource } from "../resources";
 
@@ -266,6 +267,47 @@ const plan = defineOperation({
     return { id: dealId, revision: row.revision };
   },
 });
+const feeResults = defineOperation({
+  ...write,
+  name: "deals.feeResults.replace",
+  summary:
+    "成果報酬の受け取り。from 以後に確定した成果の全部を毎回送る。目印に氏名などの個人情報を入れない",
+  method: "PUT",
+  path: "/deals/{dealId}/fee-results",
+  entity: "deal_fee",
+  entityIdFrom: "dealId",
+  input: z.strictObject({
+    dealId: id,
+    from: date,
+    results: z
+      .array(
+        z.strictObject({
+          externalId: externalIdField.describe("案件内で重ならない先方の番号"),
+          occurredOn: date,
+          label: z
+            .string()
+            .trim()
+            .max(80)
+            .optional()
+            .describe("種類と番号だけ。目印に氏名などの個人情報を入れない"),
+          baseAmount: amount.describe("もとになる金額（税抜・円）"),
+        }),
+      )
+      .max(1000),
+  }),
+  output: z.object({
+    added: revision,
+    updated: revision,
+    cancelled: revision,
+    restored: revision,
+    outOfRange: revision,
+    unchanged: revision,
+    invoiceId: id.nullable(),
+  }),
+  run(tx, { dealId, ...input }, context) {
+    return receiveDealFeeResults(tx, dealId, input, context);
+  },
+});
 const records = {
   ...write,
   entity: "deal_link",
@@ -320,6 +362,7 @@ export const dealsOperations = {
     updateItem,
     remove("item"),
     plan,
+    feeResults,
     attach,
     detach,
   ],
