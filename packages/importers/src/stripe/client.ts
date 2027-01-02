@@ -45,15 +45,14 @@ export function createStripeBalanceTransactionSource(options: {
               return stripe.balanceTransactions.list(params);
             })
         : stripe.balanceTransactions.list(params));
-      // A restricted key can read charges even when expanding a dispute is forbidden.
+      // A restricted key can read charges and refunds even when expanding a dispute is forbidden.
       const data = [];
       for (const bt of page.data) {
-        if (
-          options.requireChargeMetadata &&
-          typeof bt.source === "string" &&
-          ["charge", "payment"].includes(bt.reporting_category)
-        ) {
-          bt.source = await stripe.charges.retrieve(bt.source);
+        if (options.requireChargeMetadata && typeof bt.source === "string") {
+          if (["charge", "payment"].includes(bt.reporting_category))
+            bt.source = await stripe.charges.retrieve(bt.source);
+          else if (["refund", "payment_refund", "refund_failure"].includes(bt.reporting_category))
+            bt.source = await stripe.refunds.retrieve(bt.source);
         }
         data.push(toBalanceTransaction(bt));
       }

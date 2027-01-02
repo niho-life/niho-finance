@@ -103,6 +103,7 @@ export async function linkStripeRows(
     for (const charge of charges) remember(charge.raw);
   }
   const disputes = new Map<string, WalletTransactionDraft>();
+  const expanded = new Map<string, { disputeStatus?: string; disputeDueBy?: number | null }>();
   for (const row of related) {
     const charge = stripeId(row.raw, "chargeId");
     const metadata = charge && invoices.get(charge);
@@ -110,17 +111,19 @@ export async function linkStripeRows(
       row.raw = { ...(row.raw as object), nihoFinanceInvoiceId: metadata };
     const id = stripeId(row.raw, "disputeId");
     if (id && row.category === "dispute" && row.amount < 0n) disputes.set(id, row);
+    const raw = row.raw as { disputeStatus?: string };
+    if (id && raw.disputeStatus) expanded.set(id, raw);
   }
-  for (const disputeId of new Set([...disputes.keys(), ...updates.keys()])) {
+  for (const disputeId of new Set([...disputes.keys(), ...expanded.keys(), ...updates.keys()])) {
     const key = { stripeAccountLinkId: link.id, disputeId };
     const previous = await tx.stripeDispute.findUnique({
       where: { stripeAccountLinkId_disputeId: key },
     });
     if (previous && (finished.includes(previous.status) || previous.checkedAt > now)) continue;
     const row = disputes.get(disputeId);
-    const raw = row?.raw as { disputeStatus?: string; disputeDueBy?: number | null } | undefined;
+    const raw = expanded.get(disputeId);
     const update = updates.get(disputeId);
-    if (!update && (previous || !row)) continue;
+    if (!update && (previous ? !raw : !row)) continue;
     const metadataId = cardInvoiceId(row?.raw);
     const card = metadataId
       ? await tx.invoiceCardLink.findFirst({

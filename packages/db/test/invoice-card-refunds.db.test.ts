@@ -314,14 +314,14 @@ describe.skipIf(!hasTestDatabase)("card refunds and disputes", () => {
   });
 
   it("refreshes only open disputes, including unrelated ones, and handles both results", async () => {
-    const withdrawal = (id: number) =>
+    const withdrawal = (id: number, disputeStatus = "needs_response") =>
       bt({
         amount: -500,
         source: dispute(id),
         chargeId: charge(id),
         reporting_category: "dispute",
         disputeId: dispute(id),
-        disputeStatus: "needs_response",
+        disputeStatus,
         disputeDueBy: jst("2072-06-05T15:00"),
       });
     const won = await issue(60);
@@ -334,6 +334,11 @@ describe.skipIf(!hasTestDatabase)("card refunds and disputes", () => {
     expect(deadlines[0]).toMatchObject({ dueDate: "2072-06-05", title: "チャージバックに回答" });
     retrieveDispute.mockRejectedValue(new Error("fake"));
     expect((await sync()).error).toBeNull();
+    const statusOf = async (id: number) =>
+      (await db.stripeDispute.findFirstOrThrow({ where: { disputeId: dispute(id) } })).status;
+    expect(await statusOf(62)).toBe("needs_response");
+    await sync({ ...other, disputeStatus: "under_review" });
+    expect(await statusOf(62)).toBe("under_review");
     retrieveDispute.mockImplementation((id) =>
       Promise.resolve({
         chargeId: charge(Number(id.split("_").at(-1))),

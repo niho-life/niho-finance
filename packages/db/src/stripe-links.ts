@@ -335,7 +335,7 @@ function fetchErrorMessage(
     case "StripePermissionError":
       reason =
         "鍵に残高の取引を読む権限がありません。制限付きキーで Balance transactions の読み取りを許可してください";
-      if (card) reason += "カード決済には Charges の読み取りも必要です。";
+      if (card) reason += "カード決済には Charges と Refunds の読み取りも必要です。";
       break;
     case "StripeRateLimitError":
       reason = "Stripe の利用制限に当たりました。時間をおいて、もう一度同期してください";
