@@ -19,7 +19,7 @@ import type {
   StatementIntakeView,
   StatementMail,
 } from "../_lib/types";
-import { DropZone } from "./drop-zone";
+import { DropZone } from "@/components/drop-zone";
 
 interface Row extends StatementIntakeView {
   /** Sent back with the import, which then lets the sender's next statements in. */

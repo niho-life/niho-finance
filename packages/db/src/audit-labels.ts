@@ -25,3 +25,7 @@ export function invoiceAuditName(row: { docType: InvoiceDocType; number: string 
     ? `${INVOICE_DOC_TYPE_LABELS[row.docType]}（下書き）`
     : row.number;
 }
+
+export function customerImportName(fileName: string | null) {
+  return fileName ?? "貼り付けた表";
+}

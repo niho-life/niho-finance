@@ -21,7 +21,7 @@ import type { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { ruleDisplayName } from "./rule-json";
-import { invoiceAuditName } from "./audit-labels";
+import { customerImportName, invoiceAuditName } from "./audit-labels";
 import { payableAuditName } from "./audit-labels";
 import type { AuditLogFilter } from "./audit-filter";
 import { formatStatementAmount } from "./audit-labels";
@@ -220,6 +220,13 @@ export async function describeAuditTargets(
   if (ids.has("wallet")) {
     for (const row of await db.wallet.findMany({ where: { id: of("wallet") }, select }))
       label("wallet", row.id, row.name);
+  }
+  if (ids.has("customer_import")) {
+    for (const row of await db.customerImport.findMany({
+      where: { id: of("customer_import") },
+      select: { id: true, fileName: true },
+    }))
+      label("customer_import", row.id, customerImportName(row.fileName));
   }
   if (ids.has("customer")) {
     for (const row of await db.customer.findMany({ where: { id: of("customer") }, select }))

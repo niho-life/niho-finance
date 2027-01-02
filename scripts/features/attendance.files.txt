@@ -530,6 +530,7 @@ packages/db/prisma/migrations/20270102110000_613_hours/migration.sql
 packages/db/prisma/migrations/20270102120000_609_contract_document_later/migration.sql
 packages/db/prisma/migrations/20270102130000_612_customer_partner/migration.sql
 packages/db/prisma/migrations/20270102140000_614_integration_author/migration.sql
+packages/db/prisma/migrations/20270102150000_604_customer_import/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts

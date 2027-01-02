@@ -3,6 +3,8 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CustomerImportForm } from "@/app/customers/import/form";
+import { importFields, readCustomerImport } from "@niho-finance/db";
 import { CustomerHeader } from "@/app/customers/header";
 import { ProfitLink } from "@/app/customers/profit-link";
 import { RecordForm, EditRecord } from "@/app/customers/[id]/record";
@@ -13,6 +15,13 @@ import { ToastProvider } from "@/components/ui/toast";
 import type { Context, Stage } from "@/app/customers/data";
 import type { ComponentProps } from "react";
 
+const imports = vi.hoisted(() => ({
+  previewImportAction: vi.fn(),
+  importAction: vi.fn(),
+  previewUndoAction: vi.fn(),
+  undoAction: vi.fn(),
+}));
+vi.mock("@/app/customers/import/actions", () => imports);
 const actions = vi.hoisted(() => ({
   recordAction: vi.fn(),
   completeTaskAction: vi.fn(),
@@ -289,4 +298,112 @@ it("粗利タブと収支へのリンクを一緒に出し分ける", () => {
       profit ? "収支" : undefined,
     );
   }
+});
+
+it("貼り付けで確かめ、絞り込んで取り込み方をまとめて変え、理由の CSV を保存する", async () => {
+  const table = [
+    ["会社名", "No."],
+    ["架空一", "1"],
+    ["架空二", "2"],
+    ["", "3"],
+  ];
+  const input = readCustomerImport({ table }, []);
+  const rows = input.rows.map((row, i) => ({
+    ...row,
+    first: row.number,
+    relation: i === 2 ? "取り込めない" : "一致",
+    canAppend: true,
+    clues: ["名前"],
+    unused: i === 0 ? ["住所"] : [],
+    match: { id: String(i), name: row.customer.name },
+  }));
+  imports.previewImportAction.mockResolvedValue({
+    ok: true,
+    data: { ...input, rows, token: "確認" },
+  });
+  imports.importAction.mockResolvedValue({
+    ok: true,
+    data: {
+      id: "batch",
+      added: 2,
+      appended: 0,
+      skipped: 1,
+      skippedRows: [{ number: 4, reason: "顧客の名前がありません" }],
+    },
+  });
+  act(() =>
+    root.render(<CustomerImportForm context={context} history={[]} fields={importFields} />),
+  );
+  const paste = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, "clipboardData", {
+    value: { getData: () => table.map((r) => r.join("\t")).join("\n") },
+  });
+  await interact(() => {
+    host.querySelector("textarea")!.dispatchEvent(paste);
+  });
+  expect(host.textContent).toContain("取り込まない列: No.");
+  expect(host.textContent).toContain("追加 0 件・追記 2 件");
+  expect(host.textContent).toContain("使わない値: 住所");
+  act(() => click("一致 2"));
+  expect(host.textContent).not.toContain("顧客の名前がありません");
+  act(() => choose(host.querySelector('select[aria-label="表示中の行をまとめて"]')!, "separate"));
+  expect(host.textContent).toContain("追加 2 件・追記 0 件");
+  await interact(() => click("顧客を取り込む"));
+  expect(imports.importAction).toHaveBeenCalledWith(expect.any(FormData), "確認", {
+    2: "separate",
+    3: "separate",
+  });
+  expect(host.textContent).toContain("貼り付けた表 を取り込みました");
+  const file = (imports.previewImportAction.mock.calls[0]![0] as FormData).get("file") as File;
+  Object.defineProperty(file, "arrayBuffer", {
+    value: () =>
+      Promise.resolve(
+        new TextEncoder().encode(table.map((row) => row.join("\t")).join("\n")).buffer,
+      ),
+  });
+  const createObjectURL = vi.fn(() => "blob:csv");
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL: vi.fn() });
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  await interact(() => click("取り込まなかった行を保存"));
+  expect(download).toHaveBeenCalled();
+  download.mockRestore();
+});
+it("表計算のファイルを案内し、取り消す数と残す数を確かめる", async () => {
+  imports.previewUndoAction.mockResolvedValue({ ok: true, data: { removed: 2, kept: 5 } });
+  imports.undoAction.mockResolvedValue({ ok: true, data: { removed: 2, kept: 5 } });
+  act(() =>
+    root.render(
+      <CustomerImportForm
+        context={context}
+        fields={importFields}
+        history={[
+          {
+            id: "batch",
+            name: "名簿.csv",
+            date: "2027/01/02",
+            creator: "架空",
+            added: 7,
+            appended: 0,
+            undone: null,
+            canUndo: true,
+          },
+        ]}
+      />,
+    ),
+  );
+  const input = host.querySelector("input[type=file]")!;
+  Object.defineProperty(input, "files", { value: [new File([], "名簿.xlsx")] });
+  act(() => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("Excel のファイルは読めません");
+  expect(document.activeElement).toBe(host.querySelector("textarea"));
+  await interact(() => click("取り消す"));
+  const dialog = host.querySelector("dialog")!;
+  expect(dialog.textContent).toContain("顧客 2 件を削除");
+  expect(dialog.textContent).toContain("5 件は残します");
+  await interact(() => {
+    dialog.querySelectorAll("button")[1]!.click();
+  });
+  expect(imports.undoAction).toHaveBeenCalledWith("batch");
 });
