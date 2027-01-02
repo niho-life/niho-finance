@@ -85,6 +85,13 @@ it("朝のメールは件数を件名にだけ入れる", () => {
 });
 it("稟議・届出の通知は1件なら詳細、複数なら一覧を開く", () => {
   const base = "https://fictional.example";
+  const contracts = features.some((feature) => feature.noticeKind?.("contract_deadline"));
+  expect(notificationMessage("contract_deadline", ["one"], base).text).toContain(
+    contracts ? "/contracts/one" : "/me",
+  );
+  expect(notificationMessage("contract_deadline", ["one", "two"], base).text).toContain(
+    contracts ? "/contracts" : "/me",
+  );
   const workflow = features.some((feature) => feature.applications);
   for (const kind of [
     "workflow_requested",

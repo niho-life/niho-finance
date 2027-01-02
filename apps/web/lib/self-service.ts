@@ -45,6 +45,21 @@ export const loadSelfServiceAccess = cache(
           select: { id: true },
         })) !== null);
     return {
+      contracts:
+        features.contracts &&
+        !payrollOnly &&
+        (await currentUser().then(
+          (user) =>
+            user.state === "registered" &&
+            (user.role === "owner" ||
+              user.role === "accountant" ||
+              (user.role === "employee" &&
+                !!user.id &&
+                (declarations
+                  .find((f) => f.hasAssignedContracts)
+                  ?.hasAssignedContracts?.(user.id) ??
+                  false))),
+        )),
       workflow: features.workflow && !payrollOnly,
       hours: features.hours && !payrollOnly,
       customers:
