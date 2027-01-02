@@ -7,7 +7,7 @@ export async function GET(
   _request: Request,
   { params }: { params: Promise<{ id: string; year: string; employeeId: string }> },
 ) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { id, year, employeeId } = await params;
   if (!/^\d{4}$/.test(year)) return plainResponse("証明書が見つかりません。", 404);

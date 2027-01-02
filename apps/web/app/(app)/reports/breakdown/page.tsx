@@ -28,26 +28,13 @@ import {
   breakdownLinkParams,
   loadReports,
   parseReportParams,
+  ledgerPeriodOf,
   reportHref,
   resolvePeriodOrNull,
   type ReportParams,
 } from "../_lib/query";
 
 export const metadata: Metadata = { title: "集計" };
-
-/**
- * The general ledger's period for a drill-down: 今月 still shows every month of the year here
- * (§4, §15), so the ledger opens on the year and its movement equals the row's 合計.
- */
-function ledgerPeriodOf(period: ReportPeriod): ReportPeriod {
-  if (period.preset !== "month") return period;
-  return {
-    ...period,
-    preset: "year",
-    from: period.fiscalYear.startDate,
-    to: period.fiscalYear.endDate,
-  };
-}
 
 /** Where a row leads (§15.3): the ledger (科目) or this tab on the 科目 axis with the row's value. */
 function drillHref(row: BreakdownRow, period: ReportPeriod, params: ReportParams): string | null {
@@ -256,17 +243,17 @@ export default async function BreakdownPage({ searchParams }: PageProps<"/report
                 >
                   <span
                     role="rowheader"
-                    className={`min-w-0 truncate ${
+                    className={`min-w-0 ${
                       row.kind === "none" || row.kind === "other" ? "text-muted" : ""
                     } ${stickyCell()}`}
                   >
                     {href ? (
                       <Link
                         href={href}
-                        className="underline-offset-4 hover:underline"
+                        className="hit-target block underline-offset-4 hover:underline"
                         prefetch={false}
                       >
-                        {label}
+                        <span className="block truncate">{label}</span>
                       </Link>
                     ) : (
                       label

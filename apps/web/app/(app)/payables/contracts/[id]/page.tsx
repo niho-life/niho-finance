@@ -1,8 +1,8 @@
+import { actionReturn } from "@/lib/action-center-view";
 import {
   getServiceContract,
   getPayableDetail,
   SERVICE_EXEMPTIONS,
-  SERVICE_NOTICE_METHODS,
   todayInJapan,
 } from "@niho-finance/db";
 import {
@@ -19,13 +19,20 @@ import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
-import { contractEvidence } from "../evidence";
+import { contractEvidence, sentOrders } from "../evidence";
 import {
   Choice,
   ContractEditSheet,
+  AttachContractDocument,
+  NoticeFields,
   ContractRenewalPicker,
   ContractForm,
+  ReceiptDateField,
+  ReceiptInvoiceField,
+  ReceiptScope,
+  ReceiptTaxField,
   TextField,
+  type InvoiceOption,
   type Option,
 } from "../form";
 import { compensationLabels, feeLabels } from "../labels";
@@ -34,29 +41,6 @@ export const metadata = { title: "業務委託の契約詳細" };
 const choices = (labels: readonly string[]) => labels.map((label) => ({ id: label, label }));
 const yen = (amount: bigint) => `${formatAmountDisplay(amount)}円`;
 type Contract = NonNullable<Awaited<ReturnType<typeof getServiceContract>>>;
-
-function NoticeFields({ today, documents }: { today: string; documents: Option[] }) {
-  return (
-    <>
-      <TextField
-        name="recordedOn"
-        label="通知した日"
-        type="date"
-        defaultValue={today}
-        max={today}
-        required
-      />
-      <Choice name="method" label="方法" options={choices(SERVICE_NOTICE_METHODS)} required />
-      <Choice
-        name="documentId"
-        label="通知の証憑"
-        options={documents}
-        placeholder="選んでください"
-        required
-      />
-    </>
-  );
-}
 
 function Renewal({ row, today, documents }: { row: Contract; today: string; documents: Option[] }) {
   return (
@@ -135,8 +119,13 @@ function Renewal({ row, today, documents }: { row: Contract; today: string; docu
   );
 }
 
+function feeLabel(row: Contract) {
+  if (row.partner.isIndividual === false) return feeLabels.none;
+  return feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
+}
+
 function Details({ row, today, documents }: { row: Contract; today: string; documents: Option[] }) {
-  const fee = feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
+  const fee = feeLabel(row);
   const subject = row.partner.isSpecifiedContractor;
   const disclosure = row.notices.find((notice) => notice.kind === "disclosure");
   const conditions = [
@@ -273,7 +262,7 @@ function Payments({
 }: {
   row: Contract;
   today: string;
-  invoices: Option[];
+  invoices: InvoiceOption[];
   taxes: Option[];
   paymentStates: ReadonlyMap<string, string>;
 }) {
@@ -366,66 +355,53 @@ function Payments({
         <details>
           <summary className="cursor-pointer text-sm font-semibold">受領を記録</summary>
           <div className="mt-3">
-            <ContractForm id={row.id} operation="receipt" label="受領を登録">
-              {row.compensationKind === "monthly" ? (
-                <Choice
-                  name="installmentId"
-                  label="対象の予定"
-                  options={awaiting.map((payment) => ({
-                    id: payment.id,
-                    label: `${payment.plannedOn.slice(0, 7)} · ${yen(payment.plannedAmount)}`,
-                  }))}
-                  required
-                />
-              ) : null}
-              <TextField
-                name="receivedOn"
-                label="実際の受領日"
-                type="date"
-                defaultValue={today}
-                max={today}
-                required
-              />
-              <Choice
-                name="documentId"
-                label="受領した請求書"
-                options={invoices}
-                placeholder="選んでください"
-                required
-              />
-              {row.compensationKind === "hourly" ? (
-                <TextField
-                  name="minutes"
-                  label="受領した作業時間（分）"
-                  type="number"
-                  min={1}
-                  required
-                />
-              ) : null}
-              <TextField
-                name="actualAmount"
-                label="報酬を変更する場合の額（円）"
-                inputMode="numeric"
-              />
-              <TextField name="reductionReason" label="減額する場合の理由" maxLength={500} />
-              <details>
-                <summary className="cursor-pointer text-sm text-muted">経理の詳細</summary>
-                <div className="mt-2 grid gap-3">
+            <ReceiptScope today={today}>
+              <ContractForm id={row.id} operation="receipt" label="受領を登録">
+                {row.compensationKind === "monthly" ? (
                   <Choice
-                    name="taxCategoryCode"
-                    label="税区分"
-                    defaultValue={row.partner.defaultTaxCategoryCode ?? "purchase_10"}
-                    options={taxes}
+                    name="installmentId"
+                    label="対象の予定"
+                    options={awaiting.map((payment) => ({
+                      id: payment.id,
+                      label: `${payment.plannedOn.slice(0, 7)} · ${yen(payment.plannedAmount)}`,
+                    }))}
                     required
                   />
+                ) : null}
+                <ReceiptDateField max={today} />
+                <ReceiptInvoiceField invoices={invoices} />
+                {row.compensationKind === "hourly" ? (
                   <TextField
-                    name="baseAmount"
-                    label="報酬と源泉徴収の対象額が異なる場合（円）"
-                    inputMode="numeric"
+                    name="minutes"
+                    label="受領した作業時間（分）"
+                    type="number"
+                    min={1}
+                    required
                   />
-                </div>
-              </details>
-            </ContractForm>
+                ) : null}
+                <TextField
+                  name="actualAmount"
+                  label="報酬を変更する場合の額（円）"
+                  inputMode="numeric"
+                />
+                <TextField name="reductionReason" label="減額する場合の理由" maxLength={500} />
+                <details>
+                  <summary className="cursor-pointer text-sm text-muted">経理の詳細</summary>
+                  <div className="mt-2 grid gap-3">
+                    <ReceiptTaxField
+                      defaultCode={row.partner.defaultTaxCategoryCode ?? "purchase_10"}
+                      accountCode={row.partner.defaultAccount?.code ?? null}
+                      taxes={taxes}
+                    />
+                    <TextField
+                      name="baseAmount"
+                      label="報酬と源泉徴収の対象額が異なる場合（円）"
+                      inputMode="numeric"
+                    />
+                  </div>
+                </details>
+              </ContractForm>
+            </ReceiptScope>
           </div>
         </details>
       )}
@@ -433,7 +409,10 @@ function Payments({
   );
 }
 
-export default async function ContractPage({ params }: PageProps<"/payables/contracts/[id]">) {
+export default async function ContractPage({
+  params,
+  searchParams,
+}: PageProps<"/payables/contracts/[id]">) {
   await authorize("accountant", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();
@@ -444,7 +423,7 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
     prisma.taxCategory.findMany({
       where: { isActive: true, direction: { in: ["purchase", "none"] } },
       select: { code: true, name: true },
-      orderBy: { code: "asc" },
+      orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
     }),
   ]);
   if (!row) notFound();
@@ -472,7 +451,7 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
       ),
     ),
   );
-  const fee = feeLabels[row.feeKind as keyof typeof feeLabels] ?? feeLabels.unknown;
+  const fee = feeLabel(row);
   return (
     <>
       <PageHeader
@@ -480,16 +459,23 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
         meta={`${row.partner.name}${row.partner.isIndividual === null ? "" : row.partner.isIndividual ? "（個人）" : "（法人）"} · ${formatDate(row.startsOn)} – ${formatDate(row.effectiveEnd)} · ${compensationLabels[row.compensationKind as keyof typeof compensationLabels]} ${yen(row.rate)}${row.cancelledAt ? " · 取消済み" : ""}`}
         actions={
           <>
-            <ButtonLink
-              size="sm"
-              variant="secondary"
-              href={`/documents/${row.contractDocument.id}`}
-            >
-              契約書
-            </ButtonLink>
+            {row.contractDocument ? (
+              <ButtonLink
+                size="sm"
+                variant="secondary"
+                href={`/documents/${row.contractDocument.id}`}
+              >
+                契約書
+              </ButtonLink>
+            ) : row.cancelledAt ? (
+              <span>契約書 未登録</span>
+            ) : (
+              <AttachContractDocument id={row.id} partnerId={row.partnerId} documents={documents} />
+            )}
             {row.cancelledAt ? null : (
               <ContractEditSheet
                 id={row.id}
+                showFee={row.partner.isIndividual !== false}
                 values={{
                   work: row.work,
                   rate: String(row.rate),
@@ -506,10 +492,19 @@ export default async function ContractPage({ params }: PageProps<"/payables/cont
             )}
           </>
         }
-        back={{ href: "/payables/contracts", label: "業務委託の契約" }}
+        back={
+          actionReturn((await searchParams).actionReturn)?.back ?? {
+            href: "/payables/contracts",
+            label: "業務委託の契約",
+          }
+        }
       />
       <Renewal row={row} today={today} documents={documents} />
-      <Details row={row} today={today} documents={documents} />
+      <Details
+        row={row}
+        today={today}
+        documents={[...(await sentOrders(prisma, row.partnerId)), ...documents]}
+      />
       <Payments
         row={row}
         today={today}

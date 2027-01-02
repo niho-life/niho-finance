@@ -1,3 +1,6 @@
+import { carriedTradeCutoff } from "./carried-trades";
+import { journalSummary } from "./trade-origin";
+import { tradeOrigin } from "./trade-origin";
 import { defaultPayableDueDate, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import {
   buildAgingReport,
@@ -7,7 +10,7 @@ import {
 } from "@niho-finance/reports";
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
-import { readPayments } from "./invoices";
+import { readPayments, billingTerms, loadBillingSettings } from "./invoices";
 
 const termsSelect = {
   paymentClosingDay: true,
@@ -48,14 +51,21 @@ export async function loadAgingReport(
   side: AgingSide,
   asOf: CalendarDate,
 ) {
+  const cutoff = await carriedTradeCutoff(db);
+  const from = cutoff.imported ? cutoff.date : cutoff.start;
   const [manual, invoices, payableTrades] = await Promise.all([
     db.manualOpenTrade.findMany({
-      where: { direction: side, journalEntry: { entryDate: { lte: toDbDate(asOf) } } },
-      select: {
-        id: true,
-        journalEntryId: true,
-        dueDate: true,
-        journalEntry: { select: { description: true } },
+      where: {
+        direction: side,
+        voidedAt: null,
+        OR: [
+          { journalEntry: { entryDate: { lte: toDbDate(asOf) } } },
+          ...(asOf >= from ? [{ journalEntryId: null }] : []),
+        ],
+      },
+      include: {
+        journalEntry: { select: journalSummary },
+        partner: { select: { mergedIntoId: true } },
         settlements: { select: { journalEntryId: true, amount: true } },
       },
     }),
@@ -67,34 +77,57 @@ export async function loadAgingReport(
             number: true,
             title: true,
             journalEntryId: true,
-            issueDate: true,
+            journalEntry: { select: { entryDate: true } },
             dueDate: true,
             payments: true,
-            partner: { select: termsSelect },
+            partner: {
+              select: { billingClosingDay: true, billingDueMonths: true, billingDueDay: true },
+            },
           },
         })
       : [],
     side === "payable" ? loadPayableTrades(db, source, asOf) : [],
   ]);
-  const debts: AgingTrade[] = manual.map((row) => ({
-    entryId: row.journalEntryId,
-    title: row.journalEntry.description,
-    dueDate: fromDbDate(row.dueDate),
-    href: `/entries/${row.journalEntryId}`,
-    payments: row.settlements.map(({ journalEntryId, amount }) => ({
-      entryId: journalEntryId,
-      amount,
-    })),
-  }));
+  const debts: AgingTrade[] = manual.map((row) => {
+    const origin = tradeOrigin(row);
+    return {
+      entryId: row.journalEntryId ?? row.id,
+      ...(!origin.entry && origin.accountId
+        ? {
+            carried: {
+              accountId: origin.accountId,
+              partnerId: row.partner.mergedIntoId ?? row.partnerId,
+              date: origin.date,
+              cutoff: cutoff.date,
+              from,
+              amount: row.amount,
+            },
+          }
+        : {}),
+      title: origin.title,
+      dueDate: fromDbDate(row.dueDate),
+      href: origin.href,
+      payments: row.settlements.map(({ journalEntryId, amount }) => ({
+        entryId: journalEntryId,
+        amount,
+      })),
+    };
+  });
+  const billing = invoices.some((row) => !row.dueDate) ? await loadBillingSettings(db) : undefined;
   for (const row of invoices) {
-    if (!row.journalEntryId) continue;
+    if (!row.journalEntryId || !row.journalEntry) continue;
     debts.push({
       entryId: row.journalEntryId,
       title: row.title ? `${row.number} ${row.title}` : row.number,
-      dueDate: agingDueDate(row.issueDate, row.dueDate, row.partner),
+      dueDate:
+        fromDbDateOrNull(row.dueDate) ??
+        defaultPayableDueDate(
+          fromDbDate(row.journalEntry.entryDate),
+          billingTerms(row.partner, billing),
+        ),
       href: `/sales/invoices/${row.id}`,
       payments: readPayments(row.payments).map((payment) => ({
-        entryId: payment.journalEntryId,
+        entryId: payment.applicationEntryId ?? payment.journalEntryId,
         amount: BigInt(payment.amount) + BigInt(payment.fee),
       })),
     });

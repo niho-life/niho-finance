@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import { loadReportSource, todayInJapan } from "@niho-finance/db";
 import { isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import {
@@ -234,7 +235,11 @@ export function ledgerSplitLabels(source: ReportSource, params: ReportParams) {
 /** The book and today, read once per request (the frame and the page share it). */
 export const loadReports = cache(async (evidence = false, evidenceCandidates = false) => {
   const prisma = await db();
-  const source = await loadReportSource(prisma, { evidence, evidenceCandidates });
+  const source = await loadReportSource(prisma, {
+    ...(await payrollVisibility()),
+    evidence,
+    evidenceCandidates,
+  });
   return { prisma, source, today: todayInJapan() };
 });
 
@@ -276,7 +281,21 @@ export function exportHref(
   )}`;
 }
 
-/** The same period with another preset (今月 / 今期 / 任意 keep the year and the segment). */
+/** The same period with another preset (今月 / 前月 / 今期 / 任意 keep the year and the segment). */
 export function withPreset(period: ReportPeriod, preset: ReportPeriod["preset"]): ReportPeriod {
   return { ...period, preset };
+}
+
+/**
+ * The general ledger's period for a drill-down: 今月 still shows every month of the year here
+ * (§4, §15), so the ledger opens on the year and its movement equals the row's 合計.
+ */
+export function ledgerPeriodOf(period: ReportPeriod): ReportPeriod {
+  if (period.preset !== "month") return period;
+  return {
+    ...period,
+    preset: "year",
+    from: period.fiscalYear.startDate,
+    to: period.fiscalYear.endDate,
+  };
 }

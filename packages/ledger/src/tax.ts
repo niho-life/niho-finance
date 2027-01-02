@@ -1,6 +1,6 @@
 import type { CalendarDate } from "./date";
 import { LedgerInvariantError } from "./errors";
-import type { Money } from "./money";
+import { abs, type Money } from "./money";
 
 /**
  * Rate, deductible ratio and validity period of a tax category code.
@@ -18,6 +18,25 @@ export interface TaxRateRule {
   /** Disabled rules are kept as data (e.g. a bill not yet passed) and ignored by `resolveTaxRule`. */
   enabled: boolean;
   note?: string;
+}
+
+export const INVOICE_ROUNDINGS = ["truncate", "half_up", "up"] as const;
+export type InvoiceRounding = (typeof INVOICE_ROUNDINGS)[number];
+export const INVOICE_ROUNDING_LABELS: Record<InvoiceRounding, string> = {
+  truncate: "切り捨て",
+  half_up: "四捨五入",
+  up: "切り上げ",
+};
+
+export function roundInvoiceAmount(
+  numerator: bigint,
+  denominator: bigint,
+  rounding: InvoiceRounding = "truncate",
+): Money {
+  const offset =
+    rounding === "up" ? denominator - 1n : rounding === "half_up" ? denominator / 2n : 0n;
+  const amount = (abs(numerator) + offset) / denominator;
+  return numerator < 0n ? -amount : amount;
 }
 
 function toRate(ratePercent: number | bigint): bigint {
@@ -46,16 +65,24 @@ function ratePercentToInteger(ratePercent: number): number {
  * Consumption tax contained in a tax-inclusive amount:
  * amount × rate ÷ (100 + rate), fractions of a yen truncated (toward zero for negative amounts).
  */
-export function inclusiveTaxAmount(amountInclusive: Money, ratePercent: number | bigint): Money {
+export function inclusiveTaxAmount(
+  amountInclusive: Money,
+  ratePercent: number | bigint,
+  rounding?: InvoiceRounding,
+): Money {
   const rate = toRate(ratePercent);
   if (rate === 0n) return 0n;
-  return (amountInclusive * rate) / (100n + rate);
+  return roundInvoiceAmount(amountInclusive * rate, 100n + rate, rounding);
 }
 
 /** Consumption tax on a tax-exclusive amount: amount × rate ÷ 100, fractions truncated. */
-export function exclusiveTaxAmount(amountExclusive: Money, ratePercent: number | bigint): Money {
+export function exclusiveTaxAmount(
+  amountExclusive: Money,
+  ratePercent: number | bigint,
+  rounding?: InvoiceRounding,
+): Money {
   const rate = toRate(ratePercent);
-  return (amountExclusive * rate) / 100n;
+  return roundInvoiceAmount(amountExclusive * rate, 100n, rounding);
 }
 
 /** Tax-exclusive amount → tax-inclusive amount (tax truncated to the yen). */

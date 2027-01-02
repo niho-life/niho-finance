@@ -1,3 +1,4 @@
+import { requireBookExpenses } from "./book-expenses";
 /**
  * 仮置きと取り消し (13-documents §4.2). A photo from the screens stays staged until something uses it;
  * the database triggers move it to `keeping` in the transaction that uses it, so nothing here asks
@@ -8,10 +9,10 @@ import { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { DOCUMENT_CONTENT_FIELDS } from "./document-content";
+
 import { voidDocument } from "./documents";
 import { getJournalEntryDetail, voidJournalEntryWithOpenDate } from "./entries";
 import { SettingsError } from "./errors";
-import { cancelExpenseWait } from "./expense-waits";
 import { ACTIVE_PAYMENT_REQUESTS } from "./payment-request-identity";
 import type { WriteOptions } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
@@ -197,14 +198,6 @@ export async function recordDiscardedFile(db: Db, documentId: string): Promise<v
 }
 
 /** Whether the document was cancelled before use (a reading under way stops without a failure). */
-export async function isDocumentDiscarded(db: Db, documentId: string): Promise<boolean> {
-  return (await db.document.count({ where: { id: documentId, discardedAt: { not: null } } })) > 0;
-}
-
-// ---------------------------------------------------------------------------
-// 登録した後の取り消し
-// ---------------------------------------------------------------------------
-
 export interface RecordedEvidence {
   documentId: string;
   /** 手入力の仕訳, or a 明細待ち that is still waiting. */
@@ -313,7 +306,7 @@ export async function checkRecordedEvidence(
         document: { status: { not: "voided" } },
       },
     }),
-    db.walletTransaction.count({ where: { journalEntryId: entryId } }),
+    db.walletTransaction.count({ where: { cancelledAt: null, journalEntryId: entryId } }),
     db.receipt.findFirst({
       where: { journalEntryId: entryId, voidedAt: null },
       select: { number: true },
@@ -380,7 +373,7 @@ export async function cancelRecordedEvidence(
     if (target.kind === "entry") {
       await voidJournalEntryWithOpenDate(tx, target.id, { reason: input.reason }, options);
     } else {
-      await cancelExpenseWait(tx, target.id, input.reason, options);
+      await requireBookExpenses().cancelExpenseWait(tx, target.id, input.reason, options);
     }
     await voidDocument(tx, { id: target.documentId, reason: input.reason }, options);
     return target;

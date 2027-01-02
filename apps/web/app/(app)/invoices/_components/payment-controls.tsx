@@ -1,7 +1,10 @@
 "use client";
 
+import { useBooks } from "@/components/app-shell/books-context";
 import {
+  SUGGESTED_FEE_LIMIT,
   displayDate,
+  invoicePaymentStart,
   formatYen,
   isCalendarDate,
   parseYenInput,
@@ -16,7 +19,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
-import { entryNo, formatYenDisplay } from "@/lib/format";
+import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
 import { cancelInvoicePaymentAction, recordInvoicePaymentAction } from "../actions";
 
 /** An unhandled deposit that can pay the invoice (amounts as decimal text). */
@@ -38,6 +41,7 @@ export interface PaymentSheetModel {
   /** 残高 as decimal text. */
   balance: string;
   issueDate: CalendarDate;
+  revenueDate: CalendarDate;
   today: CalendarDate;
   /** Active wallets on an asset account. */
   wallets: { id: string; label: string; isBank: boolean }[];
@@ -54,12 +58,18 @@ interface PaymentDraft {
   walletId: string;
   amount: string;
   feeChecked: boolean;
+  feeEdited?: boolean;
+}
+
+export function suggestedFee(balance: bigint, amount: bigint | null) {
+  const difference = amount && amount > 0n ? balance - amount : 0n;
+  return difference > 0n && difference <= SUGGESTED_FEE_LIMIT;
 }
 
 function startingDraft(model: PaymentSheetModel): PaymentDraft {
   const candidate = model.candidates.find((item) => {
     const difference = BigInt(item.difference);
-    return difference >= -1100n && difference <= 1100n;
+    return difference >= -SUGGESTED_FEE_LIMIT && difference <= SUGGESTED_FEE_LIMIT;
   });
   if (candidate) {
     const difference = BigInt(candidate.difference);
@@ -68,7 +78,7 @@ function startingDraft(model: PaymentSheetModel): PaymentDraft {
       paidOn: candidate.txnDate,
       walletId: candidate.walletId,
       amount: formatYen(BigInt(candidate.amount)),
-      feeChecked: difference > 0n && difference <= 1100n,
+      feeChecked: difference > 0n && difference <= SUGGESTED_FEE_LIMIT,
     };
   }
   const wallet = model.wallets.find((item) => item.isBank) ?? model.wallets[0];
@@ -93,6 +103,7 @@ export function RecordPaymentButton({
   model: PaymentSheetModel;
   primary?: boolean;
 }) {
+  const books = useBooks();
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -125,7 +136,9 @@ export function RecordPaymentButton({
             paidOn: candidate.txnDate,
             walletId: candidate.walletId,
             amount: formatYen(BigInt(candidate.amount)),
-            feeChecked: BigInt(candidate.difference) > 0n && BigInt(candidate.difference) <= 1100n,
+            feeChecked:
+              BigInt(candidate.difference) > 0n &&
+              BigInt(candidate.difference) <= SUGGESTED_FEE_LIMIT,
           }
         : { ...draft, source: MANUAL },
     );
@@ -146,10 +159,14 @@ export function RecordPaymentButton({
       }
       setOpen(false);
       setError(null);
-      toast(
+      const message =
         result.data.status === "paid"
           ? `入金を登録しました。${model.name} は入金済みです`
-          : `入金を登録しました（残高 ${formatYenDisplay(BigInt(result.data.balance ?? "0"))} 円）`,
+          : `入金を登録しました（残高 ${formatYenDisplay(BigInt(result.data.balance ?? "0"))} 円）`;
+      toast(
+        result.data.remembered
+          ? `${message}。振込名義「${result.data.remembered}」を覚えました`
+          : message,
       );
       router.refresh();
     });
@@ -160,9 +177,10 @@ export function RecordPaymentButton({
     error,
     (field) => FIELDS.has(field) && (field !== "fee" || difference > 0n),
   );
+  const start = invoicePaymentStart(model.issueDate, model.revenueDate);
   const paidOnProblem =
-    isCalendarDate(draft.paidOn) && draft.paidOn < model.issueDate
-      ? `発行日 ${displayDate(model.issueDate)} 以後にしてください`
+    isCalendarDate(draft.paidOn) && draft.paidOn < start
+      ? `${formatDate(start)} 以後にしてください`
       : null;
 
   return (
@@ -203,65 +221,67 @@ export function RecordPaymentButton({
             </div>
           ) : null}
 
-          <fieldset className="flex flex-col gap-1">
-            <legend className="mb-1 text-[12px] font-bold text-muted">入金のもと</legend>
-            {model.candidates.length === 0 ? (
-              <p className="text-[13px] text-muted">
-                未処理の入金の明細はありません。手入力で登録します
-              </p>
-            ) : null}
-            {!fromStatement && model.candidates.length > 0 ? (
-              <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
-                明細 {model.candidates.length}{" "}
-                件が候補にあります。二重登録を防ぐため確認してください。
-              </p>
-            ) : null}
-            <ul className="flex flex-col">
-              {model.candidates.map((candidate) => (
-                <li key={candidate.id} className="border-b border-border">
-                  <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2">
+          {books ? (
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-[12px] font-bold text-muted">入金のもと</legend>
+              {model.candidates.length === 0 ? (
+                <p className="text-[13px] text-muted">
+                  未処理の入金の明細はありません。手入力で登録します
+                </p>
+              ) : null}
+              {!fromStatement && model.candidates.length > 0 ? (
+                <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-[13px]">
+                  明細 {model.candidates.length}{" "}
+                  件が候補にあります。二重登録を防ぐため確認してください。
+                </p>
+              ) : null}
+              <ul className="flex flex-col">
+                {model.candidates.map((candidate) => (
+                  <li key={candidate.id} className="border-b border-border">
+                    <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-2">
+                      <input
+                        type="radio"
+                        name={`${id}-source`}
+                        value={candidate.id}
+                        checked={draft.source === candidate.id}
+                        onChange={() => choose(candidate.id)}
+                        className="mt-1 size-4 shrink-0 accent-[var(--primary)]"
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="num text-[13px] text-muted">
+                            {displayDate(candidate.txnDate)} · {candidate.walletName}
+                          </span>
+                          <span className="num font-bold">
+                            {formatYenDisplay(BigInt(candidate.amount))}
+                          </span>
+                        </span>
+                        <span className="truncate text-[13px]">{candidate.description}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+                <li>
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-2">
                     <input
                       type="radio"
                       name={`${id}-source`}
-                      value={candidate.id}
-                      checked={draft.source === candidate.id}
-                      onChange={() => choose(candidate.id)}
-                      className="mt-1 size-4 shrink-0 accent-[var(--primary)]"
+                      value={MANUAL}
+                      checked={!fromStatement}
+                      onChange={() => choose(MANUAL)}
+                      className="size-4 shrink-0 accent-[var(--primary)]"
                     />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className="num text-[13px] text-muted">
-                          {displayDate(candidate.txnDate)} · {candidate.walletName}
-                        </span>
-                        <span className="num font-bold">
-                          {formatYenDisplay(BigInt(candidate.amount))}
-                        </span>
-                      </span>
-                      <span className="truncate text-[13px]">{candidate.description}</span>
-                    </span>
+                    <span className="text-[14px] font-bold">手入力</span>
                   </label>
                 </li>
-              ))}
-              <li>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2.5 py-2">
-                  <input
-                    type="radio"
-                    name={`${id}-source`}
-                    value={MANUAL}
-                    checked={!fromStatement}
-                    onChange={() => choose(MANUAL)}
-                    className="size-4 shrink-0 accent-[var(--primary)]"
-                  />
-                  <span className="text-[14px] font-bold">手入力</span>
-                </label>
-              </li>
-            </ul>
-            {fieldError("walletTransactionId") ? (
-              <p role="alert" className="text-[12px] font-bold text-danger">
-                {fieldError("walletTransactionId")}
-              </p>
-            ) : null}
-          </fieldset>
+              </ul>
+              {fieldError("walletTransactionId") ? (
+                <p role="alert" className="text-[12px] font-bold text-danger">
+                  {fieldError("walletTransactionId")}
+                </p>
+              ) : null}
+            </fieldset>
+          ) : null}
 
           <FormField
             label="入金日"
@@ -303,7 +323,15 @@ export function RecordPaymentButton({
               id={`${id}-amount`}
               value={draft.amount}
               readOnly={fromStatement}
-              onValueChange={(text) => setDraft({ ...draft, amount: text })}
+              onValueChange={(text) => {
+                const next = parseYenInput(text);
+
+                setDraft({
+                  ...draft,
+                  amount: text,
+                  feeChecked: draft.feeEdited ? draft.feeChecked : suggestedFee(balance, next),
+                });
+              }}
             />
           </FormField>
 
@@ -314,7 +342,7 @@ export function RecordPaymentButton({
                 label={`差額 ${formatYenDisplay(difference)} 円を振込手数料にする`}
                 checked={feeOn}
                 onChange={(event) =>
-                  setDraft({ ...draft, feeChecked: event.currentTarget.checked })
+                  setDraft({ ...draft, feeEdited: true, feeChecked: event.currentTarget.checked })
                 }
               />
               <p className="text-[12px] text-muted">
@@ -328,6 +356,11 @@ export function RecordPaymentButton({
             </div>
           ) : null}
 
+          {isCalendarDate(draft.paidOn) && !paidOnProblem && draft.paidOn < model.revenueDate ? (
+            <p className="text-[14px]">
+              前受金として登録し、{formatDate(model.revenueDate)} に売掛金へ充てます
+            </p>
+          ) : null}
           {applied !== null ? (
             <p aria-live="polite" className="text-[14px]">
               充当額 <span className="num font-bold">{formatYenDisplay(applied)}</span> 円

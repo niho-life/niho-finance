@@ -18,7 +18,7 @@ import { z } from "zod";
 import { attemptPayroll } from "@/app/(app)/payroll/_lib/errors";
 import { parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
-import { getReader } from "@/lib/reader/config";
+import { getReader } from "@/lib/reader/provider";
 
 const OCR_FIELDS = {
   newGeneral: ["life", "一般の生命保険料 新制度の申告額"],

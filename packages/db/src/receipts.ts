@@ -9,6 +9,7 @@ import {
   defaultReceiptProviso,
   displayDate,
   formatReceiptNumber,
+  getTaxCategory,
   inclusiveTaxAmount,
   INVOICE_STATUS_LABELS,
   isQualifiedInvoice,
@@ -19,6 +20,7 @@ import {
   receiptDateProblem,
   receiptNumberPrefix,
   receiptStampNote,
+  REDUCED_TAX_CATEGORY_CODES,
   type CalendarDate,
   type Money,
   type SalesTaxCategoryCode,
@@ -26,7 +28,13 @@ import {
 import type { FiscalYear, Invoice, Prisma, Receipt } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
-import { loadTaxRules, lockFiscalYearOn, postSimpleEntry } from "./entries";
+import { booksEnabled } from "./company-features";
+import {
+  loadTaxRules,
+  lockFiscalYearOn,
+  postSimpleEntry,
+  voidJournalEntryWithOpenDate,
+} from "./entries";
 import {
   assertApprovalIssuePeriod,
   assertReceiptApprovalForIssue,
@@ -53,7 +61,12 @@ import {
   type StoredInvoicePayment,
 } from "./invoices";
 import type { ActorOptions } from "./journal";
-import { postManualTradeSettlement } from "./manual-trades";
+import { tradeOrigin } from "./trade-origin";
+import {
+  cancelManualOpenTrade,
+  cancelManualTradeSettlementInTransaction,
+  postManualTradeSettlement,
+} from "./manual-trades";
 import {
   receiptIssueSchema,
   receiptVoidSchema,
@@ -61,7 +74,7 @@ import {
   type StandaloneReceiptInput,
   type ReceiptIssueInput,
   type ReceiptVoidInput,
-} from "./schemas";
+} from "./schemas/invoicing";
 import { runInTransaction, type Tx } from "./transaction";
 
 /** The advisory lock of the receipts' numbering, next to the documents' (7_316_00x). */
@@ -219,6 +232,25 @@ const saleSource = {
       taxAmount: true,
     },
   },
+  manualTradeSettlement: {
+    select: {
+      trade: {
+        include: {
+          journalEntry: true,
+          partner: { select: salePartnerSelect },
+          settlements: {
+            where: { reversalEntryId: null, journalEntry: { status: "posted" } },
+            orderBy: { id: "asc" },
+            select: {
+              amount: true,
+              journalEntryId: true,
+              journalEntry: { select: { entryDate: true } },
+            },
+          },
+        },
+      },
+    },
+  },
   manualOpenTrade: {
     select: {
       balance: true,
@@ -241,14 +273,41 @@ const eligibleSales = {
   reversalOfId: null,
   invoices: { none: {} },
   sourceKind: { in: ["manual", "wallet_txn", "stripe", "import"] },
-  lines: { some: { side: "credit", account: { kind: "revenue" } } },
   OR: [
-    { manualOpenTrade: { direction: "receivable", balance: 0n, cancelEntryId: null } },
-    { manualOpenTrade: null, lines: { some: { side: "debit", account: { isCashLike: true } } } },
+    {
+      manualTradeSettlement: {
+        reversalEntryId: null,
+        trade: {
+          journalEntryId: null,
+          direction: "receivable",
+          balance: 0n,
+          voidedAt: null,
+          cancelEntryId: null,
+        },
+      },
+    },
+    {
+      lines: { some: { side: "credit", account: { kind: "revenue" } } },
+      OR: [
+        {
+          manualOpenTrade: {
+            direction: "receivable",
+            balance: 0n,
+            cancelEntryId: null,
+            voidedAt: null,
+          },
+        },
+        {
+          manualOpenTrade: null,
+          lines: { some: { side: "debit", account: { isCashLike: true } } },
+        },
+      ],
+    },
   ],
 } satisfies Prisma.JournalEntryWhereInput;
 
 function salePartner(row: SaleSource): SaleReceiptPartner | null {
+  if (row.manualTradeSettlement) return row.manualTradeSettlement.trade.partner;
   if (row.manualOpenTrade) return row.manualOpenTrade.partner;
   const partners = new Map(
     row.lines.flatMap(({ partner }) => (partner ? [[partner.id, partner]] : [])),
@@ -257,7 +316,17 @@ function salePartner(row: SaleSource): SaleReceiptPartner | null {
 }
 
 function paidSale(row: SaleSource, today: CalendarDate) {
-  const soldOn = fromDbDate(row.entryDate);
+  const carried = row.manualTradeSettlement?.trade;
+  const origin = carried ? tradeOrigin(carried) : null;
+  if (
+    carried &&
+    (!origin?.active ||
+      origin.entry ||
+      carried.balance !== 0n ||
+      carried.settlements[0]?.journalEntryId !== row.id)
+  )
+    return null;
+  const soldOn = origin?.date ?? fromDbDate(row.entryDate);
   const saleAmounts = new Map<SalesTaxCategoryCode, { gross: Money; count: number }>();
   for (const line of row.lines) {
     if (line.account.kind !== "revenue") continue;
@@ -272,7 +341,7 @@ function paidSale(row: SaleSource, today: CalendarDate) {
   const groups = [...saleAmounts.values()];
   if (groups.some((group) => group.gross < 0n)) return null;
   const total = groups.reduce((sum, group) => sum + group.gross, 0n);
-  const trade = row.manualOpenTrade;
+  const trade = carried ?? row.manualOpenTrade;
   const amount = trade
     ? trade.settlements.reduce((sum, settlement) => sum + settlement.amount, 0n)
     : row.lines.reduce(
@@ -288,13 +357,15 @@ function paidSale(row: SaleSource, today: CalendarDate) {
         return date > latest ? date : latest;
       }, soldOn)
     : soldOn;
-  if (amount <= 0n || total !== amount || receivedOn > today) return null;
+  if (amount <= 0n || (carried ? carried.amount : total) !== amount || receivedOn > today)
+    return null;
 
   const partner = salePartner(row);
   return {
     id: row.id,
     no: row.no,
-    description: row.description,
+    description: origin?.title ?? row.description,
+    carried: !!carried,
     soldOn,
     receivedOn,
     amount,
@@ -314,7 +385,7 @@ async function saleReceiptRates(db: Db, sale: NonNullable<ReturnType<typeof paid
   const taxRules = await loadTaxRules(db);
   return [...sale.saleAmounts].flatMap(([code, { gross, count }]) => {
     if (gross === 0n) return [];
-    const taxable = code === "sales_10" || code === "sales_8r";
+    const taxable = getTaxCategory(code)?.kind === "taxable";
     const rule = taxable ? resolveTaxRule(code, sale.soldOn, taxRules) : null;
     if (taxable && !rule) throw new SettingsError("売上日の税率を設定してください");
     const ratePercent = rule?.ratePercent ?? 0;
@@ -325,7 +396,7 @@ async function saleReceiptRates(db: Db, sale: NonNullable<ReturnType<typeof paid
         tax,
         subtotal: {
           ratePercent,
-          reduced: code === "sales_8r",
+          reduced: REDUCED_TAX_CATEGORY_CODES.includes(code),
           taxable,
           lineCount: count,
           subtotal: gross,
@@ -369,7 +440,7 @@ export async function listSaleReceiptCandidates(db: Db, today = todayInJapan()) 
 
 async function lockSaleSource(tx: Tx, entryId: string): Promise<void> {
   // Settlement corrections take the trade lock before they change any of its entries.
-  await tx.$queryRaw`SELECT "id" FROM "manual_open_trade" WHERE "journal_entry_id" = ${entryId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "manual_open_trade" WHERE "journal_entry_id" = ${entryId} OR id IN (SELECT trade_id FROM manual_open_trade_settlement WHERE journal_entry_id=${entryId}) FOR UPDATE`;
   await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
 }
 
@@ -401,7 +472,7 @@ export async function issueSaleReceipt(
     if (!settings.issuer) {
       throw new SettingsError("書類の設定で発行者を登録してください");
     }
-    const qualified = isQualifiedInvoice(settings.issuer, sale.soldOn);
+    const qualified = !sale.carried && isQualifiedInvoice(settings.issuer, sale.soldOn);
     const issuer: InvoiceIssuerSnapshot = {
       ...settings.issuer,
       qualified,
@@ -733,7 +804,9 @@ export async function issueStandaloneReceipt(
       }
       journalEntryId = entry.id;
     }
-    const year = await fiscalYearOn(tx, data.issueDate);
+    const year = (await booksEnabled(tx))
+      ? await fiscalYearOn(tx, data.issueDate)
+      : await lockFiscalYearOn(tx, data.issueDate);
     if (!year) throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
     const row = await tx.receipt.create({
       data: {
@@ -922,8 +995,13 @@ async function linkReceiptEvidence(
   );
   if (receipt.journalEntryId) {
     entryIds.add(receipt.journalEntryId);
-    const trade = await tx.manualOpenTrade.findUnique({
-      where: { journalEntryId: receipt.journalEntryId },
+    const trade = await tx.manualOpenTrade.findFirst({
+      where: {
+        OR: [
+          { journalEntryId: receipt.journalEntryId },
+          { settlements: { some: { journalEntryId: receipt.journalEntryId } } },
+        ],
+      },
       select: {
         settlements: { where: { reversalEntryId: null }, select: { journalEntryId: true } },
       },
@@ -1118,6 +1196,42 @@ export async function issueReceipt(
   });
 }
 
+/** The sale that voiding this receipt also reverses: one recorded as it was issued, with 帳簿 off. */
+export async function receiptSaleToReverse(
+  db: Db,
+  receipt: Pick<Receipt, "id" | "standalone" | "journalEntryId">,
+): Promise<string | null> {
+  const entryId = receipt.journalEntryId;
+  if (!receipt.standalone || !entryId || (await booksEnabled(db))) return null;
+  // A later link to an existing sale only appears in receipt.link.
+  const issued = await db.auditLog.findFirst({
+    where: {
+      entity: "receipt",
+      entityId: receipt.id,
+      action: "receipt.issue",
+      after: { path: ["journalEntryId"], equals: entryId },
+    },
+    select: { id: true },
+  });
+  return issued ? entryId : null;
+}
+
+async function reverseIssuedSale(tx: Tx, receipt: Receipt, reason: string, options: ActorOptions) {
+  const entryId = await receiptSaleToReverse(tx, receipt);
+  if (!entryId) return;
+  const trade = await tx.manualOpenTrade.findUnique({
+    where: { journalEntryId: entryId },
+    select: { id: true, settlements: { where: { reversalEntryId: null }, select: { id: true } } },
+  });
+  if (trade) {
+    for (const payment of trade.settlements)
+      await cancelManualTradeSettlementInTransaction(tx, payment.id, reason, options);
+    await cancelManualOpenTrade(tx, trade.id, reason, options);
+  } else {
+    await voidJournalEntryWithOpenDate(tx, entryId, { reason }, options);
+  }
+}
+
 /**
  * 領収書を無効にする (18 §15.1): the receipt keeps its number with the reason; a new one can then be
  * issued (with a new number), and the invoice's payments can be cancelled again.
@@ -1152,6 +1266,7 @@ export async function voidReceipt(
       after: { voidedAt: row.voidedAt, voidReason: row.voidReason },
       reason: data.reason,
     });
+    await reverseIssuedSale(tx, row, data.reason, options);
     return toView(row);
   });
 }

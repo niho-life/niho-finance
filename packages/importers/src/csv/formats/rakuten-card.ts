@@ -2,7 +2,7 @@ import type { CsvFormat, ParsedStatement, RowFailure, WalletTransactionDraft } f
 import { cellAt, findHeaderRow, headerKey, missingHeaderFailures, readAmountCell } from "../cells";
 import { normalizeText, parseStatementDate } from "../fields";
 import { csvDraft, rowFailure } from "../rows";
-import { isBlankRow } from "../table";
+import { isBlankRow } from "@niho-finance/ledger";
 
 /**
  * 楽天カード（e-NAVI）の利用明細 (12-imports §3.1). A card wallet is a liability: a purchase is money
@@ -19,19 +19,30 @@ function isHeader(keys: readonly string[]): boolean {
   return HEADER_KEYS.every((key, index) => keys[index] === key);
 }
 
+export function rakutenHeaderIndex(table: string[][]): number {
+  return findHeaderRow(table, isHeader);
+}
+
 function parse(table: string[][]): ParsedStatement {
   const rows: WalletTransactionDraft[] = [];
   const failures: RowFailure[] = [];
-  const headerIndex = findHeaderRow(table, isHeader);
+  const headerIndex = rakutenHeaderIndex(table);
   if (headerIndex < 0) {
     failures.push(...missingHeaderFailures(table, HEADER_PREFIX));
   } else {
     for (const [index, cells] of table.entries()) {
       const rowNumber = index + 1;
       if (index <= headerIndex || isBlankRow(cells)) continue;
-      // Rows without a 利用日 are totals and notes, not transactions.
       const dateText = cellAt(cells, COLUMNS.date);
-      if (dateText.trim() === "") continue;
+      if (dateText.trim() === "") {
+        // Totals and notes have no 利用日. A named line with an amount is one we could not read.
+        const name = cellAt(cells, COLUMNS.description).trim();
+        const total = /[合小総]計/.test(name);
+        if (name && !total && readAmountCell(cellAt(cells, COLUMNS.amount)).kind === "amount") {
+          failures.push(rowFailure(rowNumber, "日付が読めません", cells));
+        }
+        continue;
+      }
       if (cells.length < REQUIRED_LENGTH) {
         failures.push(
           rowFailure(rowNumber, `列が足りません（${REQUIRED_LENGTH} 列が要ります）`, cells),
@@ -77,6 +88,6 @@ export const rakutenCard: CsvFormat = {
   key: "rakuten_card",
   label: "楽天カード（e-NAVI）",
   walletKinds: ["card"],
-  detect: (table) => findHeaderRow(table, isHeader) >= 0,
+  detect: (table) => rakutenHeaderIndex(table) >= 0,
   parse: (table) => parse(table),
 };

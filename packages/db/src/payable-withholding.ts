@@ -10,9 +10,51 @@ import { PAYROLL_SUB_ACCOUNTS } from "@niho-finance/payroll";
 import { appendAuditLog, type Db } from "./audit";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
-import { createSubAccount, setSubAccountActive } from "./settings";
-import { getPayrollSettings } from "./payroll-settings";
-import { lockSettings, type Tx } from "./transaction";
+import { updatePartner, createSubAccount, setSubAccountActive } from "./settings";
+import { getPayrollSettings } from "./payroll-settings-read";
+import type { Tx } from "./transaction";
+
+export async function confirmPartnerType(
+  tx: Tx,
+  partner: { id: string; isIndividual: boolean | null },
+  isIndividual: boolean | undefined,
+  actor: string,
+) {
+  if (isIndividual === undefined) return;
+  if (partner.isIndividual !== null && partner.isIndividual !== isIndividual)
+    throw new SettingsError("法人・個人を確認してください", { field: "isIndividual" });
+  if (partner.isIndividual === null) {
+    await updatePartner(tx, { id: partner.id, isIndividual }, { actor });
+    partner.isIndividual = isIndividual;
+  }
+}
+
+export async function recentFeeKinds(db: Db, partnerIds: string[]) {
+  const entries = await db.journalLine.findMany({
+    where: {
+      partnerId: { in: partnerIds },
+      side: "credit",
+      journalEntry: {
+        status: "posted",
+        reversal: null,
+        payableWithholding: { isNot: null },
+        payables: { some: { status: { not: "voided" } } },
+      },
+    },
+    select: {
+      partnerId: true,
+      journalEntry: { select: { payableWithholding: { select: { kind: true } } } },
+    },
+    orderBy: [{ journalEntry: { postedAt: "desc" } }, { id: "desc" }],
+  });
+  const kinds = new Map<string, FeeWithholdingInput["kind"]>();
+  for (const entry of entries) {
+    const kind = entry.journalEntry.payableWithholding?.kind;
+    if (!entry.partnerId || kinds.has(entry.partnerId)) continue;
+    kinds.set(entry.partnerId, kind === "none" ? kind : (feeKind(kind) ?? "unknown"));
+  }
+  return kinds;
+}
 
 export function feeKind(value: string | null | undefined): FeeWithholdingKind | null {
   return FEE_WITHHOLDING_KINDS.find((kind) => kind === value) ?? null;
@@ -31,6 +73,7 @@ export function payableFeePlan(
   partner: { isIndividual: boolean | null; withholdingKind: string | null },
   input: FeeWithholdingInput | undefined,
   companyApproved: boolean,
+  defaultBase = gross,
 ) {
   if (partner.isIndividual !== true) {
     if (input && input.kind !== "none")
@@ -40,13 +83,13 @@ export function payableFeePlan(
   const defaultKind = feeKind(partner.withholdingKind);
   const kind = input?.kind ?? defaultKind ?? "none";
   const withholdingKind = feeKind(kind);
-  if (kind === "none" && !defaultKind) return null;
-  if (kind === "none" && !input?.reason) {
+  if (kind === "none" && !defaultKind && !input) return null;
+  if (kind === "none" && defaultKind && !input?.reason) {
     throw new SettingsError("今回は源泉徴収しない理由を入力してください", {
       field: "withholding.reason",
     });
   }
-  const baseAmount = input?.baseAmount ?? gross;
+  const baseAmount = input?.baseAmount ?? defaultBase;
   if (baseAmount > gross) {
     throw new SettingsError("源泉徴収の対象額は請求額以下にしてください", {
       field: "withholding.baseAmount",
@@ -71,20 +114,28 @@ export function payableFeePlan(
 
 export type PayableFeePlan = NonNullable<ReturnType<typeof payableFeePlan>>;
 
+function payeesOn(on: CalendarDate) {
+  return {
+    isActive: true,
+    AND: [
+      { OR: [{ hiredOn: null }, { hiredOn: { lte: toDbDate(on) } }] },
+      { OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(on) } }] },
+    ],
+  };
+}
+
+/** 納期の特例 counts everyone who is paid, wherever the payroll is calculated. */
 export async function feePayeeHeadcount(db: Db, on: CalendarDate): Promise<number> {
-  return db.employee.count({
-    where: {
-      isActive: true,
-      AND: [
-        { OR: [{ hiredOn: null }, { hiredOn: { lte: toDbDate(on) } }] },
-        { OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(on) } }] },
-      ],
-    },
-  });
+  return db.employee.count({ where: payeesOn(on) });
+}
+
+/** The ones a 支給 leaves out because their 給与の情報 is not registered. */
+export async function unregisteredPayeeCount(db: Db, on: CalendarDate): Promise<number> {
+  return db.employee.count({ where: { ...payeesOn(on), payrollReady: false } });
 }
 
 export function feeWithheldForPayment(
-  plan: PayableFeePlan,
+  plan: { kind: string; baseAmount: Money; overrideTax: Money | null },
   total: Money,
   remaining: Money,
   gross: Money,
@@ -109,7 +160,7 @@ export async function payableFeePreview(
   plannedOn: CalendarDate,
 ) {
   const plan = await db.payableWithholding.findUnique({ where: { registrationEntryId } });
-  if (!plan) return null;
+  if (!plan || plan.kind === "none") return null;
   const kind = feeKind(plan.kind);
   const [headcount, settings] = await Promise.all([
     feePayeeHeadcount(db, plannedOn),
@@ -117,10 +168,7 @@ export async function payableFeePreview(
   ]);
   const specialDue =
     kind !== null && kind !== "creative" && (settings.withholdingSpecialDue ?? plan.specialDue);
-  const tax =
-    remaining > 0n
-      ? feeWithheldForPayment(plan as PayableFeePlan, total, remaining, remaining)
-      : 0n;
+  const tax = remaining > 0n ? feeWithheldForPayment(plan, total, remaining, remaining) : 0n;
   return {
     kind: plan.kind,
     baseAmount: plan.baseAmount,
@@ -133,7 +181,6 @@ export async function payableFeePreview(
 }
 
 export async function feeWithholdingAccount(tx: Tx, actor: string) {
-  await lockSettings(tx, "payroll");
   const { accountCode, name } = PAYROLL_SUB_ACCOUNTS.withholdingTax;
   const account = await tx.account.findUnique({
     where: { code: accountCode },

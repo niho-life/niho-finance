@@ -1,3 +1,4 @@
+import { assetReturn } from "../_lib/return";
 import {
   FIXED_ASSET_STATUS_LABELS,
   getFixedAssetDetail,
@@ -152,7 +153,7 @@ function Schedule({ rows }: { rows: readonly FixedAssetScheduleRow[] }) {
                 {formatYenDisplay(row.opening)}
               </Td>
               <Td align="right" className="font-bold">
-                {formatYenDisplay(row.posted ?? row.amount)}
+                {formatYenDisplay(row.amount)}
               </Td>
               <Td align="right" sm="hide">
                 {formatYenDisplay(row.closing)}
@@ -261,8 +262,12 @@ function History({ rows }: { rows: readonly FixedAssetHistoryRow[] }) {
 }
 
 /** 固定資産の詳細 (16 §5.2–§5.3): the facts, the schedule, 編集・除却・売却・登録の取消 and the history. */
-export default async function FixedAssetDetailPage({ params }: PageProps<"/closing/assets/[id]">) {
+export default async function FixedAssetDetailPage({
+  params,
+  searchParams,
+}: PageProps<"/closing/assets/[id]">) {
   const { id } = await params;
+  const { back } = assetReturn((await searchParams).from);
   const prisma = await db();
   const detail = await getFixedAssetDetail(prisma, id);
   if (!detail) notFound();
@@ -276,7 +281,10 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
     const current = options.accounts.find((account) => account.id === detail.accountId);
     if (current) accounts.unshift(current);
   }
-  const posted = detail.schedule.reduce((sum, row) => sum + (row.posted ?? 0n), 0n);
+  const posted = detail.schedule.reduce(
+    (sum, row) => sum + (row.posted ?? 0n),
+    detail.carriedAccumulated ?? 0n,
+  );
   const bookValue = detail.method === "lump_sum_3y" ? 0n : detail.cost - posted;
   const meta = [
     detail.accountName,
@@ -284,6 +292,9 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
     ...(detail.inServiceDate ? [`使い始めた日 ${formatDate(detail.inServiceDate)}`] : []),
     `取得価額 ${formatYenDisplay(detail.cost)} 円`,
     methodText(detail),
+    ...(detail.carriedAccumulated !== null
+      ? [`期首の償却累計額 ${formatYenDisplay(detail.carriedAccumulated)} 円`]
+      : []),
   ].join(" · ");
 
   return (
@@ -291,13 +302,20 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
       <PageHeader
         title={detail.name}
         meta={meta}
-        back={{ href: "/closing/assets", label: "固定資産台帳" }}
+        back={back}
         actions={
           voided ? undefined : (
             <>
               <EditAssetSheet
                 asset={{
                   id: detail.id,
+                  before: detail.before,
+                  inServiceDate: detail.inServiceDate,
+                  carriedAccumulated: detail.carriedAccumulated?.toString() ?? "",
+                  carriedRevisedBase: detail.carriedRevisedBase?.toString() ?? "",
+                  monthsBefore: detail.monthsBefore?.toString() ?? "",
+                  annualAmount: detail.annualAmount?.toString() ?? "",
+                  canEditAnnualAmount: detail.canEditAnnualAmount,
                   name: detail.name,
                   segmentId: detail.segmentId ?? "",
                   note: detail.note ?? "",
@@ -316,6 +334,7 @@ export default async function FixedAssetDetailPage({ params }: PageProps<"/closi
                 accounts={accounts.map((account) => ({
                   id: account.id,
                   code: account.code,
+                  standardChart: account.standardChart,
                   label: accountLabel(account, accounts),
                   propertyTaxDefault: propertyTaxDefault(account.code),
                 }))}

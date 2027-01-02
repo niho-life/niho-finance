@@ -11,7 +11,7 @@ export default async function OwnTermsPage() {
   const prisma = await db();
   const employee = user.employeeId
     ? await prisma.employee.findUnique({
-        where: { id: user.employeeId },
+        where: { payrollReady: true, id: user.employeeId },
         select: { id: true, kind: true, laborNoticeConsentAt: true },
       })
     : null;

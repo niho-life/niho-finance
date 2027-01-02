@@ -1,3 +1,4 @@
+import { DEAL_EXPORT_LABELS } from "@niho-finance/db";
 import type { AuditLogRow } from "@niho-finance/db";
 import {
   ACCOUNTING_METHOD_LABELS,
@@ -30,6 +31,10 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
   email: "メールアドレス",
   birthDate: "生年月日",
   basePay: "基本給",
+  unitPay: "単価",
+  payType: "給与形態",
+  commuteDaily: "日額通勤手当",
+  dailyWorkMinutes: "1 日の所定労働分",
   commuteAllowance: "通勤手当",
   residentTax: "住民税",
   dependents: "扶養親族等の数",
@@ -62,6 +67,9 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
   startDate: "開始日",
   endDate: "終了日",
   lockedThrough: "締め日",
+  externalId: "先方の番号",
+  scopes: "権限",
+  prefix: "キーの先頭",
   description: "摘要",
   note: "メモ",
   originalName: "ファイル名",
@@ -107,11 +115,20 @@ const VALUES: Readonly<Record<string, string>> = {
   yearly: "毎年",
   audit_log_export: "監査ログの機微な値",
 };
-const TEXT_FIELDS = new Set(["name", "description", "note", "originalName", "reason"]);
+const TEXT_FIELDS = new Set([
+  "name",
+  "description",
+  "note",
+  "originalName",
+  "reason",
+  "externalId",
+  "prefix",
+]);
 const SENSITIVE_FIELDS = new Set([
   "email",
   "birthDate",
   "basePay",
+  "unitPay",
   "commuteAllowance",
   "residentTax",
   "dependents",
@@ -139,9 +156,10 @@ function displayValue(
   if (typeof value === "boolean") return value ? "はい" : "いいえ";
   if (typeof value === "number") return String(value);
   if (typeof value !== "string") return "変更あり";
-  if (key === "id" || key.endsWith("Id"))
+  if (key === "id" || (key.endsWith("Id") && !TEXT_FIELDS.has(key)))
     return value === row.entityId && row.target ? row.target : "参照先";
   return (
+    (key === "kind" && row.action === "export.download" ? DEAL_EXPORT_LABELS[value] : undefined) ??
     getTaxCategory(value)?.name ??
     (Object.hasOwn(VALUES, value) ? VALUES[value] : undefined) ??
     (/^-?\d+(?:[.\-/:T]\d+)*Z?$/.test(value) ||

@@ -10,7 +10,7 @@ import {
   type NihoAppMovement,
 } from "@niho-finance/db";
 import { appEnv } from "../env";
-import { saveBytesAsDocument, sha256Hex } from "../storage/save";
+import { saveBytesAsDocument, sha256Hex } from "@niho-finance/storage/save";
 import { createNihoAppClient } from "./client";
 
 export function nihoAppOptions(

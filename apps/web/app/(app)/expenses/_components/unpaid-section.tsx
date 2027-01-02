@@ -1,5 +1,6 @@
 "use client";
 
+import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import { displayDate, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -47,6 +48,7 @@ function PaySheet({
   const id = useId();
   const router = useRouter();
   const toast = useToast();
+  const books = useBooks();
   const payable = group.claims.filter((claim) => !claim.entry.voided);
   const [selected, setSelected] = useState<string[]>(() => payable.map((claim) => claim.id));
   const [paidOn, setPaidOn] = useState<string>(today);
@@ -66,7 +68,7 @@ function PaySheet({
   // The unhandled withdrawals of the wallet of exactly the total (明細から選ぶ).
   useEffect(() => {
     let current = true;
-    if (!walletId || total <= 0n) return;
+    if (!books || !walletId || total <= 0n) return;
     void loadExpenseCandidatesAction({
       walletId,
       amount: total.toString(),
@@ -80,7 +82,7 @@ function PaySheet({
     return () => {
       current = false;
     };
-  }, [walletId, total, latest]);
+  }, [books, walletId, total, latest]);
 
   // Only lines of the current total count (the list of another total may still be shown).
   const shownCandidates =
@@ -288,6 +290,7 @@ function PaySheet({
 }
 
 function ClaimRow({ claim }: { claim: ClaimView }) {
+  const books = useBooks();
   const router = useRouter();
   const toast = useToast();
   return (
@@ -320,12 +323,12 @@ function ClaimRow({ claim }: { claim: ClaimView }) {
         {claim.hasDocument ? <span>あり</span> : <span className="text-muted">なし</span>}
       </Td>
       <Td sm="full" className="flex items-center justify-end gap-1">
-        <Link
+        <BooksLink
           href={`/entries/${claim.entry.id}`}
           className="text-[12px] text-muted underline-offset-4 hover:underline"
         >
           {entryNo(claim.entry.no)}
-        </Link>
+        </BooksLink>
         {claim.reportId ? (
           <Link className="text-sm underline" href={`/me/expenses/${claim.reportId}`}>
             申請
@@ -338,7 +341,7 @@ function ClaimRow({ claim }: { claim: ClaimView }) {
             action={(reason) => voidExpenseClaimAction(claim.id, { reason })}
             onDone={(data) => {
               toast(
-                data.reversalNo === null
+                !books || data.reversalNo === null
                   ? "立替精算を取り消しました"
                   : `立替精算を取り消しました（反対仕訳 ${entryNo(data.reversalNo)}）`,
               );
@@ -347,11 +350,17 @@ function ClaimRow({ claim }: { claim: ClaimView }) {
           >
             <p>
               「{claim.description}」
-              <span className="num font-bold">{formatYenDisplay(BigInt(claim.amount))}</span>{" "}
-              円の計上の仕訳 {entryNo(claim.entry.no)}{" "}
-              {claim.entry.voided
-                ? "は取消済みです。立替精算を取消済みにします。"
-                : "を反対仕訳で取り消します。締めた月なら、反対仕訳の日付は開いている最初の日になります。"}
+              <span className="num font-bold">{formatYenDisplay(BigInt(claim.amount))}</span> 円
+              {books ? (
+                <>
+                  の計上の仕訳 {entryNo(claim.entry.no)}{" "}
+                  {claim.entry.voided
+                    ? "は取消済みです。立替精算を取消済みにします。"
+                    : "を反対仕訳で取り消します。締めた月なら、反対仕訳の日付は開いている最初の日になります。"}
+                </>
+              ) : (
+                "の立替精算を取り消します。"
+              )}
             </p>
           </ReasonButton>
         )}

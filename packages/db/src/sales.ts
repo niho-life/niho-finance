@@ -1,3 +1,6 @@
+import type { SalesQueue } from "./invoice-types";
+export type { SalesQueue } from "./invoice-types";
+import { tradeOrigin } from "./trade-origin";
 import { loadBillingCapacity } from "./invoice-billing";
 import {
   isDraftInvoiceNumber,
@@ -11,23 +14,12 @@ import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { balanceOf, invoicesWhere, readRecipientSnapshot } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
-import type { InvoiceStatusFilter } from "./schemas";
+import type { InvoiceStatusFilter } from "./schemas/invoicing";
 
-export type SalesQueue =
-  | "draft"
-  | "unsent"
-  | "receivable"
-  | "overdue"
-  | "paid"
-  | "awaiting-reply"
-  | "ordered"
-  | "awaiting-invoice"
-  | "billed"
-  | "sent"
-  | "all";
 export type SalesType = InvoiceDocType | "receipt" | "all";
 
 interface SalesFilters {
+  books?: boolean;
   queue: SalesQueue;
   type: SalesType;
   from?: CalendarDate;
@@ -48,6 +40,7 @@ interface SalesRowFields {
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   amount: bigint;
+  total?: bigint;
   queue: Exclude<SalesQueue, "all"> | null;
   status: InvoiceStatus;
   sentAt: Date | null;
@@ -102,7 +95,7 @@ const saleSelect = {
     select: { id: true },
   },
   mailAttemptStatus: true,
-  journalEntry: { select: { status: true } },
+  journalEntry: { select: { status: true, entryDate: true } },
   convertedTo: {
     where: { status: { not: "void" }, docType: { in: ["invoice", "delivery"] } },
     select: { docType: true },
@@ -212,7 +205,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
           },
         })
       : [],
-    !legacyStatus && (type === "all" || type === "invoice")
+    filters.books !== false && !legacyStatus && (type === "all" || type === "invoice")
       ? listManualOpenTrades(db, "receivable", { status: "all", partnerId: partner })
       : [],
   ]);
@@ -254,6 +247,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       partnerId: invoice.partnerId,
       issueDate: fromDbDate(invoice.issueDate),
       dueDate,
+      total: invoice.total,
       amount:
         queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
       status: invoice.status,
@@ -300,23 +294,25 @@ export async function listSales(db: Db, filters: SalesFilters) {
     });
   }
   for (const trade of trades) {
-    const issueDate = fromDbDate(trade.journalEntry.entryDate);
+    const origin = tradeOrigin(trade);
+    const issueDate = origin.date;
     if ((from && issueDate < from) || (to && issueDate > to)) continue;
-    const title = trade.journalEntry.description;
+    const title = origin.title;
     if (!matches(trade.partner.name, title)) continue;
     const dueDate = fromDbDate(trade.dueDate);
-    const active = !trade.cancelEntryId && trade.journalEntry.status === "posted";
+    const active = origin.active;
     if (active && trade.balance > 0n) outstanding += trade.balance;
     if (type === "invoice" && !active) continue;
     rows.push({
       id: trade.id,
       type: "manual",
-      number: null,
+      number: trade.journalEntryId ? null : "引き継ぎ",
       title,
       partnerName: trade.partner.name,
       partnerId: trade.partnerId,
       issueDate,
       dueDate,
+      total: trade.amount,
       amount: active && trade.balance > 0n ? trade.balance : trade.amount,
       status: active ? (trade.balance === 0n ? "paid" : "issued") : "void",
       sentAt: null,
@@ -375,6 +371,12 @@ export async function listSales(db: Db, filters: SalesFilters) {
     if (b.queue === "overdue" && a.queue !== "overdue") return 1;
     return b.issueDate.localeCompare(a.issueDate) || b.id.localeCompare(a.id);
   });
+  const unpaid = rows.filter((row) => row.queue === "receivable" || row.queue === "overdue");
+  const unpaidAmount = unpaid.reduce((sum, row) => sum + row.amount, 0n);
+  const overdueAmount = unpaid.reduce(
+    (sum, row) => (row.queue === "overdue" ? sum + row.amount : sum),
+    0n,
+  );
   const pageSize = 50;
   const total = selected.length;
   const queueAmount = selected.reduce((sum, row) => sum + row.amount, 0n);
@@ -385,6 +387,8 @@ export async function listSales(db: Db, filters: SalesFilters) {
     counts,
     outstanding,
     queueAmount,
+    unpaidAmount,
+    overdueAmount,
     total,
     page,
     pageCount,

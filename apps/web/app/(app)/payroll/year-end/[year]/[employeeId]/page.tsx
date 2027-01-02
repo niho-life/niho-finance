@@ -34,7 +34,7 @@ export default async function YearEndEmployeePage({
 }: {
   params: Promise<{ year: string; employeeId: string }>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { year: yearText, employeeId } = await params;
   if (!/^\d{4}$/.test(yearText)) notFound();
   const year = Number(yearText);
@@ -147,7 +147,10 @@ export default async function YearEndEmployeePage({
         </section>
       ) : null}
       <YearEndForm
-        key={preview.confirmed?.id ?? "draft"}
+        key={
+          preview.confirmed?.id ??
+          preview.totals.runs.map((row) => row.runId + "-" + (row.version ?? 0)).join(":")
+        }
         year={year}
         employeeId={employee.id}
         employeeName={employee.name}

@@ -34,7 +34,7 @@ export const READER_SYSTEM_PROMPT = [
   "- 読めない項目・書かれていない項目は、文字列だけの項目なら空文字、null を選べる項目なら null にする。推測や計算で埋めない。",
   "- legible: かすれ・切れ・ピンぼけで読めない部分があれば false。",
   "- description: 但し書きか、品目の要約を 60 字まで。",
-  "- expenseCategory: 買ったものから費用の分類を 1 つ。transport=交通・宿泊、meeting=打合せの飲食・会場、entertainment=接待・贈答、supplies=消耗品・備品、books=書籍・新聞、communication=通信・郵送、software=ソフトウェア、utilities=水道光熱、rent=賃料、repair=修理、advertising=広告、fee=手数料、membership=会費。",
+  "- expenseCategory: 買ったものから費用の分類を 1 つ。transport=交通・宿泊、meeting=打合せの飲食・会場、entertainment=接待・贈答、supplies=消耗品・備品、books=書籍・新聞、communication=通信・郵送、software=ソフトウェア、utilities=水道光熱、rent=賃料、repair=修理、advertising=広告、fee=手数料、membership=会費、purchase=販売用商品の仕入、outsourcing=外注、vehicle=車両費（燃料・駐車場・車検）、shipping=荷造り・配送、lease=リース、training=研修。",
   "  判断できなければ none。飲食は、打合せや接待などの目的が書かれていなければ none。",
 ].join("\n");
 

@@ -1,6 +1,14 @@
 "use client";
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
+import { ExpenseScheduleFields } from "../../entries/_components/expense-schedule-fields";
 
-import { ACCOUNT_KIND_LABELS, parseYenInput } from "@niho-finance/ledger";
+import {
+  ACCOUNT_KIND_LABELS,
+  splitTemplateLines,
+  taxCategoryCodeOn,
+  type Side,
+} from "@niho-finance/ledger";
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
@@ -14,6 +22,10 @@ import {
   accountChoices,
   amountOf,
   directionOf,
+  fillSplitRemainder,
+  splitTotals,
+  taxFits,
+  ruleIdOf,
   shortDate,
   signedAmount,
   withAccount,
@@ -25,6 +37,12 @@ import {
 
 interface SplitLine {
   key: number;
+  schedule?: RowDraft["schedule"];
+  side?: Side;
+  automatic?: boolean;
+  unavailable?: string[];
+  subAccountId: string;
+  partnerId: string;
   accountId: string;
   taxCategoryCode: string;
   amount: string;
@@ -33,11 +51,21 @@ interface SplitLine {
   touched: RowDraft["touched"];
 }
 
-const LINE_FIELDS = ["accountId", "taxCategoryCode", "amount", "segmentId", "description"] as const;
+const LINE_FIELDS = [
+  "subAccountId",
+  "partnerId",
+  "accountId",
+  "taxCategoryCode",
+  "amount",
+  "segmentId",
+  "description",
+] as const;
 
 function emptyLine(key: number, segmentId: string): SplitLine {
   return {
     key,
+    subAccountId: "",
+    partnerId: "",
     accountId: "",
     taxCategoryCode: "",
     amount: "",
@@ -53,6 +81,7 @@ function emptyLine(key: number, segmentId: string): SplitLine {
  * server checks the total again (`lines`) and names the cell of each problem (`lines.<i>.<field>`).
  */
 export function SplitDialog({
+  deal,
   row,
   draft,
   options,
@@ -61,6 +90,7 @@ export function SplitDialog({
   onCancel,
   onSubmit,
 }: {
+  deal?: DocumentDeal | null;
   row: ClientStatementRow;
   draft: RowDraft;
   options: StatementOptions;
@@ -68,36 +98,105 @@ export function SplitDialog({
   thisYear: number;
   onCancel: () => void;
   /** Registers the split; the dialog shows the problems of a failure. */
-  onSubmit: (input: unknown) => Promise<ActionResult<SettledStatement>>;
+  onSubmit: (input: unknown, dealId?: string) => Promise<ActionResult<SettledStatement>>;
 }) {
+  const [dealId, setDealId] = useState(draft.dealId ?? "");
   const id = useId();
   const direction = directionOf(row);
-  const groups = accountChoices(direction, options);
-  const walletSegmentId = lookups.wallets.get(row.walletId)?.defaultSegmentId ?? null;
-  const [partnerId, setPartnerId] = useState(draft.partnerId);
-  const [description, setDescription] = useState(draft.description);
-  const [nextKey, setNextKey] = useState(2);
-  const [lines, setLines] = useState<SplitLine[]>(() => [
-    {
-      ...emptyLine(0, draft.segmentId),
-      accountId: draft.accountId,
-      taxCategoryCode: draft.taxCategoryCode,
-      touched: draft.touched,
-    },
-    emptyLine(1, walletSegmentId ?? ""),
-  ]);
+  const wallet = lookups.wallets.get(row.walletId);
+  const amount = amountOf(row);
+  const templates = (options.entryTemplates ?? []).flatMap((item) => {
+    const lines = splitTemplateLines(
+      item.body.lines,
+      wallet?.accountId ?? "",
+      amount,
+      lookups.accounts,
+    );
+    return lines ? [{ ...item, lines }] : [];
+  });
+  const initial = !draft.edited
+    ? templates.find((item) => item.id === row.suggestion?.splitTemplate?.id)
+    : undefined;
+  const [templateId, setTemplateId] = useState(initial?.id ?? "");
+  function templateLines(item: (typeof templates)[number]): SplitLine[] {
+    return fillSplitRemainder(
+      item.lines.map((line, key) => ({
+        ...line,
+        key,
+        taxCategoryCode: taxCategoryCodeOn(line.taxCategoryCode, {
+          date: row.txnDate,
+          origin: item.body.entryDate,
+          accountCode: lookups.accounts.get(line.accountId)?.code,
+        }),
+        amount: "",
+        description: line.description ?? "",
+        segmentId: line.segmentId ?? "",
+        partnerId: line.partnerId ?? "",
+        subAccountId: line.subAccountId ?? "",
+        touched: { taxCategoryCode: true, segmentId: true },
+      })),
+      amount,
+    );
+  }
+  function defaultLines() {
+    return [
+      {
+        ...emptyLine(0, draft.segmentId),
+        accountId: draft.accountId,
+        schedule: draft.schedule,
+        taxCategoryCode: draft.taxCategoryCode,
+        touched: draft.touched,
+      },
+      emptyLine(1, walletSegmentId ?? ""),
+    ];
+  }
+  const walletSegmentId = wallet?.defaultSegmentId ?? null;
+  const [partnerId, setPartnerId] = useState(initial ? "" : draft.partnerId);
+  const [description, setDescription] = useState(initial?.body.description ?? draft.description);
+  const [nextKey, setNextKey] = useState(initial?.lines.length ?? 2);
+  const [lines, setLines] = useState<SplitLine[]>(() =>
+    initial ? templateLines(initial) : defaultLines(),
+  );
+  function chooseTemplate(id: string) {
+    const item = templates.find((template) => template.id === id);
+    const next = item ? templateLines(item) : defaultLines();
+    setTemplateId(id);
+    setLines(next);
+    setNextKey(next.length);
+    setPartnerId(item ? "" : draft.partnerId);
+    setDescription(item?.body.description ?? draft.description);
+    setError(null);
+  }
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const size = amountOf(row) < 0n ? -amountOf(row) : amountOf(row);
+  const size = amount < 0n ? -amount : amount;
   const year = fiscalYearOn(row.txnDate, options.fiscalYears);
-  const parsed = lines.map((line) => parseYenInput(line.amount));
-  const total = parsed.reduce<bigint>((sum, value) => sum + (value ?? 0n), 0n);
-  const difference = size - total;
-  const complete = parsed.every((value) => value !== null && value > 0n);
+  const { total, difference, complete } = splitTotals(lines, amount);
+  const linePartners = templates
+    .find((item) => item.id === templateId)
+    ?.lines.some((line) => line.partnerId || line.unavailable?.includes("partnerId"));
+  const deductionSide = amount < 0n ? "credit" : "debit";
+  function lineDirection(line: SplitLine) {
+    if (line.side !== deductionSide) return direction;
+    return amount < 0n ? "in" : "out";
+  }
+  function addLine(deduction: boolean) {
+    const line = emptyLine(nextKey, walletSegmentId ?? "");
+    setLines([...lines, deduction ? { ...line, side: deductionSide } : line]);
+    setNextKey(nextKey + 1);
+  }
 
   function change(index: number, patch: Partial<SplitLine>) {
-    setLines(lines.map((line, at) => (at === index ? { ...line, ...patch } : line)));
+    const next = lines.map((line, at) =>
+      at === index
+        ? { ...line, ...patch, unavailable: line.unavailable?.filter((field) => !(field in patch)) }
+        : line,
+    );
+    if (patch.amount === undefined) setLines(next);
+    else if (lines[index]?.automatic)
+      setLines(next.map((line, at) => (at === index ? { ...line, automatic: false } : line)));
+    else setLines(fillSplitRemainder(next, amount));
     setError(null);
   }
 
@@ -119,17 +218,25 @@ export function SplitDialog({
         touched: line.touched,
       },
       accountId,
-      { direction, accounts: lookups.accounts, walletSegmentId },
+      {
+        date: row.txnDate,
+        direction: lineDirection(line),
+        accounts: lookups.accounts,
+        walletSegmentId,
+      },
     );
     change(index, {
       accountId,
+      subAccountId: "",
       taxCategoryCode: next.taxCategoryCode,
+      schedule: undefined,
       segmentId: next.segmentId,
     });
   }
 
   const cellError = (index: number, field: (typeof LINE_FIELDS)[number]) =>
-    error?.fieldErrors[`lines.${index}.${field}`];
+    error?.fieldErrors[`lines.${index}.${field}`] ??
+    (lines[index]?.unavailable?.includes(field) ? "選び直してください" : undefined);
   const shown = (field: string) =>
     field === "partnerId" ||
     field === "description" ||
@@ -146,19 +253,25 @@ export function SplitDialog({
       onSubmit={() => {
         if (difference !== 0n || !complete) return;
         startTransition(async () => {
-          const result = await onSubmit({
-            description,
-            partnerId,
-            ruleId: "",
-            lines: lines.map((line) => ({
-              accountId: line.accountId,
-              amount: line.amount,
-              taxCategoryCode: line.taxCategoryCode,
-              segmentId: line.segmentId,
-              partnerId: "",
-              description: line.description,
-            })),
-          });
+          const result = await onSubmit(
+            {
+              description,
+              partnerId,
+              ruleId: templateId && templateId === initial?.id ? ruleIdOf(row, draft) : "",
+              lines: lines.map((line) => ({
+                accountId: line.accountId,
+                schedule: line.schedule,
+                side: line.side,
+                subAccountId: line.subAccountId,
+                amount: line.amount,
+                taxCategoryCode: line.taxCategoryCode,
+                segmentId: line.segmentId,
+                partnerId: line.partnerId,
+                description: line.description,
+              })),
+            },
+            dealId || undefined,
+          );
           if (!result.ok) setError(result);
         });
       }}
@@ -177,6 +290,22 @@ export function SplitDialog({
         </>
       }
     >
+      {templates.length > 0 && (
+        <FormField label="テンプレートから" htmlFor={`${id}-template`}>
+          <Select
+            id={`${id}-template`}
+            value={templateId}
+            onChange={(event) => chooseTemplate(event.currentTarget.value)}
+          >
+            <option value="">手入力</option>
+            {templates.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      )}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <FormField label="取引先" htmlFor={`${id}-partner`} error={error?.fieldErrors.partnerId}>
           <Select
@@ -192,6 +321,7 @@ export function SplitDialog({
             ))}
           </Select>
         </FormField>
+        <DealField deal={deal} partnerId={partnerId} value={dealId} onChange={setDealId} />
         <FormField
           label="摘要"
           htmlFor={`${id}-description`}
@@ -223,6 +353,10 @@ export function SplitDialog({
           </span>
         </div>
         {lines.map((line, index) => {
+          const groups = accountChoices(lineDirection(line), options);
+          const subs = options.subAccounts.filter(
+            (item) => item.accountId === line.accountId && item.isActive,
+          );
           const label = (name: string) => `${index + 1} 行目の${name}`;
           const invalid = (field: (typeof LINE_FIELDS)[number]) =>
             cellError(index, field) ? true : undefined;
@@ -232,6 +366,11 @@ export function SplitDialog({
               role="row"
               className={`grid grid-cols-2 gap-2 border-b border-border pb-2 md:border-0 md:pb-0 ${options.showSegments ? "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_minmax(0,1fr)_32px]" : "md:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_112px_minmax(0,1fr)_32px]"}`}
             >
+              {line.side === deductionSide && (
+                <span role="cell" className="col-span-full -mb-1 text-xs text-muted">
+                  控除
+                </span>
+              )}
               <span role="cell" className="col-span-2 min-w-0 md:col-span-1">
                 <select
                   aria-label={label("科目")}
@@ -252,6 +391,38 @@ export function SplitDialog({
                   ))}
                 </select>
                 <CellError message={cellError(index, "accountId")} />
+                {(subs.length > 0 || line.unavailable?.includes("subAccountId")) && (
+                  <Select
+                    aria-label={label("補助科目")}
+                    value={line.subAccountId}
+                    onChange={(event) => change(index, { subAccountId: event.currentTarget.value })}
+                  >
+                    <option value="">補助科目なし</option>
+                    {subs.map((sub) => (
+                      <option key={sub.id} value={sub.id}>
+                        {sub.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+                <CellError message={cellError(index, "subAccountId")} />
+                {linePartners && (
+                  <Select
+                    aria-label={label("取引先")}
+                    value={line.partnerId}
+                    onChange={(event) => change(index, { partnerId: event.currentTarget.value })}
+                  >
+                    <option value="">取引先なし</option>
+                    {options.partners
+                      .filter((item) => item.isActive)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                  </Select>
+                )}
+                <CellError message={cellError(index, "partnerId")} />
               </span>
               <span role="cell" className="min-w-0">
                 <select
@@ -268,8 +439,11 @@ export function SplitDialog({
                 >
                   <option value="">税区分</option>
                   <TaxCategoryOptions
-                    categories={options.taxCategories}
-                    first={direction === "in" ? "sales" : "purchase"}
+                    categories={options.taxCategories.filter(
+                      ({ code }) =>
+                        code === line.taxCategoryCode || taxFits(code, lineDirection(line)),
+                    )}
+                    first={lineDirection(line) === "in" ? "sales" : "purchase"}
                     bookOnly={{
                       date: row.txnDate,
                       year,
@@ -291,7 +465,7 @@ export function SplitDialog({
                 />
                 <CellError message={cellError(index, "amount")} />
               </span>
-              {options.showSegments ? (
+              {options.showSegments || line.unavailable?.includes("segmentId") ? (
                 <span role="cell" className="min-w-0">
                   <select
                     aria-label={label("セグメント")}
@@ -306,11 +480,13 @@ export function SplitDialog({
                     className="control min-h-9! py-1! text-[14px]!"
                   >
                     <option value="">セグメントなし</option>
-                    {options.segments.map((segment) => (
-                      <option key={segment.id} value={segment.id}>
-                        {segment.name}
-                      </option>
-                    ))}
+                    {options.segments
+                      .filter((segment) => segment.isActive)
+                      .map((segment) => (
+                        <option key={segment.id} value={segment.id}>
+                          {segment.name}
+                        </option>
+                      ))}
                   </select>
                   <CellError message={cellError(index, "segmentId")} />
                 </span>
@@ -331,28 +507,52 @@ export function SplitDialog({
                 <button
                   type="button"
                   aria-label={`${index + 1} 行目を削除`}
-                  disabled={lines.length <= 2}
-                  onClick={() => setLines(lines.filter((_, at) => at !== index))}
+                  disabled={lines.length <= (templateId ? 1 : 2)}
+                  onClick={() =>
+                    setLines(
+                      fillSplitRemainder(
+                        lines.filter((_, at) => at !== index),
+                        amount,
+                      ),
+                    )
+                  }
                   className="inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-black/5 hover:text-text disabled:opacity-40"
                 >
                   ×
                 </button>
               </span>
+              {direction === "out" &&
+                line.side !== "credit" &&
+                lookups.accounts.get(line.accountId)?.kind === "expense" && (
+                  <div className="col-span-full min-w-0">
+                    <ExpenseScheduleFields
+                      date={row.txnDate}
+                      tax={line.taxCategoryCode}
+                      value={line.schedule}
+                      onChange={(schedule) => change(index, { schedule })}
+                    />
+                  </div>
+                )}
             </div>
           );
         })}
       </div>
-      <div>
+      <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           variant="ghost"
           disabled={lines.length >= 30}
-          onClick={() => {
-            setLines([...lines, emptyLine(nextKey, walletSegmentId ?? "")]);
-            setNextKey(nextKey + 1);
-          }}
+          onClick={() => addLine(false)}
         >
           ＋ 行を追加
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={lines.length >= 30}
+          onClick={() => addLine(true)}
+        >
+          ＋ 控除を追加
         </Button>
       </div>
       <dl className="num ml-auto grid w-full max-w-72 grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-[14px]">

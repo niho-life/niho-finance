@@ -1,7 +1,7 @@
 import { getDocumentFile, getPrismaClient } from "@niho-finance/db";
 import { extensionForMime } from "@niho-finance/ledger";
 import { handleApi, jsonError } from "@/lib/documents/api";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { getDocumentStorage, StoredFileNotFoundError } from "@niho-finance/storage";
 import { authorizeRoute } from "@/lib/authz";
 
 export const dynamic = "force-dynamic";

@@ -1,4 +1,4 @@
-import type * as WebData from "../lib/data";
+import type * as WebData from "../lib/shell";
 import type * as Db from "@niho-finance/db";
 import type { UserAccess } from "@niho-finance/db";
 import {
@@ -19,15 +19,24 @@ import {
  */
 
 const db = vi.hoisted(() => ({
+  company: { findFirst: vi.fn() },
   resolveUserAccess: vi.fn<(db: unknown, email: string) => Promise<UserAccess>>(),
   registerFirstOwner: vi.fn(),
   appendAuditLog: vi.fn(),
   postSimpleEntry: vi.fn(),
   updateCompany: vi.fn(),
+  requestChatTest: vi.fn(),
+  stopChatNotifications: vi.fn(),
   closeFiscalYearThrough: vi.fn(),
   submitExpenseClaim: vi.fn(),
   createUser: vi.fn(),
+  createIntegration: vi.fn(),
+  updateIntegration: vi.fn(),
+  setIntegrationActive: vi.fn(),
+  issueIntegrationKey: vi.fn(),
+  revokeIntegrationKey: vi.fn(),
   recordExport: vi.fn(),
+  featureBackupDenial: vi.fn(),
   postBookComment: vi.fn(),
   resolveBookComment: vi.fn(),
 }));
@@ -41,7 +50,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
 // No IAP assertion: the actor is NIHO_FINANCE_ACTOR (local).
 vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Headers()) }));
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("@/lib/data", async (load) => ({
+vi.mock("@/lib/shell", async (load) => ({
   ...(await load<typeof WebData>()),
   requireSetupReady: vi.fn(),
 }));
@@ -65,6 +74,8 @@ function registered(role: "owner" | "accountant" | "viewer" | "employee"): UserA
       email: EMAIL,
       name: null,
       role,
+      customerAccess: false,
+      payrollAccess: false,
       isActive: true,
       employeeId: null,
       defaultSegmentId: null,
@@ -83,9 +94,16 @@ function as(access: UserAccess) {
 const writes = () => [
   db.postSimpleEntry,
   db.updateCompany,
+  db.requestChatTest,
+  db.stopChatNotifications,
   db.closeFiscalYearThrough,
   db.submitExpenseClaim,
   db.createUser,
+  db.createIntegration,
+  db.updateIntegration,
+  db.setIntegrationActive,
+  db.issueIntegrationKey,
+  db.revokeIntegrationKey,
   db.appendAuditLog,
   db.recordExport,
   revalidatePath,
@@ -115,6 +133,7 @@ afterEach(() => {
 const { postSimpleEntryAction } = await import("@/app/(app)/entries/actions");
 const { saveCompanyAction, closeFiscalYearAction } = await import("@/app/(app)/settings/actions");
 const { submitExpenseClaimAction } = await import("@/app/(app)/expenses/actions");
+const { requestChatTestAction, stopChatAction } = await import("@/app/(app)/settings/chat/actions");
 const { createUserAction } = await import("@/app/(app)/settings/users/actions");
 const { GET: downloadExport } = await import("@/app/(app)/settings/export/download/route");
 
@@ -174,6 +193,77 @@ describe("閲覧 (viewer)", () => {
 
 describe("経理 (accountant)", () => {
   beforeEach(() => as(registered("accountant")));
+
+  it("給与権限がない経理は年度更新の保存・納付・個人別出力を行えない", async () => {
+    const { saveRenewalAction, previewRenewalAction, registerRenewalAction } =
+      await import("@/app/(app)/payroll/annual/labor-insurance/actions");
+    const { GET } = await import("@/app/(app)/payroll/annual/labor-insurance/export/route");
+    const payment = {
+      year: 2026,
+      version: 1,
+      period: 1,
+      date: "2026-07-10" as const,
+      walletId: "fictional",
+    };
+    const choices = {
+      declared: 0n,
+      refund: false,
+      installments: false,
+      adjustments: [],
+      forecast: null,
+    };
+    for (const result of [
+      await saveRenewalAction(2026, "", choices),
+      await previewRenewalAction(payment),
+      await registerRenewalAction(payment, ""),
+    ])
+      expect(result).toMatchObject({
+        ok: false,
+        error: "給与を扱う権限がありません。管理者に確認してください",
+      });
+    for (const format of ["csv", "pdf"])
+      expect(
+        (
+          await GET(
+            new Request(
+              `http://localhost/payroll/annual/labor-insurance/export?year=2026&version=1&format=${format}`,
+            ),
+          )
+        ).status,
+      ).toBe(403);
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
+  it("refuses both chat settings actions and the settings page", async () => {
+    const { default: ChatPage } = await import("@/app/(app)/settings/chat/page");
+    await expect(ChatPage()).rejects.toThrow("Redirected to /forbidden?reason=owner_only");
+    expect(await requestChatTestAction(new FormData())).toMatchObject({
+      ok: false,
+      error: OWNER_ONLY_MESSAGE,
+    });
+    expect(await stopChatAction()).toMatchObject({ ok: false, error: OWNER_ONLY_MESSAGE });
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("refuses every action of 設定 › 外部連携 and its pages", async () => {
+    const { default: ListPage } = await import("@/app/(app)/settings/integrations/page");
+    const { default: DetailPage } = await import("@/app/(app)/settings/integrations/[id]/page");
+    const actions = await import("@/app/(app)/settings/integrations/actions");
+    const forbidden = "Redirected to /forbidden?reason=owner_only";
+    await expect(ListPage()).rejects.toThrow(forbidden);
+    await expect(
+      DetailPage({ params: Promise.resolve({ id: "x" }), searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow(forbidden);
+    for (const result of [
+      await actions.createIntegrationAction(new FormData()),
+      await actions.updateIntegrationAction("x", new FormData()),
+      await actions.setIntegrationActiveAction("x", true),
+      await actions.issueIntegrationKeyAction("x"),
+      await actions.revokeIntegrationKeyAction("x", "y"),
+    ]) {
+      expect(result).toMatchObject({ ok: false, error: OWNER_ONLY_MESSAGE });
+    }
+    for (const spy of writes()) expect(spy).not.toHaveBeenCalled();
+  });
 
   it("is refused the 管理者-only close with its message", async () => {
     const result = await closeFiscalYearAction("fiscal-year-1", {
@@ -303,4 +393,119 @@ it("refuses the accounting layout and the payroll loader for a staff user", asyn
   await expect(AppLayout({ children: null })).rejects.toThrow("reason=employee");
   await expect(PayrollHistoryPage()).rejects.toThrow("reason=employee");
   expect(db.registerFirstOwner).not.toHaveBeenCalled();
+});
+
+it("給与機能がオフなら導入前の給与を開けず、確認も拒む", async () => {
+  as(registered("owner"));
+  const client = await import("@niho-finance/db");
+  const mock = vi
+    .spyOn(client, "getPrismaClient")
+    .mockReturnValue({ company: db.company } as unknown as Db.PrismaClient);
+  db.company.findFirst.mockResolvedValue({ payrollEnabled: false });
+  const features = vi
+    .spyOn(client, "getCompanyFeatures")
+    .mockResolvedValue({ payroll: false } as Awaited<ReturnType<typeof Db.getCompanyFeatures>>);
+  const { default: prior } = await import("../app/(app)/payroll/settings/prior-pay/page");
+  const { previewPriorAction } = await import("../app/(app)/payroll/settings/prior-pay/actions");
+  await expect(prior({ searchParams: Promise.resolve({}) })).rejects.toThrow("/settings/features");
+  const manual = new FormData();
+  manual.set("manual", "1");
+  expect(await previewPriorAction(manual, { employeeId: "person", cells: {} })).toMatchObject({
+    ok: false,
+    error: "給与の設定を確認してください",
+  });
+  db.company.findFirst.mockReset();
+  features.mockRestore();
+  mock.mockRestore();
+});
+
+it("顧客の操作は顧客を扱う権限で判定する", async () => {
+  const { authorizeAction } = await import("@/lib/authz");
+  const employee = registered("employee");
+  if (employee.state !== "registered") throw new Error();
+  as(employee);
+  expect(await authorizeAction("customers")).toMatchObject({
+    ok: false,
+    error: "顧客を扱う権限がありません。管理者に確認してください",
+  });
+  as({ ...employee, user: { ...employee.user, customerAccess: true } });
+  expect(await authorizeAction("customers")).toBeNull();
+  expect(await authorizeAction("dealProfit")).toMatchObject({
+    ok: false,
+    error: "案件の収支を扱う権限がありません。管理者に確認してください",
+  });
+  as({ ...employee, user: { ...employee.user, customerAccess: true }, payrollOnly: true });
+  expect(await authorizeAction("customers")).toMatchObject({ ok: false });
+});
+
+it("denies payroll and backup before reading input for an accountant without access", async () => {
+  as(registered("accountant"));
+  const { default: history } = await import("../app/(app)/payroll/history/page");
+  const { previewAttendanceAction } =
+    await import("../app/(app)/payroll/runs/new/attendance-actions");
+  const { GET: csv } = await import("../app/(app)/payroll/runs/[id]/csv/route");
+  const { createTransferBatchAction } = await import("../app/(app)/payables/transfers/actions");
+  const error = "給与を扱う権限がありません。管理者に確認してください";
+  await expect(history()).rejects.toThrow("reason=payroll");
+  const { default: prior } = await import("../app/(app)/payroll/settings/prior-pay/page");
+  const { previewPriorAction, savePriorAction, deletePriorAction } =
+    await import("../app/(app)/payroll/settings/prior-pay/actions");
+  await expect(prior({ searchParams: Promise.resolve({}) })).rejects.toThrow("reason=payroll");
+  expect(await previewPriorAction(new FormData(), null)).toMatchObject({ ok: false, error });
+  expect(await savePriorAction(new FormData(), null, "")).toMatchObject({ ok: false, error });
+  expect(await deletePriorAction(null)).toMatchObject({ ok: false, error });
+  const { default: employee } = await import("../app/(app)/payroll/employees/[id]/page");
+  await expect(employee({ params: Promise.resolve({ id: "person" }) })).rejects.toThrow(
+    "reason=payroll",
+  );
+  expect(await previewAttendanceAction("", new FormData(), null)).toMatchObject({
+    ok: false,
+    error,
+  });
+  expect(
+    await createTransferBatchAction({ kind: "payroll" } as Parameters<
+      typeof createTransferBatchAction
+    >[0]),
+  ).toMatchObject({ ok: false, error });
+  const request = new Request("http://localhost/settings/export/download?kind=backup");
+  expect((await downloadExport(request)).status).toBe(403);
+  expect((await csv(request, { params: Promise.resolve({ id: "run" }) })).status).toBe(403);
+  expect(db.recordExport).not.toHaveBeenCalled();
+});
+
+it("給与を扱えても、顧客を扱わない経理には控えを渡さない", async () => {
+  const access = registered("accountant");
+  if (access.state !== "registered") throw new Error("fixture");
+  access.user.payrollAccess = true;
+  as(access);
+  db.featureBackupDenial.mockResolvedValue("全データの控えには顧客を扱う権限が必要です");
+  const response = await downloadExport(
+    new Request("http://localhost/settings/export/download?kind=backup"),
+  );
+  expect(response.status).toBe(403);
+  expect(await response.text()).toBe("全データの控えには顧客を扱う権限が必要です");
+  expect(db.recordExport).not.toHaveBeenCalled();
+});
+
+it("受注・粗利の操作は管理者か顧客を扱う経理に限る", async () => {
+  const { authorizeAction } = await import("@/lib/authz");
+  for (const role of ["owner", "accountant", "employee", "viewer"] as const) {
+    const access = registered(role);
+    if (access.state !== "registered") throw new Error();
+    for (const customerAccess of [true, false]) {
+      as({ ...access, user: { ...access.user, customerAccess } });
+      expect((await authorizeAction("hours")) === null).toBe(
+        role === "owner" || (role === "accountant" && customerAccess),
+      );
+      expect((await authorizeAction("hourRate")) === null).toBe(
+        role === "owner" || (role === "accountant" && customerAccess && access.user.payrollAccess),
+      );
+      if (role === "accountant" && customerAccess) {
+        as({ ...access, user: { ...access.user, customerAccess: true, payrollAccess: true } });
+        expect(await authorizeAction("hourRate")).toBeNull();
+      }
+      const denied = await authorizeAction("dealProfit");
+      expect(denied === null).toBe(role === "owner" || (role === "accountant" && customerAccess));
+    }
+  }
 });

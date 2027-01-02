@@ -8,7 +8,7 @@ export async function GET(
   _request: Request,
   { params }: RouteContext<"/payroll/employees/[id]/terms/[version]">,
 ) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { id, version } = await params;
   const notice = await loadLaborNotice(await db(), id, version, await actor(), "export");

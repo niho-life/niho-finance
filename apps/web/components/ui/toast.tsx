@@ -15,6 +15,7 @@ interface ToastState {
   tone: "default" | "error";
   link: ToastLink | null;
   action: { label: string; run: () => void } | null;
+  nextAction?: { label: string; run: () => void };
 }
 
 type ShowToast = (
@@ -22,6 +23,7 @@ type ShowToast = (
   options?: {
     tone?: "default" | "error";
     link?: ToastLink;
+    nextAction?: NonNullable<ToastState["nextAction"]>;
     action?: NonNullable<ToastState["action"]>;
   },
 ) => void;
@@ -49,6 +51,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       tone: options.tone ?? "default",
       link: options.link ?? null,
       action: options.action ?? null,
+      ...(options.nextAction && { nextAction: options.nextAction }),
     });
     timer.current = setTimeout(() => setToast(null), DURATION_MS);
   };
@@ -58,13 +61,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 md:bottom-7"
+        className="pointer-events-none fixed inset-x-0 bottom-[calc(76px+env(safe-area-inset-bottom)+var(--selection-height,0px))] z-50 flex justify-center px-4 md:bottom-[calc(1.75rem+var(--selection-height,0px))]"
       >
         {toast ? (
           <div
             key={toast.id}
             role="status"
-            className={`pointer-events-auto flex max-w-[min(480px,100%)] items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] text-white shadow-float ${
+            className={`pointer-events-auto flex max-w-[min(480px,100%)] flex-wrap items-center gap-3 rounded-xl px-4 py-2.5 text-[13px] text-white shadow-float ${
               toast.tone === "error" ? "bg-danger" : "bg-text"
             }`}
           >
@@ -78,22 +81,25 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {toast.link.label}
               </Link>
             ) : null}
-            {toast.action ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setToast(null);
-                  toast.action?.run();
-                }}
-                className="font-bold whitespace-nowrap text-accent underline underline-offset-4"
-              >
-                {toast.action.label}
-              </button>
-            ) : null}
+            {[toast.action, toast.nextAction].map((action) =>
+              action ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setToast(null);
+                    action.run();
+                  }}
+                  key={action.label}
+                  className="min-h-11 font-bold whitespace-nowrap text-accent underline underline-offset-4"
+                >
+                  {action.label}
+                </button>
+              ) : null,
+            )}
             <button
               type="button"
               onClick={() => setToast(null)}
-              className="font-bold text-accent"
+              className="min-h-11 min-w-11 font-bold text-accent"
               aria-label="通知を閉じる"
             >
               ×

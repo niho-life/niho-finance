@@ -1,4 +1,4 @@
-// NIHO finance data model. Design: docs/design/01-domain-model.md
+// NIHO Office data model. Design: docs/design/01-domain-model.md
 //
 // Conventions
 // - Tables and columns are snake_case (@@map / @map).
@@ -15,7 +15,7 @@ generator client {
 }
 
 generator backupModels {
-  provider = "tsx prisma/generate-backup-models.ts"
+  provider = "node --import tsx prisma/generate-backup-models.ts"
   output   = "../src/generated/backup"
 }
 
@@ -243,6 +243,7 @@ enum DepreciationMethod {
   declining_balance
   immediate
   lump_sum_3y
+  manual_annual
 
   @@map("depreciation_method")
 }
@@ -288,61 +289,138 @@ enum UserRole {
 
 /// The company (one row). Real identifiers live only in the database, never in the repository.
 model Company {
-  id                            String    @id
+  journalExports                JournalExport[]
+  id                            String             @id
   name                          String
-  nameKana                      String?   @map("name_kana")
+  nameKana                      String?            @map("name_kana")
   /// 法人番号 (13 digits)
-  corporateNumber               String?   @map("corporate_number")
+  corporateNumber               String?            @map("corporate_number")
   /// T + 13 digits, once registered
-  invoiceRegistrationNumber     String?   @map("invoice_registration_number")
+  invoiceRegistrationNumber     String?            @map("invoice_registration_number")
   /// 登録日 of the qualified invoice issuer registration
-  invoiceRegisteredOn           DateTime? @map("invoice_registered_on") @db.Date
-  electronicBooksNoticeFiledOn  DateTime? @map("electronic_books_notice_filed_on") @db.Date
-  electronicBooksNoticeOptedOut Boolean   @default(false) @map("electronic_books_notice_opted_out")
+  invoiceRegisteredOn           DateTime?          @map("invoice_registered_on") @db.Date
+  electronicBooksNoticeFiledOn  DateTime?          @map("electronic_books_notice_filed_on") @db.Date
+  electronicBooksNoticeOptedOut Boolean            @default(false) @map("electronic_books_notice_opted_out")
   address                       String?
   representative                String?
-  filingShareholders            Json?     @map("filing_shareholders")
+  localTax                      Json?              @map("local_tax")
+  preBookTax                    Json?              @map("pre_book_tax")
+  filingShareholders            Json?              @map("filing_shareholders")
   /// 設立日: the first fiscal year starts on this date
-  foundedOn                     DateTime  @map("founded_on") @db.Date
+  foundedOn                     DateTime           @map("founded_on") @db.Date
   /// First month of the fiscal year (決算月 + 1, e.g. 4 for a March close)
-  fiscalYearStartMonth          Int       @map("fiscal_year_start_month")
+  fiscalYearStartMonth          Int                @map("fiscal_year_start_month")
   /// Bank account printed on invoices (v2)
-  bankAccountForInvoice         Json?     @map("bank_account_for_invoice")
+  bankAccountForInvoice         Json?              @map("bank_account_for_invoice")
+  billingClosingDay             Int                @default(31) @map("billing_closing_day")
+  billingDueMonths              Int                @default(1) @map("billing_due_months")
+  billingDueDay                 Int                @default(31) @map("billing_due_day")
+  invoiceRounding               InvoiceRounding    @default(truncate) @map("invoice_rounding")
   /// Optional line below the issuer's address on invoices, quotes and delivery notes.
-  invoiceBuildingName           String?   @map("invoice_building_name")
+  invoiceBuildingName           String?            @map("invoice_building_name")
   /// Normalized PNG data URI for the seal on billing documents.
-  invoiceSealImage              String?   @map("invoice_seal_image")
-  invoiceLogoImage              String?   @map("invoice_logo_image")
-  documentApprovalTypes         String[]  @default([]) @map("document_approval_types")
-  documentPresets               Json?     @map("document_presets")
+  invoiceSealImage              String?            @map("invoice_seal_image")
+  brandName                     String?            @map("brand_name")
+  brandLogo                     String?            @map("brand_logo")
+  brandColor                    String?            @map("brand_color")
+  invoiceLogoImage              String?            @map("invoice_logo_image")
+  documentApprovalTypes         String[]           @default([]) @map("document_approval_types")
+  documentPresets               Json?              @map("document_presets")
   /// Setup wizard: the 口座 step was postponed (「あとで」). Wallets can be added in the settings.
-  setupWalletsSkippedAt         DateTime? @map("setup_wallets_skipped_at") @db.Timestamptz(6)
+  setupWalletsSkippedAt         DateTime?          @map("setup_wallets_skipped_at") @db.Timestamptz(6)
   /// Setup wizard: the 開始仕訳 step was postponed (「あとで」).
-  setupOpeningSkippedAt         DateTime? @map("setup_opening_skipped_at") @db.Timestamptz(6)
+  setupOpeningSkippedAt         DateTime?          @map("setup_opening_skipped_at") @db.Timestamptz(6)
   /// 証憑の規程 (電子取引データの事務処理規程): 施行日. Set = the policy is in force.
-  recordsPolicyEffectiveOn      DateTime? @map("records_policy_effective_on") @db.Date
+  recordsPolicyEffectiveOn      DateTime?          @map("records_policy_effective_on") @db.Date
   /// 証憑の規程: 管理責任者
-  recordsPolicyManager          String?   @map("records_policy_manager")
+  recordsPolicyManager          String?            @map("records_policy_manager")
   /// 証憑の規程: 処理責任者
-  recordsPolicyOperator         String?   @map("records_policy_operator")
+  recordsPolicyOperator         String?            @map("records_policy_operator")
   /// 証憑の規程: version of the text that was put in force (POLICY_VERSION of the app)
-  recordsPolicyVersion          String?   @map("records_policy_version")
+  recordsPolicyVersion          String?            @map("records_policy_version")
   /// 償却資産申告の申告先 (本店所在地の市町村)
-  propertyTaxMunicipality       String?   @map("property_tax_municipality")
-  laborInsuranceNumber          String?   @map("labor_insurance_number")
-  employmentOfficeNumber        String?   @map("employment_office_number")
-  workersCompensationIndustry   String?   @map("workers_compensation_industry")
-  preapprovalEnabled            Boolean   @default(false) @map("preapproval_enabled")
-  preapprovalThreshold          BigInt?   @map("preapproval_threshold")
+  propertyTaxMunicipality       String?            @map("property_tax_municipality")
+  laborInsuranceNumber          String?            @map("labor_insurance_number")
+  employmentOfficeNumber        String?            @map("employment_office_number")
+  workersCompensationIndustry   String?            @map("workers_compensation_industry")
+  /// 使う機能 (10 §4.9): what the company uses. Off hides the entries only; the records stay.
+  invoicingEnabled              Boolean            @default(true) @map("invoicing_enabled")
+  payablesEnabled               Boolean            @default(true) @map("payables_enabled")
+  expenseRequestsEnabled        Boolean            @default(true) @map("expense_requests_enabled")
+  paidLeaveEnabled              Boolean            @default(false) @map("paid_leave_enabled")
+  hourlyLeaveEnabled            Boolean            @default(false) @map("hourly_leave_enabled")
+  specialLeaveTypes             SpecialLeaveType[]
+  paidLeaveMonthDay             String?            @map("paid_leave_month_day")
+  attendanceEnabled             Boolean            @default(false) @map("attendance_enabled")
+  hoursEnabled                  Boolean            @default(false) @map("hours_enabled")
+  hoursClosedThrough            DateTime?          @map("hours_closed_through") @db.Date
+  dealProfitEnabled             Boolean            @default(false) @map("deal_profit_enabled")
+  customersEnabled              Boolean            @default(false) @map("customers_enabled")
+  payrollEnabled                Boolean            @default(true) @map("payroll_enabled")
+  chatNotificationsEnabled      Boolean            @default(false) @map("chat_notifications_enabled")
+  monthlyAdjustmentsEnabled     Boolean            @default(false) @map("monthly_adjustments_enabled")
+  externalApiEnabled            Boolean            @default(false) @map("external_api_enabled")
+  booksEnabled                  Boolean            @default(true) @map("books_enabled")
+  planningEnabled               Boolean            @default(true) @map("planning_enabled")
+  preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
+  preapprovalThreshold          BigInt?            @map("preapproval_threshold")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
-  setupGuide                    Json?     @map("setup_guide")
-  createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  setupGuide                    Json?              @map("setup_guide")
+  createdAt                     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  fiscalYears FiscalYear[]
-  cashPlan    CashPlan?
+  chatSettings ChatSettings?
+  fiscalYears  FiscalYear[]
+  cashPlan     CashPlan?
 
   @@map("company")
+}
+
+enum JournalImportStatus {
+  registered
+  voided
+
+  @@map("journal_import_status")
+}
+
+model JournalImport {
+  id               String              @id
+  fiscalYearId     String              @map("fiscal_year_id")
+  throughDate      DateTime            @map("through_date") @db.Date
+  sourceFormat     String              @map("source_format")
+  accountingMethod AccountingMethod    @map("accounting_method")
+  fileName         String              @map("file_name")
+  fileSha256       String              @map("file_sha256")
+  status           JournalImportStatus @default(registered)
+  mapping          Json
+  reconciliation   Json
+  differenceReason String?             @map("difference_reason")
+  entryCount       Int                 @map("entry_count")
+  createdBy        String              @map("created_by")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  voidedBy         String?             @map("voided_by")
+  voidedAt         DateTime?           @map("voided_at") @db.Timestamptz(6)
+  voidReason       String?             @map("void_reason")
+  fiscalYear       FiscalYear          @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  items            JournalImportItem[]
+
+  /// Partial unique indexes on registered fiscal years and files are in SQL.
+  @@map("journal_import")
+}
+
+model JournalImportItem {
+  id            String        @id
+  importId      String        @map("import_id")
+  firstRow      Int           @map("first_row")
+  lastRow       Int           @map("last_row")
+  sourceNo      String?       @map("source_no")
+  fingerprint   String
+  occurrence    Int
+  journalImport JournalImport @relation(fields: [importId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([importId, firstRow])
+  @@unique([importId, fingerprint, occurrence])
+  @@map("journal_import_item")
 }
 
 model FiscalYear {
@@ -373,6 +451,7 @@ model FiscalYear {
 
   company           Company            @relation(fields: [companyId], references: [id])
   journalEntries    JournalEntry[]
+  journalImports    JournalImport[]
   calendarItems     CalendarItem[]
   documentRetention DocumentRetention?
   segmentAllocation SegmentAllocation?
@@ -454,6 +533,7 @@ enum PlanningRole {
 }
 
 model Account {
+  exportName             String?           @map("export_name")
   id                     String            @id
   /// 4 digits; also the sort key
   code                   String            @unique
@@ -467,6 +547,8 @@ model Account {
   isCashLike             Boolean           @default(false) @map("is_cash_like")
   cashflowCategory       CashflowCategory? @map("cashflow_category")
   planningRole           PlanningRole?     @map("planning_role")
+  /// Created from the general chart, eligible for its additional default mappings.
+  standardChart          Boolean           @default(false) @map("standard_chart")
   /// e-Tax financial statements CSV (HOT010) mapping (v2)
   eTaxCode               String?           @map("e_tax_code")
   eTaxHierarchy          Int?              @map("e_tax_hierarchy")
@@ -477,21 +559,26 @@ model Account {
   createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  defaultTaxCategory TaxCategory?       @relation(fields: [defaultTaxCategoryCode], references: [code])
-  defaultSegment     Segment?           @relation(fields: [defaultSegmentId], references: [id])
-  subAccounts        SubAccount[]
-  journalLines       JournalLine[]
-  wallets            Wallet[]
-  partnerDefaults    Partner[]
-  fixedAssets        FixedAsset[]
-  recurringItems     RecurringItem[]
-  invoices           Invoice[]
-  recurringInvoices  RecurringInvoice[]
-  expenseClaims      ExpenseClaim[]
+  defaultTaxCategory   TaxCategory?          @relation(fields: [defaultTaxCategoryCode], references: [code])
+  defaultSegment       Segment?              @relation(fields: [defaultSegmentId], references: [id])
+  subAccounts          SubAccount[]
+  journalLines         JournalLine[]
+  wallets              Wallet[]
+  partnerDefaults      Partner[]
+  fixedAssets          FixedAsset[]
+  carriedDeferredAsset CarriedDeferredAsset?
+  manualOpenTrades     ManualOpenTrade[]
+  recurringItems       RecurringItem[]
+  invoices             Invoice[]
+  recurringInvoices    RecurringInvoice[]
+  expenseClaims        ExpenseClaim[]
 
   expenseItems ExpenseItem[]
 
   paymentRequests PaymentRequest[]
+
+  expenseSchedules ExpenseSchedule[] @relation("ExpenseAccount")
+  prepaidSchedules ExpenseSchedule[] @relation("PrepaidAccount")
 
   @@map("account")
 }
@@ -512,6 +599,8 @@ model SubAccount {
   partner      Partner?      @relation(fields: [partnerId], references: [id])
   journalLines JournalLine[]
   wallets      Wallet[]
+
+  expenseSchedules ExpenseSchedule[]
 
   @@unique([accountId, name])
   @@map("sub_account")
@@ -536,6 +625,8 @@ model TaxCategory {
   expenseClaims   ExpenseClaim[]
 
   expenseItems ExpenseItem[]
+
+  expenseSchedules ExpenseSchedule[]
 
   @@map("tax_category")
 }
@@ -585,6 +676,8 @@ model Segment {
 
   paymentRequests PaymentRequest[]
 
+  expenseSchedules ExpenseSchedule[]
+
   @@map("segment")
 }
 
@@ -624,6 +717,10 @@ model Partner {
   withholdingKind              String?                   @map("withholding_kind")
   mergedIntoId                 String?                   @map("merged_into_id")
   dismissedDuplicateIds        String[]                  @default([]) @map("dismissed_duplicate_ids")
+  billingClosingDay            Int?                      @map("billing_closing_day")
+  billingDueMonths             Int?                      @map("billing_due_months")
+  billingDueDay                Int?                      @map("billing_due_day")
+  invoiceRounding              InvoiceRounding?          @map("invoice_rounding")
   /// 支払条件 (25-payables §3): 締め日 1–31 (31 = 末日), 何か月後 0–3, 支払日 1–31; all three or none
   paymentClosingDay            Int?                      @map("payment_closing_day")
   paymentDueMonths             Int?                      @map("payment_due_months")
@@ -652,12 +749,29 @@ model Partner {
   mergedInto       Partner?            @relation("PartnerAliases", fields: [mergedIntoId], references: [id], onDelete: Restrict)
   aliases          Partner[]           @relation("PartnerAliases")
   bankAccount      PartnerBankAccount?
+  payerNames       PartnerPayerName[]
   serviceContracts ServiceContract[]
 
   paymentRequests PaymentRequest[]
 
+  expenseSchedules ExpenseSchedule[]
+  customer         Customer?
+
   @@index([mergedIntoId])
   @@map("partner")
+}
+
+model PartnerPayerName {
+  partnerId  String   @map("partner_id")
+  name       String
+  matchKey   String   @map("match_key")
+  lastUsedAt DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([partnerId, matchKey])
+  @@index([matchKey])
+  @@map("partner_payer_name")
 }
 
 model PartnerBankAccount {
@@ -674,7 +788,7 @@ model PartnerBankAccount {
 model ServiceContract {
   id                  String    @id
   partnerId           String    @map("partner_id")
-  contractDocumentId  String    @map("contract_document_id")
+  contractDocumentId  String?   @map("contract_document_id")
   renewedFromId       String?   @map("renewed_from_id")
   work                String
   agreedOn            DateTime  @map("agreed_on") @db.Date
@@ -699,7 +813,7 @@ model ServiceContract {
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partner          Partner               @relation(fields: [partnerId], references: [id])
-  contractDocument Document              @relation("ServiceContractEvidence", fields: [contractDocumentId], references: [id])
+  contractDocument Document?             @relation("ServiceContractEvidence", fields: [contractDocumentId], references: [id], onDelete: Restrict)
   renewedFrom      ServiceContract?      @relation("ServiceContractRenewal", fields: [renewedFromId], references: [id], onDelete: Restrict)
   renewedAs        ServiceContract[]     @relation("ServiceContractRenewal")
   notices          ContractNotice[]
@@ -832,6 +946,9 @@ model Wallet {
   importer             String?
   /// Column mapping of the generic CSV format (`GenericCsvConfig`), when `importer` is `generic`
   importerConfig       Json?      @map("importer_config")
+  statementUrl         String?    @map("statement_url")
+  statementReminder    Boolean    @default(true) @map("statement_reminder")
+  statementNoneThrough DateTime?  @map("statement_none_through") @db.Date
   defaultSegmentId     String?    @map("default_segment_id")
   /// Balance on the statement at `openingBalanceDate` (a wallet that existed before the books)
   openingBalanceDate   DateTime?  @map("opening_balance_date") @db.Date
@@ -1031,7 +1148,9 @@ model WalletTransaction {
   manualTradeSettlements ManualOpenTradeSettlement[]
   depositAllocations     DepositAllocation[]
 
-  @@unique([walletId, externalId])
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+
+  @@index([importBatchId])
   @@index([walletId, status, txnDate])
   @@index([status, txnDate])
   @@map("wallet_transaction")
@@ -1056,40 +1175,59 @@ model DepositAllocation {
 }
 
 model ImportBatch {
-  id             String       @id
-  walletId       String       @map("wallet_id")
-  source         ImportSource
-  importer       String?
+  id              String       @id
+  walletId        String       @map("wallet_id")
+  source          ImportSource
+  importer        String?
   /// Name of the imported file (CSV)
-  originalName   String?      @map("original_name")
+  originalName    String?      @map("original_name")
   /// The imported file kept as evidence
-  documentId     String?      @map("document_id")
-  /// Re-importing the same file is rejected by this unique constraint
-  fileSha256     String?      @unique @map("file_sha256")
+  documentId      String?      @map("document_id")
+  /// Active batches have a partial unique index on file_sha256.
+  cancelledAt     DateTime?    @map("cancelled_at") @db.Timestamptz(6)
+  sourceKey       String?      @map("source_key")
+  /// The mail address shown when a person imported a mailed statement (12-imports §1.7): its next
+  /// statements for this wallet go in on their own
+  statementSender String?      @map("statement_sender")
+  fileSha256      String?      @map("file_sha256")
   /// The imported file itself, until S6 moves it to a document (`documentId`) and drops this column
-  fileBytes      Bytes?       @map("file_bytes")
+  fileBytes       Bytes?       @map("file_bytes")
   /// First and last dates of the imported lines
-  periodFrom     DateTime?    @map("period_from") @db.Date
-  periodTo       DateTime?    @map("period_to") @db.Date
-  rowCount       Int          @default(0) @map("row_count")
-  importedCount  Int          @default(0) @map("imported_count")
-  duplicateCount Int          @default(0) @map("duplicate_count")
-  failedCount    Int          @default(0) @map("failed_count")
+  periodFrom      DateTime?    @map("period_from") @db.Date
+  periodTo        DateTime?    @map("period_to") @db.Date
+  rowCount        Int          @default(0) @map("row_count")
+  importedCount   Int          @default(0) @map("imported_count")
+  duplicateCount  Int          @default(0) @map("duplicate_count")
+  failedCount     Int          @default(0) @map("failed_count")
   /// Rows that could not be read (`RowFailure[]`)
-  failures       Json?
+  failures        Json?
   /// Warnings such as a break in the statement balance (`string[]`)
-  warnings       Json?
+  warnings        Json?
   /// Why the sync itself failed (no key, a Stripe API error); null when it completed
-  error          String?
-  executedBy     String       @map("executed_by")
-  executedAt     DateTime     @default(now()) @map("executed_at") @db.Timestamptz(6)
+  error           String?
+  /// CSV rows that are a line of the bank API: row `externalId` → `WalletTransaction.id`
+  apiLineTies     Json?        @map("api_line_ties")
+  executedBy      String       @map("executed_by")
+  executedAt      DateTime     @default(now()) @map("executed_at") @db.Timestamptz(6)
 
   wallet       Wallet              @relation(fields: [walletId], references: [id])
   document     Document?           @relation(fields: [documentId], references: [id])
   transactions WalletTransaction[]
 
   @@index([walletId, executedAt])
+  @@index([walletId, sourceKey])
   @@map("import_batch")
+}
+
+model EntryTemplate {
+  id        String   @id
+  name      String   @db.VarChar(60)
+  body      Json
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("entry_template")
 }
 
 model Rule {
@@ -1129,25 +1267,27 @@ model RuleSuggestionDismissal {
 
 /// Posted entries are immutable (DB triggers). Corrections: reversal + new entry.
 model JournalEntry {
-  id           String      @id
-  fiscalYearId String      @map("fiscal_year_id")
+  dealLinks    DealLink[]
+  exports      JournalExportEntry[]
+  id           String               @id
+  fiscalYearId String               @map("fiscal_year_id")
   /// Sequential per fiscal year, no gaps (FiscalYear.nextEntryNo)
   no           Int
-  entryDate    DateTime    @map("entry_date") @db.Date
+  entryDate    DateTime             @map("entry_date") @db.Date
   description  String
   kind         EntryKind
-  sourceKind   SourceKind  @map("source_kind")
-  sourceId     String?     @map("source_id")
-  status       EntryStatus @default(posted)
+  sourceKind   SourceKind           @map("source_kind")
+  sourceId     String?              @map("source_id")
+  status       EntryStatus          @default(posted)
   /// Set on reversal entries: the cancelled entry (at most one reversal per entry)
-  reversalOfId String?     @unique @map("reversal_of_id")
+  reversalOfId String?              @unique @map("reversal_of_id")
   /// Set on a voided entry: the entry that replaces it
-  replacedById String?     @map("replaced_by_id")
-  voidReason   String?     @map("void_reason")
-  voidedAt     DateTime?   @map("voided_at") @db.Timestamptz(6)
-  createdBy    String      @map("created_by")
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  postedAt     DateTime    @default(now()) @map("posted_at") @db.Timestamptz(6)
+  replacedById String?              @map("replaced_by_id")
+  voidReason   String?              @map("void_reason")
+  voidedAt     DateTime?            @map("voided_at") @db.Timestamptz(6)
+  createdBy    String               @map("created_by")
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  postedAt     DateTime             @default(now()) @map("posted_at") @db.Timestamptz(6)
 
   fiscalYear              FiscalYear              @relation(fields: [fiscalYearId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   externalDocumentNumber  ExternalDocumentNumber?
@@ -1185,8 +1325,13 @@ model JournalEntry {
 
   receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalJournal")
 
+  expensePostings ExpenseSchedulePosting[]
+
   @@unique([fiscalYearId, no])
   @@index([fiscalYearId, entryDate])
+  @@index([entryDate, no, id])
+  @@index([replacedById])
+  @@index([sourceId])
   @@index([sourceKind, sourceId])
   @@map("journal_entry")
 }
@@ -1236,6 +1381,9 @@ model JournalLine {
   partner      Partner?             @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   memoTags     JournalLineMemoTag[]
 
+  expenseSchedule  ExpenseSchedule? @relation("SchedulePayment")
+  originalSchedule ExpenseSchedule? @relation("ScheduleOriginal")
+
   @@unique([journalEntryId, lineNo])
   @@index([accountId])
   @@index([segmentId])
@@ -1267,7 +1415,14 @@ enum ManualOpenTradeDirection {
 model ManualOpenTrade {
   id                      String                   @id
   direction               ManualOpenTradeDirection
-  journalEntryId          String                   @unique @map("journal_entry_id")
+  journalEntryId          String?                  @unique @map("journal_entry_id")
+  accountId               String?                  @map("account_id")
+  occurredOn              DateTime?                @map("occurred_on") @db.Date
+  title                   String?
+  sourceNumber            String?                  @map("source_number")
+  importedAt              DateTime?                @map("imported_at") @db.Timestamptz(6)
+  voidedAt                DateTime?                @map("voided_at") @db.Timestamptz(6)
+  voidReason              String?                  @map("void_reason")
   partnerId               String                   @map("partner_id")
   dueDate                 DateTime                 @map("due_date") @db.Date
   amount                  BigInt
@@ -1276,7 +1431,8 @@ model ManualOpenTrade {
   purchaseOrderRequestKey String?                  @unique @map("purchase_order_request_key")
   cancelEntryId           String?                  @unique @map("cancel_entry_id")
 
-  journalEntry  JournalEntry                @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account       Account?                    @relation(fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry  JournalEntry?               @relation("ManualOpenTradeEntry", fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   partner       Partner                     @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   cancelEntry   JournalEntry?               @relation("ManualOpenTradeCancel", fields: [cancelEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   purchaseOrder Invoice?                    @relation("PurchaseOrderPayments", fields: [purchaseOrderId], references: [id], onDelete: Restrict)
@@ -1399,6 +1555,7 @@ model Document {
   mime                      String
   byteSize                  Int                  @map("byte_size")
   originalName              String?              @map("original_name")
+  expenseUploaderId         String?              @map("expense_uploader_id")
   uploadedBy                String               @map("uploaded_by")
   uploadedAt                DateTime             @default(now()) @map("uploaded_at") @db.Timestamptz(6)
   source                    DocumentSource
@@ -1409,6 +1566,9 @@ model Document {
   partnerName               String?              @map("partner_name")
   invoiceRegistrationNumber String?              @map("invoice_registration_number")
   extraction                Json?
+  /// Set on a bank or card statement received by mail (12-imports §1.7): the accounts in the file
+  /// that have lines, i.e. how many imports it takes. It is imported, not read as a receipt
+  statementSections         Int?                 @map("statement_sections")
   evidenceDisposition       EvidenceDisposition? @map("evidence_disposition")
   expenseDecision           Boolean?             @map("expense_decision")
   evidenceIssuerKey         String?              @map("evidence_issuer_key")
@@ -1472,6 +1632,7 @@ model Document {
 
   mailAttachments DocumentMailAttachment[]
   expenseDrafts   ExpenseDraftEvidence[]
+  cardReceipts    CardReceipt[]
 
   @@index([txnDate, amount, partnerId])
   @@index([sha256])
@@ -1537,6 +1698,7 @@ model DocumentEmail {
   skippedAttachments   Int                       @default(0) @map("skipped_attachments")
   subject              String?
   sender               String?
+  channel              String?
   senderDomain         String?                   @map("sender_domain")
   sentAt               DateTime?                 @map("sent_at") @db.Timestamptz(6)
   linkDomains          String[]                  @default([]) @map("link_domains")
@@ -1619,9 +1781,21 @@ enum InvoiceMailAttemptError {
   @@map("invoice_mail_attempt_error")
 }
 
+enum InvoiceRounding {
+  truncate
+  half_up
+  up
+
+  @@map("invoice_rounding")
+}
+
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
+  dealFeeResults       DealFeeResult[]
+  dealOrders           DealOrder[]
+  dealLinks            DealLink[]                @relation("DealInvoice")
+  purchaseLinks        DealLink[]                @relation("DealPurchase")
   id                   String                    @id
   docType              InvoiceDocType            @map("doc_type")
   /// Per type and fiscal year (e.g. INV-2026-0001). Never changes on reissue
@@ -1630,6 +1804,8 @@ model Invoice {
   recipientContactName String?                   @map("recipient_contact_name")
   recipientHonorific   String                    @default("company") @map("recipient_honorific")
   issueDate            DateTime                  @map("issue_date") @db.Date
+  revenueDate          DateTime?                 @map("revenue_date") @db.Date
+  invoiceRounding      InvoiceRounding           @default(truncate) @map("invoice_rounding")
   dueDate              DateTime?                 @map("due_date") @db.Date
   title                String?
   /// Items: name, quantity, unit price, rate, tax category
@@ -1687,17 +1863,18 @@ model Invoice {
   createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partner          Partner           @relation(fields: [partnerId], references: [id])
-  revenueAccount   Account?          @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
-  segment          Segment?          @relation(fields: [segmentId], references: [id])
-  sourceInvoice    Invoice?          @relation("InvoiceConversion", fields: [sourceInvoiceId], references: [id])
-  convertedTo      Invoice[]         @relation("InvoiceConversion")
-  pdfDocument      Document?         @relation(fields: [pdfDocumentId], references: [id])
-  journalEntry     JournalEntry?     @relation(fields: [journalEntryId], references: [id])
-  recurringInvoice RecurringInvoice? @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
+  partner          Partner              @relation(fields: [partnerId], references: [id])
+  revenueAccount   Account?             @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
+  segment          Segment?             @relation(fields: [segmentId], references: [id])
+  sourceInvoice    Invoice?             @relation("InvoiceConversion", fields: [sourceInvoiceId], references: [id])
+  convertedTo      Invoice[]            @relation("InvoiceConversion")
+  pdfDocument      Document?            @relation(fields: [pdfDocumentId], references: [id])
+  journalEntry     JournalEntry?        @relation(fields: [journalEntryId], references: [id])
+  automationRun    RecurringInvoiceRun?
+  recurringInvoice RecurringInvoice?    @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
   documentLinks    DocumentLink[]
   receipts         Receipt[]
-  orderPayments    ManualOpenTrade[] @relation("PurchaseOrderPayments")
+  orderPayments    ManualOpenTrade[]    @relation("PurchaseOrderPayments")
 
   consolidationSources InvoiceSource[] @relation("ConsolidatedInvoice")
   consolidatedInto     InvoiceSource[] @relation("ConsolidatedSource")
@@ -1712,6 +1889,7 @@ model Invoice {
   @@unique([docType, number])
   @@index([partnerId])
   @@index([status, dueDate])
+  @@index([issueDate, id])
   @@map("invoice")
 }
 
@@ -1731,10 +1909,59 @@ model InvoiceSource {
   @@map("invoice_source")
 }
 
-/// 定期請求 (18 §14): the template of an invoice and the rule of its due dates. Drafts are made from
-/// it on the due dates, never issued automatically. Never deleted (paused instead); editing it never
-/// changes the invoices already made.
+/// 自動処理 of 定期請求 (18 §14.4): how far the morning job takes a due date
+enum InvoiceAutomation {
+  /// 案内のみ: a person makes the draft
+  none
+  draft
+  issue
+  /// 発行・送付 (by mail)
+  send
+
+  @@map("invoice_automation")
+}
+
+enum RecurringInvoiceStage {
+  /// No draft yet
+  pending
+  draft
+  /// 発行の承認 was requested; a person sends the invoice after it
+  approval
+  issued
+  /// The PDF is being kept or the mail sent
+  sending
+  sent
+  /// The month had an invoice, or 自動処理 was changed first
+  skipped
+
+  @@map("recurring_invoice_stage")
+}
+
+/// What 自動処理 did on a due date (18 §14.4): one row per recurring invoice and date. `reason` is
+/// what a person has to look at; the job does not touch the row again.
+model RecurringInvoiceRun {
+  id                 String                @id
+  recurringInvoiceId String                @map("recurring_invoice_id")
+  date               DateTime              @db.Date
+  automation         InvoiceAutomation
+  /// The mail address of the user who set 自動処理: the applicant of 発行の承認
+  configuredBy       String                @map("configured_by")
+  stage              RecurringInvoiceStage @default(pending)
+  reason             String?
+  invoiceId          String?               @unique @map("invoice_id")
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  recurringInvoice RecurringInvoice @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
+  invoice          Invoice?         @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([recurringInvoiceId, date])
+  @@map("recurring_invoice_run")
+}
+
+/// 定期請求 (18 §14): the template of an invoice, the rule of its due dates and how far the job takes
+/// them. Never deleted (paused instead); editing it never changes the invoices already made.
 model RecurringInvoice {
+  dealLinks         DealLink[]
   id                String                    @id
   /// Shown in the lists (e.g. 顧問料 架空デザイン)
   name              String
@@ -1760,13 +1987,20 @@ model RecurringInvoice {
   /// Inclusive; null = no end
   endDate           DateTime?                 @map("end_date") @db.Date
   isActive          Boolean                   @default(true) @map("is_active")
+  automation        InvoiceAutomation         @default(none)
+  /// The first due date 自動処理 may handle: the day of the last save or 再開
+  automationFrom    DateTime?                 @map("automation_from") @db.Date
+  configuredBy      String?                   @map("configured_by")
+  /// The day of the last save, not of 停止・再開: 8% and 1% of the lines are read from it (18 §14.4)
+  savedOn           DateTime                  @default(now()) @map("saved_on") @db.Date
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partner        Partner   @relation(fields: [partnerId], references: [id])
-  revenueAccount Account?  @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
-  segment        Segment?  @relation(fields: [segmentId], references: [id])
+  partner        Partner               @relation(fields: [partnerId], references: [id])
+  revenueAccount Account?              @relation(fields: [revenueAccountId], references: [id], onDelete: Restrict)
+  segment        Segment?              @relation(fields: [segmentId], references: [id])
   invoices       Invoice[]
+  runs           RecurringInvoiceRun[]
 
   @@index([partnerId])
   @@map("recurring_invoice")
@@ -1820,6 +2054,7 @@ model Receipt {
   @@index([invoiceId])
   @@index([journalEntryId])
   @@index([recipientPartnerId])
+  @@index([issueDate, id])
   @@map("receipt")
 }
 
@@ -1837,7 +2072,21 @@ model ReceiptDelivery {
   @@map("receipt_delivery")
 }
 
+model CarriedDeferredAsset {
+  accountId String   @id @map("account_id")
+  paidOn    DateTime @map("paid_on") @db.Date
+  cost      BigInt
+  amortized BigInt
+  account   Account  @relation(fields: [accountId], references: [id])
+
+  @@map("carried_deferred_asset")
+}
+
 model FixedAsset {
+  carriedAccumulated        BigInt?            @map("carried_accumulated")
+  carriedRevisedBase        BigInt?            @map("carried_revised_base")
+  monthsBefore              Int?               @map("months_before")
+  annualAmount              BigInt?            @map("annual_amount")
   id                        String             @id
   name                      String
   accountId                 String             @map("account_id")
@@ -1990,6 +2239,177 @@ model AuditLog {
   @@map("audit_log")
 }
 
+/// A short-lived notice, numbered only once its transaction has committed (27-platform §6).
+model ChangeEvent {
+  id            String              @id
+  name          String
+  entity        String
+  entityId      String              @map("entity_id")
+  relatedId     String?             @map("related_id")
+  restricted    Boolean
+  transactionId Unsupported("xid8") @default(dbgenerated("pg_current_xact_id()")) @map("transaction_id")
+  createdAt     DateTime            @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  position      BigInt?             @unique
+
+  @@unique([transactionId, name, entityId])
+  @@index([createdAt, id])
+  @@map("change_event")
+}
+
+/// The single feed's generation and the last position discarded by retention.
+model ChangeCursor {
+  id             Int    @id
+  generation     String
+  expiredThrough BigInt @default(0) @map("expired_through")
+
+  @@map("change_cursor")
+}
+
+model OwnValue {
+  target   String
+  targetId String @map("target_id")
+  values   Json
+
+  @@id([target, targetId])
+  @@map("own_value")
+}
+
+/// 連携先 (27-platform §5.1): another system of the company that calls the API.
+model Integration {
+  id        String   @id
+  name      String
+  /// `<resource>:<read|write>` (packages/api, scopes.ts)
+  scopes    String[]
+  isActive  Boolean  @default(true) @map("is_active")
+  createdBy String   @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  webhook    WebhookEndpoint?
+  keys       IntegrationKey[]
+  requests   IntegrationRequest[]
+  references ExternalReference[]
+  punches    AttendancePunch[]
+  days       AttendanceDay[]
+
+  @@map("integration")
+}
+
+model WebhookEndpoint {
+  integrationId  String            @id @map("integration_id")
+  url            String?
+  names          String[]
+  secret         String?
+  previousSecret String?           @map("previous_secret")
+  previousUntil  DateTime?         @map("previous_until") @db.Timestamptz(6)
+  enabled        Boolean
+  position       BigInt
+  startPosition  BigInt            @map("start_position")
+  integration    Integration       @relation(fields: [integrationId], references: [id])
+  deliveries     WebhookDelivery[]
+
+  @@map("webhook_endpoint")
+}
+
+model WebhookDelivery {
+  id          String          @id
+  endpointId  String          @map("endpoint_id")
+  changeId    String          @map("change_id")
+  position    BigInt
+  name        String
+  entity      String
+  entityId    String          @map("entity_id")
+  relatedId   String?         @map("related_id")
+  restricted  Boolean
+  occurredAt  DateTime        @map("occurred_at") @db.Timestamptz(6)
+  attempts    Int             @default(0)
+  state       String          @default("waiting")
+  nextAt      DateTime        @default(now()) @map("next_at") @db.Timestamptz(6)
+  attemptedAt DateTime?       @map("attempted_at") @db.Timestamptz(6)
+  result      String?
+  token       String?
+  endpoint    WebhookEndpoint @relation(fields: [endpointId], references: [integrationId])
+
+  @@unique([endpointId, changeId])
+  @@index([state, nextAt, position])
+  @@index([endpointId, position])
+  @@map("webhook_delivery")
+}
+
+/// A key of an 連携先. The whole key is shown once and is stored nowhere: only its SHA-256.
+model IntegrationKey {
+  id            String    @id
+  integrationId String    @map("integration_id")
+  /// The first characters, which tell the keys apart on the screen and in the audit log
+  prefix        String
+  sha256        String    @unique
+  createdBy     String    @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+
+  @@index([integrationId])
+  @@map("integration_key")
+}
+
+/// One write of an 連携先 by its Idempotency-Key (27-platform §5.3). Rows are never deleted; after
+/// 30 days only `response` is erased.
+model IntegrationRequest {
+  id             String   @id
+  integrationId  String   @map("integration_id")
+  idempotencyKey String   @map("idempotency_key")
+  /// The operation's name, e.g. `partners.create`
+  operation      String
+  /// The operation, the values in the path and the body together: the same body for another
+  /// target is another request
+  requestSha256  String   @map("request_sha256")
+  /// What the request made or changed. These three are filled in the request's own transaction.
+  entity         String?
+  entityId       String?  @map("entity_id")
+  /// The HTTP status of the answer
+  status         Int?
+  response       Json?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+
+  @@unique([integrationId, idempotencyKey])
+  @@map("integration_request")
+}
+
+/// 領収書の下書き。発行時に同じ ID の receipt を作り、下書きは履歴として残す。
+model ApiReceiptDraft {
+  id        String    @id
+  body      Json
+  issueDate DateTime  @map("issue_date") @db.Date
+  partnerId String    @map("partner_id")
+  issuedAt  DateTime? @map("issued_at") @db.Timestamptz(6)
+
+  @@index([issueDate, id])
+  @@index([partnerId])
+  @@map("api_receipt_draft")
+}
+
+/// 先方の番号 (27-platform §5.4): the number an 連携先 has for something in the book. Unique per
+/// 連携先 and kind while `removed_at` is null (partial indexes in the migration).
+model ExternalReference {
+  id            String    @id
+  integrationId String    @map("integration_id")
+  /// The audit log's entity name, e.g. `partner`
+  entity        String
+  externalId    String    @map("external_id")
+  entityId      String    @map("entity_id")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  removedAt     DateTime? @map("removed_at") @db.Timestamptz(6)
+
+  integration Integration @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+
+  @@index([entity, entityId])
+  @@map("external_reference")
+}
+
 /// Last successfully claimed slot for each scheduled job (399-single-scheduler-tick).
 model ScheduledJobSlot {
   jobName    String   @id @map("job_name") @db.VarChar(64)
@@ -2000,13 +2420,37 @@ model ScheduledJobSlot {
 }
 
 model User {
-  id        String   @id
-  email     String   @unique
-  name      String?
-  role      UserRole @default(owner)
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  dealFeeCreated            DealFee[]          @relation("DealFeeCreated")
+  dealFeeDeleted            DealFee[]          @relation("DealFeeDeleted")
+  dealFeeResultCreated      DealFeeResult[]    @relation("DealFeeResultCreated")
+  dealFeeResultDeleted      DealFeeResult[]    @relation("DealFeeResultDeleted")
+  distinctDeleted           CustomerDistinct[] @relation("CustomerDistinctDeletedBy")
+  customersErased           Customer[]         @relation("CustomerErasedBy")
+  customerDistinctCreatedBy CustomerDistinct[] @relation("CustomerDistinctCreatedBy")
+  mergesUndoneBy            CustomerMerge[]    @relation("CustomerMergeUndoneBy")
+  customerMergeCreatedBy    CustomerMerge[]    @relation("CustomerMergeCreatedBy")
+  workHours                 WorkHour[]
+  workHourDays              WorkHourDay[]
+  hourRates                 HourRate[]
+  dealHours                 DealHours[]
+  dealPlanDeleted           DealPlan[]         @relation("DealPlanDeleted")
+  dealPlanCreated           DealPlan[]         @relation("DealPlanCreated")
+  dealItemDeleted           DealItem[]         @relation("DealItemDeleted")
+  dealItemCreated           DealItem[]         @relation("DealItemCreated")
+  dealLinkDeleted           DealLink[]         @relation("DealLinkDeleted")
+  dealLinkCreated           DealLink[]         @relation("DealLinkCreated")
+  dealOrderDeleted          DealOrder[]        @relation("DealOrderDeleted")
+  dealOrderCreated          DealOrder[]        @relation("DealOrderCreated")
+  id                        String             @id
+  email                     String             @unique
+  name                      String?
+  customerMail              Boolean            @default(true) @map("customer_mail")
+  customerAccess            Boolean            @default(false) @map("customer_access")
+  payrollAccess             Boolean            @default(false) @map("payroll_access")
+  role                      UserRole           @default(owner)
+  isActive                  Boolean            @default(true) @map("is_active")
+  createdAt                 DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
 
@@ -2025,6 +2469,7 @@ model User {
   notifications      Notification[]
   comments           Comment[]
   employeeOnboarding EmployeeOnboarding?
+  cardReceipts       CardReceipt[]
   expenseReports     ExpenseReport[]     @relation("ExpenseReportClaimant")
   expenseApprovals   ExpenseReport[]     @relation("ExpenseReportApprover")
 
@@ -2034,8 +2479,36 @@ model User {
   preapprovalRequests PreapprovalRequest[] @relation("PreapprovalClaimant")
   preapprovalReviews  PreapprovalRequest[] @relation("PreapprovalApprover")
 
-  documentIssueRequests DocumentIssueApproval[] @relation("RequestedDocumentIssue")
-  documentIssueReviews  DocumentIssueApproval[] @relation("AssignedDocumentIssue")
+  documentIssueRequests         DocumentIssueApproval[] @relation("RequestedDocumentIssue")
+  documentIssueReviews          DocumentIssueApproval[] @relation("AssignedDocumentIssue")
+  dayOverrides                  AttendanceDayOverride[]
+  attendanceClosed              AttendanceClosing[]     @relation("AttendanceClosed")
+  attendanceReopened            AttendanceClosing[]     @relation("AttendanceReopened")
+  attendancePunches             AttendancePunch[]
+  leaveGrants                   LeaveGrant[]            @relation("LeaveCreator")
+  cancellations                 LeaveGrant[]            @relation("LeaveCanceller")
+  attendanceDays                AttendanceDay[]
+  requestedLeaves               LeaveRequest[]          @relation("LeaveRequester")
+  assignedLeaves                LeaveRequest[]          @relation("LeaveApprover")
+  requestedCorrections          AttendanceCorrection[]  @relation("AttendanceRequester")
+  assignedCorrections           AttendanceCorrection[]  @relation("AttendanceApprover")
+  customerImportCreatedBy       CustomerImport[]        @relation("CustomerImportCreatedBy")
+  customerImportUndoneBy        CustomerImport[]        @relation("CustomerImportUndoneBy")
+  customerAssignee              Customer[]              @relation("CustomerAssignee")
+  customerCreatedBy             Customer[]              @relation("CustomerCreatedBy")
+  customerDeletedBy             Customer[]              @relation("CustomerDeletedBy")
+  customerContactDeletedBy      CustomerContact[]       @relation("CustomerContactDeletedBy")
+  customerRecordCreatedBy       CustomerRecord[]        @relation("CustomerRecordCreatedBy")
+  customerRecordDeletedBy       CustomerRecord[]        @relation("CustomerRecordDeletedBy")
+  customerRecordVersionEditedBy CustomerRecordVersion[] @relation("CustomerRecordVersionEditedBy")
+  customerTaskAssignee          CustomerTask[]          @relation("CustomerTaskAssignee")
+  customerTaskDoneBy            CustomerTask[]          @relation("CustomerTaskDoneBy")
+  customerTaskCreatedBy         CustomerTask[]          @relation("CustomerTaskCreatedBy")
+  customerTaskDeletedBy         CustomerTask[]          @relation("CustomerTaskDeletedBy")
+  dealAssignee                  Deal[]                  @relation("DealAssignee")
+  dealCreatedBy                 Deal[]                  @relation("DealCreatedBy")
+  dealDeletedBy                 Deal[]                  @relation("DealDeletedBy")
+  dealStageChangeChangedBy      DealStageChange[]       @relation("DealStageChangeChangedBy")
 
   @@index([defaultSegmentId])
   @@index([managerId])
@@ -2045,6 +2518,14 @@ model User {
 // ---------------------------------------------------------------------------
 // Payroll (docs/design/22-payroll.md §5)
 // ---------------------------------------------------------------------------
+
+enum PayType {
+  monthly
+  daily
+  hourly
+
+  @@map("pay_type")
+}
 
 /// 役員 (役員報酬) or 従業員 (給料手当).
 enum EmployeeKind {
@@ -2072,17 +2553,65 @@ enum PremiumTiming {
 
 /// 従業員 (役員を含む). Personal data is kept minimal: no My Number, address or bank account.
 /// Never deleted: deactivated instead. Changes are in the audit log (employee.create / update).
+enum ShortTimeCategory {
+  regular
+  partTime
+  specified
+}
+
+enum CommuteMethod {
+  unset
+  transit
+  vehicle
+  both
+}
+
+model AssessmentDays {
+  employeeId String   @map("employee_id")
+  payMonth   String   @map("pay_month")
+  days       Decimal  @db.Decimal(3, 1)
+  /// 途中入社の日割り: the answer for a month whose record does not say.
+  prorated   Boolean?
+  /// 無給: nothing was paid, so the app has no record of the month.
+  unpaid     Boolean  @default(false)
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, payMonth])
+  @@map("assessment_days")
+}
+
+model RevisionNotice {
+  employeeId String   @map("employee_id")
+  year       Int
+  month      Int?
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, year])
+  @@map("revision_notice")
+}
+
 model Employee {
   id                String            @id
   /// 表示名 on the payslip and the screens
   name              String
   kind              EmployeeKind
+  payrollReady      Boolean           @default(true) @map("payroll_ready")
   /// Only for the age rules of 介護・厚年・健保 (22-payroll §2.9)
-  birthDate         DateTime          @map("birth_date") @db.Date
-  /// 毎月の課税支給額 (役員報酬・基本給): the default of a pay run
+  birthDate         DateTime?         @map("birth_date") @db.Date
+  payType           PayType           @default(monthly) @map("pay_type")
+  unitPay           BigInt?           @map("unit_pay")
+  dailyWorkMinutes  Int?              @map("daily_work_minutes")
+  commuteDaily      Boolean           @default(false) @map("commute_daily")
+  /// 月給の基本給・役員報酬、日給・時給の月の見込み額
   basePay           BigInt            @map("base_pay")
-  /// 毎月の通勤手当 (non-taxable part): the default of a pay run
+  /// 月額または日額の通勤手当
   commuteAllowance  BigInt            @default(0) @map("commute_allowance")
+  shortTime         ShortTimeCategory @default(regular) @map("short_time")
+  commuteMethod     CommuteMethod     @default(unset) @map("commute_method")
+  commuteKm         Decimal           @default(0) @map("commute_km") @db.Decimal(8, 3)
+  commuteFare       BigInt            @default(0) @map("commute_fare")
+  commuteParking    BigInt            @default(0) @map("commute_parking")
+  commuteToll       BigInt            @default(0) @map("commute_toll")
   /// 健康保険・厚生年金の被保険者
   socialInsured     Boolean           @map("social_insured")
   /// 資格取得日: premiums from the month it belongs to (required when socialInsured)
@@ -2105,6 +2634,8 @@ model Employee {
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  assessmentDays        AssessmentDays[]
+  revisionNotices       RevisionNotice[]
   standardRemunerations EmployeeStandardRemuneration[]
   allowances            EmployeeAllowance[]
   yearEndDeclarations   PayrollYearEndDeclaration[]
@@ -2120,6 +2651,7 @@ model Employee {
   officerTerms     OfficerTerms?
   officerRevisions OfficerPayRevision[]
 
+  priorPay             PriorPay[]
   payrollDeliveries    PayrollDelivery[]
   attendance           AttendanceSummary[]
   attendanceAliases    AttendanceAlias[]
@@ -2130,6 +2662,15 @@ model Employee {
   laborNotices         LaborNotice[]
   laborNoticeConsentAt DateTime?           @map("labor_notice_consent_at") @db.Timestamptz(6)
   residentTaxYears     ResidentTaxYear[]
+
+  workTerms             EmployeeWorkTerms?
+  attendanceDays        AttendanceDay[]
+  attendancePunches     AttendancePunch[]
+  attendanceCorrections AttendanceCorrection[]
+  leaveRequests         LeaveRequest[]
+  dayOverrides          AttendanceDayOverride[]
+  leaveGrants           LeaveGrant[]
+  attendanceClosings    AttendanceClosing[]
 
   @@map("employee")
 }
@@ -2376,6 +2917,58 @@ model EmployeeOnboardingAttachment {
   @@map("employee_onboarding_attachment")
 }
 
+/// One immutable annual declaration per version (#524).
+model LaborInsuranceYear {
+  id           String   @id
+  year         Int
+  version      Int
+  snapshot     Json
+  estimated    BigInt
+  installments Boolean
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([year, version])
+  @@map("labor_insurance_year")
+}
+
+/// Pay of the months before this ledger was used (#524). No entries; corrections keep the old
+/// version in `history`, and a deletion only sets `deletedAt` (DB trigger).
+model PriorPay {
+  id                  String    @id
+  employeeId          String    @map("employee_id")
+  kind                String
+  paymentDate         DateTime  @map("payment_date") @db.Date
+  fromMonth           String?   @map("from_month")
+  taxablePay          BigInt    @map("taxable_pay")
+  nonTaxablePay       BigInt    @map("non_taxable_pay")
+  socialInsurance     BigInt    @map("social_insurance")
+  employmentInsurance BigInt    @map("employment_insurance")
+  withheld            BigInt
+  residentTax         BigInt    @map("resident_tax")
+  taxColumn           String    @map("tax_column")
+  dependents          Int?
+  employmentWages     BigInt?   @map("employment_wages")
+  healthSmr           BigInt?   @map("health_smr")
+  pensionSmr          BigInt?   @map("pension_smr")
+  fixedPay            BigInt?   @map("fixed_pay")
+  basisDays           Int?      @map("basis_days")
+  workDays            Float?    @map("work_days")
+  workMinutes         Int?      @map("work_minutes")
+  overtime            Int?
+  holiday             Int?
+  night               Int?
+  startsOn            DateTime? @map("starts_on") @db.Date
+  endsOn              DateTime? @map("ends_on") @db.Date
+  memo                String    @default("")
+  version             Int       @default(1)
+  history             Json      @default("[]")
+  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz(6)
+  employee            Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([employeeId, paymentDate])
+  @@map("prior_pay")
+}
+
 /// A confirmed pay run (1 per pay month). Append-only (DB triggers): corrections are made by the
 /// adjustments of a later run or by correcting its entries.
 model PayrollRun {
@@ -2385,6 +2978,7 @@ model PayrollRun {
   /// 支払日: the date of the entries and the year of the withholding table
   paymentDate           DateTime      @map("payment_date") @db.Date
   wageCutoffDate        DateTime?     @map("wage_cutoff_date") @db.Date
+  leaveBalances         Json?         @map("leave_balances")
   attendanceTableId     String?       @map("attendance_table_id")
   trackDelivery         Boolean       @default(true) @map("track_delivery")
   /// Fixed by the first run
@@ -2429,18 +3023,33 @@ enum PayrollProrationMode {
   @@map("payroll_proration_mode")
 }
 
+enum AttendanceSummarySource {
+  csv
+  closing
+
+  @@map("attendance_summary_source")
+}
+
 model AttendanceSummary {
-  employeeId         String @map("employee_id")
-  payMonth           String @map("pay_month")
-  scheduledDays      Int    @map("scheduled_days")
-  attendedDays       Int    @map("attended_days")
-  absentDays         Int    @map("absent_days")
-  latenessMinutes    Int    @map("lateness_minutes")
-  overtimeMinutes    Int    @map("overtime_minutes")
-  holidayMinutes     Int    @map("holiday_minutes")
-  nightMinutes       Int    @map("night_minutes")
-  over60Minutes      Int    @map("over60_minutes")
-  averageWorkMinutes Int    @map("average_work_minutes")
+  source                   AttendanceSummarySource @default(csv)
+  workedDays               Int?                    @map("worked_days")
+  paidLeaveDays            Decimal                 @default(0) @map("paid_leave_days") @db.Decimal(4, 1)
+  workedLeaveMinutes       Int                     @default(0) @map("worked_leave_minutes")
+  paidLeaveMinutes         Int                     @default(0) @map("paid_leave_minutes")
+  withinMinutes            Int                     @default(0) @map("within_minutes")
+  workedMinutes            Int?                    @map("worked_minutes")
+  employeeId               String                  @map("employee_id")
+  payMonth                 String                  @map("pay_month")
+  scheduledDays            Decimal                 @map("scheduled_days") @db.Decimal(4, 1)
+  attendedDays             Decimal                 @map("attended_days") @db.Decimal(4, 1)
+  absentDays               Decimal                 @map("absent_days") @db.Decimal(4, 1)
+  latenessMinutes          Int                     @map("lateness_minutes")
+  overtimeMinutes          Int                     @map("overtime_minutes")
+  scheduledOvertimeMinutes Int                     @default(0) @map("scheduled_overtime_minutes")
+  holidayMinutes           Int                     @map("holiday_minutes")
+  nightMinutes             Int                     @map("night_minutes")
+  over60Minutes            Int                     @map("over60_minutes")
+  averageWorkMinutes       Int                     @map("average_work_minutes")
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
@@ -2535,7 +3144,20 @@ model ResidentTaxMunicipality {
   @@map("resident_tax_municipality")
 }
 
+enum EmploymentInsuranceBusiness {
+  general
+  agriculture_sake
+  construction
+
+  @@map("employment_insurance_business")
+}
+
 model PayrollSettings {
+  averageWorkMinutes          Int?                         @map("average_work_minutes")
+  attendanceMapping           Json?                        @map("attendance_mapping")
+  kenpoPrefecture             String?                      @map("kenpo_prefecture")
+  employmentInsuranceBusiness EmploymentInsuranceBusiness? @map("employment_insurance_business")
+
   id        Int                  @id
   proration PayrollProrationMode @default(calendar)
   weekdays  Int[]                @default([1, 2, 3, 4, 5])
@@ -2543,6 +3165,21 @@ model PayrollSettings {
   withholdingSpecialDue Boolean? @map("withholding_special_due")
   residentTaxSpecialDue Boolean? @map("resident_tax_special_due")
   retiredPaperOnly      Boolean  @default(false) @map("retired_paper_only")
+
+  weeklyLimitMinutes          Int     @default(2400) @map("weekly_limit_minutes")
+  attendancePayMonthOffset    Int?    @map("attendance_pay_month_offset")
+  overtimeStartMonth          Int     @default(4) @map("overtime_start_month")
+  overtimeSpecialClause       Boolean @default(false) @map("overtime_special_clause")
+  overtimeMonthlyLimitMinutes Int     @default(2700) @map("overtime_monthly_limit_minutes")
+  overtimeYearlyLimitMinutes  Int     @default(21600) @map("overtime_yearly_limit_minutes")
+  /// 31 = 月末
+  wageClosingDay              Int     @default(31) @map("wage_closing_day")
+  workStartMinutes            Int     @default(540) @map("work_start_minutes")
+  workEndMinutes              Int     @default(1080) @map("work_end_minutes")
+  breakMinutes                Int     @default(60) @map("break_minutes")
+  legalHoliday                Int     @default(0) @map("legal_holiday")
+  weekStart                   Int     @default(0) @map("week_start")
+  publicHolidaysOff           Boolean @default(true) @map("public_holidays_off")
 
   @@map("payroll_settings")
 }
@@ -2933,6 +3570,15 @@ enum NotificationKind {
   preapproval_returned
   preapproval_rejected
 
+  leave_request_requested
+  leave_request_approved
+  leave_request_returned
+  attendance_correction_requested
+  attendance_correction_approved
+  attendance_correction_returned
+
+  customer_tasks_due
+
   @@map("notification_kind")
 }
 
@@ -2945,6 +3591,47 @@ enum NotificationStatus {
   uncertain
 
   @@map("notification_status")
+}
+
+model ChatSettings {
+  companyId           String      @id @map("company_id")
+  company             Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  destination         String?
+  categories          Json        @default("[]")
+  candidate           String?
+  candidateCategories Json        @default("[]") @map("candidate_categories")
+  candidateAttempts   Int         @default(0) @map("candidate_attempts")
+  candidateNextAt     DateTime?   @map("candidate_next_at") @db.Timestamptz(6)
+  testResult          String?     @map("test_result")
+  stoppedAt           DateTime?   @map("stopped_at") @db.Timestamptz(6)
+  lastSentAt          DateTime?   @map("last_sent_at") @db.Timestamptz(6)
+  deadlineDay         DateTime?   @map("deadline_day") @db.Date
+  events              ChatEvent[]
+
+  @@map("chat_settings")
+}
+
+model ChatEvent {
+  key           String       @id
+  companyId     String       @map("company_id")
+  settings      ChatSettings @relation(fields: [companyId], references: [companyId], onDelete: Restrict)
+  kind          String
+  status        String       @default("pending")
+  attempts      Int          @default(0)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  nextAttemptAt DateTime     @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+
+  @@index([companyId, status, kind, nextAttemptAt])
+  @@map("chat_event")
+}
+
+model ChatAttempt {
+  id     String   @id
+  scope  String
+  sentAt DateTime @map("sent_at") @db.Timestamptz(6)
+
+  @@index([sentAt])
+  @@map("chat_attempt")
 }
 
 model Notification {
@@ -2978,11 +3665,46 @@ model ExpenseItem {
   sortOrder        Int     @default(0) @map("sort_order")
   isActive         Boolean @default(true) @map("is_active")
   transportDefault Boolean @default(false) @map("transport_default")
+  unitPriceTenths  Int?    @map("unit_price_tenths")
+  bookOnlyReason   String? @map("book_only_reason")
 
-  account     Account     @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  taxCategory TaxCategory @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
+  cardReceipts CardReceipt[]
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  taxCategory  TaxCategory   @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict)
 
   @@map("expense_item")
+}
+
+enum CardReceiptStatus {
+  submitted
+  withdrawn
+
+  @@map("card_receipt_status")
+}
+
+model CardReceipt {
+  id                 String            @id
+  documentId         String            @map("document_id")
+  submitterId        String            @map("submitter_id")
+  itemId             String            @map("item_id")
+  itemName           String            @map("item_name")
+  spentOn            DateTime          @map("spent_on") @db.Date
+  amount             BigInt
+  description        String
+  taxRate            String            @map("tax_rate")
+  registration       String
+  registrationNumber String?           @map("registration_number")
+  status             CardReceiptStatus @default(submitted)
+  submittedAt        DateTime          @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  withdrawnAt        DateTime?         @map("withdrawn_at") @db.Timestamptz(6)
+
+  document  Document    @relation(fields: [documentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  submitter User        @relation(fields: [submitterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  item      ExpenseItem @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([submitterId, submittedAt])
+  @@index([documentId])
+  @@map("card_receipt")
 }
 
 enum ExpenseReportStatus {
@@ -3187,4 +3909,891 @@ model PreapprovalAttachment {
   request   PreapprovalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
 
   @@map("preapproval_attachment")
+}
+
+// 勤怠 (docs/design/26-attendance.md)
+model EmployeeWorkTerms {
+  employeeId        String   @id @map("employee_id")
+  startMinutes      Int?     @map("start_minutes")
+  endMinutes        Int?     @map("end_minutes")
+  breakMinutes      Int?     @map("break_minutes")
+  /// 空配列は会社の曜日を使う
+  weekdays          Int[]    @default([])
+  overtimeExempt    Boolean  @default(false) @map("overtime_exempt")
+  recordsAttendance Boolean  @map("records_attendance")
+  employee          Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@map("employee_work_terms")
+}
+
+model CompanyHoliday {
+  isActive Boolean  @default(true) @map("is_active")
+  date     DateTime @id @db.Date
+  name     String
+
+  @@map("company_holiday")
+}
+
+enum AttendancePunchKind {
+  clock_in
+  break_start
+  break_end
+  clock_out
+
+  @@map("attendance_punch_kind")
+}
+
+model AttendancePunch {
+  id            String              @id
+  employeeId    String              @map("employee_id")
+  kind          AttendancePunchKind
+  punchedAt     DateTime            @map("punched_at") @db.Timestamptz(6)
+  workDate      DateTime            @map("work_date") @db.Date
+  createdBy     String?             @map("created_by")
+  integrationId String?             @map("integration_id")
+  receivedAt    DateTime?           @map("received_at") @db.Timestamptz(6)
+  integration   Integration?        @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+  employee      Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  /// 60 秒以内の再送に返す打刻直後の勤務
+  result        Json
+  creator       User?               @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, punchedAt])
+  @@map("attendance_punch")
+}
+
+enum AttendanceDaySource {
+  punch
+  correction
+  entry
+
+  @@map("attendance_day_source")
+}
+
+enum AttendanceLeave {
+  absence
+  paid_leave
+  half_paid_leave
+  special_leave
+  compensatory_leave
+
+  @@map("attendance_leave")
+}
+
+enum AttendanceDayType {
+  workday
+  day_off
+  legal_holiday
+
+  @@map("attendance_day_type")
+}
+
+model AttendanceDayOverride {
+  employeeId String             @map("employee_id")
+  workDate   DateTime           @map("work_date") @db.Date
+  type       AttendanceDayType?
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String             @map("updated_by")
+  employee   Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  updater    User               @relation(fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, workDate])
+  @@map("attendance_day_override")
+}
+
+model AttendanceClosing {
+  employeeId     String             @map("employee_id")
+  month          String
+  startsOn       DateTime           @map("starts_on") @db.Date
+  endsOn         DateTime           @map("ends_on") @db.Date
+  payMonth       String             @map("pay_month")
+  applied        Boolean
+  nextDayType    AttendanceDayType? @map("next_day_type")
+  overtimeExempt Boolean            @map("overtime_exempt")
+  summary        Json
+  days           Json
+  closedBy       String             @map("closed_by")
+  closedAt       DateTime           @default(now()) @map("closed_at") @db.Timestamptz(6)
+  reopenedBy     String?            @map("reopened_by")
+  reopenedAt     DateTime?          @map("reopened_at") @db.Timestamptz(6)
+  reopenReason   String?            @map("reopen_reason")
+  employee       Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  closer         User               @relation("AttendanceClosed", fields: [closedBy], references: [id], onDelete: Restrict)
+  reopener       User?              @relation("AttendanceReopened", fields: [reopenedBy], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, month])
+  @@map("attendance_closing")
+}
+
+model SpecialLeaveType {
+  id          String          @id
+  companyId   String          @map("company_id")
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  name        String
+  paid        Boolean
+  annualLimit Int?            @map("annual_limit")
+  active      Boolean         @default(true)
+  days        AttendanceDay[]
+  requests    LeaveRequest[]
+
+  @@unique([companyId, name])
+  @@map("special_leave_type")
+}
+
+model LeaveGrant {
+  dayMinutes    Int?      @map("day_minutes")
+  id            String    @id
+  employeeId    String    @map("employee_id")
+  baseOn        DateTime  @map("base_on") @db.Date
+  days          Float
+  statutoryDays Float?    @map("statutory_days")
+  expiresOn     DateTime  @map("expires_on") @db.Date
+  source        String
+  advance       Boolean   @default(false)
+  openingUsed   Float     @default(0) @map("opening_used")
+  memo          String?
+  createdBy     String    @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy   String?   @map("cancelled_by")
+  cancelReason  String?   @map("cancel_reason")
+  employee      Employee  @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  creator       User      @relation("LeaveCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  canceller     User?     @relation("LeaveCanceller", fields: [cancelledBy], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, baseOn])
+  @@map("leave_grant")
+}
+
+model AttendanceDay {
+  leaveMinutes       Int                 @default(0) @map("leave_minutes")
+  leaveDayMinutes    Int?                @map("leave_day_minutes")
+  specialLeaveTypeId String?             @map("special_leave_type_id")
+  specialLeaveType   SpecialLeaveType?   @relation(fields: [specialLeaveTypeId], references: [id], onDelete: Restrict)
+  specialLeavePaid   Boolean?            @map("special_leave_paid")
+  attendanceCredit   String?             @map("attendance_credit")
+  leave              AttendanceLeave?
+  employeeId         String              @map("employee_id")
+  workDate           DateTime            @map("work_date") @db.Date
+  startAt            DateTime?           @map("start_at") @db.Timestamptz(6)
+  endAt              DateTime?           @map("end_at") @db.Timestamptz(6)
+  /// [{start, end}] ISO timestamps, end is null during a break
+  breaks             Json
+  source             AttendanceDaySource
+  revision           Int                 @default(1)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy          String?             @map("updated_by")
+  integrationId      String?             @map("integration_id")
+  integration        Integration?        @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+  employee           Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  updater            User?               @relation(fields: [updatedBy], references: [id], onDelete: Restrict)
+
+  @@id([employeeId, workDate])
+  @@index([workDate])
+  @@map("attendance_day")
+}
+
+enum AttendanceCorrectionStatus {
+  pending
+  approved
+  returned
+  withdrawn
+
+  @@map("attendance_correction_status")
+}
+
+enum LeaveRequestStatus {
+  pending
+  approved
+  returned
+  withdrawn
+  cancelled
+
+  @@map("leave_request_status")
+}
+
+model LeaveRequest {
+  minutes            Int                @default(0)
+  dayMinutes         Int?               @map("day_minutes")
+  specialLeaveTypeId String?            @map("special_leave_type_id")
+  specialLeaveType   SpecialLeaveType?  @relation(fields: [specialLeaveTypeId], references: [id], onDelete: Restrict)
+  workOn             DateTime?          @map("work_on") @db.Date
+  priorWorkType      AttendanceDayType? @map("prior_work_type")
+  priorRestType      AttendanceDayType? @map("prior_rest_type")
+  holidayType        AttendanceDayType? @map("holiday_type")
+  id                 String             @id
+  employeeId         String             @map("employee_id")
+  kind               String
+  unit               String
+  startsOn           DateTime           @map("starts_on") @db.Date
+  endsOn             DateTime           @map("ends_on") @db.Date
+  dates              DateTime[]         @db.Date
+  reason             String?
+  cancelOf           String?            @map("cancel_of")
+  status             LeaveRequestStatus @default(pending)
+  requestedBy        String             @map("requested_by")
+  approverId         String?            @map("approver_id")
+  approvalSkipped    Boolean            @default(false) @map("approval_skipped")
+  history            Json
+  revision           Int                @default(0)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee           Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requester          User               @relation("LeaveRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  approver           User?              @relation("LeaveApprover", fields: [approverId], references: [id], onDelete: Restrict)
+  original           LeaveRequest?      @relation("LeaveCancellation", fields: [cancelOf], references: [id], onDelete: Restrict)
+  cancellations      LeaveRequest[]     @relation("LeaveCancellation")
+
+  @@index([employeeId, status])
+  @@index([approverId, status])
+  @@index([cancelOf])
+  @@map("leave_request")
+}
+
+model AttendanceCorrection {
+  id              String                     @id
+  employeeId      String                     @map("employee_id")
+  workDate        DateTime                   @map("work_date") @db.Date
+  requestedBy     String                     @map("requested_by")
+  before          Json
+  after           Json
+  /// 申請時の勤務の版。未記録は 0
+  dayRevision     Int                        @map("day_revision")
+  reason          String
+  status          AttendanceCorrectionStatus @default(pending)
+  approverId      String?                    @map("approver_id")
+  approvalSkipped Boolean                    @default(false) @map("approval_skipped")
+  history         Json
+  revision        Int                        @default(0)
+  createdAt       DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  employee        Employee                   @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  requester       User                       @relation("AttendanceRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  approver        User?                      @relation("AttendanceApprover", fields: [approverId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, workDate])
+  @@index([approverId, status])
+  @@map("attendance_correction")
+}
+
+model ExpenseSchedule {
+  id              String   @id
+  paymentLineId   String   @unique @map("payment_line_id")
+  originalLineId  String?  @unique @map("original_line_id")
+  startMonth      DateTime @map("start_month") @db.Date
+  months          Int
+  accountId       String   @map("account_id")
+  subAccountId    String?  @map("sub_account_id")
+  assetAccountId  String   @map("asset_account_id")
+  taxCategoryCode String   @map("tax_category_code")
+  segmentId       String   @map("segment_id")
+  partnerId       String?  @map("partner_id")
+  amount          BigInt
+  taxTiming       String   @map("tax_timing")
+  status          String   @default("active")
+
+  paymentLine  JournalLine              @relation("SchedulePayment", fields: [paymentLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  originalLine JournalLine?             @relation("ScheduleOriginal", fields: [originalLineId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  account      Account                  @relation("ExpenseAccount", fields: [accountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  subAccount   SubAccount?              @relation(fields: [subAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  assetAccount Account                  @relation("PrepaidAccount", fields: [assetAccountId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  taxCategory  TaxCategory              @relation(fields: [taxCategoryCode], references: [code], onDelete: Restrict, onUpdate: Restrict)
+  segment      Segment                  @relation(fields: [segmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  partner      Partner?                 @relation(fields: [partnerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  postings     ExpenseSchedulePosting[]
+
+  @@map("expense_schedule")
+}
+
+model ExpenseSchedulePosting {
+  scheduleId     String @map("schedule_id")
+  journalEntryId String @map("journal_entry_id")
+  kind           String
+  amount         BigInt
+  longAmount     BigInt @map("long_amount")
+
+  schedule     ExpenseSchedule @relation(fields: [scheduleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  journalEntry JournalEntry    @relation(fields: [journalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([scheduleId, journalEntryId])
+  @@index([journalEntryId])
+  @@map("expense_schedule_posting")
+}
+
+model SignInSession {
+  id           String    @id
+  tokenSha256  String    @unique @map("token_sha256")
+  email        String
+  method       String
+  ticketSha256 String?   @unique @map("ticket_sha256")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  endedAt      DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("sign_in_session")
+}
+
+model JournalExport {
+  id          String               @id
+  companyId   String               @map("company_id")
+  no          Int
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor       String
+  format      String
+  count       Int
+  fileName    String               @map("file_name")
+  content     Bytes
+  cancelledAt DateTime?            @map("cancelled_at") @db.Timestamptz(6)
+  company     Company              @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  entries     JournalExportEntry[]
+
+  @@unique([companyId, no])
+  @@map("journal_export")
+}
+
+model JournalExportEntry {
+  exportId    String        @map("export_id")
+  entryId     String        @map("entry_id")
+  cancelledAt DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  batch       JournalExport @relation(fields: [exportId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  entry       JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([exportId, entryId])
+  @@index([entryId])
+  @@map("journal_export_entry")
+}
+
+enum CustomerKind {
+  company
+  person
+
+  @@map("customer_kind")
+}
+
+enum CustomerRecordKind {
+  phone
+  message
+  visit
+  meeting
+  memo
+
+  @@map("customer_record_kind")
+}
+
+enum DealStageKind {
+  open
+  hold
+  won
+  lost
+
+  @@map("deal_stage_kind")
+}
+
+enum DealLossReason {
+  price
+  competitor
+  timing
+  unreachable
+  other
+
+  @@map("deal_loss_reason")
+}
+
+model CustomerImport {
+  id          String               @id
+  fileName    String?              @map("file_name")
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String               @map("created_by_id")
+  createdBy   User                 @relation("CustomerImportCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  added       Int
+  appended    Int
+  skipped     Int
+  undoneAt    DateTime?            @map("undone_at") @db.Timestamptz(6)
+  undoneById  String?              @map("undone_by_id")
+  undoneBy    User?                @relation("CustomerImportUndoneBy", fields: [undoneById], references: [id], onDelete: Restrict)
+  kept        Int?
+  customers   Customer[]
+  contacts    CustomerContact[]
+  records     CustomerRecord[]
+  fills       CustomerImportFill[]
+
+  @@index([createdAt])
+  @@map("customer_import")
+}
+
+model CustomerImportFill {
+  id         String           @id
+  importId   String           @map("import_id")
+  batch      CustomerImport   @relation(fields: [importId], references: [id], onDelete: Restrict)
+  customerId String           @map("customer_id")
+  customer   Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  contactId  String?          @map("contact_id")
+  contact    CustomerContact? @relation(fields: [contactId, customerId], references: [id, customerId], onDelete: Restrict)
+  values     Json
+
+  @@index([importId])
+  @@map("customer_import_fill")
+}
+
+model CustomerMerge {
+  id          String           @id
+  intoId      String           @map("into_id")
+  into        Customer         @relation("CustomerMergeInto", fields: [intoId], references: [id], onDelete: Restrict)
+  fromId      String           @map("from_id")
+  from        Customer         @relation("CustomerMergeFrom", fields: [fromId], references: [id], onDelete: Restrict)
+  moved       Json
+  fields      Json
+  contactId   String?          @map("contact_id")
+  contact     CustomerContact? @relation("CustomerMergeContact", fields: [contactId], references: [id], onDelete: Restrict)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String           @map("created_by_id")
+  createdBy   User             @relation("CustomerMergeCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  undoneAt    DateTime?        @map("undone_at") @db.Timestamptz(6)
+  undoneById  String?          @map("undone_by_id")
+  undoneBy    User?            @relation("CustomerMergeUndoneBy", fields: [undoneById], references: [id], onDelete: Restrict)
+
+  @@index([intoId, createdAt])
+  @@index([fromId])
+  @@map("customer_merge")
+}
+
+model CustomerDistinct {
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id")
+  deletedBy   User?     @relation("CustomerDistinctDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  firstId     String    @map("first_id")
+  first       Customer  @relation("CustomerDistinctFirst", fields: [firstId], references: [id], onDelete: Restrict)
+  secondId    String    @map("second_id")
+  second      Customer  @relation("CustomerDistinctSecond", fields: [secondId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String    @map("created_by_id")
+  createdBy   User      @relation("CustomerDistinctCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@id([firstId, secondId])
+  @@map("customer_distinct")
+}
+
+model Customer {
+  mergedCustomers Customer[] @relation("CustomerMergedInto")
+  erasedAt        DateTime?  @map("erased_at") @db.Timestamptz(6)
+  mergedIntoId    String?    @map("merged_into_id")
+  mergedInto      Customer?  @relation("CustomerMergedInto", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  erasedById      String?    @map("erased_by_id")
+  erasedBy        User?      @relation("CustomerErasedBy", fields: [erasedById], references: [id], onDelete: Restrict)
+
+  distinctSecond CustomerDistinct[] @relation("CustomerDistinctSecond")
+  distinctFirst  CustomerDistinct[] @relation("CustomerDistinctFirst")
+  mergeFrom      CustomerMerge[]    @relation("CustomerMergeFrom")
+  mergeInto      CustomerMerge[]    @relation("CustomerMergeInto")
+  id             String             @id
+  kind           CustomerKind
+  name           String
+  nameKana       String?            @map("name_kana")
+  phone          String?
+  mobile         String?
+  email          String?
+  address        String?
+  source         String?
+  memo           String?
+  searchText     String             @map("search_text")
+  assignee       User?              @relation("CustomerAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId     String?            @map("assignee_id")
+  /// 受注・粗利 (31 §2): 書類の宛先にする取引先。顧客と 1 対 1
+  partner        Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  partnerId      String?            @unique @map("partner_id")
+  revision       Int                @default(1)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      User               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById    String             @map("created_by_id")
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      User?              @relation("CustomerDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById    String?            @map("deleted_by_id")
+  contacts       CustomerContact[]  @relation("CustomerContactCustomer")
+  records        CustomerRecord[]   @relation("CustomerRecordCustomer")
+  tasks          CustomerTask[]     @relation("CustomerTaskCustomer")
+  deals          Deal[]             @relation("DealCustomer")
+
+  fills    CustomerImportFill[]
+  importId String?              @map("import_id")
+  batch    CustomerImport?      @relation(fields: [importId], references: [id], onDelete: Restrict)
+
+  @@index([importId])
+  @@index([assigneeId])
+  @@index([mergedIntoId])
+  @@map("customer")
+}
+
+model CustomerContact {
+  merges      CustomerMerge[]  @relation("CustomerMergeContact")
+  id          String           @id
+  customer    Customer         @relation("CustomerContactCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId  String           @map("customer_id")
+  name        String
+  nameKana    String?          @map("name_kana")
+  phone       String?
+  mobile      String?
+  email       String?
+  role        String?
+  deletedAt   DateTime?        @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?            @relation("CustomerContactDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?          @map("deleted_by_id")
+  records     CustomerRecord[] @relation("CustomerRecordContact")
+
+  fills    CustomerImportFill[]
+  revision Int                  @default(1)
+  importId String?              @map("import_id")
+  batch    CustomerImport?      @relation(fields: [importId], references: [id], onDelete: Restrict)
+
+  @@unique([id, customerId])
+  @@index([importId])
+  @@index([customerId])
+  @@map("customer_contact")
+}
+
+model CustomerRecord {
+  id          String                  @id
+  customer    Customer                @relation("CustomerRecordCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId  String                  @map("customer_id")
+  deal        Deal?                   @relation("CustomerRecordDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
+  dealId      String?                 @map("deal_id")
+  contact     CustomerContact?        @relation("CustomerRecordContact", fields: [contactId, customerId], references: [id, customerId], onDelete: Restrict)
+  contactId   String?                 @map("contact_id")
+  kind        CustomerRecordKind
+  occurredAt  DateTime                @map("occurred_at") @db.Timestamptz(6)
+  content     String
+  /// Normalized `content` for the search (30 §2.1).
+  searchText  String                  @map("search_text")
+  revision    Int                     @default(1)
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   User                    @relation("CustomerRecordCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String                  @map("created_by_id")
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?                   @relation("CustomerRecordDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?                 @map("deleted_by_id")
+  versions    CustomerRecordVersion[] @relation("CustomerRecordVersionRecord")
+
+  importId String?         @map("import_id")
+  batch    CustomerImport? @relation(fields: [importId], references: [id], onDelete: Restrict)
+
+  @@index([importId])
+  @@index([customerId, occurredAt, id])
+  @@map("customer_record")
+}
+
+model CustomerRecordVersion {
+  id         String             @id
+  record     CustomerRecord     @relation("CustomerRecordVersionRecord", fields: [recordId], references: [id], onDelete: Restrict)
+  recordId   String             @map("record_id")
+  kind       CustomerRecordKind
+  occurredAt DateTime           @map("occurred_at") @db.Timestamptz(6)
+  content    String
+  editedAt   DateTime           @map("edited_at") @db.Timestamptz(6)
+  editedBy   User               @relation("CustomerRecordVersionEditedBy", fields: [editedById], references: [id], onDelete: Restrict)
+  editedById String             @map("edited_by_id")
+
+  @@index([recordId, editedAt])
+  @@map("customer_record_version")
+}
+
+model CustomerTask {
+  id          String    @id
+  customer    Customer  @relation("CustomerTaskCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId  String    @map("customer_id")
+  deal        Deal?     @relation("CustomerTaskDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
+  dealId      String?   @map("deal_id")
+  content     String
+  dueOn       DateTime  @map("due_on") @db.Date
+  assignee    User      @relation("CustomerTaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId  String    @map("assignee_id")
+  doneAt      DateTime? @map("done_at") @db.Timestamptz(6)
+  doneBy      User?     @relation("CustomerTaskDoneBy", fields: [doneById], references: [id], onDelete: Restrict)
+  doneById    String?   @map("done_by_id")
+  revision    Int       @default(1)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   User      @relation("CustomerTaskCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String    @map("created_by_id")
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedBy   User?     @relation("CustomerTaskDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById String?   @map("deleted_by_id")
+
+  @@index([assigneeId, doneAt, dueOn])
+  @@index([customerId, doneAt, dueOn])
+  @@map("customer_task")
+}
+
+model Deal {
+  workHours      WorkHour[]
+  dealHours      DealHours?
+  dealFee        DealFee?
+  dealFeeResults DealFeeResult[]
+  dealPlan       DealPlan?
+  dealItems      DealItem[]
+  dealLinks      DealLink[]
+  dealOrders     DealOrder[]
+  id             String            @id
+  customer       Customer          @relation("DealCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId     String            @map("customer_id")
+  title          String
+  stage          DealStage         @relation("DealStage", fields: [stageId], references: [id], onDelete: Restrict)
+  stageId        String            @map("stage_id")
+  amount         BigInt?
+  expectedOn     DateTime?         @map("expected_on") @db.Date
+  assignee       User?             @relation("DealAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId     String?           @map("assignee_id")
+  closedOn       DateTime?         @map("closed_on") @db.Date
+  lossReason     DealLossReason?   @map("loss_reason")
+  lossNote       String?           @map("loss_note")
+  memo           String?
+  revision       Int               @default(1)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      User              @relation("DealCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById    String            @map("created_by_id")
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      User?             @relation("DealDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById    String?           @map("deleted_by_id")
+  records        CustomerRecord[]  @relation("CustomerRecordDeal")
+  tasks          CustomerTask[]    @relation("CustomerTaskDeal")
+  changes        DealStageChange[] @relation("DealStageChangeDeal")
+
+  @@unique([id, customerId])
+  @@index([customerId])
+  @@index([stageId, expectedOn])
+  @@map("deal")
+}
+
+model DealStage {
+  id          String            @id
+  name        String            @unique
+  kind        DealStageKind
+  position    Int
+  isActive    Boolean           @default(true) @map("is_active")
+  deals       Deal[]            @relation("DealStage")
+  changesFrom DealStageChange[] @relation("DealStageChangeFromStage")
+  changesTo   DealStageChange[] @relation("DealStageChangeToStage")
+
+  @@map("deal_stage")
+}
+
+model DealStageChange {
+  id          String     @id
+  deal        Deal       @relation("DealStageChangeDeal", fields: [dealId], references: [id], onDelete: Restrict)
+  dealId      String     @map("deal_id")
+  fromStage   DealStage? @relation("DealStageChangeFromStage", fields: [fromStageId], references: [id], onDelete: Restrict)
+  fromStageId String?    @map("from_stage_id")
+  toStage     DealStage  @relation("DealStageChangeToStage", fields: [toStageId], references: [id], onDelete: Restrict)
+  toStageId   String     @map("to_stage_id")
+  changedAt   DateTime   @map("changed_at") @db.Timestamptz(6)
+  changedBy   User       @relation("DealStageChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+  changedById String     @map("changed_by_id")
+
+  @@index([dealId, changedAt, id])
+  @@map("deal_stage_change")
+}
+
+model DealOrder {
+  id          String    @id
+  orderedOn   DateTime  @map("ordered_on") @db.Date
+  title       String
+  amount      BigInt
+  taxAmount   BigInt    @default(0) @map("tax_amount")
+  orderNumber String?   @map("order_number")
+  quoteId     String?   @map("quote_id")
+  quote       Invoice?  @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  note        String?
+  dealId      String    @map("deal_id")
+  deal        Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by_id")
+  createdBy   User?     @relation("DealOrderCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id")
+  deletedBy   User?     @relation("DealOrderDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision    Int       @default(1)
+
+  @@index([dealId])
+  @@map("deal_order")
+}
+
+model DealLink {
+  id                 String            @id
+  invoiceId          String?           @map("invoice_id")
+  invoice            Invoice?          @relation("DealInvoice", fields: [invoiceId], references: [id], onDelete: Restrict)
+  recurringInvoiceId String?           @map("recurring_invoice_id")
+  recurringInvoice   RecurringInvoice? @relation(fields: [recurringInvoiceId], references: [id], onDelete: Restrict)
+  journalEntryId     String?           @map("journal_entry_id")
+  journalEntry       JournalEntry?     @relation(fields: [journalEntryId], references: [id], onDelete: Restrict)
+  amount             BigInt?
+  basisAmount        BigInt?           @map("basis_amount")
+  purchaseOrderId    String?           @map("purchase_order_id")
+  purchaseOrder      Invoice?          @relation("DealPurchase", fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+  dealId             String            @map("deal_id")
+  deal               Deal              @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById        String?           @map("created_by_id")
+  createdBy          User?             @relation("DealLinkCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt          DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  deletedById        String?           @map("deleted_by_id")
+  deletedBy          User?             @relation("DealLinkDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+
+  @@index([dealId])
+  @@index([purchaseOrderId])
+  @@map("deal_link")
+}
+
+model DealItem {
+  id          String    @id
+  kind        String
+  occurredOn  DateTime  @map("occurred_on") @db.Date
+  description String
+  amount      BigInt
+  dealId      String    @map("deal_id")
+  deal        Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by_id")
+  createdBy   User?     @relation("DealItemCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id")
+  deletedBy   User?     @relation("DealItemDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision    Int       @default(1)
+
+  @@index([dealId])
+  @@map("deal_item")
+}
+
+model DealFee {
+  rateBp      Int       @map("rate_bp")
+  baseName    String    @map("base_name")
+  itemName    String    @default("成果報酬") @map("item_name")
+  startOn     DateTime  @map("start_on") @db.Date
+  endOn       DateTime? @map("end_on") @db.Date
+  receivedAt  DateTime? @map("received_at") @db.Timestamptz(6)
+  dealId      String    @id @map("deal_id")
+  deal        Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by_id")
+  createdBy   User?     @relation("DealFeeCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id")
+  deletedBy   User?     @relation("DealFeeDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision    Int       @default(1)
+
+  @@map("deal_fee")
+}
+
+model DealFeeResult {
+  id           String    @id
+  externalId   String?   @map("external_id")
+  occurredOn   DateTime  @map("occurred_on") @db.Date
+  label        String?
+  baseAmount   BigInt    @map("base_amount")
+  cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  draftedAt    DateTime? @map("drafted_at") @db.Timestamptz(6)
+  invoiceId    String?   @map("invoice_id")
+  invoice      Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  billedAmount BigInt?   @map("billed_amount")
+  billedRateBp Int?      @map("billed_rate_bp")
+  dealId       String    @map("deal_id")
+  deal         Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById  String?   @map("created_by_id")
+  createdBy    User?     @relation("DealFeeResultCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById  String?   @map("deleted_by_id")
+  deletedBy    User?     @relation("DealFeeResultDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision     Int       @default(1)
+
+  @@index([dealId])
+  @@index([invoiceId])
+  @@map("deal_fee_result")
+}
+
+model DealPlan {
+  dueOn       DateTime? @map("due_on") @db.Date
+  plannedCost BigInt?   @map("planned_cost")
+  completedOn DateTime? @map("completed_on") @db.Date
+  dealId      String    @id @map("deal_id")
+  deal        Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by_id")
+  createdBy   User?     @relation("DealPlanCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id")
+  deletedBy   User?     @relation("DealPlanDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision    Int       @default(1)
+
+  @@map("deal_plan")
+}
+
+model WorkCategory {
+  id        String     @id
+  name      String
+  position  Int
+  isActive  Boolean    @default(true) @map("is_active")
+  revision  Int        @default(1)
+  workHours WorkHour[]
+
+  @@map("work_category")
+}
+
+model WorkHour {
+  id         String        @id
+  userId     String        @map("user_id")
+  user       User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workDate   DateTime      @map("work_date") @db.Date
+  dealId     String?       @map("deal_id")
+  deal       Deal?         @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  categoryId String?       @map("category_id")
+  category   WorkCategory? @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  minutes    Int
+  note       String?
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt  DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  @@unique([userId, workDate, dealId])
+  @@unique([userId, workDate, categoryId])
+  @@index([dealId])
+  @@index([workDate])
+  @@map("work_hour")
+}
+
+model WorkHourDay {
+  userId   String   @map("user_id")
+  user     User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workDate DateTime @map("work_date") @db.Date
+  revision Int      @default(0)
+
+  @@id([userId, workDate])
+  @@map("work_hour_day")
+}
+
+model HourRate {
+  id          String    @id
+  fromMonth   DateTime  @map("from_month") @db.Date
+  amount      BigInt
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String    @map("created_by_id")
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@map("hour_rate")
+}
+
+model DealHours {
+  dealId         String    @id @map("deal_id")
+  deal           Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  isOpen         Boolean?  @map("is_open")
+  plannedMinutes Int?      @map("planned_minutes")
+  revision       Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById    String    @map("created_by_id")
+  createdBy      User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  @@map("deal_hours")
 }

@@ -1,0 +1,28 @@
+accounts.google.com Google認証 定期処理の発行元を照合
+api.chatwork.com Chatwork 通知を送信
+api.gmo-aozora.com 銀行連携 本番の認証と明細取得
+api.powerplatform.com Teams 指定したサブドメインへ通知を送信
+api.sunabar.gmo-aozora.com 銀行連携 試験用の明細取得
+chat.googleapis.com Google Chat 通知を送信
+cloud.google.com IAP 発行元を照合
+cloudtasks.googleapis.com Cloud Tasks 処理を予約
+developer.chatwork.com Chatwork 設定画面の文書リンク
+developers.google.com Google Chat 設定画面の文書リンク
+docs.slack.dev Slack 設定画面の文書リンク
+gmo-aozora.com 銀行連携 設定した接続先のドメインを照合
+hooks.slack.com Slack 通知を送信
+learn.microsoft.com Teams 設定画面の文書リンク
+login.microsoftonline.com Microsoft ログインの発行元を照合
+logic.azure.com Teams 指定したサブドメインへ通知を送信
+smtp.gmail.com メール SMTPを有効にして通知を送信
+stg-api.gmo-aozora.com 銀行連携 試験用の認証と明細取得
+web-api.invoice-kohyo.nta.go.jp インボイス 登録番号を照会
+www.city.kamakura.kanagawa.jp 法人税 申告画面の文書リンク
+www.e-tax.nta.go.jp 国税 申告画面の文書リンク
+www.eltax.lta.go.jp 地方税 申告画面の文書リンク
+www.googleapis.com Google認証 定期処理の署名検証鍵を取得
+www.gstatic.com IAP ログインの署名検証鍵を取得
+www.nta.go.jp 国税 申告画面の文書リンク
+www.pref.kanagawa.jp 法人税 申告画面の文書リンク
+www.tax.metro.tokyo.lg.jp 法人税 申告画面の文書リンク
+zipcloud.ibsnet.co.jp 従業員登録 郵便番号から住所を検索

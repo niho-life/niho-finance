@@ -30,3 +30,19 @@ export function defaultEntryDate(
   }
   return best?.date ?? today;
 }
+
+export function defaultEntryDateWithReason(today: CalendarDate, fiscalYears: readonly YearRange[]) {
+  const date = defaultEntryDate(today, fiscalYears);
+  if (date === today) return { date, reason: null };
+  const inside = fiscalYears.some((year) => year.startDate <= today && today <= year.endDate);
+  return { date, reason: inside ? ("locked" as const) : ("outside" as const) };
+}
+
+export function entryDateHelp(
+  initial: ReturnType<typeof defaultEntryDateWithReason>,
+  value: string,
+) {
+  if (!initial.reason || initial.date !== value) return undefined;
+  const reason = initial.reason === "locked" ? "締め済み" : "会計期間の外";
+  return `今日は${reason}のため、${initial.date.replaceAll("-", "/")} にしました`;
+}

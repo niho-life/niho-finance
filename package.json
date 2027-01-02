@@ -1,8 +1,8 @@
 {
   "name": "niho-finance",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "NIHO finance: double-entry ledger, imports and reports for a small company",
+  "description": "NIHO Office: accounting, invoicing, expenses, attendance, payroll and customers for a small company",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -11,13 +11,23 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "postinstall": "npm -C packages/db run generate",
+    "postinstall": "npm -C packages/db run generate && npm run own:link",
+    "own:link": "node --import tsx apps/web/scripts/own/link.mjs",
+    "own:check": "node --import tsx apps/web/scripts/own/link.mjs --check",
+    "own:migrate": "node --import tsx packages/db/scripts/own-migrate.mjs",
     "check": "npm run typecheck && npm run lint && npm run test:unit",
+    "features:build": "node --import tsx scripts/features/build.ts",
+    "features:image": "node scripts/features/image.mjs",
+    "features:verify": "node --import tsx scripts/features/verify.ts",
+    "features:check": "node --import tsx --test scripts/features/*.test.ts scripts/features/*.test.mjs && node --import tsx scripts/features/check.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint": "eslint apps/web && eslint packages/db && eslint packages/importers && eslint packages/ledger && eslint packages/payroll && eslint packages/reader && eslint packages/reports && eslint scripts ops eslint.config.mjs && prettier --check .",
+    "lint": "eslint apps/api && eslint apps/web && eslint packages/api && eslint packages/db && eslint packages/importers && eslint packages/install-check && eslint packages/ledger && eslint packages/offsite && eslint packages/parts && eslint packages/payroll && eslint packages/reader && eslint packages/reports && eslint packages/storage && eslint scripts ops eslint.config.mjs && prettier --check .",
     "format": "prettier --write .",
-    "test:unit": "npm run test:unit --workspaces --if-present",
+    "parts:build": "npm -C packages/parts run build --",
+    "parts:verify": "npm -C packages/parts run verify --",
+    "test:unit": "node --import tsx --test apps/web/scripts/own/link.test.mjs && npm run test:unit --workspaces --if-present",
     "test:db": "npm -C packages/db run test:db --",
+    "dev:api": "npm -C apps/api run dev",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:generate": "npm -C packages/db run generate --",

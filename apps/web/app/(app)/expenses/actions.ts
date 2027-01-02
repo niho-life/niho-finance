@@ -1,8 +1,11 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
+import { requireBooks } from "@/lib/books-guard";
 import {
   cancelExpensePayment,
   buildReadingProposal,
+  loadCardReceiptDefaults,
   expenseEvidenceDetails,
   getDocumentDetail,
   getPrismaClient,
@@ -79,6 +82,8 @@ export interface ExpenseEvidenceSelection {
   /** Nothing uses the photo yet: it can still be cancelled (13 §4.2). */
   staged?: boolean;
   /** Still being read: the form waits and fills what has not been changed. */
+  cardReceipt?: boolean;
+  cardWalletId?: string | undefined;
   readingPending?: boolean;
 }
 
@@ -97,7 +102,8 @@ export async function loadExpenseEvidenceAction(
       throw new SettingsError("有効な証憑を選んでください", { field: "documentId" });
     }
     const proposal = await buildReadingProposal(prisma(), document.id);
-    const draft = expenseEvidenceDetails(document, proposal);
+    const card = (await loadCardReceiptDefaults(prisma(), [document.id])).get(document.id);
+    const draft = expenseEvidenceDetails(document, proposal, card);
     return {
       id: document.id,
       title: document.originalName ?? DOCUMENT_KIND_LABELS[document.kind],
@@ -111,10 +117,12 @@ export async function loadExpenseEvidenceAction(
       registrationNumberPresent: draft.registrationNumberPresent,
       taxCategoryCode: draft.taxCategoryCode ?? null,
       readingIssues: proposal?.issues.map((issue) => issue.message) ?? [],
-      foreignAmount: proposal?.foreignAmount ?? null,
+      foreignAmount: card ? null : (proposal?.foreignAmount ?? null),
       suggestedAccountId: draft.suggestedAccountId ?? null,
       staged: document.staged,
-      readingPending,
+      cardReceipt: !!card,
+      cardWalletId: card?.walletId,
+      readingPending: !card && readingPending,
     };
   });
 }
@@ -123,6 +131,7 @@ export async function loadExpenseEvidenceAction(
 export async function submitExpenseClaimAction(
   values: unknown,
   wait?: { id: string; updatedAt: string },
+  dealId?: unknown,
 ): Promise<ActionResult<PostedExpenseEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -130,14 +139,22 @@ export async function submitExpenseClaimAction(
     async () => {
       const input = valuesSchema.parse(values) as ExpenseClaimSubmitInput;
       const options = await by();
-      return wait === undefined
-        ? (await submitExpenseClaim(prisma(), input, options)).entry
-        : submitExpenseClaimForWait(
-            prisma(),
-            { id: parseId(wait.id), updatedAt: z.iso.datetime().parse(wait.updatedAt) },
-            input,
-            options,
-          );
+      return saveDocument(
+        prisma(),
+        async (tx) => {
+          return wait === undefined
+            ? (await submitExpenseClaim(tx, input, options)).entry
+            : submitExpenseClaimForWait(
+                tx,
+                { id: parseId(wait.id), updatedAt: z.iso.datetime().parse(wait.updatedAt) },
+                input,
+                options,
+              );
+        },
+        "journal",
+        options,
+        dealId,
+      );
     },
     ({ id, no }) => ({ entryId: id, entryNo: no }),
   );
@@ -229,6 +246,7 @@ export async function loadExpenseCandidatesAction(values: {
 }): Promise<ActionResult<ExpenseCandidateView[]>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     const input = candidatesSchema.parse(values);
     const amount = parseYenInput(input.amount);

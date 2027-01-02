@@ -1,6 +1,8 @@
+import { assetReturn } from "./_lib/return";
 import {
   FIXED_ASSET_STATUS_LABELS,
   listFixedAssets,
+  loadAssetReconciliation,
   loadFixedAssetLedger,
   type FixedAssetLedgerRow,
   loadFixedAssetSchedules,
@@ -42,11 +44,13 @@ function AssetRow({
   ledger,
   viewer,
   periodEnd,
+  suffix,
 }: {
   row: FixedAssetListRow;
   ledger?: FixedAssetLedgerRow;
   viewer: boolean;
   periodEnd?: string;
+  suffix: string;
 }) {
   const voided = row.status === "voided";
   const disposed =
@@ -65,11 +69,16 @@ function AssetRow({
           row.name
         ) : (
           <Link
-            href={`/closing/assets/${row.id}`}
+            href={`/closing/assets/${row.id}${suffix}`}
             className="font-semibold break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
           >
             {row.name}
           </Link>
+        )}
+        {ledger?.carriedAccumulated !== null && ledger?.carriedAccumulated !== undefined && (
+          <span className="block text-xs text-muted">
+            期首の償却累計額 {formatYenDisplay(ledger.accumulatedBefore)} 円
+          </span>
         )}
         {status ? <span className="hidden text-[11px] text-muted md:block">{status}</span> : null}
       </Td>
@@ -108,6 +117,7 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
   const user = await currentUser();
   const viewer = user.state !== "unregistered" && user.role === "viewer";
   const query = await searchParams;
+  const { handover, suffix, back } = assetReturn(query.from);
   const schedule = query.view === "schedule";
   const prisma = await db();
   const showAll = query.scope === "all" || query.voided === "1";
@@ -116,7 +126,8 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
     years.find((candidate) => String(candidate.no) === query.year) ??
     (await loadCurrentFiscalYear(prisma, todayInJapan())) ??
     years.at(-1);
-  const [list, assets, ledger] = await Promise.all([
+  const [reconciliation, list, assets, ledger] = await Promise.all([
+    loadAssetReconciliation(prisma),
     listFixedAssets(prisma, { includeVoided: showAll, today: year?.endDate }),
     schedule ? loadFixedAssetSchedules(prisma) : [],
     !schedule && year ? loadFixedAssetLedger(prisma, year.id) : null,
@@ -130,12 +141,13 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
   );
   function href(view: "ledger" | "schedule", all = showAll) {
     const params = new URLSearchParams({ view });
+    if (handover) params.set("from", "handover");
     if (year) params.set("year", String(year.no));
     if (all) params.set("scope", "all");
     return `/closing/assets?${params}`;
   }
   const register = viewer ? null : (
-    <ButtonLink href="/closing/assets/new" variant="primary" size="sm">
+    <ButtonLink href={`/closing/assets/new${suffix}`} variant="primary" size="sm">
       固定資産を登録
     </ButtonLink>
   );
@@ -145,7 +157,8 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
       償却資産申告を開く
     </ButtonLink>
   );
-  const ledgerByAsset = new Map(ledger?.rows.map((row) => [row.assetId, row]));
+  const ledgerByAsset = new Map<string, FixedAssetLedgerRow>();
+  for (const row of ledger?.rows ?? []) ledgerByAsset.set(row.assetId, row);
   const totals = rows.reduce(
     (sum, row) => {
       const period = ledgerByAsset.get(row.id);
@@ -167,7 +180,9 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
             ? `第 ${year.no} 期（${formatDate(year.startDate)} 〜 ${formatDate(year.endDate)}）`
             : undefined
         }
-        back={viewer ? undefined : { href: "/closing?tab=year-end", label: "決算" }}
+        back={
+          handover ? back : viewer ? undefined : { href: "/closing?tab=year-end", label: "決算" }
+        }
         actions={
           <>
             {year ? (
@@ -195,6 +210,9 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
             {!viewer ? (
               <>
                 {returnLink}
+                <ButtonLink href={`/closing/assets/import${suffix}`} variant="secondary" size="sm">
+                  まとめて登録
+                </ButtonLink>
                 {register}
               </>
             ) : null}
@@ -261,6 +279,49 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
           </>
         ) : null}
       </div>
+      {reconciliation && (
+        <section className="mb-5">
+          <h2 className="mb-2 text-sm font-bold">開始残高との照合</h2>
+          {reconciliation.matched ? (
+            <p className="text-sm">開始残高と一致</p>
+          ) : (
+            <div className="overflow-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-surface-2">
+                  <tr>
+                    {["科目", "開始残高", "台帳", "差額"].map((label) => (
+                      <th key={label} className="p-2 text-right first:text-left">
+                        {label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {reconciliation.rows.map((row) => (
+                    <tr key={row.code} className="border-t border-border">
+                      <th className="p-2 text-left">{row.name}</th>
+                      {[row.opening, row.ledger, row.difference].map((amount, i) => (
+                        <td key={i} className="num p-2 text-right">
+                          {formatYenDisplay(amount)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {reconciliation.direct && (
+                <p className="mt-2 text-sm">
+                  減価償却累計額の開始残高が 0 円です。直接法で記帳していた場合は、
+                  <Link href="/settings/fiscal-years/opening" className="underline">
+                    開始残高
+                  </Link>
+                  を取得価額と減価償却累計額に分けて登録してください
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
       {schedule ? (
         <AnnualSchedule assets={assets} viewer={viewer} from={year?.startDate} />
       ) : rows.length === 0 ? (
@@ -288,6 +349,7 @@ export default async function FixedAssetsPage({ searchParams }: PageProps<"/clos
               <AssetRow
                 key={row.id}
                 row={row}
+                suffix={suffix}
                 ledger={ledgerByAsset.get(row.id)}
                 periodEnd={year?.endDate}
                 viewer={viewer}

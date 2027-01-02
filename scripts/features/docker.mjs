@@ -1,0 +1,942 @@
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { createHash, createHmac, randomUUID } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { request } from "node:https";
+import { setTimeout as sleep } from "node:timers/promises";
+import { parseEnv, promisify } from "node:util";
+import { exportImage } from "./image.mjs";
+
+const feature = process.argv[2] ?? "attendance";
+const { start, title } =
+  {
+    attendance: { start: "/attendance", title: "勤怠" },
+    expenses: { start: "/expenses", title: "経費・支払" },
+    invoicing: { start: "/sales", title: "売上・請求" },
+    payroll: { start: "/payroll", title: "給与" },
+    customers: { start: "/customers/list", title: "顧客" },
+  }[feature] ?? {};
+assert.ok(start, "Unknown feature");
+const project = feature + process.pid;
+const env = {
+  ...process.env,
+  COMPOSE_PROJECT_NAME: project,
+  BUILDX_BUILDER: project,
+  COMPOSE_BAKE: "true",
+  BIND_ADDRESS: "127.0.0.1",
+  ...(process.platform === "linux" && {
+    FINANCE_UID: String(process.getuid()),
+    FINANCE_GID: String(process.getgid()),
+  }),
+};
+const command = (args, input) =>
+  execFileSync("docker", args, {
+    env,
+    input,
+    encoding: "utf8",
+    stdio: "pipe",
+    maxBuffer: 16 * 1024 * 1024,
+  }).trim();
+const compose = (...args) => command(["compose", ...args]);
+const tail = (text) =>
+  String(text ?? "")
+    .split("\n")
+    .slice(-60)
+    .join("\n");
+const read = (file) => readFileSync(file, "utf8");
+const settings = () => parseEnv(read(".env"));
+const up = ["compose", "up", "-d"];
+const tags = [];
+const arch = process.arch === "x64" ? "amd64" : process.arch;
+assert.ok(["amd64", "arm64"].includes(arch));
+const run = promisify(execFile);
+const owner = "owner@example.com";
+const site = "finance.example.test";
+const origin = "https://" + site;
+const system = "https://system.example.test";
+const services = [
+  "db",
+  "app",
+  "api",
+  "backup",
+  "proxy",
+  ...(feature === "attendance" ? ["offsite"] : []),
+];
+const stats = () =>
+  command(["stats", "--no-stream", "--format", "{{json .}}"])
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+function mib(value) {
+  const match = /^([\d.]+)\s*([kMGT]?i?B)/i.exec(value);
+  assert.ok(match, "Docker size: " + value);
+  const unit = match[2].toLowerCase();
+  const power = ["b", "k", "m", "g", "t"].indexOf(unit[0]);
+  return (Number(match[1]) * (unit.includes("i") ? 1024 : 1000) ** power) / 1024 ** 2;
+}
+
+let buildPeak = 0;
+const samples = [];
+function sample() {
+  const rows = stats();
+  const values = services.map((name) => {
+    const row = rows.find((item) => item.Name === project + "-" + name + "-1");
+    if (!row && name === "offsite" && !settings().COMPOSE_PROFILES) return 0;
+    assert.ok(row, "Missing service: " + name);
+    return mib(row.MemUsage);
+  });
+  samples.push([...values, values.reduce((sum, value) => sum + value, 0)]);
+}
+
+async function rebuild(expectFailure = false) {
+  const task = run("docker", [...up, "--build"], { env, maxBuffer: 16 * 1024 * 1024 }).then(
+    () => true,
+    (error) => {
+      if (!expectFailure) console.error(tail(error.stderr));
+      return false;
+    },
+  );
+  let done = false;
+  void task.then(() => {
+    done = true;
+  });
+  while (!done) {
+    const rows = stats();
+    for (const item of rows) {
+      if (item.Name.startsWith("buildx_buildkit_" + project))
+        buildPeak = Math.max(buildPeak, mib(item.MemUsage));
+    }
+    await sleep(500);
+  }
+  assert.equal(await task, !expectFailure, "compose up");
+}
+
+// Never replace a real release tag in the developer's image store.
+function nameImage(version) {
+  const image = "niho-finance-" + feature + ":" + version + "." + process.pid;
+  const yaml = read("compose.yaml");
+  const current = /image: "niho-finance-[^"]+"/g;
+  assert.match(yaml, current);
+  writeFileSync("compose.yaml", yaml.replaceAll(current, 'image: "' + image + '"'));
+  tags.push(image);
+  return image;
+}
+
+function loadVersion(version) {
+  const image = nameImage(version);
+  const file = exportImage(process.cwd(), image, arch, "../images", env);
+  console.log("配布イメージ", image, "linux/" + arch);
+  command(["load", "-i", file]);
+  rmSync(file);
+  return command(["image", "inspect", "--format", "{{.Id}}", image]);
+}
+
+async function startLoaded(id, failure) {
+  // Plain up must work even when any attempt to use buildx would fail.
+  const options = { env: { ...env, BUILDX_BUILDER: project + "-missing" } };
+  const result = await run("docker", up, options).then(
+    ({ stdout, stderr }) => {
+      assert.doesNotMatch(stdout + stderr, /Building|Built|buildx build|#\d+ \[.*build/i);
+      return true;
+    },
+    (error) => {
+      if (!failure) console.error(tail(error.stderr));
+      return false;
+    },
+  );
+  assert.equal(result, !failure, "compose up with loaded image");
+  if (failure) {
+    assert.match(compose("logs", "--no-log-prefix", failure.service), failure.reason);
+  } else {
+    const container = compose("ps", "-aq", "migrate");
+    assert.equal(command(["inspect", "--format", "{{.Image}}", container]), id);
+    await ready();
+  }
+}
+
+function report(loadedSamples = 0) {
+  const peak = (rows, index) =>
+    rows.length ? Math.max(...rows.map((row) => row[index])).toFixed(1) : "";
+  assert.ok(buildPeak > 0, "Missing BuildKit memory sample");
+  const table = [];
+  for (const [index, name] of [...services, "合計"].entries()) {
+    table.push({
+      対象: name,
+      "起動直後 MiB": samples[0][index].toFixed(1),
+      "配布版の最大 MiB": peak(samples.slice(0, loadedSamples), index),
+      "作り直した版の最大 MiB": peak(samples.slice(loadedSamples), index),
+    });
+  }
+  table.push({ 対象: "build 中の最大 MiB", "最大 MiB": buildPeak.toFixed(1) });
+  const images = new Set(compose("images", "-q").split("\n").filter(Boolean));
+  for (const image of images) {
+    const bytes = command(["image", "inspect", "--format", "{{.Size}}", image]);
+    table.push({
+      対象: "イメージ " + image.slice(0, 12),
+      "容量 MiB": (Number(bytes) / 1024 ** 2).toFixed(1),
+    });
+  }
+  const df = command(["system", "df", "-v"]);
+  for (const name of ["postgres", "releases", "documents"]) {
+    const row = df.split("\n").find((line) => line.startsWith(project + "_" + name + " "));
+    assert.ok(row, "Missing volume: " + name);
+    table.push({ 対象: "ボリューム " + name, "容量 MiB": mib(row.split(/\s+/).at(-1)).toFixed(1) });
+  }
+  const cache = command(["buildx", "du", "--builder", project]);
+  table.push({
+    対象: "build キャッシュ",
+    "容量 MiB": mib(cache.match(/Total:\s*(.*)/)[1]).toFixed(1),
+  });
+  console.table(table);
+}
+
+let caddy = ".caddy";
+function http(path, headers = {}, body, method = body === undefined ? "GET" : "POST") {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      {
+        host: "127.0.0.1",
+        port: 443,
+        servername: site,
+        ca: read(caddy + "/caddy/pki/authorities/local/root.crt"),
+        method,
+        path,
+        headers: { host: site, ...headers },
+        timeout: 20000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("error", reject);
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            bytes: Buffer.concat(chunks),
+            text: Buffer.concat(chunks).toString(),
+          }),
+        );
+      },
+    );
+    req.on("error", reject);
+    req.on("timeout", () => req.destroy());
+    req.end(body);
+  });
+}
+
+// The servers move to a new release by themselves, shortly after `up` returns.
+function settled(run) {
+  return ["app", "api"].every((service) => {
+    const paths = "readlink /releases/current /proc/[0-9]*/cwd || true";
+    const [current, ...running] = run("exec", "-T", service, "sh", "-c", paths).split("\n");
+    return running.some((path) => path.startsWith("/releases/" + current));
+  });
+}
+
+async function ready(run = compose) {
+  let last;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    try {
+      last = "An old release is running";
+      if (settled(run)) {
+        const result = await http("/api/health");
+        if (result.status === 200 && JSON.parse(result.text).db) return;
+        last = result.status + " " + result.text.slice(0, 200);
+      }
+    } catch (error) {
+      // Caddy and the replacement server can still be starting.
+      last = error;
+    }
+    await sleep(1000);
+  }
+  throw new Error("Health check failed: " + last);
+}
+
+function fixture(source) {
+  return command(
+    [
+      "compose",
+      "run",
+      "--rm",
+      "-T",
+      "--no-deps",
+      "--entrypoint",
+      "node",
+      "-v",
+      "./.fixture:/fixture",
+      "migrate",
+      "--import",
+      "tsx",
+      "--input-type=module",
+      "-",
+    ],
+    'import * as db from "@niho-finance/db";\n' +
+      'const book = db.getPrismaClient(); const options = {actor: "owner@example.com"};\n' +
+      source +
+      "\nawait book.$disconnect();",
+  );
+}
+
+function tick() {
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "--input-type=module",
+    "-e",
+    'import {tick} from "/releases/current/jobs.mjs"; if (!await tick(process.env.NIHO_FINANCE_JOB_TOKEN)) process.exitCode = 1;',
+  );
+}
+
+function register() {
+  fixture(`
+    import { writeFileSync } from "node:fs";
+    await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
+    await db.setCompanyFeature(book, "externalApi", true, options);
+    const id = await db.createIntegration(book, { name: "見本", scopes: ["employees:read", "employees:write", "attendance:write"] }, options);
+    const key = await db.issueIntegrationKey(book, id, options);
+    writeFileSync("/fixture/key", key, { mode: 0o600, flag: "wx" });
+  `);
+  const key = read(".fixture/key");
+  rmSync(".fixture/key");
+  return key;
+}
+
+async function login(email) {
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const iat = Math.floor(Date.now() / 1000);
+  const input =
+    encode({ alg: "HS256" }) +
+    "." +
+    encode({ email, aud: origin, iat, exp: iat + 60, jti: randomUUID() });
+  const ticket =
+    input +
+    "." +
+    createHmac("sha256", settings().NIHO_FINANCE_HANDOFF_SECRET).update(input).digest("base64url");
+  const result = await http(
+    "/sign-in/handoff",
+    {
+      origin: system,
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    new URLSearchParams({ ticket, next: start }).toString(),
+  );
+  assert.equal(result.status, 303);
+  if (email !== owner) {
+    assert.equal(result.headers.location, origin + "/forbidden?reason=unregistered");
+    for (const cookie of result.headers["set-cookie"] ?? []) assert.match(cookie, /=;.*Max-Age=0/i);
+    return;
+  }
+  assert.equal(result.headers.location, origin + start);
+  return result.headers["set-cookie"][0].split(";")[0];
+}
+
+async function api(key, path, data) {
+  const res = await http(
+    "/api/v1/" + path,
+    {
+      authorization: "Bearer " + key,
+      "content-type": "application/json",
+      "idempotency-key": randomUUID(),
+    },
+    data && JSON.stringify(data),
+  );
+  assert.equal(res.status, data ? 201 : 200, path);
+  return JSON.parse(res.text);
+}
+
+async function page(path, cookie) {
+  const result = await http(path, { cookie });
+  assert.equal(result.status, 200, path);
+  return result.text;
+}
+
+async function action(cookie, html, name, args) {
+  const chunks = [...html.matchAll(/<script[^>]+src="([^"]+\.js)"/g)];
+  for (const [, path] of chunks) {
+    const source = await page(path, cookie);
+    const id = source.match(
+      new RegExp("[\"']([a-f0-9]{40,64})[\"'][^;]{0,120}[\"']" + name + "[\"']"),
+    )?.[1];
+    if (!id) continue;
+    const result = await http(
+      name === "saveSettingsAction" ? "/attendance/settings" : "/attendance",
+      {
+        cookie,
+        origin,
+        "next-action": id,
+        "content-type": "text/plain;charset=UTF-8",
+        accept: "text/x-component",
+      },
+      JSON.stringify(args),
+    );
+    assert.equal(result.status, 200, name);
+    assert.match(result.text, /"ok":true/, name);
+    return;
+  }
+  throw new Error("Missing action " + name);
+}
+
+async function flow(key) {
+  await login("unknown@example.com");
+  const cookie = await login(owner);
+  const html = await page("/attendance", cookie);
+  assert.match(html, /勤怠/);
+  assert.match(html, /\/own\/closings/);
+  assert.match(await page("/own/closings", cookie), /勤怠の締め履歴/);
+  assert.match(await page("/settings", cookie), /\/settings\/own/);
+  assert.match(await page("/settings/own", cookie), /会社専用の部分/);
+  assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [] });
+  const now = Date.now();
+  const yesterday = new Date(now + 9 * 3600000 - 86400000);
+  const day = yesterday.getUTCDate();
+  // The month closes on a day up to the 28th, or on its last day (31). Punches are accepted for
+  // three days, so use the latest of these.
+  const lastDay = new Date(yesterday.getTime() + 86400000).getUTCDate() === 1;
+  const end = lastDay ? 31 : Math.min(day, 28);
+  if (!lastDay) yesterday.setUTCDate(end);
+  const date = yesterday.toISOString().slice(0, 10);
+  const month = date.slice(0, 7);
+  await action(cookie, await page("/attendance/settings", cookie), "saveSettingsAction", [
+    {
+      wageClosingDay: end,
+      workStartMinutes: 540,
+      workEndMinutes: 1080,
+      breakMinutes: 60,
+      weekdays: [1, 2, 3, 4, 5],
+      legalHoliday: 0,
+      weekStart: 0,
+      publicHolidaysOff: true,
+    },
+    [],
+  ]);
+  const employee = { name: "架空 花子", kind: "employee", hiredOn: date };
+  const { id } = await api(key, "employees", employee);
+  const start = Date.parse(date + "T09:00:00+09:00");
+  const late = start < now - 3 * 86400000;
+  const clockIn = late ? Date.parse(date + "T23:59:59+09:00") : start;
+  const punches = [
+    ["clock_in", 0],
+    ["break_start", 3],
+    ["break_end", 4],
+    ["clock_out", 9],
+  ];
+  for (const [kind, time] of punches) {
+    await api(key, "attendance/punches", {
+      employeeId: id,
+      kind,
+      punchedAt: new Date(clockIn + time * 3600000).toISOString(),
+      externalId: randomUUID(),
+    });
+  }
+  const review = await page("/attendance?month=" + month, cookie);
+  const version = review.match(/\\"version\\":\\"([a-f0-9]{16})\\"/)?.[1];
+  assert.ok(version, "Closing version");
+  await action(cookie, review, "closeAction", [month, [{ id, version, replace: false }]]);
+  // A background tick may already have claimed this slot in the disposable database.
+  fixture('await book.scheduledJobSlot.deleteMany({ where: { jobName: "webhooks" } });');
+  tick();
+  assert.deepEqual(JSON.parse(await page("/api/own/closings", cookie)), { items: [{ month }] });
+  const csv = await page("/attendance/export?kind=summary&month=" + month, cookie);
+  assert.match(csv, /架空 花子/);
+  assert.match(csv, /締め済み/);
+  if (!late) assert.match(csv, /480/);
+  assert.equal((await page("/api/own/trainings?employeeId=" + id, cookie)).includes("items"), true);
+  sample();
+  return employee;
+}
+
+const backups = () => readdirSync("backups").filter((name) => name.endsWith(".dump"));
+const bucket = ".fixture/store";
+const storage = project + "-store";
+const recovery = project + "recovery";
+const scratch = "../" + recovery;
+const credentials = [randomUUID(), randomUUID()];
+const endpoint = "https://store.example.test:9000";
+const ca = "/certs/store.pem";
+let serving = false;
+
+function startStorage() {
+  mkdirSync(bucket + "/backups", { recursive: true });
+  command([
+    "run",
+    "--rm",
+    "--user",
+    settings().FINANCE_UID + ":" + settings().FINANCE_GID,
+    "-v",
+    process.cwd() + "/certs:/certs",
+    "node:22-bookworm",
+    "openssl",
+    "req",
+    "-x509",
+    "-newkey",
+    "rsa:2048",
+    "-nodes",
+    "-days",
+    "1",
+    "-subj",
+    "/CN=store.example.test",
+    "-addext",
+    "subjectAltName=DNS:store.example.test",
+    "-keyout",
+    "/certs/store.key",
+    "-out",
+    ca,
+  ]);
+  command([
+    "run",
+    "-d",
+    "--name",
+    storage,
+    "--network",
+    project + "_default",
+    "--network-alias",
+    "store.example.test",
+    "--user",
+    settings().FINANCE_UID + ":" + settings().FINANCE_GID,
+    "-v",
+    process.cwd() + "/" + bucket + ":/data",
+    "-v",
+    process.cwd() + "/certs:/certs:ro",
+    "rclone/rclone:1",
+    "serve",
+    "s3",
+    "/data",
+    "--addr",
+    ":9000",
+    "--auth-key",
+    credentials.join(","),
+    "--cert",
+    ca,
+    "--key",
+    "/certs/store.key",
+  ]);
+  serving = true;
+  writeFileSync(".env", read(".env") + "NODE_EXTRA_CA_CERTS=" + ca + "\n");
+  writeFileSync(".fixture/secret", credentials[1], { mode: 0o600 });
+}
+
+async function waitOffsite(check) {
+  for (let n = 0; n < 75; n++) {
+    const state = JSON.parse(compose("exec", "-T", "app", "cat", "/storage/status/offsite.json"));
+    if (check(state)) return;
+    await sleep(1000);
+  }
+  throw new Error("Offsite status timeout");
+}
+
+function recovered(...args) {
+  return command(["compose", "-p", recovery, "--project-directory", scratch, ...args]);
+}
+
+async function fetchOffsite(snapshot) {
+  startStorage();
+  const options = [
+    "--yes",
+    "--endpoint",
+    endpoint,
+    "--region",
+    "us-east-1",
+    "--bucket",
+    "backups",
+    "--access-key",
+    credentials[0],
+    "--secret-key-file",
+    "/project/.fixture/secret",
+  ];
+  compose("run", "--rm", "-T", "offsite-setup", ...options);
+  compose("run", "--rm", "-T", "setup", "--yes");
+  assert.equal(settings().COMPOSE_PROFILES, "offsite");
+  assert.ok(settings().OFFSITE_RECIPIENT);
+  compose("up", "-d");
+  await waitOffsite((state) => state.lastName === snapshot && state.keyOnServer);
+  const state = JSON.parse(compose("exec", "-T", "app", "cat", "/storage/status/offsite.json"));
+  assert.equal(state.protected, false);
+  assert.equal(state.keyConfirmed, false);
+  sample();
+  const stored = bucket + "/backups/" + site;
+  const names = readdirSync(stored);
+  for (const kind of ["files", "env", "dump"]) {
+    const name = names.find((n) => n.startsWith(snapshot + "." + kind + ".") && n.endsWith(".age"));
+    assert.ok(name);
+    const bytes = readFileSync(stored + "/" + name);
+    assert.ok(bytes.includes("age-encryption.org/v1"));
+    for (const text of ["架空 花子", "sample evidence", settings().NIHO_FINANCE_PERSONAL_DATA_KEYS])
+      assert.ok(!bytes.includes(text));
+  }
+  mkdirSync(scratch, { mode: 0o700 });
+  for (const path of [
+    "compose.yaml",
+    "Caddyfile",
+    "backup.sh",
+    "apps/web/own",
+    ".fixture/secret",
+    "certs/store.pem",
+  ])
+    cpSync(path, scratch + "/" + path, { recursive: true });
+  // The later checks rebuild the image under the same name.
+  const image = tags.at(-1) + ".recovery";
+  command(["tag", tags.at(-1), image]);
+  writeFileSync(
+    scratch + "/compose.yaml",
+    read("compose.yaml").replaceAll('"' + tags.at(-1) + '"', '"' + image + '"'),
+  );
+  tags.push(image);
+  mkdirSync(scratch + "/backups");
+  mkdirSync(scratch + "/.caddy");
+  cpSync("offsite-key.txt", scratch + "/offsite-key.txt");
+  cpSync("offsite-key.txt", ".fixture/saved");
+  compose(
+    "run",
+    "--rm",
+    "-T",
+    "offsite-setup",
+    "--confirm",
+    "--key-file",
+    "/project/.fixture/saved",
+  );
+  rmSync(".fixture/saved");
+  assert.ok(!existsSync("offsite-key.txt"));
+  await waitOffsite((state) => state.keyConfirmed && !state.keyOnServer);
+  recovered("create", "--no-build", "offsite-fetch");
+  command(["network", "connect", "--alias", "store.example.test", recovery + "_default", storage]);
+  const output = recovered(
+    "run",
+    "--rm",
+    "-T",
+    "-e",
+    "NODE_EXTRA_CA_CERTS=" + ca,
+    "offsite-fetch",
+    "--yes",
+    ...options.slice(-4),
+  );
+  assert.ok(output.endsWith("docker compose run --rm restore " + snapshot));
+  assert.equal(
+    parseEnv(read(scratch + "/.env")).NIHO_FINANCE_PERSONAL_DATA_KEYS,
+    settings().NIHO_FINANCE_PERSONAL_DATA_KEYS,
+  );
+  rmSync(scratch + "/offsite-key.txt");
+  command(["rm", "-f", storage]);
+  serving = false;
+  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  compose("restart", "offsite");
+  await waitOffsite((state) => state.failure === "unreachable" && !state.keyOnServer);
+  await ready();
+  assert.match(await page("/attendance", await login(owner)), /架空 花子/);
+  assert.ok(backups().some((name) => name > snapshot));
+}
+
+async function checkRecovery(snapshot, key) {
+  compose("down", "--volumes", "--remove-orphans");
+  caddy = scratch + "/.caddy";
+  recovered("up", "-d");
+  await ready(recovered);
+  recovered("run", "--rm", "-T", "restore", snapshot);
+  await ready(recovered);
+  assert.equal((await api(key, "employees")).items[0].name, "架空 花子");
+  assert.equal(
+    recovered("exec", "-T", "app", "cat", "/storage/documents/sample"),
+    "sample evidence",
+  );
+}
+
+const release = () => compose("exec", "-T", "app", "readlink", "/releases/current");
+async function rejectMissingSettings(id) {
+  await startLoaded(id, { service: "prepare", reason: /先に setup を動かす/ });
+  assert.equal(compose("ps", "-q"), "");
+}
+
+async function checkEvidence(cookie) {
+  const bytes = Buffer.from("date,amount\n2026-12-01,1000\n");
+  const file = {
+    originalName: "sample.csv",
+    source: "upload",
+    mime: "text/csv",
+    byteSize: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  const post = async (path, body) => {
+    const result = await http(
+      path,
+      { cookie, origin, "content-type": "application/json" },
+      JSON.stringify(body),
+    );
+    assert.equal(result.status, 200, path);
+    return JSON.parse(result.text);
+  };
+  const upload = await post("/api/documents/prepare", file);
+  assert.equal(upload.kind, "upload");
+  assert.equal(upload.method, "PUT");
+  const target = new URL(upload.url, origin);
+  assert.equal(target.origin, origin);
+  assert.equal(target.pathname, "/api/documents/upload");
+  const sent = await http(
+    target.pathname + target.search,
+    { cookie, origin, ...upload.headers },
+    bytes,
+    upload.method,
+  );
+  assert.equal(sent.status, 200, "upload");
+  const saved = await post("/api/documents/complete", {
+    ...file,
+    key: upload.key,
+    mime: upload.mime,
+  });
+  assert.equal(saved.duplicate, false);
+  assert.ok(saved.documentId);
+  const result = await http(`/api/documents/${saved.documentId}/file`, { cookie });
+  assert.equal(result.status, 200, "file");
+  assert.deepEqual(result.bytes, bytes);
+}
+
+async function verify() {
+  const first = feature === "attendance" && loadVersion("0.0");
+  const setup = [
+    "run",
+    "--rm",
+    "-T",
+    "setup",
+    "--yes",
+    "--mode",
+    "company",
+    "--domain",
+    site,
+    "--owner",
+    owner,
+    "--login",
+    "handoff",
+    "--system-url",
+    system + "/start",
+  ];
+  if (first) await rejectMissingSettings(first);
+  compose(...setup);
+  writeFileSync("Caddyfile", read("Caddyfile").replace("{$SITE} {", "{$SITE} {\n tls internal"));
+  if (feature !== "attendance") {
+    nameImage("0.0");
+    await rebuild();
+    await ready();
+    sample();
+    const books = `
+      const today = db.todayInJapan();
+      await db.createFirstFiscalYear(book, { ...db.proposeExternalFiscalYear(company, today), consumptionTax: "exempt", accountingMethod: "tax_inclusive" }, options);
+      await book.$transaction(tx => db.ensureFiscalYears(tx, today));
+      await db.bootstrapStandardData(book, options);
+      await db.skipSetupStep(book, "wallets", options);
+    `;
+    // 受注・粗利と工数は、設定を変えなくても使える。
+    const customers = `
+      const customer = await db.createCustomer(book, { name: "架空商店", kind: "company" }, options);
+      const deal = await db.createDeal(book, customer.id, { title: "架空の制作" }, options);
+      await db.saveDealOrder(book, deal.id, { title: "受注", orderedOn: db.todayInJapan(), amount: "12345" }, options);
+      console.log(deal.id);
+    `;
+    const id = fixture(`
+      await db.registerFirstOwner(book, options.actor, options);
+      const company = await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
+      ${feature === "customers" ? customers : books}
+      ${
+        feature === "invoicing"
+          ? `
+        const partner = await db.createPartner(book, { name: "架空取引先", kind: "customer" }, options);
+        const draft = await db.createInvoiceDraft(book, {
+          partnerId: partner.id, docType: "quote", title: "架空の品物", issueDate: today, pricesIncludeTax: false,
+          lines: [{ name: "品物", quantity: "1", unitPrice: "1000", taxCategoryCode: "sales_10" }],
+        }, options);
+        console.log(draft.id);
+      `
+          : ""
+      }
+    `);
+    const cookie = await login(owner);
+    const html = await page(start, cookie);
+    assert.ok(html.includes("<title>" + title), "Unexpected page: " + start);
+    if (feature === "expenses") {
+      await checkEvidence(cookie);
+    } else if (feature === "invoicing") {
+      const result = await http(`/invoices/${id}/pdf`, { cookie });
+      assert.equal(result.status, 200, "invoice PDF");
+      assert.match(result.headers["content-type"], /^application\/pdf/);
+      assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
+    } else if (feature === "customers") {
+      assert.match(await page("/customers/deals/" + id, cookie), /12,345/);
+      assert.match(await page("/customers/profit/export", cookie), /架空商店,架空の制作/);
+      assert.match(await page("/customers/hours", cookie), /<title>工数/);
+    } else {
+      assert.match(await page("/payroll/employees", cookie), /<title>従業員/);
+    }
+    tick();
+    sample();
+    report();
+    return;
+  }
+  const config = settings();
+  const contents = read(".env");
+  writeFileSync(".env", contents.replace(/^NIHO_FINANCE_JOB_TOKEN=.*$/m, ""));
+  await rejectMissingSettings(first);
+  writeFileSync(".env", contents);
+  compose("run", "--rm", "-T", "setup", "--yes");
+  assert.ok(
+    JSON.stringify(settings()) === JSON.stringify(config),
+    "setup changed the configuration",
+  );
+  compose("config", "--quiet");
+  mkdirSync(".fixture", { mode: 0o700 });
+  const migrations = "packages/db/prisma/migrations";
+  await startLoaded(first);
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "-e",
+    'for (const dir of ["/storage", "/releases"]) require("node:fs").accessSync(dir, require("node:fs").constants.W_OK);',
+  );
+  sample();
+  assert.equal((await http("/api/jobs/tick", {}, "")).status, 404);
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "--input-type=module",
+    "-e",
+    `
+    const response = await fetch("http://127.0.0.1:8080/api/jobs/tick", {
+      method: "POST", headers: {authorization: "Bearer incorrect"}
+    });
+    if (![401, 403, 503].includes(response.status)) process.exitCode = 1;
+  `,
+  );
+  assert.ok(
+    backups().some((file) => file.includes("-daily-")),
+    "Missing daily backup",
+  );
+  assert.equal(command(["port", compose("ps", "-q", "db")]), "");
+  fixture("await db.registerFirstOwner(book, options.actor, options);");
+  const key = register();
+  assert.match(await page("/attendance", await login(owner)), /勤怠/);
+  assert.deepEqual((await api(key, "employees")).items, []);
+  sample();
+  const old = release();
+  const before = backups();
+  // Upgrade an unmodified installation with a second archive and a new migration.
+  mkdirSync(migrations + "/99999999999998_next");
+  writeFileSync(migrations + "/99999999999998_next/migration.sql", "SELECT 1;");
+  const next = loadVersion("0.1");
+  assert.notEqual(next, first);
+  await startLoaded(next);
+  for (let n = 0; n < 30; n++) {
+    try {
+      if (release() !== old) break;
+    } catch {
+      // The old server is stopping.
+    }
+    await sleep(1000);
+  }
+  await ready();
+  assert.notEqual(release(), old);
+  assert.ok(
+    backups().some((name) => name.includes("-before-") && !before.includes(name)),
+    "No upgrade backup",
+  );
+  fixture(
+    'if (!await book.user.findUnique({ where: { email: options.actor } })) throw new Error("Lost owner");',
+  );
+  assert.match(await page("/attendance", await login(owner)), /勤怠/);
+  assert.deepEqual((await api(key, "employees")).items, []);
+  sample();
+  const updated = release();
+  const loadedSamples = samples.length;
+  cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
+  await startLoaded(next, { service: "migrate", reason: /会社専用の部分.*--build/ });
+  assert.equal(release(), updated);
+  await rebuild();
+  await ready();
+  assert.notEqual(release(), updated);
+  const custom = command(["image", "inspect", "--format", "{{.Id}}", tags.at(-1)]);
+  assert.notEqual(custom, next);
+  const employee = await flow(key);
+  compose(
+    "exec",
+    "-T",
+    "app",
+    "node",
+    "-e",
+    'require("node:fs").writeFileSync("/storage/documents/sample", "sample evidence")',
+  );
+  const prior = backups();
+  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  const snapshot = backups().find((name) => !prior.includes(name));
+  assert.ok(snapshot);
+  await api(key, "employees", { ...employee, name: "架空 太郎" });
+  assert.equal((await api(key, "employees")).items.length, 2);
+  compose("run", "--rm", "-T", "restore", snapshot);
+  await ready();
+  assert.equal((await api(key, "employees")).items.length, 1);
+  await fetchOffsite(snapshot);
+  const current = release();
+  const beforeRestart = backups();
+  // Finder and tools leave files that the image does not hold.
+  writeFileSync("apps/web/own/.DS_Store", "x");
+  writeFileSync("apps/web/own/debug.log", "x");
+  await startLoaded(custom);
+  assert.deepEqual(
+    backups().filter((name) => name.includes("-before-")),
+    beforeRestart.filter((name) => name.includes("-before-")),
+  );
+  mkdirSync(migrations + "/99999999999999_broken");
+  writeFileSync(migrations + "/99999999999999_broken/migration.sql", "SELECT 1/0;");
+  // A new Caddyfile recreates the entrance. It must open even though the migration fails.
+  writeFileSync(
+    "compose.yaml",
+    read("compose.yaml").replace(/caddyfile: ".*"/, 'caddyfile: "new"'),
+  );
+  await rebuild(true);
+  await ready();
+  assert.equal(release(), current);
+  assert.match(compose("logs", "--no-log-prefix", "migrate"), /移行失敗 控え .*\.dump 理由/);
+  assert.match(await page("/attendance", await login(owner)), /架空 花子/);
+  sample();
+  report(loadedSamples);
+  await checkRecovery(snapshot, key);
+}
+
+try {
+  command(["buildx", "create", "--driver", "docker-container", "--name", project]);
+  command(["buildx", "inspect", "--bootstrap", project]);
+  await verify();
+} catch (error) {
+  // The installation is disposable: its settings and people are fictional.
+  console.error(error instanceof Error ? error.stack : error);
+  if (error?.stderr) console.error(tail(error.stderr));
+  try {
+    console.error(compose("ps", "-a"));
+    console.error(compose("logs", "--no-color", "--tail", "60"));
+    if (existsSync(scratch + "/compose.yaml")) {
+      console.error(recovered("ps", "-a"));
+      console.error(recovered("logs", "--no-color", "--tail", "60"));
+    }
+  } catch {
+    // Nothing was started.
+  }
+  process.exitCode = 1;
+} finally {
+  try {
+    if (serving) command(["rm", "-f", storage]);
+    if (existsSync(scratch + "/compose.yaml")) recovered("down", "--volumes", "--remove-orphans");
+    compose("down", "--volumes", "--remove-orphans", "--rmi", "local");
+  } finally {
+    command(["buildx", "rm", project]);
+    // compose down may already have removed the image in use.
+    if (tags.length) command(["image", "rm", "--force", ...tags]);
+  }
+}

@@ -20,11 +20,22 @@ export interface AgingTrade {
   title: string;
   dueDate: CalendarDate;
   href: string;
+  carried?: {
+    accountId: string;
+    partnerId: string;
+    date: CalendarDate;
+    /** The last day whose balance includes the trade. The opening entry itself always counts. */
+    cutoff: CalendarDate;
+    /** The first day of the books that shows the trade. */
+    from: CalendarDate;
+    amount: Money;
+  };
   payments: readonly { entryId: string; amount?: Money }[];
 }
 
 interface LedgerMovement {
   id: string;
+  href?: string;
   entryId: string;
   accountId: string;
   partnerId: string | null;
@@ -68,7 +79,14 @@ export function buildAgingReport(
           ["1200", "1250"].includes(code) || ["売掛金", "未収金", "未収入金"].includes(name)
       : (code: string, name: string) =>
           ["2000", "2100"].includes(code) || ["買掛金", "未払金"].includes(name);
-  const accounts = source.accounts.filter(({ code, name }) => matchesAccount(code, name));
+  const carriedAccounts = new Set(
+    trades.flatMap((trade) =>
+      trade.carried && trade.carried.from <= asOf ? [trade.carried.accountId] : [],
+    ),
+  );
+  const accounts = source.accounts.filter(
+    ({ id, code, name }) => carriedAccounts.has(id) || matchesAccount(code, name),
+  );
   const accountIds = new Set(accounts.map(({ id }) => id));
   const groups = new Map<string | null, AgingPartner>();
   const movements = new Map<string, LedgerMovement[]>();
@@ -115,17 +133,22 @@ export function buildAgingReport(
   }
 
   const reconciled = new Set<string>();
+  const carriedTrades: AgingTrade[] = [];
   for (const trade of trades) {
+    if (trade.carried) {
+      if (trade.carried.from > asOf) continue;
+      carriedTrades.push(trade);
+    }
     if (reconciled.has(trade.entryId)) continue;
-    const registration = movements.get(trade.entryId) ?? [];
+    const registration = trade.carried ? [trade.carried] : (movements.get(trade.entryId) ?? []);
     const first = registration[0];
     // A manually split debt across partners stays in the ledger difference for each partner.
     if (!first || registration.some((row) => row.partnerId !== first.partnerId)) continue;
-    const opposite = reversed.get(trade.entryId);
+    const opposite = !trade.carried && reversed.get(trade.entryId);
     if (opposite) continue;
     const group = groupOf(first.partnerId);
     let remaining = registration.reduce((sum, row) => sum + row.amount, 0n);
-    reconciled.add(trade.entryId);
+    if (!trade.carried) reconciled.add(trade.entryId);
     for (const payment of trade.payments) {
       const paymentRows = (movements.get(payment.entryId) ?? []).filter(
         (row) => row.accountId === first.accountId && row.partnerId === group.id,
@@ -163,12 +186,79 @@ export function buildAgingReport(
     if (reconciled.has(id)) continue;
     for (const row of rows) groupOf(row.partnerId).unresolved.push(row);
   }
+  const isOpening = (id: string) => {
+    const entry = entries.get(id);
+    return (
+      entry?.kind === "opening" ||
+      (!!entry?.reversalOfId && entries.get(entry.reversalOfId)?.kind === "opening")
+    );
+  };
+  // Only the net unexplained balance at the cutoff can fund a carried trade.
+  // Keep each movement linked to its original journal and transfer the partner total too.
+  for (const trade of carriedTrades) {
+    const carried = trade.carried!;
+    const target = groupOf(carried.partnerId);
+    let needed = carried.amount;
+    for (const group of [target, groupOf(null)]) {
+      const matching = group.unresolved.filter(
+        (row) =>
+          row.accountId === carried.accountId &&
+          (row.date <= carried.cutoff || isOpening(row.entryId)),
+      );
+      const available = matching.reduce((sum, row) => sum + row.amount, 0n);
+      if (group === target && available < 0n) {
+        // A credit already assigned to the partner is part of the amount left to explain.
+        needed -= available;
+        for (const row of matching) row.amount = 0n;
+      }
+      if (available <= 0n) continue;
+      const applied = available < needed ? available : needed;
+      let left = applied;
+      for (const row of matching) {
+        if (row.amount <= 0n) continue;
+        const used = row.amount < left ? row.amount : left;
+        row.amount -= used;
+        left -= used;
+        if (!left) break;
+      }
+      needed -= applied;
+      if (group !== target) {
+        group.total -= applied;
+        target.total += applied;
+      }
+      if (!needed) break;
+    }
+    // An opening correction can leave less than the amount already carried.
+    if (needed > 0n)
+      target.unresolved.push({
+        id: trade.entryId,
+        entryId: trade.entryId,
+        href: trade.href,
+        accountId: carried.accountId,
+        partnerId: carried.partnerId,
+        date: carried.from,
+        description: trade.title,
+        amount: -needed,
+      });
+  }
   for (const row of groups.values()) {
+    row.unresolved = row.unresolved.filter((item) => item.amount !== 0n);
     row.unknown = row.total - row.buckets.reduce((sum, amount) => sum + amount, 0n);
     row.items.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.date.localeCompare(b.date));
   }
+  function hasAccountBalance(group: AgingPartner) {
+    const totals = new Map<string, Money>();
+    for (const row of group.unresolved)
+      totals.set(row.accountId, (totals.get(row.accountId) ?? 0n) + row.amount);
+    return [...totals.values()].some((value) => value !== 0n);
+  }
   const rows = [...groups.values()]
-    .filter((group) => group.total !== 0n || group.items.length > 0)
+    .filter(
+      (group) =>
+        group.total !== 0n ||
+        group.items.length > 0 ||
+        (carriedTrades.length > 0 && hasAccountBalance(group)),
+    )
     .sort((a, b) => (a.id === null ? 1 : b.id === null ? -1 : a.name.localeCompare(b.name, "ja")));
   return {
     rows,

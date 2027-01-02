@@ -162,7 +162,10 @@ export async function prepareExternalDocumentNumber(
     }));
   const postedEntry = { status: "posted", id: { notIn: splitEntryIds } } as const;
   const postedLink = {
-    OR: [{ journalEntry: postedEntry }, { walletTransaction: { journalEntry: postedEntry } }],
+    OR: [
+      { journalEntry: postedEntry },
+      { walletTransaction: { cancelledAt: null, journalEntry: postedEntry } },
+    ],
   };
   const legacy = duplicate
     ? null

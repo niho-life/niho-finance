@@ -1,4 +1,4 @@
-import { assertSequence, LedgerValidationError } from "@niho-finance/ledger";
+import { assertSequence, LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import type { FiscalYear, PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
@@ -13,6 +13,7 @@ import {
   loadEntryFormOptions,
   loadEntryHistory,
   loadStoredEntry,
+  postJournalEntry,
   postSimpleEntry,
   postVoucherEntry,
   previewVoucherCopyTax,
@@ -21,6 +22,7 @@ import {
   type StoredJournalEntry,
   type VoucherEntryFormInput,
   type VoucherLineFormInput,
+  saveEntryTemplate,
 } from "../src";
 import { postJournalEntryInTransaction } from "../src/journal";
 import { hasTestDatabase } from "./support/database";
@@ -854,6 +856,27 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
           80n,
           1100n,
         ]);
+        const templateId = await saveEntryTemplate(
+          tx,
+          source.id,
+          { name: "架空の経過措置", amounts: [true, true, true] },
+          { actor },
+        );
+        const posted = async (entryDate: CalendarDate, amounts: string[]) =>
+          (
+            await postVoucherEntry(
+              tx,
+              voucher({
+                entryDate,
+                lines: source.lines.map((line, index) => ({ ...line, amount: amounts[index]! })),
+              }),
+              { actor, templateId },
+            )
+          ).lines.map((row) => row.taxAmount);
+        // The saved tax (100, not 1,020 × 10%) goes with the saved amounts and the same rates only.
+        expect(await posted(source.entryDate, ["1020", "80", "1100"])).toEqual([100n, 0n, 0n]);
+        expect(await posted(source.entryDate, ["2040", "160", "2200"])).toEqual([204n, 0n, 0n]);
+        expect(await posted(date, ["1020", "80", "1100"])).toEqual([102n, 0n, 0n]);
         throw rollback;
       }),
     ).rejects.toBe(rollback);
@@ -938,6 +961,95 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
         throw rollback;
       }),
     ).rejects.toBe(rollback);
+  });
+
+  it("税区分の一括訂正で税込・税抜を再計算し、変更対象なしと税額の復元不能を除く", async () => {
+    const inclusive = await postSimpleEntry(prisma, expense(), { actor });
+    const exclusive = await postSimpleEntry(prisma, expense({ entryDate: "2042-05-18" }), {
+      actor,
+    });
+    const manual = await postVoucherEntry(prisma, voucher({ entryDate: "2042-05-19" }), { actor });
+    const unaffected = await postVoucherEntry(
+      prisma,
+      voucher({ lines: [debitLine({ taxCategoryCode: "na" }), creditLine()] }),
+      { actor },
+    );
+    const input = {
+      ids: [inclusive.id, exclusive.id, manual.id, unaffected.id],
+      change: { kind: "tax", from: "purchase_10", to: "purchase_8r" },
+      reason: "軽減税率",
+    };
+    const preview = await previewBulkCorrection(prisma, input);
+    expect(preview.count).toBe(2);
+    expect(preview.excluded).toEqual(
+      expect.arrayContaining([
+        { reason: "変更対象なし", count: 1 },
+        { reason: "消費税の内訳は、個別に確認して訂正してください", count: 1 },
+      ]),
+    );
+    const results = await correctJournalEntries(prisma, input, { actor, expected: preview });
+    const lines = (id: string) => results.find((row) => row.voided.id === id)!.replacement.lines;
+    expect(lines(inclusive.id)).toContainEqual(
+      expect.objectContaining({ amount: 1100n, taxAmount: 81n, taxCategoryCode: "purchase_8r" }),
+    );
+    expect(lines(exclusive.id)).toContainEqual(
+      expect.objectContaining({ amount: 1019n, taxAmount: 81n, taxCategoryCode: "purchase_8r" }),
+    );
+    expect(lines(exclusive.id)).toContainEqual(
+      expect.objectContaining({ amount: 81n, accountId: refs.account("1400") }),
+    );
+    expect(
+      await prisma.journalEntry.count({
+        where: { id: { in: [manual.id, unaffected.id] }, status: "posted" },
+      }),
+    ).toBe(2);
+  });
+
+  it("取引先の一括訂正で税額を維持する", async () => {
+    const source = await postJournalEntry(
+      prisma,
+      {
+        entryDate: "2041-05-10",
+        kind: "normal",
+        sourceKind: "manual",
+        description: "手動税額",
+        lines: [
+          {
+            side: "debit",
+            accountId: refs.account("5330"),
+            segmentId: refs.segment("corporate"),
+            amount: 1100n,
+            taxAmount: 99n,
+            taxCategoryCode: "purchase_10",
+          },
+          {
+            side: "credit",
+            accountId: refs.account("2110"),
+            amount: 1100n,
+            taxAmount: 0n,
+            taxCategoryCode: "na",
+          },
+        ],
+      },
+      { actor },
+    );
+    const [result] = await correctJournalEntries(
+      prisma,
+      { ids: [source.id], change: { kind: "partner", to: partnerId }, reason: "取引先の訂正" },
+      { actor },
+    );
+    expect(result!.replacement.lines.map((line) => line.partnerId)).toEqual([partnerId, partnerId]);
+    expect(result!.replacement.lines.map((line) => line.taxAmount)).toEqual([99n, 0n]);
+    const [updated] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [result!.replacement.id],
+        change: { kind: "tax", from: "purchase_10", to: "purchase_8r" },
+        reason: "税区分の訂正",
+      },
+      { actor },
+    );
+    expect(updated!.replacement.lines.map((line) => line.taxAmount)).toEqual([81n, 0n]);
   });
 
   it("一括訂正 preserves amounts and links each original, reversal and replacement", async () => {
@@ -1038,6 +1150,84 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
     }
   });
 
+  it.each(["2041-05-18", "2042-05-18"])(
+    "一括訂正は科目に合う行だけを対象外から変更する（%s）",
+    async (entryDate) => {
+      const exclusive = entryDate.startsWith("2042");
+      const post = (lines: VoucherLineFormInput[]) =>
+        postVoucherEntry(prisma, voucher({ entryDate, lines }), { actor });
+      const cost = debitLine({ amount: "1100", taxCategoryCode: "na" });
+      const payable = creditLine({ amount: "1100" });
+      const revenue = creditLine({
+        accountId: refs.account("4010"),
+        amount: "1100",
+        segmentId: refs.segment("kamakura"),
+      });
+      const sale = await post([
+        debitLine({
+          amount: "1100",
+          accountId: refs.account("1200"),
+          segmentId: "",
+          taxCategoryCode: "na",
+        }),
+        revenue,
+      ]);
+      const unpaid = await post([cost, payable]);
+      const paid = await postSimpleEntry(
+        prisma,
+        expense({
+          entryDate,
+          taxCategoryCode: "na",
+          counterpart: `wallet:${wallet("架空銀行 普通")}`,
+        }),
+        { actor },
+      );
+      const asset = await post([{ ...cost, accountId: refs.account("1510") }, payable]);
+      const mixed = await post([cost, revenue]);
+      const ids = [sale, unpaid, paid, asset, mixed].map(({ id }) => id);
+      const input = (to: string) => ({
+        ids,
+        change: { kind: "tax", from: "na", to },
+        reason: "税区分を訂正",
+      });
+      const purchases = await previewBulkCorrection(prisma, input("purchase_10"));
+      expect(purchases).toMatchObject({
+        count: 4,
+        excluded: [{ reason: "変更対象なし", count: 1 }],
+      });
+      const sales = await previewBulkCorrection(prisma, input("sales_10"));
+      expect(sales).toMatchObject({ count: 2, excluded: [{ reason: "変更対象なし", count: 3 }] });
+      const corrected = await correctJournalEntries(prisma, input("purchase_10"), {
+        actor,
+        expected: purchases,
+      });
+      expect((await getJournalEntryDetail(prisma, sale.id))?.status).toBe("posted");
+      for (const [original, code, other] of [
+        [unpaid, "5330", "2110"],
+        [paid, "5320", "1100"],
+        [asset, "1510", "2110"],
+        [mixed, "5330", "4010"],
+      ] as const) {
+        const replacement = corrected.find(({ voided }) => voided.id === original.id)!.replacement;
+        expect(await linesOf(replacement.id)).toEqual([
+          ["debit", code, exclusive ? 1000n : 1100n, "purchase_10", 100n],
+          ["credit", other, 1100n, "na", 0n],
+          ...(exclusive ? [["debit", "1400", 100n, "na", 0n]] : []),
+        ]);
+      }
+      const [sold] = await correctJournalEntries(
+        prisma,
+        { ...input("sales_10"), ids: [sale.id] },
+        { actor },
+      );
+      expect(await linesOf(sold!.replacement.id)).toEqual([
+        ["debit", "1200", 1100n, "na", 0n],
+        ["credit", "4010", exclusive ? 1000n : 1100n, "sales_10", 100n],
+        ...(exclusive ? [["credit", "2310", 100n, "na", 0n]] : []),
+      ]);
+    },
+  );
+
   it("一括訂正 recalculates separate tax lines while preserving the tax-inclusive amount", async () => {
     const source = await postSimpleEntry(
       prisma,
@@ -1125,6 +1315,20 @@ describe.skipIf(!hasTestDatabase)("transactions (取引)", () => {
       },
       { actor },
     );
+    const [transition] = await correctJournalEntries(
+      prisma,
+      {
+        ids: [result!.replacement.id],
+        change: { kind: "tax", from: "purchase_10", to: "purchase_10_ni" },
+        reason: "経過措置",
+      },
+      { actor },
+    );
+    expect(await linesOf(transition!.replacement.id)).toEqual([
+      ["debit", "5330", 1030n, "purchase_10_ni", 100n],
+      ["debit", "1400", 70n, "na", 0n],
+      ["credit", "2100", 1100n, "na", 0n],
+    ]);
     expect(await linesOf(result!.replacement.id)).toEqual([
       ["debit", "5330", 1000n, "purchase_10", 100n],
       ["debit", "1400", 100n, "na", 0n],

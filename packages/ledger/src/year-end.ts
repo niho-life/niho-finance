@@ -1,4 +1,4 @@
-import type { CalendarDate } from "./date";
+import { addDays, type CalendarDate } from "./date";
 import type { DepreciationMethod } from "./depreciation";
 import { LedgerInvariantError, LedgerValidationError } from "./errors";
 import { formatYen, type Money } from "./money";
@@ -55,6 +55,9 @@ export const TAXES_AND_DUES_CODE = "5440";
 
 export const YEAR_END_SOURCE_PURPOSES = [
   "deferred",
+  "inventory",
+  "prepaid",
+  "prepaid_transfer",
   "accrual",
   "consumption_tax",
   "corporate_tax",
@@ -136,6 +139,66 @@ function requirePositive(amount: Money, field = "amount"): void {
 }
 
 // ---------------------------------------------------------------------------
+// 棚卸 (§6.1)
+// ---------------------------------------------------------------------------
+
+export function isMonthlyInventorySource(sourceId: string | null) {
+  const source = parseYearEndSourceId(sourceId);
+  return source?.purpose === "inventory" && source.detail !== null;
+}
+
+export function monthlyInventorySourceId(fiscalYearId: string, month: string, reversal: boolean) {
+  return yearEndSourceId("inventory", fiscalYearId, month + (reversal ? ":reverse" : ":end"));
+}
+
+export function buildInventoryEntries(input: {
+  date: CalendarDate;
+  fiscalYearId: string;
+  segmentId: string;
+  goodsId: string;
+  openingAccountId: string;
+  endingAccountId: string;
+  opening: Money;
+  ending: Money;
+  memo: string;
+  monthly?: boolean;
+}): JournalEntryInput[] {
+  const entries: JournalEntryInput[] = [];
+  const memo = input.memo.trim();
+  const add = (label: string, debit: string, credit: string, amount: Money) => {
+    if (amount === 0n) return;
+    requirePositive(amount);
+    entries.push({
+      entryDate: input.date,
+      description: memo ? `${label}（${memo}）` : label,
+      kind: input.monthly ? "normal" : "adjusting",
+      sourceKind: "year_end",
+      sourceId: input.monthly
+        ? monthlyInventorySourceId(input.fiscalYearId, input.date.slice(0, 7), false)
+        : yearEndSourceId("inventory", input.fiscalYearId),
+      lines: [
+        naLine("debit", debit, amount, input.segmentId),
+        naLine("credit", credit, amount, input.segmentId),
+      ],
+    });
+  };
+  add("期首商品棚卸高", input.openingAccountId, input.goodsId, input.opening);
+  add("期末商品棚卸高", input.goodsId, input.endingAccountId, input.ending);
+  if (!input.monthly) return entries;
+  const reverse = entries.map((entry): JournalEntryInput => ({
+    ...entry,
+    entryDate: addDays(input.date, 1),
+    sourceId: monthlyInventorySourceId(input.fiscalYearId, input.date.slice(0, 7), true),
+    description: `振り戻し ${entry.description}`,
+    lines: entry.lines.map((line) => ({
+      ...line,
+      side: line.side === "debit" ? "credit" : "debit",
+    })),
+  }));
+  return [...entries, ...reverse];
+}
+
+// ---------------------------------------------------------------------------
 // 減価償却・繰延資産 (§4.3, §6)
 // ---------------------------------------------------------------------------
 
@@ -147,6 +210,7 @@ export function buildDepreciationEntry(input: {
   date: CalendarDate;
   assetId: string;
   assetName: string;
+  monthly?: boolean;
   amount: Money;
   expenseAccountId: string;
   /** 減価償却累計額 for 定額・定率, the asset's account for 即時・一括. */
@@ -156,8 +220,8 @@ export function buildDepreciationEntry(input: {
   requirePositive(input.amount);
   return {
     entryDate: input.date,
-    description: `減価償却費 ${input.assetName}`,
-    kind: "adjusting",
+    description: `減価償却費 ${input.assetName}${input.monthly ? ` ${Number(input.date.slice(5, 7))}月分` : ""}`,
+    kind: input.monthly ? "normal" : "adjusting",
     sourceKind: "fixed_asset",
     sourceId: input.assetId,
     lines: [
@@ -388,6 +452,7 @@ export interface DisposalEntryInput {
   cost: Money;
   /** The asset's depreciation posted so far (台帳の償却の実績). */
   accumulated: Money;
+  direct?: boolean;
   /**
    * The balance of the asset's account. The disposal never credits more than this (a guard against
    * removing an asset whose acquisition entry was voided).
@@ -428,9 +493,11 @@ export function buildDisposalEntry(input: DisposalEntryInput): {
   }
   if (proceeds < 0n) throw new RangeError("buildDisposalEntry: the proceeds must not be negative");
 
-  const indirect = method === "straight_line" || method === "declining_balance";
+  const indirect =
+    (method === "straight_line" || method === "declining_balance" || method === "manual_annual") &&
+    !input.direct;
   const bookValue = method === "lump_sum_3y" ? 0n : cost - accumulated;
-  const assetCredit = indirect ? cost : method === "immediate" ? bookValue : 0n;
+  const assetCredit = indirect ? cost : method === "lump_sum_3y" ? 0n : bookValue;
   if (assetCredit > input.assetAccountBalance) {
     throw new RangeError(
       `buildDisposalEntry: the asset account holds ${formatYen(input.assetAccountBalance)}, less than ${formatYen(assetCredit)} to remove`,

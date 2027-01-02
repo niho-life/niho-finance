@@ -1,69 +1,64 @@
-import { FilingShareholdersForm } from "../../closing/_filing/filing-form";
-import { WORKERS_COMPENSATION_INDUSTRIES } from "@niho-finance/payroll";
-import { LaborInsuranceForm } from "./labor-insurance-form";
-import {
-  getCompany,
-  getLaborInsuranceSettings,
-  listFiscalYears,
-  loadFilingShareholders,
-} from "@niho-finance/db";
-import type { Metadata } from "next";
+import { features } from "@/features";
+import { getCompany } from "@niho-finance/db";
+import { currentUser } from "@/lib/authz";
+import { loadBranding } from "@/lib/branding";
+import { BrandingForm } from "./branding-form";
+import { CompanyDetails } from "./company-details";
 import { CompanyForm } from "@/components/settings/company-form";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { SettingsNavigation } from "@/components/settings/settings-form";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { toCompanyFormValues } from "@/lib/form-values";
-import { FirstMonthGuideSetting } from "@/app/(app)/_components/first-month-guide-setting";
-import { saveCompanyAction } from "../actions";
-import { ElectronicBooksNoticeForm } from "./electronic-books-notice-form";
-import { InvoiceBuildingNameForm } from "./invoice-building-name-form";
-
-export const metadata: Metadata = { title: "事業所" };
-
-/** 設定 › 事業所: company details and the line printed beneath the issuer's address (10 §4.1). */
+import { saveCompanyAction } from "../features/actions";
+export const metadata = { title: "会社情報" };
 export default async function CompanySettingsPage() {
-  const prisma = await db();
-  const company = await getCompany(prisma);
-  const [fiscalYears, labor] = await Promise.all([
-    listFiscalYears(prisma),
-    getLaborInsuranceSettings(prisma),
-  ]);
+  const [company, user] = await Promise.all([getCompany(await db()), currentUser()]);
+  const { invoicing } = await loadCompanyFeatures();
+  const branding =
+    user.state !== "unregistered" && user.role === "owner" && company ? await loadBranding() : null;
+  const display = branding && <BrandingForm initial={branding} />;
+  const Settings = features.find((feature) => feature.CompanySettings)?.CompanySettings;
+  const version = (
+    <p className="mt-4 text-sm text-muted">バージョン {process.env.NIHO_FINANCE_VERSION}</p>
+  );
+  if (Settings)
+    return (
+      <SettingsNavigation>
+        <Settings />
+        {display}
+        {version}
+      </SettingsNavigation>
+    );
+  if (user.state === "unregistered" || user.role !== "owner")
+    return (
+      <>
+        <PageHeader title="会社情報" back={{ href: "/settings", label: "設定" }} />
+        <section className="rounded-card border border-border bg-surface px-5 py-5">
+          <CompanyDetails company={company} />
+        </section>
+        {version}
+      </>
+    );
   const initial = toCompanyFormValues(company);
-  const shareholders = await loadFilingShareholders(prisma);
   return (
-    <>
-      <PageHeader title="事業所" back={{ href: "/settings", label: "設定" }} />
+    <SettingsNavigation>
+      <PageHeader title="会社情報" back={{ href: "/settings", label: "設定" }} />
       <section className="rounded-card border border-border bg-surface px-5 py-5">
-        {/* Remounted with the saved values after a save (normalized numbers show as stored). */}
         <CompanyForm
-          key={JSON.stringify(initial)}
           action={saveCompanyAction}
           initial={initial}
-          locked={fiscalYears.length > 0}
+          buildingName={invoicing ? (company?.invoiceBuildingName ?? "") : undefined}
+          books={false}
+          accounting={false}
+          locked={false}
+          allowFoundingEdit={false}
           submitLabel="保存"
           showRegisteredOn
-          savedMessage="事業所を保存しました"
+          savedMessage="会社情報を保存しました"
         />
-        <div className="mt-5 border-t border-border pt-5">
-          <InvoiceBuildingNameForm
-            key={company?.invoiceBuildingName}
-            initial={company?.invoiceBuildingName ?? null}
-          />
-        </div>
+        {display}
       </section>
-      {company ? (
-        <ElectronicBooksNoticeForm
-          key={`${company.electronicBooksNoticeFiledOn}-${company.electronicBooksNoticeOptedOut}`}
-          filedOn={company.electronicBooksNoticeFiledOn}
-          optedOut={company.electronicBooksNoticeOptedOut}
-        />
-      ) : null}
-      <FilingShareholdersForm shareholders={shareholders} />
-      {labor ? (
-        <section className="mt-5 border-t border-border py-5">
-          <LaborInsuranceForm initial={labor} industries={WORKERS_COMPENSATION_INDUSTRIES} />
-        </section>
-      ) : null}
-      <FirstMonthGuideSetting />
-    </>
+      {version}
+    </SettingsNavigation>
   );
 }

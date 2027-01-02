@@ -105,8 +105,10 @@ export function CashbookView({
   const report = wallet ? buildCashbook(source, period, wallet) : null;
   const kept = { view: "cash", wallet: wallet?.id ?? null };
   const href = reportHref("ledger", period, kept);
-  const openLabel = period.preset === "month" ? "前月繰越" : "開始残高";
-  const closeLabel = period.preset === "month" ? "次月繰越" : "終了残高";
+  const openLabel =
+    period.preset === "month" || period.preset === "last-month" ? "前月繰越" : "開始残高";
+  const closeLabel =
+    period.preset === "month" || period.preset === "last-month" ? "次月繰越" : "終了残高";
   return (
     <ReportsFrame
       tab="ledger"
@@ -147,7 +149,7 @@ export function CashbookView({
             </div>
             {!report.rows.length ? (
               <p className="px-4 py-3 text-sm text-muted">
-                {period.preset === "month"
+                {period.preset === "month" || period.preset === "last-month"
                   ? "この月の入出金はありません"
                   : "この期間の入出金はありません"}
               </p>
@@ -174,7 +176,10 @@ export function CashbookView({
                       <tr key={`${row.entryId}:${row.lineNo}`} className="border-t border-border">
                         <td className="px-3 py-2">{formatDate(row.entryDate)}</td>
                         <td>
-                          <Link className="underline" href={entryHref(row.entryId, href)}>
+                          <Link
+                            className="hit-target inline-block underline"
+                            href={entryHref(row.entryId, href)}
+                          >
                             {row.description}
                           </Link>
                         </td>
@@ -192,7 +197,7 @@ export function CashbookView({
                         <td className="px-3">
                           {row.evidence === "なし" ? (
                             <Link
-                              className="text-warn underline"
+                              className="hit-target inline-block text-warn underline"
                               href={entryHref(row.entryId, href)}
                             >
                               なし
@@ -227,7 +232,10 @@ export function CashbookView({
                         {row.counterpart}
                         {row.partnerName ? ` · ${row.partnerName}` : ""}
                       </p>
-                      <Link className="underline" href={entryHref(row.entryId, href)}>
+                      <Link
+                        className="hit-target inline-block underline"
+                        href={entryHref(row.entryId, href)}
+                      >
                         {row.evidence === "なし"
                           ? "証憑なし・取引を開く"
                           : `証憑 ${row.evidence}・取引を開く`}
@@ -329,7 +337,7 @@ export function SubsidiaryLedgerView({
                     <th className="px-3 py-2 text-left font-normal">
                       <Link
                         href={reportHref("ledger", period, { account, ...extra })}
-                        className="underline"
+                        className="hit-target inline-block underline"
                       >
                         {row.name}
                       </Link>

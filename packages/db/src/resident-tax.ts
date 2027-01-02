@@ -1,4 +1,4 @@
-import { parseCsvTable, decodeCsvBytes } from "@niho-finance/importers";
+import { parseCsvTable, decodeCsvBytes } from "@niho-finance/ledger";
 import type { Money } from "@niho-finance/ledger";
 import {
   residentTaxMonthly,
@@ -7,6 +7,7 @@ import {
   yearMonthOf,
   type YearMonth,
 } from "@niho-finance/payroll";
+import { feePayeeHeadcount } from "./payable-withholding";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
@@ -14,8 +15,8 @@ import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
 import { loadRuns } from "./payroll";
-import { getPayrollSettings } from "./payroll-settings";
-import { idField, nonNegativeYen, requiredText } from "./schemas";
+import { getPayrollSettings } from "./payroll-settings-read";
+import { idField, nonNegativeYen, requiredText } from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 const yearField = z.number().int().min(1900).max(9998);
@@ -128,7 +129,10 @@ export async function importResidentTaxNotices(
   }
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employees = await tx.employee.findMany({ select: { id: true, name: true } });
+    const employees = await tx.employee.findMany({
+      where: { payrollReady: true },
+      select: { id: true, name: true },
+    });
     const imports = rows.map(([name, municipality, annual, ...amounts], i) => {
       const matches = employees.filter(
         (employee) => employee.name.normalize("NFKC").trim() === name?.normalize("NFKC").trim(),
@@ -209,7 +213,8 @@ export async function loadResidentTaxYear(db: Db, year: number) {
     db.residentTaxYear.findMany({ where: { year } }),
     db.residentTaxMunicipality.findMany(),
     db.employee.findMany({
-      select: { id: true, name: true, isActive: true, leftOn: true, hiredOn: true },
+      where: { payrollReady: true },
+      select: { id: true, name: true, isActive: true },
       orderBy: { name: "asc" },
     }),
     loadRuns(db),
@@ -254,13 +259,7 @@ export async function loadResidentTaxYear(db: Db, year: number) {
     }
     payments.set(slot.ruleKey, group);
   }
-  const today = todayInJapan();
-  const headcount = employees.filter(
-    ({ isActive, leftOn, hiredOn }) =>
-      isActive &&
-      (!leftOn || fromDbDate(leftOn) >= today) &&
-      (!hiredOn || fromDbDate(hiredOn) <= today),
-  ).length;
+  const headcount = await feePayeeHeadcount(db, todayInJapan());
   return {
     special:
       headcount < 10 &&
@@ -306,6 +305,7 @@ export async function residentTaxActionItems(
   const [missing, june] = await Promise.all([
     db.employee.count({
       where: {
+        payrollReady: true,
         isActive: true,
         residentTax: { gt: 0n },
         residentTaxYears: { none: { year } },

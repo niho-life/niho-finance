@@ -59,6 +59,7 @@ export function buildBudgetComparison(
   source: ReportSource,
   period: ReportPeriod,
   budget: readonly FrozenBudgetLine[],
+  options: { payrollDetail?: boolean } = {},
 ) {
   const monthly = buildMonthlyTrend(source, { ...period, preset: "custom" });
   const accountActuals = new Map(
@@ -111,9 +112,34 @@ export function buildBudgetComparison(
     const costs = sum(operatingCosts, index);
     return cell(income.budget - costs.budget, income.actual - costs.actual);
   };
+  const personnel =
+    period.segmentId && !options.payrollDetail
+      ? rows.filter(
+          ({ account }) =>
+            account.planningRole === "officer_pay" ||
+            account.planningRole === "salary" ||
+            account.planningRole === "other_personnel",
+        )
+      : [];
+  const first = personnel[0];
+  const visible = first
+    ? rows.flatMap((row) =>
+        row === first
+          ? [
+              {
+                account: { ...first.account, name: "人件費", code: "", id: "personnel" },
+                values: monthly.columns.map((_, i) => sum(personnel, i)),
+                total: sum(personnel),
+              },
+            ]
+          : personnel.includes(row)
+            ? []
+            : [row],
+      )
+    : rows;
   return {
     columns: monthly.columns,
-    rows,
+    rows: visible,
     sales: { total: sum(sales), months: monthly.columns.map((_, i) => sum(sales, i)) },
     operating: { total: profit(), months: monthly.columns.map((_, i) => profit(i)) },
     hasBudget: selected.length > 0,

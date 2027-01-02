@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   getSetupProgress,
@@ -46,7 +47,7 @@ import {
 } from "@niho-finance/reports";
 import { redirect } from "next/navigation";
 import { createElement, type ReactElement } from "react";
-import { currentUser } from "@/lib/authz";
+
 import { actor } from "@/lib/actor";
 import { csvResponse, pdfResponse } from "@/lib/pdf/download";
 import { renderPdf } from "@/lib/pdf/render";
@@ -231,7 +232,12 @@ async function outputOf(
     }
     case "cashflow": {
       if (params.budget) {
-        const budget = buildBudgetComparison(source, period, await loadBudget());
+        const budget = buildBudgetComparison(
+          source,
+          period,
+          await loadBudget(),
+          await payrollVisibility(),
+        );
         if (!budget.hasBudget) return null;
         const monthly = params.budgetMonthly;
         return {
@@ -241,12 +247,15 @@ async function outputOf(
         };
       }
       if (params.cashPlan) {
-        const [plan, user] = await Promise.all([loadPlan(), currentUser()]);
-        const readOnly = user.state === "unregistered" || user.role === "viewer";
+        const [plan, visibility] = await Promise.all([loadPlan(), payrollVisibility()]);
+        const readOnly = !visibility.payrollDetail;
         return {
           name: `cash-plan-${params.cashPlanMode}`,
           csv: () => [
             ["資金計画", params.cashPlanMode === "cash" ? "資金" : "損益"],
+            ...(plan.insuranceSettingsMissing
+              ? [["給与と採用時の会社負担保険料は、給与の設定が済むまで含みません"]]
+              : []),
             ["項目（円）", ...plan.view.columns.map((month) => month.label)],
             ...cashPlanViewRows(plan.view, params.cashPlanMode, readOnly).map((row) => [
               row.label,
@@ -322,7 +331,7 @@ async function outputOf(
           ["日付", "摘要", "相手科目", "取引先", "入金", "出金", "残高", "証憑"],
           [
             slashDate(period.from),
-            period.preset === "month" ? "前月繰越" : "開始残高",
+            period.preset === "month" || period.preset === "last-month" ? "前月繰越" : "開始残高",
             "",
             "",
             "",
@@ -342,7 +351,7 @@ async function outputOf(
           ]),
           [
             slashDate(period.to),
-            period.preset === "month" ? "次月繰越" : "終了残高",
+            period.preset === "month" || period.preset === "last-month" ? "次月繰越" : "終了残高",
             "",
             "",
             "",
@@ -446,7 +455,9 @@ export async function exportReport(request: Request): Promise<Response> {
     return notFound("書き出す帳簿が見つかりません。会計帳簿の「CSV」「PDF」から書き出します。");
   }
 
+  const visibility = await payrollVisibility();
   const source = await loadReportSource(prisma, {
+    ...visibility,
     evidence: tab === "journal" || (tab === "ledger" && url.searchParams.get("view") === "cash"),
     evidenceCandidates: tab === "journal" && url.searchParams.get("review") === "missing",
   });
@@ -463,7 +474,7 @@ export async function exportReport(request: Request): Promise<Response> {
     () => loadWalletStatus(prisma, { through: period.to }),
     today,
     (start, days) => loadCashflowInputs(prisma, { start, days }),
-    () => loadCashPlan(prisma, today, source),
+    () => loadCashPlan(prisma, today, source, 12, visibility),
     () => loadFrozenBudget(prisma, period.fiscalYear.id),
     () => loadSegmentAllocation(prisma, period.fiscalYear.id),
   );

@@ -1,4 +1,5 @@
 "use client";
+import { NihoAppEnabled } from "@/lib/niho-app/visibility";
 
 import {
   ACCOUNT_KIND_LABELS,
@@ -7,7 +8,7 @@ import {
   type AccountKind,
   type RuleMode,
 } from "@niho-finance/ledger";
-import { useEffect, useId, useState, useTransition } from "react";
+import { useContext, useEffect, useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describedBy, FormField, Input, Select } from "@/components/ui/form";
@@ -43,6 +44,7 @@ const FIELD_PATHS: Readonly<Record<string, string>> = {
   amountMax: "match.amountMax",
   sign: "match.sign",
   mode: "action.mode",
+  splitTemplateId: "action.splitTemplateId",
   accountId: "action.accountId",
   taxCategoryCode: "action.taxCategoryCode",
   partnerId: "action.partnerId",
@@ -98,6 +100,7 @@ function payload(values: RuleFormValues) {
     },
     action: {
       mode: values.mode,
+      splitTemplateId: values.mode === "suggest" ? (values.splitTemplateId ?? "") : "",
       accountId: values.accountId,
       taxCategoryCode: values.taxCategoryCode,
       partnerId: values.partnerId,
@@ -159,6 +162,8 @@ export function RuleSheet({
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 
+  const showCategory =
+    useContext(NihoAppEnabled) || Boolean(rule?.values.nihoAppCategory || initial.nihoAppCategory);
   const accountSign = values.sign === "out" && values.nihoAppCategory ? "" : values.sign;
   const matchKey = JSON.stringify([
     values.walletId,
@@ -276,7 +281,8 @@ export function RuleSheet({
   }
 
   const formId = `${id}-form`;
-  const registers = values.mode === "register" || values.mode === "suggest";
+  const splitId = values.mode === "suggest" ? values.splitTemplateId : "";
+  const registers = values.mode === "register" || (values.mode === "suggest" && !splitId);
   const canAutoPost = values.mode !== "suggest";
   const count = totals?.count ?? null;
   const wallets = options.wallets.filter(
@@ -408,19 +414,21 @@ export function RuleSheet({
               {...control("counterpartyContains")}
             />
           </FormField>
-          <FormField
-            label="NIHO アプリの区分キー"
-            htmlFor={`${id}-nihoAppCategory`}
-            error={fieldError("nihoAppCategory")}
-          >
-            <Input
-              id={`${id}-nihoAppCategory`}
-              value={values.nihoAppCategory ?? ""}
-              maxLength={128}
-              onChange={(event) => set("nihoAppCategory", event.currentTarget.value)}
-              {...control("nihoAppCategory")}
-            />
-          </FormField>
+          {showCategory && (
+            <FormField
+              label="NIHO アプリの区分キー"
+              htmlFor={`${id}-nihoAppCategory`}
+              error={fieldError("nihoAppCategory")}
+            >
+              <Input
+                id={`${id}-nihoAppCategory`}
+                value={values.nihoAppCategory ?? ""}
+                maxLength={128}
+                onChange={(event) => set("nihoAppCategory", event.currentTarget.value)}
+                {...control("nihoAppCategory")}
+              />
+            </FormField>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <FormField
               label="金額の下限（円）"
@@ -478,7 +486,14 @@ export function RuleSheet({
                   name={`${id}-mode`}
                   value={mode}
                   checked={values.mode === mode}
-                  onChange={() => set("mode", mode)}
+                  onChange={() => {
+                    setValues((current) => ({
+                      ...current,
+                      mode,
+                      splitTemplateId: mode === "suggest" ? current.splitTemplateId : "",
+                    }));
+                    setError(null);
+                  }}
                   className="size-3.5 accent-[var(--primary)]"
                 />
                 {RULE_MODE_LABELS[mode]}
@@ -496,6 +511,44 @@ export function RuleSheet({
             <p role="alert" className="text-[12px] font-bold text-danger">
               {fieldError("mode")}
             </p>
+          ) : null}
+          {values.mode === "suggest" && (options.entryTemplates?.length || splitId) ? (
+            <FormField
+              label="分割のテンプレート"
+              htmlFor={`${id}-split`}
+              error={fieldError("splitTemplateId")}
+            >
+              <Select
+                id={`${id}-split`}
+                value={splitId ?? ""}
+                onChange={(event) => {
+                  const splitTemplateId = event.currentTarget.value;
+                  setValues((current) => ({
+                    ...current,
+                    splitTemplateId,
+                    accountId: "",
+                    partnerId: "",
+                    segmentId: "",
+                    taxCategoryCode: "",
+                    descriptionTemplate: "",
+                    transferToWalletId: "",
+                    ignoredReason: "",
+                  }));
+                  setTaxTouched(false);
+                  setError(null);
+                }}
+              >
+                <option value="">科目等を指定</option>
+                {splitId && !options.entryTemplates?.some((item) => item.id === splitId) && (
+                  <option value={splitId}>テンプレートが使えません</option>
+                )}
+                {options.entryTemplates?.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
           ) : null}
           {registers ? (
             <>

@@ -1,9 +1,16 @@
 import type { Money } from "@niho-finance/ledger";
 import type { CsvFormat, ParsedStatement, RowFailure, WalletTransactionDraft } from "../../types";
-import { cellAt, findHeaderRow, headerKey, missingHeaderFailures, readAmountCell } from "../cells";
+import {
+  statementEnd,
+  cellAt,
+  findHeaderRow,
+  headerKey,
+  missingHeaderFailures,
+  readAmountCell,
+} from "../cells";
 import { normalizeText, parseStatementDate } from "../fields";
 import { csvDraft, rowFailure } from "../rows";
-import { isBlankRow } from "../table";
+import { isBlankRow } from "@niho-finance/ledger";
 
 /** ドコモ SMTB ネット銀行（旧 住信 SBI ネット銀行）: one row per transaction (12-imports §3.1). */
 
@@ -42,14 +49,20 @@ function readAmounts(cells: readonly string[]): Amount {
   };
 }
 
+export function docomoHeaderIndex(table: string[][]): number {
+  return findHeaderRow(table, isHeader);
+}
+
 function parse(table: string[][]): ParsedStatement {
   const rows: WalletTransactionDraft[] = [];
   const failures: RowFailure[] = [];
-  const headerIndex = findHeaderRow(table, isHeader);
+  const headerIndex = docomoHeaderIndex(table);
   if (headerIndex < 0) {
     failures.push(...missingHeaderFailures(table, HEADER));
   } else {
+    const end = statementEnd(table, headerIndex + 1, [COLUMNS.date]);
     for (const [index, cells] of table.entries()) {
+      if (index >= end) break;
       const rowNumber = index + 1;
       if (index <= headerIndex || isBlankRow(cells)) continue;
       if (cells.length < REQUIRED_LENGTH) {
@@ -97,6 +110,6 @@ export const docomoSmtb: CsvFormat = {
   key: "docomo_smtb",
   label: "ドコモ SMTB ネット銀行（旧 住信 SBI ネット銀行）",
   walletKinds: ["bank"],
-  detect: (table) => findHeaderRow(table, isHeader) >= 0,
+  detect: (table) => docomoHeaderIndex(table) >= 0,
   parse: (table) => parse(table),
 };

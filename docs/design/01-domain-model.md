@@ -6,6 +6,8 @@
 erDiagram
   Company ||--o{ FiscalYear : has
   FiscalYear ||--o{ JournalEntry : contains
+  FiscalYear ||--o{ JournalImport : contains
+  JournalImport ||--|{ JournalImportItem : contains
   JournalEntry ||--|{ JournalLine : has
   JournalLine }o--|| Account : posts_to
   JournalLine }o--o| SubAccount : detail
@@ -76,11 +78,11 @@ erDiagram
 
 | 項目 | 型 | 備考 |
 | --- | --- | --- |
-| code | string | 例: `sales_10`, `sales_8r`, `sales_exempt`, `sales_out`, `purchase_10`, `purchase_8r`, `purchase_10_ni`（インボイスなし。控除割合は日付で決まる）, `purchase_exempt`, `purchase_out`, `na`（対象外） |
+| code | string | 例: `sales_10`, `sales_8r`, `sales_1r`, `sales_exempt`, `sales_out`, `purchase_10`, `purchase_8r`, `purchase_1r`, `purchase_10_ni`（インボイスなし。控除割合は日付で決まる）, `purchase_exempt`, `purchase_out`, `na`（対象外） |
 | direction | `sales` / `purchase` / `none` | |
 | kind | `taxable` / `exempt` / `out_of_scope` / `export` / `na` | 課税 / 非課税 / 不課税 / 輸出免税 / 対象外 |
 
-税率と控除割合は `TaxRateRule`（taxCategoryCode・effectiveFrom / effectiveTo・ratePercent・deductiblePercent・enabled）に持つ。インボイスなしの仕入は経過措置で 80%（〜2026-09-30）→ 70%（2026-10-01〜2028-09-30）→ 50%（〜2030-09-30）→ 30%（〜2031-09-30）→ 0%。期間が重なる行は開始が遅いものを優先する（飲食料品 1% は `enabled: false` の行として置き、成立したら有効にする）。
+税率と控除割合は `TaxRateRule`（taxCategoryCode・effectiveFrom / effectiveTo・ratePercent・deductiblePercent・enabled）に持つ。インボイスなしの仕入は経過措置で 80%（〜2026-09-30）→ 70%（2026-10-01〜2028-09-30）→ 50%（〜2030-09-30）→ 30%（〜2031-09-30）→ 0%。期間が重なる行は開始が遅いものを優先する。飲食料品 1% は 8%（軽減）と同じ日に並ぶため、税率の行ではなく別の税区分にする（[02 §3](02-accounting-rules.md)）。
 
 ### Segment（セグメント）
 
@@ -153,6 +155,11 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 
 ## 3. 台帳
 
+### JournalImport（仕訳の引き継ぎ）
+
+最初の期に切替日、形式、経理方式、ファイル名と SHA-256、対応表、照合結果（円は十進文字列）、差額の理由、件数、登録・取消の担当者と日時、取消理由を保存する。登録中（registered）の期とファイルはそれぞれ一意。取消（voided）後も履歴を残す。
+JournalImportItem は元の行範囲、伝票番号、指紋、出現順を保持する。同じ引き継ぎ内で先頭行と指紋・出現順の組はそれぞれ一意。仕訳の sourceKind は import、sourceId は明細の ID。反対仕訳を除き一意とする。両表とも会社別のバックアップに含める。
+
 ### JournalEntry（仕訳）
 
 | 項目 | 型 | 備考 |
@@ -173,7 +180,7 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 - 行の借方合計 = 貸方合計。行は 2 本以上。各行の金額は正。
 - `posted` になった仕訳は行を書き換えない。DB のトリガーでも `posted` 行の UPDATE / DELETE を禁止し、貸借一致は deferred constraint で commit 時に検証する。訂正は `voidEntry(reason)` が反対仕訳（`kind=reversal`）を同日付で作り、必要なら新しい仕訳を作って `replacedById` で結ぶ。締めた期間の仕訳を訂正するときは反対仕訳と新仕訳を開いている最初の日付で作る。
 - `entryDate` が `FiscalYear.lockedThrough` 以前なら登録・取消とも拒否。`status=closed` の期は決算整理も不可。
-- 行は仕訳ヘッダと同じトランザクションで、ヘッダの INSERT の直後にだけ追加できる（DB トリガー）。登録済みの仕訳に後から行を足すことはできない。一括取込も「ヘッダ → その行」の順で書く。
+- 行は仕訳ヘッダと同じトランザクションで、直前のヘッダ INSERT で作った仕訳にだけ追加できる（DB トリガー）。登録済みの仕訳に後から行を足すことはできない。一括取込も「ヘッダ → その行」の順で書く。
 - 連番 `no` は `FiscalYear.nextEntryNo` を行ロックの下で `UPDATE ... RETURNING` して採る。DB が保証するのは一意だけで、欠番のなさはリポジトリ層（`postJournalEntry`）を通すことで守る。
 - 連番 `no` は登録時に採番し、取消しても欠番にしない（取消は別の仕訳として連番を消費する）。
 
@@ -243,10 +250,17 @@ Stripe の口座は `StripeAccountLink`（stripeAccountId、Secret Manager 上�
 | --- | --- | --- |
 | name, accountId（建物附属設備 / 工具器具備品 / ソフトウェア など） | | |
 | acquisitionDate, cost | | 取得日・取得価額 |
-| method | `straight_line` / `declining_balance` / `immediate` / `lump_sum_3y` | 定額 / 定率 / 即時償却（10 万円未満、または中小企業者の特例: 2026-04-01 以後は 40 万円未満） / 一括償却（3 年）。特例は年 300 万円（月割）の累計と青色申告の有無を検査し、償却資産税の対象フラグを持つ |
+| method | `straight_line` / `declining_balance` / `immediate` / `lump_sum_3y` / `manual_annual` | 定額 / 定率 / 即時償却（10 万円未満、または中小企業者の特例: 2026-04-01 以後は 40 万円未満） / 一括償却（3 年）。特例は年 300 万円（月割）の累計と青色申告の有無を検査し、償却資産税の対象フラグを持つ |
 | usefulLifeYears, residualRule | | 耐用年数、備忘価額 1 円 |
+| carriedAccumulated, carriedRevisedBase | bigint? | 最初の期より前の償却累計額、改定取得価額 |
+| monthsBefore | int? | 一括償却の経過月数の補正 |
+| annualAmount | bigint? | 年額を入力する方法の年額 |
 | schedule | json | 期ごとの償却額。決算整理仕訳の生成元 |
 | disposedAt, disposalEntryId | | 除却・売却 |
+
+### CarriedDeferredAsset
+
+科目ごとに 1 件。accountId（主キー）、paidOn（支出日）、cost（元の額）、amortized（期首までの償却額）。差額は開始残高と一致する。
 
 ## 7. 予定と暦
 
@@ -278,6 +292,18 @@ v1 は 1 ユーザー（IAP で認証した Google アカウントのメール�
 ### ExpenseClaim / ExpensePayment（立替精算、v3）
 
 社員・業務委託の立替（1 件 = 1 枚の領収書）と、その支払（1 人分を 1 つの仕訳で）。提出で 費用 / 未払金〔立替精算〕、支払で 未払金〔立替精算〕 / 口座 を登録する（`sourceKind = expense`）。状態は 未払 → 支払済み、未払は取消できる。[23 §5](23-users-and-expenses.md)。
+
+### Integration / IntegrationKey（連携先とキー）
+
+API を呼ぶ自社の他のシステム。名前・権限の一覧（`partners:write` など）・有効か。キーは連携先ごとに有効な物が 2 本までで、全文は保存せず、SHA-256・先頭の 8 文字・最後に使った日時・失効日時を持つ。行は消さず、停止と失効で使えなくする。監査ログの操作者は `integration:<ID>`。[27 §5.1](27-platform.md)。
+
+### IntegrationRequest（二重登録の防止）
+
+書き込みの要求 1 件。連携先と `Idempotency-Key` の組が一意で、操作の名前・要求のハッシュ（経路の中の値と本文）・作った物の種類と ID・状態・応答を、業務の書き込みと同じトランザクションで残す。行の削除は DB のトリガーと権限で禁じ、30 日を過ぎた応答の中身だけを消す。[27 §5.3](27-platform.md)。
+
+### ExternalReference（先方の番号）
+
+連携先が自分の番号（`externalId`）でこちらの物を指すための対応。連携先・対象の種類ごとに、外していない番号は 1 つの対象だけを指し、1 つの対象に付く番号も 1 つ。外した番号は日時を付けて残す。[27 §5.4](27-platform.md)。
 
 ## 9. ID と日付
 

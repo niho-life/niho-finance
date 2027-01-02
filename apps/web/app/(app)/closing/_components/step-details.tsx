@@ -154,9 +154,11 @@ export function AccrualsDetails({
 // ---------------------------------------------------------------------------
 
 export function ConsumptionTaxDetails({
+  summaryHref,
   tax,
   readOnly,
 }: {
+  summaryHref: string;
   tax: YearEndConsumptionTax;
   readOnly: boolean;
 }) {
@@ -172,15 +174,15 @@ export function ConsumptionTaxDetails({
             ? [
                 { label: "仮受消費税（円）", value: formatYenDisplay(tax.outputTaxBalance) },
                 { label: "仮払消費税（円）", value: formatYenDisplay(tax.inputTaxBalance) },
-                {
-                  label: "差引（100 円未満切り捨て・円）",
-                  value: formatYenDisplay(tax.suggestedPayable),
-                  strong: true,
-                },
               ]
             : []),
         ]}
       />
+      {!exclusive && (
+        <Link className="font-bold underline" href={summaryHref}>
+          消費税の集計
+        </Link>
+      )}
       {tax.posted ? (
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           精算を計上済み <EntryLink entry={tax.posted} />
@@ -238,6 +240,11 @@ export function CorporateTaxDetails({
           <Td align="right">{formatYenDisplay(estimate.total)}</Td>
         </TableRow>
       </Table>
+      {summary.missingBefore && (
+        <p className="text-sm text-muted">
+          第 {summary.missingBefore} 期より前の繰越欠損金は含めていません
+        </p>
+      )}
       <div className="flex items-center gap-1 text-[13px] font-semibold">
         法人税等の計算のもと
         <InfoButton label="所得の概算">
@@ -404,7 +411,20 @@ export function AdjustingEntries({
                 <Td sm="hide" />
               ) : (
                 <Td sm="full" className="text-right">
-                  <VoidYearEndEntryButton entryId={entry.id} no={entry.no} />
+                  {entry.purpose === "prepaid" || entry.purpose === "prepaid_transfer" ? (
+                    <Link
+                      href="#accruals"
+                      className="inline-flex items-center underline max-md:min-h-11"
+                    >
+                      前払・未払で取り消す
+                    </Link>
+                  ) : (
+                    <VoidYearEndEntryButton
+                      entryId={entry.id}
+                      no={entry.no}
+                      inventory={entry.purpose === "inventory"}
+                    />
+                  )}
                 </Td>
               )}
             </TableRow>

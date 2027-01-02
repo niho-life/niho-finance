@@ -1,8 +1,14 @@
 "use client";
+import { DealField } from "@/components/entry-deal";
 
-import type { InvoiceFormOptions, RecurringInvoiceFormValues } from "@niho-finance/db";
+import type {
+  DocumentDeal,
+  InvoiceFormOptions,
+  RecurringInvoiceFormValues,
+} from "@niho-finance/db";
 import {
   addDays,
+  INVOICE_AUTOMATION_LABELS,
   displayDate,
   expandTargetMonth,
   isCalendarDate,
@@ -17,13 +23,16 @@ import {
   recurringInvoiceDueDate,
   recurringInvoiceDueRuleProblem,
   TARGET_MONTH_PLACEHOLDER,
+  taxCategoryCodeOn,
   type CalendarDate,
   type RecurringInvoiceFrequency,
   type RecurringInvoiceSchedule,
 } from "@niho-finance/ledger";
-import Link from "next/link";
+import { PartnerPicker } from "@/components/partners/partner-picker";
+
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
@@ -54,6 +63,7 @@ const FIELDS = new Set([
   "note",
   "revenueAccountId",
   "segmentId",
+  "automation",
   "frequency",
   "issueDay",
   "targetMonthOffset",
@@ -69,9 +79,15 @@ const DAYS = Array.from({ length: 31 }, (_, index) => index + 1);
 const dayLabel = (day: number) => (day === 31 ? "末日" : `${day} 日`);
 
 const FREQUENCY_HELP: Readonly<Record<RecurringInvoiceFrequency, string>> = {
-  monthly: "毎月の発行日に下書きを作ります",
-  bimonthly: "開始日の月から 2 か月ごとに下書きを作ります",
-  yearly: "開始日の月に、毎年 1 回下書きを作ります",
+  monthly: "毎月の発行日",
+  bimonthly: "開始日の月から 2 か月ごとの発行日",
+  yearly: "毎年、開始日の月の発行日",
+};
+const AUTOMATION_HELP: Readonly<Record<FormDraft["automation"], string>> = {
+  none: "に要対応で案内します",
+  draft: "の朝に下書きを作ります",
+  issue: "の朝に発行します",
+  send: "の朝に発行し、メールで送ります",
 };
 
 /** The schedule the fields say, or `null` while a date is not a date yet. */
@@ -95,16 +111,24 @@ function scheduleOf(draft: FormDraft): RecurringInvoiceSchedule | null {
  * first one: the same pure functions the server runs when it makes a draft.
  */
 export function RecurringInvoiceForm({
+  deal = null,
+  copiedFrom,
   mode,
   options,
+  senderReady,
+  approvalRequired,
   showSegments,
   initial,
   today,
   dueWindowDays,
   sourceNote,
 }: {
+  deal?: DocumentDeal | null;
+  copiedFrom?: string;
   mode: RecurringInvoiceFormMode;
   options: InvoiceFormOptions;
+  senderReady: boolean;
+  approvalRequired: boolean;
   showSegments: boolean;
   initial: RecurringInvoiceFormValues;
   today: CalendarDate;
@@ -113,11 +137,15 @@ export function RecurringInvoiceForm({
   /** 「請求書 INV-… を雛形にします」 for `from`. */
   sourceNote?: string | null;
 }) {
+  const [selection, setSelection] = useState<string>();
   const id = useId();
   const router = useRouter();
   const toast = useToast();
+  const [added, setAdded] = useState<InvoiceFormOptions["partners"]>([]);
+  const partners = [...options.partners, ...added];
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
+  const [confirm, setConfirm] = useState(false);
 
   const [draft, setDraft] = useState<FormDraft>(() => {
     const revenueAccountId =
@@ -168,19 +196,50 @@ export function RecurringInvoiceForm({
   const pastDates = schedule
     ? recurringInvoiceDates(schedule, {
         after: addDays(today, -dueWindowDays),
-        through: today,
+        // Today's date is the job's once 自動処理 is on.
+        through: draft.automation === "none" ? today : addDays(today, -1),
       })
     : [];
   const totalsDate = nextDates[0] ?? pastDates.at(-1) ?? null;
-  const { parsed, totals, ruleProblems } = draftLineTotals(draft.lines, {
+  const rounding =
+    partners.find((p) => p.id === draft.partnerId)?.invoiceRounding ??
+    options.billing?.invoiceRounding;
+  // As the draft of that date has them once the template is saved today (18 §14.4).
+  const linesOnDate = draft.lines.map((line) => ({
+    ...line,
+    taxCategoryCode: taxCategoryCodeOn(line.taxCategoryCode, {
+      date: totalsDate ?? "",
+      origin: today,
+    }),
+  }));
+  const { parsed, totals, ruleProblems } = draftLineTotals(linesOnDate, {
     pricesIncludeTax: draft.pricesIncludeTax,
     date: totalsDate,
+    rounding,
     taxRules: options.taxRules,
   });
 
+  const partner = partners.find((item) => item.id === draft.partnerId);
+  const email = partner?.email;
+  const sendProblem = !senderReady
+    ? "発行・送付を選ぶには、メールの差出の設定が必要です"
+    : partner && !email
+      ? "発行・送付を選ぶには、取引先にメールアドレスを設定してください"
+      : null;
+  const canSend = Boolean(senderReady && email && partner?.isActive);
+  /** Issuing without a look at the draft is confirmed with where it goes. */
+  const issues = draft.automation === "issue" || draft.automation === "send";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (issues) setConfirm(true);
+    else save();
+  }
+
+  function save() {
+    setConfirm(false);
     const values = {
+      automation: draft.automation,
+      confirmedEmail: email ?? "",
       name: draft.name,
       partnerId: draft.partnerId,
       title: draft.title,
@@ -206,8 +265,8 @@ export function RecurringInvoiceForm({
     startTransition(async () => {
       const result =
         mode.kind === "edit"
-          ? await updateRecurringInvoiceAction(mode.id, values)
-          : await createRecurringInvoiceAction(values);
+          ? await updateRecurringInvoiceAction(mode.id, values, selection)
+          : await createRecurringInvoiceAction(values, selection, copiedFrom);
       if (!result.ok) {
         setError(result);
         return;
@@ -263,25 +322,18 @@ export function RecurringInvoiceForm({
           htmlFor={field("partner")}
           required
           error={fieldError("partnerId")}
-          help={
-            <Link href="/settings/partners" className="font-bold underline underline-offset-4">
-              取引先を追加
-            </Link>
-          }
         >
-          <Select
+          <PartnerPicker
             id={field("partner")}
-            value={draft.partnerId}
-            aria-invalid={fieldError("partnerId") ? true : undefined}
-            onChange={(event) => changePartner(event.currentTarget.value)}
-          >
-            <option value="">選んでください</option>
-            {options.partners.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.isActive ? item.name : `${item.name}（無効）`}
-              </option>
-            ))}
-          </Select>
+            partners={partners}
+            selectedId={draft.partnerId}
+            invalid={Boolean(fieldError("partnerId"))}
+            onSelect={changePartner}
+            onCreated={(created) => {
+              setAdded([...added, created]);
+              changePartner(created.id);
+            }}
+          />
         </FormField>
         <FormField
           label="件名"
@@ -298,6 +350,12 @@ export function RecurringInvoiceForm({
             onChange={(event) => change({ title: event.currentTarget.value })}
           />
         </FormField>
+        <DealField
+          deal={deal}
+          partnerId={draft.partnerId}
+          value={selection ?? deal?.value ?? ""}
+          onChange={setSelection}
+        />
         <FormField
           label="単価の税"
           htmlFor={field("prices")}
@@ -447,10 +505,36 @@ export function RecurringInvoiceForm({
             />
           </FormField>
         </div>
-        <p className="text-[12px] text-muted">
-          {isRecurringInvoiceFrequency(draft.frequency) ? FREQUENCY_HELP[draft.frequency] : null}·
-          下書き作成予定
-        </p>
+        <FormField
+          label="自動処理"
+          htmlFor={field("automation")}
+          error={fieldError("automation")}
+          help={sendProblem ?? undefined}
+          className="mt-2 md:max-w-[320px]"
+        >
+          <Select
+            id={field("automation")}
+            aria-describedby={sendProblem ? `${field("automation")}-help` : undefined}
+            value={draft.automation}
+            onChange={(event) =>
+              change({ automation: event.currentTarget.value as FormDraft["automation"] })
+            }
+          >
+            {Object.entries(INVOICE_AUTOMATION_LABELS).map(([value, label]) => (
+              <option key={value} value={value} disabled={value === "send" && !canSend}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        {isRecurringInvoiceFrequency(draft.frequency) && (
+          <p className="text-[12px] text-muted">
+            {FREQUENCY_HELP[draft.frequency]}
+            {issues && approvalRequired
+              ? "の朝に発行を申請します"
+              : AUTOMATION_HELP[draft.automation]}
+          </p>
+        )}
       </fieldset>
 
       <RevenueFieldset
@@ -479,7 +563,9 @@ export function RecurringInvoiceForm({
         lines={draft.lines}
         onLinesChange={changeLines}
         parsed={parsed}
+        rounding={rounding}
         taxCategories={options.taxCategories}
+        taxDate={totalsDate ?? ""}
         pricesIncludeTax={draft.pricesIncludeTax}
         withDate={false}
         fieldError={fieldError}
@@ -540,6 +626,22 @@ export function RecurringInvoiceForm({
           {pending ? "保存中…" : "保存"}
         </Button>
       </div>
+      <ConfirmDialog
+        open={confirm}
+        title="自動処理の確認"
+        confirmLabel="保存"
+        confirmDisabled={draft.automation === "send" && !canSend}
+        onConfirm={save}
+        onCancel={() => setConfirm(false)}
+      >
+        <p className="break-words">
+          {approvalRequired
+            ? "予定日の朝に発行を申請します"
+            : draft.automation === "send"
+              ? `予定日の朝に発行し、${email} へ送ります`
+              : "予定日の朝に発行します"}
+        </p>
+      </ConfirmDialog>
     </form>
   );
 }

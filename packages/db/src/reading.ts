@@ -16,7 +16,10 @@ import {
   DOCUMENT_KIND_LABELS,
   formatYen,
   isCalendarDate,
+  isFoodTaxCategory,
+  isReducedTaxCategory,
   isValidInvoiceRegistrationNumber,
+  purchaseTaxCategoryOfRate,
   resolveTaxRule,
   STANDARD_TAX_RATE_RULES,
   type CalendarDate,
@@ -75,6 +78,8 @@ import {
   normalizeEvidenceNumber,
   relateEvidence,
 } from "./evidence-correspondence";
+import { requireExpenseUser } from "./expense-approver";
+import type { ExpenseReportActor } from "./expense-reports";
 import { classifyEvidence, evidenceRegistrationNumber } from "./evidence-review";
 import { loadExpenseCategoryAccounts } from "./expense-category";
 import { SettingsError } from "./errors";
@@ -91,9 +96,9 @@ import {
   READING_PROPOSAL_FIELDS,
   type DocumentReadingApplyInput,
   type DocumentReadingInput,
-  type DocumentUpdateInput,
   type ReadingProposalField,
-} from "./schemas";
+} from "./schemas/reading";
+import { type DocumentUpdateInput } from "./schemas/documents";
 import type { WriteOptions } from "./settings";
 import { runInTransaction, type Tx } from "./transaction";
 
@@ -373,6 +378,21 @@ export function parseDocumentExtraction(json: unknown): DocumentExtraction | nul
   };
 }
 
+/**
+ * The rate of food written on a read document, which decides its 税区分 (02 §3); `null` without
+ * one and with both 8% and 1%, which do not say the rate of a line.
+ */
+export function documentFoodRate(extraction: unknown): number | null {
+  const rates = parseDocumentExtraction(extraction)?.reading?.rates ?? [];
+  const food = new Set(
+    rates.flatMap(({ ratePercent }) => {
+      const code = purchaseTaxCategoryOfRate(ratePercent) ?? "";
+      return isReducedTaxCategory(code) || isFoodTaxCategory(code) ? [ratePercent] : [];
+    }),
+  );
+  return food.size === 1 ? [...food][0]! : null;
+}
+
 function readingOf(extraction: DocumentExtraction): Reading | null {
   return extraction.reading === null ? null : fromStoredReading(extraction.reading);
 }
@@ -640,6 +660,85 @@ function proposalRows(
       defaultChecked: selectable && now.value === null && !doubtful.has(field),
       partnerMatch: field === "partner" && offer.value !== null ? (match?.by ?? null) : null,
     };
+  });
+}
+
+export function expenseReadingFields(document: ProposalDocument) {
+  const extraction = parseDocumentExtraction(document.extraction);
+  const reading = extraction?.reading;
+  if (
+    !reading ||
+    extraction.status !== "proposed" ||
+    reading.currency !== "JPY" ||
+    !reading.legible
+  )
+    return null;
+  const rows = proposalRows(document, extraction, null);
+  const value = (field: ReadingProposalField) =>
+    rows.find((row) => row.field === field && (row.defaultChecked || row.same))?.proposed ?? null;
+  const amount = value("amount");
+  const rates = reading.rates.filter((rate) => purchaseTaxCategoryOfRate(rate.ratePercent));
+  const validRates =
+    amount &&
+    rates.length === reading.rates.length &&
+    rates.every((rate) => BigInt(rate.inclusiveAmount) > 0n) &&
+    rates.reduce((sum, rate) => sum + BigInt(rate.inclusiveAmount), 0n) === BigInt(amount) &&
+    !extraction.issues.some((issue) => issue.field === "rates" || issue.code === "rates_sum");
+  return {
+    date: value("txnDate"),
+    amount,
+    partnerName: value("partner"),
+    registrationNumber: evidenceRegistrationNumber(reading.registrationNumber),
+    rates: validRates
+      ? rates.map((rate) => ({ rate: rate.ratePercent, amount: rate.inclusiveAmount }))
+      : [],
+  };
+}
+
+export async function loadExpenseReadings(db: Db, ids: string[], actor: ExpenseReportActor) {
+  await requireExpenseUser(db, actor);
+  if (ids.length > 20) throw new SettingsError("一度に確認できる領収書は20件までです");
+  const accounting = actor.role === "accountant" || actor.role === "owner";
+  const documents = await db.document.findMany({
+    where: {
+      id: { in: ids },
+      status: { not: "voided" },
+      OR: [
+        { expenseUploaderId: actor.id, uploadedBy: actor.email },
+        {
+          expenseDrafts: {
+            some: {
+              report: {
+                OR: [
+                  {
+                    status: { in: ["draft", "returned"] },
+                    OR: [
+                      { claimantId: actor.id },
+                      ...(accounting ? [{ createdBy: actor.email }] : []),
+                    ],
+                  },
+                  ...(accounting ? [{ status: "pending" as const }] : []),
+                ],
+              },
+            },
+          },
+        },
+      ],
+    },
+    select: proposalDocumentSelect,
+  });
+  const states = await loadReadingStates(
+    db,
+    documents.map((row) => row.id),
+  );
+  return documents.map((document) => {
+    const state = states.get(document.id);
+    if (state === "queued" || state === "reading") return { id: document.id, state: "reading" };
+    const fields =
+      state === "proposed" || state === "saved" ? expenseReadingFields(document) : null;
+    return fields
+      ? { id: document.id, state: "ready", ...fields }
+      : { id: document.id, state: "manual" };
   });
 }
 
@@ -1113,7 +1212,11 @@ async function recordEvidenceFields(
   const date = reading.transactionDate ? toDbDate(reading.transactionDate) : null;
   let relatedId = document.relatedEvidenceId;
   const reminders: string[] = [];
+  const submitted = await tx.cardReceipt.count({
+    where: { documentId: document.id, status: "submitted" },
+  });
   if (
+    !submitted &&
     relatedId === null &&
     (disposition === null || disposition === "reminder") &&
     (transaction || disposition === "reminder")
@@ -1129,7 +1232,10 @@ async function recordEvidenceFields(
     const roots = candidates.filter((candidate) => candidate.evidenceDisposition !== "reminder");
     if (roots.length === 1) {
       const root = roots[0]!;
-      if (disposition === "reminder" || (total !== null && root.amount === total)) {
+      const cardRoot = await tx.cardReceipt.count({
+        where: { documentId: root.id, status: "submitted" },
+      });
+      if (!cardRoot && (disposition === "reminder" || (total !== null && root.amount === total))) {
         relatedId = root.id;
         await relateEvidence(
           tx,
@@ -1232,7 +1338,9 @@ async function recordMailAttachmentReadings(
     select: {
       senderDomain: true,
       attachments: {
-        where: { document: { status: { not: "voided" } } },
+        where: {
+          document: { status: { not: "voided" }, statementSections: null },
+        },
         select: {
           documentId: true,
           disposition: true,
@@ -1493,7 +1601,12 @@ export async function recordDocumentReading(
               readAsMessage: true,
               skippedAttachments: true,
               attachments: {
-                where: { document: { status: { not: "voided" } } },
+                where: {
+                  document: {
+                    status: { not: "voided" },
+                    statementSections: null,
+                  },
+                },
                 select: { documentId: true },
               },
             },
@@ -1536,7 +1649,10 @@ export async function recordDocumentReading(
                 where: {
                   emailId: document.id,
                   disposition: { not: "other" },
-                  document: { status: { not: "voided" } },
+                  document: {
+                    status: { not: "voided" },
+                    statementSections: null,
+                  },
                 },
                 select: { documentId: true },
               }),
@@ -1658,7 +1774,11 @@ export async function performDocumentReading(
           receivedOn: true,
           attachments: {
             where: {
-              document: { status: { not: "voided" }, mime: { in: [...MAIL_READABLE_MIMES] } },
+              document: {
+                status: { not: "voided" },
+                mime: { in: [...MAIL_READABLE_MIMES] },
+                statementSections: null,
+              },
             },
             select: {
               document: {

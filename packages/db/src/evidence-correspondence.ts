@@ -142,7 +142,7 @@ export async function copyRecordedEvidenceLinks(tx: Tx, from: string, to: string
       documentId: from,
       OR: [
         { journalEntry: { status: "posted" } },
-        { walletTransaction: { status: { in: ["registered", "transfer"] } } },
+        { walletTransaction: { cancelledAt: null, status: { in: ["registered", "transfer"] } } },
         { invoice: { status: { notIn: ["void", "draft"] } } },
       ],
     },
@@ -175,7 +175,13 @@ export async function relateEvidence(
   paidByReceipt = false,
 ) {
   if (rootId === relatedId) return;
-  await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" = ${rootId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "document" WHERE "id" IN (${rootId}, ${relatedId}) ORDER BY "id" FOR UPDATE`;
+  if (
+    await tx.cardReceipt.count({
+      where: { documentId: { in: [rootId, relatedId] }, status: "submitted" },
+    })
+  )
+    throw new SettingsError("会社のカードの領収書は結合できません");
   const root = await tx.document.findUnique({
     where: { id: rootId },
     select: {

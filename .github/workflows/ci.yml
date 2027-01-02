@@ -18,7 +18,7 @@ jobs:
   check:
     name: check (typecheck, lint, unit, prisma)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -29,6 +29,26 @@ jobs:
       - name: production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
       - run: npm run check
+      - name: Company API with and without a declaration
+        run: |
+          npm run own:check
+          npm run own:link
+          test "$(cat apps/web/.own/server.ts)" = 'export default { api: [] };'
+          for sample in own own-employees; do
+            export OWN_DIR=apps/web/samples/$sample
+            npm run own:check
+            npm -C apps/web run typecheck
+            npm -C apps/web run test:unit -- test/own samples/ lib/own settings navigation home
+          done
+          unset OWN_DIR
+          npm run own:link
+      - name: Check public API compatibility
+        run: |
+          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          node --import tsx packages/api/scripts/check-compatible.ts
+      - run: npm run features:check
+      - name: Parts run, pass their tests and rebuild outside the repository
+        run: npm run parts:build && npm run parts:verify
       - name: prisma validate / format --check
         working-directory: packages/db
         run: |
@@ -91,6 +111,14 @@ jobs:
       - name: test:db against the seeded database
         run: npm run test:db
 
+      - name: Company migrations, permissions and operations
+        env:
+          OWN_DIR: apps/web/samples/own
+          OWN_DATABASE_URL: postgresql://niho_finance_own:fixturePassword@localhost:5432/niho_finance
+        run: |
+          npm run own:migrate
+          node --import tsx --test packages/db/scripts/own.db.test.mjs
+
   pr-base:
     name: pr-base
     if: github.event_name == 'pull_request'
@@ -107,6 +135,86 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/check-pr-base.mjs
+
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: niho_finance_upgrade
+          POSTGRES_USER: niho_finance_migrate
+          POSTGRES_PASSWORD: niho_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U niho_finance_migrate -d niho_finance_upgrade"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
+            ! git diff --quiet "$BASE" HEAD -- packages/db/prisma/migrations; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.changes.outputs.run == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          DATABASE_URL: postgresql://niho_finance_migrate:niho_ci_password@localhost:5432/niho_finance_upgrade
+        run: |
+          current="v$(node -p 'require("./package.json").version')"
+          previous=$({ git tag -l 'v*' | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/'; echo "$current"; } |
+            sort -Vu | awk -v current="$current" '$0 == current {exit} {last=$0} END {print last}')
+          scripts/ci/upgrade.sh "${previous:-$BASE}"
+
+  feature-app:
+    name: feature-app (${{ matrix.feature }})
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: [attendance, expenses, invoicing, payroll, customers]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
+            ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ':(glob)**/features/**' ':(glob)**/package.json' \
+              package-lock.json Dockerfile scripts/db packages/db/prisma packages/db/scripts/own-migrate.mjs \
+              apps/web/scripts/own apps/web/samples apps/api/scripts ops/job-schedules.tsv \
+              docs/integration/samples apps/web/lib/jobs apps/web/lib/sign-in packages/storage; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.changes.outputs.run == 'true'
+        run: npm ci
+      - if: steps.changes.outputs.run == 'true'
+        run: npm run features:build -- ${{ matrix.feature }}
+      - if: steps.changes.outputs.run == 'true'
+        run: npm run features:verify -- ${{ matrix.feature }} ${{ contains(fromJSON('["attendance", "customers"]'), matrix.feature) && '--docker' || '' }}
 
   smoke:
     name: smoke
@@ -142,11 +250,19 @@ jobs:
       - run: npm run db:seed
       - run: npm -C apps/web run build
       - run: npm -C apps/web run test:smoke
+      - name: Smoke without the books
+        env:
+          DATABASE_URL: postgresql://niho:niho_ci_password@127.0.0.1:5432/niho_finance_ci_smoke_books_off
+        run: |
+          npm run db:migrate
+          npm -C apps/web run test:smoke
+      - name: Independent company environments
+        run: npm -C apps/web run test:companies
 
   image:
     name: image (docker build, shellcheck)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       # The deploy scripts run on the owner's Mac (no GCP credentials here): lint them only.
@@ -157,3 +273,8 @@ jobs:
         run: docker build --target runtime --tag niho-finance:ci .
       - name: docker build (migrate)
         run: docker build --target migrate --tag niho-finance-migrate:ci .
+      - name: Company images
+        run: |
+          docker build --build-arg OWN_DIR=apps/web/samples/own --target runtime -t own-web:ci .
+          docker build --build-arg OWN_DIR=apps/web/samples/own --target migrate -t own-migrate:ci .
+          bash scripts/ci/own-image.sh

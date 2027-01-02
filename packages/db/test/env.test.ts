@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   applyEnvFile,
   assertNihoFinanceDatabase,
@@ -45,6 +45,20 @@ describe("environment helpers", () => {
     expect(() =>
       assertNihoFinanceDatabase("postgresql://u:secret@localhost:5440/niho"),
     ).not.toThrow(/secret/);
+  });
+
+  it("別名は明示した DB 名と完全に一致するときだけ許す", () => {
+    const url = "postgresql://db.example/company%2Dbooks";
+    try {
+      vi.stubEnv("NIHO_FINANCE_DATABASE_NAME", undefined);
+      expect(() => assertNihoFinanceDatabase(url)).toThrow();
+      vi.stubEnv("NIHO_FINANCE_DATABASE_NAME", "company-books");
+      expect(() => assertNihoFinanceDatabase(url)).not.toThrow();
+      expect(() => assertNihoFinanceDatabase(url + "_test")).toThrow();
+      expect(() => assertNihoFinanceDatabase("postgresql://db.example/niho_finance")).not.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("derives the test database next to the main one", () => {

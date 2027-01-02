@@ -69,6 +69,11 @@ export function dateParts(date: CalendarDate): { year: number; month: number; da
   return { year, month, day };
 }
 
+export function formatMonthDay(date: CalendarDate): string {
+  const { month, day } = dateParts(date);
+  return `${month}/${day}`;
+}
+
 /** The last day of a month, e.g. `(2028, 2)` → `"2028-02-29"`. */
 export function lastDayOfMonth(year: number, month: number): CalendarDate {
   if (!Number.isSafeInteger(year) || year < 1 || year > 9999) {
@@ -114,4 +119,13 @@ export function daysBetween(from: CalendarDate, to: CalendarDate): number {
   if (!a || !b) throw new RangeError(`daysBetween: invalid date "${from}" or "${to}"`);
   const msPerDay = 86_400_000;
   return (Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / msPerDay;
+}
+
+export function formatHours(minutes: number) {
+  return (
+    (minutes < 0 ? "−" : "") +
+    BigInt(Math.abs(minutes)) / 60n +
+    ":" +
+    String(Math.abs(minutes) % 60).padStart(2, "0")
+  );
 }

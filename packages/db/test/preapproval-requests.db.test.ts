@@ -12,7 +12,8 @@ import {
   loadPreapprovalAttachment,
   registerDocument,
   saveExpenseReport,
-  savePreapprovalEnabled,
+  savePreapprovalThreshold,
+  setCompanyFeature,
   savePreapprovalRequest,
   transitionPreapproval,
 } from "../src";
@@ -54,9 +55,10 @@ describe.skipIf(!hasTestDatabase)("事前申請", () => {
         const other = await tx.user.create({
           data: { id: "advance-other", email: "advance-other@example.com", role: "employee" },
         });
-        await savePreapprovalEnabled(tx, false, owner.email);
+        await setCompanyFeature(tx, "preapproval", false, { actor: owner.email });
         await expect(savePreapprovalRequest(tx, null, fields, employee)).rejects.toThrow(/設定/);
-        await savePreapprovalEnabled(tx, true, owner.email, "20,000");
+        await setCompanyFeature(tx, "preapproval", true, { actor: owner.email });
+        await savePreapprovalThreshold(tx, "20,000", { actor: owner.email });
         expect(await getPreapprovalSettings(tx)).toEqual({ enabled: true, threshold: 20_000n });
         const before = await tx.journalEntry.count();
         const bytes = Buffer.from("%PDF-事前申請の添付");
@@ -142,7 +144,7 @@ describe.skipIf(!hasTestDatabase)("事前申請", () => {
             managerId: owner.id,
           },
         });
-        await savePreapprovalEnabled(tx, true, owner.email);
+        await setCompanyFeature(tx, "preapproval", true, { actor: owner.email });
         const before = await tx.journalEntry.count();
         const expense = await savePreapprovalRequest(tx, null, fields, employee);
         await transitionPreapproval(tx, expense.id, "submit", "", employee, 0);
@@ -189,7 +191,7 @@ describe.skipIf(!hasTestDatabase)("事前申請", () => {
         ).toMatchObject({ reason: APPROVAL_SKIPPED_LABEL });
         expect(await tx.notification.count({ where: { resourceId: invoice.id } })).toBe(0);
 
-        await savePreapprovalEnabled(tx, false, owner.email);
+        await setCompanyFeature(tx, "preapproval", false, { actor: owner.email });
         const { document } = await registerDocument(
           tx,
           {

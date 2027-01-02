@@ -3,6 +3,9 @@
  * came back. One `document_timestamp` row is one request (or one certificate brought in without
  * one); rows are never deleted.
  */
+import type { TimestampSettings } from "./timestamp-settings";
+export type { TimestampSettings } from "./timestamp-settings";
+
 import type { CalendarDate } from "@niho-finance/ledger";
 import type { DocumentTimestampStatus, Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
@@ -20,12 +23,6 @@ export const TIMESTAMP_OVERDUE_HOURS = 24;
 const COUNTED: DocumentTimestampStatus[] = ["sending", "sent", "unknown", "verified", "rejected"];
 
 const HOUR = 3_600_000;
-
-export interface TimestampSettings {
-  /** Photos put in on or after this day (JST). */
-  from: CalendarDate;
-  monthlyLimit: number;
-}
 
 /** Photos of paper that are kept and used for an expense. */
 export function timestampTargetWhere(from: CalendarDate): Prisma.DocumentWhereInput {

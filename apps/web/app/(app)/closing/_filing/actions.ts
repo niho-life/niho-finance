@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   saveCorporateFilingInputs,
@@ -19,6 +20,7 @@ import { filingRows } from "./row-inputs";
 export async function saveCorporateFilingAction(fiscalYearId: string, formData: FormData) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () => {
     const values = formValues(formData);
     const amounts = (prefix: string, keys: readonly string[]) =>
@@ -96,6 +98,7 @@ export async function saveCorporateFilingAction(fiscalYearId: string, formData: 
 export async function saveFilingShareholdersAction(formData: FormData) {
   const denied = await authorizeAction("owner");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () => {
     const values = formValues(formData);
     await saveFilingShareholders(
@@ -126,6 +129,7 @@ export async function saveFilingShareholdersAction(formData: FormData) {
 export async function saveConsumptionFilingAction(fiscalYearId: string, formData: FormData) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () => {
     const values = formValues(formData);
     const matches = (field: string) =>
@@ -166,6 +170,7 @@ export async function saveConsumptionFilingAction(fiscalYearId: string, formData
 export async function saveFilingWorkflowAction(fiscalYearId: string, input: unknown) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () => {
     await saveFilingWorkflow(getPrismaClient(), parseId(fiscalYearId), input, {
       actor: await actor(),

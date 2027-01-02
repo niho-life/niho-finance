@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   importCashPlanLines,
@@ -12,7 +13,7 @@ import { revalidatePath } from "next/cache";
 import { toActionError } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
-import { authorizeAction } from "@/lib/authz";
+import { authorizeAction, payrollVisibility } from "@/lib/authz";
 
 function refreshCashPlan() {
   revalidatePath("/reports/cashflow");
@@ -25,6 +26,7 @@ export async function saveCashPlanLineAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
     const value = (name: string) => {
       const entry = data.get(name);
@@ -56,7 +58,7 @@ export async function saveCashPlanLineAction(
         counterparty: value("counterparty") || null,
         insured: value("insured") === "on",
       },
-      { actor: await actor() },
+      { actor: await actor(), ...(await payrollVisibility()) },
     );
     refreshCashPlan();
     return { ok: true, data: null };
@@ -71,8 +73,12 @@ export async function deleteCashPlanLineAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
-    await setCashPlanLineDeleted(getPrismaClient(), id, deleted, { actor: await actor() });
+    await setCashPlanLineDeleted(getPrismaClient(), id, deleted, {
+      actor: await actor(),
+      ...(await payrollVisibility()),
+    });
     refreshCashPlan();
     return { ok: true, data: null };
   } catch (error) {
@@ -85,8 +91,13 @@ export async function previewCashPlanImportAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof previewCashPlanImport>>>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
-    return { ok: true, data: await previewCashPlanImport(getPrismaClient(), text, await actor()) };
+    const data = await previewCashPlanImport(getPrismaClient(), text, {
+      actor: await actor(),
+      ...(await payrollVisibility()),
+    });
+    return { ok: true, data };
   } catch (error) {
     return toActionError(error);
   }
@@ -95,8 +106,12 @@ export async function previewCashPlanImportAction(
 export async function importCashPlanAction(text: string, revision: number): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   try {
-    await importCashPlanLines(getPrismaClient(), text, revision, { actor: await actor() });
+    await importCashPlanLines(getPrismaClient(), text, revision, {
+      actor: await actor(),
+      ...(await payrollVisibility()),
+    });
     refreshCashPlan();
     return { ok: true, data: null };
   } catch (error) {

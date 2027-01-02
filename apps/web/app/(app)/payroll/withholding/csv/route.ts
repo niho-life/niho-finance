@@ -5,7 +5,7 @@ import { db } from "@/lib/data";
 import { downloadResponse } from "@/lib/pdf/download";
 
 export async function GET(request: Request) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const period = new URL(request.url).searchParams.get("period") ?? "";
   const values = await loadWithholdingSlipValues(await db(), period);

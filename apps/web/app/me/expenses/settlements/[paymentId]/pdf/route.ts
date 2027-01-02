@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { authorizeRoute, selfServiceIdentity } from "@/lib/authz";
 import { pdfResponse } from "@/lib/pdf/download";
 import { renderExpenseSettlementPdf } from "@/lib/pdf/expense-settlement";
-import { getDocumentStorage } from "@/lib/storage";
+import { getDocumentStorage } from "@niho-finance/storage";
 
 export async function GET(
   _request: Request,

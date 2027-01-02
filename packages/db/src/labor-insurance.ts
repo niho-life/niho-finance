@@ -1,22 +1,25 @@
 import { addDays } from "@niho-finance/ledger";
 import {
   laborInsuranceYearEnd,
+  laborDueDates,
   projectLaborWages,
   WORKERS_COMPENSATION_INDUSTRIES,
 } from "@niho-finance/payroll";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
-import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
+import { todayInJapan, fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { Prisma } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
+import { enabledFeatures, featureColumns } from "./company-features";
 
 const companyFields = {
   id: true,
   name: true,
   address: true,
   laborInsuranceNumber: true,
+  payrollEnabled: true,
   employmentOfficeNumber: true,
   workersCompensationIndustry: true,
 } as const;
@@ -35,18 +38,22 @@ const filingTypes = [
 ] as const;
 
 export function getLaborInsuranceSettings(db: Db) {
-  return db.company.findFirst({ orderBy: { createdAt: "asc" }, select: companyFields });
+  return db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { ...featureColumns, ...companyFields },
+  });
 }
 
 async function hires(db: Db) {
   const rows = await db.employee.findMany({
-    where: { kind: "employee", hiredOn: { not: null } },
+    where: { payrollReady: true, kind: "employee", hiredOn: { not: null } },
     orderBy: [{ hiredOn: "asc" }, { id: "asc" }],
     select: {
       hiredOn: true,
       leftOn: true,
       basePay: true,
       commuteAllowance: true,
+      commuteDaily: true,
       employmentInsured: true,
     },
   });
@@ -75,7 +82,7 @@ export async function loadInitialLaborFilings(db: Db) {
   for (const employee of planned) {
     const end = employee.leftOn && employee.leftOn < yearEnd! ? employee.leftOn : yearEnd!;
     const wages = projectLaborWages(
-      employee.basePay + employee.commuteAllowance,
+      employee.basePay + employee.commuteAllowance * (employee.commuteDaily ? 20n : 1n),
       employee.hiredOn,
       end,
     );
@@ -118,6 +125,7 @@ export async function syncInitialLaborFilings(tx: Prisma.TransactionClient, acto
   await lockSettings(tx, "initialLaborInsurance");
   const basis = await loadInitialLaborFilings(tx);
   if (!basis) return;
+  await syncLaborRenewalDates(tx, actor);
   const rows = await tx.calendarItem.findMany({
     where: { fiscalYearId: null, ruleKey: { startsWith: LABOR_INSURANCE_FILING_PREFIX } },
   });
@@ -227,7 +235,7 @@ export function saveLaborInsuranceSettings(db: Db, input: unknown, actor: string
     await lockSettings(tx, "company");
     await lockSettings(tx, "initialLaborInsurance");
     const before = await getLaborInsuranceSettings(tx);
-    if (!before) throw new SettingsError("事業所を登録してください");
+    if (!before) throw new SettingsError("会社情報を登録してください");
     if (Object.entries(data).every(([key, value]) => before[key as keyof typeof data] === value))
       return;
     const after = await tx.company.update({
@@ -245,4 +253,115 @@ export function saveLaborInsuranceSettings(db: Db, input: unknown, actor: string
     });
     await syncInitialLaborFilings(tx, actor);
   });
+}
+
+/** The first hire: the day the insurance began, as in the first filings. */
+export async function laborStart(db: Db) {
+  const first = await db.employee.findFirst({
+    where: { payrollReady: true, kind: "employee", hiredOn: { not: null } },
+    orderBy: { hiredOn: "asc" },
+    select: { hiredOn: true },
+  });
+  return fromDbDateOrNull(first?.hiredOn ?? null);
+}
+
+export const RENEWAL_PREFIX = "payroll.labor_renewal.";
+export function laborRenewalHref(ruleKey: string | null) {
+  const year = ruleKey?.match(/^payroll\.labor_renewal\.(\d{4})\.[123]$/)?.[1];
+  return year ? `/payroll/annual/labor-insurance?year=${year}` : null;
+}
+
+/** The year the insurance began is declared with the first estimate, not here. */
+export function renewalApplies(year: number, startedOn: string | null) {
+  return !startedOn || startedOn < `${year}-04-01`;
+}
+
+export async function showLaborRenewals(db: Db, rows: readonly { ruleKey: string | null }[]) {
+  if (!rows.some((row) => laborRenewalHref(row.ruleKey))) return false;
+  const company = await getLaborInsuranceSettings(db);
+  return Boolean(enabledFeatures(company).payroll && company?.laborInsuranceNumber);
+}
+
+export async function syncLaborRenewalDates(
+  tx: Prisma.TransactionClient,
+  actor: string,
+  requestedYear?: number,
+) {
+  await lockSettings(tx, "initialLaborInsurance");
+  const company = await getLaborInsuranceSettings(tx);
+  const existing = await tx.calendarItem.findMany({
+    where: { fiscalYearId: null, ruleKey: { startsWith: RENEWAL_PREFIX } },
+  });
+  const years = new Set<number>();
+  if (enabledFeatures(company).payroll && company?.laborInsuranceNumber) {
+    const today = todayInJapan();
+    const current = Number(today.slice(0, 4)) - (today.slice(5, 7) < "04" ? 1 : 0);
+    // A company that starts here after the due date has filed this year elsewhere.
+    if (today <= laborDueDates(current)[0]!) years.add(current);
+    if (requestedYear) years.add(requestedYear);
+    const fiscal = await tx.fiscalYear.findMany({
+      where: { endDate: { gte: toDbDate(today) } },
+      select: { endDate: true },
+    });
+    for (const { endDate } of fiscal) {
+      const last = fromDbDate(endDate);
+      const end = Number(last.slice(0, 4)) - (last.slice(5, 7) < "07" ? 1 : 0);
+      for (let year = current + 1; year <= end; year++) years.add(year);
+    }
+    for (const row of existing) years.add(Number(row.ruleKey!.split(".")[2]));
+    const startedOn = await laborStart(tx);
+    for (const year of years) if (!renewalApplies(year, startedOn)) years.delete(year);
+  }
+  const wanted = new Map<string, { title: string; dueDate: Date }>();
+  const savedYears = await tx.laborInsuranceYear.findMany({
+    where: { year: { in: [...years] } },
+    orderBy: { version: "asc" },
+    select: { year: true, installments: true },
+  });
+  const installments = new Map(savedYears.map((row) => [row.year, row.installments]));
+  for (const year of years) {
+    laborDueDates(year)
+      .slice(0, installments.get(year) ? 3 : 1)
+      .forEach((date, index) => {
+        wanted.set(`${RENEWAL_PREFIX}${year}.${index + 1}`, {
+          title: `${year}年度 労働保険の年度更新・第${index + 1}期`,
+          dueDate: toDbDate(date),
+        });
+      });
+  }
+  for (const row of existing) {
+    const key = row.ruleKey!;
+    const target = wanted.get(key);
+    wanted.delete(key);
+    const removed = row.completedAt && row.completedBy === "labor-renewal";
+    if (target ? !removed : Boolean(row.completedAt)) continue;
+    const after = await tx.calendarItem.update({
+      where: { id: row.id },
+      data: {
+        completedAt: target ? null : new Date(),
+        completedBy: target ? null : "labor-renewal",
+        lastNotifiedOn: null,
+      },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      entity: "calendar_item",
+      entityId: row.id,
+      action: target ? "calendar_item.reopen" : "calendar_item.complete",
+      before: row,
+      after,
+    });
+  }
+  for (const [ruleKey, data] of wanted) {
+    const after = await tx.calendarItem.create({
+      data: { id: newId(), ruleKey, kind: "filing", ...data },
+    });
+    await appendAuditLog(tx, {
+      actor,
+      entity: "calendar_item",
+      entityId: after.id,
+      action: "calendar_item.create",
+      after,
+    });
+  }
 }

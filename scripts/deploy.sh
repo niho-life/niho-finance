@@ -2,7 +2,8 @@
 # Deploys the current HEAD to Cloud Run (docs/ops/deploy.md §4):
 #   1. Cloud Build builds the runtime and migrate images (cloudbuild.yaml), tagged with the git SHA
 #   2. the migrate job runs `prisma migrate deploy` + grants with the new image (stops on failure)
-#   3. the web service (IAP) and the jobs service (IAM) are deployed with the new image
+#   3. the web service (IAP) and the jobs service (IAM) are deployed with the new image, and the API
+#      when API_SERVICE is set (docs/ops/deploy.md §11)
 #   4. health and Scheduler checks
 # Usage: scripts/deploy.sh [--no-build] [--allow-dirty]
 #   --allow-dirty  skips the checks that HEAD is committed and on origin/main
@@ -44,6 +45,10 @@ fi
 CONNECTION="$(cloudsql_connection_name)"
 SECRETS="DATABASE_URL=$SECRET_DATABASE_URL:latest,NIHO_FINANCE_SMTP_PASSWORD=$SECRET_SMTP_PASSWORD:latest"
 SECRETS+="$(stripe_key_secrets)"
+MIGRATE_SECRETS="DATABASE_URL=$SECRET_MIGRATE_DATABASE_URL:latest,NIHO_FINANCE_APP_DATABASE_URL=$SECRET_DATABASE_URL:latest"
+if [[ -d apps/web/own ]]; then
+  MIGRATE_SECRETS+=",OWN_DATABASE_URL=niho-finance-own-database-url:latest"
+fi
 if [[ -n "${READER_API_SECRET:-}" ]]; then
   SECRETS+=",ANTHROPIC_API_KEY=$READER_API_SECRET:latest"
 elif [[ "${NIHO_FINANCE_AUTO_READ_BUDGET_CENTS:-0}" != 0 ]]; then
@@ -66,7 +71,7 @@ gcp run jobs deploy "$MIGRATE_JOB" \
   --service-account "$RUNNER_SA_EMAIL" \
   --set-cloudsql-instances "$CONNECTION" \
   --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
-  --set-secrets "DATABASE_URL=$SECRET_MIGRATE_DATABASE_URL:latest,NIHO_FINANCE_APP_DATABASE_URL=$SECRET_DATABASE_URL:latest" \
+  --set-secrets "$MIGRATE_SECRETS" \
   --max-retries 0 --task-timeout 20m --memory 1Gi --labels "$COST_LABEL" \
   --execute-now --wait
 
@@ -74,7 +79,10 @@ deploy_service() {
   local service="$1" role="$2"
   shift 2
   local secrets="$SECRETS"
-  if [[ "$role" == web && -n "${PERSONAL_DATA_KEYSET_VERSION:-}" ]]; then
+  if [[ "$role" == web && -d apps/web/own ]]; then
+    secrets+=",OWN_DATABASE_URL=niho-finance-own-database-url:latest"
+  fi
+  if [[ -n "${PERSONAL_DATA_KEYSET_VERSION:-}" ]]; then
     [[ "$PERSONAL_DATA_KEYSET_VERSION" =~ ^[1-9][0-9]*$ ]] || die "PERSONAL_DATA_KEYSET_VERSION must be a Secret Manager version number"
     secrets+=",NIHO_FINANCE_PERSONAL_DATA_KEYS=niho-finance-personal-data-keyset:$PERSONAL_DATA_KEYSET_VERSION"
   fi
@@ -107,8 +115,29 @@ deploy_service "$JOBS_SERVICE" jobs --ingress internal --concurrency 1 --timeout
 gcp run services add-iam-policy-binding "$JOBS_SERVICE" --region "$GCP_REGION" \
   --member "serviceAccount:$SCHEDULER_SA_EMAIL" --role roles/run.invoker > /dev/null
 
+# API: the company's other systems, which it refuses by key (27-platform §5.2). Nothing is given to
+# it but the database: no key for personal data, mail, Stripe or reading.
+if [[ -n "$API_SERVICE" ]]; then
+  log "deploy $API_SERVICE (api) with $IMAGE:$TAG"
+  gcp run deploy "$API_SERVICE" \
+    --region "$GCP_REGION" \
+    --image "$IMAGE:$TAG" \
+    --command node --args apps/api/server.mjs \
+    --service-account "$API_SA_EMAIL" \
+    --allow-unauthenticated --ingress all \
+    --min-instances 0 --max-instances 1 \
+    --concurrency 20 --timeout 60 \
+    --cpu 1 --memory 512Mi --cpu-boost \
+    --add-cloudsql-instances "$CONNECTION" \
+    --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
+    --set-env-vars "NIHO_FINANCE_DOCUMENTS_BUCKET=$DOCUMENTS_BUCKET" \
+    --set-secrets "DATABASE_URL=$SECRET_DATABASE_URL:latest" \
+    --labels "$COST_LABEL"
+  log "api: $(service_url "$API_SERVICE")/api/v1"
+fi
+
 log "ready: web $WEB_URL (IAP), jobs $JOBS_URL (internal)"
-for service in "$WEB_SERVICE" "$JOBS_SERVICE"; do
+for service in "$WEB_SERVICE" "$JOBS_SERVICE" ${API_SERVICE:+"$API_SERVICE"}; do
   gcp run services describe "$service" --region "$GCP_REGION" --format=json \
     | python3 -I -c 'import json, sys
 conditions = json.load(sys.stdin).get("status", {}).get("conditions", [])

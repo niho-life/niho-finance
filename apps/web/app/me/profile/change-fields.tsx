@@ -31,6 +31,7 @@ function CodeSearch({
   const [pending, start] = useTransition();
 
   function search() {
+    if (pending) return;
     setError(null);
     start(async () => {
       const result = await searchBank(query, bankCode);
@@ -41,7 +42,7 @@ function CodeSearch({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <FormField label={label} htmlFor={id}>
           <Input
             id={id}
@@ -60,7 +61,14 @@ function CodeSearch({
             }}
           />
         </FormField>
-        <Button type="button" variant="secondary" size="sm" onClick={search} disabled={pending}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={search}
+          aria-disabled={pending}
+          className="min-h-11"
+        >
           検索
         </Button>
       </div>
@@ -105,10 +113,12 @@ export function ProfileChangeFields({
   save,
   searchBank,
   employee = false,
+  bankOnly = false,
 }: {
   save: (form: FormData) => Promise<ActionResult<void>>;
   searchBank: SearchBank;
   employee?: boolean;
+  bankOnly?: boolean;
 }) {
   const prefix = useId();
   const [open, setOpen] = useState(false);
@@ -122,6 +132,7 @@ export function ProfileChangeFields({
     <>
       <Button
         size="sm"
+        className="min-h-11"
         onClick={() => {
           setError("");
           setKind("bank");
@@ -130,7 +141,7 @@ export function ProfileChangeFields({
           setOpen(true);
         }}
       >
-        {employee ? "変更を届ける" : "登録情報を変更する"}
+        {employee ? "変更を届ける" : bankOnly ? "振込先を設定する" : "登録情報を変更する"}
       </Button>
       <Sheet
         open={open}
@@ -144,6 +155,7 @@ export function ProfileChangeFields({
           className="space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
+            if (pending) return;
             const data = new FormData(event.currentTarget);
             start(async () => {
               const result = await save(data);
@@ -156,25 +168,29 @@ export function ProfileChangeFields({
             });
           }}
         >
-          <FormField label="変更する項目" htmlFor={`${prefix}-kind`}>
-            <Select
-              id={`${prefix}-kind`}
-              name="kind"
-              value={kind}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "bank" || value === "name" || value === "address") {
-                  setKind(value);
-                  setBank(null);
-                  setBranch(null);
-                }
-              }}
-            >
-              <option value="bank">振込先</option>
-              <option value="address">住所</option>
-              <option value="name">氏名</option>
-            </Select>
-          </FormField>
+          {bankOnly ? (
+            <input type="hidden" name="kind" value="bank" />
+          ) : (
+            <FormField label="変更する項目" htmlFor={`${prefix}-kind`}>
+              <Select
+                id={`${prefix}-kind`}
+                name="kind"
+                value={kind}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "bank" || value === "name" || value === "address") {
+                    setKind(value);
+                    setBank(null);
+                    setBranch(null);
+                  }
+                }}
+              >
+                <option value="bank">振込先</option>
+                <option value="address">住所</option>
+                <option value="name">氏名</option>
+              </Select>
+            </FormField>
+          )}
           {kind === "bank" ? (
             <>
               <CodeSearch
@@ -245,7 +261,7 @@ export function ProfileChangeFields({
               {error}
             </p>
           ) : null}
-          <Button type="submit" disabled={pending} variant="primary">
+          <Button type="submit" aria-disabled={pending} variant="primary">
             {pending ? "保存中…" : employee ? "経理に届ける" : "変更を保存する"}
           </Button>
         </form>

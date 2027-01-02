@@ -1,6 +1,7 @@
 import type { InvoiceHistoryRow } from "@niho-finance/db";
+import { isCalendarDate } from "@niho-finance/ledger";
 import { JsonPair } from "@/components/ui/json-pair";
-import { displayActor, formatDateTime } from "@/lib/format";
+import { displayActor, formatDate, formatDateTime } from "@/lib/format";
 
 /**
  * The operations of the history (18 §9.5): a document's, its receipts' (§15.4) and a 定期請求's
@@ -34,6 +35,7 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "recurring_invoice.update": "編集",
   "recurring_invoice.pause": "停止",
   "recurring_invoice.resume": "再開",
+  "recurring_invoice.automation": "自動処理",
 };
 
 const GRID =
@@ -85,6 +87,30 @@ function mailAttemptLabel(row: InvoiceHistoryRow): string | null {
   }
 }
 
+const AUTOMATION_RESULTS: Record<string, string> = {
+  pending: "下書きを作成できません",
+  draft: "下書きを作成",
+  approval: "発行を申請",
+  issued: "発行",
+  sent: "送付",
+  skipped: "対象外",
+};
+
+/** 「2026/11/25 発行」, with the reason when a person has to look at it (18 §14.4). */
+function automationResult(row: InvoiceHistoryRow): string | null {
+  if (
+    row.action !== "recurring_invoice.automation" ||
+    !row.after ||
+    typeof row.after !== "object" ||
+    Array.isArray(row.after)
+  ) {
+    return null;
+  }
+  const { date, stage } = row.after;
+  if (!isCalendarDate(date) || typeof stage !== "string") return null;
+  return `予定日 ${formatDate(date)}・${row.reason ?? AUTOMATION_RESULTS[stage] ?? ""}`;
+}
+
 /** 履歴 (18 §9.5): the audit log, oldest first. A row opens to its before / after. */
 export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] }) {
   return (
@@ -128,7 +154,7 @@ export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] })
                       {displayActor(row.actor)}
                     </span>
                     <span className="text-[13px] break-all">
-                      {sent?.recipient ?? mail ?? row.reason ?? "—"}
+                      {sent?.recipient ?? mail ?? automationResult(row) ?? row.reason ?? "—"}
                     </span>
                   </summary>
                   <div className="px-3.5 pb-3">

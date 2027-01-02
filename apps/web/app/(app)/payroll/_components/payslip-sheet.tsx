@@ -1,3 +1,4 @@
+import { AttendanceSummary } from "./attendance-summary";
 import type { PayslipData, PayslipLine } from "@/lib/pdf/payslip";
 
 /** Printing keeps only the payslip: no navigation, the whole width, A4 portrait. */
@@ -101,6 +102,7 @@ export function PayslipSheet({ data }: { data: PayslipData }) {
           <span className="ml-1 text-[13px] font-bold">円</span>
         </span>
       </div>
+      <AttendanceSummary lines={data.attendance} />
       <table className="w-full border-collapse text-[13px]">
         <caption className="pb-1.5 text-left text-[13px] font-extrabold">参考</caption>
         <tbody>

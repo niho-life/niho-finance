@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { Storage } from "@google-cloud/storage";
 import { describe, expect, it } from "vitest";
-import { createGcsDocumentStorage, createGcsStagingStorage } from "@/lib/storage/gcs";
+import { createGcsDocumentStorage, createGcsStagingStorage } from "@niho-finance/storage/gcs";
 
 // Signed URLs are computed locally from a service account key, so they can be checked without a
 // bucket or network. Everything here is fictional (a throwaway key, example names).

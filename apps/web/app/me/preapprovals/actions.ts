@@ -10,7 +10,7 @@ import {
 import { revalidatePath } from "next/cache";
 import { attempt, formValues, parseId } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
-import { sniffDocumentMime } from "@/lib/storage/mime";
+import { sniffDocumentMime } from "@niho-finance/storage/mime";
 
 async function attachedFile(form: FormData) {
   const file = form.get("attachment");

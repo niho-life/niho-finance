@@ -1,6 +1,8 @@
+import { attendanceLines } from "../_components/attendance-summary";
 import type { BonusPayslip, Payslip } from "@niho-finance/db";
 import { displayDate, formatYen, type Money } from "@niho-finance/ledger";
 import {
+  leaveAmount,
   BONUS_WITHHOLDING_METHOD_LABELS,
   yearMonthLabel,
   yearMonthParts,
@@ -34,6 +36,24 @@ export function payslipData(payslip: Payslip): PayslipData {
       ? reference.taxColumn.dependents
       : (reference.taxColumn.secondaryDependents ?? 0);
   return {
+    ...(breakdown?.attendance || breakdown?.wage || payslip.leaveRemaining !== undefined
+      ? {
+          attendance: [
+            ...attendanceLines(breakdown?.attendance, breakdown?.wage),
+            ...(payslip.leaveRemaining === undefined
+              ? []
+              : [
+                  {
+                    label: "有休残日数",
+                    value:
+                      typeof payslip.leaveRemaining === "number"
+                        ? leaveAmount(payslip.leaveRemaining)
+                        : leaveAmount(payslip.leaveRemaining.days, payslip.leaveRemaining.minutes),
+                  },
+                ]),
+          ],
+        }
+      : {}),
     companyName: payslip.companyName,
     payMonthLabel: `${yearMonthLabel(payslip.payMonth)}支給`,
     paymentDate: displayDate(payslip.paymentDate),
@@ -45,7 +65,12 @@ export function payslipData(payslip: Payslip): PayslipData {
             label: payslip.employee.kind === "officer" ? "役員報酬" : "基本給",
             amount: formatYen(breakdown.basePay),
           },
-          { label: "通勤手当", amount: formatYen(breakdown.commutePay) },
+          {
+            label: breakdown.taxableCommute
+              ? `通勤手当（うち課税 ${formatYen(breakdown.taxableCommute)} 円）`
+              : "通勤手当",
+            amount: formatYen(breakdown.commutePay),
+          },
           ...breakdown.allowances
             .filter(({ amount, kind, taxable }) => amount !== 0n && (kind === "payment" || taxable))
             .map(({ name, amount, kind }) => ({

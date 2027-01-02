@@ -3,13 +3,14 @@ import {
   expenseReportHistory,
   EXPENSE_REPORT_LABELS,
   getPaymentRequest,
+  paymentRequestPartners,
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { formatDate, formatYenDisplay } from "@/lib/format";
+import { formatDateTime, formatDate, formatYenDisplay } from "@/lib/format";
 import { ApplicationDecisionNote } from "../../expenses/application-decision-note";
 import { PreapprovalSummary } from "../../preapprovals/reference";
 import { PaymentRequestDecision } from "../forms";
@@ -35,6 +36,7 @@ export default async function PaymentRequestDetailPage({
     (own && request.status === "pending") ||
     (accounting && request.status === "payable");
   const query = await searchParams;
+  const fromActions = accounting && query.from === "actions";
   const history = expenseReportHistory(request.history);
   return (
     <>
@@ -45,7 +47,11 @@ export default async function PaymentRequestDetailPage({
             ? `${EXPENSE_REPORT_LABELS[request.status]} · ${APPROVAL_SKIPPED_LABEL}`
             : EXPENSE_REPORT_LABELS[request.status]
         }
-        back={{ href: "/me/expenses", label: "申請" }}
+        back={
+          fromActions
+            ? { href: "/actions?category=payment", label: "要対応" }
+            : { href: "/me/expenses", label: "申請" }
+        }
       />
       <ApplicationDecisionNote status={request.status} history={history} />
       {request.latestPayment ? (
@@ -72,7 +78,7 @@ export default async function PaymentRequestDetailPage({
           <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
             <div>
               <dt className="text-muted">取引先</dt>
-              <dd className="break-words">{request.preset.partnerName}</dd>
+              <dd className="break-words">{request.preset.partnerName || "—"}</dd>
             </div>
             <div>
               <dt className="text-muted">請求額</dt>
@@ -90,7 +96,18 @@ export default async function PaymentRequestDetailPage({
         </>
       )}
       {approver || canCancel ? (
-        <PaymentRequestDecision id={id} approver={approver} canCancel={canCancel} />
+        <PaymentRequestDecision
+          fromActions={fromActions}
+          name={request.preset.partnerName}
+          choices={
+            approver && !request.partnerId
+              ? await paymentRequestPartners(prisma, request.preset.partnerName, request.accountId)
+              : null
+          }
+          id={id}
+          approver={approver}
+          canCancel={canCancel}
+        />
       ) : null}
       {history.length ? (
         <details className="mt-5 text-sm">
@@ -98,7 +115,7 @@ export default async function PaymentRequestDetailPage({
           <ul className="mt-2 grid gap-1">
             {history.map(({ action, at, reason }, index) => (
               <li key={`${at}-${index}`}>
-                {formatDate(at.slice(0, 10))} · {action}
+                {formatDateTime(at)} · {action}
                 {reason ? ` · ${reason}` : ""}
               </li>
             ))}

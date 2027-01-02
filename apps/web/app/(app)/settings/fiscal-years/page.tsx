@@ -6,11 +6,11 @@ import {
   proposeNextFiscalYear,
   todayInJapan,
 } from "@niho-finance/db";
+import { isFoundingYear } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { DEFAULT_FISCAL_YEAR_END_MONTH } from "@/lib/form-values";
 import { FiscalYearsTable } from "./fiscal-years-table";
 
 export const metadata: Metadata = { title: "会計期間" };
@@ -34,13 +34,17 @@ export default async function FiscalYearsPage({
       <PageHeader title="会計期間" back={{ href: "/settings", label: "設定" }} />
       <FiscalYearsTable
         fiscalYears={fiscalYears}
+        founding={
+          !!company && !!fiscalYears[0] && isFoundingYear(fiscalYears[0], company.foundedOn)
+        }
+        nextAssessment={assessments.proposed}
         canManage={user.state !== "unregistered" && user.role === "owner"}
+        closeNo={typeof query.close === "string" ? query.close : undefined}
         openNext={query.next === "1"}
         today={today}
-        next={next}
+        next={company ? next : null}
         assessments={assessments.years}
-        nextTaxable={assessments.proposed?.taxable ?? null}
-        fiscalYearEndMonth={company?.fiscalYearEndMonth ?? DEFAULT_FISCAL_YEAR_END_MONTH}
+        fiscalYearEndMonth={company?.fiscalYearEndMonth ?? null}
         closeOptions={Object.fromEntries(
           fiscalYears.map((year) => [year.id, listCloseOptions(year, today)]),
         )}

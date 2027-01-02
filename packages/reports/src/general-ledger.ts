@@ -168,7 +168,8 @@ export function buildGeneralLedger(
 
   // Opening first (the entries are in date order, so one pass works, but keep it explicit).
   for (const entry of index.entries) {
-    if (entry.entryDate >= period.from) break;
+    if (entry.entryDate > period.to) break;
+    if (entry.entryDate >= period.from && !index.carriedOpeningIds.has(entry.id)) continue;
     if (since !== undefined && entry.entryDate < since) continue;
     for (const line of entry.lines) {
       if (line.accountId === account.id && line.subAccountId) usedSubs.add(line.subAccountId);
@@ -178,7 +179,12 @@ export function buildGeneralLedger(
   }
   running = openingNet;
   for (const entry of index.entries) {
-    if (entry.entryDate < period.from || entry.entryDate > period.to) continue;
+    if (
+      entry.entryDate < period.from ||
+      index.carriedOpeningIds.has(entry.id) ||
+      entry.entryDate > period.to
+    )
+      continue;
     for (const line of entry.lines) {
       if (line.accountId === account.id && line.subAccountId) usedSubs.add(line.subAccountId);
       if (!accepted(entry, line)) continue;

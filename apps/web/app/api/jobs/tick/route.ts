@@ -1,5 +1,5 @@
 import { verifyJobRequest } from "@/lib/jobs/auth";
-import { isJobsService, logJobFinished, notOnThisService } from "@/lib/jobs/run";
+import { canRunTick, logJobFinished, notOnThisService } from "@/lib/jobs/run";
 import { runScheduledTick } from "@/lib/jobs/tick";
 
 export const runtime = "nodejs";
@@ -8,7 +8,7 @@ export const maxDuration = 900;
 
 export async function POST(request: Request): Promise<Response> {
   const startedAt = new Date();
-  if (!isJobsService()) return notOnThisService();
+  if (!canRunTick()) return notOnThisService();
   try {
     const auth = await verifyJobRequest(request);
     if (!auth.ok) {

@@ -36,6 +36,7 @@ describe.skipIf(!hasTestDatabase)("CSV document drafts", () => {
       where: { title: { in: ["架空制作", "架空納品", "架空商品"] }, status: "draft" },
     });
     expect(drafts).toHaveLength(3);
+    expect(drafts.find((row) => row.title === "架空納品")?.dueDate).not.toBeNull();
     expect(drafts.reduce((sum, row) => sum + row.total, 0n)).toBe(32600n);
     const issued = await getInvoiceDetail(db, drafts[0]!.id, { today: "2026-12-17" });
     expect(issued?.journalEntry).toBeNull();
@@ -47,6 +48,23 @@ describe.skipIf(!hasTestDatabase)("CSV document drafts", () => {
     ).toMatchObject({
       after: { filename: "見本.csv", count: 3 },
     });
+  });
+
+  it("reads 1% however the sheet names it, from its first day", async () => {
+    const named = (label: string, date: string) =>
+      Buffer.from(
+        fixture
+          .toString("utf8")
+          .replace("8%（軽減）", label)
+          .replace("架空納品,2026-12-16", `架空納品,${date}`),
+      );
+    for (const label of ["1%", "1%（軽減）", "1%(飲食料品)"]) {
+      const preview = await previewDocumentCsv(db, "invoice", named(label, "2027-04-01"));
+      expect(preview.errors).toEqual([]);
+      expect(preview.groups[1]?.total).toBe("5050");
+    }
+    const early = await previewDocumentCsv(db, "invoice", named("1%", "2027-03-31"));
+    expect(early.errors).toHaveLength(1);
   });
 
   it("reports the unknown partner's row without saving any draft", async () => {

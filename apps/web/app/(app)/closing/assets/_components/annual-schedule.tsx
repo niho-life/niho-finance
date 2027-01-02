@@ -91,6 +91,14 @@ export function AnnualSchedule({
                     {row.name}
                   </Link>
                 )}
+                {row.accumulatedBefore
+                  .filter((value) => value !== null)
+                  .slice(0, 1)
+                  .map((value) => (
+                    <span key={row.id} className="block text-xs font-normal text-muted">
+                      期首の償却累計額 {formatYenDisplay(value)} 円
+                    </span>
+                  ))}
               </th>
               {visible.map((year, index) => (
                 <td key={year.startDate + year.endDate} className="num p-2 text-right break-all">

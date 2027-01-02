@@ -14,7 +14,7 @@ export async function GET(
     params: Promise<{ id: string; kind: string }>;
   },
 ): Promise<Response> {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { id, kind } = await params;
   if (kind !== "tax" && kind !== "previous")

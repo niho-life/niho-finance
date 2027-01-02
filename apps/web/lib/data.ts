@@ -1,19 +1,11 @@
 import {
-  getCompany,
+  countOpenFeatureWork,
   getCompanyFeatures,
-  countNotificationFailures,
   getPrismaClient,
-  getSetupProgress,
-  loadActionCenter,
-  loadCurrentFiscalYear,
-  todayInJapan,
   type PrismaClient,
 } from "@niho-finance/db";
-import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
-import { currentUser } from "./authz";
-import { timestampConfig } from "./timestamp/config";
 
 /**
  * Server-side reads for pages and layouts. Everything here renders per request: the book changes
@@ -26,55 +18,10 @@ export async function db(): Promise<PrismaClient> {
 
 export const loadCompanyFeatures = cache(async () => getCompanyFeatures(await db()));
 
-export const hasSelfServiceYearEndRequest = cache(async (employeeId: string | null | undefined) =>
-  employeeId
-    ? Boolean(
-        await (
-          await db()
-        ).yearEndSubmission.findFirst({
-          where: { employeeId },
-          select: { id: true },
-        }),
-      )
-    : false,
-);
-
-export const loadSetupProgress = cache(async () => getSetupProgress(await db()));
-
-/** A request shares one action collection across the shell, home and action center. */
-export const loadActions = cache(async (today: ReturnType<typeof todayInJapan>) => {
-  const prisma = await db();
-  const user = await currentUser();
-  return loadActionCenter(prisma, today, {
-    ...(user.state === "registered" ? { commentRole: user.role } : {}),
-    expenseApprovalActorId: user.state === "registered" ? user.id : undefined,
-    showExpenseReportsToPay:
-      user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant"),
-    notificationFailures:
-      user.state === "registered" && user.role === "owner"
-        ? await countNotificationFailures(prisma)
-        : 0,
-    timestamp: timestampConfig(),
-  });
-});
-
-/** The app needs the setup's steps 1–3 (事業所・会計期間・勘定科目); otherwise the wizard opens. */
-export async function requireSetupReady(): Promise<void> {
-  const progress = await loadSetupProgress();
-  if (!progress.ready) redirect("/setup");
-}
-
-export interface ShellContext {
-  today: ReturnType<typeof todayInJapan>;
-  companyName: string | null;
-  /** 第 n 期 of today. */
-  fiscalYearNo: number | null;
-}
-
-export const loadShell = cache(async (): Promise<ShellContext> => {
-  const prisma = await db();
-  const today = todayInJapan();
-  const company = await getCompany(prisma);
-  const fiscalYear = await loadCurrentFiscalYear(prisma, today);
-  return { today, companyName: company?.name ?? null, fiscalYearNo: fiscalYear?.no ?? null };
+export const loadNavigationFeatures = cache(async () => {
+  const flags = await loadCompanyFeatures();
+  if (flags.books || flags.payables || flags.expenseRequests)
+    return { ...flags, openPayments: false };
+  const open = await countOpenFeatureWork(await db());
+  return { ...flags, openPayments: open.payables > 0 || open.expenseRequests > 0 };
 });

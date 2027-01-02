@@ -1,7 +1,24 @@
+import { isJsonObject } from "./table-reader";
+import { parseAttendancePremiumTable } from "./attendance-premiums";
+import {
+  fail,
+  pathOf,
+  readObject,
+  readArray,
+  readText,
+  readYen,
+  readPositiveYen,
+  readNullableYen,
+  readRate,
+  readDate,
+  readYearMonth,
+  readHeader,
+  type Context,
+} from "./table-reader";
 import { isCalendarDate, type CalendarDate, type Money } from "@niho-finance/ledger";
 import { PayrollTableFormatError } from "./errors";
 import { isYearMonth, type YearMonth } from "./month";
-import { add, compare, fromDecimalString, ratio, type Rational } from "./rational";
+import { add, compare, ratio, type Rational } from "./rational";
 
 /**
  * Typed tables parsed from `data/<年>/*.json` (22-payroll §3.1). Amounts become `bigint` yen and
@@ -17,6 +34,7 @@ export const PAYROLL_TABLE_KINDS = [
   "employment-insurance",
   "withholding-bonus",
   "year-end",
+  "commuting",
   "attendance-premiums",
 ] as const;
 export type PayrollTableKind = (typeof PAYROLL_TABLE_KINDS)[number];
@@ -29,7 +47,7 @@ export interface TableSource {
   note: string;
 }
 
-interface TableHeader<Kind extends PayrollTableKind, Period extends string> {
+export interface TableHeader<Kind extends PayrollTableKind, Period extends string> {
   kind: Kind;
   id: string;
   /** Name of the publication. */
@@ -100,6 +118,7 @@ export interface Grade {
 
 /** 協会けんぽ (one prefecture branch): health, care and child-support rates and health grades. */
 export interface KenpoTable extends TableHeader<"kyokai-kenpo", YearMonth> {
+  prefecture: string;
   rates: { health: Rational; care: Rational; childSupport: Rational };
   /** First premium month of 子ども・子育て支援金; earlier months (or `null`) have none. */
   childSupportFrom: YearMonth | null;
@@ -113,9 +132,28 @@ export interface PensionTable extends TableHeader<"pension", YearMonth> {
   grades: readonly Grade[];
 }
 
-/** 雇用保険 rates of 一般の事業. */
+export const EMPLOYMENT_INSURANCE_BUSINESSES = [
+  "general",
+  "agriculture_sake",
+  "construction",
+] as const;
+export type EmploymentInsuranceBusiness = (typeof EMPLOYMENT_INSURANCE_BUSINESSES)[number];
+export const EMPLOYMENT_INSURANCE_LABELS: Record<EmploymentInsuranceBusiness, string> = {
+  general: "一般の事業",
+  agriculture_sake: "農林水産・清酒製造の事業",
+  construction: "建設の事業",
+};
+
+export interface InsuranceSettings {
+  kenpoPrefecture: string;
+  employmentInsuranceBusiness: EmploymentInsuranceBusiness;
+}
+
+export const INSURANCE_SETTINGS_REQUIRED = "健康保険の支部と雇用保険の業種を選んでください";
+
+/** 雇用保険 rates by business type. */
 export interface EmploymentInsuranceTable extends TableHeader<"employment-insurance", YearMonth> {
-  businessType: "general";
+  businessType: EmploymentInsuranceBusiness;
   rates: { employee: Rational; employer: Rational; total: Rational };
 }
 
@@ -277,7 +315,14 @@ export interface AttendancePremiumTable extends TableHeader<"attendance-premiums
   night: number;
 }
 
+export interface CommutingTable extends TableHeader<"commuting", CalendarDate> {
+  monthlyLimit: Money;
+  parkingLimit: Money;
+  bands: readonly { km: number; amount: Money }[];
+}
+
 export type PayrollTable =
+  | CommutingTable
   | WithholdingTable
   | KenpoTable
   | PensionTable
@@ -302,6 +347,7 @@ export function isTableEffective(table: PayrollTable, when: string): boolean {
   const valid =
     table.kind === "withholding-monthly" ||
     table.kind === "withholding-bonus" ||
+    table.kind === "commuting" ||
     table.kind === "year-end"
       ? isCalendarDate(when)
       : isYearMonth(when);
@@ -311,152 +357,6 @@ export function isTableEffective(table: PayrollTable, when: string): boolean {
 
 // ---------------------------------------------------------------------------------------------
 // JSON readers
-
-type JsonObject = Record<string, unknown>;
-
-interface Context {
-  table: string;
-}
-
-function fail(context: Context, path: string, problem: string): never {
-  throw new PayrollTableFormatError(context.table, path, problem);
-}
-
-function pathOf(path: string, key: string | number): string {
-  if (typeof key === "number") return `${path}[${key}]`;
-  return path === "" ? key : `${path}.${key}`;
-}
-
-function isJsonObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function readObject(
-  context: Context,
-  value: unknown,
-  path: string,
-  keys: readonly string[],
-): JsonObject {
-  if (!isJsonObject(value)) fail(context, path, "must be an object");
-  for (const key of Object.keys(value)) {
-    if (!keys.includes(key)) fail(context, pathOf(path, key), "is not a known field");
-  }
-  for (const key of keys) {
-    if (!(key in value)) fail(context, pathOf(path, key), "is missing");
-  }
-  return value;
-}
-
-function readArray(context: Context, value: unknown, path: string): readonly unknown[] {
-  if (!Array.isArray(value)) fail(context, path, "must be an array");
-  return value as readonly unknown[];
-}
-
-function readText(context: Context, value: unknown, path: string): string {
-  if (typeof value !== "string" || value.trim() === "") {
-    fail(context, path, "must be a non-empty string");
-  }
-  return value;
-}
-
-function readYen(context: Context, value: unknown, path: string): Money {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
-    fail(context, path, "must be a whole number of yen (0 or more)");
-  }
-  return BigInt(value);
-}
-
-function readPositiveYen(context: Context, value: unknown, path: string): Money {
-  const yen = readYen(context, value, path);
-  if (yen === 0n) fail(context, path, "must be 1 yen or more");
-  return yen;
-}
-
-function readNullableYen(context: Context, value: unknown, path: string): Money | null {
-  return value === null ? null : readYen(context, value, path);
-}
-
-const RATE_PATTERN = /^\d+(?:\.\d+)?$/;
-
-/** A non-negative decimal string such as `"9.92"`, divided by `divisor` (100 for percent). */
-function readRate(context: Context, value: unknown, path: string, divisor: bigint): Rational {
-  if (typeof value !== "string" || !RATE_PATTERN.test(value)) {
-    fail(context, path, 'must be a decimal string such as "9.92"');
-  }
-  const rate = fromDecimalString(value);
-  return ratio(rate.num, rate.den * divisor);
-}
-
-function readDate(context: Context, value: unknown, path: string): CalendarDate {
-  if (!isCalendarDate(value)) fail(context, path, "must be a date (YYYY-MM-DD)");
-  return value;
-}
-
-function readYearMonth(context: Context, value: unknown, path: string): YearMonth {
-  if (!isYearMonth(value)) fail(context, path, "must be a month (YYYY-MM)");
-  return value;
-}
-
-const HEADER_KEYS = [
-  "kind",
-  "id",
-  "title",
-  "effectiveFrom",
-  "effectiveTo",
-  "legalBasis",
-  "source",
-] as const;
-
-function readHeader<Kind extends PayrollTableKind, Period extends string>(
-  json: unknown,
-  kind: Kind,
-  bodyKeys: readonly string[],
-  readPeriod: (context: Context, value: unknown, path: string) => Period,
-): { context: Context; object: JsonObject; header: TableHeader<Kind, Period> } {
-  const context: Context = {
-    table: isJsonObject(json) && typeof json.id === "string" ? json.id : kind,
-  };
-  const object = readObject(context, json, "", [...HEADER_KEYS, ...bodyKeys]);
-  if (object.kind !== kind) fail(context, "kind", `must be "${kind}"`);
-  const id = readText(context, object.id, "id");
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) fail(context, "id", "must be kebab-case");
-  const effectiveFrom = readPeriod(context, object.effectiveFrom, "effectiveFrom");
-  const effectiveTo =
-    object.effectiveTo === null ? null : readPeriod(context, object.effectiveTo, "effectiveTo");
-  if (effectiveTo !== null && effectiveTo < effectiveFrom) {
-    fail(context, "effectiveTo", "must not be before effectiveFrom");
-  }
-  const source = readObject(context, object.source, "source", [
-    "url",
-    "fetchedAt",
-    "sha256",
-    "note",
-  ]);
-  const url = readText(context, source.url, "source.url");
-  if (!/^https:\/\/\S+$/.test(url)) fail(context, "source.url", "must be an https URL");
-  const sha256 = source.sha256 === null ? null : readText(context, source.sha256, "source.sha256");
-  if (sha256 !== null && !/^[0-9a-f]{64}$/.test(sha256)) {
-    fail(context, "source.sha256", "must be 64 lowercase hex digits or null");
-  }
-  return {
-    context,
-    object,
-    header: {
-      kind,
-      id,
-      title: readText(context, object.title, "title"),
-      effectiveFrom,
-      effectiveTo,
-      legalBasis: readText(context, object.legalBasis, "legalBasis"),
-      source: {
-        url,
-        fetchedAt: readDate(context, source.fetchedAt, "source.fetchedAt"),
-        sha256,
-        note: readText(context, source.note, "source.note"),
-      },
-    },
-  };
-}
 
 // ---------------------------------------------------------------------------------------------
 // 源泉徴収税額表 月額表
@@ -715,12 +615,17 @@ function readGrades(context: Context, value: unknown, path: string): readonly Gr
 }
 
 export function parseKenpoTable(json: unknown): KenpoTable {
+  // The original Kanagawa JSON predates the prefecture field.
+  const legacy = isJsonObject(json) && json.id === "kyokai-kenpo-kanagawa-2026";
   const { context, object, header } = readHeader(
     json,
     "kyokai-kenpo",
-    ["ratesPercent", "childSupportFrom", "grades"],
+    ["ratesPercent", "childSupportFrom", "grades", ...(legacy ? [] : ["prefecture"])],
     readYearMonth,
   );
+  const prefecture = legacy ? "14" : readText(context, object.prefecture, "prefecture");
+  if (!/^(0[1-9]|[1-3][0-9]|4[0-7])$/.test(prefecture))
+    fail(context, "prefecture", "must be a JIS prefecture code");
   const rates = readObject(context, object.ratesPercent, "ratesPercent", [
     "health",
     "care",
@@ -728,6 +633,7 @@ export function parseKenpoTable(json: unknown): KenpoTable {
   ]);
   return {
     ...header,
+    prefecture,
     rates: {
       health: readRate(context, rates.health, "ratesPercent.health", 100n),
       care: readRate(context, rates.care, "ratesPercent.care", 100n),
@@ -768,7 +674,8 @@ export function parseEmploymentInsuranceTable(json: unknown): EmploymentInsuranc
     ["businessType", "ratesPerMille"],
     readYearMonth,
   );
-  if (object.businessType !== "general") fail(context, "businessType", 'must be "general"');
+  const businessType = EMPLOYMENT_INSURANCE_BUSINESSES.find((type) => type === object.businessType);
+  if (!businessType) fail(context, "businessType", "unknown business type");
   const rates = readObject(context, object.ratesPerMille, "ratesPerMille", [
     "employee",
     "employer",
@@ -780,7 +687,7 @@ export function parseEmploymentInsuranceTable(json: unknown): EmploymentInsuranc
   if (compare(add(employee, employer), total) !== 0) {
     fail(context, "ratesPerMille.total", "must equal employee + employer");
   }
-  return { ...header, businessType: "general", rates: { employee, employer, total } };
+  return { ...header, businessType, rates: { employee, employer, total } };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1399,27 +1306,33 @@ export function parseYearEndTable(json: unknown): YearEndTable {
   };
 }
 
-export function parseAttendancePremiumTable(json: unknown): AttendancePremiumTable {
+export function parseCommutingTable(json: unknown): CommutingTable {
   const { context, object, header } = readHeader(
     json,
-    "attendance-premiums",
-    ["overtime", "over60", "holiday", "night"],
-    readYearMonth,
+    "commuting",
+    ["monthlyLimit", "parkingLimit", "bands"],
+    readDate,
   );
-  const rate = (key: "overtime" | "over60" | "holiday" | "night", minimum: number) => {
-    const value = object[key];
-    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < minimum) {
-      fail(context, key, `must be a whole percentage of at least ${minimum}`);
-    }
-    return value;
-  };
-  const overtime = rate("overtime", 125);
+  const bands = readArray(context, object.bands, "bands").map((value, index) => {
+    const path = pathOf("bands", index);
+    const { km, amount } = readObject(context, value, path, ["km", "amount"]);
+    if (typeof km !== "number" || !Number.isSafeInteger(km) || km < 2)
+      fail(context, path, "invalid distance");
+    return { km, amount: readYen(context, amount, pathOf(path, "amount")) };
+  });
+  if (
+    bands[0]?.km !== 2 ||
+    bands.some(
+      (band, index) =>
+        index > 0 && (band.km <= bands[index - 1]!.km || band.amount < bands[index - 1]!.amount),
+    )
+  )
+    fail(context, "bands", "expected increasing distances and limits");
   return {
     ...header,
-    overtime,
-    over60: rate("over60", Math.max(150, overtime)),
-    holiday: rate("holiday", 135),
-    night: rate("night", 25),
+    bands,
+    monthlyLimit: readYen(context, object.monthlyLimit, "monthlyLimit"),
+    parkingLimit: readYen(context, object.parkingLimit, "parkingLimit"),
   };
 }
 
@@ -1439,6 +1352,8 @@ export function parsePayrollTable(json: unknown): PayrollTable {
       return parseBonusWithholdingTable(json);
     case "year-end":
       return parseYearEndTable(json);
+    case "commuting":
+      return parseCommutingTable(json);
     case "attendance-premiums":
       return parseAttendancePremiumTable(json);
     default:

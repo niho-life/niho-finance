@@ -46,6 +46,7 @@ export interface InvoiceOperationsModel {
   /** 合計, formatted (`138,622`). */
   totalText: string;
   issueDate: CalendarDate;
+  revenueDate?: CalendarDate;
   /** The number the issue would give now (drafts). */
   plannedNumber: string | null;
   revisionSourceNumber?: string;
@@ -170,8 +171,11 @@ export function InvoiceIssueButton({ model }: { model: InvoiceOperationsModel })
         />
         {model.docType === "invoice" ? (
           <p className="mt-3">
-            <span className="num font-bold">{displayDate(model.issueDate)}</span> 付で 売掛金{" "}
-            <span className="num font-bold">{model.totalText}</span> 円 / 売上 を計上します。
+            <span className="num font-bold">
+              {displayDate(model.revenueDate ?? model.issueDate)}
+            </span>{" "}
+            付で 売掛金 <span className="num font-bold">{model.totalText}</span> 円 / 売上
+            を計上します。
           </p>
         ) : null}
         <p className="mt-2 text-[13px] text-muted">
@@ -270,7 +274,7 @@ function MailButton({
           dialog.show();
         }}
       >
-        {model.remind ? "催促のメールを送る" : sent ? "メールで再送" : "メールで送る"}
+        {model.remind ? "催促のメールを送る" : sent ? "メールで再送" : "メールで送付"}
       </Button>
       <ConfirmDialog
         open={dialog.open}

@@ -1,4 +1,9 @@
-import { listRules, loadEntryFormOptions, loadRuleSuggestions } from "@niho-finance/db";
+import {
+  listEntryTemplates,
+  listRules,
+  loadEntryFormOptions,
+  loadRuleSuggestions,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
@@ -11,7 +16,8 @@ export const metadata: Metadata = { title: "ルール" };
 export default async function RulesPage({ searchParams }: PageProps<"/settings/rules">) {
   const prisma = await db();
   const { suggestion: statementId } = await searchParams;
-  const [rules, suggestions] = await Promise.all([
+  const [templates, rules, suggestions] = await Promise.all([
+    listEntryTemplates(prisma),
     listRules(prisma),
     typeof statementId === "string" && statementId.length > 0 && statementId.length <= 64
       ? loadRuleSuggestions(prisma, { statementId })
@@ -44,6 +50,9 @@ export default async function RulesPage({ searchParams }: PageProps<"/settings/r
         suggestion={suggestion ?? null}
         rules={rules.map(toClientRule)}
         options={{
+          entryTemplates: templates.flatMap((row) =>
+            row.body ? [{ id: row.id, name: row.name }] : [],
+          ),
           accounts: options.accounts,
           taxCategories: options.taxCategories,
           partners: options.partners,

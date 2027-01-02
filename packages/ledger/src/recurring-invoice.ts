@@ -7,6 +7,13 @@ import type { RecurringMonth } from "./recurring";
  * repository (`@niho-finance/db`) and the form (in the browser) share these rules.
  */
 
+export const INVOICE_AUTOMATION_LABELS = {
+  none: "案内のみ",
+  draft: "下書き作成",
+  issue: "発行",
+  send: "発行・送付",
+} as const;
+
 export const RECURRING_INVOICE_FREQUENCIES = ["monthly", "bimonthly", "yearly"] as const;
 export type RecurringInvoiceFrequency = (typeof RECURRING_INVOICE_FREQUENCIES)[number];
 

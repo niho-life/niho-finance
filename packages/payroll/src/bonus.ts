@@ -1,3 +1,5 @@
+import type { PayrollFilingSlot } from "./premium-timing";
+export type { PayrollFilingSlot } from "./premium-timing";
 import {
   addDays,
   dateParts,
@@ -26,15 +28,15 @@ import {
 } from "./registry";
 import {
   PAYROLL_ACCOUNT_CODES,
-  PAYROLL_RULE_KEY_PREFIX,
   PAYROLL_SUB_ACCOUNTS,
-  yearMonthLabel,
   type PayrollEntries,
   type PayrollEntryLine,
   type PayrollLineTarget,
   type PayrollRunSummary,
   type PayrollSubAccountKey,
 } from "./run";
+import { PAYROLL_RULE_KEY_PREFIX } from "./payment-keys";
+import { yearMonthLabel } from "./month";
 import {
   bool,
   child,
@@ -64,6 +66,7 @@ import {
   tableRef,
   type BonusWithholdingRow,
   type BonusWithholdingTable,
+  type InsuranceSettings,
   type EmploymentInsuranceTable,
   type KenpoTable,
   type PayrollTable,
@@ -541,7 +544,11 @@ function validateBonusInput(input: BonusInput): void {
   if (issues.length > 0) throw new PayrollInputError(issues);
 }
 
-function resolveBonusTables(input: BonusInput, premiumMonth: YearMonth) {
+function resolveBonusTables(
+  input: BonusInput,
+  premiumMonth: YearMonth,
+  insurance: InsuranceSettings,
+) {
   const pinned = input.tables ?? {};
   const checks: [PayrollTable | undefined, PayrollTable["kind"], string, string][] = [
     [pinned.bonusWithholding, "withholding-bonus", "bonusWithholding", input.paymentDate],
@@ -564,10 +571,11 @@ function resolveBonusTables(input: BonusInput, premiumMonth: YearMonth) {
   return {
     bonusWithholding: pinned.bonusWithholding ?? findBonusWithholdingTable(input.paymentDate),
     withholding: pinned.withholding ?? findWithholdingTable(input.paymentDate),
-    kenpo: pinned.kenpo ?? findKenpoTable(premiumMonth),
+    kenpo: pinned.kenpo ?? findKenpoTable(premiumMonth, insurance.kenpoPrefecture),
     pension: pinned.pension ?? findPensionTable(premiumMonth),
     employment: input.coverage.employment
-      ? (pinned.employment ?? findEmploymentInsuranceTable(premiumMonth))
+      ? (pinned.employment ??
+        findEmploymentInsuranceTable(premiumMonth, insurance.employmentInsuranceBusiness))
       : null,
   };
 }
@@ -581,10 +589,10 @@ function resolveBonusTables(input: BonusInput, premiumMonth: YearMonth) {
  * Throws `PayrollInputError` for invalid input and `PayrollTableMissingError` when no table covers
  * the date or month.
  */
-export function calculateBonus(input: BonusInput): BonusResult {
+export function calculateBonus(input: BonusInput, settings: InsuranceSettings): BonusResult {
   validateBonusInput(input);
   const premiumMonth = yearMonthOf(input.paymentDate);
-  const tables = resolveBonusTables(input, premiumMonth);
+  const tables = resolveBonusTables(input, premiumMonth, settings);
   const standardBonus = cappedStandardBonus(
     input.bonus,
     input.priorHealthStandardBonus,
@@ -774,13 +782,6 @@ export function summarizeBonusRun(run: {
 }
 
 /** A filing deadline a bonus run adds (§10.4): 被保険者賞与支払届. */
-export interface PayrollFilingSlot {
-  /** `payroll.bonus_report.<支給月>` */
-  ruleKey: string;
-  title: string;
-  dueDate: CalendarDate;
-}
-
 /** 健康保険・厚生年金保険 被保険者賞与支払届: within 5 days of the payment date. */
 export function bonusReportSlot(payMonth: YearMonth, paymentDate: CalendarDate): PayrollFilingSlot {
   return {

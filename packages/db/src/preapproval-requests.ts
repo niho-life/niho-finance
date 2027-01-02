@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
-import { getPreapprovalSettings } from "./company-features";
+import { getPreapprovalSettings } from "./preapproval-settings";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { toDbDate } from "./dates";
 import { SettingsError } from "./errors";
@@ -9,7 +9,7 @@ import { expenseReportHistory, type ExpenseReportActor } from "./expense-reports
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import type { PreapprovalStatus, Prisma } from "./prisma";
-import { idField, optionalText, positiveYen, requiredDate, requiredText } from "./schemas";
+import { idField, optionalText, positiveYen, requiredDate, requiredText } from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 export const PREAPPROVAL_LABELS: Record<PreapprovalStatus, string> = {

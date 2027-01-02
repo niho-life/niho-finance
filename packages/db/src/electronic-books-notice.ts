@@ -3,8 +3,9 @@ import { appendAuditLog, type Db } from "./audit";
 import { syncCalendarItems } from "./calendar";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
-import { optionalDate } from "./schemas";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+import { optionalDate } from "./schemas/fields";
+import { requireCompanyRow } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const noticeInput = z.object({

@@ -11,12 +11,16 @@ export interface SegmentDefinition {
   sortOrder: number;
 }
 
-export const STANDARD_SEGMENTS: readonly SegmentDefinition[] = [
+export const LEGACY_SEGMENTS: readonly SegmentDefinition[] = [
   { code: "platform", name: "プラットフォーム", sortOrder: 10 },
   { code: "kamakura", name: "鎌倉", sortOrder: 20 },
   { code: "contract", name: "受託", sortOrder: 30 },
   { code: "corporate", name: "共通", sortOrder: 90 },
 ];
+
+export const STANDARD_SEGMENTS: readonly SegmentDefinition[] = LEGACY_SEGMENTS.filter(
+  ({ code }) => code === "corporate",
+);
 
 export interface ChartTemplateAccount {
   /** 4 digits: 1xxx assets, 2xxx liabilities, 3xxx equity, 4xxx revenue, 5xxx/8xxx expenses, 9xxx internal. */
@@ -175,7 +179,7 @@ const EXPENSES: readonly Row[] = [
     "会議費",
     "sga",
     "purchase_10",
-    { note: "持ち帰りの飲食料品には軽減税率（8%）が適用されることがある" },
+    { note: "持ち帰りの飲食料品には軽減税率が適用されることがある" },
   ],
   ["5380", "交際費", "sga", "purchase_10"],
   ["5400", "支払手数料", "sga", "purchase_10", { note: "振込手数料・Stripe の決済手数料" }],
@@ -204,7 +208,7 @@ const INTERNAL: readonly Row[] = [
 ];
 
 /** Standard chart of accounts (02-accounting-rules §2), ordered by code. */
-export const CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
+export const LEGACY_CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
   ...rows("asset", ASSETS),
   ...rows("liability", LIABILITIES),
   ...rows("equity", EQUITY),
@@ -213,6 +217,95 @@ export const CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
   ...rows("internal", INTERNAL),
 ];
 
-export function findTemplateAccount(code: string): ChartTemplateAccount | undefined {
-  return CHART_TEMPLATE.find((account) => account.code === code);
+const additions = [
+  ...rows("asset", [
+    ["1210", "受取手形", "current_assets", "na"],
+    ["1260", "有価証券", "current_assets", "na"],
+    ["1270", "商品", "current_assets", "na"],
+    ["1280", "貯蔵品", "current_assets", "na"],
+    ["1320", "短期貸付金", "current_assets", "na"],
+    ["1480", "土地", "fixed_assets", "purchase_exempt", { note: "償却しない" }],
+    ["1490", "建物", "fixed_assets", "purchase_10"],
+    ["1495", "構築物", "fixed_assets", "purchase_10"],
+    ["1503", "機械装置", "fixed_assets", "purchase_10"],
+    ["1506", "車両運搬具", "fixed_assets", "purchase_10"],
+    ["1610", "出資金", "fixed_assets", "na"],
+    ["1650", "長期貸付金", "fixed_assets", "na"],
+  ]),
+  ...rows("liability", [
+    ["2010", "支払手形", "current_liabilities", "na"],
+    ["2350", "仮受金", "current_liabilities", "na", { note: "内容不明の入金の一時置き" }],
+  ]),
+  ...rows("revenue", [
+    ["4000", "売上高", "sales", "sales_10"],
+    [
+      "4505",
+      "受取配当金",
+      "non_operating_income",
+      "sales_out",
+      { defaultSegmentCode: "corporate" },
+    ],
+    ["4520", "為替差益", "non_operating_income", "na", { defaultSegmentCode: "corporate" }],
+  ]),
+  ...rows("expense", [
+    ["5000", "仕入高", "cost_of_sales", "purchase_10"],
+    ["5010", "期首商品棚卸高", "cost_of_sales", "na"],
+    ["5020", "期末商品棚卸高", "cost_of_sales", "na"],
+    ["5120", "荷造運賃", "sga", "purchase_10"],
+    ["5215", "雑給", "sga", "na", { note: "アルバイト給与を分ける場合のみ。給与計算は給料手当" }],
+    ["5305", "リース料", "sga", "purchase_10"],
+    [
+      "5345",
+      "車両費",
+      "sga",
+      "purchase_10",
+      { note: "ガソリン・車検・駐車場。軽油引取税・自賠責は税区分を変更" },
+    ],
+    ["5425", "研修費", "sga", "purchase_10"],
+    ["5435", "採用費", "sga", "purchase_10"],
+    ["5455", "寄附金", "sga", "purchase_out"],
+    ["5465", "貸倒損失", "sga", "na", { note: "課税売上の売掛金なら消費税の控除あり" }],
+    ["5510", "為替差損", "non_operating_expenses", "na"],
+    ["5610", "固定資産除却損", "extraordinary_losses", "na"],
+  ]),
+];
+
+export function isAddedStandardAccount(code: string) {
+  return additions.some((account) => account.code === code);
 }
+
+export const CHART_TEMPLATE: readonly ChartTemplateAccount[] = [
+  ...LEGACY_CHART_TEMPLATE.filter(({ code }) => code < "4010" || code > "4040").map((account) => {
+    if (account.code === "1200") return { ...account, note: "請求書。取引先ごとに補助科目" };
+    if (account.code === "2200") return { ...account, note: "期をまたぐ取引の前受" };
+    return account;
+  }),
+  ...additions,
+].sort((a, b) => a.code.localeCompare(b.code));
+
+export const INITIAL_CHART_TEMPLATE: readonly ChartTemplateAccount[] = CHART_TEMPLATE.filter(
+  ({ code }) => code !== "1150",
+);
+
+export function standardAccountChoices(existing: readonly { code: string; name: string }[]) {
+  return CHART_TEMPLATE.flatMap(({ code, name }) => {
+    const byCode = existing.find((row) => row.code === code);
+    if (byCode?.name === name) return [];
+    const byName = existing.find((row) => row.name === name);
+    const conflict = byCode
+      ? `コード ${code} は「${byCode.name}」で使っています`
+      : byName
+        ? `「${name}」はコード ${byName.code} にあります`
+        : null;
+    return [{ code, name, conflict }];
+  });
+}
+
+export function findTemplateAccount(code: string): ChartTemplateAccount | undefined {
+  return (
+    CHART_TEMPLATE.find((account) => account.code === code) ??
+    LEGACY_CHART_TEMPLATE.find((account) => account.code === code)
+  );
+}
+
+export const CORPORATE_SEGMENT_CODE: SegmentCode = "corporate";

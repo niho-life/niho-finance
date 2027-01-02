@@ -6,12 +6,35 @@ import {
   buildFreeeJournalExport,
   pairLines,
   YAYOI_COLUMN_COUNT,
-  yayoiJournalRows,
+  buildYayoiJournalExport,
 } from "../src";
 import { BOOK, ENTRIES, FY1 } from "./fixtures/book";
 import { expectGolden } from "./support/golden";
 
 const range = { from: FY1.startDate, to: FY1.endDate };
+
+/** No. 40 at 8%, then 1%, 1%・インボイスなし and 1%・帳簿のみ特例, all on 2027-04-01. */
+function foodBook() {
+  const sample = ENTRIES.find((entry) => entry.no === 3)!;
+  const codes = ["purchase_8r", "purchase_1r", "purchase_1r_ni", "purchase_1r_books_small"];
+  return {
+    source: {
+      ...BOOK,
+      entries: codes.map((taxCategoryCode, i) => ({
+        ...sample,
+        id: `food-${i}`,
+        no: 40 + i,
+        entryDate: "2027-04-01" as const,
+        lines: sample.lines.map((line) =>
+          line.side === "debit" ? { ...line, taxCategoryCode } : line,
+        ),
+      })),
+    },
+    range: { from: "2027-04-01", to: "2027-04-01" } as const,
+  };
+}
+const noName = (service: string, transitional = false) =>
+  `この税率${transitional ? "と控除割合" : ""}に当たる${service === "freee" ? " freee " : service}の税区分を確認できていません`;
 
 describe("pairLines", () => {
   it("pairs the i-th debit with the i-th credit", () => {
@@ -106,30 +129,73 @@ describe("buildFreeeJournalExport", () => {
   });
 
   it.each([
-    ["purchase_10_ni", "課対仕入（控除80%）10%"],
-    ["purchase_8r_ni", "課対仕入（控除80%）8%（軽減）"],
-  ])("switches %s from an import name to a warning on 2026-10-01", (taxCategoryCode, name) => {
+    ["purchase_10_ni", "10%"],
+    ["purchase_8r_ni", "8%（軽）"],
+  ])("names %s after the ratio of its date, and warns when there is none", (code, rate) => {
     const entry = ENTRIES.find((candidate) => candidate.no === 3)!;
     const lines = entry.lines.map((line) =>
-      line.side === "debit" ? { ...line, taxCategoryCode } : line,
+      line.side === "debit" ? { ...line, taxCategoryCode: code } : line,
     );
-    const entries = [
-      { ...entry, lines, entryDate: "2026-09-30" as const },
-      { ...entry, lines, id: "next", no: 40, entryDate: "2026-10-01" as const },
-    ];
+    const dates = ["2026-09-30", "2026-10-01", "2028-10-01", "2030-10-01", "2031-10-01"] as const;
+    const entries = dates.map((entryDate, i) => ({
+      ...entry,
+      lines,
+      entryDate,
+      id: `ratio-${i}`,
+      no: 40 + i,
+    }));
     const exported = buildFreeeJournalExport(
       { ...BOOK, entries },
-      { from: "2026-09-30", to: "2026-10-01" },
+      { from: dates[0], to: dates[4] },
     );
-    expect(exported.rows).toHaveLength(2);
-    expect(exported.rows[1]![16]).toBe(name);
-    expect(exported.warnings[1]?.slice(0, 6)).toEqual([
-      "40",
-      "2026/10/01",
-      "1",
-      "借方",
-      "通信費",
-      "70%",
+    expect(exported.rows.slice(1).map((row) => row[16])).toEqual(
+      [80, 70, 50, 30].map((percent) => `課対仕入（控${percent}）${rate}`),
+    );
+    // freee writes the creditable share as the tax.
+    const tax = Number(lines.find((line) => line.side === "debit")!.taxAmount);
+    expect(exported.rows.slice(1).map((row) => row[17])).toEqual(
+      [80, 70, 50, 30].map((percent) => String(Math.floor((tax * percent) / 100))),
+    );
+    expect(exported.warnings.slice(1).map((row) => row.slice(0, 6))).toEqual([
+      ["44", "2031/10/01", "1", "借方", "通信費", "0%"],
+    ]);
+  });
+
+  it("keeps the ratio of the original entry in its reversal", () => {
+    const entry = ENTRIES.find((candidate) => candidate.no === 3)!;
+    const lines = entry.lines.map((line) =>
+      line.side === "debit"
+        ? { ...line, taxCategoryCode: "purchase_10_ni", taxAmount: 200n }
+        : line,
+    );
+    const original = { ...entry, id: "original", no: 40, entryDate: "2026-09-30", lines } as const;
+    const reversal = {
+      ...original,
+      id: "reversal",
+      no: 41,
+      entryDate: "2026-10-01",
+      reversalOfId: "original",
+      lines: lines.map((line) => ({
+        ...line,
+        side: line.side === "debit" ? ("credit" as const) : ("debit" as const),
+      })),
+    } as const;
+    const { rows } = buildFreeeJournalExport(
+      { ...BOOK, entries: [original, reversal] },
+      { from: "2026-10-01", to: "2026-10-01" },
+    );
+    expect(rows.slice(1).map((row) => row.slice(30, 32))).toEqual([["課対仕入（控80）10%", "160"]]);
+  });
+
+  it("leaves out the vouchers with 1% and lists them", () => {
+    const { source, range } = foodBook();
+    const exported = buildFreeeJournalExport(source, range);
+    expect(exported.excludedIds).toEqual(["food-1", "food-2", "food-3"]);
+    expect(exported.rows.slice(1).map((row) => row[2])).toEqual(["40"]);
+    expect(exported.warnings.slice(1)).toEqual([
+      ["41", "2027/04/01", "1", "借方", "通信費", "", noName("freee")],
+      ["42", "2027/04/01", "1", "借方", "通信費", "70%", noName("freee", true)],
+      ["43", "2027/04/01", "1", "借方", "通信費", "", noName("freee")],
     ]);
   });
 
@@ -138,8 +204,8 @@ describe("buildFreeeJournalExport", () => {
   });
 });
 
-describe("yayoiJournalRows", () => {
-  const rows = yayoiJournalRows(BOOK, range);
+describe("buildYayoiJournalExport", () => {
+  const { rows } = buildYayoiJournalExport(BOOK, range);
 
   it("has 25 columns, no header, and the voucher flags", () => {
     for (const row of rows) expect(row).toHaveLength(YAYOI_COLUMN_COUNT);
@@ -155,6 +221,25 @@ describe("yayoiJournalRows", () => {
     const reversal = rows.find((row) => row[1] === "13")!;
     expect(reversal[21]).toBe("No.13 ・ 反対仕訳（No.12 の取消）");
     expect(rows.find((row) => row[1] === "12")![16]).toBe("書籍代（取消済み）");
+  });
+
+  it("leaves out the vouchers with 1% and lists them", () => {
+    expect(buildYayoiJournalExport(BOOK, range).warnings).toHaveLength(1);
+    const { source, range: day } = foodBook();
+    const exported = buildYayoiJournalExport(source, day);
+    expect(exported.excludedIds).toEqual(["food-1", "food-2", "food-3"]);
+    expect(exported.rows.map((row) => row[1])).toEqual(["40"]);
+    expect(exported.warnings.slice(1)).toEqual(
+      ["41", "42", "43"].map((no) => [
+        no,
+        "2027/04/01",
+        "1",
+        "借方",
+        "通信費",
+        "",
+        noName("弥生会計"),
+      ]),
+    );
   });
 
   it("encodes as Shift_JIS and matches the golden file", () => {

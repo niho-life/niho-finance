@@ -1,14 +1,23 @@
-import { acceptUserInvitation, getPrismaClient, resolveUserAccess } from "@niho-finance/db";
+import { booksPath } from "@/lib/books-paths";
+import {
+  booksEnabled,
+  acceptUserInvitation,
+  getPrismaClient,
+  resolveUserAccess,
+} from "@niho-finance/db";
 import { NextResponse, type NextRequest } from "next/server";
 import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
+import { embedOrigins, frameHeaders } from "@/lib/embed";
+import { appEnv } from "@/lib/env";
+import { signInMethods } from "@/lib/sign-in/config";
 import { logEvent } from "@/lib/log";
 import { firstRequestTiming, type RequestTiming } from "@/lib/startup";
 import { resolveNavigation } from "@/lib/navigation-routes";
 
 /*
  * The early refusal of the screens (23-users-and-expenses §3.3), before every page, RSC request,
- * Server Action and route: the actor is verified as `lib/actor.ts` does (IAP) and looked up once in
+ * Server Action and route: the actor is verified as `lib/actor.ts` does and looked up once in
  * `app_user`. 未登録 and 閲覧 outside 帳簿 / 書き出し see `/forbidden`; the real checks are in each
  * Server Action and route (`lib/authz.ts`). Node runtime (the Next 16 default): Prisma is used here.
  */
@@ -23,14 +32,49 @@ function textResponse(message: string, status: number): NextResponse {
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  // The first requests after a start log how long the IAP check and the user lookup took (#82).
+  const response = await authenticate(request);
+  const headers = frameHeaders(
+    request.nextUrl.pathname,
+    embedOrigins({ NIHO_FINANCE_EMBED_ORIGINS: process.env.NIHO_FINANCE_EMBED_ORIGINS }),
+  );
+  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+  return response;
+}
+
+async function authenticate(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  const isEntry = [
+    "/sign-in",
+    "/sign-in/oidc",
+    "/sign-in/callback",
+    "/sign-in/handoff",
+    "/sign-out",
+  ].includes(path);
+  let methods;
+  try {
+    methods = signInMethods(appEnv());
+  } catch {
+    return textResponse("ログインの設定を確認してください", 500);
+  }
+  if (isEntry && methods.kind === "session") {
+    return NextResponse.next({ headers: { "cache-control": "no-store" } });
+  }
+  // The first requests after a start log how long authentication and the user lookup took (#82).
   const timing = firstRequestTiming(request.nextUrl.pathname);
-  const response = await decide(request, timing);
+  const response = await decide(
+    request,
+    timing,
+    methods.kind === "session" ? methods.origin : undefined,
+  );
   timing?.log();
   return response;
 }
 
-async function decide(request: NextRequest, timing: RequestTiming | null): Promise<NextResponse> {
+async function decide(
+  request: NextRequest,
+  timing: RequestTiming | null,
+  origin?: string,
+): Promise<NextResponse> {
   const { legacyTarget, internalTarget } = resolveNavigation(new URL(request.url), request.method);
   let user: CurrentUser | null;
   try {
@@ -51,7 +95,11 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
     } catch (error) {
       // Without the users nothing can be decided: refuse rather than let it through.
       logEvent("ERROR", "proxy.user_lookup_failed", {
-        error: error instanceof Error ? error.message : String(error),
+        error: origin
+          ? "user lookup failed"
+          : error instanceof Error
+            ? error.message
+            : String(error),
       });
       return textResponse(DATABASE_ERROR, 500);
     }
@@ -60,8 +108,23 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
     user = null;
   }
 
+  const requested = new URL(request.url);
+  const path = requested.pathname;
+  const restricted =
+    booksPath(requested) ||
+    Boolean(internalTarget && booksPath(internalTarget)) ||
+    Boolean(legacyTarget && booksPath(legacyTarget));
+  const viewer = user?.state === "registered" && user.role === "viewer";
+  const externalExport = path === "/export" || path === "/export/download";
+  const booksOff = Boolean(
+    user &&
+    user.state !== "unregistered" &&
+    (restricted || viewer || externalExport) &&
+    !(await booksEnabled(getPrismaClient())),
+  );
   const decision = proxyDecision(
     {
+      booksOff,
       // Check the destination's role before redirecting an old URL. Canonical rewrites below keep
       // their requested pathname, so 閲覧 is allowed into 帳簿 while work screens stay refused.
       pathname:
@@ -71,10 +134,18 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
           ? "/imports"
           : (legacyTarget?.pathname ?? request.nextUrl.pathname),
       searchParams: legacyTarget?.searchParams ?? request.nextUrl.searchParams,
+      signInNext:
+        origin && request.method === "GET"
+          ? request.nextUrl.pathname + request.nextUrl.search
+          : undefined,
       serverAction: request.method === "POST" && request.headers.has("next-action"),
     },
     user,
   );
+  if (decision.kind === "redirect" && decision.location === "/books?tab=reports" && booksOff)
+    return NextResponse.redirect(new URL("/actions", request.url));
+  if (decision.kind === "next" && ((restricted && booksOff) || (!booksOff && externalExport)))
+    return textResponse("この画面は開けません", 404);
   switch (decision.kind) {
     case "next": {
       if (legacyTarget) return NextResponse.redirect(legacyTarget);
@@ -82,16 +153,23 @@ async function decide(request: NextRequest, timing: RequestTiming | null): Promi
       return NextResponse.next();
     }
     case "redirect":
-      return NextResponse.redirect(new URL(decision.location, request.url));
+      return NextResponse.redirect(new URL(decision.location, origin ?? request.url));
     case "forbidden_page": {
       // The page is drawn with 200: Next renders a rewritten page with its own status. The refusal is
       // the page itself (nothing of the requested page is rendered); Server Actions and APIs get the
       // status (`refuse`).
-      const target = new URL("/forbidden", request.url);
+      const target = new URL("/forbidden", origin ?? request.url);
       target.searchParams.set("reason", decision.reason);
+      if (origin && decision.reason === "unregistered" && request.method === "GET") {
+        return NextResponse.redirect(target);
+      }
       return NextResponse.rewrite(target, { status: decision.status });
     }
     case "refuse":
+      if (path.startsWith("/api/own/")) {
+        const { ownDenial } = await import("./lib/own/problem");
+        return ownDenial(decision.status);
+      }
       return textResponse(decision.message, decision.status);
   }
 }
@@ -101,6 +179,6 @@ export const config = {
   // app's static files (10 §1.1: sw.js, the manifest, 接続がない画面, the icons): they hold nothing
   // of the books and IAP decides who reaches them; here 閲覧 would get 403 and every one a DB lookup.
   matcher: [
-    "/((?!_next/|api/health|api/jobs/|favicon\\.ico|sw\\.js$|app\\.webmanifest$|offline\\.html$|icons/).*)",
+    "/((?!_next/|api/health|api/jobs/|favicon\\.ico|sw\\.js$|app\\.webmanifest$|offline\\.html$|icons/|branding/logo$).*)",
   ],
 };

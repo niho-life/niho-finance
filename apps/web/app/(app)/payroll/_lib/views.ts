@@ -2,16 +2,20 @@ import {
   listEmployees,
   previewPayrollPayment,
   previewPayrollRun,
+  payrollAttendanceStatus,
   withholdingSlipValueFromRuleKey,
   type EmployeeRecord,
   type PayrollEntryPreview,
   type PayrollPaymentInput,
   type PayrollRunInput,
+  type PayrollRowIssue,
   type PayrollScheduleRow,
   type PrismaClient,
 } from "@niho-finance/db";
 import { displayDate, getTaxCategory, type Money } from "@niho-finance/ledger";
 import {
+  calculateWage,
+  parseYearMonth,
   compareYearMonths,
   lossMonthOf,
   premiumDueForMonth,
@@ -147,9 +151,13 @@ export interface RunItemResultView {
   netPay: string;
   coverageNotes: string[];
   basePay: string;
+  commutePay: string;
+  taxableCommute?: string;
   proration: string | null;
   allowances: { id: string; name: string; amount: string; nonzero: boolean }[];
   attendanceNotes: string[];
+  /** 基本給 computed from the attendance, before 課税支給の訂正; `null` when it was typed in. */
+  calculatedBase: string | null;
   overtimePay: string;
   yearEndDelta?: Money;
 }
@@ -170,6 +178,10 @@ export function toItemResultView(
   const taxAdjustment = result.adjustments.incomeTax;
   const breakdown = item.input.breakdown;
   const proration = breakdown?.proration;
+  const wage =
+    breakdown?.wage && breakdown.attendance
+      ? calculateWage(breakdown.wage, breakdown.attendance)
+      : null;
   return {
     employeeId: item.employeeId,
     name: item.name,
@@ -200,12 +212,17 @@ export function toItemResultView(
     netPay: formatYenDisplay(result.netPay - yearEndDelta),
     ...(yearEndDelta !== 0n ? { yearEndDelta } : {}),
     coverageNotes: notes,
+    ...(breakdown?.taxableCommute
+      ? { taxableCommute: formatYenDisplay(breakdown.taxableCommute) }
+      : {}),
+    commutePay: formatYenDisplay(breakdown?.commutePay ?? item.input.nonTaxablePay),
     basePay: formatYenDisplay(breakdown?.basePay ?? item.input.taxablePay),
     proration:
       proration && proration.days !== proration.total
         ? `日割り ${proration.days}/${proration.total} 日`
         : null,
     attendanceNotes: breakdown?.attendanceNotes ?? [],
+    calculatedBase: wage && formatYenDisplay(wage.basePay),
     overtimePay: (
       breakdown?.allowances.find(({ id }) => id === "attendance-overtime")?.amount ?? 0n
     ).toString(),
@@ -237,7 +254,19 @@ export interface RunTotalsView {
 }
 
 /** 支給の計算 (§6.3): everything below the inputs, and what 確定 sends back. */
-export interface RunPreviewView {
+export type RunPreviewView = {
+  attendance?: Awaited<ReturnType<typeof payrollAttendanceStatus>>;
+} & (
+  | CompleteRunPreviewView
+  | {
+      kind: "partial";
+      items: RunItemResultView[];
+      issues: PayrollRowIssue[];
+    }
+);
+
+interface CompleteRunPreviewView {
+  kind: "complete";
   /** 「2026 年 11 月分」 */
   premiumMonthLabel: string;
   items: RunItemResultView[];
@@ -312,13 +341,13 @@ export function runDifferences(current: PayrollRunItem[], previous: PayrollRunIt
           "基本給",
           item.input.breakdown?.basePay ?? item.input.taxablePay,
           old.input.breakdown?.basePay ?? old.input.taxablePay,
-          prorated ? "日割り" : "支給額の変更",
+          prorated && !item.input.breakdown?.wage ? "日割り" : "支給額の変更",
         ),
         ...difference(
           "通勤手当",
           item.input.breakdown?.commutePay ?? item.input.nonTaxablePay,
           old.input.breakdown?.commutePay ?? old.input.nonTaxablePay,
-          prorated ? "日割り" : "支給額の変更",
+          prorated && !item.input.breakdown?.wage?.commuteDaily ? "日割り" : "支給額の変更",
         ),
         ...[...items].flatMap(([id, { name, fixed }]) =>
           difference(
@@ -382,7 +411,41 @@ export async function loadRunPreview(
 ): Promise<RunPreviewView> {
   const preview = await previewPayrollRun(db, input);
   const employees = new Map((await listEmployees(db)).map((employee) => [employee.id, employee]));
+  const items = preview.items.map((item) =>
+    toItemResultView(
+      item,
+      coverageNotes(
+        item.input.coverage,
+        item.kind,
+        preview.premiumMonth,
+        employees.get(item.employeeId) ?? null,
+        item.input.extraPremium?.premiumMonth ?? null,
+      ),
+    ),
+  );
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { attendanceEnabled: true },
+  });
+  const enabled = company?.attendanceEnabled ?? false;
+  const status =
+    enabled || preview.items.some((i) => i.input.breakdown?.attendance)
+      ? await payrollAttendanceStatus(
+          db,
+          parseYearMonth(String(input.payMonth)),
+          [
+            ...items.map((i) => i.employeeId),
+            ...(preview.kind === "partial" ? preview.issues.map((i) => i.employeeId) : []),
+          ],
+          enabled,
+        )
+      : undefined;
+  const attendance = enabled || status?.periods.length ? status : undefined;
+  if (preview.kind === "partial")
+    return { kind: "partial", items, issues: preview.issues, attendance };
   return {
+    kind: "complete",
+    attendance,
     premiumMonthLabel: `${yearMonthLabel(preview.premiumMonth)}分`,
     differences: runDifferences(preview.items, preview.previous),
     digest: preview.digest,
@@ -392,18 +455,7 @@ export async function loadRunPreview(
       id: employeeId,
       name,
     })),
-    items: preview.items.map((item) =>
-      toItemResultView(
-        item,
-        coverageNotes(
-          item.input.coverage,
-          item.kind,
-          preview.premiumMonth,
-          employees.get(item.employeeId) ?? null,
-          item.input.extraPremium?.premiumMonth ?? null,
-        ),
-      ),
-    ),
+    items,
     tableTitles: tableTitles(preview.tables),
     totals: {
       headcount: preview.totals.headcount,

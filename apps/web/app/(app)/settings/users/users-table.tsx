@@ -8,6 +8,7 @@ import { FormError } from "@/components/settings/row-parts";
 import { InfoButton } from "@/components/ui/info-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { InvitationUrl } from "@/components/settings/invitation-url";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { Sheet } from "@/components/ui/sheet";
@@ -25,6 +26,8 @@ export interface UserRowView {
   email: string;
   name: string | null;
   role: UserRole;
+  customerAccess: boolean;
+  payrollAccess: boolean;
   isActive: boolean;
   invited: boolean;
   employeeId: string | null;
@@ -92,24 +95,33 @@ function userStatus(user: UserRowView): string {
 }
 
 function EditUserSheet({
+  invitation,
   user,
   roleOptions,
   organization,
   organizationFields,
   isSelf,
   canEdit,
+  showCustomers,
+  showPayroll,
   onClose,
 }: {
+  invitation?: { appUrl: string; iap: boolean };
   user: UserRowView;
   roleOptions: readonly RoleOption[];
   organization: Record<OrganizationKey, Option[]>;
   organizationFields: (typeof ORGANIZATION_FIELDS)[number][];
   isSelf: boolean;
   canEdit: boolean;
+  showCustomers: boolean;
+  showPayroll: boolean;
   onClose: () => void;
 }) {
   const id = useId();
   const toast = useToast();
+  const [role, setRole] = useState<UserRole>(user.role);
+  const [initialCustomerAccess, setInitialCustomerAccess] = useState(user.customerAccess);
+  const [initialAccess, setInitialAccess] = useState(user.payrollAccess);
   const [confirming, setConfirming] = useState(false);
   const [activeError, setActiveError] = useState<string | null>(null);
   const [activePending, startTransition] = useTransition();
@@ -126,6 +138,9 @@ function EditUserSheet({
       return updateUserAction(user.id, {
         name: text("name"),
         role,
+        // Keep hidden permissions when a feature is off.
+        ...(showCustomers ? { customerAccess: data.get("customerAccess") === "on" } : {}),
+        ...(showPayroll ? { payrollAccess: data.get("payrollAccess") === "on" } : {}),
         ...(data.has("defaultSegmentId") ? { defaultSegmentId: text("defaultSegmentId") } : {}),
         managerId: text("managerId", user.managerId ?? ""),
       });
@@ -170,13 +185,23 @@ function EditUserSheet({
           </>
         }
       >
+        {invitation && <InvitationUrl name={displayName(user)} {...invitation} />}
         {canEdit ? (
           <form id={id} onSubmit={onSubmit} className="flex flex-col gap-4">
             <FormField label="名前" htmlFor={`${id}-name`} error={error?.fieldErrors.name}>
               <Input id={`${id}-name`} name="name" defaultValue={user.name ?? ""} maxLength={40} />
             </FormField>
             <FormField label="役割" htmlFor={`${id}-role`} error={error?.fieldErrors.role}>
-              <Select id={`${id}-role`} name="role" defaultValue={user.role}>
+              <Select
+                id={`${id}-role`}
+                name="role"
+                value={role}
+                onChange={(event) => {
+                  setInitialAccess(false);
+                  setInitialCustomerAccess(false);
+                  setRole(event.target.value as UserRole);
+                }}
+              >
                 {roleOptions.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -184,6 +209,8 @@ function EditUserSheet({
                 ))}
               </Select>
             </FormField>
+            {showPayroll ? <PayrollAccess role={role} checked={initialAccess} /> : null}
+            {showCustomers && <CustomerAccess role={role} checked={initialCustomerAccess} />}
             {isSelf && user.role === "owner" ? (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" name="confirmRole" />
@@ -233,7 +260,12 @@ function EditUserSheet({
           <dl className="space-y-3 text-sm">
             <div>
               <dt className="text-muted">役割</dt>
-              <dd>{roleOptions.find((option) => option.value === user.role)?.label}</dd>
+              <dd>
+                {showPayroll && user.role === "accountant" && user.payrollAccess
+                  ? "経理・給与"
+                  : roleOptions.find((option) => option.value === user.role)?.label}
+                {showCustomers && user.customerAccess && "・顧客"}
+              </dd>
             </div>
             {organizationFields.map(({ key, label }) => (
               <div key={key}>
@@ -268,29 +300,44 @@ function EditUserSheet({
 
 /** 追加 (23 §4): メール・名前・役割 (default 閲覧). */
 function AddUserSheet({
+  employees,
   roleOptions,
   mailMode,
   appUrl,
+  showCustomers,
+  iap,
+  showPayroll,
   onClose,
   onAdded,
 }: {
+  employees: EmployeeLinkChoice[];
   roleOptions: readonly RoleOption[];
   mailMode: "log" | "smtp";
   appUrl: string;
+  showCustomers: boolean;
+  iap: boolean;
+  showPayroll: boolean;
   onClose: () => void;
   onAdded: (email: string) => void;
 }) {
   const id = useId();
-  const [url, setUrl] = useState(appUrl);
-  const [urlInformed, setUrlInformed] = useState(false);
-  const [iapAllowed, setIapAllowed] = useState(false);
-  function showCurrentUrl() {
-    if (!url) setUrl(window.location.origin);
-  }
+  const [role, setRole] = useState<UserRole>("viewer");
+  const [added, setAdded] = useState<string>();
   const { onSubmit, pending, error } = useFormSubmit(
     (formData: FormData) => createUserAction(Object.fromEntries(formData)),
-    { onSuccess: (data) => onAdded(data.email) },
+    {
+      onSuccess: (data) => {
+        if (mailMode === "log") setAdded(data.name ?? data.email);
+        else onAdded(data.email);
+      },
+    },
   );
+  if (added)
+    return (
+      <Sheet open onClose={onClose} title="本人に渡す URL">
+        <InvitationUrl name={added} appUrl={appUrl} iap={iap} onClose={onClose} />
+      </Sheet>
+    );
   return (
     <Sheet
       open
@@ -301,46 +348,13 @@ function AddUserSheet({
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             キャンセル
           </Button>
-          <Button
-            type="submit"
-            form={`${id}-form`}
-            variant="primary"
-            disabled={pending || (mailMode === "log" && (!urlInformed || !iapAllowed))}
-          >
+          <Button type="submit" form={`${id}-form`} variant="primary" disabled={pending}>
             {pending ? "登録中…" : mailMode === "log" ? "登録する" : "招待する"}
           </Button>
         </>
       }
     >
       <form id={`${id}-form`} onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        {mailMode === "log" ? (
-          <div className="rounded-lg bg-surface-2 p-3 text-[13px]">
-            <p>
-              メールは送らず送信内容をログに記録します。登録後に本人へ画面の URL を案内し、Google
-              Cloud の IAP でアクセスを許可してください。
-            </p>
-            <p className="mt-1 break-all font-mono">
-              {url || "画面の URL は現在のブラウザーと同じです"}
-            </p>
-            {!url ? (
-              <Button variant="ghost" size="sm" onClick={showCurrentUrl}>
-                接続先 URL を表示
-              </Button>
-            ) : null}
-            <Checkbox
-              id={`${id}-url-informed`}
-              label="本人への URL 案内を確認"
-              checked={urlInformed}
-              onChange={(event) => setUrlInformed(event.currentTarget.checked)}
-            />
-            <Checkbox
-              id={`${id}-iap-allowed`}
-              label="IAP のアクセス許可を確認"
-              checked={iapAllowed}
-              onChange={(event) => setIapAllowed(event.currentTarget.checked)}
-            />
-          </div>
-        ) : null}
         <FormField
           label="メール"
           htmlFor={`${id}-email`}
@@ -366,12 +380,19 @@ function AddUserSheet({
           required
           error={error?.fieldErrors.role}
           info={
-            <InfoButton label="役割">
-              従業員を本人の画面に招待するには、給与の従業員一覧から「入社の依頼」を出します。
-            </InfoButton>
+            showCustomers ? undefined : (
+              <InfoButton label="役割">
+                従業員を本人の画面に招待するには、給与の従業員一覧から「入社の依頼」を出します。
+              </InfoButton>
+            )
           }
         >
-          <Select id={`${id}-role`} name="role" defaultValue="viewer">
+          <Select
+            id={`${id}-role`}
+            name="role"
+            value={role}
+            onChange={(event) => setRole(event.target.value as UserRole)}
+          >
             {roleOptions.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -379,6 +400,25 @@ function AddUserSheet({
             ))}
           </Select>
         </FormField>
+        {role === "employee" && (
+          <FormField
+            label="従業員"
+            htmlFor={id + "-employee"}
+            required
+            error={error?.fieldErrors.employeeId}
+          >
+            <Select name="employeeId" id={id + "-employee"} required>
+              <option value="">選択</option>
+              {employees.map((employee) => (
+                <option key={employee.id} value={employee.id}>
+                  {employee.name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        )}
+        {showPayroll ? <PayrollAccess role={role} checked={false} /> : null}
+        {showCustomers && <CustomerAccess role={role} checked={false} />}
         {error && Object.keys(error.fieldErrors).length === 0 ? <FormError error={error} /> : null}
       </form>
     </Sheet>
@@ -393,6 +433,8 @@ export function UsersTable({
   users,
   segments,
   showSegments,
+  showCustomers,
+  showPayroll,
   employees,
   defaultApprover,
   effectiveApprover,
@@ -401,10 +443,13 @@ export function UsersTable({
   canEdit,
   mailMode,
   appUrl,
+  iap,
 }: {
   users: UserRowView[];
   segments: OrganizationChoice[];
   showSegments: boolean;
+  showCustomers: boolean;
+  showPayroll: boolean;
   employees: EmployeeLinkChoice[];
   defaultApprover: { id: string; name: string } | null;
   effectiveApprover: { id: string; name: string } | null;
@@ -413,6 +458,7 @@ export function UsersTable({
   canEdit: boolean;
   mailMode: "log" | "smtp";
   appUrl: string;
+  iap: boolean;
 }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -467,7 +513,7 @@ export function UsersTable({
           利用者の追加と役割の変更は管理者だけができます
         </p>
       )}
-      {notice ? (
+      {iap && notice ? (
         <div
           role="status"
           className="mb-3 flex items-start gap-3 rounded-lg bg-primary-soft px-3.5 py-2.5 text-[13px] text-primary-ink"
@@ -528,7 +574,7 @@ export function UsersTable({
               <Td>
                 <button
                   type="button"
-                  className="max-w-full break-words text-left font-semibold hover:underline"
+                  className="hit-target max-w-full break-words text-left font-semibold hover:underline"
                   onClick={() => setEditing(user.id)}
                 >
                   {displayName(user)}
@@ -542,7 +588,7 @@ export function UsersTable({
                     type="button"
                     onClick={() => setLinking(user.id)}
                     aria-label={`${displayName(user)}の従業員台帳の紐づけ（${employeeLabel}）`}
-                    className="block max-w-full break-words text-left text-xs text-muted underline underline-offset-2"
+                    className="hit-target block max-w-full break-words text-left text-xs text-muted underline underline-offset-2"
                   >
                     {employeeLabel}
                   </button>
@@ -550,7 +596,12 @@ export function UsersTable({
                   <span className="block break-words text-xs text-muted">{employeeLabel}</span>
                 )}
               </Td>
-              <Td>{roleOptions.find((option) => option.value === user.role)?.label}</Td>
+              <Td>
+                {showPayroll && user.role === "accountant" && user.payrollAccess
+                  ? "経理・給与"
+                  : roleOptions.find((option) => option.value === user.role)?.label}
+                {showCustomers && user.customerAccess && "・顧客"}
+              </Td>
               {organizationFields.map(({ key, label }) => (
                 <Td key={key} label={label} sm="hide">
                   {options[key].find((option) => option.value === user[key])?.label ?? (
@@ -583,10 +634,13 @@ export function UsersTable({
         <EditUserSheet
           key={selected.id}
           user={selected}
+          invitation={selected.invited && mailMode === "log" ? { appUrl, iap } : undefined}
           organization={optionsFor(selected)}
           organizationFields={organizationFields}
           roleOptions={roleOptions}
           isSelf={selected.email === currentEmail}
+          showCustomers={showCustomers}
+          showPayroll={showPayroll}
           canEdit={canEdit}
           onClose={() => setEditing(null)}
         />
@@ -604,20 +658,23 @@ export function UsersTable({
       ) : null}
       {adding ? (
         <AddUserSheet
+          employees={availableEmployees}
           roleOptions={roleOptions.filter(
-            (option) => option.value === "accountant" || option.value === "viewer",
+            (option) =>
+              option.value === "accountant" ||
+              option.value === "viewer" ||
+              (showCustomers && option.value === "employee"),
           )}
+          iap={iap}
           mailMode={mailMode}
           appUrl={appUrl}
+          showCustomers={showCustomers}
+          showPayroll={showPayroll}
           onClose={() => setAdding(false)}
           onAdded={(email) => {
             setAdding(false);
-            setNotice(true);
-            toast(
-              mailMode === "log"
-                ? `${email} を登録しました。本人への URL 案内と IAP 許可を確認してください`
-                : `${email} に招待を登録しました`,
-            );
+            setNotice(iap);
+            toast(`${email} に招待を登録しました`);
           }}
         />
       ) : null}
@@ -670,5 +727,32 @@ function DefaultApproverSheet({
         {error ? <FormError error={error} /> : null}
       </form>
     </Sheet>
+  );
+}
+
+function CustomerAccess({ role, checked }: { role: UserRole; checked: boolean }) {
+  if (role !== "employee" && role !== "accountant") return null;
+  return (
+    <Checkbox
+      className="min-h-11"
+      name="customerAccess"
+      defaultChecked={checked}
+      label="顧客を扱う"
+    />
+  );
+}
+
+function PayrollAccess({ role, checked }: { role: UserRole; checked: boolean }) {
+  if (role === "owner") return <p>管理者は給与を扱えます</p>;
+  if (role !== "accountant") return null;
+  return (
+    <div>
+      <label>
+        <input type="checkbox" name="payrollAccess" defaultChecked={checked} /> 給与を扱う
+      </label>
+      <p className="text-sm text-muted">
+        オフの場合、給与の画面と個人の支給額は見えません。会社全体の合計と、口座の明細に載る振込先の名前は見えます。手で書いた摘要はそのまま見えます
+      </p>
+    </div>
   );
 }

@@ -4,8 +4,11 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  invoiceDefaults,
   buildInvoiceIssueEntry,
   buildInvoicePaymentEntry,
+  buildAdvanceInvoicePayment,
+  invoicePaymentStart,
   computeInvoiceTotals,
   defaultDueDate,
   defaultReceiptProviso,
@@ -26,11 +29,14 @@ import {
   overdueDays,
   parseInvoiceSequence,
   parseQuantity,
+  parseUnitPrice,
+  formatUnitPrice,
   RECEIPT_PROVISO_MAX,
   RECEIPT_STAMP_NOTE,
   receiptDateProblem,
   receiptNumberPrefix,
   receiptStampNote,
+  SALES_TAX_CATEGORY_CHOICES,
   STANDARD_TAX_RATE_RULES,
   validateEntry,
   type AccountingMethod,
@@ -67,11 +73,16 @@ const FIXTURE_LINES: InvoiceLineAmountInput[] = [
 
 function totalsOf(
   lines: readonly InvoiceLineAmountInput[],
-  options: { pricesIncludeTax?: boolean; issueDate?: CalendarDate } = {},
+  options: {
+    pricesIncludeTax?: boolean;
+    issueDate?: CalendarDate;
+    revenueDate?: CalendarDate;
+  } = {},
 ): InvoiceTotals {
   return computeInvoiceTotals(lines, {
     pricesIncludeTax: options.pricesIncludeTax ?? false,
     issueDate: options.issueDate ?? ISSUE_DATE,
+    revenueDate: options.revenueDate,
     taxRules: STANDARD_TAX_RATE_RULES,
   });
 }
@@ -170,6 +181,53 @@ describe("totals per tax rate (one rounding per rate)", () => {
     expect(ten?.amountInclusive).toBe(111_001n);
     expect(eight).toMatchObject({ subtotal: 1_080n, taxAmount: 80n, amountExclusive: 1_000n });
     expect(totals.total).toBe(112_081n);
+  });
+
+  it("totals 10%, 8% and 1% side by side, each rounded once", () => {
+    const lines = ["sales_10", "sales_8r", "sales_1r", "sales_1r"].map((taxCategoryCode) => ({
+      quantity: 100n,
+      unitPrice: 1_055n,
+      taxCategoryCode,
+    }));
+    const figures = (pricesIncludeTax: boolean) =>
+      totalsOf(lines, { pricesIncludeTax, issueDate: "2027-04-01" }).rates.map((rate) => [
+        invoiceRateLabel(rate),
+        rate.amountExclusive,
+        rate.taxAmount,
+        rate.amountInclusive,
+      ]);
+    expect(figures(false)).toEqual([
+      ["10%", 1_055n, 105n, 1_160n],
+      ["8%（軽減）", 1_055n, 84n, 1_139n],
+      ["1%（軽減）", 2_110n, 21n, 2_131n],
+    ]);
+    expect(figures(true)).toEqual([
+      ["10%", 960n, 95n, 1_055n],
+      ["8%（軽減）", 977n, 78n, 1_055n],
+      ["1%（軽減）", 2_090n, 20n, 2_110n],
+    ]);
+  });
+
+  it("keeps a 1% tax of 0 yen, and refuses 1% booked before 2027-04-01", () => {
+    const lines = [{ quantity: 100n, unitPrice: 99n, taxCategoryCode: "sales_1r" }];
+    const totals = totalsOf(lines, { issueDate: "2027-04-01" });
+    expect(totals.rates).toMatchObject([{ reduced: true, taxable: true, taxAmount: 0n }]);
+    expect(totals.total).toBe(99n);
+    // 計上日 decides, not 発行日.
+    expect(() => totalsOf(lines, { issueDate: "2027-04-01", revenueDate: "2027-03-31" })).toThrow(
+      "2027/04/01 から使えます",
+    );
+  });
+
+  it("names every category of a line for the short choices", () => {
+    expect(SALES_TAX_CATEGORY_CHOICES.map(({ label }) => label)).toEqual([
+      "10%",
+      "8%（軽減）",
+      "1%（軽減）",
+      "非課税",
+      "不課税",
+      "輸出免税",
+    ]);
   });
 
   it("keeps the categories outside the tax apart, at 0%", () => {
@@ -359,6 +417,30 @@ describe("適格請求書 / 区分記載請求書 and the checklist", () => {
       "値引きが 10% の対価の額を超えています",
     );
     expect(checklist.items.find((item) => item.key === "date")?.detail).toContain("1 行");
+  });
+
+  it("blocks the issue when rounding up turns a rate's whole amount into tax", () => {
+    const amounts = (rounding: "truncate" | "up") =>
+      invoiceChecklist({
+        issuer: registered,
+        issueDate: ISSUE_DATE,
+        recipientName: "架空商事",
+        lines: [{ name: "端数の調整", date: ISSUE_DATE, taxCategoryCode: "sales_10" }],
+        totals: computeInvoiceTotals(
+          [{ quantity: 100n, unitPrice: 1n, taxCategoryCode: "sales_10" }],
+          {
+            rounding,
+            pricesIncludeTax: true,
+            issueDate: ISSUE_DATE,
+            taxRules: STANDARD_TAX_RATE_RULES,
+          },
+        ),
+      }).items.find((item) => item.key === "amounts");
+    expect(amounts("truncate")?.state).toBe("ok");
+    expect(amounts("up")).toMatchObject({
+      state: "error",
+      detail: "10% の税抜の額が 0 円になります。行の金額か端数処理を確かめてください",
+    });
   });
 
   it("is an error when the totals cannot be computed", () => {
@@ -635,6 +717,56 @@ describe("a payment: 普通預金 / 売掛金, the fee as 支払手数料", () =
     segmentId: "seg_contract",
   };
 
+  it("前受金と売掛金の充当を分け、入金日にだけ手数料を計上する", () => {
+    const context = postingContext("tax_exclusive");
+    const advance = {
+      id: "acc_advance",
+      code: "2200",
+      name: "前受金",
+      kind: "liability",
+      defaultTaxCategoryCode: "na",
+    } as const;
+    const accounts = new Map(context.accounts);
+    accounts.set(advance.id, advance);
+    const { receipt, application } = buildAdvanceInvoicePayment(payment, "2027-01-31", {
+      ...context,
+      accounts,
+    });
+    expect(receipt.entryDate).toBe(payment.paidOn);
+    expect(application.entryDate).toBe("2027-01-31");
+    expect(side(receipt, "acc_ar")).toEqual([]);
+    expect(side(receipt, "acc_fee")[0]?.amount).toBe(600n);
+    expect(side(receipt, "acc_input_tax")[0]?.amount).toBe(60n);
+    expect(application.lines).toMatchObject([
+      { side: "debit", accountId: advance.id, amount: 138622n, partnerId: payment.partnerId },
+      { side: "credit", accountId: "acc_ar", amount: 138622n, partnerId: payment.partnerId },
+    ]);
+    const validation = validationContext("tax_exclusive");
+    const refs = new Map(validation.accounts);
+    refs.set(advance.id, advance);
+    for (const entry of [receipt, application]) {
+      expect(validateEntry(entry, { ...validation, accounts: refs })).toEqual({ ok: true });
+    }
+    expect(invoicePaymentStart("2027-01-31", "2027-01-01")).toBe("2027-01-01");
+    expect(invoicePaymentStart("2027-01-01", "2027-01-31")).toBe("2027-01-01");
+  });
+
+  it("前受金の科目がない場合と無効な場合は設定を案内する", () => {
+    const context = postingContext("tax_inclusive");
+    const accounts = new Map(context.accounts);
+    const build = () => buildAdvanceInvoicePayment(payment, "2027-01-31", { ...context, accounts });
+    expect(build).toThrow("前受金（2200）");
+    accounts.set("advance", {
+      id: "advance",
+      code: "2200",
+      name: "前受金",
+      kind: "liability",
+      defaultTaxCategoryCode: "na",
+      isActive: false,
+    });
+    expect(build).toThrow("前受金（2200）");
+  });
+
   it("debits the wallet and the fee, credits the receivable with both (tax-inclusive)", () => {
     const entry = buildInvoicePaymentEntry(payment, postingContext("tax_inclusive"));
     expect(validateEntry(entry, validationContext("tax_inclusive"))).toEqual({ ok: true });
@@ -748,5 +880,101 @@ describe("receipts (領収書, 18 §15)", () => {
     expect(receiptDateProblem("2026-12-21", "2026-12-10", "2026-12-20")).toBe(
       "発行日は今日以前にしてください",
     );
+  });
+});
+
+it("prefers the existing contract defaults independently of the new sales and common defaults", () => {
+  const sales = { code: "4000", isActive: true, standardChart: true };
+  const contract = { code: "4040", isActive: true, standardChart: false };
+  const common = { code: "corporate", isActive: true };
+  const segment = { code: "contract", isActive: true };
+  expect(invoiceDefaults([sales], [common])).toEqual({ account: sales, segment: common });
+  expect(invoiceDefaults([sales, contract], [common, segment])).toEqual({
+    account: contract,
+    segment,
+  });
+  // A book that stopped using 4040 and 受託 chooses for itself.
+  expect(
+    invoiceDefaults(
+      [
+        { ...sales, standardChart: false },
+        { ...contract, isActive: false },
+      ],
+      [common, { ...segment, isActive: false }],
+    ),
+  ).toEqual({ account: undefined, segment: undefined });
+});
+
+describe("請求条件と計上日", () => {
+  it("締め日と支払日を月末に収める", () => {
+    const terms = { closingDay: 20, dueMonths: 1, dueDay: 31 };
+    expect(defaultDueDate("invoice", "2028-01-20", terms)).toBe("2028-02-29");
+    expect(defaultDueDate("invoice", "2028-01-21", terms)).toBe("2028-03-31");
+    expect(defaultDueDate("invoice", "2027-01-20", terms)).toBe("2027-02-28");
+    expect(
+      defaultDueDate("invoice", "2027-11-30", { closingDay: 31, dueMonths: 2, dueDay: 10 }),
+    ).toBe("2028-01-10");
+  });
+
+  it("単価の小数を整数の円と区別して保持する", () => {
+    expect(parseUnitPrice("０．０１")).toBe("0.01");
+    expect(parseUnitPrice("1,200.00")).toBe(1200n);
+    expect(formatUnitPrice(1200n)).toBe("1,200");
+    expect(formatUnitPrice("-1200.5")).toBe("-1,200.5");
+    expect(parseUnitPrice("0.001")).toBeNull();
+    expect(lineAmount(125n, "12.34")).toBe(15n);
+    expect(lineAmount(125n, "-12.34", "up")).toBe(-16n);
+    expect(lineAmount(100n, "-0.5", "half_up")).toBe(-1n);
+    expect(lineAmount(100n, "0.01", "up")).toBe(1n);
+  });
+
+  it.each([
+    ["truncate", false, 15n, -1n, 1n],
+    ["half_up", false, 15n, -1n, 1n],
+    ["up", false, 16n, -2n, 2n],
+    ["truncate", true, 15n, -1n, 1n],
+    ["half_up", true, 15n, -1n, 1n],
+    ["up", true, 16n, -2n, 2n],
+  ] as const)("端数 %s 税込 %s", (rounding, pricesIncludeTax, positive, discount, tax) => {
+    const totals = computeInvoiceTotals(
+      [
+        { quantity: 125n, unitPrice: "12.34", taxCategoryCode: "sales_10" },
+        { quantity: 100n, unitPrice: "-1.25", taxCategoryCode: "sales_10" },
+      ],
+      { rounding, pricesIncludeTax, issueDate: ISSUE_DATE, taxRules: STANDARD_TAX_RATE_RULES },
+    );
+    expect(totals.lineAmounts).toEqual([positive, discount]);
+    expect(totals.taxTotal).toBe(tax);
+    expect(totals.total).toBe(pricesIncludeTax ? 14n : 14n + tax);
+  });
+
+  it("計上日に有効な税率で一度だけ丸め、仕訳へ写す", () => {
+    const rules = STANDARD_TAX_RATE_RULES.filter((rule) => rule.taxCategoryCode === "sales_10");
+    const rule = rules.find((rule) => rule.enabled)!;
+    const revenueDate = "2026-11-30";
+    const totals = computeInvoiceTotals(
+      [
+        { quantity: 100n, unitPrice: 7n, taxCategoryCode: "sales_10" },
+        { quantity: 100n, unitPrice: 8n, taxCategoryCode: "sales_10" },
+      ],
+      {
+        issueDate: ISSUE_DATE,
+        revenueDate,
+        pricesIncludeTax: false,
+        rounding: "half_up",
+        taxRules: [
+          { ...rule, effectiveFrom: "2026-01-01", effectiveTo: revenueDate, ratePercent: 10 },
+          { ...rule, effectiveFrom: ISSUE_DATE, effectiveTo: null, ratePercent: 8 },
+        ],
+      },
+    );
+    expect(totals.taxTotal).toBe(2n);
+    const entry = buildInvoiceIssueEntry(
+      { ...issueInput(totals), revenueDate },
+      postingContext("tax_exclusive"),
+    );
+    expect(entry.entryDate).toBe(revenueDate);
+    expect(side(entry, "acc_contract")[0]?.tax).toBe(2n);
+    expect(side(entry, "acc_output_tax")[0]?.amount).toBe(2n);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentStorageConfig } from "@/lib/storage/config";
+import { documentStorageConfig } from "@niho-finance/storage/config";
 
 describe("documentStorageConfig", () => {
   it("uses GCS when the documents bucket is set (what scripts/deploy.sh sets)", () => {
@@ -51,14 +51,14 @@ describe("documentStorageConfig", () => {
     );
   });
 
-  it("never stores evidence on a local disk in production", () => {
+  it("requires explicit local storage in production", () => {
     expect(() => documentStorageConfig({ NIHO_FINANCE_ENV: "prod" })).toThrow(/stores evidence/);
-    expect(() =>
+    expect(
       documentStorageConfig({
         NIHO_FINANCE_ENV: "prod",
         NIHO_FINANCE_STORAGE: "local",
         NIHO_FINANCE_DOCUMENTS_BUCKET: "example-finance-documents",
       }),
-    ).toThrow(/stores evidence/);
+    ).toEqual({ kind: "local" });
   });
 });

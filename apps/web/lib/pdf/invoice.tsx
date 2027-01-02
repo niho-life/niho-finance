@@ -1,5 +1,6 @@
 import type { InvoiceBankAccount, InvoiceDetail, InvoiceRateRow } from "@niho-finance/db";
 import {
+  DEFAULT_BRAND_NAME,
   BANK_ACCOUNT_TYPE_LABELS,
   dateParts,
   displayDate,
@@ -9,6 +10,7 @@ import {
   invoiceNumberLabel,
   type CalendarDate,
   type InvoiceDocType,
+  formatUnitPrice,
 } from "@niho-finance/ledger";
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
@@ -323,14 +325,13 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
   const number = invoiceNumberLabel(invoice.number);
   const { issuer, recipient } = invoice;
   const dated = invoice.lines.some((line) => line.date !== null);
-  const reducedRate = invoice.rates.find((rate) => rate.reduced)?.ratePercent;
 
   return (
     <Document
       title={`${typeLabel} ${number}`}
       author={issuer.name ?? undefined}
-      creator="NIHO finance"
-      producer="NIHO finance"
+      creator={DEFAULT_BRAND_NAME}
+      producer={DEFAULT_BRAND_NAME}
       language="ja"
     >
       <Page size="A4" style={pdfStyles.page} wrap>
@@ -429,7 +430,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
                       {line.unit ? `${line.quantity} ${line.unit}` : line.quantity}
                     </PdfCell>
                     <PdfCell width={PRICE_WIDTH} align="right">
-                      {formatYen(line.unitPrice)}
+                      {formatUnitPrice(line.unitPrice)}
                     </PdfCell>
                     <PdfCell width={RATE_WIDTH} align="right">
                       {invoice.rates.find((rate) => rate.taxCategoryCode === line.taxCategoryCode)
@@ -450,9 +451,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
               </PdfRow>
             ))}
           </PdfTable>
-          {invoice.hasReducedRate ? (
-            <Small muted>※ は軽減税率（{reducedRate ?? 8}%）の対象です</Small>
-          ) : null}
+          {invoice.hasReducedRate ? <Small muted>※ は軽減税率の対象です</Small> : null}
           {!invoice.pricesIncludeTax ? null : <Small muted>単価は税込です</Small>}
         </View>
 

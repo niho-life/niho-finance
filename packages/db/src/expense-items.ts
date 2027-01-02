@@ -1,4 +1,12 @@
-import { isReservedAccount, walletAccountIdsOf } from "@niho-finance/ledger";
+import {
+  bookOnlyPurchase,
+  BOOK_ONLY_REASONS,
+  expenseTaxRate,
+  isReservedAccount,
+  taxCategoryCodeOn,
+  walletAccountIdsOf,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { SettingsError } from "./errors";
@@ -15,6 +23,16 @@ const schema = z.object({
   taxCategoryCode: z.string().min(1).max(64),
   isActive: z.boolean(),
   transportDefault: z.boolean(),
+  unitPriceTenths: z
+    .number()
+    .int()
+    .min(1, "単価を 0.1 円以上で入力してください")
+    .max(99_999, "単価を 9,999.9 円以下で入力してください")
+    .nullish(),
+  bookOnlyReason: z
+    .string()
+    .refine((value) => BOOK_ONLY_REASONS.some((row) => row.key === value))
+    .nullish(),
 });
 
 const DEFAULTS = [
@@ -70,24 +88,53 @@ export async function listExpenseItems(db: Db) {
   ]);
   const walletAccounts = walletAccountIdsOf(wallets);
   return items.map((item) => {
-    const valid =
+    const canPost =
       item.account.isActive &&
-      item.taxCategory.isActive &&
       PICKABLE_KINDS.has(item.account.kind) &&
       !isReservedAccount(item.account, walletAccounts) &&
       item.taxCategory.direction !== "sales";
-    return { ...item, problem: valid ? null : BROKEN_MAPPING };
+    return {
+      ...item,
+      canPost,
+      problem: canPost && item.taxCategory.isActive ? null : BROKEN_MAPPING,
+    };
+  });
+}
+
+/** The tax category an item gives a line of this date (02 §3). */
+export function expenseItemTaxOn(
+  item: { taxCategoryCode: string; accountCode: string },
+  date: CalendarDate,
+): string {
+  return taxCategoryCodeOn(item.taxCategoryCode, {
+    date,
+    origin: "default",
+    accountCode: item.accountCode,
   });
 }
 
 export async function resolveExpenseItem(db: Db, id: string) {
-  const row = (await listExpenseItems(db)).find((item) => item.id === id);
-  if (!row?.isActive || row.problem) {
+  return expenseItemMapping(await listExpenseItems(db), id);
+}
+
+export function expenseItemMapping(
+  items: Awaited<ReturnType<typeof listExpenseItems>>,
+  id: string,
+  override = false,
+) {
+  const row = items.find((item) => item.id === id);
+  if (!row?.isActive || !row.canPost || (!override && row.problem)) {
     throw new SettingsError(row?.problem ?? "有効な経費の種類を選んでください", {
       field: "itemId",
     });
   }
-  return { name: row.name, accountId: row.accountId, taxCategoryCode: row.taxCategoryCode };
+  return {
+    name: row.name,
+    accountId: row.accountId,
+    accountCode: row.account.code,
+    taxCategoryCode: row.taxCategoryCode,
+    unitPriceTenths: row.unitPriceTenths,
+  };
 }
 
 export function saveExpenseItem(db: Db, input: unknown, actor: string) {
@@ -117,6 +164,17 @@ export function saveExpenseItem(db: Db, input: unknown, actor: string) {
     }
     if (rows.some((row) => row.name === data.name && row.id !== id)) {
       throw new SettingsError("同じ名前の種類があります", { field: "name" });
+    }
+    if (data.bookOnlyReason && expenseTaxRate(data.taxCategoryCode) === "none") {
+      throw new SettingsError("登録番号が不要な特例は、課税仕入の税区分のときに選べます");
+    }
+    if (
+      data.unitPriceTenths &&
+      (data.transportDefault ||
+        data.bookOnlyReason === "public_transport" ||
+        bookOnlyPurchase(data.taxCategoryCode)?.reason.key === "public_transport")
+    ) {
+      throw new SettingsError("距離の精算は交通費の既定・公共交通機関の特例に設定できません");
     }
     const transportDefault = data.isActive && data.transportDefault;
     if (transportDefault) {

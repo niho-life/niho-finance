@@ -8,9 +8,9 @@ import {
   signUploadToken,
   verifyUploadToken,
   type LocalDocumentStorage,
-} from "@/lib/storage/local";
-import { newDocumentKey } from "@/lib/storage/keys";
-import { StoredFileExistsError, StoredFileNotFoundError } from "@/lib/storage/types";
+} from "@niho-finance/storage/local";
+import { newDocumentKey } from "@niho-finance/storage/keys";
+import { StoredFileExistsError, StoredFileNotFoundError } from "@niho-finance/storage/types";
 
 const secret = "test-upload-secret";
 const now = new Date("2026-11-07T01:00:00.000Z");

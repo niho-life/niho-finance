@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
-import { createPartnerAction } from "../actions";
+import { createPartnerAction } from "../shared-actions";
 import {
   decidePartnerDuplicateAction,
   importPartnerCsvAction,
@@ -51,6 +51,14 @@ function PartnerCreateSheet({ close }: { close: () => void }) {
                 {PARTNER_KIND_LABELS[kind]}
               </option>
             ))}
+          </select>
+        </label>
+        <label className="grid gap-1 text-sm font-bold">
+          法人・個人
+          <select name="isIndividual" className="control w-full">
+            <option value="">未確認</option>
+            <option value="corporate">法人</option>
+            <option value="individual">個人</option>
           </select>
         </label>
         <label className="grid gap-1 text-sm font-bold">
@@ -323,7 +331,7 @@ export function PartnerDuplicates({ pairs }: { pairs: Duplicate[] }) {
             {linked ? (
               <p className="my-2">
                 取引 {linked.entries} 件・請求書 {linked.invoices} 件・証憑 {linked.documents}{" "}
-                件から統合先を参照します。
+                件から統合先を参照します。振込名義 {linked.payerNames} 件を引き継ぎます。
               </p>
             ) : null}
             <Button

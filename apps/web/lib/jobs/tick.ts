@@ -1,27 +1,18 @@
 import {
+  hasWebhooks,
   claimScheduledJobSlot,
   getPrismaClient,
-  settleAfterImport,
-  syncAllBankWallets,
-  syncAllStripeWallets,
   todayInJapan,
 } from "@niho-finance/db";
-import { runAllNihoAppSync } from "@/lib/niho-app/sync";
-import { getNtaLookup } from "@/lib/reader/config";
-import { importEvidenceMailInbox } from "@/lib/evidence-mail/inbox";
 import { appEnv } from "../env";
-import { createRegistryCheckJob } from "../registry/job";
 import { backupExportJob } from "./backup-export";
-import { bankSyncFinished, handleBankSyncJob, type BankSyncJobBody } from "./bank-sync";
-import { calendarNotifyJob } from "./calendar-notify";
-import { scheduledDocumentMailJob } from "./document-mail";
-import { evidenceStagingJob } from "./evidence-staging";
+import { integrationResponsesJob } from "./integration-responses";
 import { notificationsJob } from "./notify";
 import { logJobFinished, type JobContext, type JobSummary } from "./run";
-import { stripeSyncFinished } from "./stripe-sync-result";
-import { handleStripeSyncJob, type StripeSyncJobBody } from "./stripe-sync";
 import { dueScheduledJobs, loadJobScheduleInventory, scheduledJobs } from "./schedule";
 import { runDueScheduledJobs, type ScheduledExecution } from "./scheduled-runner";
+import { externalApi } from "@/features/external-api";
+import { features } from "@/features";
 
 const JOB_LOG_NAMES: Record<string, string> = {
   backup: "backup-export",
@@ -30,11 +21,16 @@ const JOB_LOG_NAMES: Record<string, string> = {
   "document-mail": "document-mail",
   "evidence-mail": "evidence-mail",
   "evidence-staging": "evidence-staging",
-  "niho-app-sync": "niho-app-sync",
+  "integration-responses": "integration-responses",
+  "invoice-pdfs": "invoice-pdfs",
   notifications: "notifications",
   "registry-check": "registry-check",
   "stripe-sync": "stripe-sync",
+  webhooks: "webhooks",
 };
+
+/** Every build runs these. The rest come from the features it has. */
+const FOUNDATION_JOBS = ["backup", "integration-responses", "notifications", "webhooks"];
 
 const NO_STORE = { "cache-control": "no-store" } as const;
 
@@ -43,68 +39,20 @@ async function runHandler(
   context: JobContext,
   principal: string,
 ): Promise<JobSummary> {
+  // The full version's books handler also covers timestamps.
+  const books = features.find((feature) => feature.bookSetup);
+  for (const feature of [books, ...features.filter((feature) => feature !== books), externalApi]) {
+    if (!feature) continue;
+    const result = await feature.runHandler?.(route, context, principal);
+    if (result) return result;
+  }
   switch (route) {
     case "backup":
-      return backupExportJob(context);
-    case "calendar":
-      return calendarNotifyJob(context);
-    case "document-mail":
-      return scheduledDocumentMailJob(context);
-    case "evidence-mail":
-      return importEvidenceMailInbox(context);
-    case "evidence-staging":
-      return evidenceStagingJob(context);
+      return backupExportJob(context, features.find((feature) => feature.backupBook)?.backupBook);
+    case "integration-responses":
+      return integrationResponsesJob(context);
     case "notifications":
       return notificationsJob(context);
-    case "bank-sync": {
-      const response = await handleBankSyncJob(
-        new Request("https://jobs.internal/api/jobs/bank-sync", { method: "POST" }),
-        {
-          verify: () => Promise.resolve({ ok: true, principal }),
-          sync: (actor) =>
-            syncAllBankWallets(context.prisma, {
-              actor,
-              now: context.startedAt,
-              afterImport: settleAfterImport,
-            }),
-        },
-      );
-      const result = bankSyncFinished(response.status, (await response.json()) as BankSyncJobBody);
-      return { ok: result.ok, ...result.fields };
-    }
-    case "stripe-sync": {
-      const response = await handleStripeSyncJob(
-        new Request("https://jobs.internal/api/jobs/stripe-sync", { method: "POST" }),
-        {
-          verify: () => Promise.resolve({ ok: true, principal }),
-          sync: (actor) =>
-            syncAllStripeWallets(context.prisma, {
-              actor,
-              now: context.startedAt,
-              afterImport: settleAfterImport,
-            }),
-        },
-      );
-      const result = stripeSyncFinished(
-        response.status,
-        (await response.json()) as StripeSyncJobBody,
-      );
-      return { ok: result.ok, ...result.fields };
-    }
-    case "niho-app-sync": {
-      try {
-        const outcomes = await runAllNihoAppSync(context.prisma, principal);
-        const failed = outcomes.filter((outcome) => outcome.error).length;
-        return { ok: failed === 0, wallets: outcomes.length, failed };
-      } catch {
-        return { ok: false, error: "同期を完了できませんでした" };
-      }
-    }
-    case "registry-check": {
-      const lookup = getNtaLookup();
-      if (!lookup) return { skipped: true };
-      return createRegistryCheckJob({ lookup: () => lookup })(context);
-    }
     default:
       throw new Error(`Unknown scheduled job route: ${route}`);
   }
@@ -118,7 +66,8 @@ async function executeScheduledJob(
   const startedAt = new Date();
   const jobName = JOB_LOG_NAMES[job.route] ?? job.route;
   try {
-    if (!JOB_LOG_NAMES[job.route]) throw new Error(`Unknown scheduled job route: ${job.route}`);
+    if (!JOB_LOG_NAMES[job.route] && !features.some((feature) => feature.jobs?.includes(job.route)))
+      throw new Error(`Unknown scheduled job route: ${job.route}`);
     const context: JobContext = {
       prisma: getPrismaClient(),
       today: todayInJapan(startedAt),
@@ -148,9 +97,13 @@ export async function runScheduledTick(
 ): Promise<Response> {
   const env = appEnv();
   const inventory = loadJobScheduleInventory();
-  const lookup = getNtaLookup();
+  const lookup = features.find((feature) => feature.getNtaLookup)?.getNtaLookup?.();
+  const webhooks = await hasWebhooks(getPrismaClient()).catch(() => true);
   const enabled = scheduledJobs(inventory).filter(
     (job) =>
+      (job.route !== "webhooks" || webhooks) &&
+      (FOUNDATION_JOBS.includes(job.route) ||
+        features.some((feature) => feature.jobs?.includes(job.route))) &&
       (job.trigger !== "evidence-mail" || Boolean(env.NIHO_FINANCE_EVIDENCE_MAIL_URL)) &&
       (job.route !== "registry-check" || Boolean(lookup)),
   );

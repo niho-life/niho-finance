@@ -5,7 +5,7 @@ import { db } from "@/lib/data";
 import { ReviewProfileChange } from "./review";
 
 export default async function EmployeeProfileChangesPage() {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const requests = await listProfileChanges(await db());
   return (
     <>

@@ -84,6 +84,36 @@ describe.skipIf(!hasTestDatabase)("recurring items", () => {
     return rows;
   }
 
+  it("blocks payroll accounts on creation and change, keeping existing items editable", async () => {
+    await rolledBack(prisma, async (tx) => {
+      await tx.company.updateMany({ data: { payrollEnabled: false } });
+      const item = await createRecurringItem(tx, rent({ accountId: refs.account("5200") }), {
+        actor,
+      });
+      await tx.company.updateMany({ data: { payrollEnabled: true } });
+      const error = {
+        field: "accountId",
+        message: "給与で計算する科目です。給与から登録してください",
+      };
+      for (const code of ["5200", "5210", "5220"])
+        await expect(
+          createRecurringItem(tx, rent({ accountId: refs.account(code) }), { actor }),
+        ).rejects.toMatchObject(error);
+      await expect(
+        updateRecurringItem(tx, item.id, { accountId: refs.account("5210") }, { actor }),
+      ).rejects.toMatchObject(error);
+      await updateRecurringItem(
+        tx,
+        item.id,
+        { name: "変更", accountId: item.accountId },
+        { actor },
+      );
+      expect(await updateRecurringItem(tx, item.id, { isActive: false }, { actor })).toMatchObject({
+        isActive: false,
+      });
+    });
+  });
+
   it("adds an item with a signed amount and records it in the audit log", async () => {
     const item = await createRecurringItem(prisma, rent(), { actor });
     expect(item).toMatchObject({

@@ -3,6 +3,7 @@
  * `@niho-finance/db` (`loadReportSource`) or built by a test fixture. Everything is derived from
  * this at request time; nothing is stored (00-overview §5 "derive, don't sync").
  */
+import { firstFiscalYear, isFoundingYear } from "@niho-finance/ledger";
 import type {
   AccountGroup,
   AccountingMethod,
@@ -22,7 +23,7 @@ import type { CashflowCategory } from "./cashflow-monthly";
 
 export interface ReportCompany {
   name: string;
-  /** 設立日: the books start here (beancount `open` directives). */
+  /** 設立日, used by beancount `open` directives. */
   foundedOn: CalendarDate;
 }
 
@@ -59,6 +60,7 @@ export function isPersonnelRole(role: PlanningRole | null | undefined) {
 }
 
 export interface ReportAccount {
+  standardChart?: boolean;
   id: string;
   code: string;
   name: string;
@@ -234,6 +236,7 @@ export function withAdjustmentFilter<S extends ReportSource>(
 
 /** Lookups over a source. Built once per request with `indexSource`. */
 export interface SourceIndex {
+  carriedOpeningIds: ReadonlySet<string>;
   accountsById: ReadonlyMap<string, ReportAccount>;
   subAccountsById: ReadonlyMap<string, ReportSubAccount>;
   segmentsById: ReadonlyMap<string, ReportSegment>;
@@ -260,8 +263,33 @@ export function sortedEntries(entries: Iterable<ReportEntry>): ReportEntry[] {
   return [...entries].sort(compareEntries);
 }
 
+export function openingEntryIdsOf(source: ReportSource): Set<string> {
+  const first = firstFiscalYear(source.fiscalYears);
+  const ids = new Set<string>();
+  if (!first) return ids;
+  const entries = source.entries.filter((entry) => entry.fiscalYearId === first.id);
+  const entriesById = byId(entries);
+  const reversals = new Map(entries.map((entry) => [entry.reversalOfId, entry.id]));
+  for (const entry of entries) {
+    if (entry.kind !== "opening" || entry.entryDate !== first.startDate) continue;
+    let current: ReportEntry | undefined = entry;
+    while (current && !ids.has(current.id)) {
+      ids.add(current.id);
+      const reversal = reversals.get(current.id);
+      if (reversal) ids.add(reversal);
+      current = current.replacedById ? entriesById.get(current.replacedById) : undefined;
+    }
+  }
+  return ids;
+}
+
 export function indexSource(source: ReportSource): SourceIndex {
+  const first = firstFiscalYear(source.fiscalYears);
   return {
+    carriedOpeningIds:
+      first && !isFoundingYear(first, source.company.foundedOn)
+        ? openingEntryIdsOf(source)
+        : new Set(),
     accountsById: byId(source.accounts),
     subAccountsById: byId(source.subAccounts),
     segmentsById: byId(source.segments),

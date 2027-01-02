@@ -17,3 +17,4 @@ scripts/deploy.env
 tmp
 # gcloud builds submit uploads the source tarball: keep it to what the Dockerfile reads.
 .gcloudignore
+apps/web/.own/

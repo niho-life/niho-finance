@@ -1,3 +1,5 @@
+import type { PayrollCoverage } from "./coverage";
+export type { PayrollCoverage } from "./coverage";
 import { isCalendarDate, type CalendarDate, type Money } from "@niho-finance/ledger";
 import {
   employmentInsurancePremium,
@@ -19,6 +21,7 @@ import {
 import {
   isTableEffective,
   tableRef,
+  type InsuranceSettings,
   type EmploymentInsuranceTable,
   type KenpoTable,
   type PayrollTable,
@@ -37,15 +40,6 @@ export interface PayrollTables {
   kenpo: KenpoTable;
   pension: PensionTable;
   employment: EmploymentInsuranceTable;
-}
-
-export interface PayrollCoverage {
-  health: boolean;
-  /** 介護保険第 2 号被保険者 (40〜64 歳). Requires `health`. */
-  care: boolean;
-  pension: boolean;
-  /** 雇用保険. Never for an officer. */
-  employment: boolean;
 }
 
 export interface PayrollInput {
@@ -322,7 +316,10 @@ function validateInput(input: PayrollInput): void {
 }
 
 /** The premiums of the second premium month (§12.3), on that month's tables. */
-function extraPremiumOf(input: PayrollInput): PayrollExtraPremium | undefined {
+function extraPremiumOf(
+  input: PayrollInput,
+  insurance: InsuranceSettings,
+): PayrollExtraPremium | undefined {
   const extra = input.extraPremium;
   if (!extra) return undefined;
   const pinned = extra.tables ?? {};
@@ -333,7 +330,7 @@ function extraPremiumOf(input: PayrollInput): PayrollExtraPremium | undefined {
       checkPinnedTable(pinned.pension, "pension", "extraPremium.pension", extra.premiumMonth),
   ].filter((issue): issue is PayrollInputIssue => typeof issue === "object" && issue !== null);
   if (issues.length > 0) throw new PayrollInputError(issues);
-  const kenpo = pinned.kenpo ?? findKenpoTable(extra.premiumMonth);
+  const kenpo = pinned.kenpo ?? findKenpoTable(extra.premiumMonth, insurance.kenpoPrefecture);
   const pension = pinned.pension ?? findPensionTable(extra.premiumMonth);
   return {
     premiumMonth: extra.premiumMonth,
@@ -355,6 +352,7 @@ const TABLE_LABELS: Record<PayrollTableKind, string> = {
   "employment-insurance": "雇用保険料率",
   "withholding-bonus": "賞与に対する源泉徴収税額の算出率の表",
   "year-end": "年末調整の表",
+  commuting: "通勤手当の非課税限度額",
   "attendance-premiums": "勤怠の割増率の表",
 };
 
@@ -383,7 +381,10 @@ export function checkPinnedTable(
   return null;
 }
 
-function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> & {
+function resolveTables(
+  input: PayrollInput,
+  insurance: InsuranceSettings,
+): Omit<PayrollTables, "employment"> & {
   employment: EmploymentInsuranceTable | null;
 } {
   const pinned = input.tables ?? {};
@@ -400,10 +401,11 @@ function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> &
   if (issues.length > 0) throw new PayrollInputError(issues);
   return {
     withholding: pinned.withholding ?? findWithholdingTable(input.paymentDate),
-    kenpo: pinned.kenpo ?? findKenpoTable(input.premiumMonth),
+    kenpo: pinned.kenpo ?? findKenpoTable(input.premiumMonth, insurance.kenpoPrefecture),
     pension: pinned.pension ?? findPensionTable(input.premiumMonth),
     employment: input.coverage.employment
-      ? (pinned.employment ?? findEmploymentInsuranceTable(employmentMonth))
+      ? (pinned.employment ??
+        findEmploymentInsuranceTable(employmentMonth, insurance.employmentInsuranceBusiness))
       : null,
   };
 }
@@ -418,9 +420,9 @@ function resolveTables(input: PayrollInput): Omit<PayrollTables, "employment"> &
  * number of dependents, an officer with employment insurance, a standard remuneration that is not
  * a grade amount, an adjustment that is not a bigint) and `PayrollTableMissingError` when no table covers the date or month.
  */
-export function calculatePayroll(input: PayrollInput): PayrollResult {
+export function calculatePayroll(input: PayrollInput, insurance: InsuranceSettings): PayrollResult {
   validateInput(input);
-  const tables = resolveTables(input);
+  const tables = resolveTables(input, insurance);
   const socialInsurance = socialInsurancePremiums(
     tables.kenpo,
     tables.pension,
@@ -428,7 +430,7 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
     input.standardRemuneration,
     input.coverage,
   );
-  const extraPremium = extraPremiumOf(input);
+  const extraPremium = extraPremiumOf(input, insurance);
   const grossPay = input.taxablePay + input.nonTaxablePay;
   const employmentInsurance = tables.employment
     ? employmentInsurancePremium(tables.employment, input.employmentWages ?? grossPay)

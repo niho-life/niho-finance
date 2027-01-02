@@ -1,22 +1,40 @@
-import { bookOnlyPurchase } from "@niho-finance/ledger";
+import { isFoodTaxCategory, isReducedTaxCategory, getTaxCategory } from "@niho-finance/ledger";
 
-export type TaxRateKey = "standard" | "reduced";
-export const TAX_RATE_KEYS: readonly TaxRateKey[] = ["standard", "reduced"];
+/** 10%, 8%（軽減） and 1%（飲食料品, 2027-04-01〜2029-03-31）. */
+export type TaxRateKey = "standard" | "reduced" | "food";
+export const TAX_RATE_KEYS: readonly TaxRateKey[] = ["standard", "reduced", "food"];
 export type RateAmounts = Record<TaxRateKey, bigint>;
 
-export const zeroRates = (): RateAmounts => ({ standard: 0n, reduced: 0n });
-export const totalOf = (values: RateAmounts) => values.standard + values.reduced;
+/** `national`: 国税 7.8% / 6.24% / 0.78% of the net amount, in 1/10,000. */
+const RATES: Readonly<Record<TaxRateKey, { percent: number; national: bigint }>> = {
+  standard: { percent: 10, national: 780n },
+  reduced: { percent: 8, national: 624n },
+  food: { percent: 1, national: 78n },
+};
+
+export const ratePercentOf = (rate: TaxRateKey) => RATES[rate].percent;
+export const ratesOf = (amount: (rate: TaxRateKey) => bigint): RateAmounts => ({
+  standard: amount("standard"),
+  reduced: amount("reduced"),
+  food: amount("food"),
+});
+export const zeroRates = () => ratesOf(() => 0n);
+export const totalOf = (values: RateAmounts) =>
+  TAX_RATE_KEYS.reduce((sum, rate) => sum + values[rate], 0n);
 export const roundDown = (amount: bigint, unit: bigint) => (amount / unit) * unit;
 export const atLeastZero = (amount: bigint) => (amount > 0n ? amount : 0n);
+/** 税込 × 100/110, 100/108 or 100/101. */
+export const netOfTax = (gross: bigint, rate: TaxRateKey) =>
+  (gross * 100n) / BigInt(100 + RATES[rate].percent);
 export const nationalTax = (base: bigint, rate: TaxRateKey) =>
-  rate === "standard" ? (base * 78n) / 1_000n : (base * 624n) / 10_000n;
-export const nationalPart = (gross: bigint, rate: TaxRateKey) =>
-  rate === "standard" ? (gross * 78n) / 1_100n : (gross * 624n) / 10_800n;
+  (base * RATES[rate].national) / 10_000n;
+/** The 国税 in a tax-inclusive amount, × `percent` of it, rounded down once. */
+export const nationalPart = (gross: bigint, rate: TaxRateKey, percent = 100) =>
+  (gross * RATES[rate].national * BigInt(percent)) / (BigInt(100 + RATES[rate].percent) * 10_000n);
 
-/** 10% / 8% by the category code (the 1% food rate is not handled, 17 §8.4). */
+/** The rate of a taxable category by its code; `null` for a category without a tax. */
 export function taxRateKeyOf(code: string): TaxRateKey | null {
-  if (code === "sales_10" || code === "purchase_10" || code === "purchase_10_ni") return "standard";
-  if (code === "sales_8r" || code === "purchase_8r" || code === "purchase_8r_ni") return "reduced";
-  const purchase = bookOnlyPurchase(code);
-  return purchase ? (purchase.ratePercent === 10 ? "standard" : "reduced") : null;
+  if (isFoodTaxCategory(code)) return "food";
+  if (isReducedTaxCategory(code)) return "reduced";
+  return getTaxCategory(code)?.kind === "taxable" ? "standard" : null;
 }

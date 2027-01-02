@@ -2,6 +2,7 @@
 
 import type { PartnerSettings, SelectOption } from "@niho-finance/db";
 import { PARTNER_KIND_LABELS, PARTNER_KINDS } from "@niho-finance/ledger";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,7 +18,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { PartnerDirectoryFields } from "./directory-fields";
 import type { getPartnerDirectory } from "@niho-finance/db";
-import { setPartnerActiveAction, updatePartnerAction } from "../actions";
+import { setPartnerActiveAction, updatePartnerAction } from "../shared-actions";
 
 const COLUMNS = {
   columns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)",
@@ -157,12 +158,13 @@ function PartnerSheet({
   directory: Directory;
   onClose: () => void;
 }) {
+  const [closing, setClosing] = useState(false);
   const row = useRowSave((patch) => updatePartnerAction(partner.id, patch));
   const cell = cells(partner, options, row);
   return (
     <Sheet
       open
-      onClose={onClose}
+      onClose={() => setClosing(true)}
       title={partner.name}
       description={[
         partner.isIndividual === null ? "未確認" : partner.isIndividual ? "個人" : "法人",
@@ -172,7 +174,13 @@ function PartnerSheet({
         .filter(Boolean)
         .join(" · ")}
     >
-      <PartnerDirectoryFields id={partner.id} data={directory} />
+      <PartnerDirectoryFields
+        id={partner.id}
+        data={directory}
+        closing={closing}
+        close={onClose}
+        cancelClose={() => setClosing(false)}
+      />
       <Link
         href={`/settings/partners/${partner.id}`}
         className="mb-4 block text-sm underline underline-offset-4"
@@ -267,6 +275,7 @@ function PartnerListRow({
 }
 
 export function PartnersTable({
+  searching = false,
   partners,
   accounts,
   segments,
@@ -279,6 +288,7 @@ export function PartnersTable({
   ntaEnabled = false,
   showInactive = false,
 }: {
+  searching?: boolean;
   partners: PartnerSettings[];
   bankPartners: ReadonlyMap<string, string>;
   opened: { partner: PartnerSettings; directory: Directory } | null;
@@ -307,7 +317,9 @@ export function PartnersTable({
           <Th>振込先</Th>
         </TableHead>
         {shown.length === 0 ? (
-          <p className="px-4 py-5 text-sm text-muted">取引先はまだありません</p>
+          <p className="px-4 py-5 text-sm text-muted">
+            {searching ? "条件に合う取引先がありません" : "取引先はまだありません"}
+          </p>
         ) : null}
         {shown.map((partner) => (
           <PartnerListRow

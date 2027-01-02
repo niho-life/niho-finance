@@ -30,6 +30,10 @@ const payrollEditDraft = z.object({
         employeeId: field,
         allowances: z.array(z.object({ id: field, amount: field })).max(100),
         taxablePay: field,
+        afterLeave: z.boolean().optional(),
+        commuteDaily: z.boolean().optional(),
+        payType: z.enum(["monthly", "hourly", "daily"]).optional(),
+        salaryCorrection: field.optional(),
         commuteAllowance: field,
         residentTax: field,
         incomeTaxAdjustment: field,
@@ -77,7 +81,10 @@ export async function pendingPayrollMonths(db: Db, today: CalendarDate) {
       select: { payMonth: true, paymentDate: true },
     }),
     db.payrollEditDraft.findMany({ select: { payMonth: true, input: true } }),
-    db.employee.findMany({ where: { isActive: true }, select: { hiredOn: true, leftOn: true } }),
+    db.employee.findMany({
+      where: { payrollReady: true, isActive: true },
+      select: { hiredOn: true, leftOn: true },
+    }),
     db.fiscalYear.findFirst({ orderBy: { no: "asc" }, select: { startDate: true } }),
   ]);
   if (!employees.length) return [];

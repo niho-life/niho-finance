@@ -2,20 +2,33 @@
   "name": "web",
   "version": "0.0.0",
   "private": true,
+  "imports": {
+    "#finance/web": "./lib/own/web.tsx",
+    "#finance/server": "./lib/own/server.ts"
+  },
   "scripts": {
+    "pretest:companies": "npm --prefix ../.. run own:link",
+    "pretest:smoke": "npm --prefix ../.. run own:link",
+    "predev": "npm --prefix ../.. run own:link",
+    "prebuild": "npm --prefix ../.. run own:link",
+    "pretypecheck": "npm --prefix ../.. run own:link",
+    "pretest:unit": "npm --prefix ../.. run own:link",
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node scripts/own/bundle.mjs",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
     "test:unit": "vitest run",
-    "test:smoke": "tsx scripts/smoke.ts"
+    "test:smoke": "tsx scripts/smoke.ts",
+    "test:companies": "tsx scripts/company-rehearsal.ts"
   },
   "dependencies": {
-    "@google-cloud/storage": "^8.4.0",
     "@napi-rs/canvas": "^1.2.1",
+    "@niho-finance/api": "*",
     "@niho-finance/db": "*",
     "@niho-finance/importers": "*",
     "@niho-finance/payroll": "*",
+    "@niho-finance/storage": "*",
     "@niho-finance/reader": "*",
     "@niho-finance/reports": "*",
     "@react-pdf/renderer": "^4.9.0",
@@ -23,6 +36,7 @@
     "jose": "^6.2.13",
     "next": "16.4.6",
     "nodemailer": "^10.2.1",
+    "openid-client": "^6.9.1",
     "parse5": "^8.1.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",

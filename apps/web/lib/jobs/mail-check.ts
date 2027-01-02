@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND_NAME } from "@niho-finance/db";
 import { appEnv } from "../env";
 import { sendMail } from "../mail";
 import type { JobContext, JobSummary } from "./run";
@@ -20,7 +21,7 @@ const JAPAN_TIME = new Intl.DateTimeFormat("sv-SE", {
 /** The body of the confirmation mail. */
 export function mailCheckText(context: { sentAt: Date; gitSha?: string; appUrl?: string }): string {
   const lines = [
-    "NIHO finance からの送信の確認です。",
+    `${DEFAULT_BRAND_NAME} からの送信の確認です。`,
     "このメールが届いていれば、期限のお知らせも同じ経路で届きます。",
     "",
     `送信: ${JAPAN_TIME.format(context.sentAt)}（日本時間）`,

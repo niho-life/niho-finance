@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { fiscalYearOn, monthsBetween, periodSearchParams, resolveReportPeriod } from "../src";
+import {
+  monthlyColumns,
+  fiscalYearOn,
+  monthsBetween,
+  periodSearchParams,
+  resolveReportPeriod,
+} from "../src";
 import { FY1, FY2 } from "./fixtures/book";
 
 const years = [FY1, FY2];
@@ -99,4 +105,16 @@ describe("monthsBetween", () => {
     ]);
     expect(monthsBetween("2027-02-10", "2027-02-01")).toEqual([]);
   });
+});
+
+it("前月は期をまたいでも前月を含む期の一か月を開く", () => {
+  const period = resolveReportPeriod(
+    { fy: 2, period: "last-month", segment: "seg:1" },
+    years,
+    "2027-04-01",
+  )!;
+  expect(period).toMatchObject({ fiscalYear: FY1, from: "2027-03-01", to: "2027-03-31" });
+  expect(monthlyColumns(period).map(({ key }) => key)).toEqual(["2027-03"]);
+  expect(periodSearchParams(period)).toEqual({ fy: "1", period: "last-month", segment: "seg:1" });
+  expect(resolveReportPeriod({ period: "last-month" }, years, "2026-12-01")?.preset).toBe("year");
 });

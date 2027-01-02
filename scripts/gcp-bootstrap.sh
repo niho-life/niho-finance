@@ -7,6 +7,7 @@
 #   scripts/gcp-bootstrap.sh access      # IAP, Scheduler, monitoring            (after Cloud Run exists)
 #   scripts/gcp-bootstrap.sh scheduler   # reconcile the Scheduler jobs only
 #   scripts/gcp-bootstrap.sh staging     # the staging bucket of the photos only (§3.1)
+#   scripts/gcp-bootstrap.sh api         # the service account of the API only (§11)
 #
 # Secret values are generated here or typed on the terminal; they are never written to a file or
 # printed. Needs scripts/deploy.env (see deploy.env.example) and a gcloud login with project access.
@@ -18,7 +19,7 @@ load_deploy_env
 cd "$REPO_ROOT" || exit 1
 
 phase="${1:-all}"
-case "$phase" in resources|access|scheduler|staging|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|all]" ;; esac
+case "$phase" in resources|access|scheduler|staging|api|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|api|all]" ;; esac
 
 PROJECT_NUMBER="$(project_number)"
 CONNECTION="$(cloudsql_connection_name)"
@@ -89,8 +90,8 @@ resources() {
     cloudbuild.googleapis.com monitoring.googleapis.com logging.googleapis.com
 
   log "service accounts"
-  ensure_service_account "$RUNNER_SA_EMAIL" "NIHO finance runtime (Cloud Run)"
-  ensure_service_account "$SCHEDULER_SA_EMAIL" "NIHO finance scheduler (OIDC)"
+  ensure_service_account "$RUNNER_SA_EMAIL" "NIHO Office runtime (Cloud Run)"
+  ensure_service_account "$SCHEDULER_SA_EMAIL" "NIHO Office scheduler (OIDC)"
   gcp projects add-iam-policy-binding "$GCP_PROJECT" --condition=None \
     --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/cloudsql.client > /dev/null
   # Signed URLs (documents) are signed through the IAM credentials API with the runtime's own identity.
@@ -125,6 +126,19 @@ resources() {
     unset password
   fi
 
+  if [[ -d apps/web/own ]]; then
+    local own_secret=niho-finance-own-database-url
+    ensure_secret "$own_secret"
+    if ! secret_has_version "$own_secret"; then
+      password="$(gen_password)"
+      printf 'postgresql://niho_finance_own:%s@localhost/niho_finance?host=/cloudsql/%s' "$password" "$CONNECTION" \
+        | gcp secrets versions add "$own_secret" --data-file=- > /dev/null
+      unset password
+    fi
+    gcp secrets add-iam-policy-binding "$own_secret" \
+      --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/secretmanager.secretAccessor > /dev/null
+  fi
+
   log "SMTP password secret"
   ensure_secret "$SECRET_SMTP_PASSWORD"
   if ! secret_has_version "$SECRET_SMTP_PASSWORD"; then
@@ -156,7 +170,7 @@ resources() {
   log "Artifact Registry $ARTIFACT_REPO"
   gcp artifacts repositories describe "$ARTIFACT_REPO" --location "$GCP_REGION" > /dev/null 2>&1 \
     || gcp artifacts repositories create "$ARTIFACT_REPO" --location "$GCP_REGION" \
-      --repository-format docker --description "NIHO finance images"
+      --repository-format docker --description "NIHO Office images"
   gcp artifacts repositories update "$ARTIFACT_REPO" --location "$GCP_REGION" \
     --update-labels "$COST_LABEL" > /dev/null
   gcp artifacts repositories set-cleanup-policies "$ARTIFACT_REPO" --location "$GCP_REGION" \
@@ -182,6 +196,22 @@ staging() {
   ensure_staging_bucket "$EVIDENCE_STAGING_BUCKET"
   allow_staging_uploads
   log "staging: done. Next: scripts/deploy.sh"
+}
+
+# The account of the API service: the database and its secret, nothing else.
+api() {
+  [[ -n "$API_SERVICE" ]] || die "API_SERVICE is not set in $DEPLOY_ENV"
+  log "API: service account of $API_SERVICE"
+  ensure_service_account "$API_SA_EMAIL" "NIHO Office API (Cloud Run)"
+  for role in roles/storage.objectCreator roles/storage.objectViewer; do
+    gcp storage buckets add-iam-policy-binding "gs://$DOCUMENTS_BUCKET" \
+      --member "serviceAccount:$API_SA_EMAIL" --role "$role" > /dev/null
+  done
+  gcp projects add-iam-policy-binding "$GCP_PROJECT" --condition=None \
+    --member "serviceAccount:$API_SA_EMAIL" --role roles/cloudsql.client > /dev/null
+  gcp secrets add-iam-policy-binding "$SECRET_DATABASE_URL" \
+    --member "serviceAccount:$API_SA_EMAIL" --role roles/secretmanager.secretAccessor > /dev/null
+  log "api: done. Next: scripts/deploy.sh"
 }
 
 ensure_alert_policy() {
@@ -258,5 +288,6 @@ case "$phase" in
   access) access ;;
   scheduler) scheduler ;;
   staging) staging ;;
+  api) api ;;
   all) resources; access ;;
 esac

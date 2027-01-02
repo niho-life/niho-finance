@@ -1,7 +1,9 @@
+import { CHART_TEMPLATE } from "@niho-finance/ledger";
 import { describe, expect, it } from "vitest";
 import {
   balanceSheetSides,
   buildFinancialStatements,
+  buildBusinessOverviewFiling,
   buildHot010Files,
   buildTrialBalance,
   formatStatementAmount,
@@ -539,4 +541,70 @@ describe("an empty year", () => {
     expect(report.incomeStatement.netIncome).toBe(0n);
     expect(report.checks.balanceSheetBalanced).toBe(true);
   });
+});
+
+it("shows the inventory deduction in the statements, HOT010 and trial balance", () => {
+  const accounts = CHART_TEMPLATE.map((account) => ({
+    ...account,
+    id: `acc:${account.code}`,
+    sortOrder: Number(account.code),
+    isActive: true,
+    eTaxCode: null,
+  }));
+  const entries = (
+    [
+      { debit: "1270", credit: "3000", amount: 300000n, kind: "opening" },
+      { debit: "5000", credit: "2000", amount: 2000000n, kind: "normal" },
+      { debit: "1000", credit: "4000", amount: 3500000n, kind: "normal" },
+      { debit: "5010", credit: "1270", amount: 300000n, kind: "adjusting" },
+      { debit: "1270", credit: "5020", amount: 450000n, kind: "adjusting" },
+    ] as const
+  ).map(({ debit, credit, amount, kind }, index) =>
+    entry({
+      id: `inv-${index}`,
+      no: index + 1,
+      fy: FY1,
+      date: kind === "opening" ? FY1.startDate : FY1.endDate,
+      description: "商品",
+      kind,
+      lines: [
+        { side: "debit", account: debit, amount },
+        { side: "credit", account: credit, amount },
+      ],
+    }),
+  );
+  const book = withSource({ accounts, entries, subAccounts: [], fiscalYears: [FY1] });
+  const report = buildFinancialStatements(book, FY1.id);
+  const overview = buildBusinessOverviewFiling(book, report, null, new Set());
+  expect(overview.rows.find((row) => row.label === "2027-03 仕入（千円）")?.value).toBe(2000n);
+  const pl = report.incomeStatement.lines;
+  expect(
+    pl
+      .filter((row) => ["10E100100", "10E100130", "10E100140"].includes(row.code))
+      .map((row) => row.amount),
+  ).toEqual([300000n, 2000000n, -450000n]);
+  expect(amountOf(pl, "10E100030")).toBe(1850000n);
+  expect(amountOf(pl, "10F000010")).toBe(1650000n);
+  expect(amountOf(report.balanceSheet.lines, "10A100280")).toBe(450000n);
+  const files = buildHot010Files(report);
+  const csv = files.find((file) => file.statement === "PL")!.text;
+  expect(csv).toContain("期末商品棚卸高,-450000,");
+  expect(csv).toContain("売上原価,1850000,");
+  expect(csv).toContain("売上総利益,1650000,");
+  expect(files.find((file) => file.statement === "BS")!.text).toContain("商品,450000,");
+  const tb = buildTrialBalance(book, {
+    fiscalYear: FY1,
+    preset: "year",
+    from: FY1.startDate,
+    to: FY1.endDate,
+    segmentId: null,
+  });
+  expect(
+    tb.incomeStatement.rows
+      .filter((row) => row.group === "cost_of_sales" && row.kind === "account")
+      .map((row) => row.value.balance),
+  ).toEqual([300000n, 2000000n, -450000n]);
+  expect(tb.incomeStatement.subtotals.grossProfit.balance).toBe(1650000n);
+  expect(tb.balanceSheet.rows.find((row) => row.code === "1270")?.value.balance).toBe(450000n);
+  expect(tb.check.ok).toBe(true);
 });

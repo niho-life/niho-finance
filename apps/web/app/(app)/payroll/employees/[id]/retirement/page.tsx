@@ -18,12 +18,12 @@ import { RetirementEditor } from "./form";
 export default async function RetirementPage({
   params,
 }: PageProps<"/payroll/employees/[id]/retirement">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();
   const employee = await prisma.employee.findUnique({
-    where: { id },
+    where: { payrollReady: true, id },
     select: { name: true, kind: true, hiredOn: true, leftOn: true },
   });
   if (!employee?.leftOn) notFound();
@@ -43,7 +43,7 @@ export default async function RetirementPage({
         section="employees"
         title={title}
         meta={employee.name}
-        back={{ href: "/payroll/employees", label: "従業員" }}
+        back={{ href: `/payroll/employees/${id}`, label: employee.name }}
         actions={
           payment ? (
             <ButtonLink size="sm" href={`/payroll/employees/${id}/retirement/pdf`}>

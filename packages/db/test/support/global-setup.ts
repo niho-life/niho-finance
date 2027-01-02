@@ -18,7 +18,8 @@ function databaseName(url: string): string {
 /**
  * Drops and recreates the test database, applies the migrations with `prisma migrate deploy`,
  * copies it (migrated, still empty) to the empty and the restore test databases, then seeds the
- * test database. The teardown drops the empty and the restore test databases.
+ * test database and copies it as the template from which every file starts (fresh-database.ts).
+ * The teardown drops all of them but the test database.
  */
 export default async function setup(): Promise<(() => Promise<void>) | undefined> {
   const database = resolveTestDatabase();
@@ -29,6 +30,8 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   const name = databaseName(database.testUrl);
   const emptyName = databaseName(database.emptyUrl);
   const restoreName = databaseName(database.restoreUrl);
+  const journalTemplate = name + "_journal_template";
+  const seeded = name + "_seeded";
   const { host, port } = describeDatabaseUrl(database.testUrl);
 
   const admin = createPrismaClient({ databaseUrl: database.mainUrl });
@@ -44,6 +47,8 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
       stdio: "pipe",
     });
     // Nothing is connected to the migrated test database yet, so it can serve as a template.
+    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${journalTemplate}" WITH (FORCE)`);
+    await admin.$executeRawUnsafe(`CREATE DATABASE "${journalTemplate}" TEMPLATE "${name}"`);
     await admin.$executeRawUnsafe(`CREATE DATABASE "${emptyName}" TEMPLATE "${name}"`);
     await admin.$executeRawUnsafe(`CREATE DATABASE "${restoreName}" TEMPLATE "${name}"`);
   } finally {
@@ -53,8 +58,18 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   const prisma = createPrismaClient({ databaseUrl: database.testUrl });
   try {
     await seedDatabase(prisma);
+    await prisma.payrollSettings.create({
+      data: { id: 1, kenpoPrefecture: "14", employmentInsuranceBusiness: "general" },
+    });
   } finally {
     await prisma.$disconnect();
+  }
+  const copy = createPrismaClient({ databaseUrl: database.mainUrl });
+  try {
+    await copy.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${seeded}" WITH (FORCE)`);
+    await copy.$executeRawUnsafe(`CREATE DATABASE "${seeded}" TEMPLATE "${name}"`);
+  } finally {
+    await copy.$disconnect();
   }
   console.log(
     `[test:db] ${name} at ${host}:${port}: recreated, migrated and seeded; ${emptyName}, ${restoreName}: migrated only.`,
@@ -63,6 +78,8 @@ export default async function setup(): Promise<(() => Promise<void>) | undefined
   return async () => {
     const teardown = createPrismaClient({ databaseUrl: database.mainUrl });
     try {
+      await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${seeded}" WITH (FORCE)`);
+      await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${journalTemplate}" WITH (FORCE)`);
       await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${emptyName}" WITH (FORCE)`);
       await teardown.$executeRawUnsafe(`DROP DATABASE IF EXISTS "${restoreName}" WITH (FORCE)`);
     } finally {

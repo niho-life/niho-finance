@@ -71,7 +71,7 @@ describe("READING_JSON_SCHEMA (20-reader §3)", () => {
     ]);
     expect(properties.rates.items.properties.ratePercent).toMatchObject({
       type: "integer",
-      enum: [10, 8, 0],
+      enum: [10, 8, 1, 0],
     });
     expect(JSON.stringify(READING_JSON_SCHEMA)).not.toMatch(/minimum|maximum|maxLength|minLength/);
   });
@@ -251,13 +251,14 @@ describe("StoredReading", () => {
         rates: [
           { ratePercent: 8, amount: 8000, taxIncluded: false, taxAmount: 640 },
           { ratePercent: 10, amount: 1000, taxIncluded: false, taxAmount: null },
+          { ratePercent: 1, amount: 99, taxIncluded: false, taxAmount: 0 },
         ],
-        totalAmount: 9740,
+        totalAmount: 9839,
         transactionDate: "2026-02-30",
       }),
     );
     const stored = toStoredReading(reading);
-    expect(stored.totalAmount).toBe("9740");
+    expect(stored.totalAmount).toBe("9839");
     expect(stored.foreignAmount).toBeNull();
     expect(stored.rates[1]).toEqual({
       ratePercent: 10,
@@ -266,6 +267,7 @@ describe("StoredReading", () => {
       taxAmount: null,
       inclusiveAmount: "1100",
     });
+    expect(stored.rates[2]).toMatchObject({ ratePercent: 1, inclusiveAmount: "99" });
     const json = JSON.parse(JSON.stringify(stored)) as unknown;
     expect(fromStoredReading(json)).toEqual(reading);
   });
@@ -290,6 +292,14 @@ describe("StoredReading", () => {
 });
 
 describe("expenseCategory (20-reader §10.5)", () => {
+  it.each(["purchase", "outsourcing", "vehicle", "shipping", "lease", "training"])(
+    "保存済みの分類 %s を読み戻す",
+    (expenseCategory) => {
+      const stored = toStoredReading(parseReading(raw({ expenseCategory })));
+      expect(fromStoredReading(stored)?.expenseCategory).toBe(expenseCategory);
+    },
+  );
+
   it("keeps a known category and reads anything else as null", () => {
     expect(parseReading(raw({ expenseCategory: "books" })).expenseCategory).toBe("books");
     expect(parseReading(raw()).expenseCategory).toBeNull();

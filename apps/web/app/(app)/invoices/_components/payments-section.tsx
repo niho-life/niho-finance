@@ -1,5 +1,5 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import type { InvoiceDetail } from "@niho-finance/db";
-import Link from "next/link";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
 import { CancelPaymentButton } from "./payment-controls";
@@ -14,7 +14,16 @@ const COLUMNS = {
  * 充当額 ・ 仕訳 No. ・ 取消). A cancelled payment stays, muted, with its reason. While a receipt is
  * in force no payment is cancelled (18 §15.1): the reason is said instead of 取消.
  */
-export function PaymentsSection({ detail }: { detail: InvoiceDetail }) {
+export function PaymentsSection({
+  detail,
+  books,
+  candidates,
+}: {
+  detail: InvoiceDetail;
+  books: boolean;
+  candidates?: number;
+}) {
+  const columns = books ? COLUMNS : { ...COLUMNS, columns: COLUMNS.columns.replace("84px ", "") };
   const balance = detail.balance ?? 0n;
   const cancellable = detail.status !== "void" && detail.actions.canCancelPayment;
   const inForce = detail.payments.some((payment) => !payment.cancelled);
@@ -26,6 +35,9 @@ export function PaymentsSection({ detail }: { detail: InvoiceDetail }) {
         <h2 id="invoice-payments" className="text-[15px] font-extrabold">
           入金
         </h2>
+        {books && candidates !== undefined && (
+          <p className="text-sm text-muted">未処理の入金の候補 {candidates} 件</p>
+        )}
         <p className="text-[13px] text-muted">
           残高{" "}
           <span className="num text-[24px] font-extrabold text-text">
@@ -40,24 +52,29 @@ export function PaymentsSection({ detail }: { detail: InvoiceDetail }) {
       {detail.payments.length === 0 ? (
         <p className="text-[13px] text-muted">入金の記録はありません</p>
       ) : (
-        <Table label="入金" minWidth={720}>
-          <TableHead {...COLUMNS}>
+        <Table label="入金" minWidth={books ? 720 : 636}>
+          <TableHead {...columns}>
             <Th>日付</Th>
             <Th>口座</Th>
             <Th align="right">入金額（円）</Th>
             <Th align="right">手数料（円）</Th>
             <Th align="right">充当額（円）</Th>
-            <Th>仕訳</Th>
+            {books && <Th>仕訳</Th>}
             <Th>操作</Th>
           </TableHead>
           {detail.payments.map((payment) => (
-            <TableRow key={payment.id} {...COLUMNS} muted={payment.cancelled}>
+            <TableRow key={payment.id} {...columns} muted={payment.cancelled}>
               <Td sm="full">
                 <span className="num">{formatDate(payment.paidOn)}</span>
                 <span className="ml-2 md:hidden">{payment.walletName}</span>
                 <span className="ml-2 text-[12px] text-muted">
                   {payment.walletTransactionId ? "明細から" : "手入力"}
                 </span>
+                {payment.applicationDate ? (
+                  <span className="block text-[12px] text-muted">
+                    前受金 · {formatDate(payment.applicationDate)} に売掛金へ充当
+                  </span>
+                ) : null}
               </Td>
               <Td sm="hide" className="truncate">
                 {payment.walletName}
@@ -68,39 +85,43 @@ export function PaymentsSection({ detail }: { detail: InvoiceDetail }) {
               <Td sm="hide" align="right">
                 {payment.fee === 0n ? "—" : formatYenDisplay(payment.fee)}
               </Td>
-              <span role="cell" className="min-w-0 text-[12px] md:hidden">
-                {payment.journalEntry ? (
-                  <Link
-                    href={`/entries/${payment.journalEntry.id}`}
-                    className="font-bold underline underline-offset-4"
-                  >
-                    {entryNo(payment.journalEntry.no)}
-                  </Link>
-                ) : null}
-                {payment.fee > 0n ? (
-                  <span className="ml-2 text-muted">手数料 {formatYenDisplay(payment.fee)}</span>
-                ) : null}
-                {payment.cancelled ? (
-                  <span className="block text-muted">
-                    取消済み（{payment.cancelReason ?? "—"}）
-                  </span>
-                ) : null}
-              </span>
+              {(books || payment.fee > 0n || payment.cancelled) && (
+                <span role="cell" className="min-w-0 text-[12px] md:hidden">
+                  {payment.journalEntry ? (
+                    <BooksLink
+                      href={`/entries/${payment.journalEntry.id}`}
+                      className="font-bold underline underline-offset-4"
+                    >
+                      {entryNo(payment.journalEntry.no)}
+                    </BooksLink>
+                  ) : null}
+                  {payment.fee > 0n ? (
+                    <span className="ml-2 text-muted">手数料 {formatYenDisplay(payment.fee)}</span>
+                  ) : null}
+                  {payment.cancelled ? (
+                    <span className="block text-muted">
+                      取消済み（{payment.cancelReason ?? "—"}）
+                    </span>
+                  ) : null}
+                </span>
+              )}
               <Td align="right" className="font-bold">
                 {formatYenDisplay(payment.applied)}
               </Td>
-              <Td sm="hide" className="text-[13px]">
-                {payment.journalEntry ? (
-                  <Link
-                    href={`/entries/${payment.journalEntry.id}`}
-                    className="font-bold underline underline-offset-4"
-                  >
-                    {entryNo(payment.journalEntry.no)}
-                  </Link>
-                ) : (
-                  "—"
-                )}
-              </Td>
+              {books && (
+                <Td sm="hide" className="text-[13px]">
+                  {payment.journalEntry ? (
+                    <BooksLink
+                      href={`/entries/${payment.journalEntry.id}`}
+                      className="font-bold underline underline-offset-4"
+                    >
+                      {entryNo(payment.journalEntry.no)}
+                    </BooksLink>
+                  ) : (
+                    "—"
+                  )}
+                </Td>
+              )}
               <Td
                 sm="full"
                 className={`text-[13px] ${payment.cancelled || !cancellable ? "hidden md:block" : ""}`}
@@ -111,7 +132,7 @@ export function PaymentsSection({ detail }: { detail: InvoiceDetail }) {
                   <CancelPaymentButton
                     invoiceId={detail.id}
                     paymentId={payment.id}
-                    entryNoValue={payment.journalEntry?.no ?? null}
+                    entryNoValue={books ? (payment.journalEntry?.no ?? null) : null}
                     balanceAfter={formatYenDisplay(balance + payment.applied)}
                   />
                 ) : null}

@@ -1,9 +1,17 @@
+// Requires features: books invoicing expenses attendance payroll
 import { describe, expect, it } from "vitest";
 import { resolveNavigation } from "@/lib/navigation-routes";
 
 const url = (path: string) => new URL(path, "https://finance.example");
 
 describe("navigation resolution", () => {
+  it("preserves the statement document through the redirect and rewrite", () => {
+    const { legacyTarget } = resolveNavigation(url("/imports?document=mail-file"), "GET");
+    const { internalTarget } = resolveNavigation(legacyTarget!, "GET");
+    expect(internalTarget?.pathname).toBe("/imports");
+    expect(internalTarget?.searchParams.get("document")).toBe("mail-file");
+  });
+
   it.each([
     "/record?type=expense&date=2026-12-01",
     "/record?type=income",

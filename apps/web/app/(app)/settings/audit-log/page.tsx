@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import {
   AUDIT_LOG_VIEWS,
   auditLogFilterSchema,
@@ -129,12 +130,12 @@ export default async function AuditLogPage({ searchParams }: PageProps<"/setting
                     </summary>
                     <div className="flex flex-col gap-2 px-3.5 pb-3">
                       {row.journalEntryId ? (
-                        <Link
+                        <BooksLink
                           href={`/entries/${row.journalEntryId}`}
                           className="w-fit text-[13px] font-bold underline underline-offset-4"
                         >
                           仕訳を開く
-                        </Link>
+                        </BooksLink>
                       ) : null}
                       <JsonPair before={row.before} after={row.after} />
                     </div>

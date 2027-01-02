@@ -1,13 +1,16 @@
 import { loadFirstMonthGuide, todayInJapan } from "@niho-finance/db";
+import { payrollVisibility } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { ShowFirstMonthGuideButton } from "./first-month-guide-client";
 
 /**
- * 設定 › 事業所 「はじめの手順」 (10 §4.1): how many steps are done, and 「ホームに表示する」 while the
+ * 設定 › 会社情報 「はじめの手順」 (10 §4.1): how many steps are done, and 「ホームに表示する」 while the
  * home does not show the card (every step done, 10 §3.1).
  */
 export async function FirstMonthGuideSetting() {
-  const guide = await loadFirstMonthGuide(await db(), todayInJapan());
+  const guide = await loadFirstMonthGuide(await db(), todayInJapan(), {
+    payroll: (await payrollVisibility()).payrollDetail,
+  });
   if (!guide) return null;
   return (
     <section

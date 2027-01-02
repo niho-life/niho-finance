@@ -171,7 +171,7 @@ function aggregate(
           continue;
         }
       }
-      const opening = date < period.from;
+      const opening = date < period.from || index.carriedOpeningIds.has(entry.id);
       let accountCells = cells.get(account.id);
       if (!accountCells) {
         accountCells = { account, total: newNetCell(), subs: new Map() };

@@ -20,7 +20,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatYenDisplay } from "@/lib/format";
-import { createWalletAction, setWalletActiveAction, updateWalletAction } from "../actions";
+import { createWalletAction, setWalletActiveAction, updateWalletAction } from "../shared-actions";
 
 /**
  * A wallet as the page passes it (the opening balance as text: bigint stays on the server), with
@@ -54,23 +54,29 @@ function accountForKind(kind: WalletKind, accounts: readonly AccountOption[]): s
   return accounts.find((account) => account.code === code)?.value ?? "";
 }
 
-function WalletSheet({
+export function WalletSheet({
+  allowedKinds,
+  books,
   wallet,
   accounts,
   segments,
   showSegments,
   foundedOn,
+  carried,
   onClose,
   onCreated,
 }: {
   /** `null`: a new wallet. */
+  books: boolean;
   wallet: WalletRow | null;
   accounts: readonly AccountOption[];
   segments: readonly SelectOption[];
   showSegments: boolean;
   foundedOn: string | null;
+  carried?: boolean;
   onClose: () => void;
-  onCreated?: (() => void) | undefined;
+  allowedKinds?: readonly WalletKind[];
+  onCreated?: ((wallet: Pick<WalletSettings, "id" | "name" | "kind">) => void) | undefined;
 }) {
   const id = useId();
   const toast = useToast();
@@ -81,11 +87,14 @@ function WalletSheet({
   const action = wallet
     ? (formData: FormData) => updateWalletAction(wallet.id, formData)
     : createWalletAction;
-  const { onSubmit, pending, error } = useFormSubmit(action, {
+  const { onSubmit, pending, error } = useFormSubmit<Pick<
+    WalletSettings,
+    "id" | "name" | "kind"
+  > | null>(action, {
     reset: false,
-    onSuccess: () => {
+    onSuccess: (created) => {
       toast(wallet ? "口座を保存しました" : "口座を追加しました");
-      if (!wallet && kind !== "owner") onCreated?.();
+      if (created && kind !== "owner") onCreated?.(created);
       onClose();
     },
   });
@@ -109,9 +118,11 @@ function WalletSheet({
       onClose={onClose}
       title={wallet ? wallet.name : "口座を追加"}
       description={
-        wallet
-          ? `${WALLET_KIND_LABELS[wallet.kind]} · ${wallet.accountCode} ${wallet.accountName}`
-          : "紐づく科目は種類から決まります。補助科目は口座の名前で作ります"
+        !books
+          ? ""
+          : wallet
+            ? `${WALLET_KIND_LABELS[wallet.kind]} · ${wallet.accountCode} ${wallet.accountName}`
+            : "紐づく科目は種類から決まります。補助科目は口座の名前で作ります"
       }
       footer={
         <>
@@ -149,38 +160,46 @@ function WalletSheet({
               const next = event.currentTarget.value as WalletKind;
               setKind(next);
               const account = accountForKind(next, accounts);
-              if (account) setAccountId(account);
+              if (account || next === "stripe") setAccountId(account);
             }}
           >
-            {WALLET_KINDS.map((value) => (
+            {(allowedKinds ?? WALLET_KINDS).map((value) => (
               <option key={value} value={value}>
                 {WALLET_KIND_LABELS[value]}
               </option>
             ))}
           </Select>
         </FormField>
-        <FormField
-          label="紐づく科目"
-          htmlFor={`${id}-account`}
-          help="種類から自動で選びます。仕訳のある口座は変えられません"
-          error={fieldError("accountId")}
-        >
-          <Select
-            id={`${id}-account`}
-            name="accountId"
-            value={accountId}
-            onChange={(event) => setAccountId(event.currentTarget.value)}
-            {...describedBy(`${id}-account`, { help: true, error: fieldError("accountId") })}
+        {!books ? (
+          <input type="hidden" name="accountId" value={accountId} />
+        ) : (
+          <FormField
+            label="紐づく科目"
+            htmlFor={`${id}-account`}
+            help="種類から自動で選びます。仕訳のある口座は変えられません"
+            error={fieldError("accountId")}
           >
-            <option value="">選んでください</option>
-            {accounts.map((account) => (
-              <option key={account.value} value={account.value}>
-                {account.label}
+            <Select
+              id={`${id}-account`}
+              name="accountId"
+              value={accountId}
+              onChange={(event) => setAccountId(event.currentTarget.value)}
+              {...describedBy(`${id}-account`, { help: true, error: fieldError("accountId") })}
+            >
+              <option value="">
+                {kind === "stripe" && !accountForKind(kind, accounts)
+                  ? "Stripe 残高"
+                  : "選んでください"}
               </option>
-            ))}
-          </Select>
-        </FormField>
-        {showSegments ? (
+              {accounts.map((account) => (
+                <option key={account.value} value={account.value}>
+                  {account.label}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        )}
+        {books && showSegments ? (
           <FormField
             label="既定セグメント"
             htmlFor={`${id}-segment`}
@@ -202,36 +221,42 @@ function WalletSheet({
         ) : (
           <input type="hidden" name="defaultSegmentId" value={wallet?.defaultSegmentId ?? ""} />
         )}
-        <div className="grid grid-cols-2 gap-3">
-          <FormField
-            label="明細の残高の日付"
-            htmlFor={`${id}-opening-date`}
-            help={foundedOn ? `空欄は設立日（${formatDate(foundedOn)}）` : undefined}
-            error={fieldError("openingBalanceDate")}
-          >
-            <Input
-              id={`${id}-opening-date`}
-              name="openingBalanceDate"
-              type="date"
-              defaultValue={wallet?.openingBalanceDate ?? ""}
-            />
-          </FormField>
-          <FormField
-            label="明細の残高（円）"
-            htmlFor={`${id}-opening`}
-            help="その日の明細の残高。取込の照合に使い、帳簿の現預金には足しません"
-            error={fieldError("openingBalance")}
-          >
-            <MoneyInput
-              id={`${id}-opening`}
-              name="openingBalance"
-              allowNegative
-              defaultValue={
-                wallet?.openingBalance ? formatYenInput(BigInt(wallet.openingBalance)) : ""
+        {books ? (
+          <div className="grid grid-cols-2 gap-3">
+            <FormField
+              label="明細の残高の日付"
+              htmlFor={`${id}-opening-date`}
+              help={
+                foundedOn
+                  ? `空欄は${carried ? "最初の期の開始日" : "設立日"}（${formatDate(foundedOn)}）`
+                  : undefined
               }
-            />
-          </FormField>
-        </div>
+              error={fieldError("openingBalanceDate")}
+            >
+              <Input
+                id={`${id}-opening-date`}
+                name="openingBalanceDate"
+                type="date"
+                defaultValue={wallet?.openingBalanceDate ?? ""}
+              />
+            </FormField>
+            <FormField
+              label="明細の残高（円）"
+              htmlFor={`${id}-opening`}
+              help="その日の明細の残高。取込の照合に使い、帳簿の現預金には足しません"
+              error={fieldError("openingBalance")}
+            >
+              <MoneyInput
+                id={`${id}-opening`}
+                name="openingBalance"
+                allowNegative
+                defaultValue={
+                  wallet?.openingBalance ? formatYenInput(BigInt(wallet.openingBalance)) : ""
+                }
+              />
+            </FormField>
+          </div>
+        ) : null}
         <FormField label="メモ" htmlFor={`${id}-note`} error={fieldError("note")}>
           <Textarea
             id={`${id}-note`}
@@ -241,14 +266,16 @@ function WalletSheet({
           />
         </FormField>
         <p className="text-[12px] text-muted">
-          <Link
-            href={wallet ? `/imports/wallets/${wallet.id}` : "/imports"}
-            className="font-bold text-text underline underline-offset-4"
-          >
-            明細の取込 › 取込の設定
-          </Link>
+          {books && !allowedKinds ? (
+            <Link
+              href={wallet ? `/imports/wallets/${wallet.id}` : "/imports"}
+              className="font-bold text-text underline underline-offset-4"
+            >
+              明細の取込 › 取込の設定
+            </Link>
+          ) : null}
         </p>
-        {wallet?.kind === "bank" ? (
+        {books && wallet?.kind === "bank" ? (
           <p className="text-[12px] text-muted">
             <Link
               href={`/settings/wallets/${wallet.id}/bank`}
@@ -275,6 +302,8 @@ export function WalletsTable({
   segments,
   showSegments,
   foundedOn,
+  carried,
+  books = true,
   fromImports = false,
 }: {
   wallets: WalletRow[];
@@ -282,6 +311,8 @@ export function WalletsTable({
   segments: SelectOption[];
   showSegments: boolean;
   foundedOn: string | null;
+  carried?: boolean;
+  books?: boolean;
   fromImports?: boolean;
 }) {
   const router = useRouter();
@@ -291,18 +322,22 @@ export function WalletsTable({
   const shown = wallets.filter((wallet) => wallet.isActive || showInactive);
   const inactiveCount = wallets.filter((wallet) => !wallet.isActive).length;
   const edited = wallets.find((wallet) => wallet.id === editing) ?? null;
-  const tableColumns = columns(showSegments);
+  const tableColumns = books
+    ? columns(showSegments)
+    : { ...columns(showSegments), columns: "minmax(0,1fr) 84px 56px 76px" };
 
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
-        <Link
-          href="/imports"
-          className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-muted hover:bg-black/5 hover:text-text"
-        >
-          明細の取込
-          <span aria-hidden="true">›</span>
-        </Link>
+        {books ? (
+          <Link
+            href="/imports"
+            className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-[13px] font-bold text-muted hover:bg-black/5 hover:text-text"
+          >
+            明細の取込
+            <span aria-hidden="true">›</span>
+          </Link>
+        ) : null}
         <Button variant="primary" size="sm" onClick={() => setEditing("new")}>
           口座を追加
         </Button>
@@ -312,10 +347,10 @@ export function WalletsTable({
           <TableHead {...tableColumns}>
             <Th>名前</Th>
             <Th sm="hide">種類</Th>
-            <Th>紐づく科目・補助科目</Th>
-            {showSegments ? <Th sm="hide">既定セグメント</Th> : null}
-            <Th sm="hide">取込形式</Th>
-            <Th align="right">明細の残高（円）</Th>
+            {books ? <Th>紐づく科目・補助科目</Th> : null}
+            {books && showSegments ? <Th sm="hide">既定セグメント</Th> : null}
+            {books ? <Th sm="hide">取込形式</Th> : null}
+            {books ? <Th align="right">明細の残高（円）</Th> : null}
             <Th sm="hide">状態</Th>
             <Th />
           </TableHead>
@@ -328,53 +363,59 @@ export function WalletsTable({
                 </span>
               </Td>
               <Td sm="hide">{WALLET_KIND_LABELS[wallet.kind]}</Td>
-              <Td sm="full" className="text-[13px] text-muted">
-                {wallet.accountCode} {wallet.accountName}
-                {wallet.subAccountName ? ` / ${wallet.subAccountName}` : ""}
-                {wallet.openingBalance ? (
-                  <span className="ml-2 md:hidden">
-                    明細の残高 {formatYenDisplay(BigInt(wallet.openingBalance))} 円
-                  </span>
-                ) : null}
-              </Td>
-              {showSegments ? (
+              {books ? (
+                <Td sm="full" className="text-[13px] text-muted">
+                  {wallet.accountCode} {wallet.accountName}
+                  {wallet.subAccountName ? ` / ${wallet.subAccountName}` : ""}
+                  {wallet.openingBalance ? (
+                    <span className="ml-2 md:hidden">
+                      明細の残高 {formatYenDisplay(BigInt(wallet.openingBalance))} 円
+                    </span>
+                  ) : null}
+                </Td>
+              ) : null}
+              {books && showSegments ? (
                 <Td sm="hide" className="text-muted">
                   {wallet.defaultSegmentName ?? "—"}
                 </Td>
               ) : null}
-              <Td sm="hide" className="truncate text-[13px]">
-                {wallet.bankApiStatus ? (
-                  <Link
-                    href={`/settings/wallets/${wallet.id}/bank`}
-                    title={BANK_API_LABELS[wallet.bankApiStatus]}
-                    className={
-                      wallet.bankApiStatus === "reauth_required"
-                        ? "font-bold text-warn underline-offset-4 hover:underline"
-                        : "text-muted underline-offset-4 hover:text-text hover:underline"
-                    }
-                  >
-                    {BANK_API_LABELS[wallet.bankApiStatus]}
-                  </Link>
-                ) : wallet.importerLabel ? (
-                  <Link
-                    href={`/imports/wallets/${wallet.id}`}
-                    title={wallet.importerLabel}
-                    className="text-muted underline-offset-4 hover:text-text hover:underline"
-                  >
-                    {wallet.importerLabel}
-                  </Link>
-                ) : (
-                  <span className="text-muted">—</span>
-                )}
-              </Td>
-              <Td align="right" sm="hide">
-                {wallet.openingBalance ? formatYenDisplay(BigInt(wallet.openingBalance)) : "—"}
-                {wallet.openingBalanceDate ? (
-                  <span className="block text-[11px] text-muted">
-                    {formatDate(wallet.openingBalanceDate)}
-                  </span>
-                ) : null}
-              </Td>
+              {books ? (
+                <Td sm="hide" className="truncate text-[13px]">
+                  {wallet.bankApiStatus ? (
+                    <Link
+                      href={`/settings/wallets/${wallet.id}/bank`}
+                      title={BANK_API_LABELS[wallet.bankApiStatus]}
+                      className={
+                        wallet.bankApiStatus === "reauth_required"
+                          ? "font-bold text-warn underline-offset-4 hover:underline"
+                          : "text-muted underline-offset-4 hover:text-text hover:underline"
+                      }
+                    >
+                      {BANK_API_LABELS[wallet.bankApiStatus]}
+                    </Link>
+                  ) : wallet.importerLabel ? (
+                    <Link
+                      href={`/imports/wallets/${wallet.id}`}
+                      title={wallet.importerLabel}
+                      className="text-muted underline-offset-4 hover:text-text hover:underline"
+                    >
+                      {wallet.importerLabel}
+                    </Link>
+                  ) : (
+                    <span className="text-muted">—</span>
+                  )}
+                </Td>
+              ) : null}
+              {books ? (
+                <Td align="right" sm="hide">
+                  {wallet.openingBalance ? formatYenDisplay(BigInt(wallet.openingBalance)) : "—"}
+                  {wallet.openingBalanceDate ? (
+                    <span className="block text-[11px] text-muted">
+                      {formatDate(wallet.openingBalanceDate)}
+                    </span>
+                  ) : null}
+                </Td>
+              ) : null}
               <Td sm="hide" className="text-muted">
                 {wallet.isActive ? "有効" : "無効"}
               </Td>
@@ -398,12 +439,14 @@ export function WalletsTable({
       />
       {editing ? (
         <WalletSheet
+          books={books}
           key={editing}
           wallet={edited}
           accounts={accounts}
           segments={segments}
           showSegments={showSegments}
           foundedOn={foundedOn}
+          carried={carried}
           onClose={() => setEditing(null)}
           onCreated={fromImports ? () => router.push("/imports") : undefined}
         />

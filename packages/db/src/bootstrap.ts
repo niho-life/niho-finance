@@ -1,10 +1,13 @@
+import { hasStandardData } from "./standard-data";
 /**
  * Standard data of a new book (10-settings-and-setup §3 Step 3, §5): the tax categories and their
- * rate rules, the 4 standard segments and the chart of accounts template. Sub-accounts are not
+ * rate rules, the standard segments and the chart of accounts template. Sub-accounts are not
  * part of it: they come with the wallets. The seed uses this too, so the data is defined once.
  */
 import {
-  CHART_TEMPLATE,
+  INITIAL_CHART_TEMPLATE,
+  LEGACY_CHART_TEMPLATE,
+  LEGACY_SEGMENTS,
   STANDARD_SEGMENTS,
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
@@ -29,18 +32,33 @@ export interface BootstrapResult {
 }
 
 /**
- * Inserts the standard data that is missing and leaves existing rows as they are (renamed or
- * disabled rows stay so). Idempotent; one audit row when something was created.
+ * Initializes a new book once. Existing books add accounts explicitly in settings.
  */
 export async function bootstrapStandardData(
   db: Db,
   options: BootstrapOptions,
 ): Promise<BootstrapResult> {
-  return runInTransaction(db, (tx) => bootstrapInTransaction(tx, options));
+  return runInTransaction(db, (tx) =>
+    bootstrapInTransaction(tx, options, INITIAL_CHART_TEMPLATE, STANDARD_SEGMENTS),
+  );
 }
 
-async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promise<BootstrapResult> {
+export async function bootstrapSampleData(db: Db, options: BootstrapOptions) {
+  return runInTransaction(db, (tx) =>
+    bootstrapInTransaction(tx, options, LEGACY_CHART_TEMPLATE, LEGACY_SEGMENTS),
+  );
+}
+
+async function bootstrapInTransaction(
+  tx: Tx,
+  options: BootstrapOptions,
+  chart: typeof INITIAL_CHART_TEMPLATE,
+  definitions: typeof STANDARD_SEGMENTS,
+): Promise<BootstrapResult> {
   await lockSettings(tx, "standardData");
+
+  if (await hasStandardData(tx))
+    return { taxCategories: 0, taxRateRules: 0, segments: 0, accounts: 0 };
 
   const taxCategories = await tx.taxCategory.createMany({
     data: TAX_CATEGORIES.map((category) => ({ id: newId(), ...category })),
@@ -62,7 +80,7 @@ async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promis
   });
 
   const segments = await tx.segment.createMany({
-    data: STANDARD_SEGMENTS.map((segment) => ({ id: newId(), ...segment })),
+    data: definitions.map((segment) => ({ id: newId(), ...segment })),
     skipDuplicates: true,
   });
 
@@ -83,8 +101,9 @@ async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promis
     "5490": "other_expense",
   };
   const accounts = await tx.account.createMany({
-    data: CHART_TEMPLATE.map((account) => ({
+    data: chart.map((account) => ({
       id: newId(),
+      standardChart: chart === INITIAL_CHART_TEMPLATE,
       code: account.code,
       name: account.name,
       kind: account.kind,
@@ -119,8 +138,8 @@ async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promis
         template: {
           taxCategories: TAX_CATEGORIES.length,
           taxRateRules: STANDARD_TAX_RATE_RULES.length,
-          segments: STANDARD_SEGMENTS.length,
-          accounts: CHART_TEMPLATE.length,
+          segments: definitions.length,
+          accounts: chart.length,
         },
       },
     });
@@ -129,11 +148,3 @@ async function bootstrapInTransaction(tx: Tx, options: BootstrapOptions): Promis
 }
 
 /** True when the chart has been created (the setup's Step 3 is done). */
-export async function hasStandardData(db: Db): Promise<boolean> {
-  const [accounts, taxCategories, segments] = [
-    await db.account.count(),
-    await db.taxCategory.count(),
-    await db.segment.count(),
-  ];
-  return accounts > 0 && taxCategories > 0 && segments > 0;
-}

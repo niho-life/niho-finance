@@ -1,3 +1,5 @@
+import { journalSummary } from "./trade-origin";
+import { tradeOrigin } from "./trade-origin";
 /**
  * 監査ログ (11-transactions §8): the append-only audit log, newest first, narrowed by target and by
  * period (JST calendar days), with each row's target named as the owner knows it (「仕訳 No. 12」).
@@ -19,12 +21,12 @@ import type { Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate } from "./dates";
 import { ruleDisplayName } from "./rule-json";
-import { invoiceAuditName } from "./invoices";
-import { payableAuditName } from "./payables";
-import type { AuditLogFilter } from "./schemas";
-import { formatStatementAmount } from "./statements";
+import { customerImportName, invoiceAuditName } from "./audit-labels";
+import { payableAuditName } from "./audit-labels";
+import type { AuditLogFilter } from "./audit-filter";
+import { formatStatementAmount } from "./audit-labels";
 
-import { redactYearEndAuditPayload } from "./year-end-addresses";
+import { redactYearEndAuditPayload } from "./audit-redaction";
 
 export const AUDIT_PAGE_SIZE = 50;
 
@@ -163,10 +165,12 @@ export async function describeAuditTargets(
   if (ids.has("manual_open_trade")) {
     const trades = await db.manualOpenTrade.findMany({
       where: { id: of("manual_open_trade") },
-      select: { id: true, journalEntry: { select: { no: true } } },
+      include: { journalEntry: { select: journalSummary } },
     });
-    for (const trade of trades)
-      label("manual_open_trade", trade.id, `No. ${trade.journalEntry.no}`);
+    for (const trade of trades) {
+      const origin = tradeOrigin(trade);
+      label("manual_open_trade", trade.id, origin.entry ? `No. ${origin.entry.no}` : origin.title);
+    }
   }
   if (ids.has("fiscal_year")) {
     const years = await db.fiscalYear.findMany({
@@ -217,6 +221,159 @@ export async function describeAuditTargets(
     for (const row of await db.wallet.findMany({ where: { id: of("wallet") }, select }))
       label("wallet", row.id, row.name);
   }
+  if (ids.has("customer_import")) {
+    for (const row of await db.customerImport.findMany({
+      where: { id: of("customer_import") },
+      select: { id: true, fileName: true },
+    }))
+      label("customer_import", row.id, customerImportName(row.fileName));
+  }
+  if (ids.has("customer_merge")) {
+    for (const row of await db.customerMerge.findMany({
+      where: { id: of("customer_merge") },
+      select: { id: true, into: { select: { name: true } } },
+    }))
+      label("customer_merge", row.id, row.into.name);
+  }
+  if (ids.has("customer_distinct")) {
+    for (const row of await db.customer.findMany({
+      where: { id: of("customer_distinct") },
+      select,
+    }))
+      label("customer_distinct", row.id, row.name);
+  }
+  if (ids.has("customer")) {
+    for (const row of await db.customer.findMany({ where: { id: of("customer") }, select }))
+      label("customer", row.id, row.name);
+  }
+  if (ids.has("customer_contact")) {
+    for (const row of await db.customerContact.findMany({
+      where: { id: of("customer_contact") },
+      select,
+    }))
+      label("customer_contact", row.id, row.name);
+  }
+  if (ids.has("deal")) {
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal") },
+      select: { id: true, title: true },
+    }))
+      label("deal", row.id, row.title);
+  }
+  if (ids.has("work_hour")) {
+    for (const row of await db.workHour.findMany({
+      where: { id: of("work_hour") },
+      select: {
+        id: true,
+        workDate: true,
+        user: { select: { name: true, email: true } },
+        deal: { select: { title: true } },
+        category: { select: { name: true } },
+      },
+    }))
+      label(
+        "work_hour",
+        row.id,
+        [
+          row.user.name ?? row.user.email,
+          fromDbDate(row.workDate),
+          row.deal?.title ?? row.category?.name,
+        ].join(" / "),
+      );
+  }
+  if (ids.has("work_category"))
+    for (const row of await db.workCategory.findMany({
+      where: { id: of("work_category") },
+      select: { id: true, name: true },
+    }))
+      label("work_category", row.id, row.name);
+  if (ids.has("hour_rate"))
+    for (const row of await db.hourRate.findMany({
+      where: { id: of("hour_rate") },
+      select: { id: true, fromMonth: true },
+    }))
+      label("hour_rate", row.id, fromDbDate(row.fromMonth).slice(0, 7));
+  if (ids.has("deal_hours"))
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal_hours") },
+      select: { id: true, title: true },
+    }))
+      label("deal_hours", row.id, row.title);
+  if (ids.has("deal_fee")) {
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal_fee") },
+      select: { id: true, title: true },
+    }))
+      label("deal_fee", row.id, row.title);
+  }
+  if (ids.has("deal_plan")) {
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal_plan") },
+      select: { id: true, title: true },
+    }))
+      label("deal_plan", row.id, row.title);
+  }
+  const dealTitle = { id: true, deal: { select: { title: true } } } as const;
+  if (ids.has("deal_order")) {
+    for (const row of await db.dealOrder.findMany({
+      where: { id: of("deal_order") },
+      select: dealTitle,
+    }))
+      label("deal_order", row.id, row.deal.title);
+  }
+  if (ids.has("deal_fee_result")) {
+    for (const row of await db.dealFeeResult.findMany({
+      where: { id: of("deal_fee_result") },
+      select: dealTitle,
+    }))
+      label("deal_fee_result", row.id, row.deal.title);
+  }
+  if (ids.has("deal_item")) {
+    for (const row of await db.dealItem.findMany({
+      where: { id: of("deal_item") },
+      select: dealTitle,
+    }))
+      label("deal_item", row.id, row.deal.title);
+  }
+  if (ids.has("deal_link")) {
+    for (const row of await db.dealLink.findMany({
+      where: { id: of("deal_link") },
+      select: dealTitle,
+    }))
+      label("deal_link", row.id, row.deal.title);
+  }
+  if (ids.has("deal_stage")) {
+    for (const row of await db.dealStage.findMany({ where: { id: of("deal_stage") }, select }))
+      label("deal_stage", row.id, row.name);
+  }
+  if (ids.has("customer_record")) {
+    for (const row of await db.customerRecord.findMany({
+      where: { id: of("customer_record") },
+      select: { id: true, customer: { select: { name: true } } },
+    }))
+      label("customer_record", row.id, row.customer.name);
+  }
+  if (ids.has("customer_task")) {
+    for (const row of await db.customerTask.findMany({
+      where: { id: of("customer_task") },
+      select: { id: true, customer: { select: { name: true } } },
+    }))
+      label("customer_task", row.id, row.customer.name);
+  }
+  if (ids.has("customer_record_version")) {
+    for (const row of await db.customerRecordVersion.findMany({
+      where: { id: of("customer_record_version") },
+      select: { id: true, record: { select: { customer: { select: { name: true } } } } },
+    }))
+      label("customer_record_version", row.id, row.record.customer.name);
+  }
+  if (ids.has("deal_stage_change")) {
+    for (const row of await db.dealStageChange.findMany({
+      where: { id: of("deal_stage_change") },
+      select: { id: true, deal: { select: { title: true } } },
+    }))
+      label("deal_stage_change", row.id, row.deal.title);
+  }
   if (ids.has("partner")) {
     for (const row of await db.partner.findMany({ where: { id: of("partner") }, select }))
       label("partner", row.id, row.name);
@@ -239,13 +396,20 @@ export async function describeAuditTargets(
   }
   if (ids.has("wallet_transaction")) {
     const lines = await db.walletTransaction.findMany({
-      where: { id: of("wallet_transaction") },
+      where: { cancelledAt: null, id: of("wallet_transaction") },
       select: { id: true, txnDate: true, amount: true },
     });
     for (const line of lines) {
       const date = displayDate(fromDbDate(line.txnDate));
       label("wallet_transaction", line.id, `${date} ${formatStatementAmount(line.amount)}`);
     }
+  }
+  if (ids.has("entry_template")) {
+    const templates = await db.entryTemplate.findMany({
+      where: { id: of("entry_template") },
+      select: { id: true, name: true },
+    });
+    for (const item of templates) label("entry_template", item.id, item.name);
   }
   if (ids.has("rule")) {
     const rules = await db.rule.findMany({
@@ -313,6 +477,10 @@ export async function describeAuditTargets(
     });
     for (const user of users) label("user", user.id, user.name ?? user.email);
   }
+  if (ids.has("integration")) {
+    for (const row of await db.integration.findMany({ where: { id: of("integration") }, select }))
+      label("integration", row.id, row.name);
+  }
   if (ids.has("personal_data")) {
     const where = { id: of("personal_data") };
     const [employees, partners] = await Promise.all([
@@ -323,6 +491,14 @@ export async function describeAuditTargets(
       label("personal_data", person.id, person.name);
   }
   // 「立替精算 2026/11/05 タクシー代」 (23 §5.2).
+  if (ids.has("card_receipt")) {
+    const receipts = await db.cardReceipt.findMany({
+      where: { id: of("card_receipt") },
+      select: { id: true, spentOn: true, description: true },
+    });
+    for (const row of receipts)
+      label("card_receipt", row.id, `${row.spentOn.toISOString().slice(0, 10)} ${row.description}`);
+  }
   if (ids.has("expense_claim")) {
     const claims = await db.expenseClaim.findMany({
       where: { id: of("expense_claim") },

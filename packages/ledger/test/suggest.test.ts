@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allowedStatementAccount,
+  CHART_TEMPLATE,
   AUDIT_ENTITY_LABELS,
   auditActionLabel,
   bestTransferCandidate,
@@ -749,6 +750,7 @@ describe("suggest: the recurring stage", () => {
       mode: "register",
       source: "recurring",
       recurringItemId: "rc_rent",
+      accountEvidence: { source: "recurring", label: "家賃" },
       autoPost: false,
       ruleId: null,
       accountId: "acc_rent",
@@ -936,5 +938,260 @@ describe("繰り返す明細のルール提案", () => {
       match: { ...NO_MATCH, sign: "out", descriptionContains: "abc商店" },
     });
     expect(repeatedRuleSuggestions(four, today, [active])).toEqual([]);
+  });
+});
+
+describe("初月の科目候補", () => {
+  const accounts = new Map(
+    CHART_TEMPLATE.map((item) => [
+      item.code,
+      { ...item, id: item.code, isActive: true, standardChart: true, defaultSegmentId: null },
+    ]),
+  );
+  const first = (descriptionRaw: string, amount = -500n, overrides: Partial<SuggestContext> = {}) =>
+    suggest(line({ descriptionRaw, amount }), context({ accounts, ...overrides }));
+
+  it.each([
+    ["電気料金", "5310"],
+    ["デンキ", "5310"],
+    ["カクウデンキリヨウキン", "5310"],
+    ["ガスリヨウキン", "5310"],
+    ["ﾃﾞﾝﾘﾖｸ", "5310"],
+    ["スイドウ", "5310"],
+    ["ガス代", "5310"],
+    ["デンワ", "5320"],
+    ["インターネツト", "5320"],
+    ["郵便", "5320"],
+    ["口座振替手数料", "5400"],
+    ["ＡＴＭ テスウリヨウ", "5400"],
+    ["振込手数料", "5400"],
+    ["テスウリヨウ", "5400"],
+    ["リソク", "5500"],
+    ["チュウシャジョウ", "5345"],
+    ["ガソリン", "5345"],
+    ["ＥＴＣ利用", "5360"],
+    ["地下鉄", "5360"],
+    ["宅配便", "5120"],
+    ["火災保険", "5450"],
+    ["書籍", "5420"],
+    ["自動車税", "5440"],
+    ["リース料", "5305"],
+    ["研修", "5425"],
+    ["求人", "5435"],
+    ["文具", "5330"],
+    ["電気 振込手数料", "5400"],
+  ])("%s → %s", (description, code) => {
+    expect(first(description)).toMatchObject({
+      accountId: code,
+      source: "general",
+      autoPost: false,
+      sources: { account: "general", taxCategory: "default" },
+      taxCategoryCode: accounts.get(code)?.defaultTaxCategoryCode,
+    });
+  });
+
+  it.each([
+    ["ヤチン", "5300"],
+    ["地代", "5300"],
+    ["サーバー", "5320"],
+    ["海外広告", "5350"],
+    ["新聞", "5420"],
+    ["コウクウ", "5360"],
+    ["車検", "5345"],
+    ["年会費", "5430"],
+  ])("摘要で税区分が決まらない %s は科目だけを候補にする", (description, code) => {
+    expect(first(description)).toMatchObject({
+      accountId: code,
+      source: "general",
+      taxCategoryCode: null,
+      sources: { account: "general", taxCategory: null },
+    });
+  });
+
+  it.each([
+    "架空税理士事務所",
+    "ベンゴシ",
+    "社会保険労務士",
+    "登記手数料",
+    "販売手数料",
+    "生命保険料",
+    "架空デンキ家電量販店",
+    "カクウデンキ",
+    "架空デンキ本店",
+    "架空ガスフード",
+    "架空ガス食堂",
+    "架空バス用品",
+    "架空フリース",
+    "架空リリース",
+    "架空クリスマスリース",
+    "ABCETC",
+    "ETCABC",
+    "電気電話",
+    "法人税納付",
+    "国税手数料",
+    "社会保険料",
+    "シヤカイホケンリヨウ",
+    "健康保険料",
+    "給与振込手数料",
+    "賞与振込",
+    "借入返済利息",
+    "飲食代",
+  ])("曖昧な摘要を除く %s", (description) => {
+    expect(first(description).accountId).toBeNull();
+  });
+
+  it("入出金と根拠を区別する", () => {
+    expect(first("利息", 500n).accountId).toBe("4500");
+    expect(first("電気", 500n).accountId).toBeNull();
+    expect(first("電気")).toMatchObject({ accountEvidence: { source: "general", label: "電気" } });
+  });
+
+  it("有効な標準科目と代替科目だけを使う", () => {
+    const custom = new Map(accounts);
+    custom.delete("5120");
+    custom.set("5305", { ...custom.get("5305")!, isActive: false });
+    custom.set("5310", { ...custom.get("5310")!, name: "独自費用", standardChart: false });
+    custom.delete("5345");
+    for (const [description, code] of [
+      ["宅配便", "5400"],
+      ["リース", "5300"],
+      ["給油", "5360"],
+      ["電気", null],
+    ] as const) {
+      expect(first(description, -500n, { accounts: custom }).accountId).toBe(code);
+    }
+    expect(first("電気", -500n, { accounts: new Map() }).accountId).toBeNull();
+  });
+
+  it("現金口座が一つの出金だけ振替を提案する", () => {
+    const wallets = new Map(WALLETS);
+    wallets.delete("w_cash");
+    const cash = { ...WALLETS.get("w_cash")!, kind: "cash" };
+    const withdrawal = () => first("ＡＴＭ ゲンキン", -500n, { wallets });
+    expect(withdrawal().mode).toBe("register");
+    wallets.set(cash.id, cash);
+    expect(first("現金引出", -500n, { wallets })).toMatchObject({
+      mode: "transfer",
+      transferToWalletId: cash.id,
+      sources: { transfer: "general" },
+      autoPost: false,
+    });
+    expect(first("ATM引出", 500n, { wallets }).mode).toBe("register");
+    expect(first("ATM引出手数料", -500n, { wallets }).accountId).toBe("5400");
+    expect(withdrawal().mode).toBe("transfer");
+    wallets.set("second", { ...cash, id: "second" });
+    expect(withdrawal().mode).toBe("register");
+  });
+
+  it("ルール・明細・帳簿・取引先・辞書の順で科目を決める", () => {
+    const item = {
+      entryDate: "2026-11-30" as const,
+      sourceKind: "import" as const,
+      accountId: "5320",
+      taxCategoryCode: "purchase_10",
+      partnerId: "p_realty",
+      segmentId: "seg_contract",
+    };
+    const book = {
+      out: { byDescription: new Map([["電気", item]]), byPartner: new Map([["p_realty", item]]) },
+      in: { byDescription: new Map(), byPartner: new Map() },
+    };
+    const past = history([{ key: "電気", accountId: "5330" }]);
+    const rules = [
+      rule({
+        id: "r",
+        name: "電気代",
+        match: { ...NO_MATCH, descriptionContains: "電気" },
+        action: { ...REGISTER, accountId: "5400" },
+      }),
+    ];
+    expect(first("電気", -500n, { book, history: past, rules })).toMatchObject({
+      accountId: "5400",
+      accountEvidence: { source: "rule", label: "電気代" },
+    });
+    expect(first("電気", -500n, { book, history: past })).toMatchObject({
+      accountId: "5330",
+      accountEvidence: { source: "history", date: "2026-12-05" },
+    });
+    expect(first("電気", -500n, { book })).toMatchObject({
+      accountId: "5320",
+      sources: { account: "book" },
+      autoPost: false,
+      accountEvidence: { source: "book", sourceKind: "import", date: item.entryDate },
+    });
+    expect(first("架空不動産 電話", -500n, { book })).toMatchObject({
+      accountId: "5320",
+      segmentId: item.segmentId,
+      taxCategoryCode: item.taxCategoryCode,
+      accountEvidence: { source: "partner", date: item.entryDate },
+    });
+    expect(first("電気", 500n, { book }).accountId).toBeNull();
+    const defaults = [partner({ id: "p_realty", name: "架空不動産", defaultAccountId: "5300" })];
+    expect(first("架空不動産 電話", -500n, { book, partners: defaults })).toMatchObject({
+      accountId: "5300",
+      sources: { account: "partner" },
+    });
+  });
+});
+
+describe("飲食料品の税率", () => {
+  const accounts = new Map(ACCOUNTS);
+  accounts.set("acc_food", account("acc_food", "5330", "expense", "purchase_8r"));
+  accounts.set("acc_news", account("acc_news", "5420", "expense", "purchase_10"));
+  const key = descriptionKey("ｶｸｳｽｰﾊﾟｰ");
+  const food = (txnDate: StatementLine["txnDate"], overrides: Partial<StatementLine> = {}) =>
+    line({ txnDate, descriptionRaw: "ｶｸｳｽｰﾊﾟｰ", ...overrides });
+  const fromRule = (autoPost: boolean, overrides: Partial<SuggestContext> = {}) =>
+    context({
+      accounts,
+      rules: [
+        rule({
+          id: "r_food",
+          match: { ...NO_MATCH, descriptionContains: "ｽｰﾊﾟｰ" },
+          action: { ...REGISTER, accountId: "acc_food", taxCategoryCode: "purchase_8r" },
+          autoPost,
+        }),
+      ],
+      ...overrides,
+    });
+  const fromHistory = (txnDate: StatementLine["txnDate"], taxCategoryCode = "purchase_8r") =>
+    context({
+      accounts,
+      history: history([{ key, txnDate, accountId: "acc_food", taxCategoryCode }]),
+    });
+  const tax = (txnDate: StatementLine["txnDate"], input: SuggestContext) =>
+    suggest(food(txnDate), input).taxCategoryCode;
+
+  it("reads a candidate on the line's date", () => {
+    expect(tax("2027-03-31", fromRule(false))).toBe("purchase_8r");
+    expect(tax("2027-04-01", fromRule(false))).toBe("purchase_1r");
+    expect(tax("2029-04-01", fromRule(false))).toBe("purchase_8r");
+    expect(tax("2027-04-02", fromHistory("2027-03-02"))).toBe("purchase_1r");
+    expect(tax("2027-05-02", fromHistory("2027-04-02"))).toBe("purchase_8r");
+    expect(tax("2029-04-02", fromHistory("2029-03-02", "purchase_1r"))).toBe("purchase_8r");
+    expect(
+      tax("2027-04-02", context({ accounts, history: history([{ key, accountId: "acc_food" }]) })),
+    ).toBe("purchase_1r");
+  });
+
+  it("keeps a saved 8% that is posted without a look", () => {
+    expect(tax("2027-04-01", fromRule(true))).toBe("purchase_8r");
+    expect(tax("2027-04-01", fromRule(false, { unattended: true }))).toBe("purchase_8r");
+  });
+
+  it("keeps 8% of a newspaper and of the app's own record", () => {
+    const newspaper = context({
+      accounts,
+      history: history([
+        { key, txnDate: "2027-03-02", accountId: "acc_news", taxCategoryCode: "purchase_8r" },
+      ]),
+    });
+    expect(tax("2027-04-02", newspaper)).toBe("purchase_8r");
+    const hinted = suggest(
+      food("2027-04-02", { suggestedTaxCategoryCode: "purchase_8r" }),
+      context({ accounts }),
+    );
+    expect(hinted.taxCategoryCode).toBe("purchase_8r");
+    expect(hinted).not.toHaveProperty("taxOrigin");
   });
 });

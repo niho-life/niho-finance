@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { FilingPanel } from "./_filing/panel";
 import {
   listBookComments,
@@ -32,9 +33,11 @@ import { PageHeader } from "@/components/ui/page-header";
 import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
+import { InventorySheet } from "./_components/inventory-sheet";
 import { AccrualSheet, type AccrualAccountOption } from "./_components/accrual-sheet";
 import { CheckToggle } from "./_components/check-toggle";
 import { CloseYearButton } from "./_components/close-year-button";
+import { consumptionTaxHref } from "./statements/_lib/links";
 import { ConsumptionTaxSheet } from "./_components/consumption-tax-sheet";
 import { CorporateTaxForm } from "./_components/corporate-tax-form";
 import {
@@ -45,6 +48,7 @@ import {
   type StepMode,
 } from "./_components/depreciation-step";
 import { Band, Facts, Note } from "./_components/parts";
+import { PrepaidExpenses } from "./_components/monthly-adjustments";
 import { MonthlyReview } from "./_components/monthly-review";
 import {
   AccrualsDetails,
@@ -178,7 +182,13 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     const user = await currentUser();
     const canRecord =
       user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
-    return <MonthlyReview params={params} canRecord={canRecord} />;
+    return (
+      <MonthlyReview
+        canChangeClose={user.state !== "unregistered" && user.role === "owner"}
+        params={params}
+        canRecord={canRecord}
+      />
+    );
   }
   const query = closingQuerySchema.parse(params);
   const prisma = await db();
@@ -281,15 +291,26 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
   const endDate = displayDate(year.endDate);
   const openKey = checklist.steps.find((step) => step.state === "todo")?.key ?? null;
 
+  const showMonthly = checklist.depreciation.some((item) => item.monthlyPosted > 0n);
   const assets: DepreciationAssetView[] = checklist.depreciation.map((row) => ({
     assetId: row.assetId,
     name: row.name,
     methodLabel: DEPRECIATION_METHOD_LABELS[row.method],
+    accumulatedBefore: formatYenDisplay(row.accumulatedBefore),
     amount: formatYenDisplay(row.amount),
+    monthly: showMonthly
+      ? {
+          posted: formatYenDisplay(row.monthlyPosted),
+          remaining: formatYenDisplay(row.remaining),
+          complete: row.remaining === 0n,
+        }
+      : null,
+    disposalReason: row.disposalReason,
     entries: row.entries.map((entry) => ({ id: entry.id, no: entry.no })),
   }));
   const deferred: DeferredView[] = checklist.deferred.map((row) => ({
     accountId: row.accountId,
+    needsPaidOn: row.needsPaidOn,
     name: row.accountName,
     amounts: {
       five_years: { text: formatYenDisplay(row.fiveYears), zero: row.fiveYears <= 0n },
@@ -300,9 +321,11 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
     posted: row.posted ? { id: row.posted.id, no: row.posted.no } : null,
     finished: !row.posted && row.cost - row.amortizedBefore <= 0n,
   }));
-  const unposted = checklist.depreciation.filter(
-    (row) => row.amount > 0n && row.entries.length === 0,
+  const unposted = checklist.depreciation.filter((row) => row.remaining > 0n);
+  const blockedAssets = checklist.depreciation.filter(
+    (row) => row.disposalReason && (row.remaining > 0n || row.entries.length),
   );
+  const excess = checklist.depreciation.some((row) => row.remaining < 0n);
 
   const accrualAccounts: AccrualAccountOption[] = (formOptions?.accounts ?? [])
     .filter(
@@ -348,16 +371,32 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
               mode={mode}
               assets={assets}
               deferred={deferred}
+              assetMismatch={checklist.assetMismatch}
             />
           ),
           actions: (
             <>
-              {mode === "closing" && unposted.length > 0 ? (
+              {blockedAssets.map((row) => (
+                <Link
+                  key={row.assetId}
+                  href={`/closing/assets/${row.assetId}`}
+                  className="min-w-0 break-words text-sm underline"
+                >
+                  {row.disposalReason}
+                </Link>
+              ))}
+              {mode === "closing" && excess ? (
+                <span className="text-sm text-danger">
+                  月次で登録した額が当期の額を超えています。月次の償却を取り消してください
+                </span>
+              ) : mode === "closing" &&
+                unposted.length > 0 &&
+                !blockedAssets.some((row) => row.remaining > 0n) ? (
                 <PostDepreciationButton
                   fiscalYearId={year.id}
                   endDate={endDate}
                   count={unposted.length}
-                  total={formatYenDisplay(unposted.reduce((sum, row) => sum + row.amount, 0n))}
+                  total={formatYenDisplay(unposted.reduce((sum, row) => sum + row.remaining, 0n))}
                 />
               ) : null}
               <ButtonLink href="/closing/assets" variant="secondary" size="sm">
@@ -366,9 +405,41 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
             </>
           ),
         };
+      case "inventory": {
+        const inventory = checklist.inventory;
+        if (!inventory) return {};
+        return {
+          details: inventory.zeroMemo ? <p>{inventory.zeroMemo}</p> : undefined,
+          actions: readOnly ? undefined : (
+            <InventorySheet
+              fiscalYearId={year.id}
+              canPost={mode === "closing"}
+              opening={formatYenInput(inventory.opening)}
+              endDate={endDate}
+              posted={inventory.posted}
+              zero={inventory.zeroMemo !== null}
+              entries={checklist.adjustingEntries
+                .filter((entry) => entry.purpose === "inventory")
+                .map(({ id, no }) => ({ id, no }))}
+            />
+          ),
+        };
+      }
       case "accruals":
         return {
-          details: <AccrualsDetails rows={checklist.accruals.entries} readOnly={readOnly} />,
+          details: (
+            <>
+              {checklist.prepaid && (
+                <PrepaidExpenses
+                  data={checklist.prepaid}
+                  month={year.endDate.slice(0, 7)}
+                  yearId={year.id}
+                  canRecord={mode === "closing" && !viewer}
+                />
+              )}
+              <AccrualsDetails rows={checklist.accruals.entries} readOnly={readOnly} />
+            </>
+          ),
           actions: (
             <>
               {mode === "closing" ? (
@@ -405,7 +476,13 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
       case "consumption_tax":
         if (!tax.applicable) return {};
         return {
-          details: <ConsumptionTaxDetails tax={tax} readOnly={readOnly} />,
+          details: (
+            <ConsumptionTaxDetails
+              summaryHref={consumptionTaxHref(year.no)}
+              tax={tax}
+              readOnly={readOnly}
+            />
+          ),
           actions:
             mode === "closing" && !tax.posted ? (
               <ConsumptionTaxSheet
@@ -414,7 +491,11 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                 exclusive={tax.accountingMethod === "tax_exclusive"}
                 outputTax={formatYenDisplay(tax.outputTaxBalance)}
                 inputTax={formatYenDisplay(tax.inputTaxBalance)}
-                suggested={tax.suggestedPayable === 0n ? "" : formatYenInput(tax.suggestedPayable)}
+                summaryHref={consumptionTaxHref(year.no)}
+                suggestedFrom={tax.suggestedFrom}
+                suggested={
+                  tax.suggestedPayable === null ? "" : formatYenInput(tax.suggestedPayable)
+                }
               />
             ) : mode === "open" ? (
               <Waiting>{WAIT_FOR_START}</Waiting>
@@ -432,6 +513,7 @@ export default async function ClosingPage({ searchParams }: PageProps<"/closing"
                     fiscalYearId={year.id}
                     endDate={endDate}
                     estimate={formatYenDisplay(corporate.estimate.total)}
+                    missingBefore={corporate.missingBefore}
                     booked={formatYenDisplay(corporate.booked)}
                     suggested={
                       corporate.suggested === 0n ? "" : formatYenInput(corporate.suggested)

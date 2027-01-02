@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { entryHref } from "../../reports/_lib/links";
 
 import type { EntryCandidates, EntryFormOptions } from "@niho-finance/db";
@@ -8,11 +10,14 @@ import {
   formatYen,
   getTaxCategory,
   isCalendarDate,
+  moveTemplateRows,
   parseYenInput,
+  taxCategoryCodeOn,
   voucherLineTaxAmount,
   type AccountingMethod,
   type CalendarDate,
   type EntryKind,
+  type EntryTemplateBody,
   type Side,
 } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -36,8 +41,9 @@ import {
   postVoucherEntryAction,
   previewVoucherCopyTaxAction,
 } from "../actions";
-import { defaultEntryDate } from "./entry-date";
+import { defaultEntryDateWithReason, entryDateHelp } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
+import { templateTaxes, templateVoucherDraft } from "./voucher-draft";
 import {
   accountLabel,
   ChoiceOptions,
@@ -52,6 +58,7 @@ import {
 
 export interface VoucherLineDraft {
   key: string;
+  unavailable?: string[];
   side: Side;
   accountId: string;
   subAccountId: string;
@@ -63,6 +70,11 @@ export interface VoucherLineDraft {
   memoTagIds?: string[];
   /** Chosen by hand on this row: a change of account no longer overwrites it. */
   edited: { taxCategoryCode: boolean; segmentId: boolean };
+  /** 税区分 picked by hand here: another date keeps it. */
+  taxChosen?: boolean;
+  /** 税区分 filled from the account: another date reads the default again (02 §3). */
+  taxByDefault?: boolean;
+  accountChanged?: boolean;
 }
 
 export interface VoucherDraft {
@@ -73,6 +85,11 @@ export interface VoucherDraft {
   partnerId: string;
   memoTagIds: string[];
   lines: VoucherLineDraft[];
+  /**
+   * A tax-exclusive copy changed by hand before its date moved: the rows its split belongs to. While
+   * the date's own rows differ, the split is the user's to check.
+   */
+  splitOf?: readonly OriginalRow[] | undefined;
 }
 
 /** A row of the entry being corrected, as the server matches it to keep its tax (amounts as digits). */
@@ -111,10 +128,9 @@ export type VoucherMode =
  */
 function keptTaxes(
   lines: readonly VoucherLineDraft[],
-  mode: VoucherMode,
+  original: OriginalTax | undefined,
   accountingMethod: AccountingMethod,
 ): (bigint | null)[] {
-  const original = mode.kind === "correct" ? mode.original : mode.copy?.original;
   if (!original || original.accountingMethod !== accountingMethod) {
     return lines.map(() => null);
   }
@@ -135,7 +151,11 @@ function keptTaxes(
   });
 }
 
-function matchesPreview(lines: readonly VoucherLineDraft[], rows: readonly OriginalRow[]): boolean {
+/** Whether the rows still have the split of the preview (a sub-account decides no tax). */
+function matchesPreview(
+  lines: readonly Pick<VoucherLineDraft, "side" | "accountId" | "amount" | "taxCategoryCode">[],
+  rows: readonly OriginalRow[],
+): boolean {
   return (
     lines.length === rows.length &&
     lines.every((line, index) => {
@@ -144,12 +164,36 @@ function matchesPreview(lines: readonly VoucherLineDraft[], rows: readonly Origi
         row &&
         line.side === row.side &&
         line.accountId === row.accountId &&
-        line.subAccountId === row.subAccountId &&
         parseYenInput(line.amount) === BigInt(row.amount) &&
         line.taxCategoryCode === row.taxCategoryCode
       );
     })
   );
+}
+
+/**
+ * The rows of a copy with the amounts of another date. 仮払・仮受消費税 can come or go with the rate,
+ * so a row is found again by its side and account, in order.
+ */
+function repricedLines(
+  lines: readonly VoucherLineDraft[],
+  rows: readonly OriginalRow[],
+  date: string,
+): VoucherLineDraft[] {
+  const left = [...lines];
+  return rows.map((row, index) => {
+    const at = left.findIndex((line) => line.side === row.side && line.accountId === row.accountId);
+    const [line] = at < 0 ? [] : left.splice(at, 1);
+    return {
+      ...(line ?? {
+        ...blankLine(`tax-${date}-${index}`, row.side),
+        accountId: row.accountId,
+        subAccountId: row.subAccountId,
+      }),
+      amount: formatYen(BigInt(row.amount)),
+      taxCategoryCode: row.taxCategoryCode,
+    };
+  });
 }
 
 /** Header fields with an error line under them. Errors of anything not drawn go above the form. */
@@ -205,15 +249,19 @@ function isPlainTab(event: KeyboardEvent<HTMLElement>): boolean {
  * the totals differ; the server rejects an unbalanced entry too.
  */
 export function VoucherForm({
+  deal,
   options,
   candidates,
   today,
   entryDate,
   initial,
+  template: openedTemplate,
+  focusAmount,
   kinds,
   mode,
   reportReturn,
 }: {
+  deal?: DocumentDeal | null;
   options: EntryFormOptions;
   /** The recent accounts and partners (11 §4.7); none on 訂正. */
   candidates?: EntryCandidates;
@@ -222,14 +270,23 @@ export function VoucherForm({
   entryDate?: CalendarDate;
   /** The rows to start from (訂正); a blank 借方 / 貸方 pair otherwise. */
   initial?: VoucherDraft;
+  /** The 取引テンプレート `initial` came from: its amounts follow the date (11 §6.3). */
+  template?: { id: string; body: EntryTemplateBody } | undefined;
+  focusAmount?: boolean;
   kinds: readonly EntryKind[];
   mode: VoucherMode;
   reportReturn?: string | undefined;
 }) {
+  const [dealId, setDealId] = useState("");
   const id = useId();
   const router = useRouter();
   const toast = useToast();
   const nextKey = useRef(0);
+  useEffect(() => {
+    if (!focusAmount) return;
+    const first = initial?.lines.find((line) => !line.amount);
+    if (first) document.getElementById(`${id}-line-${first.key}-amount`)?.focus();
+  }, [focusAmount, id, initial]);
   /** The row whose first field takes the focus once drawn (Tab on the last row, 11 §4.4). */
   const focusLine = useRef<string | null>(null);
   const blankLines = () => {
@@ -239,16 +296,34 @@ export function VoucherForm({
       blankLine(`blank-${nextKey.current}`, "credit"),
     ];
   };
+  const initialDate = defaultEntryDateWithReason(today, options.fiscalYears);
   const [draft, setDraft] = useState<VoucherDraft>(
     () =>
       initial ?? {
         kind: kinds[0] ?? "normal",
-        entryDate: entryDate ?? defaultEntryDate(today, options.fiscalYears),
+        entryDate: entryDate ?? initialDate.date,
         description: "",
         partnerId: "",
         memoTagIds: [],
         lines: [blankLine("line-1", "debit"), blankLine("line-2", "credit")],
       },
+  );
+  /**
+   * The template in use; none once the form starts over. `shown` = the rows as of `date`, derived
+   * from `source`: while they are unchanged, another date starts from `source` again.
+   */
+  const [template, setTemplate] = useState(
+    openedTemplate && {
+      ...openedTemplate,
+      date: today,
+      shown: draft.lines,
+      source: {
+        accountingMethod: openedTemplate.body.accountingMethod,
+        entryDate: openedTemplate.body.entryDate,
+        lines: templateVoucherDraft(openedTemplate.body, options, openedTemplate.body.entryDate)
+          .lines,
+      },
+    },
   );
   /** On a new 伝票 the date's problem is told once the date is changed (11 §4: none on opening). */
   const [dateChanged, setDateChanged] = useState(mode.kind === "correct" || Boolean(mode.copy));
@@ -266,11 +341,15 @@ export function VoucherForm({
   const previewReady = !copy || !dateChangedSincePreview;
   const kept = keptTaxes(
     draft.lines,
-    copy && copyPreview && previewReady
-      ? { kind: "new", copy: copyPreview }
-      : dateChangedSincePreview
-        ? { kind: "new" }
-        : mode,
+    mode.kind === "correct"
+      ? mode.original
+      : copy
+        ? previewReady
+          ? copyPreview?.original
+          : undefined
+        : template && isCalendarDate(draft.entryDate)
+          ? templateTaxes(template.body, draft.entryDate, options)
+          : undefined,
     method,
   );
 
@@ -294,17 +373,31 @@ export function VoucherForm({
         }
         const next = result.data;
         setDraft((current) => {
-          if (
-            !matchesPreview(current.lines, previous.original.rows) ||
-            next.original.rows.length !== current.lines.length
-          )
-            return current;
+          const splitOf = current.splitOf ?? previous.original.rows;
+          if (matchesPreview(current.lines, splitOf)) {
+            const lines = repricedLines(current.lines, next.original.rows, date);
+            // A tax category chosen by hand stays (02 §3), even when it is the one copied.
+            const overridesChoice = current.lines.some(
+              (line) =>
+                line.taxChosen &&
+                lines.find(({ key }) => key === line.key)?.taxCategoryCode !== line.taxCategoryCode,
+            );
+            if (!overridesChoice) return { ...current, lines, splitOf: undefined };
+          }
+          // Net amounts belong to their rate: a tax-exclusive entry changes as a whole or not at all.
+          if (next.original.accountingMethod === "tax_exclusive") return { ...current, splitOf };
           return {
             ...current,
-            lines: current.lines.map((line, index) => ({
-              ...line,
-              amount: formatYen(BigInt(next.original.rows[index]!.amount)),
-            })),
+            lines: current.lines.map((line) => {
+              const shown = previous.original.rows.findIndex(
+                (row) =>
+                  row.accountId === line.accountId && row.taxCategoryCode === line.taxCategoryCode,
+              );
+              const row = next.original.rows[shown];
+              return row && !line.taxChosen
+                ? { ...line, taxCategoryCode: row.taxCategoryCode }
+                : line;
+            }),
           };
         });
         setCopyPreview({ entryId: copyId, previewDate: date, ...next });
@@ -340,18 +433,67 @@ export function VoucherForm({
 
   const change = (patch: Partial<VoucherDraft>) => setDraft({ ...draft, ...patch });
 
+  function accountTaxOn(accountId: string, date: string): string {
+    const account = accounts.get(accountId);
+    return taxCategoryCodeOn(account?.defaultTaxCategoryCode ?? "na", {
+      date,
+      origin: "default",
+      accountCode: account?.code,
+    });
+  }
+
+  function changeDate(entryDate: string) {
+    setDateChanged(true);
+    setPreviewError(null);
+    if (!template || !isCalendarDate(entryDate) || !fiscalYearOn(entryDate, options.fiscalYears)) {
+      change({
+        entryDate,
+        // The same rows otherwise: a template still sees that they are its own.
+        ...(draft.lines.some((line) => line.taxByDefault)
+          ? {
+              lines: draft.lines.map((line) =>
+                line.taxByDefault
+                  ? { ...line, taxCategoryCode: accountTaxOn(line.accountId, entryDate) }
+                  : line,
+              ),
+            }
+          : {}),
+      });
+      return;
+    }
+    const source =
+      draft.lines === template.shown
+        ? template.source
+        : {
+            accountingMethod:
+              fiscalYearOn(template.date, options.fiscalYears)?.accountingMethod ?? "tax_inclusive",
+            entryDate: template.date,
+            lines: draft.lines,
+          };
+    const lines = moveTemplateRows(source.lines, source, entryDate, options);
+    setTemplate({ ...template, date: entryDate, shown: lines, source });
+    change({ entryDate, lines });
+  }
+
   function changeLine(key: string, patch: Partial<VoucherLineDraft>) {
     setDraft({
       ...draft,
       lines: draft.lines.map((line) => {
         if (line.key !== key) return line;
         const next = { ...line, ...patch, edited: { ...line.edited, ...patch.edited } };
+        next.unavailable = line.unavailable?.filter((field) => !(field in patch));
+        if (patch.taxCategoryCode !== undefined) {
+          next.taxChosen = true;
+          next.taxByDefault = false;
+        }
         if (patch.accountId !== undefined && patch.accountId !== line.accountId) {
           // A new account: its sub-accounts differ, and its defaults fill what was not chosen.
           const account = accounts.get(patch.accountId);
+          next.accountChanged = true;
           next.subAccountId = "";
           if (!next.edited.taxCategoryCode) {
-            next.taxCategoryCode = account?.defaultTaxCategoryCode ?? "na";
+            next.taxCategoryCode = accountTaxOn(patch.accountId, draft.entryDate);
+            next.taxByDefault = true;
           }
           if (!next.edited.segmentId) next.segmentId = account?.defaultSegmentId ?? "";
         }
@@ -423,7 +565,16 @@ export function VoucherForm({
     description: draft.description,
     partnerId: draft.partnerId,
     memoTagIds: draft.memoTagIds,
-    lines: draft.lines.map(({ key: _key, edited: _edited, ...line }) => line),
+    lines: draft.lines.map(
+      ({
+        key: _key,
+        edited: _edited,
+        taxChosen: _taxChosen,
+        taxByDefault: _taxByDefault,
+        accountChanged: _accountChanged,
+        ...line
+      }) => line,
+    ),
   });
 
   function send(keepGoing: boolean) {
@@ -447,6 +598,8 @@ export function VoucherForm({
         values(),
         mode.copy?.entryId,
         copyPreview?.previewDate,
+        template?.id,
+        draft.kind === "transfer" ? undefined : dealId || undefined,
       );
       if (!result.ok) {
         setError(result);
@@ -459,6 +612,8 @@ export function VoucherForm({
         });
         // The kind and the date stay; the rest starts over from a blank 借方 / 貸方 pair (11 §4.5).
         const lines = blankLines();
+        setDealId("");
+        setTemplate(undefined);
         setDraft((current) => ({
           ...current,
           description: "",
@@ -527,7 +682,10 @@ export function VoucherForm({
       ) : null}
       <FormAlerts
         messages={[
-          ...(copyPreview?.review
+          ...(copyPreview?.review ||
+          (draft.splitOf &&
+            copyPreview &&
+            !matchesPreview(draft.splitOf, copyPreview.original.rows))
             ? ["コピー元と消費税の計算条件が異なります。仮払消費税と費用の内訳を確認してください。"]
             : []),
           ...(previewError && dateChangedSincePreview ? [previewError] : []),
@@ -552,14 +710,16 @@ export function VoucherForm({
         <DateField
           id={`${id}-date`}
           value={draft.entryDate}
-          onChange={(entryDate) => {
-            setDateChanged(true);
-            setPreviewError(null);
-            change({ entryDate });
-          }}
+          onChange={changeDate}
           fiscalYears={options.fiscalYears}
           error={fieldError("entryDate")}
-          help={mode.kind === "correct" ? mode.dateHelp : null}
+          help={
+            mode.kind === "correct"
+              ? mode.dateHelp
+              : !dateChanged && !initial && !entryDate
+                ? entryDateHelp(initialDate, draft.entryDate)
+                : null
+          }
           periodHint={dateChanged}
         />
         <FormField
@@ -590,6 +750,12 @@ export function VoucherForm({
             <ChoiceOptions choices={partnerChoiceList} recent={recentPartners} />
           </Select>
         </FormField>
+        <DealField
+          deal={draft.kind === "transfer" ? null : deal}
+          partnerId={draft.partnerId}
+          value={dealId}
+          onChange={setDealId}
+        />
         <div className="md:col-span-2">
           <TagsField
             idPrefix={id}
@@ -632,6 +798,14 @@ export function VoucherForm({
             const at = `${id}-line-${line.key}`;
             const row = index + 1;
             const subAccounts = subAccountsOf(line.accountId);
+            const defaultTax =
+              line.accountChanged && line.accountId
+                ? accountTaxOn(line.accountId, draft.entryDate)
+                : "";
+            const suggestion =
+              defaultTax && defaultTax !== line.taxCategoryCode
+                ? options.taxCategories.find((category) => category.code === defaultTax)
+                : null;
             const amount = parseYenInput(line.amount);
             let tax: string;
             try {
@@ -651,7 +825,9 @@ export function VoucherForm({
             } catch {
               tax = "規則なし";
             }
-            const lineError = (field: string) => fieldError(`lines.${index}.${field}`);
+            const lineError = (field: string) =>
+              fieldError(`lines.${index}.${field}`) ??
+              (line.unavailable?.includes(field) ? "選び直してください" : undefined);
             const label = (text: string, htmlFor: string) => (
               <label htmlFor={htmlFor} className="text-[11px] font-bold text-muted lg:sr-only">
                 {row} 行目の{text}
@@ -702,7 +878,7 @@ export function VoucherForm({
                   {errorText("accountId")}
                 </div>
                 <div style={{ gridArea: "sub" }} className="flex min-w-0 flex-col gap-1">
-                  {subAccounts.length > 0 ? (
+                  {subAccounts.length > 0 || line.unavailable?.includes("subAccountId") ? (
                     <>
                       {label("補助科目", `${at}-sub`)}
                       <select
@@ -756,6 +932,7 @@ export function VoucherForm({
                       })
                     }
                   >
+                    {!line.taxCategoryCode && <option value="">税区分を選ぶ</option>}
                     <TaxCategoryOptions
                       categories={options.taxCategories}
                       bookOnly={{
@@ -766,6 +943,23 @@ export function VoucherForm({
                       }}
                     />
                   </select>
+                  {suggestion ? (
+                    <div className="flex flex-wrap items-center gap-1 text-xs text-muted">
+                      科目の既定: {suggestion.name}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          changeLine(line.key, {
+                            taxCategoryCode: defaultTax,
+                            edited: { ...line.edited, taxCategoryCode: true },
+                          })
+                        }
+                      >
+                        既定にする
+                      </Button>
+                    </div>
+                  ) : null}
                   {errorText("taxCategoryCode")}
                 </div>
                 <div
@@ -788,7 +982,7 @@ export function VoucherForm({
                     ×
                   </button>
                 </div>
-                {options.showSegments ? (
+                {options.showSegments || line.unavailable?.includes("segmentId") ? (
                   <div style={{ gridArea: "segment" }} className="flex min-w-0 flex-col gap-1">
                     {label("セグメント", `${at}-segment`)}
                     <select
@@ -818,6 +1012,7 @@ export function VoucherForm({
                   <select
                     id={`${at}-partner`}
                     className="control"
+                    aria-invalid={lineError("partnerId") ? true : undefined}
                     value={line.partnerId}
                     onChange={(event) =>
                       changeLine(line.key, { partnerId: event.currentTarget.value })
@@ -826,6 +1021,7 @@ export function VoucherForm({
                     <option value="">取引先は仕訳のもの</option>
                     <ChoiceOptions choices={partnerChoiceList} recent={recentPartners} />
                   </select>
+                  {errorText("partnerId")}
                 </div>
                 <div style={{ gridArea: "desc" }} className="flex min-w-0 flex-col gap-1">
                   {label("摘要", `${at}-description`)}

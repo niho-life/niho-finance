@@ -1,3 +1,4 @@
+import { payrollRedactions, type PayrollVisibility } from "./payroll-privacy";
 /**
  * Reads for the reports, the home and the exports (14-reports §13). Everything the reports show
  * is derived by `@niho-finance/reports` from what is loaded here; nothing is stored. Exports are
@@ -17,9 +18,10 @@ import type {
 import type { Prisma } from "./prisma";
 import { isContentWithheld } from "./document-content";
 import { DOCUMENT_ARCHIVE_SCOPE } from "./document-split-scope";
-import { appendAuditLog, type Db } from "./audit";
+import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { requireCompanyRow } from "./settings";
+import { requireCompanyRow } from "./settings-read";
+import { EXPORT_AUDIT_ACTION, type ExportLogInput } from "./export-log";
 
 const entrySelect = {
   id: true,
@@ -29,6 +31,8 @@ const entrySelect = {
   description: true,
   kind: true,
   sourceKind: true,
+  sourceId: true,
+  reversalOf: { select: { no: true } },
   status: true,
   reversalOfId: true,
   replacedById: true,
@@ -53,19 +57,23 @@ const entrySelect = {
 
 type EntryRow = Prisma.JournalEntryGetPayload<{ select: typeof entrySelect }>;
 
-function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): ReportEntry {
+function toReportEntry(
+  row: EntryRow,
+  canonical: ReadonlyMap<string, string>,
+  label?: string,
+): ReportEntry {
   return {
     id: row.id,
     fiscalYearId: row.fiscalYearId,
     no: row.no,
     entryDate: fromDbDate(row.entryDate),
-    description: row.description,
+    description: label ?? row.description,
     kind: row.kind,
     sourceKind: row.sourceKind,
     status: row.status,
     reversalOfId: row.reversalOfId,
     replacedById: row.replacedById,
-    voidReason: row.voidReason,
+    voidReason: label ? null : row.voidReason,
     lines: row.lines.map((line) => ({
       lineNo: line.lineNo,
       side: line.side,
@@ -76,7 +84,7 @@ function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): R
       taxAmount: line.taxAmount,
       segmentId: line.segmentId,
       partnerId: line.partnerId ? (canonical.get(line.partnerId) ?? line.partnerId) : null,
-      description: line.description,
+      description: label ? null : line.description,
       memoTagIds: line.memoTags.map((tag) => tag.memoTagId),
     })),
   };
@@ -88,7 +96,11 @@ function toReportEntry(row: EntryRow, canonical: ReadonlyMap<string, string>): R
  */
 export async function loadReportSource(
   db: Db,
-  options: { evidence?: boolean; evidenceCandidates?: boolean } = {},
+  options: PayrollVisibility & {
+    evidence?: boolean;
+    evidenceCandidates?: boolean;
+    entryIds?: string[];
+  } = {},
 ): Promise<ReportSource> {
   const company = await requireCompanyRow(db);
   const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
@@ -108,9 +120,11 @@ export async function loadReportSource(
   const memoTags = await db.memoTag.findMany({ select: { id: true, name: true } });
   const wallets = await db.wallet.findMany({ orderBy: { createdAt: "asc" } });
   const entries = await db.journalEntry.findMany({
+    where: options.entryIds ? { id: { in: options.entryIds } } : undefined,
     select: entrySelect,
     orderBy: [{ entryDate: "asc" }, { no: "asc" }],
   });
+  const labels = await payrollRedactions(db, entries, options);
   const evidence = options.evidence ? await loadReportEvidence(db) : null;
   const evidenceCandidates: ReportEvidence[] = options.evidenceCandidates
     ? (
@@ -153,6 +167,7 @@ export async function loadReportSource(
     })),
     accounts: accounts.map((account) => ({
       id: account.id,
+      standardChart: account.standardChart,
       code: account.code,
       name: account.name,
       kind: account.kind,
@@ -190,7 +205,7 @@ export async function loadReportSource(
       isActive: wallet.isActive,
     })),
     entries: entries.map((entry) => ({
-      ...toReportEntry(entry, canonical),
+      ...toReportEntry(entry, canonical, labels.get(entry.id)),
       ...(evidence ? { evidenceIds: [...(evidence.get(entry.id) ?? [])] } : {}),
     })),
     ...(options.evidenceCandidates ? { evidenceCandidates } : {}),
@@ -278,7 +293,7 @@ export async function loadWalletStatus(
   });
   const pending = await db.walletTransaction.groupBy({
     by: ["walletId"],
-    where: { status: "pending" },
+    where: { cancelledAt: null, status: "pending" },
     _count: { _all: true },
   });
   const pendingByWallet = new Map(pending.map((row) => [row.walletId, row._count._all]));
@@ -286,14 +301,19 @@ export async function loadWalletStatus(
   const rows: WalletStatus[] = [];
   for (const wallet of wallets) {
     const lastStatement = await db.walletTransaction.findFirst({
-      where: { walletId: wallet.id, balanceAfter: { not: null }, txnDate: { lte: through } },
+      where: {
+        cancelledAt: null,
+        walletId: wallet.id,
+        balanceAfter: { not: null },
+        txnDate: { lte: through },
+      },
       orderBy: [{ txnDate: "desc" }, { createdAt: "desc" }],
       select: { txnDate: true, balanceAfter: true },
     });
     // A batch with an error is a sync that failed (429, a network error, …): it imported nothing,
     // so it is not the last import (the card would show the failure as the last sync).
     const lastImport = await db.importBatch.findFirst({
-      where: { walletId: wallet.id, error: null },
+      where: { walletId: wallet.id, error: null, cancelledAt: null },
       orderBy: { executedAt: "desc" },
       select: { executedAt: true },
     });
@@ -323,47 +343,10 @@ export async function loadWalletStatus(
 // Exports: audit log (14-reports §10)
 // ---------------------------------------------------------------------------
 
-export const EXPORT_AUDIT_ACTION = "export.download";
-
-export interface ExportLogInput {
-  /** `trial-balance` … `freee` / `yayoi` / `beancount` / `documents` / `backup`. */
-  kind: string;
-  /** `csv` / `pdf` / `zip` / `beancount`. */
-  format: string;
-  fiscalYearNo?: number | null;
-  from?: CalendarDate | null;
-  to?: CalendarDate | null;
-  segment?: string | null;
-  encoding?: string | null;
-  filters?: { query: string | null; includeInactive: boolean };
-}
-
 export interface ExportLogRow extends ExportLogInput {
   id: string;
   at: Date;
   actor: string;
-}
-
-export async function recordExport(
-  db: Db,
-  input: ExportLogInput,
-  options: { actor: string },
-): Promise<void> {
-  await appendAuditLog(db, {
-    actor: options.actor,
-    action: EXPORT_AUDIT_ACTION,
-    entity: "export",
-    after: {
-      kind: input.kind,
-      format: input.format,
-      fiscalYearNo: input.fiscalYearNo ?? null,
-      from: input.from ?? null,
-      to: input.to ?? null,
-      segment: input.segment ?? null,
-      encoding: input.encoding ?? null,
-      ...(input.filters ? { filters: input.filters } : {}),
-    },
-  });
 }
 
 function text(value: unknown): string | null {
@@ -477,7 +460,7 @@ export async function loadDocumentsForArchive(
 
 /** The reports' source plus the settings, statements and documents the daily backup writes. */
 export async function loadBackupSource(db: Db): Promise<BackupSource> {
-  const source = await loadReportSource(db);
+  const source = await loadReportSource(db, { payrollDetail: true });
   const company = await requireCompanyRow(db);
   const taxRateRules = await db.taxRateRule.findMany({
     orderBy: [{ taxCategoryCode: "asc" }, { effectiveFrom: "asc" }],
@@ -485,6 +468,7 @@ export async function loadBackupSource(db: Db): Promise<BackupSource> {
   const partners = await db.partner.findMany({ orderBy: { name: "asc" } });
   const wallets = await db.wallet.findMany({ orderBy: { createdAt: "asc" } });
   const transactions = await db.walletTransaction.findMany({
+    where: { cancelledAt: null },
     orderBy: [{ walletId: "asc" }, { txnDate: "asc" }, { createdAt: "asc" }],
   });
   const documents = await db.document.findMany({
@@ -518,6 +502,7 @@ export async function loadBackupSource(db: Db): Promise<BackupSource> {
       wallets: wallets.map(
         ({ bankApiTokens: _tokens, bankApiAccountId: _accountId, ...wallet }) => ({
           ...dateFields(wallet),
+          statementNoneThrough: fromDbDateOrNull(wallet.statementNoneThrough),
           bankApiSyncedThrough: fromDbDateOrNull(wallet.bankApiSyncedThrough),
         }),
       ),

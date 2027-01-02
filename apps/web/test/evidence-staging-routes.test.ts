@@ -5,16 +5,17 @@ import type * as Db from "@niho-finance/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Actor from "@/lib/actor";
 import type { CompleteResponse, PrepareResponse } from "@/lib/documents/api-types";
-import type * as Storage from "@/lib/storage";
-import { composeDocumentStorage } from "@/lib/storage/compose";
-import { newDocumentKey } from "@/lib/storage/keys";
+import { keepImportFileAsDocument } from "@/lib/documents/import-evidence";
+import type * as Storage from "@niho-finance/storage";
+import { composeDocumentStorage } from "@niho-finance/storage/compose";
+import { newDocumentKey } from "@niho-finance/storage/keys";
 import {
   createLocalDocumentStorage,
   createLocalStagingStorage,
   type LocalDocumentStorage,
   type LocalStagingStorage,
-} from "@/lib/storage/local";
-import { saveBytesAsDocument, sha256Hex } from "@/lib/storage/save";
+} from "@niho-finance/storage/local";
+import { saveBytesAsDocument, sha256Hex } from "@niho-finance/storage/save";
 
 // prepare / complete with real local storages (13-documents §4.2); the database is a stub.
 const db = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ const db = vi.hoisted(() => ({
   registerDocument: vi.fn(),
   replaceDocument: vi.fn(),
   attachEmailDocument: vi.fn(),
+  attachImportBatchDocument: vi.fn(),
   getDocumentDetail: vi.fn(),
   keepStagedDocument: vi.fn(),
   lockStorageKey: vi.fn(),
@@ -42,7 +44,7 @@ vi.mock("@/lib/actor", async (importOriginal) => ({
   actor: () => Promise.resolve("tester@example.com"),
 }));
 vi.mock("@/lib/reader/automatic", () => ({ scheduleAutomaticReading: () => false }));
-vi.mock("@/lib/storage", async (importOriginal) => ({
+vi.mock("@niho-finance/storage", async (importOriginal) => ({
   ...(await importOriginal<typeof Storage>()),
   getEvidenceStorages: () => state.storages,
 }));
@@ -170,6 +172,27 @@ describe("complete", () => {
     expect((await complete(post(body))).status).toBe(400);
     expect(db.registerDocument).not.toHaveBeenCalled();
   });
+});
+
+it("reuses the mailed statement by its SHA-256 when the owner imports it", async () => {
+  const bytes = new TextEncoder().encode("日付,金額\n2026-01-01,100");
+  const emailFile = { id: "mail-file", kind: "statement", source: "email" };
+  db.findDocumentBySha256.mockResolvedValue(emailFile);
+  db.getDocumentDetail.mockResolvedValue(emailFile);
+  const options = { actor: "tester@example.com" };
+  const id = await keepImportFileAsDocument(
+    {} as Db.PrismaClient,
+    { batchId: "batch", bytes, fileName: "明細.txt" },
+    options,
+  );
+  expect(id).toBe(emailFile.id);
+  expect(db.findDocumentBySha256).toHaveBeenCalledWith({}, sha256Hex(bytes));
+  expect(db.registerDocument).not.toHaveBeenCalled();
+  expect(db.attachImportBatchDocument).toHaveBeenCalledWith(
+    {},
+    { batchId: "batch", documentId: id },
+    options,
+  );
 });
 
 describe("the same photo from the server", () => {

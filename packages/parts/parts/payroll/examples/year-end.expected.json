@@ -1,0 +1,59 @@
+{
+  "part": "payroll",
+  "version": "1.0.0",
+  "operation": "year-end",
+  "result": {
+    "year": 2026,
+    "eligible": true,
+    "ineligible": [],
+    "warnings": [],
+    "totalPay": 4500000,
+    "salaryIncome": 3160000,
+    "incomeAdjustment": 0,
+    "salaryIncomeAfterAdjustment": 3160000,
+    "totalIncome": 3160000,
+    "deductions": {
+      "socialInsurance": 660000,
+      "smallBusinessMutualAid": 0,
+      "lifeInsurance": {
+        "general": 40000,
+        "medical": 0,
+        "pension": 0,
+        "total": 40000
+      },
+      "earthquake": 12000,
+      "spouse": 0,
+      "spouseKind": null,
+      "specificRelative": 0,
+      "dependents": {
+        "dependents": 380000,
+        "disability": 0,
+        "widowOrSingleParent": 0,
+        "workingStudent": 0,
+        "total": 380000
+      },
+      "basic": 1040000,
+      "total": 2132000
+    },
+    "taxableIncome": 1028000,
+    "computedTax": 51400,
+    "housingLoanCredit": 0,
+    "annualIncomeTax": 51400,
+    "annualTax": 52400,
+    "withheld": 98000,
+    "difference": -45600,
+    "settlement": {
+      "kind": "refund",
+      "label": "過納",
+      "amount": 45600
+    }
+  },
+  "basis": [
+    {
+      "id": "year-end-2026",
+      "title": "令和８年分 年末調整のしかた",
+      "from": "2026-01-01",
+      "to": "2026-12-31"
+    }
+  ]
+}

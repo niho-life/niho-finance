@@ -1,11 +1,18 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   removeNihoAppWalletLink,
   saveNihoAppWalletLink,
   importCsv,
+  inspectStatementFile,
+  intakeStatementFile,
+  type StatementInspection,
+  type ImportOutcome,
+  cancelImportBatch,
   settleAfterImport,
+  statementMailSender,
   MAX_CSV_FILE_BYTES,
   previewCsvImport,
   removeStripeAccountLink,
@@ -13,7 +20,6 @@ import {
   SettingsError,
   syncStripeWallet,
   updateWalletImporter,
-  type CsvImportInput,
   type CsvImportPreview,
   type StripeAccountLinkInput,
   type WalletImporterInput,
@@ -26,7 +32,13 @@ import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { keepImportFileAsDocument } from "@/lib/documents/import-evidence";
 import { runNihoAppSync } from "@/lib/niho-app/sync";
-import type { CsvImported, CsvPreviewView, StripeSyncView } from "./_lib/types";
+import type {
+  CsvImported,
+  CsvPreviewView,
+  StripeSyncView,
+  StatementInspectionView,
+  StatementIntakeView,
+} from "./_lib/types";
 
 /*
  * Server Actions of /imports (12-imports §1, §4.4). The repository validates every input with its
@@ -76,7 +88,7 @@ function configValue(formData: FormData): unknown {
 }
 
 /** walletId, file, format ("" = the saved or detected format) and config of the CSV form. */
-async function csvInput(formData: FormData): Promise<CsvImportInput> {
+async function csvInput(formData: FormData) {
   const file = formData.get("file");
   if (!(file instanceof File)) {
     throw new SettingsError("ファイルを選んでください", { field: "file" });
@@ -85,7 +97,9 @@ async function csvInput(formData: FormData): Promise<CsvImportInput> {
     throw new SettingsError("ファイルが大きすぎます（10 MB まで）", { field: "file" });
   }
   const format = textValue(formData, "format").trim();
+  const section = z.coerce.number().int().nonnegative().parse(textValue(formData, "section"));
   return {
+    section,
     walletId: textValue(formData, "walletId"),
     fileName: file.name,
     bytes: new Uint8Array(await file.arrayBuffer()),
@@ -104,6 +118,16 @@ function toPreviewView(preview: CsvImportPreview): CsvPreviewView {
     format: preview.format,
     detectedFormat: preview.detectedFormat,
     config: preview.config,
+    guessed: preview.guessed,
+    suggestedColumns: preview.suggestedColumns,
+    unmappedDirection: preview.unmappedDirection,
+    directionError: preview.directionError,
+    directionValues: preview.directionValues,
+    summary: {
+      ...preview.summary,
+      deposit: String(preview.summary.deposit),
+      withdrawal: String(preview.summary.withdrawal),
+    },
     table: preview.table,
     columnCount: preview.columnCount,
     rows: preview.rows.map((row) => ({
@@ -117,6 +141,8 @@ function toPreviewView(preview: CsvImportPreview): CsvPreviewView {
     })),
     rowCount: preview.rowCount,
     duplicateCount: preview.duplicateCount,
+    carriedCount: preview.carriedCount,
+    carriedMessage: preview.carriedMessage,
     failures: preview.failures,
     warnings: preview.warnings,
     period: preview.period,
@@ -133,21 +159,111 @@ function toPreviewView(preview: CsvImportPreview): CsvPreviewView {
 
 // CSV ------------------------------------------------------------------------
 
+function inspectionView({ imported, ...inspection }: StatementInspection): StatementInspectionView {
+  return {
+    ...inspection,
+    imported: imported ? { ...imported, executedAt: imported.executedAt.toISOString() } : null,
+  };
+}
+
+async function statementInput(formData: FormData) {
+  const { bytes, fileName, walletId, section } = await csvInput(formData);
+  return {
+    bytes,
+    fileName,
+    walletId: walletId || null,
+    section: formData.has("section") ? section : undefined,
+  };
+}
+
+export async function inspectStatementFileAction(
+  formData: FormData,
+): Promise<ActionResult<StatementInspectionView[]>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  await requireBooks();
+  return attempt(async () =>
+    (await inspectStatementFile(prisma(), await statementInput(formData))).map(inspectionView),
+  );
+}
+
+/** The sender on the screen, when the file is a mailed statement (12-imports §1.7). */
+async function mailSender(formData: FormData, bytes: Uint8Array) {
+  const mailId = textValue(formData, "mailId");
+  return mailId ? statementMailSender(prisma(), mailId, bytes) : null;
+}
+
+async function keepStatement(
+  outcome: ImportOutcome,
+  input: { bytes: Uint8Array; fileName: string },
+): Promise<CsvImported> {
+  const { batchId, importedCount, duplicateCount } = outcome;
+  if (batchId === null) throw new Error("importCsv returned no batch");
+  await keepImportFileAsDocument(
+    prisma(),
+    {
+      batchId,
+      bytes: input.bytes,
+      fileName: input.fileName,
+    },
+    await by(),
+  );
+  return { batchId, importedCount, duplicateCount };
+}
+
+export async function intakeStatementFileAction(
+  formData: FormData,
+): Promise<ActionResult<StatementIntakeView>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  await requireBooks();
+  return attempt(async () => {
+    const input = await statementInput(formData);
+    const { inspection, outcome } = await intakeStatementFile(
+      prisma(),
+      { ...input, section: input.section ?? 0 },
+      {
+        ...(await by()),
+        statementSender: await mailSender(formData, input.bytes),
+        afterImport: settleAfterImport,
+      },
+    );
+    const saved = outcome ? await keepStatement(outcome, input) : null;
+    if (saved) revalidatePath("/", "layout");
+    return { inspection: inspectionView(inspection), outcome: saved };
+  });
+}
+
 /** プレビュー: reads the file and writes nothing (no revalidation). */
 export async function previewCsvImportAction(
   formData: FormData,
 ): Promise<ActionResult<CsvPreviewView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () =>
     toPreviewView(await previewCsvImport(prisma(), await csvInput(formData))),
   );
 }
 
 /** 取り込む: the same fields as the preview, plus `rememberFormat`. */
+export async function cancelImportBatchAction(
+  id: string,
+  reason: string,
+): Promise<ActionResult<number>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  await requireBooks();
+  return write(
+    async () => cancelImportBatch(prisma(), parseId(id), reason, await by()),
+    (count) => count,
+  );
+}
+
 export async function importCsvAction(formData: FormData): Promise<ActionResult<CsvImported>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => {
       const input = await csvInput(formData);
@@ -156,23 +272,15 @@ export async function importCsvAction(formData: FormData): Promise<ActionResult<
         prisma(),
         { ...input, rememberFormat: remember === "true" || remember === "on" },
         // 取込時の自動登録 (15 §11): the new lines an `autoPost` rule wins are settled in the import.
-        { ...(await by()), afterImport: settleAfterImport },
-      );
-      // A CSV import always records its batch; without one there is nothing to open.
-      if (outcome.batchId === null) throw new Error("importCsv returned no batch");
-      // The file is electronic transaction data: kept as a 明細書 document (S6, 13 §9).
-      await keepImportFileAsDocument(
-        prisma(),
         {
-          batchId: outcome.batchId,
-          bytes: input.bytes,
-          fileName: typeof input.fileName === "string" ? input.fileName : null,
+          ...(await by()),
+          statementSender: await mailSender(formData, input.bytes),
+          afterImport: settleAfterImport,
         },
-        await by(),
       );
-      return outcome.batchId;
+      return keepStatement(outcome, input);
     },
-    (batchId) => ({ batchId }),
+    (saved) => saved,
   );
 }
 
@@ -182,6 +290,7 @@ export async function importCsvAction(formData: FormData): Promise<ActionResult<
 export async function updateWalletImporterAction(values: unknown): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateWalletImporter(prisma(), valuesSchema.parse(values) as WalletImporterInput, await by()),
@@ -193,6 +302,7 @@ export async function updateWalletImporterAction(values: unknown): Promise<Actio
 export async function saveStripeAccountLinkAction(values: unknown): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       saveStripeAccountLink(
@@ -208,6 +318,7 @@ export async function saveStripeAccountLinkAction(values: unknown): Promise<Acti
 export async function removeStripeAccountLinkAction(walletId: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => removeStripeAccountLink(prisma(), { walletId: parseId(walletId) }, await by()),
     () => null,
@@ -221,6 +332,7 @@ export async function removeStripeAccountLinkAction(walletId: string): Promise<A
 export async function syncStripeAction(walletId: string): Promise<ActionResult<StripeSyncView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       syncStripeWallet(
@@ -228,7 +340,17 @@ export async function syncStripeAction(walletId: string): Promise<ActionResult<S
         { walletId: parseId(walletId) },
         { ...(await by()), afterImport: settleAfterImport },
       ),
-    ({ batchId, importedCount, duplicateCount, failedCount, error }) => ({
+    ({
+      batchId,
+      importedCount,
+      duplicateCount,
+      failedCount,
+      error,
+      carriedCount,
+      carriedMessage,
+    }) => ({
+      carriedCount,
+      carriedMessage,
       batchId,
       importedCount,
       duplicateCount,
@@ -245,6 +367,7 @@ export async function saveNihoAppLinkAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       saveNihoAppWalletLink(
@@ -263,6 +386,7 @@ export async function saveNihoAppLinkAction(
 export async function removeNihoAppLinkAction(walletId: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => removeNihoAppWalletLink(prisma(), parseId(walletId), await by()),
     () => null,
@@ -272,9 +396,20 @@ export async function removeNihoAppLinkAction(walletId: string): Promise<ActionR
 export async function syncNihoAppAction(walletId: string): Promise<ActionResult<StripeSyncView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => runNihoAppSync(prisma(), await actor(), parseId(walletId)),
-    ({ batchId, importedCount, duplicateCount, failedCount, error }) => ({
+    ({
+      batchId,
+      importedCount,
+      duplicateCount,
+      failedCount,
+      error,
+      carriedCount,
+      carriedMessage,
+    }) => ({
+      carriedCount,
+      carriedMessage,
       batchId,
       importedCount,
       duplicateCount,

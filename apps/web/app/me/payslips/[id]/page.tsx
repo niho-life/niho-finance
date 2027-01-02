@@ -5,10 +5,12 @@ import {
 } from "@niho-finance/db";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { AttendanceSummary } from "@/app/(app)/payroll/_components/attendance-summary";
 import { bonusPayslipData, payslipData } from "@/app/(app)/payroll/_lib/payslip-lines";
 import { ButtonLink } from "@/components/ui/button";
 import { SelfServiceHeader } from "@/app/me/header";
 import { PageHeader } from "@/components/ui/page-header";
+import { loadSelfServiceAccess } from "@/lib/self-service";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { formatDateTime } from "@/lib/format";
@@ -49,6 +51,8 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
   const { id } = await params;
   const user = await selfServiceIdentity("payroll");
   if (!user.employeeId) notFound();
+  const { payrollReady } = await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true);
+  if (!payrollReady) return <p className="text-sm">給与の情報が未登録です</p>;
   const prisma = await db();
   const item = await loadOwnPayrollDelivery(prisma, user.employeeId, id);
   if (!item) notFound();
@@ -115,6 +119,7 @@ export default async function OwnPayslipPage({ params }: { params: Promise<{ id:
                   {data.netPay} <span className="text-sm">円</span>
                 </p>
               </div>
+              <AttendanceSummary lines={data.attendance} />
               <div className="grid gap-4 sm:grid-cols-2">
                 <Amounts title="支給" rows={data.pay} total={data.grossPay} />
                 <Amounts title="控除" rows={data.deductions} total={data.totalDeductions} />

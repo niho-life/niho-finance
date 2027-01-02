@@ -76,8 +76,8 @@ describe.skipIf(!hasTestDatabase)("first-month guide on the seeded book (10 §3.
 
   it("reads the ten steps with the facts of the book", async () => {
     const loaded = await guide();
-    expect(loaded.steps).toHaveLength(10);
-    expect(loaded.total).toBe(10);
+    expect(loaded.steps).toHaveLength(12);
+    expect(loaded.total).toBe(12);
     expect(loaded.shownAgain).toBe(false);
 
     const facts = await loadFirstMonthFacts(prisma);
@@ -138,6 +138,8 @@ describe.skipIf(!hasTestDatabase)("first-month guide on the seeded book (10 §3.
       facts.activeRecurringCount > 0,
       facts.policyEffectiveOn !== null,
       facts.activePartnerCount > 0,
+      facts.hasInvoiceAccount,
+      facts.hasPayrollSettings && facts.hasPayrollEmployee,
     ];
     expect(loaded.steps.map((item) => item.done)).toEqual(expectedDone);
     expect(loaded.doneCount).toBe(expectedDone.filter(Boolean).length);

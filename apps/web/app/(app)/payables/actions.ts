@@ -1,5 +1,6 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
 import {
   cancelPayable,
   cancelPayablePayment,
@@ -58,12 +59,31 @@ export interface RegisteredPayable {
 /** 未払として登録: 費用 / 未払金 on the invoice date; the document is linked and filled. */
 export async function registerPayableAction(
   values: unknown,
+  dealId?: unknown,
+  purchaseOrderId?: unknown,
 ): Promise<ActionResult<RegisteredPayable>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return write(
-    async () =>
-      registerPayable(prisma(), valuesSchema.parse(values) as PayableRegisterInput, await by()),
+    async () => {
+      const options = await by();
+      return saveDocument(
+        prisma(),
+        async (tx) => {
+          const record = await registerPayable(
+            tx,
+            valuesSchema.parse(values) as PayableRegisterInput,
+            options,
+          );
+          return { ...record, id: record.entry.id };
+        },
+        "journal",
+        options,
+        dealId,
+        undefined,
+        purchaseOrderId,
+      );
+    },
     (record) => ({
       documentId: record.documentId,
       partnerName: record.partnerName,

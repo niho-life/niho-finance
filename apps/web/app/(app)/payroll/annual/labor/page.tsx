@@ -49,15 +49,15 @@ function Downloads({ id, kind, query }: { id: string; kind: string; query: strin
 export default async function LaborRegistersPage({
   searchParams,
 }: PageProps<"/payroll/annual/labor">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const query = await searchParams;
   const now = dateParts(todayInJapan()).year;
   const year =
     typeof query.year === "string" && /^[2-9]\d{3}$/.test(query.year) ? Number(query.year) : now;
   const prisma = await db();
   const employees = await prisma.employee.findMany({
-    where: { kind: "employee" },
+    where: { payrollReady: true, kind: "employee" },
     orderBy: [{ hiredOn: "asc" }, { id: "asc" }],
     select: { id: true, name: true, leftOn: true, employmentInsured: true },
   });
@@ -201,7 +201,15 @@ export default async function LaborRegistersPage({
                           {formatYenDisplay(row.net)}
                         </Td>
                         <Td sm="full">
-                          {row.kind === "monthly" ? (
+                          {"prior" in row ? (
+                            <ButtonLink
+                              variant="ghost"
+                              size="sm"
+                              href={`/payroll/settings/prior-pay?employee=${encodeURIComponent(employee.id)}`}
+                            >
+                              導入前の給与を開く
+                            </ButtonLink>
+                          ) : row.kind === "monthly" ? (
                             <LaborEditor
                               id={employee.id}
                               month={row.month}
@@ -235,9 +243,12 @@ export default async function LaborRegistersPage({
                                 },
                                 {
                                   name: "workMinutes",
-                                  label: "労働時間（分）",
+                                  label:
+                                    row.workMinutes === null && row.suggestedWorkMinutes !== null
+                                      ? "労働時間（分・取込値）"
+                                      : "労働時間（分）",
                                   type: "number",
-                                  value: String(row.workMinutes ?? ""),
+                                  value: String(row.workMinutes ?? row.suggestedWorkMinutes ?? ""),
                                 },
                               ]}
                             />

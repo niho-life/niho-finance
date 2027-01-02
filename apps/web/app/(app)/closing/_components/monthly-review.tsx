@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   listMonthlyReviewItems,
   loadMonthlyReview,
@@ -19,6 +20,7 @@ import { MonthEndBalance } from "./month-end-balance";
 import { db } from "@/lib/data";
 import { agingHref } from "../../reports/_lib/aging-query";
 import { BookChecks } from "./book-checks";
+import { MonthlyAdjustments, PrepaidExpenses } from "./monthly-adjustments";
 import { MonthlyCloseButton } from "./monthly-close-button";
 import { formatAmountDisplay, formatDate, formatMonth } from "@/lib/format";
 
@@ -45,7 +47,15 @@ const LABELS: Record<Check, string> = {
   balances: "口座残高の確認",
 };
 
-export async function MonthlyReview({ params, canRecord }: { params: Params; canRecord: boolean }) {
+export async function MonthlyReview({
+  params,
+  canRecord,
+  canChangeClose,
+}: {
+  params: Params;
+  canRecord: boolean;
+  canChangeClose: boolean;
+}) {
   const today = todayInJapan();
   const rawMonth = value(params, "month");
   const month =
@@ -61,15 +71,16 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
     (key) => key === rawCheck,
   );
   const prisma = await db();
+  const visibility = await payrollVisibility();
   const [review, bookChecks] = await Promise.all([
-    loadMonthlyReview(prisma, from, to, today),
-    loadMonthlyBookChecks(prisma, from, to),
+    loadMonthlyReview(prisma, from, to, today, visibility),
+    loadMonthlyBookChecks(prisma, from, to, visibility),
   ]);
   const closeAvailability = canRecord
     ? await getMonthlyCloseAvailability(prisma, month, today)
     : null;
   const asOf = to <= today ? to : today;
-  const agingSource = await loadReportSource(prisma);
+  const agingSource = await loadReportSource(prisma, visibility);
   const aging = await Promise.all([
     loadAgingReport(prisma, agingSource, "receivable", asOf),
     loadAgingReport(prisma, agingSource, "payable", asOf),
@@ -90,6 +101,7 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
       clear: "0 件",
       checks: [
         { key: "statements", count: review.statements },
+        { key: "statementGaps", count: review.statementGaps },
         { key: "evidence", count: review.evidence },
         { key: "waiting", count: review.waiting },
         { key: "originals", count: review.originals },
@@ -149,9 +161,13 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
                 </li>
               ))}
             </ul>
-            <Link href="/payroll" className="mt-1 inline-block font-bold underline">
-              給与の納付予定を開く
-            </Link>
+            {visibility.payrollDetail ? (
+              <Link href="/payroll" className="mt-1 inline-block font-bold underline">
+                給与の納付予定を開く
+              </Link>
+            ) : (
+              <p>給与を扱う人が確かめます</p>
+            )}
           </div>
         ) : null}
         <ul className="divide-y divide-border border-y border-border">
@@ -182,13 +198,21 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
                               href={
                                 item.key === "deadlines"
                                   ? `/closing?tab=deadlines&status=overdue&through=${to}`
-                                  : reviewHref(month, item.key)
+                                  : item.key === "statementGaps"
+                                    ? "/imports"
+                                    : reviewHref(month, item.key)
                               }
                               aria-current={item.key === check ? "page" : undefined}
-                              className="underline underline-offset-4"
+                              className="hit-target underline underline-offset-4"
                             >
-                              {item.key === "deadlines" ? "期限超過" : LABELS[item.key]}{" "}
-                              {item.count} 件
+                              {item.key === "statementGaps" ? (
+                                `明細の取り込み ${item.count} 口座`
+                              ) : (
+                                <>
+                                  {item.key === "deadlines" ? "期限超過" : LABELS[item.key]}{" "}
+                                  {item.count} 件
+                                </>
+                              )}
                             </Link>
                           </li>
                         ))}
@@ -320,6 +344,15 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
           </Link>
         </section>
       ) : null}
+      {review.prepaid && <PrepaidExpenses data={review.prepaid} month={month} canRecord={false} />}
+      {review.adjustments && (
+        <MonthlyAdjustments
+          key={month}
+          month={month}
+          canRecord={canRecord}
+          data={review.adjustments}
+        />
+      )}
       {closeAvailability ? (
         <section className="mt-6 border-t border-border py-4" aria-labelledby="monthly-close">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -327,11 +360,21 @@ export async function MonthlyReview({ params, canRecord }: { params: Params; can
               <h2 id="monthly-close" className="text-[16px] font-extrabold">
                 月次の締め
               </h2>
-              <p className="mt-1 text-[13px] text-muted">
-                締め日は {formatDate(to)} です。締めを戻すときは設定 › 会計期間を開いてください。
-              </p>
+              <p className="mt-1 text-[13px] text-muted">締め日は {formatDate(to)} です。</p>
             </div>
-            <MonthlyCloseButton month={month} availability={closeAvailability} />
+            <div className="flex flex-wrap items-center gap-3">
+              <MonthlyCloseButton month={month} availability={closeAvailability} />
+              {canChangeClose &&
+                closeAvailability.state === "closed" &&
+                closeAvailability.canReopen && (
+                  <Link
+                    className="font-bold underline"
+                    href={`/settings/fiscal-years?close=${closeAvailability.no}`}
+                  >
+                    締め日を変える
+                  </Link>
+                )}
+            </div>
           </div>
         </section>
       ) : null}

@@ -14,10 +14,14 @@ import {
 } from "../source";
 import { exportBookOnlyNotes, exportDescription, pairLines, type PairedRow } from "./pairing";
 import { isTransitionalPurchase, TAX_NAME_OUT_OF_SCOPE, yayoiTaxName } from "./tax-names";
+import { EXPORT_WARNING_HEADER, exportWarningRow } from "./warnings";
 
 export const YAYOI_COLUMN_COUNT = 25;
 export const YAYOI_DESCRIPTION_WIDTH = 64;
 export const YAYOI_MEMO_WIDTH = 180;
+
+/** In the memo of a voucher with a 経過措置 line: the 税区分 name does not tell which line. */
+export const YAYOI_TRANSITIONAL_MEMO = "登録番号のない仕入（経過措置）を含む";
 
 export const YAYOI_FLAGS = {
   simple: "2000",
@@ -43,7 +47,7 @@ function sideCells(line: ReportLine | null, index: SourceIndex): string[] {
     account.name,
     sub?.name ?? "",
     "",
-    yayoiTaxName(line.taxCategoryCode),
+    yayoiTaxName(line.taxCategoryCode)!,
     line.amount.toString(),
     line.taxAmount.toString(),
   ];
@@ -58,21 +62,44 @@ function memoOf(entry: ReportEntry, index: SourceIndex, row: PairedRow): string 
     parts.push(REPORT_ENTRY_STATUS_LABELS[entry.status]);
   }
   if (entry.lines.some((line) => isTransitionalPurchase(line.taxCategoryCode))) {
-    parts.push("登録番号のない仕入（経過措置）を含む");
+    parts.push(YAYOI_TRANSITIONAL_MEMO);
   }
   parts.push(...exportBookOnlyNotes(row));
   return truncateHalfWidth(parts.join(" ・ "), YAYOI_MEMO_WIDTH);
 }
 
-/** The rows of the file (no header). Entries of `from`..`to` in date and number order. */
-export function yayoiJournalRows(
+/**
+ * `rows` of the file (no header): the entries of `from`..`to` in date and number order. A voucher
+ * with a line whose tax category name is not confirmed is left out whole and listed in `warnings`
+ * (with a header).
+ */
+export function buildYayoiJournalExport(
   source: ReportSource,
   range: { from: CalendarDate; to: CalendarDate },
-): string[][] {
+  selected?: ReadonlySet<string>,
+): { rows: string[][]; warnings: string[][]; excludedIds: string[] } {
   const index = indexSource(source);
   const rows: string[][] = [];
+  const excludedIds: string[] = [];
+  const warnings: string[][] = [[...EXPORT_WARNING_HEADER]];
   for (const entry of index.entries) {
+    if (selected && !selected.has(entry.id)) continue;
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
+    const unnamed = entry.lines.filter((line) => yayoiTaxName(line.taxCategoryCode) === undefined);
+    for (const line of unnamed)
+      warnings.push(
+        exportWarningRow(
+          index,
+          entry,
+          line,
+          null,
+          "この税率に当たる弥生会計の税区分を確認できていません",
+        ),
+      );
+    if (unnamed.length > 0) {
+      excludedIds.push(entry.id);
+      continue;
+    }
     const closing = entry.kind === "adjusting" || entry.kind === "closing" ? "本決" : "";
     const description = truncateHalfWidth(exportDescription(entry), YAYOI_DESCRIPTION_WIDTH);
     for (const row of pairLines(entry)) {
@@ -99,5 +126,5 @@ export function yayoiJournalRows(
       rows.push(cells);
     }
   }
-  return rows;
+  return { rows, warnings, excludedIds };
 }

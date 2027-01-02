@@ -1,12 +1,19 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
+import { requireBooks } from "@/lib/books-guard";
+import { payrollVisibility } from "@/lib/authz";
+
 import {
   correctJournalEntry,
+  attachExpenseSchedule,
+  type ExpenseScheduleInput,
   correctJournalEntries,
   previewBulkCorrection,
   type BulkCorrectionPreview,
   getPrismaClient,
   getJournalEntryDetail,
+  saveEntryTemplate,
   previewVoucherCopyTax,
   SettingsError,
   postSimpleEntry,
@@ -61,21 +68,31 @@ export async function postSimpleEntryAction(
   values: unknown,
   documentId?: string,
   assetDecision?: unknown,
+  dealId?: unknown,
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  if (documentId || assetDecision !== undefined) await requireBooks();
   return write(
     async () => {
       const input = valuesSchema.parse(values) as SimpleEntryFormInput;
       const options = await by();
-      if (assetDecision !== undefined)
-        return postExpenseWithAssetDecision(prisma(), input, assetDecision, {
-          ...options,
-          ...(documentId ? { documentId: parseId(documentId) } : {}),
-        });
-      return documentId
-        ? postSimpleEntryWithDocument(prisma(), input, parseId(documentId), options)
-        : postSimpleEntry(prisma(), input, options);
+      return saveDocument(
+        prisma(),
+        (tx) => {
+          if (assetDecision !== undefined)
+            return postExpenseWithAssetDecision(tx, input, assetDecision, {
+              ...options,
+              ...(documentId ? { documentId: parseId(documentId) } : {}),
+            });
+          return documentId
+            ? postSimpleEntryWithDocument(tx, input, parseId(documentId), options)
+            : postSimpleEntry(tx, input, options);
+        },
+        "journal",
+        options,
+        dealId,
+      );
     },
     (entry) => ({
       id: entry.id,
@@ -85,13 +102,31 @@ export async function postSimpleEntryAction(
   );
 }
 
+export async function attachExpenseScheduleAction(
+  id: string,
+  lines: { lineNo: number; schedule: ExpenseScheduleInput }[],
+) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  await requireBooks();
+  return write(
+    async () => attachExpenseSchedule(prisma(), parseId(id), lines, await by()),
+    (result) => ({ id: result.replacement.id }),
+  );
+}
+
 /** コピー元の税額を指定日で再計算して表示する。 */
 export async function previewVoucherCopyTaxAction(entryId: string, date: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(async () => {
     if (!isCalendarDate(date)) throw new SettingsError("日付を確認してください");
-    const source = await getJournalEntryDetail(prisma(), parseId(entryId));
+    const source = await getJournalEntryDetail(
+      prisma(),
+      parseId(entryId),
+      await payrollVisibility(),
+    );
     if (!source || !["normal", "adjusting", "transfer"].includes(source.kind))
       throw new SettingsError("この取引はコピーできません");
     const preview = await previewVoucherCopyTax(
@@ -128,16 +163,29 @@ export async function postVoucherEntryAction(
   values: unknown,
   copyFrom?: string,
   copyPreviewDate?: string,
+  templateId?: string,
+  dealId?: unknown,
 ): Promise<ActionResult<PostedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
-    async () =>
-      postVoucherEntry(prisma(), valuesSchema.parse(values) as VoucherEntryFormInput, {
-        ...(await by()),
-        ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
-        ...(copyPreviewDate && isCalendarDate(copyPreviewDate) ? { copyPreviewDate } : {}),
-      }),
+    async () => {
+      const options = await by();
+      return saveDocument(
+        prisma(),
+        (tx) =>
+          postVoucherEntry(tx, valuesSchema.parse(values) as VoucherEntryFormInput, {
+            ...options,
+            ...(copyFrom ? { copyFrom: parseId(copyFrom) } : {}),
+            ...(copyPreviewDate && isCalendarDate(copyPreviewDate) ? { copyPreviewDate } : {}),
+            ...(templateId ? { templateId: parseId(templateId) } : {}),
+          }),
+        "journal",
+        options,
+        dealId,
+      );
+    },
     (entry) => ({ id: entry.id, no: entry.no }),
   );
 }
@@ -156,6 +204,7 @@ export async function voidEntryAction(
 ): Promise<ActionResult<VoidedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       voidJournalEntryWithOpenDate(
@@ -183,6 +232,7 @@ export async function correctEntryAction(
 ): Promise<ActionResult<CorrectedEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await write(
     async () => {
       const input = valuesSchema.parse(values);
@@ -210,6 +260,7 @@ export async function previewBulkCorrectionAction(
 ): Promise<ActionResult<BulkCorrectionPreview>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => previewBulkCorrection(prisma(), values));
 }
 
@@ -219,8 +270,23 @@ export async function correctEntriesAction(
 ): Promise<ActionResult<number>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => correctJournalEntries(prisma(), values, { ...(await by()), expected }),
     (result) => result.length,
+  );
+}
+
+export async function saveEntryTemplateAction(
+  entryId: string,
+  values: unknown,
+): Promise<ActionResult<string>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  await requireBooks();
+  return write(
+    async () =>
+      saveEntryTemplate(prisma(), parseId(entryId), values, await by(), await payrollVisibility()),
+    (id) => id,
   );
 }

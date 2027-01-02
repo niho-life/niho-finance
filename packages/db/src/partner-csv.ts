@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { csvText, encodeCsv } from "@niho-finance/reports";
-import { parseCsvTable } from "@niho-finance/importers";
+import { parseCsvTable } from "@niho-finance/ledger";
 import {
   FEE_WITHHOLDING_LABELS,
+  INVOICE_ROUNDING_LABELS,
   normalizeInvoiceRegistrationNumber,
   PARTNER_KIND_LABELS,
   type FeeWithholdingKind,
@@ -17,7 +18,12 @@ import {
   savePartnerPaymentSettings,
   type PartnerContactInput,
 } from "./partner-directory";
-import { partnerCreateSchema, partnerPaymentTermsSchema, type PartnerCreateInput } from "./schemas";
+import {
+  billingSettingsSchema,
+  type BillingSettingsInput,
+  partnerPaymentTermsSchema,
+} from "./schemas/payables";
+import { partnerCreateSchema, type PartnerCreateInput } from "./schemas/settings";
 import { createPartner, listPartners, updatePartner } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -39,6 +45,10 @@ const headings = [
   "何か月後",
   "支払日",
   "源泉徴収の報酬区分",
+  "請求締め日",
+  "請求何か月後",
+  "請求支払日",
+  "請求端数処理",
 ] as const;
 type Heading = (typeof headings)[number] | "既定の税区分コード";
 
@@ -90,6 +100,10 @@ export async function exportPartnerCsv(db: Db, query?: string, includeInactive =
           row.paymentDueMonths,
           row.paymentDueDay,
           FEE_WITHHOLDING_LABELS[row.withholdingKind as FeeWithholdingKind],
+          row.billingClosingDay,
+          row.billingDueMonths,
+          row.billingDueDay,
+          row.invoiceRounding ? INVOICE_ROUNDING_LABELS[row.invoiceRounding] : null,
         ].map((value) => (typeof value === "string" && formula.test(value) ? `'${value}` : value)),
       ),
     ]),
@@ -102,7 +116,13 @@ type CsvRow = {
   version: Date | null;
   master: PartnerCreateInput;
   contact: PartnerContactInput;
-  payment: { closingDay: string; dueMonths: string; dueDay: string; withholdingKind: string };
+  payment: {
+    billing: BillingSettingsInput;
+    closingDay: string;
+    dueMonths: string;
+    dueDay: string;
+    withholdingKind: string;
+  };
 };
 
 function cleanField(value: string): string {
@@ -230,7 +250,21 @@ async function planCsv(db: Db, text: string) {
       };
       const personal = partnerContactSchema.parse(contact).isIndividual;
       const withholding = field("源泉徴収の報酬区分");
+      const rounding = field("請求端数処理");
+      const billing = {
+        billingClosingDay: field("請求締め日") ?? old?.billingClosingDay?.toString() ?? "",
+        billingDueMonths: field("請求何か月後") ?? old?.billingDueMonths?.toString() ?? "",
+        billingDueDay: field("請求支払日") ?? old?.billingDueDay?.toString() ?? "",
+        invoiceRounding:
+          rounding === undefined
+            ? (old?.invoiceRounding ?? "")
+            : (Object.entries(INVOICE_ROUNDING_LABELS).find(
+                ([, label]) => label === rounding,
+              )?.[0] ?? rounding),
+      };
+      billingSettingsSchema.parse(billing);
       const payment = {
+        billing,
         closingDay: field("締め日") ?? old?.paymentClosingDay?.toString() ?? "",
         dueMonths: field("何か月後") ?? old?.paymentDueMonths?.toString() ?? "",
         dueDay: field("支払日") ?? old?.paymentDueDay?.toString() ?? "",

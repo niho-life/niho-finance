@@ -19,9 +19,11 @@ import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { SettingsError } from "./errors";
 import { loadFixedAssetLedger } from "./fixed-assets";
-import { EXPORT_AUDIT_ACTION, loadReportSource } from "./reports-query";
-import { statementSettingsSchema, type StatementSettingsInput } from "./schemas";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+import { EXPORT_AUDIT_ACTION } from "./export-log";
+import { loadReportSource } from "./reports-query";
+import { statementSettingsSchema, type StatementSettingsInput } from "./schemas/closing";
+import { readLocalTax, requireCompanyRow } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { syncCalendarItems } from "./calendar";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -64,10 +66,10 @@ export async function loadFixedAssetRegister(
   db: Db,
   fiscalYearId: string,
 ): Promise<FixedAssetRegisterRow[]> {
-  const ledger = await loadFixedAssetLedger(db, fiscalYearId);
+  const ledger = await loadFixedAssetLedger(db, fiscalYearId, { actual: true });
   return ledger.rows.map((row) => ({
     accountId: row.accountId,
-    indirect: row.method === "straight_line" || row.method === "declining_balance",
+    indirect: row.indirect,
     openingBookValue: row.openingBookValue,
     increase: row.increase,
     decrease: row.decrease,
@@ -83,8 +85,11 @@ export async function loadFixedAssetRegister(
  * the partners' addresses, the partner of each sub-account, each year's 決算書の設定 and the tax rate
  * rules).
  */
-export async function loadFinancialStatementsSource(db: Db): Promise<FinancialStatementsSource> {
-  const base = await loadReportSource(db);
+export async function loadFinancialStatementsSource(
+  db: Db,
+  options: { payrollDetail?: boolean } = {},
+): Promise<FinancialStatementsSource> {
+  const base = await loadReportSource(db, options);
   const company = await requireCompanyRow(db);
   const accounts = await db.account.findMany({ select: { id: true, eTaxCode: true } });
   const partners = await db.partner.findMany({ select: { id: true, address: true } });
@@ -94,6 +99,7 @@ export async function loadFinancialStatementsSource(db: Db): Promise<FinancialSt
   });
   return toFinancialStatementsSource(base, {
     company: {
+      localTax: readLocalTax(company.localTax),
       address: company.address,
       representative: company.representative,
       invoiceRegisteredOn: fromDbDateOrNull(company.invoiceRegisteredOn),

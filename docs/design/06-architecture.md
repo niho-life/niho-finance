@@ -12,6 +12,9 @@ npm workspaces。コマンドは `npm -C <dir> ...`。
 | `packages/importers` | 銀行・カード CSV のパーサ（形式ごとに 1 モジュール＋ゴールデンテスト）、Stripe の balance transaction 取得と明細への変換、重複判定 | `ledger`（型） |
 | `packages/reports` | 仕訳帳・総勘定元帳・試算表・月次推移・セグメント PL・決算書・財務諸表 CSV・freee/弥生 CSV・beancount の生成 | `ledger` |
 | `packages/db` | Prisma schema、migration、リポジトリ層（仕訳の原子的な登録、監査ログの追記、明細の取込と Stripe の同期） | Prisma、`importers`（取込の判別と変換。[12](12-imports.md)） |
+| `packages/api` | 外に約束する操作の一覧。権限・二重登録の防止・HTTP の入口・OpenAPI の文書をここから作る（[27 §4](27-platform.md)） | `db`、`ledger` |
+| `packages/install-check` | 取り付け前の診断。サーバーの確認（sh）と、判定の画面（1 ファイルの HTML）。[28](28-install-check.md) | なし |
+| `apps/api` | `/api/v1` を受ける小さなサーバー。`packages/api` だけを載せ、1 ファイルにまとめて `node` で動かす | `api`、`db` |
 | `apps/web` | Next.js（App Router）。画面、Server Actions、route handler（Stripe 同期・バックアップのジョブ入口）、PDF 生成 | 上の全部 |
 
 `ledger` は DB を知らない。`db` が「仕訳を 1 トランザクションで書き、監査ログを追記し、連番を採る」責務を持つ。画面から直接 Prisma を呼ばない。
@@ -48,13 +51,13 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 - Cloud Run: 同じイメージから `niho-finance`（画面。IAP）と `niho-finance-jobs`（ジョブ。IAP なし、Cloud Run の IAM で Scheduler のサービスアカウントだけ）の 2 サービス（どちらも min 0 / max 1。[決定](../decisions/2026-10-28-jobs-service-without-iap.md)）。配備のたびに Cloud Run ジョブ `niho-finance-migrate` が migration を流す。コールドスタートは許容。
 - Cloud SQL: 既存インスタンス（PostgreSQL 15、private IP のみ）に新しいデータベース `niho_finance` と専用ロール 2 つ（migration 用とアプリ用）を作る（追加の固定費なし）。アプリのロールには `audit_log`・`journal_line` への UPDATE / DELETE を与えない（`scripts/db/grants.sql`）。
 - GCS: 証憑（オブジェクトのバージョニング ON、保持ポリシー 7 年）と日次エクスポート（保持ポリシー 10 年）の 2 バケット。名前はプロジェクトを前置するのでリポには書かない。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。このほか、登録前の写真だけを置く仮置きのバケット（保持ポリシーなし、削除可。[13 §4.2](13-documents.md)）を持つ。
-- Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー、個人情報の暗号鍵。個人情報の鍵セットはバージョンを固定して画面サービスに渡す。発行と更新は `docs/ops/secrets.md`。
+- Secret Manager: Stripe の制限付きキー、DB 接続（ロールごと）、メールのアプリパスワード、銀行 API のキー、個人情報の暗号鍵。個人情報の鍵セットはバージョンを固定して画面とジョブの両サービスに渡す。発行と更新は `docs/ops/secrets.md`。
 - Cloud Scheduler: 5 分ごとの tick を 1 件だけ登録。JST の定期ジョブは `ops/job-schedules.tsv` の実行枠を tick が順に処理する。
-- 通知: 期限や取込の失敗はメール（Gmail API または SendGrid）。LINE は使わない。
+- 通知: 期限や取込の失敗はメール（Gmail API または SendGrid）。会社の設定に応じて通知ジョブがチャットへも送る（[04 §8.1](04-integrations.md)）。LINE は使わない。
 
 ### 3.2 認証
 
-Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。IAP が使えない構成なら Auth.js の Google ログインで許可メールを固定する。複数の利用者（管理者・経理・閲覧・従業員）が使う。IAP は入口でアカウントを確認し、アプリは DB の有効状態・役割・本人との紐づけで操作と閲覧範囲を制限する（`apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。従業員は会社の Google アカウントで IAP を通る。会社のポリシーで 2 段階認証を必須にする。招待・退職・無効化の運用は [配備手順 §5](../ops/deploy.md) を参照。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
+Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。自社運用では [27 §7.2](27-platform.md#72-機能の部品) の OpenID Connect・引き継ぎを使い、検証したメールを actor にする。複数の利用者（管理者・経理・閲覧・従業員）が使う。IAP は入口でアカウントを確認し、アプリは DB の有効状態・役割・本人との紐づけで操作と閲覧範囲を制限する（`apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。従業員は会社の Google アカウントで IAP を通る。会社のポリシーで 2 段階認証を必須にする。招待・退職・無効化の運用は [配備手順 §5](../ops/deploy.md) を参照。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
 
 画面のすべての応答に、埋め込みの制限・参照元の扱い・HTTPS の強制などの共通ヘッダーを `apps/web/next.config.ts` の 1 か所で付ける（値と理由は[決定](../decisions/2026-12-25-security-response-headers.md)）。
 
@@ -70,8 +73,10 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | --- | --- | --- |
 | 利用者のブラウザ → 画面 | 許可 | HTTPS。入口まではどこからでも届き、IAP が許可したアカウント以外を**認証で断る** |
 | Scheduler・Cloud Tasks → ジョブ | 許可 | 内部 ingress、Cloud Run の IAM、OIDC の検証 |
+| 連携先のシステム → API（使う会社だけ） | 許可 | HTTPS。決めた操作だけを受け、連携先のキーを確かめられない要求を**認証で断る**（[27 §5](27-platform.md)） |
 | インターネット・開発環境 → ジョブ | 不可 | 内部 ingress が**入口で断る**（正しい認証情報があっても届かない） |
-| 画面・ジョブ・migrate → DB | 許可 | VPC の中だけ。コネクタ（IAM）と暗号化が必須。DB のロールは用途ごと |
+| API → 証憑の保管先 | 許可 | 専用サービスアカウントで作成と読み取りだけ。削除・上書き・仮置きの権限は付けない |
+| 画面・ジョブ・API・migrate → DB | 許可 | VPC の中だけ。コネクタ（IAM）と暗号化が必須。DB のロールは用途ごと |
 | インターネット・開発環境 → DB | 不可 | 公開 IP がなく、**経路がない** |
 | 本番 → 開発環境 | 不可 | 開発用の DB は端末の中（ループバック）だけで待ち受け、本番の設定に開発の宛先を入れない |
 | 画面・ジョブ → 外部の API・メール | 許可 | HTTPS / SMTPS の送信だけ |
@@ -92,6 +97,9 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | `calendar-notify` | 毎日 09:00 JST | 会計期間から `CalendarItem` を生成（冪等）し、7 日前・当日・超過の期限を 1 通のメールで知らせる |
 | `evidence-staging` | 5 分ごと | 仮置きの写真の保管と削除、設定時のタイムスタンプの依頼（[13 §4.3](13-documents.md)） |
 | `document-mail` / `evidence-mail` | 5 分ごと | 書類送付、設定時の証憑メール取込 |
+| `invoice-pdfs` | 5 分ごと | 発行済みの書類のうち PDF の控えが未保存のものを証憑に保管する（[27 §4](27-platform.md)） |
+| `integration-responses` | 毎日 04:00 JST | 外部連携の書き込みに返した応答のうち、30 日を過ぎた物の本文を消す（[27 §5.3](27-platform.md)） |
+| `webhooks` | 5 分ごと | 変化の配信（[27 §6](27-platform.md)） |
 | `niho-app-sync` | 毎日 06:00 JST | 直営拠点の会計記録と証憑を同期 |
 | `notifications` | 5 分ごと | 利用者への通知 |
 | `invoice-registry-verify`（v2） | 毎月 1 日 06:35 JST | 取引先の登録番号を国税庁 API で照合（照合設定時） |
@@ -165,7 +173,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 
 - `packages/db` の migration で、`journal_entry` / `journal_line` の `posted` 行への UPDATE / DELETE を禁止するトリガーと、貸借一致を deferred constraint（commit 時）で検証する関数を持つ。アプリのバグでも帳簿が壊れない。
 - 確定仕訳に前の仕訳のハッシュを含めたハッシュ（`entryHash`）を持ち、日次エクスポートで連鎖を検証する（電子帳簿保存法の訂正削除履歴の補強。v2 で可）。
-- 税区分は「申告書の集計区分」（課税売上 10% / 軽減 8% / 非課税 / 不課税 / 輸出 / 課税仕入 10% / 8% / インボイスなし / 対象外 / 簡易課税の事業区分）を固定コードにし、税率・控除割合・適用期間は `TaxRateRule` として別表で持つ。
+- 税区分は「申告書の集計区分」（課税売上 10% / 軽減 8% / 飲食料品 1% / 非課税 / 不課税 / 輸出 / 課税仕入 10% / 8% / 1% / インボイスなし / 対象外 / 簡易課税の事業区分）を固定コードにし、税率・控除割合・適用期間は `TaxRateRule` として別表で持つ。
 - 勘定科目に e-Tax の勘定科目コードを持ち、財務諸表 CSV（HOT010）へ直結する。
 - beancount の `balance` アサーション相当として、口座の残高（明細の `balanceAfter`・Stripe の残高・現金の実査）と帳簿残高の一致を月次の締めで検証する。
 

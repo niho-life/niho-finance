@@ -13,6 +13,8 @@ const today: CalendarDate = "2026-11-20";
 
 /** A book just out of the setup wizard: nothing of the guide is done yet. */
 const NEW_BOOK: FirstMonthFacts = {
+  startsAtFounding: true,
+  handoverLeft: 0,
   hasBankOrCardWallet: false,
   hasDefaultWallets: false,
   hasEvidence: false,
@@ -22,12 +24,19 @@ const NEW_BOOK: FirstMonthFacts = {
   activeRecurringCount: 0,
   policyEffectiveOn: null,
   activePartnerCount: 0,
+  features: { invoicing: true, payroll: true },
+  canHandlePayroll: true,
+  hasInvoiceAccount: false,
+  hasPayrollSettings: false,
+  hasPayrollEmployee: false,
   foundingDeadlines: [],
 };
 
 const EMPTY: SetupGuideState = { checked: {}, shownAt: null };
 
 const ALL_DONE: FirstMonthFacts = {
+  startsAtFounding: true,
+  handoverLeft: 0,
   hasBankOrCardWallet: true,
   hasDefaultWallets: true,
   hasEvidence: true,
@@ -37,6 +46,11 @@ const ALL_DONE: FirstMonthFacts = {
   activeRecurringCount: 2,
   policyEffectiveOn: "2026-11-10",
   activePartnerCount: 3,
+  features: { invoicing: true, payroll: true },
+  canHandlePayroll: true,
+  hasInvoiceAccount: true,
+  hasPayrollSettings: true,
+  hasPayrollEmployee: true,
   foundingDeadlines: [
     { id: "d1", title: "法人設立届出書（税務署）", dueDate: "2027-01-02", completed: true },
   ],
@@ -62,9 +76,44 @@ function deadline(id: string, dueDate: CalendarDate, completed = false) {
 }
 
 describe("buildFirstMonthGuide (10 §3.1)", () => {
-  it("lists the ten steps of a new book, none done, and shows the card", () => {
+  it("leaves 給与の設定 out for a person who may not open 給与", () => {
+    const guide = buildFirstMonthGuide({ ...NEW_BOOK, canHandlePayroll: false }, EMPTY, today);
+    expect(guide.steps.map((item) => item.key)).toEqual(
+      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "handover" && key !== "payroll-settings"),
+    );
+  });
+
+  it("leaves the founding filings out for a company moving from other software", () => {
+    const guide = buildFirstMonthGuide({ ...NEW_BOOK, startsAtFounding: false }, EMPTY, today);
+    expect(guide.steps.map((item) => item.key)).toEqual(
+      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "filings"),
+    );
+    expect(guide.total).toBe(FIRST_MONTH_STEP_KEYS.length - 1);
+    expect(guide.visible).toBe(true);
+    expect(guide.steps[0]).toMatchObject({ key: "handover", href: "/settings/handover" });
+  });
+
+  it("has a step only for the features in use, and points 役員報酬 to one place (10 §4.9)", () => {
+    const keys = (features: FirstMonthFacts["features"]) =>
+      buildFirstMonthGuide({ ...NEW_BOOK, features }, EMPTY, today).steps.map((item) => item.key);
+    expect(keys({ invoicing: true, payroll: false })).toContain("invoice-account");
+    expect(keys({ invoicing: true, payroll: false })).not.toContain("payroll-settings");
+    expect(keys({ invoicing: false, payroll: true })).not.toContain("invoice-account");
+    expect(keys({ invoicing: false, payroll: true })).toContain("payroll-settings");
+    const recurring = (payroll: boolean) =>
+      step(
+        buildFirstMonthGuide({ ...NEW_BOOK, features: { invoicing: true, payroll } }, EMPTY, today),
+        "recurring",
+      ).title;
+    expect(recurring(true)).not.toContain("役員報酬");
+    expect(recurring(false)).toContain("役員報酬");
+  });
+
+  it("lists the steps of a new book, none done, and shows the card", () => {
     const guide = buildFirstMonthGuide(NEW_BOOK, EMPTY, today);
-    expect(guide.steps.map((item) => item.key)).toEqual([...FIRST_MONTH_STEP_KEYS]);
+    expect(guide.steps.map((item) => item.key)).toEqual(
+      FIRST_MONTH_STEP_KEYS.filter((key) => key !== "handover"),
+    );
     expect(guide.steps.map((item) => item.title)).toEqual([
       "口座をつなぐ",
       "現金・役員立替を確かめる",
@@ -73,11 +122,13 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
       "税務の届出",
       "明細の取込",
       "Stripe の接続",
-      "定期取引の登録（家賃・役員報酬）",
+      "定期取引の登録（家賃など）",
       "証憑の規程",
       "取引先の登録",
+      "請求書の振込先",
+      "給与の設定",
     ]);
-    expect(guide.total).toBe(10);
+    expect(guide.total).toBe(12);
     expect(guide.doneCount).toBe(0);
     expect(guide.allDone).toBe(false);
     expect(guide.shownAgain).toBe(false);
@@ -100,6 +151,8 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
       ["/settings/recurring", "登録する"],
       ["/settings/documents-policy", "定める"],
       ["/settings/partners", "登録する"],
+      ["/invoices/settings", "登録する"],
+      ["/payroll/settings", "決める"],
     ]);
   });
 
@@ -119,6 +172,17 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
       expect(step(guide, key)).toMatchObject({ done: true, doneBy: "auto" });
     }
     expect(guide.doneCount).toBe(4);
+  });
+
+  it("keeps the payroll step until a person is ready", () => {
+    const guide = buildFirstMonthGuide({ ...NEW_BOOK, hasPayrollSettings: true }, EMPTY, today);
+    expect(step(guide, "payroll-settings")).toMatchObject({
+      title: "役員・従業員の登録",
+      description: "給与と役員報酬を払う人を登録します",
+      href: "/payroll/employees",
+      cta: "登録する",
+      done: false,
+    });
   });
 
   it("marks the import, the policy and the recurring items done from the book", () => {
@@ -181,7 +245,7 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
 
   it("hides the card once every step is done, and shows it again after ホームに表示する", () => {
     const done = buildFirstMonthGuide(ALL_DONE, EMPTY, today);
-    expect(done).toMatchObject({ doneCount: 10, allDone: true, shownAgain: false, visible: false });
+    expect(done).toMatchObject({ doneCount: 12, allDone: true, shownAgain: false, visible: false });
 
     const byHand = buildFirstMonthGuide(
       NEW_BOOK,
@@ -196,10 +260,12 @@ describe("buildFirstMonthGuide (10 §3.1)", () => {
         "recurring",
         "records-policy",
         "partners",
+        "invoice-account",
+        "payroll-settings",
       ),
       today,
     );
-    expect(byHand).toMatchObject({ doneCount: 10, allDone: true, visible: false });
+    expect(byHand).toMatchObject({ doneCount: 12, allDone: true, visible: false });
 
     const shown = buildFirstMonthGuide(
       ALL_DONE,

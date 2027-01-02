@@ -1,3 +1,5 @@
+import { journalSummary } from "./trade-origin";
+import { tradeOrigin } from "./trade-origin";
 import { listDocumentPresets } from "./document-presets";
 import { formatYenInput, type CalendarDate, type Money } from "@niho-finance/ledger";
 import type { Db } from "./audit";
@@ -6,40 +8,29 @@ import { postSimpleEntry } from "./entries";
 import { SettingsError } from "./errors";
 import { getInvoiceDetail, insertInvoiceDraft, lockInvoice } from "./invoices";
 import type { ActorOptions } from "./journal";
+import { booksEnabled } from "./company-features";
 import { getManualOpenTrade, listManualOpenTrades } from "./manual-trades";
-import { getPayableDetail, listPayables } from "./payables";
-import { invoiceDraftSchema, simpleEntrySchema, type SimpleEntryFormInput } from "./schemas";
-import { runInTransaction } from "./transaction";
+import { features } from "./features";
+import { invoiceDraftSchema } from "./schemas/invoicing";
+import { simpleEntrySchema, type SimpleEntryFormInput } from "./schemas/entries";
+import { lockSettings, runInTransaction } from "./transaction";
 
 export type PaymentNoticeSource = { kind: "document" | "manual"; id: string };
 
 export async function listPaymentNoticeSources(db: Db, today = todayInJapan()) {
+  const notices = features.find((feature) => feature.payableNotices)?.payableNotices;
   const [documents, manual] = await Promise.all([
-    listPayables(db, { status: "open", view: "due" }, 1, { today, pageSize: 500 }),
+    notices?.list(db, today) ?? [],
     listManualOpenTrades(db, "payable", { status: "open", today }),
   ]);
   return [
-    ...documents.rows.flatMap((row) =>
-      row.partnerId
-        ? [
-            {
-              kind: "document" as const,
-              id: row.documentId,
-              partnerId: row.partnerId,
-              partnerName: row.partnerName,
-              title: row.title,
-              due: row.dueDate,
-              amount: row.remaining,
-            },
-          ]
-        : [],
-    ),
+    ...documents,
     ...manual.map((row) => ({
       kind: "manual" as const,
       id: row.id,
       partnerId: row.partnerId,
       partnerName: row.partner.name,
-      title: row.journalEntry.description,
+      title: tradeOrigin(row).title,
       due: fromDbDate(row.dueDate),
       amount: row.balance,
     })),
@@ -64,32 +55,22 @@ export async function noticeValues(
     if (
       trade?.direction === "payable" &&
       !trade.cancelEntryId &&
-      trade.journalEntry.status === "posted" &&
+      tradeOrigin(trade).active &&
       trade.balance > 0n
     ) {
       return {
         partnerId: trade.partnerId,
-        title: trade.journalEntry.description,
+        title: tradeOrigin(trade).title,
         due: fromDbDate(trade.dueDate),
         gross: trade.balance,
         withheld: 0n,
       };
     }
   } else {
-    const payable = await getPayableDetail(db, source.id, { today });
-    if (
-      payable?.partnerId &&
-      (payable.state === "unpaid" || payable.state === "partial") &&
-      payable.remaining > 0n
-    ) {
-      return {
-        partnerId: payable.partnerId,
-        title: payable.title,
-        due: payable.dueDate,
-        gross: payable.remaining,
-        withheld: payable.withholding?.withheld ?? 0n,
-      };
-    }
+    const values = await features
+      .find((feature) => feature.payableNotices)
+      ?.payableNotices?.values(db, source.id, today);
+    if (values) return values;
   }
   throw new SettingsError("支払予定が見つかりません。支払予定を選び直してください");
 }
@@ -165,13 +146,15 @@ export async function copyPaymentNoticeDraft(
 
 export async function listOrderPayments(db: Db, id: string) {
   return db.manualOpenTrade.findMany({
-    where: { purchaseOrderId: id, cancelEntryId: null, journalEntry: { status: "posted" } },
+    where: {
+      purchaseOrderId: id,
+      cancelEntryId: null,
+      voidedAt: null,
+      journalEntry: { status: "posted" },
+    },
     orderBy: [{ dueDate: "asc" }, { id: "asc" }],
-    select: {
-      id: true,
-      amount: true,
-      dueDate: true,
-      journalEntry: { select: { description: true } },
+    include: {
+      journalEntry: { select: journalSummary },
     },
   });
 }
@@ -185,6 +168,8 @@ export async function postPurchaseOrderPayable(
 ) {
   const data = simpleEntrySchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    if (!(await booksEnabled(tx))) throw new SettingsError("受領請求書を証憑に登録してください");
     const order = await lockInvoice(tx, id);
     const existing = await tx.manualOpenTrade.findUnique({
       where: { purchaseOrderRequestKey: requestKey },

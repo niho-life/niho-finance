@@ -1,9 +1,15 @@
+import { automaticReadingEnabled } from "@/lib/reader/automatic";
 import { actorNames } from "@/lib/actor-names";
 import { APPROVAL_SKIPPED_LABEL } from "@niho-finance/db";
+import { bookOnlyPurchase } from "@niho-finance/ledger";
 import {
   expenseClosedPeriods,
   expenseReportHistory,
   expenseReportLines,
+  expenseDealNames,
+  expenseDealOptions,
+  expenseLineDetails,
+  expensePostingTaxes,
   getPreapprovalSettings,
   EXPENSE_REPORT_LABELS,
   type getExpenseReport,
@@ -13,7 +19,7 @@ import {
 } from "@niho-finance/db";
 import Link from "next/link";
 import { type selfServiceIdentity } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { PreapprovalSummary } from "../preapprovals/reference";
 import { ApplicationDecisionNote } from "./application-decision-note";
@@ -24,10 +30,12 @@ export async function ReportDetail({
   report,
   user,
   sheet = false,
+  fromActions,
 }: {
   report: NonNullable<Awaited<ReturnType<typeof getExpenseReport>>>;
   user: Awaited<ReturnType<typeof selfServiceIdentity>>;
   sheet?: boolean;
+  fromActions?: boolean;
 }) {
   const prisma = await db();
   const accounting = user.role === "accountant" || user.role === "owner";
@@ -41,11 +49,37 @@ export async function ReportDetail({
     (requester && (draft || report.status === "pending")) ||
     (accounting && report.status === "payable");
   const lines = expenseReportLines(report.lines);
-  const [types, recent, settings] = await Promise.all([
+  const deals = canEdit ? await expenseDealOptions(prisma) : null;
+  const named = report.status === "draft" ? (deals ?? []) : await expenseDealNames(prisma, lines);
+  const dealNames = new Map(named.map((d) => [d.id, d.customer + " " + d.title]));
+  const taxes = accounting && canEdit ? await expensePostingTaxes(prisma, lines) : [];
+  const [types, recent, settings, canCopy] = await Promise.all([
     canEdit ? listExpenseItems(prisma) : [],
     canEdit ? recentExpenseTransport(prisma, user.id) : [],
     canEdit && draft ? getPreapprovalSettings(prisma) : null,
+    requester && !draft
+      ? loadCompanyFeatures().then(({ expenseRequests }) => expenseRequests)
+      : false,
   ]);
+  const photos = canEdit
+    ? await prisma.document.findMany({
+        where: {
+          id: { in: lines.flatMap((line) => (line.documentId ? [line.documentId] : [])) },
+          mime: {
+            in: [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/heic",
+              "image/heif",
+              "application/pdf",
+            ],
+          },
+          status: { not: "voided" },
+        },
+        select: { id: true, mime: true, originalName: true },
+      })
+    : [];
   const settlementId = report.status === "paid" ? report.claims[0]?.paymentId : null;
   const history = expenseReportHistory(report.history);
   const latestPaymentEvent = [...history]
@@ -118,6 +152,10 @@ export async function ReportDetail({
                   </p>
                   <p className="text-xs text-muted">
                     {line.description}
+                    {line.dealId && dealNames.has(line.dealId) && (
+                      <span className="block">案件 {dealNames.get(line.dealId)}</span>
+                    )}
+                    {expenseLineDetails(line) ? " · " + expenseLineDetails(line) : ""}
                     {line.transport
                       ? ` · ${line.transport.departure} → ${line.transport.arrival} · ${line.transport.direction === "round_trip" ? "往復" : "片道"}`
                       : ""}
@@ -125,10 +163,10 @@ export async function ReportDetail({
                       <>
                         {" · "}
                         <Link
-                          className="underline"
+                          className="whitespace-nowrap underline"
                           href={`/me/expenses/${report.id}/receipt/${line.documentId}`}
                         >
-                          証憑を開く
+                          領収書を開く
                         </Link>
                       </>
                     ) : approval ? (
@@ -145,7 +183,16 @@ export async function ReportDetail({
         </table>
       ) : null}
       <p className="font-semibold">{summary}</p>
+      {canCopy ? (
+        <Link
+          className="text-sm font-semibold underline"
+          href={"/me/expenses?new=1&copy=" + encodeURIComponent(report.id)}
+        >
+          複製する
+        </Link>
+      ) : null}
       <ReportControls
+        fromActions={fromActions}
         key={report.updatedAt.toISOString()}
         id={report.id}
         canApprove={approval}
@@ -155,12 +202,20 @@ export async function ReportDetail({
         draft={report.status === "draft"}
       />
       {settlementId ? (
-        <Link
-          className="inline-block text-sm font-semibold underline"
-          href={`/me/expenses/settlements/${settlementId}/pdf`}
-        >
-          精算書を保存
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link
+            className="inline-block text-sm font-semibold underline"
+            href={`/me/expenses/settlements/${settlementId}/pdf`}
+          >
+            精算書を保存
+          </Link>
+          <Link
+            className="text-sm font-semibold underline"
+            href={`/me/expenses/settlements/${settlementId}/csv`}
+          >
+            CSVを保存
+          </Link>
+        </div>
       ) : null}
       {accounting && (report.claims.length || (report.status === "pending" && lines.length)) ? (
         <details className="border-t border-border pt-3">
@@ -177,8 +232,8 @@ export async function ReportDetail({
                   return (
                     <li key={index} className="py-1">
                       {formatDate(line.spentOn)} · {kind?.account.name ?? "未設定"} ·{" "}
-                      {kind?.taxCategory.name ?? "未設定"} · {formatYenDisplay(BigInt(line.amount))}{" "}
-                      円
+                      {taxes[index]?.selected?.name ?? "税区分を選択"} ·{" "}
+                      {formatYenDisplay(BigInt(line.amount))} 円
                     </li>
                   );
                 })}
@@ -202,6 +257,16 @@ export async function ReportDetail({
         <details className="border-t border-border pt-3" open={draft || undefined}>
           <summary className="mb-3 cursor-pointer text-sm font-semibold">明細を編集</summary>
           <ReportEditor
+            deals={deals}
+            autoRead={automaticReadingEnabled()}
+            savedNames={Object.fromEntries(
+              photos.map((row) => [row.id, row.originalName ?? "領収書"]),
+            )}
+            savedPhotos={Object.fromEntries(
+              photos
+                .filter((row) => row.mime !== "application/pdf")
+                .map(({ id }) => [id, `/me/expenses/${report.id}/receipt/${id}`]),
+            )}
             key={report.updatedAt.toISOString()}
             today={todayInJapan()}
             closedPeriods={await expenseClosedPeriods(prisma)}
@@ -209,15 +274,34 @@ export async function ReportDetail({
             recent={recent}
             allowSubmit={draft && requester}
             showAccountingFields={accounting}
+            postingTaxes={taxes.map(({ selected, options }) => ({ selected, options }))}
             source={report.preapproval}
             threshold={settings?.enabled ? settings.threshold : null}
-            types={types.map(({ id, name, description, isActive, problem, transportDefault }) => ({
-              id,
-              name,
-              description,
-              available: isActive && !problem,
-              transportDefault,
-            }))}
+            types={types.map(
+              ({
+                id,
+                name,
+                description,
+                isActive,
+                problem,
+                canPost,
+                transportDefault,
+                unitPriceTenths,
+                taxCategoryCode,
+                account,
+                bookOnlyReason,
+              }) => ({
+                id,
+                name,
+                description,
+                available: isActive && (!problem || (accounting && canPost)),
+                transportDefault,
+                unitPriceTenths,
+                taxCategoryCode,
+                accountCode: account.code,
+                exception: bookOnlyReason ?? bookOnlyPurchase(taxCategoryCode)?.reason.key ?? null,
+              }),
+            )}
           />
         </details>
       ) : null}

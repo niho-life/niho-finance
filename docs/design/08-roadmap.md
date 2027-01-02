@@ -23,7 +23,7 @@ Issue は 1 セッションで終わる粒度に切ります。依存は上か�
 | # | Issue | 内容 | 依存 |
 | --- | --- | --- | --- |
 | S1 [#2](https://github.com/niho-life/niho-finance/issues/2) | 基盤 | モノレポ、`packages/ledger` の骨格と不変条件テスト、Prisma schema（01 の全エンティティ）、ローカル起動、CI | — |
-| S2 [#3](https://github.com/niho-life/niho-finance/issues/3) | 設定と初期化 | 事業所・会計期間・勘定科目（標準テンプレート）・税区分・セグメント・口座・取引先の設定画面。設立時の開始仕訳ウィザード | S1 |
+| S2 [#3](https://github.com/niho-life/niho-finance/issues/3) | 設定と初期化 | 事業所・会計期間・勘定科目（標準テンプレート）・税区分・セグメント・口座・取引先の設定画面。設立時の開始仕訳ウィザード、移行時の期番号・開始残高の引き継ぎ（#483） | S1 |
 | S3 [#4](https://github.com/niho-life/niho-finance/issues/4) | 台帳の操作 | 仕訳の登録・取消・訂正、連番、締め（月次ロック）、監査ログ、取引画面（収入・支出・振替・伝票） | S1, S2 |
 | S4 [#5](https://github.com/niho-life/niho-finance/issues/5) | 明細の取込 | CSV パーサ（銀行 2〜3 形式・カード 1〜2 形式、ゴールデンテスト）、取込画面、重複排除、Stripe 同期（2 アカウント、balance transaction → 明細） | S2 |
 | S5 [#6](https://github.com/niho-life/niho-finance/issues/6) | 明細の片付け | 明細画面（登録・振替・無視・一括・キーボード）、推定とルール、口座間振替の候補、Stripe 入金と銀行入金の照合 | S3, S4 |
@@ -59,3 +59,19 @@ S1 → S2 → S3 と S4 は並行可 → S5 → S6 と S7 は並行可 → S8。
 - インボイス登録した場合: 会員向けの領収書・請求書に登録番号と税率別の表記を加える。
 - 自社拠点への application fee を 0 にする、または内部取引として識別できる metadata を付ける。
 - NIHO株式会社の法人アカウントを新設し、NIHO アプリの決済を移転する（platform の作り替え、連結アカウントの再接続、顧客と決済手段のコピー、Webhook と鍵の再発行、自社拠点の application fee を 0 に）。[D4](../decisions/2026-10-28-stripe-new-corporate-account.md)・[D5](../decisions/2026-10-28-own-spot-application-fee-zero.md)
+
+## 6. 外販を検討するときの順序
+
+小規模法人と税理士向けに提供する場合の検討事項を [外販に向けた安全性と認証](../research/external-release-security.md) にまとめた。現在の対象は [1 社分の帳簿](00-overview.md) で、外販の開始時期は未定。複数社で同じシステムを使う構成は [#93](https://github.com/niho-life/niho-finance/issues/93) で検討する。
+
+今は [二つ星の自己宣言 #475](https://github.com/niho-life/niho-finance/issues/475) と社内運用の改善を進める。外販を始める場合は、顧客ごとのデータ分離と復元を検証し、販売する製品の仕様を固めてから電子帳簿の認証を検討する。
+
+### 自社のシステムへの組み込み
+
+使う会社が自分の基幹システムに組み込み、自社に合わせて変えられるようにする。設計は [27](27-platform.md)、進行は [#564](https://github.com/niho-life/niho-finance/issues/564) で管理する。
+
+### 会社別の配備を試す
+
+[#477](https://github.com/niho-life/niho-finance/issues/477) では、架空の 2 社で独立した環境の作り方を確認する。既存の CI と手元の一時 PostgreSQL で、会社別の DB・実行ロール・証憑とバックアップの保存先・署名鍵を用意する。アプリの設定はプロセスごとに読み込む。会社をまたぐ接続を拒否し、同じ利用者や保存キーがあっても自社のデータだけが見えることを確かめる。
+
+続いて片方だけを空の DB に復元し、試算表と証憑を照合する。実際のクラウド権限、ネットワークと外部連携は提供先が決まったときに確認する。実行手順は [会社別の配備の検証](../ops/company-rehearsal.md)。

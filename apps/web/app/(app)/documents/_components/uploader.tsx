@@ -2,6 +2,7 @@
 
 import type { DocumentLinkKind, DocumentSource } from "@niho-finance/ledger";
 import Link from "next/link";
+import { useBooks } from "@/components/app-shell/books-context";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import {
@@ -59,6 +60,7 @@ function toProgress(result: UploadResult): Progress {
 }
 
 function ProgressText({ progress }: { progress: Progress }) {
+  const books = useBooks();
   switch (progress.phase) {
     case "waiting":
     case "hashing":
@@ -73,7 +75,11 @@ function ProgressText({ progress }: { progress: Progress }) {
           保存済みのファイルと同じ
           {progress.linked ? "（保存済みの証憑を紐づけました）" : ""}
           <Link
-            href={`/documents/${progress.documentId}`}
+            href={
+              books
+                ? `/documents/${progress.documentId}`
+                : `/api/documents/${progress.documentId}/file`
+            }
             className="ml-2 font-bold underline underline-offset-4"
           >
             開く
@@ -102,7 +108,9 @@ export function Uploader({
   compact = false,
   home = false,
   stay = false,
+  kind,
   onSaved,
+  onDiscarded,
   actions,
 }: {
   link?: { kind: DocumentLinkKind; id: string };
@@ -110,11 +118,14 @@ export function Uploader({
   /** PC ホームの「証憑をドロップ」。クリックとドラッグドロップで同じ保存処理を使う。 */
   home?: boolean;
   stay?: boolean;
+  kind?: "contract";
   emailOriginalId?: string;
   onSaved?: (outcome: UploadOutcome) => void;
+  onDiscarded?: (id: string) => void;
   actions?: ReactNode;
 }) {
   const router = useRouter();
+  const books = useBooks();
   const toast = useToast();
   const pickRef = useRef<HTMLInputElement>(null);
   const nextKey = useRef(0);
@@ -142,6 +153,7 @@ export function Uploader({
 
     const results = await uploadDocuments(files, {
       source,
+      kind,
       link: link ?? null,
       emailOriginalId: emailOriginalId ?? null,
       onState: (index, state) => update(index, { phase: state }),
@@ -193,7 +205,9 @@ export function Uploader({
           ? "証憑を保存しました"
           : "保存済みのファイルと同じです。保存済みの証憑を開きます",
       );
-      router.push(`/documents/${only.documentId}`);
+      router.push(
+        books ? `/documents/${only.documentId}` : `/api/documents/${only.documentId}/file`,
+      );
       return;
     }
     if (outcome.saved.length > 0) toast(`${outcome.saved.length} 件を保存しました`);
@@ -406,9 +420,10 @@ export function Uploader({
       {stay ? (
         <DepositedEvidence
           files={deposited}
-          onDiscarded={(id) =>
-            setDeposited((previous) => previous.filter((file) => file.id !== id))
-          }
+          onDiscarded={(id) => {
+            setDeposited((previous) => previous.filter((file) => file.id !== id));
+            onDiscarded?.(id);
+          }}
         />
       ) : null}
       {progress}

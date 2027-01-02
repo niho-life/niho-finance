@@ -76,7 +76,7 @@ function answer(fields: {
   documentType?: "receipt" | "invoice" | "other";
   currency?: string;
   description?: string | null;
-  rates?: { ratePercent: 10 | 8 | 0; amount: number; taxIncluded: boolean; taxAmount: null }[];
+  rates?: { ratePercent: 10 | 8 | 1 | 0; amount: number; taxIncluded: boolean; taxAmount: null }[];
 }): Record<string, unknown> {
   return {
     documentType: fields.documentType ?? "receipt",
@@ -680,8 +680,8 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
     it("omits input-tax guidance and estimates in an exempt fiscal period", async () => {
       await createFiscalYear(prisma, {
         no: 176,
-        startDate: "2095-04-01",
-        endDate: "2096-03-31",
+        startDate: "2170-04-01",
+        endDate: "2171-03-31",
       });
       const document = await register();
       const result = await performDocumentReading(
@@ -692,13 +692,13 @@ describe.skipIf(!hasTestDatabase)("reading repository", () => {
               answer({
                 issuerName: `架空免税期${suffix}`,
                 registrationNumber: "T12345",
-                transactionDate: "2095-05-10",
+                transactionDate: "2170-05-10",
                 totalAmount: uniqueTotal(),
                 rates: [],
               }),
             ),
           ),
-          today: "2095-05-10",
+          today: "2170-05-10",
         },
         { documentId: document.id },
         { actor },

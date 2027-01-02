@@ -1,3 +1,4 @@
+import { DEFAULT_BRAND_NAME, getBranding, getPrismaClient } from "@niho-finance/db";
 import { appEnv } from "../env";
 import { logEvent } from "../log";
 import { sendSmtp, verifySmtp, type SmtpSettings } from "./smtp";
@@ -18,7 +19,7 @@ export type {
   MailTransport,
 } from "./types";
 
-export const MAIL_SUBJECT_PREFIX = "[NIHO finance] ";
+export const MAIL_SUBJECT_PREFIX = `[${DEFAULT_BRAND_NAME}] `;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -45,6 +46,12 @@ function smtpFailure(error: unknown): MailDeliveryFailure {
 }
 
 type SmtpConfig = { ok: true; from: string; settings: SmtpSettings } | { ok: false; error: string };
+
+/** Whether a mail can be sent from here: 定期請求 may choose 発行・送付 (18 §14.4). */
+export function invoiceSenderReady(): boolean {
+  const env = appEnv();
+  return env.NIHO_FINANCE_MAIL === "smtp" && smtpConfig(env).ok;
+}
 
 /** The SMTP settings, or which of them are missing (names only, never values). */
 function smtpConfig(env: MailEnv): SmtpConfig {
@@ -89,7 +96,7 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
     const subject =
       message.prefixSubject === false
         ? message.subject
-        : `${MAIL_SUBJECT_PREFIX}${message.subject}`;
+        : `[${(await getBranding(getPrismaClient())).name}] ${message.subject}`;
     const attachments = message.attachments ?? [];
 
     if (env.NIHO_FINANCE_MAIL === "log") {

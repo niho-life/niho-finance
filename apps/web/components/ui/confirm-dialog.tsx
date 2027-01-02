@@ -15,7 +15,9 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
   variant?: "default" | "danger";
   pending?: boolean;
+  keepFocusWhilePending?: boolean;
   confirmDisabled?: boolean;
+  buttonClassName?: string | undefined;
   /** An error from the last attempt, shown in the dialog. */
   error?: string | null;
 }
@@ -35,7 +37,9 @@ export function ConfirmDialog({
   onCancel,
   variant = "default",
   pending = false,
+  keepFocusWhilePending = false,
   confirmDisabled = false,
+  buttonClassName,
   error,
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -59,24 +63,38 @@ export function ConfirmDialog({
       className="m-auto w-[min(440px,calc(100vw-32px))] rounded-card border border-border bg-surface p-0 text-text shadow-float"
     >
       {open ? (
-        <div className="flex flex-col gap-4 p-5">
+        <div className="flex max-h-[85dvh] flex-col gap-4 p-5">
           <h2 id={titleId} className="text-[16px] font-extrabold">
             {title}
           </h2>
-          {children ? <div className="text-[14px] leading-relaxed">{children}</div> : null}
+          {children ? (
+            <div className="min-h-0 overflow-y-auto text-[14px] leading-relaxed [overflow-wrap:anywhere]">
+              {children}
+            </div>
+          ) : null}
           {error ? (
             <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-[13px] text-danger">
               {error}
             </p>
           ) : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="ghost" onClick={onCancel} disabled={pending}>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+            <Button
+              className={buttonClassName}
+              variant="ghost"
+              onClick={onCancel}
+              disabled={pending}
+            >
               キャンセル
             </Button>
             <Button
+              className={buttonClassName}
               variant={variant === "danger" ? "danger" : "primary"}
-              onClick={onConfirm}
-              disabled={pending || confirmDisabled}
+              onClick={() => {
+                if (pending) return;
+                onConfirm();
+              }}
+              aria-disabled={pending || confirmDisabled}
+              disabled={(pending && !keepFocusWhilePending) || confirmDisabled}
             >
               {pending ? "処理中…" : confirmLabel}
             </Button>

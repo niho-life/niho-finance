@@ -1,7 +1,7 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { loadOfficerPay, SettingsError } from "@niho-finance/db";
 import { displayDate, formatYen } from "@niho-finance/ledger";
 import { OFFICER_REVISION_LABELS, yearMonthLabel } from "@niho-finance/payroll";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PayrollHeader } from "../../../_components/payroll-header";
 import { requirePageRole, authorize } from "@/lib/authz";
@@ -9,8 +9,8 @@ import { db } from "@/lib/data";
 import { OfficerForms } from "./forms";
 
 export default async function OfficerPayPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePageRole("accountant");
-  await authorize("accountant");
+  await requirePageRole("payroll");
+  await authorize("payroll");
   const { id } = await params;
   const data = await loadOfficerPay(await db(), id).catch((error: unknown) => {
     if (error instanceof SettingsError) notFound();
@@ -21,7 +21,7 @@ export default async function OfficerPayPage({ params }: { params: Promise<{ id:
       <PayrollHeader
         section="employees"
         title={`${data.name}の役員報酬`}
-        back={{ href: "/payroll/employees", label: "従業員" }}
+        back={{ href: `/payroll/employees/${id}`, label: data.name }}
       />
       <div className="flex min-w-0 flex-col gap-6">
         <p className="text-sm text-muted">
@@ -89,9 +89,9 @@ export default async function OfficerPayPage({ params }: { params: Promise<{ id:
           <section>
             <div className="flex flex-wrap justify-between gap-2">
               <h2 className="font-bold">届出の期限</h2>
-              <Link href="/calendar" className="text-sm underline underline-offset-4">
+              <BooksLink href="/calendar" className="text-sm underline underline-offset-4">
                 期限を見る
-              </Link>
+              </BooksLink>
             </div>
             <ul className="divide-y divide-border text-sm">
               {data.deadlines.map((row) => (

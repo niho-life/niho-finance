@@ -6,7 +6,8 @@ import type { CalendarDate } from "@niho-finance/ledger";
 import { slashDate } from "../format";
 import { indexSource, type ReportLine, type ReportSource, type SourceIndex } from "../source";
 import { exportBookOnlyNotes, exportDescription, pairLines } from "./pairing";
-import { freeeTaxName } from "./tax-names";
+import { freeeTaxName, isTransitionalPurchase } from "./tax-names";
+import { EXPORT_WARNING_HEADER, exportWarningRow } from "./warnings";
 
 export const FREEE_HEADER = [
   "[表題行]",
@@ -52,7 +53,7 @@ export interface JournalExportRange {
 function sideCells(
   line: ReportLine | null,
   index: SourceIndex,
-  names: ReadonlyMap<ReportLine, string>,
+  taxes: ReadonlyMap<ReportLine, readonly [name: string, amount: string]>,
 ): string[] {
   if (!line) return Array.from({ length: 14 }, () => "");
   const account = index.accountsById.get(line.accountId);
@@ -76,8 +77,7 @@ function sideCells(
     "",
     "",
     line.amount.toString(),
-    names.get(line)!,
-    line.taxAmount.toString(),
+    ...taxes.get(line)!,
   ];
 }
 
@@ -85,36 +85,47 @@ function sideCells(
 export function buildFreeeJournalExport(
   source: ReportSource,
   range: JournalExportRange,
-): { rows: string[][]; warnings: string[][] } {
+  selected?: ReadonlySet<string>,
+): { rows: string[][]; warnings: string[][]; excludedIds: string[] } {
   const index = indexSource(source);
   const rows: string[][] = [[...FREEE_HEADER]];
-  const warnings = [["仕訳番号", "日付", "行", "貸借", "勘定科目", "控除割合", "理由"]];
+  const excludedIds: string[] = [];
+  const warnings: string[][] = [[...EXPORT_WARNING_HEADER]];
   for (const entry of index.entries) {
+    if (selected && !selected.has(entry.id)) continue;
     if (entry.entryDate < range.from || entry.entryDate > range.to) continue;
     // A reversal carries the original transaction's tax amounts and treatment.
     const taxDate =
       (entry.reversalOfId && index.entriesById.get(entry.reversalOfId)?.entryDate) ||
       entry.entryDate;
-    const names = new Map<ReportLine, string>();
+    const taxes = new Map<ReportLine, readonly [name: string, amount: string]>();
     for (const line of entry.lines) {
-      const result = freeeTaxName(line.taxCategoryCode, taxDate);
-      if ("name" in result) {
-        names.set(line, result.name);
+      const { name, deductiblePercent } = freeeTaxName(line.taxCategoryCode, taxDate);
+      if (name !== undefined) {
+        // freee keeps the creditable share as the tax of a purchase under 経過措置.
+        const tax = (line.taxAmount * BigInt(deductiblePercent ?? 100)) / 100n;
+        taxes.set(line, [name, tax.toString()]);
       } else {
-        warnings.push([
-          String(entry.no),
-          slashDate(entry.entryDate),
-          String(line.lineNo),
-          line.side === "debit" ? "借方" : "貸方",
-          index.accountsById.get(line.accountId)?.name ?? "",
-          result.deductiblePercent === null ? "" : `${result.deductiblePercent}%`,
-          result.deductiblePercent === null
-            ? "取引日に適用できる経過措置がありません"
-            : "この控除割合の税区分は freee の取込で未確認です",
-        ]);
+        const transitional = isTransitionalPurchase(line.taxCategoryCode);
+        warnings.push(
+          exportWarningRow(
+            index,
+            entry,
+            line,
+            transitional ? deductiblePercent : null,
+            !transitional
+              ? "この税率に当たる freee の税区分を確認できていません"
+              : deductiblePercent === null
+                ? "取引日に適用できる経過措置がありません"
+                : "この税率と控除割合に当たる freee の税区分を確認できていません",
+          ),
+        );
       }
     }
-    if (names.size !== entry.lines.length) continue;
+    if (taxes.size !== entry.lines.length) {
+      excludedIds.push(entry.id);
+      continue;
+    }
     const adjusting = entry.kind === "adjusting" || entry.kind === "closing" ? "1" : "";
     for (const row of pairLines(entry)) {
       rows.push([
@@ -122,11 +133,11 @@ export function buildFreeeJournalExport(
         slashDate(entry.entryDate),
         String(entry.no),
         adjusting,
-        ...sideCells(row.debit, index, names),
-        ...sideCells(row.credit, index, names),
+        ...sideCells(row.debit, index, taxes),
+        ...sideCells(row.credit, index, taxes),
         [exportDescription(entry), ...exportBookOnlyNotes(row)].filter(Boolean).join(" "),
       ]);
     }
   }
-  return { rows, warnings };
+  return { rows, warnings, excludedIds };
 }

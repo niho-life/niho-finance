@@ -5,6 +5,7 @@ import {
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
   invoiceNumberLabel,
+  formatUnitPrice,
 } from "@niho-finance/ledger";
 import Image from "next/image";
 import type { ReactNode } from "react";
@@ -290,14 +291,14 @@ export function InvoiceDocument({
                   {line.unit ?? ""}
                 </span>
                 <span role="cell" className={`num text-right ${desktopCell}`}>
-                  {formatYen(line.unitPrice)}
+                  {formatUnitPrice(line.unitPrice)}
                 </span>
                 <span role="cell" className={`text-[13px] ${desktopCell}`}>
                   {rateLabels.get(line.taxCategoryCode) ?? "—"}
                 </span>
                 <span role="cell" className={`num text-[13px] text-muted ${mobileCell}`}>
                   {line.quantity}
-                  {line.unit ?? ""} × {formatYen(line.unitPrice)} 円 ·{" "}
+                  {line.unit ?? ""} × {formatUnitPrice(line.unitPrice)} 円 ·{" "}
                   {rateLabels.get(line.taxCategoryCode) ?? "—"}
                 </span>
                 <span role="cell" className="num text-right">
@@ -308,7 +309,9 @@ export function InvoiceDocument({
           </div>
         ))}
       </div>
-      {detail.hasReducedRate ? <p className="mt-2 text-[12px] text-muted">※ 軽減税率対象</p> : null}
+      {detail.hasReducedRate ? (
+        <p className="mt-2 text-[12px] text-muted">※ は軽減税率の対象です</p>
+      ) : null}
 
       <div className="mt-5 flex flex-col gap-1.5 md:ml-auto md:w-[min(420px,100%)]">
         {detail.rates.map((rate) => (

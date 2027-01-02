@@ -1,3 +1,4 @@
+import { payrollEntrySelect, payrollRedactions, type PayrollVisibility } from "./payroll-privacy";
 import { normalizeEvidenceNumber } from "./evidence-correspondence";
 import { issuerFromName } from "./external-document-numbers";
 /**
@@ -63,8 +64,9 @@ import {
   type DocumentUpdateInput,
   type DocumentVoidInput,
   type RecordsPolicyInput,
-} from "./schemas";
-import { requireCompanyRow, type WriteOptions } from "./settings";
+} from "./schemas/documents";
+import { requireCompanyRow } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /** Rows per page of the list (13 §3.3). */
@@ -332,7 +334,7 @@ function changes(row: object, patch: object): boolean {
 }
 
 /** Locks the document row until the transaction ends (link / unlink / void serialize on it). */
-async function lockDocument(tx: Tx, id: string, missing = NOT_FOUND): Promise<Document> {
+export async function lockDocument(tx: Tx, id: string, missing = NOT_FOUND): Promise<Document> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "document" WHERE "id" = ${id} FOR UPDATE`;
   const row = locked.length > 0 ? await tx.document.findUnique({ where: { id } }) : null;
@@ -414,6 +416,7 @@ function dbDateOrNull(date: CalendarDate | null): Date | null {
 // ---------------------------------------------------------------------------
 
 const journalEntrySummarySelect = {
+  ...payrollEntrySelect,
   id: true,
   no: true,
   entryDate: true,
@@ -498,6 +501,7 @@ async function loadLinkTarget(
         select: journalEntrySummarySelect,
       });
       if (!row) return null;
+      row.description = (await payrollRedactions(db, [row], {})).get(row.id) ?? row.description;
       const partners = new Set(
         row.lines.flatMap((line) => (line.partnerId ? [line.partnerId] : [])),
       );
@@ -514,7 +518,7 @@ async function loadLinkTarget(
     }
     case "wallet_transaction": {
       const row = await db.walletTransaction.findUnique({
-        where: { id },
+        where: { cancelledAt: null, id },
         select: { ...walletTransactionSummarySelect, counterpartyRaw: true },
       });
       if (!row) return null;
@@ -659,20 +663,48 @@ function toDocumentDetail(row: DetailRow, history: DocumentHistoryEntry[]): Docu
   };
 }
 
-async function loadHistory(db: Db, id: string): Promise<DocumentHistoryEntry[]> {
+/** The entry a history value names (`document.link` / `document.unlink`), `null` for others. */
+function entryIdOf(value: Prisma.JsonValue): string | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  return value.kind === "journal_entry" && typeof value.id === "string" ? value.id : null;
+}
+
+async function loadHistory(
+  db: Db,
+  id: string,
+  options: PayrollVisibility,
+): Promise<DocumentHistoryEntry[]> {
   const rows = await db.auditLog.findMany({
     where: { entity: "document", entityId: id },
     // Rows of one transaction share `at`; the ULID keeps their order.
     orderBy: [{ at: "asc" }, { id: "asc" }],
   });
+  // Links made before the names were left out kept them in the log, removed links included.
+  const entryIds = rows
+    .flatMap((row) => [entryIdOf(row.before), entryIdOf(row.after)])
+    .filter((entryId) => entryId !== null);
+  const labels = await payrollRedactions(
+    db,
+    entryIds.length
+      ? await db.journalEntry.findMany({
+          where: { id: { in: entryIds } },
+          select: payrollEntrySelect,
+        })
+      : [],
+    options,
+  );
+  const shown = (value: Prisma.JsonValue): Prisma.JsonValue => {
+    const label = labels.get(entryIdOf(value) ?? "");
+    return label ? { ...(value as Prisma.JsonObject), description: label } : value;
+  };
   return rows.map((row) => ({
     id: row.id,
     at: row.at,
     actor: row.actor,
     action: row.action,
     reason: row.reason,
-    before: row.before,
-    after: row.after,
+    before: shown(row.before),
+    after: shown(row.after),
   }));
 }
 
@@ -680,10 +712,19 @@ async function loadHistory(db: Db, id: string): Promise<DocumentHistoryEntry[]> 
  * One document with its links, the replacement chain and its audit log; `null` when missing or
  * cancelled before use (13 §4.2).
  */
-export async function getDocumentDetail(db: Db, id: string): Promise<DocumentDetail | null> {
+export async function getDocumentDetail(
+  db: Db,
+  id: string,
+  options: PayrollVisibility = {},
+): Promise<DocumentDetail | null> {
   const row = await db.document.findUnique({ where: { id }, include: detailInclude });
+  if (row) {
+    const entries = row.links.flatMap((link) => (link.journalEntry ? [link.journalEntry] : []));
+    const labels = await payrollRedactions(db, entries, options);
+    for (const entry of entries) entry.description = labels.get(entry.id) ?? entry.description;
+  }
   if (!row || row.discardedAt) return null;
-  return toDocumentDetail(row, await loadHistory(db, id));
+  return toDocumentDetail(row, await loadHistory(db, id, options));
 }
 
 async function requireDocumentDetail(db: Db, id: string): Promise<DocumentDetail> {
@@ -723,7 +764,11 @@ export async function findDocumentBySha256(
 export async function registerDocument(
   db: Db,
   input: DocumentRegisterInput,
-  options: WriteOptions & { outgoing?: boolean; staging?: "staged" | "keeping" },
+  options: WriteOptions & {
+    expenseUploaderId?: string;
+    outgoing?: boolean;
+    staging?: "staged" | "keeping";
+  },
 ): Promise<DocumentRegistration> {
   const data = documentRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -745,6 +790,7 @@ export async function registerDocument(
         byteSize: data.byteSize,
         originalName: data.originalName,
         uploadedBy: options.actor,
+        expenseUploaderId: options.expenseUploaderId,
         source: data.source,
         staging: options.staging ?? null,
         ...(options.outgoing && data.source === "generated"
@@ -769,7 +815,7 @@ export async function registerDocument(
 export async function updateDocument(
   db: Db,
   input: DocumentUpdateInput,
-  options: WriteOptions,
+  options: WriteOptions & { reason?: string },
 ): Promise<DocumentDetail> {
   const data = documentUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -822,6 +868,7 @@ export async function updateDocument(
       entityId: row.id,
       before: current,
       after: row,
+      ...(options.reason ? { reason: options.reason } : {}),
     });
     return requireDocumentDetail(tx, row.id);
   });
@@ -900,6 +947,10 @@ export async function replaceDocument(
         "無効にした証憑は差し替えられません。差し替え後の証憑か、有効な証憑から差し替えてください",
       );
     }
+    if (await tx.cardReceipt.count({ where: { documentId: original.id, status: "submitted" } }))
+      throw new SettingsError(
+        "会社のカードの領収書は差し替えられません。提出した人が取り下げて出し直してください",
+      );
     const file = data.replacement;
     await lockSha256(tx, file.sha256);
     const existing = await findActiveBySha256(tx, file.sha256);
@@ -1056,6 +1107,9 @@ export async function linkDocument(
       throw new SettingsError("無効にした証憑は紐づけられません。有効な証憑を選んでください");
     }
     const label = DOCUMENT_LINK_KIND_LABELS[data.kind];
+    if (data.kind === "wallet_transaction") {
+      await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${data.id} FOR UPDATE`;
+    }
     const target = await loadLinkTarget(tx, data.kind, data.id);
     if (!target) {
       throw new SettingsError(
@@ -1090,14 +1144,27 @@ export async function linkDocument(
         ? target.fill
         : { ...target.fill, amount: options.transactionAmount },
     );
-    if (fill) {
-      const filled = await tx.document.update({ where: { id: row.id }, data: fill });
+    const submitted = row.invoiceRegistrationNumber
+      ? null
+      : await tx.cardReceipt.findFirst({
+          where: { documentId: row.id, status: "submitted", registrationNumber: { not: null } },
+          select: { registrationNumber: true },
+        });
+    if (fill || submitted) {
+      const filled = await tx.document.update({
+        where: { id: row.id },
+        data: {
+          ...fill,
+          ...(submitted ? { invoiceRegistrationNumber: submitted.registrationNumber } : {}),
+        },
+      });
+      const from = [fill && `紐づけた${label}`, submitted && "提出した内容"].filter(Boolean);
       await audit(tx, options, {
         action: "document.update",
         entityId: row.id,
         before: row,
         after: filled,
-        reason: `紐づけた${label}から補完`,
+        reason: `${from.join("と")}から補完`,
       });
     }
     return requireDocumentDetail(tx, current.id);
@@ -1280,6 +1347,18 @@ export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
   ...DOCUMENT_EVIDENCE_SCOPE,
   expenseDrafts: { none: {} },
   NOT: [
+    // Imported, not recorded as a receipt; 要対応 lists it until then (statement-mail.ts).
+    { statementSections: { not: null } },
+    {
+      emailReception: {
+        is: {
+          attachments: {
+            some: {},
+            every: { document: { statementSections: { not: null } } },
+          },
+        },
+      },
+    },
     {
       emailReception: {
         is: {
@@ -1335,6 +1414,7 @@ export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
 export const ACTION_EVIDENCE_WHERE: Prisma.DocumentWhereInput = {
   AND: [
     DOCUMENT_INBOX_WHERE,
+    { OR: [{ staging: null }, { staging: { not: "staged" } }, { expenseUploaderId: null }] },
     ACTION_EVIDENCE_CLASSIFICATION_WHERE,
     { expenseWaits: { none: { status: "waiting" } } },
     { paymentRequests: { none: { status: { in: ACTIVE_PAYMENT_REQUESTS } } } },
@@ -1664,6 +1744,7 @@ function toLineCandidate({
 export async function findLinkCandidates(
   db: Db,
   input: { documentId: string; suggestedDate?: CalendarDate; suggestedAmount?: Money },
+  options: PayrollVisibility = {},
 ): Promise<DocumentLinkCandidates> {
   const document = await db.document.findUnique({
     where: { id: input.documentId },
@@ -1687,6 +1768,7 @@ export async function findLinkCandidates(
     const to = txnDate ? addDays(txnDate, DOCUMENT_CANDIDATE_WINDOW_DAYS) : addDays(center, 1);
     const lines = await db.walletTransaction.findMany({
       where: {
+        cancelledAt: null,
         txnDate: { gte: toDbDate(from), lte: toDbDate(to) },
         status: "pending",
         id: { notIn: linkedLines },
@@ -1714,6 +1796,7 @@ export async function findLinkCandidates(
 
   const lines = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       txnDate: { gte: toDbDate(from), lte: toDbDate(to) },
       amount: { in: [amount, -amount] },
       status: { in: ["pending", "registered"] },
@@ -1749,6 +1832,7 @@ export async function findLinkCandidates(
           where: { id: { in: entryIds } },
           select: candidateEntrySelect,
         });
+  const labels = await payrollRedactions(db, entries, options);
   const journalEntries = entries
     .map((entry) => {
       const date = fromDbDate(entry.entryDate);
@@ -1767,7 +1851,7 @@ export async function findLinkCandidates(
       fiscalYearNo: entry.fiscalYear.no,
       no: entry.no,
       entryDate: date,
-      description: entry.description,
+      description: labels.get(entry.id) ?? entry.description,
       amount: debitTotal(entry.lines),
       daysApart,
       documentCount,
@@ -1800,7 +1884,7 @@ export async function findRecordedPayments(
          SELECT 1
            FROM "document_link" AS dl
            JOIN "document" AS d ON d."id" = dl."document_id" AND d."status" <> 'voided'
-           LEFT JOIN "wallet_transaction" AS wt ON wt."id" = dl."wallet_transaction_id"
+           LEFT JOIN "wallet_transaction" AS wt ON wt."id" = dl."wallet_transaction_id" AND wt."cancelled_at" IS NULL
           WHERE dl."journal_entry_id" = je."id" OR wt."journal_entry_id" = je."id")
        AND EXISTS (
          SELECT 1
@@ -2015,7 +2099,7 @@ export async function saveRecordsPolicy(
     const manager = data.manager ?? company.representative;
     if (!manager) {
       throw new SettingsError(
-        "管理責任者を入力してください（設定 › 事業所 に代表者があれば、それが既定になります）",
+        "管理責任者を入力してください（設定 › 会社情報 に代表者があれば、それが既定になります）",
         { field: "manager" },
       );
     }
@@ -2050,6 +2134,7 @@ const splitContextSelect = {
   mailAttachmentOnly: true,
   splitDismissedAt: true,
   splitSuggestion: true,
+  cardReceipts: { where: { status: "submitted" }, select: { id: true }, take: 1 },
   splitParent: { select: { id: true, originalName: true } },
   _count: { select: { splitChildren: true } },
   splitChildren: {
@@ -2076,6 +2161,7 @@ export async function getDocumentSplitContext(db: Db, id: string) {
     !row.mailAttachmentOnly &&
     row.links.length === 0 &&
     row.importBatches.length === 0 &&
+    row.cardReceipts.length === 0 &&
     row.expenseWaits.length === 0 &&
     row.splitChildren.length === 0 &&
     !row.emailReception &&

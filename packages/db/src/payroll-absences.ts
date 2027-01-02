@@ -6,7 +6,7 @@ import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { EmploymentAbsence } from "./prisma";
-import { optionalDate, requiredDate } from "./schemas";
+import { optionalDate, requiredDate } from "./schema-fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 function toPeriod(row: EmploymentAbsence): InsuranceAbsence {
@@ -137,7 +137,9 @@ export async function saveEmployeeAbsence(
     throw new SettingsError("報酬月額の確認後に変更届の期限を記録してください");
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUnique({ where: { id: employeeId } });
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
+    });
     if (!employee || (employee.kind !== "employee" && kind !== "maternity"))
       throw new SettingsError("休業を記録できる人を選んでください");
     if (

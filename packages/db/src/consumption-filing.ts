@@ -11,7 +11,8 @@ import { lockFiscalYears } from "./closing";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { SettingsError } from "./errors";
 import { loadFinancialStatementsSource } from "./financial-statements-query";
-import { getCompany, listFiscalYears, type WriteOptions } from "./settings";
+import { getCompany, listFiscalYears } from "./settings-read";
+import { type WriteOptions } from "./settings";
 import { runInTransaction } from "./transaction";
 
 const currency = z
@@ -115,6 +116,7 @@ export async function loadConsumptionFiling(
     await getCompany(db),
   );
   const assessment = assessments.years[id];
-  const basis = assessment && !assessment.basis ? 0n : (assessment?.basis?.annualized ?? null);
+  const basis =
+    !assessment || assessment.missingBasis ? null : (assessment.basis?.annualized ?? 0n);
   return { filing: buildConsumptionFiling(source, id, inputs, prior, basis), inputs };
 }

@@ -1,3 +1,5 @@
+import { readCsvFile } from "../src/imports";
+import type { Wallet } from "../src/prisma";
 import { describe, expect, it } from "vitest";
 import type { ZodError } from "zod";
 import {
@@ -166,6 +168,7 @@ describe("csvImportInputSchema", () => {
       walletId: "w1",
       fileName: "明細.csv",
       bytes,
+      section: 0,
       format: null,
       config: null,
       rememberFormat: true,
@@ -204,4 +207,27 @@ describe("csvImportInputSchema", () => {
       "ファイルを選んでください",
     ]);
   });
+});
+
+it.each([
+  ["card", 1000, 200, true],
+  ["card", 1000, 1000, false],
+  ["card", 1000, 1200, false],
+  ["bank", 1000, 200, false],
+] as const)("推定した符号を口座と合計で決める %s", (kind, charge, refund, invertSign) => {
+  const bytes = Buffer.from(`日付,摘要,金額
+2026/12/01,利用,${charge}
+2026/12/02,返金,-${refund}
+`);
+  const wallet = { kind, importer: "generic", importerConfig: null } as Wallet;
+  const input = { bytes, section: 0, format: "generic" as const, config: null };
+  const reading = readCsvFile(wallet, input);
+  expect(reading.guessed).toBe(true);
+  expect(reading.config?.invertSign ?? false).toBe(invertSign);
+  expect(reading.statement?.rows[0]?.amount).toBe(BigInt(invertSign ? -charge : charge));
+  const config = { ...reading.config!, invertSign: false };
+  expect(readCsvFile(wallet, { ...input, config }).statement?.rows[0]?.amount).toBe(BigInt(charge));
+  expect(readCsvFile({ ...wallet, importerConfig: config }, input).statement?.rows[0]?.amount).toBe(
+    BigInt(charge),
+  );
 });

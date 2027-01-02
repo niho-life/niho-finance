@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { frameHeaders } from "./lib/embed";
 import type { NextConfig } from "next";
 
 // The monorepo root: workspace packages are traced into the standalone output from here.
@@ -17,18 +19,32 @@ const pdfPreviewFiles = [
  * PDFs in an iframe. `same-origin` keeps `Origin` on Server Actions and sends no URL to other sites.
  */
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: "base-uri 'self'; frame-ancestors 'self'" },
-  { key: "X-Frame-Options", value: "SAMEORIGIN" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "same-origin" },
   { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=()" },
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
 ];
 
+const { version } = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
+  version: string;
+};
+
 const nextConfig: NextConfig = {
-  headers: () => Promise.resolve([{ source: "/:path*", headers: securityHeaders }]),
+  env: { NIHO_FINANCE_VERSION: version },
+  logging: { incomingRequests: { ignore: [/^\/sign-in(?:\/|\?|$)/u] } },
+  headers: () =>
+    Promise.resolve([
+      { source: "/:path*", headers: securityHeaders },
+      {
+        source:
+          "/((?:_next/.*|api/health.*|api/jobs/.*|favicon\\.ico.*|sw\\.js|app\\.webmanifest|offline\\.html|icons/.*|branding/logo))",
+        headers: Object.entries(frameHeaders("/api", [])).map(([key, value]) => ({ key, value })),
+      },
+    ]),
   // Workspace packages ship TypeScript source.
   transpilePackages: [
+    "@niho-finance/api",
+    "@niho-finance/storage",
     "@niho-finance/db",
     "@niho-finance/importers",
     "@niho-finance/ledger",
@@ -36,9 +52,15 @@ const nextConfig: NextConfig = {
     "@niho-finance/reader",
     "@niho-finance/reports",
   ],
-  // The GCS client (evidence files, lib/storage/gcs.ts) is Node-only and loaded on first use:
+  // The GCS client (evidence files, packages/storage/src/gcs.ts) is Node-only and loaded on first use:
   // keep it out of the server bundle and load it from node_modules.
-  serverExternalPackages: ["@google-cloud/storage", "@napi-rs/canvas", "pdfjs-dist"],
+  // Both OIDC routes must use the same openid-client instance for its configuration WeakMap.
+  serverExternalPackages: [
+    "@google-cloud/storage",
+    "@napi-rs/canvas",
+    "openid-client",
+    "pdfjs-dist",
+  ],
   poweredByHeader: false,
   // Preserve the router's origin for internal rewrites, including explicit loopback bind addresses.
   skipProxyUrlNormalize: true,

@@ -1,8 +1,10 @@
-import { loadInitialLaborFilings } from "@niho-finance/db";
+import { loadInitialLaborFilings, getPayrollSettings } from "@niho-finance/db";
 import { formatYen, parseYenInput } from "@niho-finance/ledger";
 import {
   estimateInitialLaborPremium,
   findEmploymentInsuranceTable,
+  EMPLOYMENT_INSURANCE_LABELS,
+  type EmploymentInsuranceBusiness,
   fromDecimalString,
   mul,
   PayrollTableMissingError,
@@ -19,9 +21,9 @@ import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
 import { PayrollHeader } from "../../_components/payroll-header";
 
-function tableAt(date: string) {
+function tableAt(date: string, business: EmploymentInsuranceBusiness) {
   try {
-    return findEmploymentInsuranceTable(date.slice(0, 7) as YearMonth);
+    return findEmploymentInsuranceTable(date.slice(0, 7) as YearMonth, business);
   } catch (error) {
     if (error instanceof PayrollTableMissingError) return null;
     throw error;
@@ -36,9 +38,13 @@ function parseRate(value: string | undefined) {
 export default async function InitialLaborInsurancePage({
   searchParams,
 }: PageProps<"/payroll/employees/labor-insurance">) {
-  await requirePageRole("accountant");
-  await authorize("accountant");
-  const basis = await loadInitialLaborFilings(await db());
+  await requirePageRole("payroll");
+  await authorize("payroll");
+  const prisma = await db();
+  const [basis, settings] = await Promise.all([
+    loadInitialLaborFilings(prisma),
+    getPayrollSettings(prisma),
+  ]);
   const header = (
     <PayrollHeader
       section="employees"
@@ -62,9 +68,10 @@ export default async function InitialLaborInsurancePage({
     ({ code }) => code === basis.company.workersCompensationIndustry,
   );
   const workersRate = industry && workersCompensationRate(industry.code, basis.establishedOn);
-  // The installed employment table is for 一般の事業 only. Classification can differ from 労災.
-  const general = value("general") === "1";
-  const table = general ? tableAt(basis.employmentOn ?? basis.establishedOn) : null;
+  const business = settings.employmentInsuranceBusiness;
+  const useTable = value("manual") !== "1";
+  const table =
+    business && useTable ? tableAt(basis.employmentOn ?? basis.establishedOn, business) : null;
   const employmentRate =
     employmentWages === 0n ? ratio(0n) : (parseRate(value("employmentRate")) ?? table?.rates.total);
   const employeeRate =
@@ -161,10 +168,16 @@ export default async function InitialLaborInsurancePage({
             defaultValue={value("employmentWages") ?? String(basis.employmentWages)}
           />
         </FormField>
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input type="checkbox" name="general" value="1" defaultChecked={general} />
-          一般の事業の雇用保険率を使う
-        </label>
+        {business ? (
+          <label className="flex items-center gap-2 text-sm sm:col-span-2">
+            <input type="checkbox" name="manual" value="1" defaultChecked={!useTable} />
+            {EMPLOYMENT_INSURANCE_LABELS[business]}の雇用保険率を手入力する
+          </label>
+        ) : (
+          <ButtonLink href="/payroll/settings" size="sm">
+            給与の設定を開く
+          </ButtonLink>
+        )}
         <FormField label="雇用保険率（1,000 分率）" htmlFor="employment-rate">
           <Input
             id="employment-rate"

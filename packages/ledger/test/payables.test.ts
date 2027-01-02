@@ -370,6 +370,30 @@ describe("計上: 費用 / 未払金 (25 §4.1)", () => {
     }
   });
 
+  it("rounds each line independently with mixed rates and partial credit", () => {
+    const line = registration().lines[0]!;
+    for (const method of ["tax_inclusive", "tax_exclusive"] as const) {
+      const entry = buildPayableEntry(
+        registration({
+          qualifiedInvoice: false,
+          lines: [
+            { ...line, amount: 1109n, description: "材料" },
+            { ...line, amount: 1109n },
+            { ...line, amount: 1080n, taxCategoryCode: "purchase_8r" },
+          ],
+        }),
+        postingContext(method),
+      );
+      expect(validateEntry(entry, validationContext(method))).toEqual({ ok: true });
+      expect(entry.lines[0]?.description).toBe("材料");
+      expect(linesOf(entry, "acc_outsource").map((row) => row.tax)).toEqual([100n, 100n, 80n]);
+      expect(linesOf(entry, "acc_input_tax")[0]?.amount).toBe(
+        method === "tax_exclusive" ? 196n : undefined,
+      );
+      expect(linesOf(entry, "acc_payable")[0]?.amount).toBe(3298n);
+    }
+  });
+
   it("keeps one line per tax category and balances for any amounts", () => {
     const entry = buildPayableEntry(
       registration({
@@ -663,6 +687,7 @@ describe("the form's defaults and the vocabulary", () => {
   };
   const outsource = {
     id: "acc_outsource",
+    code: "5100",
     defaultTaxCategoryCode: "purchase_10",
     defaultSegmentId: null,
   };

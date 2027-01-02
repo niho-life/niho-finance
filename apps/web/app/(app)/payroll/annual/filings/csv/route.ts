@@ -10,61 +10,53 @@ function cell(value: string | bigint | null) {
 }
 
 export async function GET(request: Request) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const url = new URL(request.url);
   const value = url.searchParams.get("year");
   const kind = url.searchParams.get("kind");
-  if (!value || !/^[2-9]\d{3}$/.test(value) || (kind !== "assessment" && kind !== "labor")) {
+  if (!value || !/^[2-9]\d{3}$/.test(value) || kind !== "assessment") {
     return plainResponse("届出の年と書類を選んでください。", 404);
   }
   const year = Number(value);
   const prisma = getPrismaClient();
   const data = await loadPayrollFilings(prisma, year);
   if (!data.juneReady) return plainResponse("6 月の支給を確定すると書き出せます。", 409);
-  const rows =
-    kind === "assessment"
-      ? [
-          [
-            "氏名",
-            "4月の報酬",
-            "5月の報酬",
-            "6月の報酬",
-            "平均報酬",
-            "健保の標準報酬月額",
-            "厚年の標準報酬月額",
-            "支払基礎日数",
-          ],
-          ...data.review.map((row) => [
-            row.name,
-            ...[4, 5, 6].map(
-              (month) =>
-                row.months.find((entry) => entry.month === `${year}-0${month}`)?.total ?? null,
-            ),
-            row.average,
-            row.currentHealth === 0n ? null : (row.grade?.health.smr ?? null),
-            row.currentPension === 0n ? null : (row.grade?.pension.smr ?? null),
-            [4, 5, 6]
-              .map(
-                (month) =>
-                  row.months.find((entry) => entry.month === `${year}-0${month}`)?.baseDays ??
-                  "要確認",
-              )
-              .join(" / "),
-          ]),
-        ]
-      : [
-          ["氏名", "労災保険対象賃金", "雇用保険対象賃金"],
-          ...data.labor.map(({ name, pay, employment }) => [name, pay, employment]),
-        ];
-  const filename =
-    kind === "assessment" ? `算定基礎届_${year}.csv` : `労働保険_年度更新_${year}.csv`;
+  if (!data.complete) return plainResponse("4〜6 月の支給と支払基礎日数を確認してください。", 409);
+  const rows = [
+    [
+      "氏名",
+      "4月の報酬",
+      "5月の報酬",
+      "6月の報酬",
+      "平均報酬",
+      "健保の標準報酬月額",
+      "厚年の標準報酬月額",
+      "支払基礎日数",
+    ],
+    ...data.review.map((row) => [
+      row.name,
+      ...[4, 5, 6].map(
+        (month) => row.months.find((entry) => entry.month === `${year}-0${month}`)?.total ?? null,
+      ),
+      row.average,
+      row.health,
+      row.pension,
+      [4, 5, 6]
+        .map(
+          (month) =>
+            row.months.find((entry) => entry.month === `${year}-0${month}`)?.baseDays ?? "—",
+        )
+        .join(" / "),
+    ]),
+  ];
+  const filename = `算定基礎届_${year}.csv`;
   await recordExport(
     prisma,
     {
       kind: "payroll-filings",
       format: "csv",
-      from: `${year - 1}-04-01`,
+      from: `${year}-04-01`,
       to: `${year}-06-30`,
     },
     { actor: await actor() },

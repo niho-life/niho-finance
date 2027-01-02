@@ -36,12 +36,17 @@ const LOCK_KEYS = {
   cashPlan: 7_301_239,
   segmentAllocation: 7_301_197,
   notifications: 7_301_010,
+  chat: 7_301_240,
   expenseReports: 7_301_011,
   initialLaborInsurance: 7_301_012,
   partners: 7_301_210,
   serviceContracts: 7_301_238,
   paymentRequests: 7_301_230,
   transferBatches: 7_301_211,
+  changes: 7_301_013,
+  customerImport: 7_301_016,
+  dealProfit: 7_301_015,
+  dealStages: 7_301_014,
 } as const;
 
 export type SettingsLock = keyof typeof LOCK_KEYS;

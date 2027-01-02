@@ -1,4 +1,5 @@
 "use client";
+import { PartnerPicker } from "@/components/partners/partner-picker";
 
 import {
   FEE_TREATMENT_LABELS,
@@ -103,6 +104,32 @@ export function PaymentInvoiceUpload({
   );
 }
 
+function LegalType({
+  id,
+  value,
+  setValue,
+}: {
+  id: string;
+  value: string;
+  setValue: (value: string) => void;
+}) {
+  return (
+    <FormField label="法人・個人" htmlFor={id} required>
+      <Select
+        id={id}
+        name="isIndividual"
+        value={value}
+        required
+        onChange={(event) => setValue(event.target.value)}
+      >
+        <option value="">選んでください</option>
+        <option value="company">法人</option>
+        <option value="individual">個人</option>
+      </Select>
+    </FormField>
+  );
+}
+
 type Option = {
   id: string;
   name: string;
@@ -124,6 +151,7 @@ export function PaymentRequestEdit({
   values,
   partners,
   approvalStatus,
+  skipped,
   threshold,
   today,
 }: {
@@ -131,12 +159,15 @@ export function PaymentRequestEdit({
   values: Values;
   partners: Option[];
   approvalStatus: string;
+  skipped: boolean;
   threshold: bigint | null;
   today: string;
 }) {
   const key = useId();
   const router = useRouter();
   const toast = useToast();
+  const [name, setName] = useState(values.partnerName);
+  const [legal, setLegal] = useState("");
   const [partnerId, setPartnerId] = useState(values.partnerId);
   const [amount, setAmount] = useState(values.amount);
   const partner = partners.find((item) => item.id === partnerId);
@@ -166,31 +197,26 @@ export function PaymentRequestEdit({
         });
       }}
     >
-      <FormField
-        label="支払先"
-        htmlFor={`${key}-partner`}
-        required
-        help={
-          !values.partnerId && values.partnerName
-            ? `読み取った取引先 · ${values.partnerName}`
-            : null
-        }
-      >
-        <Select
+      <FormField label="支払先" htmlFor={`${key}-partner`} required>
+        <PartnerPicker
           id={`${key}-partner`}
-          name="partnerId"
-          value={partnerId}
-          onChange={(event) => setPartnerId(event.currentTarget.value)}
-          required
-        >
-          <option value="">支払先を選ぶ</option>
-          {partners.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </Select>
+          partners={partners.map((p) => ({ ...p, isActive: true }))}
+          selectedId={partnerId}
+          allowCreate={false}
+          freeName={name}
+          onNameChange={setName}
+          onSelect={(id) => {
+            setPartnerId(id);
+            setLegal("");
+          }}
+          onCreated={() => {}}
+        />
+        <input type="hidden" name="partnerId" value={partnerId} />
+        <input type="hidden" name="partnerName" value={name} />
       </FormField>
+      {skipped && !partnerId && name.trim() ? (
+        <LegalType id={key + "-legal"} value={legal} setValue={setLegal} />
+      ) : null}
       {feeKind ? (
         <dl className="grid grid-cols-2 gap-2 text-sm">
           <dt>源泉徴収</dt>
@@ -272,7 +298,7 @@ export function PaymentRequestEdit({
         >
           支払依頼を申請する
         </Button>
-        <Button type="submit" value="draft" variant="secondary" disabled={pending}>
+        <Button type="submit" value="draft" formNoValidate variant="secondary" disabled={pending}>
           下書きを保存
         </Button>
       </div>
@@ -284,24 +310,72 @@ export function PaymentRequestDecision({
   id,
   approver,
   canCancel,
+  fromActions,
+  choices,
+  name,
 }: {
   id: string;
   approver: boolean;
   canCancel: boolean;
+  fromActions?: boolean;
+  name: string;
+  choices: {
+    suggestedId: string;
+    partners: { id: string; name: string; isIndividual: boolean | null; fee: boolean }[];
+  } | null;
 }) {
+  const router = useRouter();
+  const toast = useToast();
   const key = useId();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
   const [reason, setReason] = useState("");
+  const [partnerId, setPartnerId] = useState(choices?.suggestedId ?? "");
+  const [legal, setLegal] = useState("");
+  const partner = choices?.partners.find((p) => p.id === partnerId);
+  const needsLegal = choices && (!partner || (partner.isIndividual === null && partner.fee));
   const run = (command: string) => {
     startTransition(async () => {
-      const result = await decidePaymentRequestAction(id, command, reason);
+      const result = await decidePaymentRequestAction(
+        id,
+        command,
+        reason,
+        choices
+          ? { partnerId, isIndividual: needsLegal ? legal === "individual" : undefined }
+          : undefined,
+      );
       setMessage(result.ok ? "" : result.error);
-      if (result.ok) setReason("");
+      if (result.ok) {
+        setReason("");
+        if (fromActions && (command === "approve" || command === "return")) {
+          toast(command === "approve" ? "承認しました" : "差し戻しました");
+          router.push("/actions?category=payment");
+        }
+      }
     });
   };
   return (
     <section className="mt-5 grid max-w-lg gap-3 border-t border-border pt-4">
+      {choices && (
+        <FormField label="取引先" htmlFor={key + "-partner"} required>
+          <Select
+            id={key + "-partner"}
+            value={partnerId}
+            onChange={(event) => {
+              setPartnerId(event.target.value);
+              setLegal("");
+            }}
+          >
+            <option value="">「{name}」を新しく登録する</option>
+            {choices.partners.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+      )}
+      {needsLegal && <LegalType id={key + "-legal"} value={legal} setValue={setLegal} />}
       <FormField label="差戻し・却下・取消の理由" htmlFor={key}>
         <Input
           id={key}
@@ -314,7 +388,11 @@ export function PaymentRequestDecision({
       <div className="flex flex-wrap gap-2">
         {approver ? (
           <>
-            <Button size="sm" disabled={pending} onClick={() => run("approve")}>
+            <Button
+              size="sm"
+              disabled={pending || Boolean(needsLegal && !legal)}
+              onClick={() => run("approve")}
+            >
               承認する
             </Button>
             <Button

@@ -1,21 +1,33 @@
+import { safe } from "./csv-safe";
+export { safe } from "./csv-safe";
+import { csvText, encodeCsv } from "@niho-finance/reports";
 import { createHash } from "node:crypto";
-import { decodeCsvBytes, parseCsvTable } from "@niho-finance/importers";
+import { decodeCsvBytes, parseCsvTable } from "@niho-finance/ledger";
 import {
   computeInvoiceTotals,
+  INVOICE_ROUNDING_LABELS,
+  INVOICE_DOC_TYPE_LABELS,
   isSalesTaxCategoryCode,
   isSupplierDocument,
   LedgerValidationError,
+  SALES_TAX_CATEGORY_CHOICES,
   type InvoiceDocType,
 } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
-import { todayInJapan } from "./dates";
+import { todayInJapan, fromDbDate, fromDbDateOrNull } from "./dates";
 import { listDocumentPresets } from "./document-presets";
 import { loadTaxRules } from "./entries";
 import { SettingsError } from "./errors";
-import { insertInvoiceDraft } from "./invoices";
+import {
+  insertInvoiceDraft,
+  loadBillingSettings,
+  readLines,
+  readRecipientSnapshot,
+  storedRates,
+} from "./invoices";
 import type { ActorOptions } from "./journal";
-import { invoiceDraftSchema, type ParsedInvoiceDraft } from "./schemas";
+import { invoiceDraftSchema, type ParsedInvoiceDraft } from "./schemas/invoicing";
 import {
   listPaymentNoticeSources,
   noticeValues,
@@ -36,19 +48,21 @@ export const DOCUMENT_CSV_COLUMNS = [
   "単価",
   "税区分",
   "備考",
+  "売上の計上日",
 ] as const;
 export const DOCUMENT_CSV_MAX_BYTES = 512 * 1024;
 
 const MAX_ROWS = 500;
 const MAX_DOCUMENTS = 100;
 
+/** As the documents name them, NFKC; the rates of food also without 軽減 and as 税区分 has them. */
 const TAX_CODE: Record<string, string> = {
-  "10%": "sales_10",
+  ...Object.fromEntries(
+    SALES_TAX_CATEGORY_CHOICES.map(({ code, label }) => [label.normalize("NFKC"), code]),
+  ),
   "8%": "sales_8r",
-  "8%(軽減)": "sales_8r",
-  非課税: "sales_exempt",
-  不課税: "sales_out",
-  輸出免税: "sales_export",
+  "1%": "sales_1r",
+  "1%(飲食料品)": "sales_1r",
 };
 
 type Column = (typeof DOCUMENT_CSV_COLUMNS)[number];
@@ -57,8 +71,8 @@ type CsvProblem = { row: number; message: string; missingPartner?: boolean };
 
 export const documentCsvExample = [
   DOCUMENT_CSV_COLUMNS.join(","),
-  "1,架空デザイン合同会社,架空担当,架空の制作,2026-12-16,2027-01-31,制作一式,1,式,50000,10%,",
-  "1,,,,,,修正作業,2,回,5000,10%,",
+  "1,架空デザイン合同会社,架空担当,架空の制作,2026-12-16,2027-01-31,制作一式,1,式,50000,10%,,",
+  "1,,,,,,修正作業,2,回,5000,10%,,",
   "",
 ].join("\r\n");
 
@@ -78,8 +92,9 @@ export function parseDocumentCsv(bytes: Uint8Array) {
   const [first, ...body] = table;
   const columns = first?.map((value) => value.trim()) ?? [];
   if (
-    columns.length !== DOCUMENT_CSV_COLUMNS.length ||
-    DOCUMENT_CSV_COLUMNS.some((column) => !columns.includes(column))
+    new Set(columns).size !== columns.length ||
+    columns.some((column) => !DOCUMENT_CSV_COLUMNS.some((expected) => expected === column)) ||
+    DOCUMENT_CSV_COLUMNS.some((column) => column !== "売上の計上日" && !columns.includes(column))
   ) {
     throw new SettingsError("雛形の列名を揃えてください");
   }
@@ -123,7 +138,7 @@ async function planDocumentCsv(db: Db, docType: InvoiceDocType, bytes: Uint8Arra
   if (groups.size > MAX_DOCUMENTS) throw new SettingsError("一度に作れる下書きは 100 通までです");
   const names = [...new Set(rows.map((row) => row.取引先).filter(Boolean))];
   const today = todayInJapan();
-  const [partners, rules, presets, payables] = await Promise.all([
+  const [partners, rules, presets, payables, billing] = await Promise.all([
     db.partner.findMany({
       where: {
         name: { in: names },
@@ -133,11 +148,12 @@ async function planDocumentCsv(db: Db, docType: InvoiceDocType, bytes: Uint8Arra
           ? { kind: { in: ["vendor", "both"] } }
           : { kind: { not: "vendor" } }),
       },
-      select: { id: true, name: true },
+      select: { id: true, name: true, invoiceRounding: true },
     }),
     loadTaxRules(db),
     listDocumentPresets(db),
     docType === "payment_notice" ? listPaymentNoticeSources(db, today) : [],
+    loadBillingSettings(db),
   ]);
   const drafts: { input: ParsedInvoiceDraft; source?: PaymentNoticeSource; total: bigint }[] = [];
   const summary: { group: string; partner: string; lines: number; total: string | null }[] = [];
@@ -188,6 +204,7 @@ async function planDocumentCsv(db: Db, docType: InvoiceDocType, bytes: Uint8Arra
       recipientContactName: header("担当者") || undefined,
       title: header("件名"),
       issueDate: header("発行日"),
+      revenueDate: header("売上の計上日"),
       dueDate: header("期限"),
       pricesIncludeTax: docType === "payment_notice",
       note: header("備考") || presets[docType]?.note || "",
@@ -207,6 +224,8 @@ async function planDocumentCsv(db: Db, docType: InvoiceDocType, bytes: Uint8Arra
         input.lines.filter((line) => line.kind === "amount"),
         {
           issueDate: input.issueDate,
+          revenueDate: input.revenueDate,
+          rounding: partner?.invoiceRounding ?? billing.invoiceRounding,
           pricesIncludeTax: input.pricesIncludeTax,
           taxRules: rules,
         },
@@ -297,7 +316,7 @@ export async function importDocumentCsv(
       await insertInvoiceDraft(
         tx,
         input,
-        options,
+        { ...options, fillMissingDueDate: true },
         null,
         source && payable
           ? { kind: "notice", source, withheld: String(payable.withheld) }
@@ -318,4 +337,66 @@ export async function importDocumentCsv(
     });
     return { count: drafts.length };
   });
+}
+
+export async function exportInvoiceCsv(db: Db, scope: { fiscalYearId: string }) {
+  const documents = await db.invoice.findMany({
+    where: { docType: "invoice", journalEntry: { fiscalYearId: scope.fiscalYearId } },
+    include: {
+      partner: { select: { name: true } },
+      journalEntry: { select: { entryDate: true, no: true } },
+    },
+    orderBy: [{ journalEntry: { entryDate: "asc" } }, { id: "asc" }],
+  });
+  const records = documents.flatMap((row) => {
+    const recipient = readRecipientSnapshot(row.recipientSnapshot);
+    const rates = storedRates(row);
+    const revenueDate =
+      row.docType === "invoice"
+        ? fromDbDate(row.journalEntry?.entryDate ?? row.revenueDate ?? row.issueDate)
+        : null;
+    return readLines(row.lines).map((line) => [
+      INVOICE_DOC_TYPE_LABELS[row.docType],
+      row.issuedAt ? row.number : "下書き",
+      safe(recipient?.name ?? row.partner.name),
+      safe(row.title),
+      fromDbDate(row.issueDate),
+      revenueDate,
+      fromDbDateOrNull(row.dueDate),
+      row.journalEntry?.no,
+      INVOICE_ROUNDING_LABELS[row.invoiceRounding],
+      row.pricesIncludeTax ? "税込" : "税抜",
+      line.date,
+      safe(line.name),
+      ...(line.kind === "text"
+        ? [null, null, null, null, null]
+        : [
+            line.quantity,
+            safe(line.unit),
+            line.unitPrice,
+            rates.find((rate) => rate.taxCategoryCode === line.taxCategoryCode)?.label,
+            line.amount,
+          ]),
+    ]);
+  });
+  const header = [
+    "種別",
+    "番号",
+    "取引先",
+    "件名",
+    "発行日",
+    "売上の計上日",
+    "期限",
+    "仕訳番号",
+    "端数処理",
+    "単価の税",
+    "取引年月日",
+    "品名",
+    "数量",
+    "単位",
+    "単価",
+    "税区分",
+    "金額",
+  ];
+  return { rows: records.length, content: encodeCsv(csvText([header, ...records]), "utf8") };
 }

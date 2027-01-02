@@ -1,10 +1,20 @@
+import {
+  outgoingAllocations,
+  type OutgoingAllocation,
+  type WithdrawalPayment,
+} from "./outgoing-allocations";
+export type { WithdrawalPayment } from "./outgoing-allocations";
+import { lockSources } from "./transfer-batches";
+import { cancelManualTradeSettlementInTransaction } from "./manual-trades";
+import { voidJournalEntryWithOpenDate } from "./entries";
+import { normalizePayerName, statementPayerText } from "./partner-payer-names";
 import { type CalendarDate, type Money } from "@niho-finance/ledger";
 import { type Prisma } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
-import { settleWalletTransactionWithEntry } from "./statements";
+import { settleWalletTransactionWithEntry } from "./statement-settlement";
 import type { Tx } from "./transaction";
 
 const activeAllocations = { cancelledAt: null } as const;
@@ -57,7 +67,10 @@ function depositProblem(row: DepositRow, deposit: StatementDeposit) {
 }
 
 export async function getStatementDeposit(db: Db, id: string) {
-  const row = await db.walletTransaction.findUnique({ where: { id }, select: depositSelect });
+  const row = await db.walletTransaction.findUnique({
+    where: { cancelledAt: null, id },
+    select: depositSelect,
+  });
   if (!row) return null;
   const deposit = toDeposit(row);
   return { deposit, problem: depositProblem(row, deposit) };
@@ -81,6 +94,7 @@ export async function listStatementDeposits(
     partnerNames?: readonly string[] | undefined;
     from?: CalendarDate | undefined;
     partialOnly?: boolean | undefined;
+    ids?: string[];
   },
 ) {
   const previous = {
@@ -88,6 +102,8 @@ export async function listStatementDeposits(
     depositAllocations: { some: activeAllocations },
   } as const;
   const where: Prisma.WalletTransactionWhereInput = {
+    cancelledAt: null,
+    ...(options.ids ? { id: { in: options.ids } } : {}),
     amount: { gt: 0n },
     wallet: { isActive: true, account: { kind: "asset" } },
     OR: options.partialOnly ? [previous] : [{ status: "pending" }, previous],
@@ -110,14 +126,15 @@ export function matchesDepositPartner(
   deposit: Pick<StatementDeposit, "counterparty" | "description">,
   partnerName: string,
 ) {
-  const normalized = (value: string) =>
-    value.normalize("NFKC").replace(/\s/g, "").toLocaleLowerCase("ja");
+  const normalized = normalizePayerName;
   const partner = normalized(partnerName);
   if (!partner) return false;
   const description = deposit.description
     .normalize("NFKC")
     .replace(/^(振込入金|振込|入金)[：:\s]+/, "");
-  return normalized(deposit.counterparty ?? "") === partner || normalized(description) === partner;
+  return (
+    normalized(statementPayerText(deposit) ?? "") === partner || normalized(description) === partner
+  );
 }
 
 export interface PostedDepositAllocation {
@@ -139,7 +156,7 @@ export async function recordDepositAllocations(
     data: posted.map((row) => ({ ...row, statementId, groupId })),
   });
   const line = await tx.walletTransaction.findUniqueOrThrow({
-    where: { id: statementId },
+    where: { cancelledAt: null, id: statementId },
     select: { status: true, amount: true },
   });
   if (line.status === "pending") {
@@ -147,7 +164,10 @@ export async function recordDepositAllocations(
   }
   await appendAuditLog(tx, {
     actor: options.actor,
-    action: "wallet_transaction.allocate_deposit",
+    action:
+      line.amount < 0n
+        ? "wallet_transaction.allocate_withdrawal"
+        : "wallet_transaction.allocate_deposit",
     entity: "wallet_transaction",
     entityId: statementId,
     after: { groupId, posted },
@@ -163,6 +183,8 @@ export async function cancelDepositAllocation(
   const allocation = await tx.depositAllocation.findUnique({ where: { journalEntryId } });
   if (!allocation || allocation.cancelledAt) return false;
   const statementId = allocation.statementId;
+  if (await tx.walletTransaction.count({ where: { id: statementId, amount: { lt: 0n } } }))
+    throw new SettingsError("出金はまとめて取り消してください");
   await tx.depositAllocation.update({
     where: { journalEntryId },
     data: { cancelledAt: new Date() },
@@ -173,8 +195,8 @@ export async function cancelDepositAllocation(
     select: { journalEntryId: true },
   });
   const line = await tx.walletTransaction.findUniqueOrThrow({
-    where: { id: statementId },
-    select: { status: true, journalEntryId: true },
+    where: { cancelledAt: null, id: statementId },
+    select: { status: true, journalEntryId: true, amount: true },
   });
   await tx.walletTransaction.update({
     where: { id: statementId },
@@ -218,7 +240,7 @@ export async function getDepositAllocationResult(db: Db, statementId: string, gr
       },
     }),
   ]);
-  if (!view || !rows.length) return null;
+  if (!view || view.deposit.amount <= 0n || !rows.length) return null;
   const invoiceIds = rows.flatMap(({ journal }) =>
     journal.sourceKind === "invoice" && journal.sourceId ? [journal.sourceId] : [],
   );
@@ -238,4 +260,121 @@ export async function getDepositAllocationResult(db: Db, statementId: string, gr
         : statusByInvoice.get(row.journal.sourceId ?? "") === "paid",
     })),
   };
+}
+
+export async function withdrawalPayments(db: Db, ids: string[]) {
+  const groups = new Map<string, WithdrawalPayment[]>();
+  if (!ids.length) return groups;
+  for (const row of await outgoingAllocations(db, ids)) {
+    const group = groups.get(row.statementId) ?? [];
+    group.push({
+      no: row.journal.no,
+      partner:
+        row.journal.manualTradeSettlement?.trade.partner.name ??
+        row.journal.lines[0]?.partner?.name ??
+        "—",
+      amount: String(row.amount),
+    });
+    groups.set(row.statementId, group);
+  }
+  return groups;
+}
+
+export async function lockOutgoingAllocations(tx: Tx, statementId: string, entryId?: string) {
+  const targets = await outgoingAllocations(tx, [statementId]);
+  const changed = new SettingsError("振込の照合が変わりました。画面を読み込み直してください");
+  if (!targets.length || (entryId && !targets.some((row) => row.journalEntryId === entryId)))
+    throw changed;
+  const sources = (rows: OutgoingAllocation[]) =>
+    rows
+      .flatMap(({ journal }) =>
+        journal.manualTradeSettlement
+          ? ["manual:" + journal.manualTradeSettlement.tradeId]
+          : journal.documentLinks.map((link) => "payable:" + link.documentId),
+      )
+      .sort();
+  const refs = sources(targets);
+  await lockSources(tx, new Set(refs));
+  await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${statementId} FOR UPDATE`;
+  const current = await outgoingAllocations(tx, [statementId]);
+  const line = await tx.walletTransaction.findUnique({
+    where: { id: statementId, cancelledAt: null },
+    select: { status: true, journalEntryId: true },
+  });
+  const currentRefs = sources(current);
+  if (
+    line?.status !== "registered" ||
+    !current.some((row) => row.journalEntryId === line.journalEntryId) ||
+    current.length !== targets.length ||
+    current.some((row, index) => row.journalEntryId !== targets[index]!.journalEntryId) ||
+    currentRefs.length !== refs.length ||
+    currentRefs.some((ref, index) => ref !== refs[index])
+  )
+    throw changed;
+  return current;
+}
+
+export async function cancelOutgoingAllocations(
+  tx: Tx,
+  targets: OutgoingAllocation[],
+  reason: string,
+  options: ActorOptions,
+) {
+  const reversals = new Map<
+    string,
+    { id: string; no: number; entryDate: ReturnType<typeof fromDbDate> }
+  >();
+  for (const allocation of targets) {
+    const { journalEntryId } = allocation;
+    const manual = allocation.journal.manualTradeSettlement;
+    let reversal;
+    if (manual) {
+      const cancelled = await cancelManualTradeSettlementInTransaction(tx, manual.id, reason, {
+        ...options,
+        statementLineId: allocation.statementId,
+      });
+      const entry = await tx.journalEntry.findUniqueOrThrow({
+        where: { id: cancelled.reversalEntryId! },
+      });
+      reversal = { id: entry.id, no: entry.no, entryDate: fromDbDate(entry.entryDate) };
+    } else {
+      const result = await voidJournalEntryWithOpenDate(
+        tx,
+        journalEntryId,
+        { reason },
+        { ...options, owner: "outgoing_allocation" },
+      );
+      reversal = {
+        id: result.reversal.id,
+        no: result.reversal.no,
+        entryDate: result.reversal.entryDate,
+      };
+    }
+    reversals.set(journalEntryId, reversal);
+  }
+  const statementId = targets[0]!.statementId;
+  const line = await tx.walletTransaction.findUniqueOrThrow({
+    where: { id: statementId },
+    select: { status: true, journalEntryId: true, amount: true },
+  });
+  await tx.walletTransaction.update({
+    where: { id: statementId },
+    data: { status: "pending", journalEntryId: null, settledAt: null },
+  });
+  await tx.depositAllocation.updateMany({
+    where: { statementId, ...activeAllocations },
+    data: { cancelledAt: new Date() },
+  });
+  for (const { journalEntryId } of targets) {
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "wallet_transaction.cancel_withdrawal_allocation",
+      entity: "wallet_transaction",
+      entityId: statementId,
+      before: line,
+      after: { journalEntryId: null, cancelledJournalEntryId: journalEntryId },
+      reason,
+    });
+  }
+  return reversals;
 }

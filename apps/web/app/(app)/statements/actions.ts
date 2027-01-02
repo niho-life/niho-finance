@@ -1,5 +1,7 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
+import { requireBooks } from "@/lib/books-guard";
 import {
   applyNihoAppCorrection,
   dismissRuleSuggestion,
@@ -36,7 +38,7 @@ import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
-import { authorizeAction } from "@/lib/authz";
+import { authorizeAction, payrollVisibility } from "@/lib/authz";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { logEvent } from "@/lib/log";
 
@@ -81,19 +83,30 @@ const settled = (result: StatementSettleResult): SettledStatement => ({
 export async function registerStatementAction(
   id: string,
   values: unknown,
+  bulkDirection?: "in" | "out",
+  dealId?: unknown,
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  const result = await write(
-    async () =>
-      registerWalletTransaction(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as RegisterStatementInput,
-        await by(),
-      ),
-    settled,
-  );
+  await requireBooks();
+  const result = await write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      async (tx) => {
+        const record = await registerWalletTransaction(
+          tx,
+          parseId(id),
+          valuesSchema.parse(values) as RegisterStatementInput,
+          { ...options, bulkDirection: z.enum(["in", "out"]).optional().parse(bulkDirection) },
+        );
+        return { ...record, id: record.entry.id };
+      },
+      "journal",
+      options,
+      dealId,
+    );
+  }, settled);
   if (!result.ok) return result;
   try {
     const [suggestion] = await loadRuleSuggestions(prisma(), { statementId: id, onlyNew: true });
@@ -108,6 +121,7 @@ export async function registerStatementAction(
 export async function dismissRuleSuggestionAction(id: string): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => dismissRuleSuggestion(prisma(), parseId(id), await by()),
     () => null,
@@ -121,6 +135,7 @@ export async function transferStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       transferWalletTransaction(
@@ -140,6 +155,7 @@ export async function ignoreStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       ignoreWalletTransaction(
@@ -154,6 +170,7 @@ export async function ignoreStatementAction(
 
 export interface ReopenedStatement {
   reopenedIds: string[];
+  skippedCount: number;
   /** The reversal that cancelled the entry; `null` when nothing was voided (無視・照合). */
   reversal: { no: number; entryDate: CalendarDate } | null;
 }
@@ -165,16 +182,18 @@ export async function reopenStatementAction(
 ): Promise<ActionResult<ReopenedStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       reopenWalletTransaction(
         prisma(),
         parseId(id),
         valuesSchema.parse(values) as ReopenStatementInput,
-        await by(),
+        { ...(await by()), ...(await payrollVisibility()) },
       ),
     (result) => ({
       reopenedIds: result.reopenedIds,
+      skippedCount: result.skippedCount ?? 0,
       reversal: result.reversal
         ? { no: result.reversal.no, entryDate: result.reversal.entryDate }
         : null,
@@ -189,6 +208,7 @@ export async function noteStatementAction(
 ): Promise<ActionResult<{ note: string | null }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       updateWalletTransactionNote(
@@ -259,6 +279,7 @@ export async function loadStatementDocumentsAction(
 ): Promise<ActionResult<StatementDocumentsView>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(() => loadStatementDocuments(prisma(), parseId(id)));
   if (!result.ok) return result;
   return {
@@ -276,6 +297,7 @@ export async function applyNihoAppCorrectionAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       applyNihoAppCorrection(
@@ -294,6 +316,7 @@ export async function setNihoAppBankMatchAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       setNihoAppBankMatch(
@@ -315,6 +338,7 @@ export async function loadNihoAppSalesStatementAction(
 ): Promise<ActionResult<Awaited<ReturnType<typeof loadNihoAppSalesStatement>>>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => loadNihoAppSalesStatement(prisma(), parseId(id)));
 }
 
@@ -324,6 +348,7 @@ export async function registerNihoAppSalesStatementAction(
 ): Promise<ActionResult<SettledStatement>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       registerNihoAppSalesStatement(
@@ -346,6 +371,7 @@ export async function saveNihoAppSalesPayoutAction(
 ) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       saveNihoAppSalesPayout(
@@ -362,6 +388,7 @@ export async function saveNihoAppSalesPayoutAction(
 export async function prepareNihoAppSalesFeeAction(id: string, amount: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       prepareNihoAppSalesFee(

@@ -49,6 +49,23 @@ describe("draftLineTotals (the forms' totals, 18 §3.2)", () => {
     });
   });
 
+  it("小数単価と値引きを同じ方法で丸める", () => {
+    const result = draftLineTotals(
+      [
+        { quantity: "1.25", unitPrice: "12.34", taxCategoryCode: "sales_10" },
+        { quantity: "1", unitPrice: "-0.01", taxCategoryCode: "sales_10" },
+      ],
+      {
+        pricesIncludeTax: false,
+        date: "2026-12-01",
+        taxRules: STANDARD_TAX_RATE_RULES,
+        rounding: "up",
+      },
+    );
+    expect(result.totals?.lineAmounts).toEqual([16n, -1n]);
+    expect(result.totals?.total).toBe(17n);
+  });
+
   it("leaves out incomplete lines and computes nothing without a date", () => {
     const partial = draftLineTotals(
       [...LINES, { quantity: "", unitPrice: "", taxCategoryCode: "sales_10" }],

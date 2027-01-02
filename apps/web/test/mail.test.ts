@@ -1,6 +1,13 @@
+import type * as Db from "@niho-finance/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkMail, MAIL_SUBJECT_PREFIX, sendMail, type MailEnv } from "../lib/mail";
 
+const brand = vi.hoisted(() => vi.fn().mockResolvedValue({ name: "NIHO Office" }));
+vi.mock("@niho-finance/db", async (original) => ({
+  ...(await original<typeof Db>()),
+  getPrismaClient: () => ({}),
+  getBranding: brand,
+}));
 const createTransport = vi.hoisted(() => vi.fn());
 vi.mock("nodemailer", () => ({ createTransport }));
 
@@ -43,8 +50,15 @@ describe("sendMail", () => {
       subject: `${MAIL_SUBJECT_PREFIX}期限のお知らせ（2026-11-20）`,
       attachments: [{ filename: "a.txt", bytes: 3 }],
     });
-    expect(line?.subject).toBe("[NIHO finance] 期限のお知らせ（2026-11-20）");
+    expect(line?.subject).toBe("[NIHO Office] 期限のお知らせ（2026-11-20）");
     expect(createTransport).not.toHaveBeenCalled();
+  });
+
+  it("表示名を件名に使う", async () => {
+    brand.mockResolvedValueOnce({ name: "架空の勤怠" });
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await sendMail({ subject: "通知", text: "本文" }, BASE);
+    expect(loggedLines(log)[0]?.subject).toBe("[架空の勤怠] 通知");
   });
 
   it("sends the subject as it is with prefixSubject: false (mail to customers)", async () => {

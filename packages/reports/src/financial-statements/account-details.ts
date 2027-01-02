@@ -3,9 +3,9 @@
  * the 内訳書 (the forms themselves are not made here). One CSV, aggregated per account × sub-account
  * × partner (the line's partner, else the sub-account's). Balance-sheet accounts carry the opening
  * balance, the year's debits and credits and the closing balance; P&L accounts the year's amount.
- * The accounts of each 内訳書 are looked up by the standard chart code.
+ * Custom accounts use their names and groups.
  */
-import { normalSide, type Money } from "@niho-finance/ledger";
+import { findTemplateAccount, isFoundingYear, normalSide, type Money } from "@niho-finance/ledger";
 import { csvText, encodeCsv } from "../csv";
 import { reportFileName } from "../format";
 import {
@@ -27,13 +27,26 @@ export interface AccountDetailSchedule {
 export const ACCOUNT_DETAIL_SCHEDULES: readonly AccountDetailSchedule[] = [
   { key: "deposits", name: "預貯金等の内訳書", accountCodes: ["1000", "1100", "1150"] },
   { key: "receivables", name: "売掛金（未収入金）の内訳書", accountCodes: ["1200", "1250"] },
-  { key: "advances", name: "仮払金（前渡金）の内訳書", accountCodes: ["1310", "1360"] },
+  { key: "notesReceivable", name: "受取手形の内訳書", accountCodes: ["1210"] },
+  {
+    key: "advances",
+    name: "仮払金（前渡金）・貸付金の内訳書",
+    accountCodes: ["1310", "1320", "1360", "1650"],
+  },
+  { key: "inventory", name: "棚卸資産の内訳書", accountCodes: ["1270", "1280"] },
+  { key: "securities", name: "有価証券の内訳書", accountCodes: ["1260"] },
+  { key: "property", name: "固定資産（土地・建物）の内訳書", accountCodes: ["1480", "1490"] },
+  { key: "notesPayable", name: "支払手形の内訳書", accountCodes: ["2010"] },
   {
     key: "payables",
     name: "買掛金（未払金・未払費用）の内訳書",
     accountCodes: ["2000", "2100", "2110"],
   },
-  { key: "receipts", name: "仮受金（前受金・預り金）の内訳書", accountCodes: ["2200", "2300"] },
+  {
+    key: "receipts",
+    name: "仮受金（前受金・預り金）の内訳書",
+    accountCodes: ["2200", "2300", "2350"],
+  },
   {
     key: "borrowings",
     name: "借入金及び支払利子の内訳書",
@@ -42,11 +55,78 @@ export const ACCOUNT_DETAIL_SCHEDULES: readonly AccountDetailSchedule[] = [
   {
     key: "officers",
     name: "役員報酬手当等及び人件費の内訳書",
-    accountCodes: ["5200", "5210", "5220"],
+    accountCodes: ["5200", "5210", "5215", "5220"],
   },
   { key: "rent", name: "地代家賃等の内訳書", accountCodes: ["5300"] },
-  { key: "miscellaneous", name: "雑益、雑損失等の内訳書", accountCodes: ["4510", "5600"] },
+  {
+    key: "miscellaneous",
+    name: "雑益、雑損失等の内訳書",
+    accountCodes: ["4510", "5465", "5600", "5610"],
+  },
+  { key: "outside", name: "内訳書の対象外", accountCodes: [] },
 ];
+
+const customRules = [
+  ["deposits", "asset", /現金|預金/],
+  ["notesReceivable", "asset", /受取手形/],
+  ["receivables", "asset", /売掛|未収/],
+  ["advances", "asset", /仮払|前渡|前払金|貸付/],
+  ["inventory", "asset", /商品|製品|原材料|仕掛|貯蔵/],
+  ["securities", "asset", /有価証券/],
+  ["property", "asset", /土地|建物(?!附属設備|付属設備)/],
+  ["notesPayable", "liability", /支払手形/],
+  ["payables", "liability", /買掛|未払/],
+  ["receipts", "liability", /前受|預り|仮受/],
+  ["borrowings", "liability", /借入/],
+  ["officers", "expense", /役員報酬|給料|給与|賞与|雑給|法定福利/],
+  ["rent", "expense", /家賃|地代/],
+] as const;
+
+function fits(
+  key: (typeof customRules)[number][0],
+  group: FinancialStatementsAccount["group"],
+  name: string,
+) {
+  switch (key) {
+    case "property":
+      return group === "fixed_assets";
+    case "advances":
+      return group === "current_assets" || /貸付/.test(name);
+    case "receivables":
+    case "notesReceivable":
+    case "inventory":
+      return group === "current_assets";
+    case "officers":
+    case "rent":
+      return group === "sga";
+    case "deposits":
+    case "securities":
+    case "notesPayable":
+    case "payables":
+    case "receipts":
+    case "borrowings":
+      return true;
+  }
+}
+
+export function accountDetailSchedule(account: FinancialStatementsAccount) {
+  const { code, group, name, kind, isCashLike } = account;
+  if (group === "deferred_assets" || /減価償却累計額|仮[払受]消費税/.test(name)) return undefined;
+  const template = findTemplateAccount(code);
+  const standard = template?.name === name && template.group === group;
+  if (standard) {
+    const schedule = ACCOUNT_DETAIL_SCHEDULES.find((item) => item.accountCodes.includes(code));
+    if (schedule) return schedule;
+  }
+  const matched = standard
+    ? []
+    : customRules.filter(([, type, words]) => type === kind && words.test(name));
+  // 名称が複数の内訳書に当たるときや、決算書の区分と合わないときは決めずに「対象外」へ出し、確認してもらう。
+  const custom = matched.length === 1 && fits(matched[0]![0], group, name) ? matched[0]![0] : null;
+  const key = kind === "asset" && isCashLike ? "deposits" : custom;
+  const fallback = kind === "asset" || kind === "liability" ? "outside" : undefined;
+  return ACCOUNT_DETAIL_SCHEDULES.find((item) => item.key === (key ?? fallback));
+}
 
 export interface AccountDetailRow {
   /** 内訳書の名前 */
@@ -113,14 +193,10 @@ export function buildAccountDetails(
 ): AccountDetails {
   const fiscalYear = requireFiscalYear(source, fiscalYearId);
   const parts = yearEntries(source, fiscalYear);
-  const accountsByCode = new Map<string, FinancialStatementsAccount>();
-  for (const account of source.accounts) accountsByCode.set(account.code, account);
   const scheduleOf = new Map<string, AccountDetailSchedule>();
-  for (const schedule of ACCOUNT_DETAIL_SCHEDULES) {
-    for (const code of schedule.accountCodes) {
-      const account = accountsByCode.get(code);
-      if (account) scheduleOf.set(account.id, schedule);
-    }
+  for (const account of source.accounts) {
+    const schedule = accountDetailSchedule(account);
+    if (schedule) scheduleOf.set(account.id, schedule);
   }
   const subAccounts = new Map(source.subAccounts.map((sub) => [sub.id, sub]));
   const partners = new Map(source.partners.map((partner) => [partner.id, partner]));
@@ -165,7 +241,10 @@ export function buildAccountDetails(
     }
   };
   add(parts.before, false);
-  add(parts.year, true);
+  if (!isFoundingYear(fiscalYear, source.company.foundedOn)) {
+    add(parts.opening, false);
+    add(parts.during, true);
+  } else add(parts.year, true);
 
   const detail = (cell: Cell): AccountDetailRow => {
     const sign = normalSide(cell.account.kind) === "debit" ? 1n : -1n;
@@ -197,11 +276,15 @@ export function buildAccountDetails(
     const list = [...cells.values()]
       .filter((cell) => scheduleOf.get(cell.account.id) === schedule)
       .map(detail)
-      .filter((row) => (row.closing ?? 0n) !== 0n || (row.periodAmount ?? 0n) !== 0n);
+      .filter(
+        (row) =>
+          (row.closing ?? 0n) !== 0n ||
+          (row.periodAmount ?? 0n) !== 0n ||
+          (schedule.key === "outside" && (row.opening !== 0n || row.lineCount > 0)),
+      );
     if (list.length === 0) continue;
-    const order = new Map(schedule.accountCodes.map((code, i) => [code, i]));
     list.sort((a, b) => {
-      const byAccount = (order.get(a.accountCode) ?? 0) - (order.get(b.accountCode) ?? 0);
+      const byAccount = a.accountCode.localeCompare(b.accountCode);
       if (byAccount !== 0) return byAccount;
       const av = a.closing ?? a.periodAmount ?? 0n;
       const bv = b.closing ?? b.periodAmount ?? 0n;

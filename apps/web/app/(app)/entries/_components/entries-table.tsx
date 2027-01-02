@@ -23,9 +23,9 @@ function sideText(side: EntrySideSummary | null): string {
 function Side({ side }: { side: EntrySideSummary | null }) {
   return (
     <>
-      <span className="block truncate">{sideText(side)}</span>
+      <span className="block truncate leading-5">{sideText(side)}</span>
       {side && side.others > 0 ? (
-        <span className="block text-[11px] text-muted">ほか {side.others} 行</span>
+        <span className="block text-[11px] leading-4 text-muted">ほか {side.others} 行</span>
       ) : null}
     </>
   );
@@ -63,7 +63,8 @@ export function EntriesTable({
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const eligible = rows.filter((row) => row.bulkBlockedReason === null);
-  const ids = eligible.filter((row) => selected.includes(row.id)).map((row) => row.id);
+  const chosen = eligible.filter((row) => selected.includes(row.id));
+  const ids = chosen.map((row) => row.id);
   const allSelected = eligible.length > 0 && ids.length === eligible.length;
   const copyId =
     ids.length === 1
@@ -77,7 +78,7 @@ export function EntriesTable({
 
   function toggleAll(checked: boolean) {
     setSelected(checked ? eligible.map((row) => row.id) : []);
-    const locked = rows.filter((row) => row.bulkBlockedReason === "締めた期間").length;
+    const locked = rows.filter((row) => row.bulkBlockedReason?.message === "締めた期間").length;
     const other = rows.length - eligible.length - locked;
     setNotice(
       checked
@@ -120,11 +121,9 @@ export function EntriesTable({
       {bulkOptions && ids.length > 0 ? (
         <SelectionActions
           ids={ids}
+          firstDate={chosen.map((row) => row.entryDate).sort()[0]!}
           copyId={copyId}
-          total={eligible.reduce(
-            (amount, row) => (selected.includes(row.id) ? amount + row.amount : amount),
-            0n,
-          )}
+          total={chosen.reduce((amount, row) => amount + row.amount, 0n)}
           options={bulkOptions}
           onClear={() => {
             setSelected([]);
@@ -146,6 +145,8 @@ export function EntriesTable({
         </TableHead>
         {rows.map((row) => {
           const labels = statusLabels(row);
+          const blocked = bulkOptions ? row.bulkBlockedReason : null;
+          if (blocked?.label && !labels.includes(blocked.label)) labels.push(blocked.label);
           const commentCount = commentCounts[row.id] ?? 0;
           return (
             <TableRow
@@ -159,11 +160,8 @@ export function EntriesTable({
                   <input
                     type="checkbox"
                     aria-label={`${formatDate(row.entryDate)} ${row.description}を選ぶ`}
-                    aria-describedby={
-                      row.bulkBlockedReason
-                        ? `entry-blocked-${row.id} entry-desktop-blocked-${row.id}`
-                        : undefined
-                    }
+                    title={blocked?.message}
+                    aria-describedby={row.bulkBlockedReason ? `entry-blocked-${row.id}` : undefined}
                     className="size-6 accent-primary disabled:opacity-50"
                     checked={ids.includes(row.id)}
                     disabled={row.bulkBlockedReason !== null}
@@ -174,6 +172,11 @@ export function EntriesTable({
                       );
                     }}
                   />
+                  {blocked ? (
+                    <span className="sr-only" id={`entry-blocked-${row.id}`}>
+                      {blocked.message}
+                    </span>
+                  ) : null}
                 </Td>
               ) : null}
               <Td sm="hide" className="num">
@@ -191,21 +194,16 @@ export function EntriesTable({
                 </span>
                 <Link
                   href={detailHref(row.id, listQuery)}
-                  className="font-semibold after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
+                  className="font-semibold md:line-clamp-1 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
                 >
                   {row.description}
                 </Link>
                 {commentCount > 0 ? (
-                  <span className="block text-[11px] text-muted">コメント {commentCount}</span>
-                ) : null}
-                {bulkOptions && row.bulkBlockedReason ? (
-                  <span
-                    id={`entry-blocked-${row.id}`}
-                    className="block text-[11px] text-muted md:hidden"
-                  >
-                    {row.bulkBlockedReason}
+                  <span className="block text-[11px] leading-4 text-muted">
+                    コメント {commentCount}
                   </span>
-                ) : labels.length > 0 ? (
+                ) : null}
+                {labels.length > 0 ? (
                   <span className="ml-2 text-[11px] text-muted md:hidden">
                     {labels.join(" · ")}
                   </span>
@@ -229,17 +227,13 @@ export function EntriesTable({
                 </Td>
               ) : null}
               <Td sm="hide" className="text-[11px] text-muted">
-                {bulkOptions && row.bulkBlockedReason ? (
-                  <span id={`entry-desktop-blocked-${row.id}`}>{row.bulkBlockedReason}</span>
-                ) : (
-                  labels.join(" · ")
-                )}
+                {labels.join(" · ")}
               </Td>
             </TableRow>
           );
         })}
       </Table>
-      {ids.length > 0 ? <div aria-hidden className="h-24 md:hidden" /> : null}
+      {ids.length > 0 ? <div aria-hidden className="h-[var(--selection-height)]" /> : null}
     </>
   );
 }

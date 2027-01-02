@@ -2,14 +2,17 @@ import {
   getDefaultExpenseApprover,
   getDocumentApprovalTypes,
   getInvoiceSettings,
+  loadBillingSettings,
   listDocumentPresets,
 } from "@niho-finance/db";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { SettingsNavigation } from "@/components/settings/settings-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { formatDate } from "@/lib/format";
+import { BillingSettingsForm } from "./billing-settings-form";
 import { BankAccountForm } from "../_components/bank-account-form";
 import { InvoiceSealForm } from "../_components/invoice-seal-form";
 
@@ -32,82 +35,83 @@ function Item({ label, children }: { label: string; children: ReactNode }) {
  */
 export default async function InvoiceSettingsPage() {
   const prisma = await db();
-  const [settings, presets, approvalTypes, defaultApprover] = await Promise.all([
+  const [settings, presets, approvalTypes, defaultApprover, billing] = await Promise.all([
     getInvoiceSettings(prisma),
     listDocumentPresets(prisma),
     getDocumentApprovalTypes(prisma),
     getDefaultExpenseApprover(prisma),
+    loadBillingSettings(prisma),
   ]);
   const issuer = settings.issuer;
   return (
     <>
       <PageHeader title="書類" back={{ href: "/settings", label: "設定" }} />
-      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
-        <section
-          aria-labelledby="issuer"
-          className="rounded-card border border-border bg-surface p-4"
-        >
-          <div className="mb-3 flex flex-wrap items-baseline gap-x-3">
-            <h2 id="issuer" className="text-[15px] font-extrabold">
-              発行者
-            </h2>
-            <Link
-              href="/settings/company"
-              className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
-            >
-              設定 › 事業所 で変更
-            </Link>
-          </div>
-          {issuer ? (
-            <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-[14px] md:grid-cols-[120px_minmax(0,1fr)]">
-              <Item label="商号">{issuer.name}</Item>
-              <Item label="住所">{issuer.address ?? "—"}</Item>
-              <Item label="建物名・部署名">{issuer.buildingName ?? "—"}</Item>
-              <Item label="代表者">{issuer.representative ?? "—"}</Item>
-              <Item label="登録番号">
-                {issuer.invoiceRegistrationNumber ?? "なし（区分記載請求書として発行します）"}
-              </Item>
-              <Item label="登録日">{formatDate(issuer.invoiceRegisteredOn)}</Item>
-            </dl>
-          ) : (
-            <p className="text-[13px] text-muted">
-              事業所がまだ登録されていません。設定 › 事業所 で登録してください
-            </p>
-          )}
-        </section>
-        {issuer ? (
+      <SettingsNavigation>
+        <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
           <section
-            aria-labelledby="artwork"
+            aria-labelledby="issuer"
             className="rounded-card border border-border bg-surface p-4"
           >
-            <h2 id="artwork" className="font-bold">
-              ロゴと電子印鑑
-            </h2>
-            <div className="grid gap-3 lg:grid-cols-2">
-              <InvoiceSealForm initial={issuer.logoImage} logo />
-              <InvoiceSealForm initial={issuer.sealImage} />
+            <div className="mb-3 flex flex-wrap items-baseline gap-x-3">
+              <h2 id="issuer" className="text-[15px] font-extrabold">
+                発行者
+              </h2>
+              <Link
+                href="/settings/company"
+                className="hit-target inline-block text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
+              >
+                設定 › 会社情報 で変更
+              </Link>
             </div>
+            {issuer ? (
+              <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-border pt-3 text-[14px] md:grid-cols-[120px_minmax(0,1fr)]">
+                <Item label="商号">{issuer.name}</Item>
+                <Item label="住所">{issuer.address ?? "—"}</Item>
+                <Item label="建物名・部署名">{issuer.buildingName ?? "—"}</Item>
+                <Item label="代表者">{issuer.representative ?? "—"}</Item>
+                <Item label="登録番号">
+                  {issuer.invoiceRegistrationNumber ?? "なし（区分記載請求書として発行します）"}
+                </Item>
+                <Item label="登録日">{formatDate(issuer.invoiceRegisteredOn)}</Item>
+              </dl>
+            ) : (
+              <p className="text-[13px] text-muted">
+                会社情報がまだ登録されていません。設定 › 会社情報 で登録してください
+              </p>
+            )}
           </section>
-        ) : null}
-        <section
-          aria-labelledby="bank-account"
-          className="rounded-card border border-border bg-surface p-4"
-        >
-          <h2 id="bank-account" className="mb-3 font-bold">
-            振込先
-          </h2>
-          <BankAccountForm
-            key={JSON.stringify(settings.bankAccount)}
-            initial={settings.bankAccount}
+          {issuer ? (
+            <section
+              aria-labelledby="artwork"
+              className="rounded-card border border-border bg-surface p-4"
+            >
+              <h2 id="artwork" className="font-bold">
+                ロゴと電子印鑑
+              </h2>
+              <div className="grid gap-3 lg:grid-cols-2">
+                <InvoiceSealForm initial={issuer.logoImage} logo />
+                <InvoiceSealForm initial={issuer.sealImage} />
+              </div>
+            </section>
+          ) : null}
+          <BillingSettingsForm initial={billing} />
+          <section
+            aria-labelledby="bank-account"
+            className="rounded-card border border-border bg-surface p-4"
+          >
+            <h2 id="bank-account" className="mb-3 font-bold">
+              振込先
+            </h2>
+            <BankAccountForm initial={settings.bankAccount} />
+          </section>
+          <DocumentPresetsForm area="note" presets={presets} />
+          <DocumentPresetsForm area="mail" presets={presets} />
+          <DocumentApprovalSettings
+            selected={approvalTypes}
+            approver={defaultApprover?.name ?? null}
           />
-        </section>
-        <DocumentPresetsForm area="note" presets={presets} />
-        <DocumentPresetsForm area="mail" presets={presets} />
-        <DocumentApprovalSettings
-          selected={approvalTypes}
-          approver={defaultApprover?.name ?? null}
-        />
-      </div>
+        </div>
+      </SettingsNavigation>
     </>
   );
 }

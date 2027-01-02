@@ -1,10 +1,9 @@
 import { SELF_SERVICE_FILE_MAX_BYTES } from "@niho-finance/ledger";
 import { addDays, isCalendarDate } from "@niho-finance/ledger";
-import {
-  emptyYearEndDeclaration,
-  findYearEndTable,
-  type YearEndDependent,
-} from "@niho-finance/payroll";
+import { emptyYearEndDeclaration, findYearEndTable } from "@niho-finance/payroll";
+import { cipherKey, decryptDeclaration } from "./year-end-submission-data";
+import { dependentFromBirthDate } from "./payroll-dependents";
+export { dependentFromBirthDate } from "./payroll-dependents";
 import { z } from "zod";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
@@ -14,32 +13,16 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
 import { queueNotification } from "./notifications";
-import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
+import { loadYearEnd, getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
 import type { YearEndSubmission } from "./prisma";
-import {
-  idField,
-  normalizeUserEmail,
-  requiredDate,
-  requiredText,
-  yearEndDeclarationSchema,
-} from "./schemas";
+import { idField, normalizeUserEmail, requiredDate, requiredText } from "./schemas/fields";
+import { yearEndDeclarationSchema } from "./schemas/payroll";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const yearInput = z.number().int().min(2000).max(2100);
 const stepInput = z.number().int().min(0).max(6);
 const writable = ["requested", "draft", "returned"];
 const reviewable = ["submitted", "accepted", "returned"];
-
-function cipherKey(id: string) {
-  return { field: "year_end_submission" as const, id };
-}
-
-function decryptDeclaration(row: YearEndSubmission) {
-  if (!row.encrypted) return null;
-  return yearEndDeclarationSchema.parse(
-    JSON.parse(personalDataCipher().decrypt(row.encrypted, cipherKey(row.id))),
-  );
-}
 
 function viewSubmission(row: YearEndSubmission) {
   return {
@@ -72,6 +55,7 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
     const last = toDbDate(`${year}-12-31`);
     const employees = await tx.employee.findMany({
       where: {
+        payrollReady: true,
         id: employeeId,
         isActive: true,
         taxColumn: "kou",
@@ -81,9 +65,13 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
       },
       include: { user: { select: { id: true } } },
     });
+    const { rows } = await loadYearEnd(tx, year);
+    const excluded = new Set(
+      rows.filter((row) => row.notAdjustedReason).map((row) => row.employee.id),
+    );
     let count = 0;
     for (const employee of employees) {
-      if (!employee.user) continue;
+      if (!employee.user || excluded.has(employee.id)) continue;
       const key = { year_employeeId: { year, employeeId: employee.id } };
       if (await tx.payrollYearEnd.findUnique({ where: key, select: { id: true } })) continue;
       const previous = await tx.yearEndSubmission.findUnique({ where: key });
@@ -117,29 +105,12 @@ export async function requestYearEndSubmissions(db: Db, input: unknown, { actor 
   });
 }
 
-export function dependentFromBirthDate(year: number, birthDate: string): YearEndDependent {
-  const { birthDates } = findYearEndTable(year);
-  const category =
-    birthDate > birthDates.age16To
-      ? "minor"
-      : birthDate <= birthDates.elderlyTo
-        ? "elderly"
-        : birthDate >= birthDates.specificFrom && birthDate <= birthDates.specificTo
-          ? "specific"
-          : "general";
-  return {
-    category,
-    disability: "none" as const,
-    under23: category === "general" && birthDate >= birthDates.under23From,
-  };
-}
-
 async function prepareDeclaration(db: Db, year: number, employeeId: string) {
   const [current, previous, employee] = await Promise.all([
     getYearEndDeclaration(db, year, employeeId),
     getYearEndDeclaration(db, year - 1, employeeId),
     db.employee.findUniqueOrThrow({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       select: { hiredOn: true, profile: { select: { detailsEncrypted: true } } },
     }),
   ]);
@@ -625,6 +596,7 @@ export async function queueYearEndReminders(db: Db, now: Date) {
     const rows = await tx.yearEndSubmission.findMany({
       where: {
         status: { in: ["requested", "draft", "returned"] },
+        employee: { payrollReady: true },
         reminderAt: null,
         dueDate: { gte: toDbDate(todayInJapan(now)), lte: toDbDate(addDays(todayInJapan(now), 3)) },
       },

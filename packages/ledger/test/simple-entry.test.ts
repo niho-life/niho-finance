@@ -4,6 +4,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
+  buildDetailedSimpleEntry,
   buildSimpleEntry,
   buildVoucherEntry,
   containedTaxAmount,
@@ -672,6 +673,104 @@ describe("buildVoucherEntry", () => {
     });
     const result = validateEntry(unbalanced, validation("exempt", "tax_inclusive"));
     expect(!result.ok && result.errors.map((error) => error.code)).toEqual(["UNBALANCED"]);
+  });
+});
+
+describe("food and drink at 1%", () => {
+  const entryDate: CalendarDate = "2027-04-01";
+  const mixed = (accountingMethod: AccountingMethod) =>
+    buildDetailedSimpleEntry(
+      {
+        type: "expense",
+        entryDate,
+        description: "架空の買い物",
+        counterpart: { kind: "wallet", walletId: "w_card" },
+        accountId: "acc_comm",
+        amount: 1_010n,
+        taxCategoryCode: "purchase_1r",
+        segmentId: "seg_platform",
+        partnerId: null,
+        detailLines: (
+          [
+            [1_080n, "purchase_8r"],
+            [1_100n, "purchase_10"],
+          ] as const
+        ).map(([amount, taxCategoryCode]) => ({
+          accountId: "acc_comm",
+          amount,
+          taxCategoryCode,
+          segmentId: "seg_platform",
+        })),
+      },
+      context(accountingMethod),
+    );
+
+  it("books 1%, 8% and 10% in one entry", () => {
+    const inclusive = mixed("tax_inclusive");
+    expect(inclusive.lines.map((line) => [line.taxCategoryCode, line.taxAmount])).toEqual(
+      expect.arrayContaining([
+        ["purchase_1r", 10n],
+        ["purchase_8r", 80n],
+        ["purchase_10", 100n],
+      ]),
+    );
+    expect(totals(inclusive)).toEqual({ debit: 3_190n, credit: 3_190n });
+
+    const exclusive = mixed("tax_exclusive");
+    expect(totals(exclusive)).toEqual({ debit: 3_190n, credit: 3_190n });
+    expect(
+      exclusive.lines
+        .filter((line) => line.accountId === "acc_comm")
+        .map((line) => [line.taxCategoryCode, line.amount, line.taxAmount]),
+    ).toEqual([
+      ["purchase_1r", 1_000n, 10n],
+      ["purchase_8r", 1_000n, 80n],
+      ["purchase_10", 1_000n, 100n],
+    ]);
+    const inputTax = exclusive.lines.filter((line) => line.accountId === "acc_input_tax");
+    expect(inputTax.reduce((sum, line) => sum + line.amount, 0n)).toBe(190n);
+  });
+
+  it("books an amount whose 1% tax is 0 yen", () => {
+    for (const { consumptionTax, method } of METHODS) {
+      const entry = buildSimpleEntry(
+        expense({ amount: 50n, taxCategoryCode: "purchase_1r", entryDate }),
+        context(method),
+      );
+      expect(entry.lines.find((line) => line.accountId === "acc_comm")).toMatchObject({
+        amount: 50n,
+        taxCategoryCode: "purchase_1r",
+        taxAmount: 0n,
+      });
+      expect(totals(entry)).toEqual({ debit: 50n, credit: 50n });
+      const { fiscalYear, accounts } = validation(consumptionTax, method);
+      expect(
+        validateEntry(entry, {
+          fiscalYear: { ...fiscalYear, startDate: "2027-04-01", endDate: "2028-03-31" },
+          accounts,
+        }).ok,
+      ).toBe(true);
+    }
+  });
+
+  it("credits 70% of the 1% tax without an invoice", () => {
+    expect(
+      splitTaxInclusive(10_100n, "purchase_1r_ni", entryDate, {
+        accountingMethod: "tax_exclusive",
+        taxRules: STANDARD_TAX_RATE_RULES,
+      }),
+    ).toEqual({ amount: 10_030n, taxAmount: 100n, taxLineAmount: 70n });
+  });
+
+  it("stops at 1% before the first day", () => {
+    expect(
+      buildErrors(() =>
+        buildSimpleEntry(
+          expense({ taxCategoryCode: "purchase_1r", entryDate: "2027-03-31" }),
+          context("tax_inclusive"),
+        ),
+      ),
+    ).toMatchObject([{ code: "TAX_RULE_MISSING" }]);
   });
 });
 

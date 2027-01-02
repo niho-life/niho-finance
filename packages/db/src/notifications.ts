@@ -1,5 +1,7 @@
 import type { NotificationKind, NotificationStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
+import { queueChatEvent } from "./chat";
+import { todayInJapan } from "./dates";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -18,7 +20,23 @@ interface NotificationEvent {
 }
 
 export async function queueNotification(db: Db, event: NotificationEvent): Promise<void> {
-  await db.notification.createMany({ data: { id: newId(), ...event }, skipDuplicates: true });
+  const approval = [
+    "approval_requested",
+    "document_approval_requested",
+    "attendance_correction_requested",
+    "leave_request_requested",
+    "preapproval_requested",
+  ].includes(event.kind);
+  await runInTransaction(db, async (tx) => {
+    const id = newId();
+    const created = await tx.notification.createMany({
+      data: { id, ...event },
+      skipDuplicates: true,
+    });
+    if (created.count && approval && !event.eventKey.startsWith("expense_reminder:")) {
+      await queueChatEvent(tx, "approval", id);
+    }
+  });
 }
 
 async function auditDelivery(
@@ -63,6 +81,14 @@ export function claimNotificationDelivery(db: Db, now: Date) {
         reason: "利用者が無効",
       });
     }
+    const today = todayInJapan(now);
+    await tx.$executeRaw`
+      UPDATE notification n SET status='skipped' FROM app_user u
+      WHERE n.recipient_id=u.id AND n.status='pending' AND n.kind='customer_tasks_due'
+      AND (n.event_key < ${"customer_tasks:" + today} OR NOT u.customer_mail
+        OR NOT (u.role='owner' OR (u.role IN ('employee','accountant') AND u.customer_access))
+        OR EXISTS (SELECT 1 FROM employee e WHERE e.id=u.employee_id AND e.left_on < ${today}::date)
+        OR NOT (SELECT customers_enabled FROM company ORDER BY created_at LIMIT 1))`;
     const first = await tx.notification.findFirst({
       where: {
         ...pending,
@@ -104,6 +130,9 @@ export async function finishNotificationDelivery(
     const rows = await tx.notification.findMany({ where });
     const first = rows[0];
     if (!first) return;
+    if (outcome === "retry" || outcome === "uncertain") {
+      await queueChatEvent(tx, "failure", "mail:" + id);
+    }
     const nextAttemptAt = new Date(now.getTime() + RETRY_DELAY);
     if (outcome === "retry") {
       const retry = await tx.notification.updateMany({

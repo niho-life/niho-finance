@@ -1,3 +1,4 @@
+import { actionReturn } from "@/lib/action-center-view";
 import { requirePageRole } from "@/lib/authz";
 import { listWallets, loadBonusDraft, todayInJapan } from "@niho-finance/db";
 import { formatYenInput } from "@niho-finance/ledger";
@@ -24,7 +25,7 @@ export default async function NewBonusRunPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { month } = await searchParams;
   const payMonth =
     typeof month === "string" && isYearMonth(month) ? month : yearMonthOf(todayInJapan());
@@ -39,7 +40,12 @@ export default async function NewBonusRunPage({
         <PayrollHeader
           section="monthly"
           title={title}
-          back={{ href: "/payroll/bonus", label: "賞与" }}
+          back={
+            actionReturn((await searchParams).actionReturn)?.back ?? {
+              href: "/payroll/bonus",
+              label: "賞与",
+            }
+          }
         />
         <EmptyState
           title="賞与を支給する従業員がいません"
@@ -70,7 +76,7 @@ export default async function NewBonusRunPage({
         taxColumn.column === "kou" ? taxColumn.dependents : (taxColumn.secondaryDependents ?? 0),
       ),
       previousMonthSource: previousMonth
-        ? `${previousLabel}の支給から（${formatYenDisplay(previousMonth.pay)} 円・税額 ${formatYenDisplay(previousMonth.incomeTax)} 円）`
+        ? `${previousMonth.prior ? "導入前 · " : ""}${previousLabel}の支給から（${formatYenDisplay(previousMonth.pay)} 円・税額 ${formatYenDisplay(previousMonth.incomeTax)} 円）`
         : `${previousLabel}の支給にこの人はいません`,
     }),
   );
@@ -96,7 +102,12 @@ export default async function NewBonusRunPage({
         section="monthly"
         title={title}
         meta="計算して確定します"
-        back={{ href: "/payroll/bonus", label: "賞与" }}
+        back={
+          actionReturn((await searchParams).actionReturn)?.back ?? {
+            href: "/payroll/bonus",
+            label: "賞与",
+          }
+        }
       />
       <BonusForm
         payMonth={draft.payMonth}

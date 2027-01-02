@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
 
 import type {
@@ -31,11 +33,14 @@ import {
   parseYenInput,
   SIMPLE_DETAIL_LIMIT,
   splitTaxInclusive,
+  taxCategoryCodeOn,
+  prepaidPaymentDetail,
   walletAccountIdsOf,
   type CalendarDate,
   type EntryCounterpart,
   type TaxDirection,
 } from "@niho-finance/ledger";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -53,7 +58,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
 import { DefaultWalletsButton } from "@/components/wallets/default-wallets-button";
 import { Uploader } from "../../documents/_components/uploader";
-import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { formLevelErrors, withoutFieldErrors, type ActionError } from "@/lib/action-types";
 import {
   bookedTaxCategory,
   expenseTaxCategory,
@@ -64,6 +69,7 @@ import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { actionHref } from "@/lib/action-center-view";
 import { defaultExpenseDescription } from "@/lib/expense-account-choices";
 import { accountFromReading, lateReadingPatch, type ReadingField } from "@/lib/late-reading";
+import { useDraftNavigation } from "@/lib/use-draft-navigation";
 import { postSimpleEntryAction } from "../actions";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
 import {
@@ -73,13 +79,15 @@ import {
   saveExpenseWaitAction,
   undoExpenseWaitMatchAction,
 } from "../../expenses/waiting/actions";
+import { ExpenseScheduleFields } from "./expense-schedule-fields";
+import type { ExpenseScheduleInput } from "@niho-finance/db";
 import { defaultSimpleEntryCounterpart } from "./default-counterpart";
 import {
   ExpenseAssetFields,
   type AssetDraft,
   type AssetDecisionKind,
 } from "./expense-asset-fields";
-import { defaultEntryDate } from "./entry-date";
+import { defaultEntryDateWithReason, entryDateHelp } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import {
   accountLabel,
@@ -117,10 +125,13 @@ type Detail = Pick<
 > & {
   key: number;
   deduction: boolean;
+  /** 税区分 is the account's default: the date decides between its 8% and 1% (02 §3). */
+  taxByDefault?: boolean;
+  schedule?: ExpenseScheduleInput | undefined;
 };
 
 function detailValues(row: Detail) {
-  const { key: _key, deduction, ...fields } = row;
+  const { key: _key, deduction, taxByDefault: _taxByDefault, ...fields } = row;
   const amount = parseYenInput(fields.amount);
   return {
     ...fields,
@@ -238,6 +249,10 @@ export interface SimpleEntryInitial {
   /** The reading's candidate: after the partner's, and not counted as chosen. */
   suggestedAccountId?: string;
   taxCategoryCode?: string;
+  /** `taxCategoryCode` is a 定期取引's setting, read on the date of the transaction. */
+  taxByDefault?: boolean;
+  /** 8 or 1 when the document itself says so. */
+  evidenceFoodRate?: number | null;
   /** The unmatched read or saved free-text vendor name; shown as a candidate, never auto-created. */
   partnerNameCandidate?: string;
   registrationNumberPresent?: boolean;
@@ -245,7 +260,9 @@ export interface SimpleEntryInitial {
   documentId?: string;
   documentName?: string;
   memoTagIds?: string[];
+  schedule?: ExpenseScheduleInput | undefined;
   detailLines?: {
+    schedule?: ExpenseScheduleInput | undefined;
     accountId: string;
     amount: string;
     taxCategoryCode: string;
@@ -263,6 +280,7 @@ export type GuidedExpensePayment = {
 };
 
 export function SimpleEntryForm({
+  deal,
   type,
   options,
   candidates,
@@ -273,6 +291,7 @@ export function SimpleEntryForm({
   waitResolution,
   returnNext,
   completedHref,
+  initialTiming = "settled",
   evidenceChoices = [],
   onEvidenceChange,
   assetLimits = [],
@@ -280,6 +299,7 @@ export function SimpleEntryForm({
   lateEvidence,
   nextHref,
 }: {
+  deal?: DocumentDeal | null;
   type: FlowType;
   options: EntryFormOptions;
   /** The recent accounts and partners, and each partner's last 収入 / 支出 (11 §4.7). */
@@ -298,6 +318,7 @@ export function SimpleEntryForm({
   waitResolution?: Pick<ExpenseWaitDraft, "id" | "documentId" | "updatedAt">;
   returnNext?: string;
   completedHref?: string;
+  initialTiming?: "settled" | "later";
   evidenceChoices?: readonly ExpenseFormOptions["inboxDocuments"][number][];
   onEvidenceChange?: (evidence: ExpenseEvidenceSelection | null) => void;
   assetLimits?: Readonly<Awaited<ReturnType<typeof loadExpenseAssetLimits>>>;
@@ -307,6 +328,7 @@ export function SimpleEntryForm({
   /** 続けて記録: the next document, opened once this one is recorded. */
   nextHref?: string | undefined;
 }) {
+  const [dealId, setDealId] = useState("");
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -374,7 +396,10 @@ export function SimpleEntryForm({
       resumed: Boolean(waitResolution),
       source: taxSource,
       defaults: tax,
+      defaultsOrigin: !exempt && tax === last?.taxCategoryCode ? last?.entryDate : undefined,
       fallback: text.defaultTax,
+      date: draft.entryDate,
+      accountCode: account?.code,
     });
     return {
       ...draft,
@@ -393,11 +418,13 @@ export function SimpleEntryForm({
     type === "expense" && Boolean(linkDocument ?? initial?.documentId) && !waitResolution;
   const initialTaxSource: TaxSource = {
     own: openedFromDocument ? undefined : initial?.taxCategoryCode,
+    ownByDefault: initial?.taxByDefault,
     evidence:
       type === "expense"
         ? {
             registrationNumberPresent: initial?.registrationNumberPresent,
             proposal: openedFromDocument ? initial?.taxCategoryCode : null,
+            foodRate: initial?.evidenceFoodRate,
           }
         : undefined,
   };
@@ -423,10 +450,11 @@ export function SimpleEntryForm({
     taxSource.current = next;
     setTaxEvidence(next.evidence);
   }
+  const initialDate = defaultEntryDateWithReason(today, options.fiscalYears);
   const [draft, setDraft] = useState<Draft>(() =>
     withDefaults(
       {
-        entryDate: initial?.entryDate ?? defaultEntryDate(today, options.fiscalYears),
+        entryDate: initial?.entryDate ?? initialDate.date,
         externalNumber: "",
         duplicateReason: "",
         description: initial?.description ?? "",
@@ -446,10 +474,11 @@ export function SimpleEntryForm({
     ),
   );
   const [timing, setTiming] = useState<"settled" | "later">(
-    guidedPayment?.kind === "unpaid" ? "later" : "settled",
+    guidedPayment?.kind === "unpaid" ? "later" : initialTiming,
   );
   const later = timing === "later";
   const [dueDate, setDueDate] = useState("");
+  const [schedule, setSchedule] = useState<ExpenseScheduleInput | undefined>(initial?.schedule);
   const [assetDraft, setAssetDraft] = useState<AssetDraft>(() => {
     const decision = initialAssetDecision;
     if (!decision) return {};
@@ -479,6 +508,7 @@ export function SimpleEntryForm({
       return {
         key,
         deduction,
+        schedule: line.schedule,
         accountId: line.accountId,
         amount: amount === null ? line.amount : (deduction ? -amount : amount).toString(),
         taxCategoryCode: line.taxCategoryCode,
@@ -491,6 +521,7 @@ export function SimpleEntryForm({
 
   function addDetail(deduction: boolean) {
     const key = nextDetail.current++;
+    setDirty(true);
     setDetails((rows) => [
       ...rows,
       {
@@ -506,22 +537,33 @@ export function SimpleEntryForm({
   }
 
   function changeDetail(key: number, patch: Partial<Detail>) {
+    const index = details.findIndex((row) => row.key === key);
+    setDirty(true);
     setDetails((rows) => rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+    settle(Object.keys(patch).map((field) => `detailLines.${index}.${field}`));
   }
 
   const year = fiscalYearOn(draft.entryDate, options.fiscalYears);
   /** `details` keeps what was chosen; these are shown, previewed and registered. */
-  const bookedDetails = details.map((row) =>
-    row.deduction
-      ? row
-      : {
-          ...row,
-          taxCategoryCode: bookedTaxCategory(row.taxCategoryCode, {
+  const bookedDetails = details.map((row) => {
+    const taxCategoryCode = row.taxByDefault
+      ? taxCategoryCodeOn(row.taxCategoryCode, {
+          date: draft.entryDate,
+          origin: "default",
+          accountCode: lookups.accounts.get(row.accountId)?.code,
+          evidenceRate: taxEvidence?.foodRate,
+        })
+      : row.taxCategoryCode;
+    return {
+      ...row,
+      taxCategoryCode: row.deduction
+        ? taxCategoryCode
+        : bookedTaxCategory(taxCategoryCode, {
             exempt: year?.consumptionTax === "exempt",
             evidence: taxEvidence,
           }),
-        },
-  );
+    };
+  });
 
   /** The date's problem is told once the date is changed (11 §4: none on opening). */
   const [dateChanged, setDateChanged] = useState(false);
@@ -547,6 +589,13 @@ export function SimpleEntryForm({
   const [flowMessage, setFlowMessage] = useState<string | null>(null);
   const guidedExpense = Boolean(guidedPayment && type === "expense");
   const [detailsOpen, setDetailsOpen] = useState(!guidedPayment);
+  const [dirty, setDirty] = useState(false);
+  const navigation = useDraftNavigation(dirty);
+
+  /** Takes the errors of the corrected fields away. */
+  function settle(fields: readonly string[]) {
+    setError((current) => withoutFieldErrors(current, fields));
+  }
 
   /** Shows the errors of a save; 詳細 opens when one of them is inside it. */
   function showError(result: ActionError) {
@@ -579,9 +628,15 @@ export function SimpleEntryForm({
     by?: keyof Edited,
     stale?: string,
     keepDescription = false,
+    automatic = false,
   ) {
-    if (patch.accountId !== undefined && patch.accountId !== draft.accountId) setAssetDraft({});
+    if (!automatic) setDirty(true);
+    if (patch.accountId !== undefined && patch.accountId !== draft.accountId) {
+      setAssetDraft({});
+      setSchedule(undefined);
+    }
 
+    settle(Object.keys(patch));
     const nextEdited = by ? { ...edited.current, [by]: true } : edited.current;
     edited.current = nextEdited;
     if (by === "accountId") setAccountByHand(true);
@@ -646,6 +701,7 @@ export function SimpleEntryForm({
       undefined,
       changeSuggestion(evidence.suggestedAccountId ?? undefined),
       touched.current.has("description"),
+      true,
     );
     if (patch.entryDate) setDateChanged(true);
   });
@@ -657,6 +713,7 @@ export function SimpleEntryForm({
   }, [lateEvidence]);
 
   async function selectEvidence(documentId: string) {
+    setDirty(true);
     if (!documentId) {
       setPendingLink(null);
       onEvidenceChange?.(null);
@@ -705,6 +762,7 @@ export function SimpleEntryForm({
     const form = {
       type: "expense",
       ...draft,
+      schedule,
       counterpart: `wallet:${guidedPayment.walletId}`,
       timing: "settled",
       dueDate: "",
@@ -723,6 +781,7 @@ export function SimpleEntryForm({
       showError(saved);
       return null;
     }
+    setDirty(false);
     const loaded = await loadExpenseWaitCandidatesAction(saved.data.id);
     if (!loaded.ok || !loaded.data) {
       setFlowMessage(loaded.ok ? "待機中に保存しました" : loaded.error);
@@ -739,13 +798,10 @@ export function SimpleEntryForm({
     startTransition(async () => {
       const loaded = await persistWaitingExpense();
       if (!loaded) return;
-      setFlowMessage(
-        loaded.candidates.length
-          ? "照合できる明細があります"
-          : "仕訳はまだ作成せず、明細を待機中にしました",
-      );
-      if (!loaded.candidates.length)
+      if (!loaded.candidates.length) {
+        toast("明細待ちとして保存しました");
         router.push(nextHref ?? completedHref ?? "/actions?category=waiting");
+      } else setFlowMessage("照合できる明細があります");
     });
   }
 
@@ -810,6 +866,7 @@ export function SimpleEntryForm({
     }
   }
   const assetReview =
+    !schedule &&
     entryAccount &&
     assetCost !== null &&
     assetAccounts.length > 0 &&
@@ -856,7 +913,7 @@ export function SimpleEntryForm({
         ? "special"
         : "life";
   const assetFields = { accountId: assetAccount?.id ?? "", name: assetName, inServiceDate };
-  // 明細を待つ saves without one; a 収益・費用 line cannot be posted without (02 §1).
+  // 明細待ち saves without one; a 収益・費用 line cannot be posted without (02 §1).
   const bookedAccount = assetReview && assetKind !== "keep" ? assetAccount : entryAccount;
   const segmentRequired =
     guidedPayment?.kind !== "company" &&
@@ -878,7 +935,8 @@ export function SimpleEntryForm({
   // The same split the ledger makes (`splitTaxInclusive`): in tax-exclusive years the 仮受・仮払
   // line, which for a purchase without a qualified invoice is only the creditable share (経過措置).
   const taxNote = (() => {
-    if (year?.consumptionTax === "exempt") return null;
+    if (year?.consumptionTax === "exempt" || (schedule && schedule.taxTiming !== "at_payment"))
+      return null;
     const amount = parseYenInput(draft.amount);
     if (amount === null || amount <= 0n || !isCalendarDate(draft.entryDate)) return null;
     let split: ReturnType<typeof splitTaxInclusive>;
@@ -925,27 +983,37 @@ export function SimpleEntryForm({
         : { kind: "account", accountId: counterpartId };
     if (!later && !counterpart) return null;
     try {
+      const context = {
+        accountingMethod: year.accountingMethod,
+        accounts: new Map(options.accounts.map((account) => [account.id, account])),
+        wallets: new Map(options.wallets.map((wallet) => [wallet.id, wallet])),
+        corporateSegmentId:
+          options.segments.find((segment) => segment.code === CORPORATE_SEGMENT_CODE)?.id ?? null,
+        taxRules: options.taxRules,
+      };
+      const payment = prepaidPaymentDetail(
+        { ...draft, amount, schedule },
+        draft.entryDate,
+        context,
+      );
       const journal = buildDetailedSimpleEntry(
         {
-          ...draft,
+          ...payment,
           accountId:
-            assetReview && assetKind !== "keep" && assetAccount ? assetAccount.id : draft.accountId,
+            assetReview && assetKind !== "keep" && assetAccount
+              ? assetAccount.id
+              : payment.accountId,
           type,
           entryDate: draft.entryDate,
           amount,
           counterpart: later ? null : counterpart,
           segmentId: commonSegment ?? (draft.segmentId || null),
           partnerId: draft.partnerId || null,
-          detailLines: parsed,
+          detailLines: parsed.map((line) =>
+            prepaidPaymentDetail(line, draft.entryDate as CalendarDate, context),
+          ),
         },
-        {
-          accountingMethod: year.accountingMethod,
-          accounts: new Map(options.accounts.map((account) => [account.id, account])),
-          wallets: new Map(options.wallets.map((wallet) => [wallet.id, wallet])),
-          corporateSegmentId:
-            options.segments.find((segment) => segment.code === CORPORATE_SEGMENT_CODE)?.id ?? null,
-          taxRules: options.taxRules,
-        },
+        context,
       );
       return { lines: journal.lines };
     } catch (problem) {
@@ -984,6 +1052,7 @@ export function SimpleEntryForm({
     const values = {
       type,
       ...draft,
+      schedule,
       timing,
       dueDate: later ? dueDate : "",
       detailLines: bookedDetails.map(detailValues),
@@ -1000,11 +1069,13 @@ export function SimpleEntryForm({
             documentId: pendingLink?.id ?? documentId ?? "",
           },
           assetDecision,
+          dealId || undefined,
         );
         if (!result.ok) {
           showError(result);
           return;
         }
+        setDirty(false);
         toast(`${entryNo(result.data.no)} を記録し、会社明細待ちを終了しました`, {
           link: result.data.openTradeId
             ? { href: `/expenses/payables/manual/${result.data.openTradeId}`, label: "支払を開く" }
@@ -1023,12 +1094,18 @@ export function SimpleEntryForm({
       return;
     }
     startTransition(async () => {
-      const result = await postSimpleEntryAction(values, pendingLink?.id, assetDecision);
+      const result = await postSimpleEntryAction(
+        values,
+        pendingLink?.id,
+        assetDecision,
+        dealId || undefined,
+      );
       if (!result.ok) {
         showError(result);
         return;
       }
       setError(null);
+      setDirty(false);
       const no = entryNo(result.data.no);
       const onward = nextHref ?? completedHref;
       if (onward) {
@@ -1055,7 +1132,9 @@ export function SimpleEntryForm({
         onEvidenceChange?.(null);
       }
       if (keepGoing) {
+        setDealId("");
         setDetails([]);
+        setSchedule(undefined);
         setAssetDraft({});
         // The type, the date and the 支払元 / 入金先 stay; the rest starts over (11 §4.5).
         const none: Edited = { accountId: false, segmentId: false };
@@ -1162,6 +1241,11 @@ export function SimpleEntryForm({
         }}
         fiscalYears={options.fiscalYears}
         error={fieldError("entryDate")}
+        help={
+          !dateChanged && !initial?.entryDate && !waitResolution
+            ? entryDateHelp(initialDate, draft.entryDate)
+            : undefined
+        }
         periodHint={Boolean(waitResolution) || dateChanged}
         readOnly={Boolean(waitResolution)}
       />
@@ -1177,7 +1261,10 @@ export function SimpleEntryForm({
             type="date"
             min={draft.entryDate}
             value={dueDate}
-            onChange={(event) => setDueDate(event.currentTarget.value)}
+            onChange={(event) => {
+              setDueDate(event.currentTarget.value);
+              settle(["dueDate"]);
+            }}
           />
         </FormField>
       ) : (
@@ -1370,27 +1457,45 @@ export function SimpleEntryForm({
     </>
   );
 
-  const assetSection =
-    assetReview && isCalendarDate(draft.entryDate) ? (
-      <ExpenseAssetFields
-        draft={assetDraft}
-        update={(patch) => setAssetDraft((current) => ({ ...current, ...patch }))}
-        kind={assetKind}
-        accounts={assetAccounts}
-        accountId={assetFields.accountId}
-        name={assetName}
-        date={draft.entryDate}
-        inServiceDate={inServiceDate}
-        life={life}
-        specialProblem={specialProblem}
-        limit={limit}
-        lump={canLump}
-        supplies={assetSupplies}
-      />
-    ) : null;
+  const assetSection = (
+    <>
+      {type === "expense" && entryAccount?.kind === "expense" && (
+        <ExpenseScheduleFields
+          date={draft.entryDate}
+          tax={draft.taxCategoryCode}
+          value={schedule}
+          onChange={(value) => {
+            setDirty(true);
+            setSchedule(value);
+          }}
+        />
+      )}
+      {assetReview && isCalendarDate(draft.entryDate) ? (
+        <ExpenseAssetFields
+          draft={assetDraft}
+          update={(patch) => {
+            setDirty(true);
+            setAssetDraft((current) => ({ ...current, ...patch }));
+          }}
+          kind={assetKind}
+          accounts={assetAccounts}
+          accountId={assetFields.accountId}
+          name={assetName}
+          date={draft.entryDate}
+          inServiceDate={inServiceDate}
+          life={life}
+          specialProblem={specialProblem}
+          limit={limit}
+          lump={canLump}
+          supplies={assetSupplies}
+        />
+      ) : null}
+    </>
+  );
 
   return (
     <form
+      onChangeCapture={() => setDirty(true)}
       onSubmit={submit}
       onKeyDown={entryFormKeyDown}
       noValidate
@@ -1441,6 +1546,12 @@ export function SimpleEntryForm({
             {amountField}
           </>
         )}
+        <DealField
+          deal={guidedPayment?.kind === "company" ? null : deal}
+          partnerId={draft.partnerId}
+          value={dealId}
+          onChange={setDealId}
+        />
         {descriptionField}
       </div>
       <details
@@ -1525,8 +1636,9 @@ export function SimpleEntryForm({
                       const account = lookups.choices.find((choice) => choice.id === accountId);
                       changeDetail(row.key, {
                         accountId,
+                        schedule: undefined,
                         ...(account?.defaultTaxCategoryCode
-                          ? { taxCategoryCode: account.defaultTaxCategoryCode }
+                          ? { taxCategoryCode: account.defaultTaxCategoryCode, taxByDefault: true }
                           : {}),
                         segmentId: account?.defaultSegmentId ?? row.segmentId,
                       });
@@ -1558,7 +1670,10 @@ export function SimpleEntryForm({
                     id={`${prefix}-tax`}
                     value={row.taxCategoryCode}
                     onChange={(event) =>
-                      changeDetail(row.key, { taxCategoryCode: event.currentTarget.value })
+                      changeDetail(row.key, {
+                        taxCategoryCode: event.currentTarget.value,
+                        taxByDefault: false,
+                      })
                     }
                   >
                     <TaxCategoryOptions
@@ -1602,14 +1717,28 @@ export function SimpleEntryForm({
                   error={problem("memoTagIds")}
                   onChange={(memoTagIds) => changeDetail(row.key, { memoTagIds })}
                 />
+                {type === "expense" &&
+                  !row.deduction &&
+                  options.accounts.find((account) => account.id === row.accountId)?.kind ===
+                    "expense" && (
+                    <div className="min-w-0 md:col-span-2">
+                      <ExpenseScheduleFields
+                        date={draft.entryDate}
+                        tax={row.taxCategoryCode}
+                        value={row.schedule}
+                        onChange={(schedule) => changeDetail(row.key, { schedule })}
+                      />
+                    </div>
+                  )}
                 <div className="flex justify-end md:col-span-2">
                   <Button
                     size="sm"
                     variant="ghost"
                     aria-label={`${row.deduction ? "控除" : "内訳"} ${index + 2} を削除`}
-                    onClick={() =>
-                      setDetails((rows) => rows.filter((item) => item.key !== row.key))
-                    }
+                    onClick={() => {
+                      setDirty(true);
+                      setDetails((rows) => rows.filter((item) => item.key !== row.key));
+                    }}
                   >
                     削除
                   </Button>
@@ -1742,13 +1871,15 @@ export function SimpleEntryForm({
                       {candidate.description}
                     </span>
                     <span className="mt-0.5 block text-[12px] text-muted">
-                      {candidate.txnDate} · {formatYenDisplay(BigInt(candidate.amount))} 円
+                      {candidate.txnDate.replaceAll("-", "/")} ·{" "}
+                      {formatYenDisplay(BigInt(candidate.amount))} 円
                       {candidate.samePartner ? " · 取引先も一致" : ""}
                     </span>
                   </span>
                   <Button
                     size="sm"
                     disabled={pending}
+                    variant={wait.candidates.length === 1 ? "primary" : "secondary"}
                     onClick={() => matchWaitingExpense(candidate.id)}
                   >
                     この明細で記録
@@ -1773,8 +1904,13 @@ export function SimpleEntryForm({
       ) : null}
       {guidedPayment?.kind === "company" ? (
         <div className="flex justify-end border-t border-border pt-4">
-          <Button type="submit" variant="primary" disabled={pending} data-entry-continue="">
-            {pending ? "候補を確認中…" : "候補を確認"}
+          <Button
+            type="submit"
+            variant={wait?.candidates.length ? "secondary" : "primary"}
+            disabled={pending}
+            data-entry-continue=""
+          >
+            {pending ? "保存中…" : wait?.candidates.length ? "候補を更新" : "保存して明細と照合"}
           </Button>
         </div>
       ) : waitResolution ? (
@@ -1807,6 +1943,18 @@ export function SimpleEntryForm({
             : {})}
         />
       )}
+      <ConfirmDialog
+        open={navigation.destination !== null}
+        title="未保存の入力があります"
+        confirmLabel="移動する"
+        onCancel={navigation.cancelNavigation}
+        onConfirm={() => {
+          if (navigation.destination) router.push(navigation.destination);
+          navigation.cancelNavigation();
+        }}
+      >
+        <p>移動すると編集中の内容が失われます。</p>
+      </ConfirmDialog>
     </form>
   );
 }

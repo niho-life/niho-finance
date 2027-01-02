@@ -3,6 +3,8 @@ import {
   loadFixedAssetLedger,
   loadFixedAssetRegister,
   loadHandoverDocuments,
+  exportInvoiceCsv,
+  exportExpenseReportCsv,
   loadNihoAppSalesHandover,
   type HandoverDocumentRecord,
   type PrismaClient,
@@ -30,7 +32,7 @@ import {
   getDocumentStorage,
   StoredFileNotFoundError,
   StoredFileTooLargeError,
-} from "@/lib/storage";
+} from "@niho-finance/storage";
 import { FinancialStatementsPdf } from "../../../../closing/statements/_pdf/documents";
 import { defaultStatementsYear } from "../../../../closing/statements/_lib/query";
 import { monthlyCsvRows, trialBalanceCsvRows } from "../../../../reports/_lib/csv-rows";
@@ -57,9 +59,14 @@ export interface PackageBasis {
 /** `fiscalYearId`, or the default year of 決算書 (17 §2) when it is `null`; `null` without years. */
 export async function loadPackageBasis(
   prisma: PrismaClient,
-  options: { fiscalYearId?: string | null; fiscalYearNo?: number | null; today: CalendarDate },
+  options: {
+    payrollDetail?: boolean;
+    fiscalYearId?: string | null;
+    fiscalYearNo?: number | null;
+    today: CalendarDate;
+  },
 ): Promise<PackageBasis | null> {
-  const source = await loadFinancialStatementsSource(prisma);
+  const source = await loadFinancialStatementsSource(prisma, options);
   const years = [...source.fiscalYears].sort((a, b) => a.no - b.no);
   const named =
     typeof options.fiscalYearId === "string"
@@ -126,6 +133,22 @@ export async function packageBooks(
     fixedAssetRegister: await loadFixedAssetRegister(prisma, basis.year.id),
     screens: screenOutputs(basis, options),
   });
+  const invoices = await exportInvoiceCsv(prisma, { fiscalYearId: basis.year.id });
+  if (invoices.rows)
+    books.entries.push({
+      path: "books/invoice-lines.csv",
+      description: "請求明細",
+      format: HANDOVER_FORMATS.utf8Csv,
+      ...invoices,
+    });
+  const expenses = await exportExpenseReportCsv(prisma, basis.year.id);
+  if (expenses.rows)
+    books.entries.push({
+      path: "books/expense-lines.csv",
+      description: "立替精算明細",
+      format: HANDOVER_FORMATS.utf8Csv,
+      ...expenses,
+    });
   if (basis.nihoAppSales.length) {
     const paths = new Map(
       basis.documents.map(({ archive }) => [archive.id, handoverDocumentPath(archive)]),

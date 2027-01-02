@@ -1,7 +1,7 @@
+import { documentDeal } from "@/lib/document-deals";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   loadPayableFormOptions,
-  todayInJapan,
   type PayableFormDocument,
   type PayableFormOptions,
 } from "@niho-finance/db";
@@ -15,6 +15,7 @@ import { InfoButton } from "@/components/ui/info-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
+import { PayableUploader } from "./payable-uploader";
 import { PayableForm, type PayableFormModel } from "../_components/payable-form";
 
 export const metadata: Metadata = { title: "支払予定を登録" };
@@ -87,16 +88,7 @@ function ChosenDocument({
 /** 候補 (25 §7.1): 要対応の証憑か受領した請求書で、支払の登録がないもの, newest first. */
 function Candidates({ options, backHref }: { options: PayableFormOptions; backHref?: string }) {
   if (options.candidates.length === 0) {
-    return (
-      <EmptyState
-        title="登録できる証憑がありません"
-        action={
-          <ButtonLink href="/documents" size="sm">
-            証憑を開く
-          </ButtonLink>
-        }
-      />
-    );
+    return <EmptyState title="登録できる証憑がありません" />;
   }
   return (
     <section aria-labelledby="payable-candidates">
@@ -114,16 +106,16 @@ function Candidates({ options, backHref }: { options: PayableFormOptions; backHr
               className="flex min-h-12 flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3.5 py-2.5 hover:bg-black/[0.02]"
             >
               <span className="min-w-0 flex-1 font-bold break-words">
-                {candidate.originalName ?? "ファイル名なし"}
-              </span>
-              <span className="num text-[13px] text-muted">
                 {[
-                  candidate.txnDate ? formatDate(candidate.txnDate) : null,
                   candidate.partnerName,
+                  candidate.txnDate ? formatDate(candidate.txnDate) : null,
                   candidate.amount === null ? null : `${formatYenDisplay(candidate.amount)} 円`,
                 ]
                   .filter(Boolean)
                   .join(" · ") || DOCUMENT_KIND_LABELS[candidate.kind]}
+              </span>
+              <span className="text-[13px] text-muted">
+                {candidate.originalName ?? "ファイル名なし"}
               </span>
             </Link>
           </li>
@@ -143,13 +135,19 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
   const origin = actionReturn(query.actionReturn);
   const documentId = param(query.document);
   const prisma = await db();
+  const { segments } = await loadCompanyFeatures();
   const options = await loadPayableFormOptions(prisma, { documentId });
   if (documentId && !options.document) notFound();
   const { document, values } = options;
 
   let body;
   if (!document) {
-    body = <Candidates options={options} backHref={origin?.back.href} />;
+    body = (
+      <>
+        <PayableUploader />
+        <Candidates options={options} backHref={origin?.back.href} />
+      </>
+    );
   } else if (document.problem || !values) {
     body = (
       <>
@@ -171,20 +169,22 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
     const model: PayableFormModel = {
       documentId: document.id,
       documentRegistrationNumber: document.invoiceRegistrationNumber,
+      rates: document.rates,
+      evidenceRate: document.evidenceRate,
       documentNumber: document.evidenceNumber,
       feeSpecialDueHeadcount: options.feeSpecialDueHeadcount,
       feeSpecialDueApproved: options.feeSpecialDueApproved,
       partners: options.partners,
       accounts: options.accounts,
       taxCategories: options.taxCategories,
-      segments: (await loadCompanyFeatures()).segments ? options.segments : [],
+      segments: segments ? options.segments : [],
       wallets: options.wallets.map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) })),
       fiscalYears: options.fiscalYears,
       taxRules: options.taxRules,
       defaults: options.defaults,
       initial: {
         partnerId: values.partnerId ?? "",
-        invoiceDate: values.invoiceDate ?? todayInJapan(),
+        invoiceDate: values.invoiceDate ?? "",
         evidenceDueDate: document.evidenceDueDate,
         amount: formatYenInput(values.amount),
         walletId: values.walletId ?? "",
@@ -193,7 +193,12 @@ export default async function NewPayablePage({ searchParams }: PageProps<"/payab
     body = (
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <ChosenDocument document={document} backHref={origin?.back.href} />
-        <PayableForm key={document.id} model={model} completedHref={origin?.completed} />
+        <PayableForm
+          deal={await documentDeal(prisma, { orders: true })}
+          key={document.id}
+          model={model}
+          completedHref={origin?.completed}
+        />
       </div>
     );
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { withdrawalCancellation } from "@/app/(app)/payables/_components/withdrawal-cancellation";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ export function ManualTradeSettlementForm({
   incoming,
   wallets,
   date,
+  dateHelp,
   earliest,
   amount: initialAmount,
 }: {
@@ -22,6 +24,7 @@ export function ManualTradeSettlementForm({
   incoming: boolean;
   wallets: { id: string; label: string }[];
   date: string;
+  dateHelp?: string;
   earliest: string;
   amount: string;
 }) {
@@ -30,6 +33,7 @@ export function ManualTradeSettlementForm({
   const toast = useToast();
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
+  const [changed, setChanged] = useState(false);
   const label = incoming ? "入金" : "支払";
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -65,9 +69,17 @@ export function ManualTradeSettlementForm({
         label={`${label}日`}
         htmlFor={`${id}-date`}
         error={error?.fieldErrors.paidOn}
+        help={changed ? undefined : dateHelp}
         required
       >
-        <Input id={`${id}-date`} type="date" name="paidOn" defaultValue={date} min={earliest} />
+        <Input
+          id={`${id}-date`}
+          type="date"
+          name="paidOn"
+          onChange={() => setChanged(true)}
+          defaultValue={date}
+          min={earliest}
+        />
       </FormField>
       <FormField
         label={incoming ? "入金先" : "支払元"}
@@ -114,12 +126,15 @@ export function CancelManualTradeButton({
   id,
   kind,
   label,
+  withdrawalPayments,
 }: {
+  withdrawalPayments?: Parameters<typeof withdrawalCancellation>[0];
   id: string;
-  kind: "trade" | "settlement";
+  kind: "trade" | "settlement" | "carried";
   label: string;
 }) {
   const reasonId = useId();
+  const group = withdrawalCancellation(withdrawalPayments);
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -143,7 +158,7 @@ export function CancelManualTradeButton({
       <ConfirmDialog
         open={open}
         title={label}
-        confirmLabel="取り消す"
+        confirmLabel={group?.confirmLabel ?? "取り消す"}
         variant="danger"
         pending={pending}
         error={error}
@@ -161,6 +176,7 @@ export function CancelManualTradeButton({
           })
         }
       >
+        {group?.content}
         <FormField label="理由" htmlFor={reasonId} required>
           <Textarea
             id={reasonId}

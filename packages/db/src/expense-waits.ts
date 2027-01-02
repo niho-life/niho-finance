@@ -1,11 +1,10 @@
+import { requireBookExpenses } from "./book-expenses";
 /** Expenses paid from a company bank/card wallet whose statement has not arrived yet (11 §4.2). */
 import { daysBetween, type CalendarDate } from "@niho-finance/ledger";
 import type { ExpenseWait, Prisma } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate } from "./dates";
 import { lockAvailableEvidence, voidJournalEntryWithOpenDate } from "./entries";
-import { postExpenseWithAssetDecision } from "./fixed-asset-expenses";
-import { voidFixedAsset } from "./fixed-assets";
 import { submitExpenseClaim } from "./expenses";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -13,15 +12,11 @@ import {
   EXPENSE_WAIT_MATCH_DAYS,
   reopenWalletTransaction,
   settleWalletTransactionWithEntry,
-} from "./statements";
-import {
-  expenseClaimSubmitSchema,
-  expenseEntrySchema,
-  expenseAssetDecisionSchema,
-  type ExpenseAssetDecision,
-  type ExpenseClaimSubmitInput,
-  type SimpleEntryFormInput,
-} from "./schemas";
+} from "./statement-settlement";
+import { expenseClaimSubmitSchema, type ExpenseClaimSubmitInput } from "./schemas/expenses";
+import { expenseEntrySchema, type SimpleEntryFormInput } from "./schemas/entries";
+import { expenseAssetDecisionSchema, type ExpenseAssetDecision } from "./schemas/assets";
+import { type ExpenseScheduleInput } from "./schemas/schedules";
 import { runInTransaction, type Tx } from "./transaction";
 
 const waitSelect = {
@@ -44,7 +39,16 @@ const waitSelect = {
   createdAt: true,
   updatedAt: true,
   wallet: { select: { name: true } },
-  document: { select: { originalName: true } },
+  document: {
+    select: {
+      originalName: true,
+      cardReceipts: {
+        where: { status: "submitted" },
+        select: { submitter: { select: { name: true } } },
+        take: 1,
+      },
+    },
+  },
 } satisfies Prisma.ExpenseWaitSelect;
 
 type WaitRow = Prisma.ExpenseWaitGetPayload<{ select: typeof waitSelect }>;
@@ -68,6 +72,7 @@ export interface ExpenseWaitListRow {
   description: string;
   documentId: string | null;
   documentName: string | null;
+  submitter?: string;
   candidates: ExpenseWaitCandidate[];
 }
 
@@ -89,7 +94,9 @@ export interface ExpenseWaitDraft {
     partnerId: string;
     memoTagIds: string[];
     assetDecision?: ExpenseAssetDecision;
+    schedule?: ExpenseScheduleInput;
     detailLines: {
+      schedule?: ExpenseScheduleInput;
       accountId: string;
       amount: string;
       taxCategoryCode: string;
@@ -175,7 +182,9 @@ function normalizeExpenseForm(input: unknown, walletId: string, documentId: stri
     dueDate: "",
     documentId: resolvedDocumentId ?? "",
     counterpart: `wallet:${walletId}`,
+    ...(expense.schedule ? { schedule: expense.schedule } : {}),
     detailLines: expense.detailLines.map((line) => ({
+      ...(line.schedule ? { schedule: line.schedule } : {}),
       accountId: line.accountId,
       amount: line.amount.toString(),
       taxCategoryCode: line.taxCategoryCode,
@@ -204,7 +213,7 @@ async function activeWallet(tx: Tx, walletId: string) {
   return wallet;
 }
 
-function candidateMatches(
+export function candidateMatches(
   row: {
     walletId: string;
     spentOn: Date;
@@ -241,6 +250,7 @@ async function candidatesFor(
   through.setUTCDate(through.getUTCDate() + EXPENSE_WAIT_MATCH_DAYS);
   const lines = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       walletId: row.walletId,
       status: "pending",
       amount: -row.amount,
@@ -322,7 +332,7 @@ export async function saveExpenseWait(
             where: {
               OR: [
                 { journalEntry: { status: "posted" } },
-                { walletTransaction: { status: "registered" } },
+                { walletTransaction: { cancelledAt: null, status: "registered" } },
                 { invoice: { isNot: null } },
               ],
             },
@@ -433,6 +443,9 @@ export async function listExpenseWaits(
       description: row.description,
       documentId: row.documentId,
       documentName: row.document?.originalName ?? null,
+      ...(row.document?.cardReceipts[0]
+        ? { submitter: row.document.cardReceipts[0].submitter.name ?? "名前未登録" }
+        : {}),
       candidates: await candidatesFor(db, row),
     })),
   );
@@ -491,7 +504,9 @@ export async function getExpenseWaitDraft(db: Db, id: string): Promise<ExpenseWa
       partnerId: form.partnerId ?? "",
       memoTagIds: [...form.memoTagIds],
       ...(decision ? { assetDecision: decision } : {}),
+      ...(form.schedule ? { schedule: form.schedule } : {}),
       detailLines: form.detailLines.map((line) => ({
+        ...(line.schedule ? { schedule: line.schedule } : {}),
         accountId: line.accountId,
         amount: line.amount.toString(),
         taxCategoryCode: line.taxCategoryCode,
@@ -528,7 +543,7 @@ export async function registerExpenseWaitFromStatement(
     }
     if (wait.status !== "waiting") throw new SettingsError("この経費はすでに処理済みです");
     const line = await tx.walletTransaction.findUnique({
-      where: { id: statementId },
+      where: { cancelledAt: null, id: statementId },
       select: {
         id: true,
         walletId: true,
@@ -546,13 +561,15 @@ export async function registerExpenseWaitFromStatement(
       throw new SettingsError("口座・金額・日付・取引先が一致しません。候補を選び直してください");
     }
     const formData = wait.formData as Prisma.JsonObject;
-    expenseEntrySchema.parse(formData);
+    const form = expenseEntrySchema.parse(formData);
     const assetDecision = expenseAssetDecisionSchema.optional().parse(formData.assetDecision);
     const entryInput = {
       ...formData,
       type: "expense",
       entryDate:
-        assetDecision && assetDecision.kind !== "keep"
+        form.schedule ||
+        form.detailLines.some((line) => line.schedule) ||
+        (assetDecision && assetDecision.kind !== "keep")
           ? fromDbDate(wait.spentOn)
           : fromDbDate(line.txnDate),
       counterpart: `wallet:${wait.walletId}`,
@@ -560,7 +577,7 @@ export async function registerExpenseWaitFromStatement(
       dueDate: "",
       documentId: wait.documentId ?? "",
     } as SimpleEntryFormInput;
-    const posted = await postExpenseWithAssetDecision(
+    const posted = await requireBookExpenses().postExpenseWithAssetDecision(
       tx,
       entryInput,
       formData.assetDecision,
@@ -749,7 +766,12 @@ export async function recordExpenseWait(
           });
         }
       }
-      return postExpenseWithAssetDecision(tx, input, options.assetDecision, options);
+      return requireBookExpenses().postExpenseWithAssetDecision(
+        tx,
+        input,
+        options.assetDecision,
+        options,
+      );
     },
   );
 }
@@ -771,7 +793,9 @@ export async function submitExpenseClaimForWait(
     data.documentId,
     options,
     async (tx, row) => {
-      const { detailLines, memoTagIds } = expenseEntrySchema.parse(row.formData);
+      const { detailLines, memoTagIds, schedule } = expenseEntrySchema.parse(row.formData);
+      if (schedule || detailLines.some((line) => line.schedule))
+        throw new SettingsError("立替精算の前に期間按分を外してください");
       const { entry } = await submitExpenseClaim(tx, input, options, { detailLines, memoTagIds });
       return entry;
     },
@@ -810,7 +834,12 @@ export async function undoExpenseWaitMatch(
         select: { id: true },
       });
       for (const asset of assets)
-        await voidFixedAsset(tx, asset.id, { reason: "登録直後の取消" }, options);
+        await requireBookExpenses().voidFixedAsset(
+          tx,
+          asset.id,
+          { reason: "登録直後の取消" },
+          options,
+        );
     }
     await voidJournalEntryWithOpenDate(
       tx,

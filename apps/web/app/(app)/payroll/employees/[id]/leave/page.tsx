@@ -14,12 +14,12 @@ const columns = { columns: "minmax(0, 1fr) minmax(0, 1.5fr) auto" };
 export default async function EmployeeLeavePage({
   params,
 }: PageProps<"/payroll/employees/[id]/leave">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const { id } = await params;
   const prisma = await db();
   const employee = await prisma.employee.findUnique({
-    where: { id },
+    where: { payrollReady: true, id },
     select: { name: true, kind: true },
   });
   if (!employee) notFound();
@@ -34,7 +34,7 @@ export default async function EmployeeLeavePage({
         section="employees"
         title="休業"
         meta={employee.name}
-        back={{ href: "/payroll/employees", label: "従業員" }}
+        back={{ href: `/payroll/employees/${id}`, label: employee.name }}
         actions={
           absences.length ? (
             <AbsenceEditor employeeId={id} maternityOnly={maternityOnly} />

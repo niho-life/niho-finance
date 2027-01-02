@@ -1,3 +1,4 @@
+// Requires features: books invoicing expenses attendance payroll
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,12 +16,32 @@ const webDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const appDir = path.join(webDir, "app");
 const componentsDir = path.join(webDir, "components");
 
-/** The 管理者-only operations of 23 §1 (締め・事業所・会計期間・証憑の規程・銀行 API の接続・利用者・初期設定). */
+/** The 管理者-only operations of 23 §1 (締め・会社情報・会計期間・証憑の規程・銀行 API の接続・利用者・初期設定). */
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
+  "customers/hours/actions.ts": ["categoryAction"],
+  "customers/actions.ts": [
+    "deleteCustomerAction",
+    "previewEraseAction",
+    "eraseAction",
+    "restoreCustomerAction",
+    "deleteDealAction",
+    "restoreDealAction",
+    "stageSettingsAction",
+  ],
+  "(app)/settings/company/branding-actions.ts": "all",
   "(app)/settings/company/labor-insurance-action.ts": ["saveLaborInsuranceAction"],
+  "(app)/settings/fiscal-years/carried-trades/actions.ts": "all",
+  "(app)/settings/chat/actions.ts": "all",
+  "(app)/settings/features/actions.ts": "all",
+  "(app)/settings/integrations/actions.ts": "all",
+  "(app)/settings/integrations/[id]/webhook-actions.ts": "all",
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
+    "saveExternalTax",
+    "saveLocalTaxAction",
+    "savePreBookTaxAction",
+    "saveOpeningBalanceAction",
     "saveElectronicBooksNoticeAction",
     "updateFiscalYearAction",
     "saveFiscalYearInvoiceRegistrationAction",
@@ -47,6 +68,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
     "chooseBankAccountAction",
     "disconnectBankAction",
   ],
+  "(app)/settings/own/actions.ts": "all",
   "(app)/settings/users/actions.ts": "all",
   "setup/actions.ts": "all",
 };
@@ -58,12 +80,19 @@ const VIEWER_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 
 /** The argument of `authorizeRoute` per route (23 §3.2); `/api/health` and `/api/jobs/*` are not users'. */
 const ROUTE_GUARDS: Readonly<Record<string, string>> = {
+  "customers/export/route.ts": '"owner", { registerFirstOwner: false }',
+  "customers/profit/export/route.ts": '"dealProfit", { registerFirstOwner: false }',
+  "customers/deals/[id]/export/route.ts": '"dealProfit", { registerFirstOwner: false }',
+  "customers/hours/export/route.ts": '"hours", { registerFirstOwner: false }',
   "(app)/payables/transfers/[id]/file/route.ts": '"accountant"',
+  "me/expenses/settlements/[paymentId]/csv/route.ts": '"employee"',
   "me/expenses/settlements/[paymentId]/pdf/route.ts": '"employee"',
   "me/issue-requests/[id]/pdf/route.ts": '"employee"',
   "me/payment-requests/[id]/evidence/route.ts": '"employee"',
+  "me/expenses/readings/route.ts": '"employee", { json: true }',
   "me/expenses/[id]/receipt/[documentId]/route.ts": '"employee"',
   "(app)/settings/partners/csv/route.ts": '"accountant"',
+  "(app)/export/download/route.ts": '"accountant"',
   "(app)/closing/filing-export/route.ts": '"accountant"',
   "(app)/closing/statements/export/route.ts": '"accountant"',
   "(app)/closing/assets/export/route.ts": '"viewer", { registerFirstOwner: false }',
@@ -71,33 +100,36 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/invoices/[id]/pdf/route.ts": '"accountant"',
   "(app)/invoices/preview/pdf/route.ts": '"accountant", { json: true, registerFirstOwner: false }',
   "(app)/invoices/[id]/receipt/pdf/route.ts": '"accountant"',
-  "(app)/payroll/annual/labor/[id]/export/route.ts": '"accountant"',
-  "(app)/payroll/annual/filings/csv/route.ts": '"accountant"',
-  "(app)/payroll/bonus/[id]/payslips/[employeeId]/pdf/route.ts": '"accountant"',
-  "(app)/payroll/employees/onboarding/attachments/[id]/[kind]/route.ts": '"accountant"',
-  "(app)/payroll/employees/onboarding/filings/[employeeId]/[kind]/route.ts": '"accountant"',
+  "(app)/payroll/annual/labor/[id]/export/route.ts": '"payroll"',
+  "(app)/payroll/annual/labor-insurance/export/route.ts": '"payroll"',
+  "(app)/payroll/annual/filings/csv/route.ts": '"payroll"',
+  "(app)/payroll/bonus/[id]/payslips/[employeeId]/pdf/route.ts": '"payroll"',
+  "(app)/payroll/employees/onboarding/attachments/[id]/[kind]/route.ts": '"payroll"',
+  "(app)/payroll/employees/onboarding/filings/[employeeId]/[kind]/route.ts": '"payroll"',
   "(app)/sales/pdf/route.ts": '"accountant"',
   "(app)/sales/receipts/[id]/pdf/route.ts": '"accountant"',
-  "(app)/payroll/runs/[id]/csv/route.ts": '"accountant"',
-  "(app)/payroll/runs/[id]/payslips/[employeeId]/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/[employeeId]/report/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/[employeeId]/slip/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/csv/download/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/fees/csv/download/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/fees/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/summary/pdf/route.ts": '"accountant"',
-  "(app)/payroll/statements/[year]/totals/pdf/route.ts": '"accountant"',
-  "(app)/payroll/year-end/[year]/[employeeId]/files/[id]/route.ts": '"accountant"',
-  "(app)/payroll/year-end/[year]/[employeeId]/ledger/pdf/route.ts": '"accountant"',
+  "(app)/payroll/runs/[id]/csv/route.ts": '"payroll"',
+  "(app)/payroll/runs/[id]/payslips/[employeeId]/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/[employeeId]/report/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/[employeeId]/slip/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/csv/download/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/fees/csv/download/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/fees/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/summary/pdf/route.ts": '"payroll"',
+  "(app)/payroll/statements/[year]/totals/pdf/route.ts": '"payroll"',
+  "(app)/payroll/year-end/[year]/[employeeId]/files/[id]/route.ts": '"payroll"',
+  "(app)/payroll/year-end/[year]/[employeeId]/ledger/pdf/route.ts": '"payroll"',
+  "(app)/leave/export/route.ts": '"accountant", { registerFirstOwner: false }',
+  "(app)/attendance/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "(app)/entries/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "(app)/reports/aging/confirmation/route.ts": '"viewer"',
   "(app)/reports/export/route.ts": '"viewer"',
   "(app)/settings/audit-log/export/route.ts": '"owner", { registerFirstOwner: false }',
   "(app)/settings/export/package/download/route.ts": '"viewer"',
   "(app)/settings/export/download/route.ts": "downloadMinimum(request)",
-  "(app)/payroll/withholding/csv/route.ts": '"accountant"',
-  "(app)/payroll/employees/[id]/retirement/pdf/route.ts": '"accountant"',
-  "(app)/payroll/employees/[id]/terms/[version]/route.ts": '"accountant"',
+  "(app)/payroll/withholding/csv/route.ts": '"payroll"',
+  "(app)/payroll/employees/[id]/retirement/pdf/route.ts": '"payroll"',
+  "(app)/payroll/employees/[id]/terms/[version]/route.ts": '"payroll"',
   "me/payslips/terms/[id]/route.ts": '"employee", { allowPayrollOnly: true }',
   "me/preapprovals/[id]/attachment/route.ts": '"employee"',
   "me/year-end/[year]/files/[id]/route.ts": '"employee"',
@@ -108,6 +140,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/documents/[id]/timestamp/route.ts": '"accountant", { registerFirstOwner: false }',
   "api/documents/[id]/split-preview/route.ts": '"accountant", { registerFirstOwner: false }',
   "api/documents/archive/route.ts": '"accountant", { json: true }',
+  "api/own/[...path]/route.ts": '"signedIn", { json: true, registerFirstOwner: false }',
   "api/comments/route.ts": '"viewer", { json: true }',
   "api/comments/resolve/route.ts": '"accountant", { json: true }',
   "api/documents/[id]/file/route.ts": '"viewer", { registerFirstOwner: false }',
@@ -117,7 +150,8 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/documents/readings/route.ts": '"accountant", { json: true }',
   "api/documents/upload/route.ts": '"accountant", { json: true }',
 };
-const UNGUARDED_ROUTES = /^api\/(health|jobs)\//;
+const UNGUARDED_ROUTES =
+  /^(?:api\/(health|jobs)\/|sign-in\/(?:oidc|callback|handoff)\/route\.ts$|branding\/logo\/route\.ts$|sign-out\/route\.ts$)/;
 const HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 function filesUnder(dir: string): string[] {
@@ -190,6 +224,7 @@ function guardArguments(
 }
 
 const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
+  "me/hours/actions.ts": ["hoursAction", "reloadHoursAction"],
   "me/issue-requests/actions.ts": [
     "createIssueRequestAction",
     "saveIssueRequestAction",
@@ -208,12 +243,17 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "savePaymentRequestAction",
     "decidePaymentRequestAction",
   ],
+  "me/leave/actions.ts": ["previewLeave", "submitLeave", "reviewLeave", "requestCancellation"],
+  "me/attendance/actions.ts": ["punchAction", "requestCorrectionAction", "reviewCorrectionAction"],
   "me/preapprovals/actions.ts": ["savePreapprovalAction", "changePreapprovalAction"],
   "me/payslips/actions.ts": ["setConsentAction"],
   "me/payslips/terms/actions.ts": ["setNoticeConsentAction"],
   "me/expenses/actions.ts": [
     "saveExpenseReportAction",
     "uploadExpenseReceiptAction",
+    "submitCardReceiptAction",
+    "withdrawCardReceiptAction",
+    "discardExpenseReceiptAction",
     "expenseReportAction",
   ],
   "me/profile/actions.ts": [
@@ -262,11 +302,21 @@ describe("Server Actions authorize first (23 §3.1)", () => {
           const expected =
             owners === "all" || owners?.includes(label)
               ? '"owner"'
-              : EMPLOYEE_ACTIONS[name]?.includes(label)
-                ? '"employee"'
-                : VIEWER_ACTIONS[name]?.includes(label)
-                  ? '"viewer"'
-                  : '"accountant"';
+              : name === "customers/hours/actions.ts"
+                ? label === "rateAction" || label === "previewAction" || label === "estimateAction"
+                  ? '"hourRate"'
+                  : '"hours"'
+                : name === "customers/profit/actions.ts"
+                  ? '"dealProfit"'
+                  : name === "customers/actions.ts" || name === "customers/import/actions.ts"
+                    ? '"customers"'
+                    : EMPLOYEE_ACTIONS[name]?.includes(label)
+                      ? '"employee"'
+                      : VIEWER_ACTIONS[name]?.includes(label)
+                        ? '"viewer"'
+                        : name.startsWith("(app)/payroll/")
+                          ? '"payroll"'
+                          : '"accountant"';
           expect(guardArguments(fn, source, "authorizeAction"), label).toBe(expected);
         }
       });
@@ -303,5 +353,64 @@ describe("routes authorize first (23 §3.2)", () => {
         expect(guardArguments(fn, source, "authorizeRoute"), fn.name?.text).toBe(expected);
       }
     });
+  }
+});
+
+describe("payroll pages and inline actions", () => {
+  for (const file of filesUnder(appDir)) {
+    const name = relative(file);
+    const source = parse(file);
+    const payroll = name.startsWith("(app)/payroll/");
+    if (name.startsWith("(app)/attendance/") && name.endsWith("/page.tsx")) {
+      it(name, () => {
+        const page = exportedFunctions(source).find((fn) =>
+          fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword),
+        );
+        expect(page?.body?.statements[0]?.getText(source)).toBe(
+          'await requirePageRole("accountant");',
+        );
+      });
+    }
+    if (name.startsWith("customers/") && name.endsWith("/page.tsx")) {
+      it(name, () => {
+        const page = exportedFunctions(source).find((fn) =>
+          fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword),
+        );
+        const role = name.startsWith("customers/hours/")
+          ? "hours"
+          : name === "customers/stages/page.tsx"
+            ? "owner"
+            : name.startsWith("customers/profit/") || name === "customers/deals/[id]/page.tsx"
+              ? "dealProfit"
+              : "customers";
+        expect(page?.body?.statements[0]?.getText(source)).toBe(
+          'await requirePageRole("' + role + '");',
+        );
+      });
+    }
+    if (payroll && name.endsWith("/page.tsx")) {
+      it(name, () => {
+        const page = exportedFunctions(source).find((fn) =>
+          fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword),
+        );
+        const first = page?.body?.statements[0]?.getText(source);
+        expect(first).toMatch(/^await requirePageRole\("(payroll|owner)"\)/);
+      });
+    }
+    function visit(node: ts.Node) {
+      if (ts.isBlock(node) && node.statements[0]?.getText(source).match(/^["']use server["']/)) {
+        it(`${name} inline action`, () => {
+          const guard = node.statements[1]?.getText(source);
+          expect(guard).toMatch(
+            /^(const (?:denied|actor) = )?await authorize(Action)?\("(viewer|accountant|employee|owner|payroll)"\)/,
+          );
+          if (payroll) expect(guard).toMatch(/"(payroll|owner)"/);
+          if (guard?.includes("authorizeAction"))
+            expect(node.statements[2]?.getText(source)).toMatch(/^if \(denied\) return denied/);
+        });
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
   }
 });

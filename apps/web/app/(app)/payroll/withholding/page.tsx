@@ -80,8 +80,8 @@ function FormTable({
 export default async function WithholdingSlipPage({
   searchParams,
 }: PageProps<"/payroll/withholding">) {
-  await requirePageRole("accountant");
-  await authorize("accountant", { registerFirstOwner: false });
+  await requirePageRole("payroll");
+  await authorize("payroll", { registerFirstOwner: false });
   const query = await searchParams;
   const prisma = await db();
   const recent = await prisma.payrollRun.findFirst({

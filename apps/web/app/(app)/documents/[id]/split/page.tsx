@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { MAX_PREVIEW_PAGES } from "@/lib/documents/split";
-import { getDocumentStorage } from "@/lib/storage";
+import { getDocumentStorage } from "@niho-finance/storage";
 import { SplitEditor } from "./split-editor";
 
 export const metadata: Metadata = { title: "証憑を分ける" };

@@ -12,6 +12,7 @@ import {
 } from "@niho-finance/db";
 import type { Metadata } from "next";
 import Form from "next/form";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
@@ -86,7 +87,12 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
         <details open={Boolean(query)} className="w-full max-w-md text-sm">
           <summary className="cursor-pointer text-muted">取引先を探す</summary>
-          <Form action="/settings/partners" className="mt-2 flex w-full gap-2" role="search">
+          <Form
+            key={query}
+            action="/settings/partners"
+            className="mt-2 flex w-full gap-2"
+            role="search"
+          >
             {showInactive ? <input type="hidden" name="inactive" value="1" /> : null}
             <label className="min-w-0 flex-1">
               <span className="sr-only">取引先を探す</span>
@@ -112,11 +118,18 @@ export default async function PartnersPage({ searchParams }: PageProps<"/setting
         <p className="mb-3 text-[13px] text-muted">
           「{query}」の結果 {partners.filter((partner) => showInactive || partner.isActive).length}{" "}
           件
+          <Link
+            href={showInactive ? "/settings/partners?inactive=1" : "/settings/partners"}
+            className="hit-target ml-3 inline-block font-bold underline underline-offset-4"
+          >
+            検索語を消す
+          </Link>
         </p>
       ) : null}
       <PartnerDuplicates pairs={duplicates} />
       <PartnersTable
         key={query}
+        searching={Boolean(query)}
         partners={partners}
         bankPartners={new Map(banks)}
         opened={selected && directory ? { partner: selected, directory } : null}

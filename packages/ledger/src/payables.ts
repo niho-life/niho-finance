@@ -1,6 +1,26 @@
-import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "./date";
+import { PAYABLE_AUDIT_ACTION_LABELS } from "./payable-audit";
+export * from "./payable-audit";
+import {
+  getTaxCategory,
+  BOOK_ONLY_PURCHASES,
+  BOOK_ONLY_REASONS,
+  bookOnlyPurchase,
+  FOOD_RATE_PERIOD,
+  INVOICE_SYSTEM_START,
+  STANDARD_TAX_RATE_RULES,
+} from "./tax-categories";
+import { resolveTaxRule, type TaxRateRule } from "./tax";
+import { taxCategoryCodeOn } from "./food-tax";
+import {
+  isCalendarDate,
+  addDays,
+  dateParts,
+  displayDate,
+  lastDayOfMonth,
+  type CalendarDate,
+} from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
-import { SUGGESTED_FEE_LIMIT } from "./invoice-math";
+import { SUGGESTED_FEE_LIMIT } from "./simple-entry";
 import { formatYen, type Money } from "./money";
 import {
   INPUT_TAX_ACCOUNT_CODE,
@@ -12,8 +32,7 @@ import {
   type SimpleEntryContext,
   type TaxSplit,
 } from "./simple-entry";
-import { descriptionKey, partnerNameKey } from "./suggest";
-import { getTaxCategory } from "./tax-categories";
+import { descriptionKey, partnerNameKey } from "./description-key";
 import type {
   EntryKind,
   EntryStatus,
@@ -60,24 +79,6 @@ export const PAYABLE_STATE_LABELS: Readonly<Record<PayableState, string>> = {
 export function isOpenPayableState(state: PayableState): boolean {
   return state === "unpaid" || state === "partial";
 }
-
-export const PAYABLE_AUDIT_ACTIONS = [
-  "payable.register",
-  "payable.update",
-  "payable.pay",
-  "payable.cancel_payment",
-  "payable.cancel",
-] as const;
-export type PayableAuditAction = (typeof PAYABLE_AUDIT_ACTIONS)[number];
-
-/** The audit log of a payable (entity `payable`, the document's ID). */
-export const PAYABLE_AUDIT_ACTION_LABELS: Readonly<Record<PayableAuditAction, string>> = {
-  "payable.register": "未払の登録",
-  "payable.update": "期日・支払元の変更",
-  "payable.pay": "支払の登録",
-  "payable.cancel_payment": "支払の取消",
-  "payable.cancel": "登録の取消",
-};
 
 export const PAYABLE_HISTORY_VIAS = ["statement", "entries"] as const;
 /**
@@ -192,19 +193,112 @@ export function payableDueDateProblem(
 // Defaults of the form (25 §4.1)
 // ---------------------------------------------------------------------------
 
-const WITHOUT_INVOICE: Readonly<Record<string, string>> = {
-  purchase_10: "purchase_10_ni",
-  purchase_8r: "purchase_8r_ni",
-};
+const PURCHASE_RATES = [
+  { rate: "10", ordinary: "purchase_10", withoutInvoice: "purchase_10_ni" },
+  { rate: "8", ordinary: "purchase_8r", withoutInvoice: "purchase_8r_ni" },
+  { rate: "1", ordinary: "purchase_1r", withoutInvoice: "purchase_1r_ni" },
+] as const;
+
+/** 課税仕入 of a rate written on a document; `null` for another rate. */
+export function purchaseTaxCategoryOfRate(ratePercent: number | undefined): string | null {
+  return PURCHASE_RATES.find((row) => row.rate === String(ratePercent))?.ordinary ?? null;
+}
 
 /**
  * The tax category of a payable's line: without a qualified invoice (no registration number on the
- * partner or the document) 課税仕入 becomes 「インボイスなし」 (`purchase_10_ni` / `purchase_8r_ni`),
+ * partner or the document) 課税仕入 becomes 「インボイスなし」 (`purchase_10_ni` and so on),
  * so that only the creditable share goes to 仮払消費税 (経過措置, 02 §3). Other categories stay.
  */
 export function payableTaxCategoryCode(taxCategoryCode: string, qualifiedInvoice: boolean): string {
   if (qualifiedInvoice) return taxCategoryCode;
-  return WITHOUT_INVOICE[taxCategoryCode] ?? taxCategoryCode;
+  return (
+    PURCHASE_RATES.find((row) => row.ordinary === taxCategoryCode)?.withoutInvoice ??
+    taxCategoryCode
+  );
+}
+
+/** The rates a claimant can pick, as the field lists them. */
+export const EXPENSE_TAX_RATES = ["10", "8", "1"] as const;
+export type ExpenseTaxRate = (typeof EXPENSE_TAX_RATES)[number] | "none";
+export type ExpenseRegistration = "registered" | "none" | "unknown";
+
+export function expenseTaxRate(code: string): ExpenseTaxRate {
+  const ordinary = bookOnlyPurchase(code)?.ordinaryCode ?? code;
+  return (
+    PURCHASE_RATES.find((row) => row.ordinary === ordinary || row.withoutInvoice === ordinary)
+      ?.rate ?? "none"
+  );
+}
+
+/** The rate an item (経費の種類) gives a line of this date (02 §3). */
+export function expenseTaxRateOn(
+  item: { taxCategoryCode: string; accountCode?: string | null | undefined },
+  date: string,
+): ExpenseTaxRate {
+  return expenseTaxRate(
+    taxCategoryCodeOn(item.taxCategoryCode, {
+      date,
+      origin: "default",
+      accountCode: item.accountCode,
+    }),
+  );
+}
+
+/** Why a line of this date cannot have the rate: 1% starts on 2027-04-01 (02 §3). */
+export function expenseTaxRateProblem(
+  taxRate: ExpenseTaxRate | undefined,
+  date: string,
+): string | null {
+  return taxRate === "1" && date < FOOD_RATE_PERIOD.from
+    ? `税率 1% は利用日が ${displayDate(FOOD_RATE_PERIOD.from)} 以後の経費で選んでください`
+    : null;
+}
+
+/** Whether 登録番号 decides the tax of the line: not for 対象外 or a 帳簿のみ特例 within its limit. */
+export function expenseNeedsRegistration(input: {
+  taxRate: ExpenseTaxRate;
+  exception: string | null | undefined;
+  amount: bigint;
+}): boolean {
+  if (input.taxRate === "none") return false;
+  const reason = BOOK_ONLY_REASONS.find((row) => row.key === input.exception);
+  return !reason || (reason.limit !== null && input.amount >= reason.limit);
+}
+
+export function expenseTaxCategoryCode(
+  base: string,
+  input: {
+    spentOn: string;
+    taxRate?: ExpenseTaxRate;
+    registration?: ExpenseRegistration;
+    bookOnlyReason?: string | null;
+  },
+  rules: readonly TaxRateRule[] = STANDARD_TAX_RATE_RULES,
+): string | null {
+  const { spentOn, taxRate, registration, bookOnlyReason } = input;
+  if (!taxRate && !registration) return base;
+  const rate = taxRate ?? expenseTaxRate(base);
+  const original = expenseTaxRate(base);
+  if (rate === "none" || original === "none") return rate === original ? base : null;
+  const ordinary = PURCHASE_RATES.find((row) => row.rate === rate)?.ordinary;
+  if (!ordinary) return null;
+  const exception =
+    bookOnlyReason === undefined ? bookOnlyPurchase(base)?.reason.key : bookOnlyReason;
+  const qualified =
+    registration === "registered" ||
+    (registration !== "none" && !PURCHASE_RATES.some((row) => row.withoutInvoice === base));
+  const code =
+    exception && spentOn >= INVOICE_SYSTEM_START
+      ? BOOK_ONLY_PURCHASES.find(
+          (row) => row.ordinaryCode === ordinary && row.reason.key === exception,
+        )?.code
+      : payableTaxCategoryCode(ordinary, qualified || spentOn < INVOICE_SYSTEM_START);
+  if (!code || !isCalendarDate(spentOn)) return null;
+  try {
+    return resolveTaxRule(code, spentOn, rules)?.ratePercent === Number(rate) ? code : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -236,6 +330,7 @@ export interface PayableDefaultsPartner {
 
 export interface PayableDefaultsAccount {
   id: string;
+  code: string;
   defaultTaxCategoryCode: string | null;
   defaultSegmentId: string | null;
 }
@@ -250,10 +345,9 @@ export interface PayableDefaults {
 
 /**
  * The first values of the registration (25 §4.1): the partner's account (else 外注費), the partner's
- * tax category (else the account's; never a sales one) moved to 「インボイスなし」 without a
- * registration number, the
- * partner's segment (else the account's, else 共通), the due date of the partner's terms and
- * 「請求書 <取引先>」.
+ * tax category (else the account's; never a sales one) on the invoice date, moved to
+ * 「インボイスなし」 without a registration number, the partner's segment (else the account's, else
+ * 共通), the due date of the partner's terms and 「請求書 <取引先>」.
  */
 export function payableDefaults(input: {
   partner: PayableDefaultsPartner | null;
@@ -263,16 +357,25 @@ export function payableDefaults(input: {
   fallbackSegmentId: string | null;
   /** The document's own registration number (適格請求書 even when the master has none). */
   documentRegistrationNumber: string | null;
+  /** The only rate written on the document, when it has one. */
+  evidenceRate?: number | null;
   invoiceDate: CalendarDate | null;
 }): PayableDefaults {
   const { partner, account } = input;
   const qualified = Boolean(partner?.invoiceRegistrationNumber || input.documentRegistrationNumber);
   // A sales category (a customer's default) is no default for a purchase.
-  const tax =
+  const tax = taxCategoryCodeOn(
     [partner?.defaultTaxCategoryCode, account?.defaultTaxCategoryCode].find(
       (code): code is string =>
         typeof code === "string" && getTaxCategory(code)?.direction !== "sales",
-    ) ?? null;
+    ) ?? null,
+    {
+      date: input.invoiceDate ?? "",
+      origin: "default",
+      accountCode: account?.code,
+      evidenceRate: input.evidenceRate,
+    },
+  );
   return {
     accountId: account?.id ?? null,
     taxCategoryCode: tax === null ? null : payableTaxCategoryCode(tax, qualified),
@@ -347,6 +450,7 @@ function collect<T>(errors: LedgerError[], fn: () => T): T | undefined {
 
 /** A line of 計上: one per expense account and tax category (税込). */
 export interface PayableEntryLineInput {
+  description?: string | null;
   /** An expense or a non-cash asset account. */
   accountId: string;
   /** Tax-inclusive, 1 or more. */
@@ -438,7 +542,7 @@ export function buildPayableEntry(
       taxAmount: split.taxAmount,
       segmentId: line.segmentId,
       partnerId: input.partnerId,
-      description: input.description,
+      description: line.description ?? input.description,
     });
   }
   if (inputTaxAccount) lines.push(plain("debit", inputTaxAccount.id, inputTax));
@@ -494,6 +598,7 @@ export function splitPayablePayment(amount: Money, remaining: Money): PayablePay
 }
 
 export interface PayablePaymentEntryInput {
+  accountId?: string;
   /** 支払日 */
   paidOn: CalendarDate;
   /** The paying wallet (bank, cash, a card …): its account and sub-account are credited. */
@@ -554,7 +659,15 @@ export function buildPayablePaymentEntry(
       field: "walletId",
     });
   }
-  const payable = findByCode(PAYABLE_ACCOUNT_CODE, context, errors);
+  const payable = input.accountId
+    ? context.accounts.get(input.accountId)
+    : findByCode(PAYABLE_ACCOUNT_CODE, context, errors);
+  if (input.accountId && payable?.kind !== "liability")
+    errors.push({
+      code: "UNKNOWN_ACCOUNT",
+      message: "消込の科目を確認してください",
+      field: "accountId",
+    });
   const fee = input.fee > 0n ? input.fee : 0n;
   const feeAccount =
     fee > 0n ? findByCode(PAYABLE_FEE_ACCOUNT_CODE, context, errors, "amount") : null;
@@ -719,3 +832,7 @@ export function statementNamesPartner(
     return key.length >= 3 && texts.some((text) => text.includes(key));
   });
 }
+
+/** The accounts whose lines are the payments (標準の勘定科目). */
+export const FEE_ACCOUNT_CODES = ["5410", "5110"] as const;
+export const PAYABLE_FEE_ACCOUNT_CODES: readonly string[] = [...FEE_ACCOUNT_CODES, "5100"];

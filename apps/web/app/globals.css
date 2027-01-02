@@ -13,6 +13,22 @@
   --surface-2: #f7f7f5;
   /* Chips, tracks and segment tags. */
   --track: #efefed;
+  --hours-0: #e6effb;
+  --hours-ink-0: #234874;
+  --hours-1: #fbeadf;
+  --hours-ink-1: #773919;
+  --hours-2: #e3f3e7;
+  --hours-ink-2: #22563b;
+  --hours-3: #f3e9fc;
+  --hours-ink-3: #603979;
+  --hours-4: #fff1ce;
+  --hours-ink-4: #684b10;
+  --hours-5: #def3f2;
+  --hours-ink-5: #185555;
+  --hours-6: #fae7ed;
+  --hours-ink-6: #7b334a;
+  --hours-7: #e8eafa;
+  --hours-ink-7: #383d79;
   --text: #1f1f1f;
   /* Secondary text: help, counts, dates, column headers, 「必須」, placeholders (about 5.3:1 on white). */
   --muted: #6b6b6b;
@@ -89,6 +105,22 @@
 }
 
 @layer components {
+  /* Extend the hit area without changing the line box or clipping it to the text. */
+  .hit-target,
+  details > summary {
+    position: relative;
+  }
+  .hit-target::after,
+  details > summary::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 100%;
+    min-height: 24px;
+  }
+
   /* Numbers: tabular figures, right-aligned in tables (05-ui-ux §3). */
   .num {
     font-variant-numeric: tabular-nums;
@@ -244,10 +276,10 @@
 
 @layer components {
   /*
-   * A row of 明細 (15 §3): 2 lines under 1024px (選択・日付と摘要（口座）・金額 / チップと操作, the
-   * chips scrolling sideways inside their own line), one line of columns on PC. `.statement-foot`
-   * holds the chips and the buttons together on the narrow layout and dissolves on PC. Rows of the
-   * settled tabs (`is-settled`) have no selection column.
+   * A row of 明細 (15 §3): 2 lines under 1024px (選択・日付と摘要（口座）・金額 / チップと操作; the
+   * chips wrap, and the buttons move under them when the two do not fit), one line of columns on PC.
+   * `.statement-foot` holds the chips and the buttons together on the narrow layout and dissolves
+   * on PC. Rows of the settled tabs (`is-settled`) have no selection column.
    */
   .statement-row {
     display: grid;
@@ -261,12 +293,6 @@
     padding: 10px 12px;
     border-bottom: 1px solid var(--border);
     font-size: 14px;
-  }
-  .statement-row.is-settled {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "desc amount"
-      "foot foot";
   }
   .statement-row:last-child {
     border-bottom: 0;
@@ -298,6 +324,7 @@
   .statement-foot {
     grid-area: foot;
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: 8px;
     min-width: 0;
@@ -317,8 +344,8 @@
     }
     .statement-row.is-settled,
     .statement-head.is-settled {
-      grid-template-columns: 56px minmax(0, 1.2fr) 100px minmax(0, 1.4fr) 40px;
-      grid-template-areas: "date desc amount chips actions";
+      grid-template-columns: 24px 56px minmax(0, 1.2fr) 100px minmax(0, 1.4fr) 40px;
+      grid-template-areas: "sel date desc amount chips actions";
     }
     .statement-head {
       display: grid;

@@ -12,6 +12,8 @@ import {
   ACCRUAL_TYPE_LABELS,
   ACCUMULATED_DEPRECIATION_CODE,
   buildAccrualEntry,
+  buildInventoryEntries,
+  findTemplateAccount,
   buildAccrualReversal,
   buildConsumptionTaxSettlement,
   buildCorporateTaxEntry,
@@ -35,6 +37,7 @@ import {
   OUTPUT_TAX_ACCOUNT_CODE,
   parseYearEndSourceId,
   planDeferredAmortization,
+  planCarriedDeferredAmortization,
   SUPPLIES_ACCOUNT_NAME,
   TAXES_AND_DUES_CODE,
   yearEndSourceId,
@@ -65,26 +68,41 @@ import {
   voidEntryInYearEnd,
   type YearEndAccount,
 } from "./closing";
-import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
+import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { countActionEvidence } from "./documents";
 import { loadConsumptionFiling } from "./consumption-filing";
-import { countPendingWalletTransactions } from "./statements";
+import { countPendingWalletTransactions } from "./statement-pending";
 import { voidJournalEntryWithOpenDate, type EntryRef } from "./entries";
 import { SettingsError } from "./errors";
+import { loadExpenseSchedules } from "./expense-schedules";
 import {
   assetSchedule,
+  schedulable,
+  assertCarriedYearOpen,
+  loadAssetReconciliation,
+  usesAccumulatedAccount,
   loadDepreciationPostings,
   loadScheduleYears,
   type FixedAssetScheduleRow,
 } from "./fixed-assets";
 import { loadStatementsChecklistSteps } from "./financial-statements-query";
-import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { toFiscalYearContext } from "./queries";
+import { loadOpeningBalance } from "./opening-balance";
+import {
+  carriedOpeningYear,
+  postJournalEntriesInTransaction,
+  postJournalEntryInTransaction,
+  type ActorOptions,
+} from "./journal";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import {
   accrualEntrySchema,
+  inventoryEntrySchema,
+  type InventoryEntryInput,
   consumptionTaxSettlementSchema,
   corporateTaxEntrySchema,
   deferredAmortizationSchema,
+  carriedDeferredAssetSchema,
+  type CarriedDeferredAssetInput,
   postDepreciationSchema,
   yearEndCheckSchema,
   yearEndVoidSchema,
@@ -96,7 +114,8 @@ import {
   type YearEndCheckInput,
   type YearEndCheckKey,
   type YearEndVoidInput,
-} from "./schemas";
+} from "./schemas/closing";
+import { readLocalTax, readPreBookTax } from "./settings-read";
 import { runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -116,7 +135,7 @@ async function findYear(db: Db, fiscalYearId: string): Promise<FiscalYear> {
 }
 
 /** Locks the year (and the other given years, ascending `no`) and requires it to be `closing`. */
-async function lockClosingYear(
+export async function lockClosingYear(
   tx: Tx,
   fiscalYearId: string,
   alsoLock: readonly (string | null | undefined)[] = [],
@@ -257,6 +276,7 @@ export async function listWalletBalanceRows(
     const ledgerBalance = debitNormal ? net : -net;
     const statement = await db.walletTransaction.findFirst({
       where: {
+        cancelledAt: null,
         walletId: wallet.id,
         txnDate: { lte: toDbDate(endDate) },
         balanceAfter: { not: null },
@@ -279,6 +299,8 @@ export async function listWalletBalanceRows(
 }
 
 export interface YearEndDepreciationRow {
+  disposalReason: string | null;
+  accumulatedBefore: Money;
   assetId: string;
   name: string;
   accountId: string;
@@ -287,6 +309,8 @@ export interface YearEndDepreciationRow {
   method: DepreciationMethod;
   /** The amount of the year (from what was actually posted before). */
   amount: Money;
+  monthlyPosted: Money;
+  remaining: Money;
   /** The depreciation entries in force of the year. */
   entries: EntryRef[];
   /** 減価償却累計額 (定額・定率, 間接法) or the asset's account (即時・一括, 直接法). */
@@ -294,7 +318,7 @@ export interface YearEndDepreciationRow {
   state: FixedAssetScheduleRow["state"];
 }
 
-async function loadDepreciationRows(db: Db, year: FiscalYear): Promise<YearEndDepreciationRow[]> {
+export async function loadDepreciationRows(db: Db, year: FiscalYear) {
   const assets = await db.fixedAsset.findMany({
     where: { voidedAt: null, acquisitionDate: { lte: year.endDate } },
     include: {
@@ -309,29 +333,22 @@ async function loadDepreciationRows(db: Db, year: FiscalYear): Promise<YearEndDe
     db,
     assets.map((asset) => asset.id),
   );
-  const rows: YearEndDepreciationRow[] = [];
+  const rows: (YearEndDepreciationRow & {
+    period: FixedAssetScheduleRow;
+    inServiceDate: CalendarDate;
+    disposedOn: CalendarDate | null;
+  })[] = [];
   for (const asset of assets) {
     const disposedOn =
       asset.disposedAt && (!asset.disposalEntry || asset.disposalEntry.status === "posted")
         ? fromDbDate(asset.disposedAt)
         : null;
-    const schedule = assetSchedule(
-      {
-        id: asset.id,
-        method: asset.method,
-        cost: asset.cost,
-        acquisitionDate: fromDbDate(asset.acquisitionDate),
-        inServiceDate: fromDbDateOrNull(asset.inServiceDate),
-        usefulLifeYears: asset.usefulLifeYears,
-        disposedOn,
-      },
-      years,
-      postings,
-    );
+    const schedule = assetSchedule(schedulable(asset, disposedOn), years, postings);
     const row = schedule.find((candidate) => candidate.fiscalYearId === year.id);
     if (!row || (row.amount === 0n && row.entries.length === 0)) continue;
-    const indirect = asset.method === "straight_line" || asset.method === "declining_balance";
+    const indirect = usesAccumulatedAccount(asset, asset.account.code);
     rows.push({
+      accumulatedBefore: asset.cost - row.opening,
       assetId: asset.id,
       name: asset.name,
       accountId: asset.accountId,
@@ -339,7 +356,19 @@ async function loadDepreciationRows(db: Db, year: FiscalYear): Promise<YearEndDe
       accountName: asset.account.name,
       method: asset.method,
       amount: row.amount,
-      entries: row.entries,
+      period: row,
+      inServiceDate: fromDbDate(asset.inServiceDate ?? asset.acquisitionDate),
+      disposedOn,
+      disposalReason:
+        disposedOn && disposedOn > row.endDate
+          ? `${asset.name} の除却・売却を先に取り消してください`
+          : null,
+      monthlyPosted: row.entries.reduce(
+        (sum, entry) => (entry.entryDate === row.endDate ? sum : sum + (entry.amount ?? 0n)),
+        0n,
+      ),
+      remaining: row.remaining,
+      entries: row.entries.filter((entry) => entry.entryDate === row.endDate),
       creditAccountCode: indirect ? ACCUMULATED_DEPRECIATION_CODE : asset.account.code,
       state: row.state,
     });
@@ -348,6 +377,7 @@ async function loadDepreciationRows(db: Db, year: FiscalYear): Promise<YearEndDe
 }
 
 export interface YearEndDeferredRow {
+  needsPaidOn: boolean;
   accountId: string;
   accountCode: string;
   accountName: string;
@@ -374,13 +404,64 @@ function isDeferredAmortization(entry: { sourceKind: SourceKind; sourceId: strin
   );
 }
 
+export async function registerCarriedDeferredAsset(
+  db: Db,
+  input: CarriedDeferredAssetInput,
+  options: ActorOptions,
+) {
+  const data = carriedDeferredAssetSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    await lockFiscalYears(
+      tx,
+      (await tx.fiscalYear.findMany({ select: { id: true } })).map((y) => y.id),
+    );
+    await assertCarriedYearOpen(
+      tx,
+      await carriedOpeningYear(tx),
+      "繰延資産の引き継ぎを登録できません",
+    );
+    const opening = await loadOpeningBalance(tx);
+    const account = opening.accounts.find((a) => a.id === data.accountId);
+    if (!account || !DEFERRED_ASSET_EXPENSE_CODES[account.code])
+      throw new SettingsError("創立費か開業費を選んでください");
+    if (data.paidOn >= opening.startDate)
+      throw new SettingsError("支出した日は最初の期の開始日より前にしてください", {
+        field: "paidOn",
+      });
+    const balance = opening.lines
+      .filter((line) => line.accountId === data.accountId)
+      .reduce((sum, line) => sum + (line.side === "debit" ? line.amount : -line.amount), 0n);
+    if (data.amortized > data.cost || data.cost - data.amortized !== balance)
+      throw new SettingsError("元の額から期首までの償却額を引いた額を開始残高と一致させてください");
+    const before = await tx.carriedDeferredAsset.findUnique({
+      where: { accountId: data.accountId },
+    });
+    const values = { ...data, paidOn: toDbDate(data.paidOn) };
+    const after = await tx.carriedDeferredAsset.upsert({
+      where: { accountId: data.accountId },
+      create: values,
+      update: values,
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "carried_deferred_asset.save",
+      entity: "account",
+      entityId: data.accountId,
+      before,
+      after,
+    });
+    return after;
+  });
+}
+
 async function loadDeferredRows(db: Db, year: FiscalYear): Promise<YearEndDeferredRow[]> {
   const codes = Object.keys(DEFERRED_ASSET_EXPENSE_CODES);
   const accounts = await db.account.findMany({
     where: { code: { in: codes } },
-    select: { id: true, code: true, name: true },
+    select: { id: true, code: true, name: true, carriedDeferredAsset: true },
     orderBy: { code: "asc" },
   });
+  const first = await carriedOpeningYear(db);
   const period = toFiscalYearContext(year);
   const rows: YearEndDeferredRow[] = [];
   for (const account of accounts) {
@@ -389,27 +470,74 @@ async function loadDeferredRows(db: Db, year: FiscalYear): Promise<YearEndDeferr
       select: {
         side: true,
         amount: true,
-        journalEntry: { select: { entryDate: true, sourceKind: true, sourceId: true } },
+        journalEntry: {
+          select: {
+            entryDate: true,
+            sourceKind: true,
+            sourceId: true,
+            kind: true,
+            fiscalYearId: true,
+            reversalOf: { select: { kind: true } },
+          },
+        },
       },
     });
+    const isOpening = ({ journalEntry: entry }: (typeof lines)[number]) =>
+      first !== null &&
+      entry.fiscalYearId === first.id &&
+      (entry.kind === "opening" || entry.reversalOf?.kind === "opening");
+    const opening = lines
+      .filter(isOpening)
+      .reduce((sum, line) => sum + (line.side === "debit" ? line.amount : -line.amount), 0n);
+    const stored = account.carriedDeferredAsset;
+    // Corrected since: the opening balance is the book, and the carry has to be entered again.
+    const carry = stored && stored.cost - stored.amortized === opening ? stored : null;
     let cost = 0n;
     let startDate: CalendarDate | null = null;
     let amortizedBefore = 0n;
     let amortizedThisYear = 0n;
+    const history = new Map<CalendarDate, Money>();
+    const spent: { date: CalendarDate; amount: Money }[] = [];
     for (const line of lines) {
       const signed = line.side === "debit" ? line.amount : -line.amount;
       const date = fromDbDate(line.journalEntry.entryDate);
       if (isDeferredAmortization(line.journalEntry)) {
-        if (date < period.startDate) amortizedBefore -= signed;
-        else amortizedThisYear -= signed;
+        if (date < period.startDate) {
+          amortizedBefore -= signed;
+          if (carry) history.set(date, (history.get(date) ?? 0n) - signed);
+        } else amortizedThisYear -= signed;
         continue;
       }
+      if (carry && isOpening(line)) continue;
+      if (carry) spent.push({ date, amount: signed });
       cost += signed;
       if (startDate === null || date < startDate) startDate = date;
     }
-    if (cost <= 0n || startDate === null) continue;
-    const state = { cost, startDate, amortizedBefore };
+    let amounts;
+    if (carry) {
+      const paidOn = fromDbDate(carry.paidOn);
+      const previous = [...history]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([endDate, amount]) => ({ endDate, amount }));
+      amounts = planCarriedDeferredAmortization(
+        { cost: carry.cost, startDate: paidOn, amortizedBefore: carry.amortized },
+        spent,
+        previous,
+        period,
+      );
+      startDate = paidOn;
+      cost += carry.cost;
+      amortizedBefore += carry.amortized;
+    } else {
+      if (cost <= 0n || startDate === null) continue;
+      const state = { cost, startDate, amortizedBefore };
+      amounts = {
+        fiveYears: planDeferredAmortization(state, period, "five_years"),
+        full: planDeferredAmortization(state, period, "full"),
+      };
+    }
     rows.push({
+      needsPaidOn: !carry && opening > 0n,
       accountId: account.id,
       accountCode: account.code,
       accountName: account.name,
@@ -419,8 +547,7 @@ async function loadDeferredRows(db: Db, year: FiscalYear): Promise<YearEndDeferr
       amortizedBefore,
       amortizedThisYear,
       balance: cost - amortizedBefore - amortizedThisYear,
-      fiveYears: planDeferredAmortization(state, period, "five_years"),
-      full: planDeferredAmortization(state, period, "full"),
+      ...amounts,
       posted: await liveEntry(db, year.id, yearEndSourceId("deferred", year.id, account.id)),
     });
   }
@@ -543,8 +670,22 @@ export interface YearEndConsumptionTax {
   /** 申告の国税と地方税の合計。未入力の場合は null。 */
   filingPayable: Money | null;
   /** 申告の納付税額を精算の既定に使う。 */
-  suggestedPayable: Money;
+  suggestedPayable: Money | null;
+  suggestedFrom: "filing" | "balance" | null;
   posted: EntryRef | null;
+}
+
+export function suggestConsumptionTax(
+  method: AccountingMethod,
+  filingPayable: Money | null,
+  balance: Money,
+): Pick<YearEndConsumptionTax, "suggestedPayable" | "suggestedFrom"> {
+  if (filingPayable !== null) return { suggestedPayable: filingPayable, suggestedFrom: "filing" };
+  if (method === "tax_inclusive") return { suggestedPayable: null, suggestedFrom: null };
+  return {
+    suggestedPayable: balance < 0n ? balance : (balance / 100n) * 100n,
+    suggestedFrom: "balance",
+  };
 }
 
 async function loadConsumptionTax(db: Db, year: FiscalYear): Promise<YearEndConsumptionTax> {
@@ -570,7 +711,11 @@ async function loadConsumptionTax(db: Db, year: FiscalYear): Promise<YearEndCons
     outputTaxBalance,
     inputTaxBalance,
     filingPayable,
-    suggestedPayable: filingPayable ?? 0n,
+    ...suggestConsumptionTax(
+      year.accountingMethod,
+      filingPayable,
+      outputTaxBalance - inputTaxBalance,
+    ),
     posted: await liveEntry(db, year.id, sourceId),
   };
 }
@@ -587,6 +732,7 @@ export interface CorporateTaxSummary {
   pretaxIncome: Money;
   /** 繰越欠損金 from the earlier years. */
   lossCarryforward: Money;
+  missingBefore: number | null;
   estimate: CorporateTaxEstimate;
   /** 法人税等 (income_taxes accounts) booked in the year, closing entry excluded. */
   booked: Money;
@@ -609,7 +755,16 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
     where: { companyId: year.companyId, startDate: { lt: year.startDate } },
     orderBy: { startDate: "asc" },
   });
-  const prior = [];
+  const company = await db.company.findUniqueOrThrow({
+    where: { id: year.companyId },
+    select: { preBookTax: true, localTax: true },
+  });
+  const { losses } = readPreBookTax(company.preBookTax);
+  const prior = losses.map((loss) => ({
+    startDate: loss.startDate,
+    endDate: loss.endDate,
+    pretaxIncome: -BigInt(loss.amount),
+  }));
   for (const other of earlier) {
     prior.push({
       startDate: fromDbDate(other.startDate),
@@ -617,11 +772,13 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
       pretaxIncome: await pretaxIncomeOf(db, other.id),
     });
   }
+  const firstNo = earlier[0]?.no ?? year.no;
   const carryforward = lossCarryforward(prior, period.startDate);
   const estimate = estimateCorporateTax({
     period,
     pretaxIncome,
     lossCarryforward: carryforward,
+    local: readLocalTax(company.localTax),
   });
   const confirmation = await db.auditLog.findFirst({
     where: {
@@ -645,6 +802,7 @@ async function corporateTaxSummary(db: Db, year: FiscalYear): Promise<CorporateT
     pretaxIncome,
     reviewedIncome,
     lossCarryforward: carryforward,
+    missingBefore: firstNo > 1 && !losses.length ? firstNo : null,
     estimate,
     booked,
     suggested: suggested > 0n ? suggested : 0n,
@@ -664,6 +822,9 @@ export async function loadCorporateTaxEstimate(
 export type YearEndPurpose =
   | "depreciation"
   | "deferred"
+  | "inventory"
+  | "prepaid"
+  | "prepaid_transfer"
   | "accrual"
   | "accrual_reversal"
   | "consumption_tax"
@@ -673,6 +834,9 @@ export type YearEndPurpose =
 export const YEAR_END_PURPOSE_LABELS: Readonly<Record<YearEndPurpose, string>> = {
   depreciation: "減価償却",
   deferred: "繰延資産の償却",
+  inventory: "棚卸",
+  prepaid: "前払費用",
+  prepaid_transfer: "前払費用振替",
   accrual: "前払・未払",
   accrual_reversal: "振り戻し",
   consumption_tax: "消費税",
@@ -739,6 +903,16 @@ interface YearEndCheckRecord {
 
 export type YearEndChecks = Record<YearEndCheckKey, YearEndCheckRecord | null>;
 
+function storedChecks(checks: YearEndChecks, memo: string | null) {
+  const stored: Record<string, Prisma.InputJsonValue> = {};
+  for (const key of ["balances", "accruals", "corporate_tax"] as const) {
+    const item = checks[key];
+    if (item) stored[key] = { at: item.at, actor: item.actor };
+  }
+  if (memo !== null) stored.inventoryMemo = memo;
+  return stored;
+}
+
 function readChecks(value: Prisma.JsonValue | null): YearEndChecks {
   const result: YearEndChecks = { balances: null, accruals: null, corporate_tax: null };
   if (!value || typeof value !== "object" || Array.isArray(value)) return result;
@@ -756,20 +930,7 @@ function readChecks(value: Prisma.JsonValue | null): YearEndChecks {
 // The checklist (§3)
 // ---------------------------------------------------------------------------
 
-export const YEAR_END_STEP_LABELS = {
-  statements: "未処理の明細",
-  documents: "未紐づけの証憑",
-  balances: "残高の照合",
-  depreciation: "減価償却・繰延資産",
-  accruals: "前払・未払",
-  consumption_tax: "消費税",
-  corporate_tax: "法人税等",
-  closing: "締め",
-  statements_report: "決算書",
-  approval: "計算書類の承認",
-  export: "書き出し",
-} as const;
-export type YearEndStepKey = keyof typeof YEAR_END_STEP_LABELS;
+import { YEAR_END_STEP_LABELS, type YearEndStepKey } from "./year-end-labels";
 
 /** 完了 / 未完了 / 準備中 / 対象外. */
 export type YearEndStepState = "done" | "todo" | "pending" | "na";
@@ -809,9 +970,19 @@ export interface YearEndChecklist {
   canPost: boolean;
   steps: YearEndStep[];
   wallets: YearEndWalletRow[];
+  assetMismatch: boolean;
   depreciation: YearEndDepreciationRow[];
   deferred: YearEndDeferredRow[];
+  inventory: {
+    opening: Money;
+    current: Money;
+    posted: boolean;
+    /** The opening or the balance no longer agrees with what was posted. */
+    changed: boolean;
+    zeroMemo: string | null;
+  } | null;
   accruals: YearEndAccruals;
+  prepaid: Awaited<ReturnType<typeof loadExpenseSchedules>>;
   consumptionTax: YearEndConsumptionTax;
   corporateTax: CorporateTaxSummary;
   closing: {
@@ -857,9 +1028,14 @@ export async function loadYearEndChecklist(
     },
   });
   const wallets = await listWalletBalanceRows(db, period.endDate);
-  const depreciation = await loadDepreciationRows(db, year);
+  const depreciation = (await loadDepreciationRows(db, year)).map(
+    ({ period: _period, inServiceDate: _start, disposedOn: _end, ...row }) => row,
+  );
+  const assetMismatch = (await loadAssetReconciliation(db))?.matched === false;
   const deferred = await loadDeferredRows(db, year);
+  const inventory = await loadInventory(db, year);
   const accruals = await loadAccruals(db, year, next);
+  const prepaid = await loadExpenseSchedules(db, period.endDate);
   const consumptionTax = await loadConsumptionTax(db, year);
   const corporateTax = await corporateTaxSummary(db, year);
   const plRows = await profitAndLossRows(db, year.id, { excludeClosing: true });
@@ -876,11 +1052,11 @@ export async function loadYearEndChecklist(
   const pendingStatements = await countPendingWalletTransactions(db, period.endDate);
   const checks = readChecks(year.yearEndChecks);
 
-  const depreciationTargets = depreciation.filter((row) => row.amount > 0n);
+  const depreciationTargets = depreciation.filter((row) => row.amount > 0n || row.remaining < 0n);
   const deferredTargets = deferred.filter((row) => row.cost - row.amortizedBefore > 0n);
   const targetCount = depreciationTargets.length + deferredTargets.length;
   const postedCount =
-    depreciationTargets.filter((row) => row.entries.length > 0).length +
+    depreciationTargets.filter((row) => row.remaining === 0n).length +
     deferredTargets.filter((row) => row.posted !== null).length;
 
   const steps: YearEndStep[] = [
@@ -929,7 +1105,7 @@ export async function loadYearEndChecklist(
       key: "accruals",
       no: 5,
       label: YEAR_END_STEP_LABELS.accruals,
-      state: checks.accruals ? "done" : "todo",
+      state: checks.accruals && !prepaid?.move && !prepaid?.proposals.length ? "done" : "todo",
       summary: checks.accruals
         ? `確認しました（登録 ${accruals.entries.length} 件）`
         : `登録 ${accruals.entries.length} 件 · 未確認`,
@@ -943,7 +1119,9 @@ export async function loadYearEndChecklist(
         ? "免税の期のため不要"
         : consumptionTax.posted
           ? `精算を計上済み（No. ${consumptionTax.posted.no}）`
-          : `仮受 ${formatYen(consumptionTax.outputTaxBalance)} 円・仮払 ${formatYen(consumptionTax.inputTaxBalance)} 円を精算します`,
+          : consumptionTax.accountingMethod === "tax_inclusive"
+            ? "消費税を精算します"
+            : `仮受 ${formatYen(consumptionTax.outputTaxBalance)} 円・仮払 ${formatYen(consumptionTax.inputTaxBalance)} 円を精算します`,
     },
     {
       key: "corporate_tax",
@@ -999,8 +1177,24 @@ export async function loadYearEndChecklist(
       summary: statementsSteps.export.summary,
     },
   ];
+  if (inventory) {
+    steps.splice(4, 0, {
+      key: "inventory",
+      no: 5,
+      label: YEAR_END_STEP_LABELS.inventory,
+      state: inventory.posted && !inventory.changed ? "done" : "todo",
+      summary: inventory.changed
+        ? "登録した後に商品の残高が変わりました。取り消して登録し直してください"
+        : inventory.posted
+          ? `期末の商品 ${formatYen(inventory.current)} 円`
+          : `期首の商品 ${formatYen(inventory.opening)} 円`,
+    });
+    steps.forEach((step, index) => {
+      step.no = index + 1;
+    });
+  }
   const warnings = steps
-    .filter((step) => step.no >= 4 && step.no <= 7 && step.state === "todo")
+    .filter((step) => step.no >= 4 && step.no <= (inventory ? 8 : 7) && step.state === "todo")
     .map((step) => `${step.label}が未完了です（${step.summary}）`);
 
   return {
@@ -1019,9 +1213,18 @@ export async function loadYearEndChecklist(
     canPost: year.status === "closing",
     steps,
     wallets,
+    assetMismatch,
     depreciation,
     deferred,
+    inventory: inventory && {
+      opening: inventory.opening,
+      current: inventory.current,
+      posted: inventory.posted,
+      changed: inventory.changed,
+      zeroMemo: inventory.zeroMemo,
+    },
     accruals,
+    prepaid,
     consumptionTax,
     corporateTax,
     closing: {
@@ -1045,7 +1248,7 @@ export interface PostedDepreciation {
 }
 
 /**
- * 減価償却の計上 (§4.3): one entry per asset for the year's amount. Without `assetIds`, every asset
+ * 減価償却の計上 (§4.3): one entry per asset for the remaining amount. Without `assetIds`, every asset
  * with an amount and no entry yet; with them, exactly those (an asset already posted is refused).
  */
 export async function postDepreciation(
@@ -1057,11 +1260,7 @@ export async function postDepreciation(
   const data = postDepreciationSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const year = await lockClosingYear(tx, fiscalYearId);
-    if (data.assetIds) {
-      for (const id of data.assetIds) {
-        await tx.$queryRaw`SELECT "id" FROM "fixed_asset" WHERE "id" = ${id} FOR UPDATE`;
-      }
-    }
+    await tx.$queryRaw`SELECT id FROM fixed_asset WHERE voided_at IS NULL AND acquisition_date <= ${year.endDate} ORDER BY id FOR UPDATE`;
     const rows = await loadDepreciationRows(tx, year);
     const wanted = data.assetIds ? new Set(data.assetIds) : null;
     if (wanted) {
@@ -1072,52 +1271,66 @@ export async function postDepreciation(
             field: "assetIds",
           });
         }
-        if (row.entries.length > 0) throw new SettingsError(ALREADY_POSTED, { field: "assetIds" });
+        if (row.remaining === 0n) throw new SettingsError(ALREADY_POSTED, { field: "assetIds" });
       }
     }
-    const targets = rows.filter(
-      (row) => row.amount > 0n && row.entries.length === 0 && (!wanted || wanted.has(row.assetId)),
-    );
-    if (targets.length === 0) return [];
-    const expense = await requireAccountByCode(tx, DEPRECIATION_EXPENSE_CODE);
-    const accumulated = targets.some(
-      (row) => row.creditAccountCode === ACCUMULATED_DEPRECIATION_CODE,
-    )
-      ? await requireAccountByCode(tx, ACCUMULATED_DEPRECIATION_CODE)
-      : null;
-    const endDate = fromDbDate(year.endDate);
-    const posted: PostedDepreciation[] = [];
-    for (const row of targets) {
-      const asset = await tx.fixedAsset.findUniqueOrThrow({
-        where: { id: row.assetId },
-        select: { segmentId: true },
-      });
-      const creditAccountId =
-        row.creditAccountCode === ACCUMULATED_DEPRECIATION_CODE && accumulated
-          ? accumulated.id
-          : row.accountId;
-      const entry = buildDepreciationEntry({
-        date: endDate,
-        assetId: row.assetId,
-        assetName: row.name,
-        amount: row.amount,
-        expenseAccountId: expense.id,
-        creditAccountId,
-        segmentId: asset.segmentId ?? (await segmentFor(tx, expense)),
-      });
-      const stored = await postJournalEntryInTransaction(
-        tx,
-        { ...entry, fiscalYearId: year.id },
-        options,
+    const targets = rows.filter((row) => !wanted || wanted.has(row.assetId));
+    if (targets.some((row) => row.remaining < 0n)) {
+      throw new SettingsError(
+        "月次で登録した額が当期の額を超えています。月次の償却を取り消してください",
       );
-      posted.push({
-        assetId: row.assetId,
-        amount: row.amount,
-        entry: { id: stored.id, no: stored.no, entryDate: stored.entryDate },
-      });
     }
-    return posted;
+    return postAssetDepreciation(
+      tx,
+      year,
+      targets.filter((row) => row.remaining > 0n),
+      options,
+    );
   });
+}
+
+export async function postAssetDepreciation(
+  tx: Tx,
+  year: FiscalYear,
+  targets: YearEndDepreciationRow[],
+  options: ActorOptions,
+  date = fromDbDate(year.endDate),
+) {
+  if (targets.length === 0) return [];
+  const blocked = targets.find((row) => row.remaining > 0n && row.disposalReason);
+  if (blocked?.disposalReason) throw new SettingsError(blocked.disposalReason);
+  const expense = await requireAccountByCode(tx, DEPRECIATION_EXPENSE_CODE);
+  const accumulated = targets.some((row) => row.creditAccountCode === ACCUMULATED_DEPRECIATION_CODE)
+    ? await requireAccountByCode(tx, ACCUMULATED_DEPRECIATION_CODE)
+    : null;
+  const assets = await tx.fixedAsset.findMany({
+    where: { id: { in: targets.map((row) => row.assetId) } },
+    select: { id: true, segmentId: true },
+  });
+  const segments = new Map(assets.map((asset) => [asset.id, asset.segmentId]));
+  const fallback = assets.some((asset) => !asset.segmentId) ? await segmentFor(tx, expense) : null;
+  const entries = targets.map((row) => {
+    const creditAccountId =
+      row.creditAccountCode === ACCUMULATED_DEPRECIATION_CODE && accumulated
+        ? accumulated.id
+        : row.accountId;
+    return buildDepreciationEntry({
+      date,
+      monthly: date !== fromDbDate(year.endDate),
+      assetId: row.assetId,
+      assetName: row.name,
+      amount: row.remaining,
+      expenseAccountId: expense.id,
+      creditAccountId,
+      segmentId: segments.get(row.assetId) ?? fallback!,
+    });
+  });
+  const posted = await postJournalEntriesInTransaction(tx, year, entries, options.actor);
+  return posted.map(({ id, no, entryDate }, index) => ({
+    assetId: targets[index]!.assetId,
+    amount: targets[index]!.remaining,
+    entry: { id, no, entryDate },
+  }));
 }
 
 /** 繰延資産の償却 (§6): 5 年 or 全額 of 創立費 / 開業費, once a year per account. */
@@ -1164,6 +1377,171 @@ export async function postDeferredAmortization(
       options,
     );
     return { id: stored.id, no: stored.no, entryDate: stored.entryDate };
+  });
+}
+
+function zeroInventory(year: FiscalYear) {
+  const checks = year.yearEndChecks;
+  if (!checks || typeof checks !== "object" || Array.isArray(checks)) return null;
+  return typeof checks.inventoryMemo === "string" ? checks.inventoryMemo : null;
+}
+
+export async function loadInventory(db: Db, year: FiscalYear) {
+  const accounts = await db.account.findMany({
+    where: { code: { in: ["1270", "5000", "5010", "5020"] } },
+    select: { code: true, id: true, name: true, group: true, standardChart: true, isActive: true },
+  });
+  // An account of an older book may use the same code: the reports do not read it as 棚卸 either.
+  const relevant = accounts.filter(
+    (account) =>
+      account.standardChart && findTemplateAccount(account.code)?.group === account.group,
+  );
+  const ids = relevant.map((account) => account.id);
+  if (!ids.length) return null;
+  // A corrected 開始残高 leaves the original, its reversal and the new entry: all are the opening.
+  const openingEntry: Prisma.JournalEntryWhereInput = {
+    fiscalYearId: year.id,
+    OR: [{ kind: "opening" }, { reversalOf: { is: { kind: "opening" } } }],
+  };
+  const opening = await netByAccount(db, {
+    accountId: { in: ids },
+    journalEntry: { OR: [{ entryDate: { lt: year.startDate } }, openingEntry] },
+  });
+  const movement = await netByAccount(db, {
+    accountId: { in: ids },
+    journalEntry: {
+      fiscalYearId: year.id,
+      kind: { not: "closing" },
+      NOT: [
+        openingEntry,
+        {
+          sourceKind: "year_end",
+          sourceId: { startsWith: yearEndSourceId("inventory", year.id) + ":" },
+        },
+      ],
+    },
+  });
+  const goodsId = relevant.find((a) => a.code === "1270")?.id ?? "";
+  const start = opening.get(goodsId) ?? 0n;
+  const current = start + (movement.get(goodsId) ?? 0n);
+  const memo = zeroInventory(year);
+  const registered = await db.journalLine.findMany({
+    where: {
+      accountId: goodsId,
+      journalEntry: {
+        fiscalYearId: year.id,
+        sourceId: yearEndSourceId("inventory", year.id),
+        kind: "adjusting",
+        status: "posted",
+      },
+    },
+    select: { side: true, amount: true },
+  });
+  const registeredAs = (side: "debit" | "credit") =>
+    registered.reduce((total, line) => total + (line.side === side ? line.amount : 0n), 0n);
+  const posted = memo !== null || registered.length > 0;
+  // The previous year was reopened and changed, or the goods account was posted to by hand.
+  const changed = posted && (registeredAs("credit") !== start || registeredAs("debit") !== current);
+  if (!posted && ![...opening.values()].some((amount) => amount !== 0n) && !movement.size)
+    return null;
+  return { opening: start, current, posted, changed, zeroMemo: memo, accounts: relevant };
+}
+
+export async function postInventory(
+  db: Db,
+  fiscalYearId: string,
+  input: InventoryEntryInput,
+  options: ActorOptions,
+) {
+  const data = inventoryEntrySchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    const year = await lockClosingYear(tx, fiscalYearId);
+    const inventory = await loadInventory(tx, year);
+    if (!inventory) throw new SettingsError("棚卸の対象となる取引がありません");
+    if (inventory.posted) throw new SettingsError(ALREADY_POSTED);
+    return registerInventory(tx, year, inventory, data, options);
+  });
+}
+
+export async function registerInventory(
+  tx: Tx,
+  year: FiscalYear,
+  inventory: NonNullable<Awaited<ReturnType<typeof loadInventory>>>,
+  data: ReturnType<typeof inventoryEntrySchema.parse>,
+  options: ActorOptions,
+  monthEnd?: CalendarDate,
+) {
+  const difference = inventory.current - inventory.opening;
+  if (!monthEnd && difference !== 0n)
+    throw new SettingsError(
+      `商品の科目に期中の仕訳があります（${formatYen(difference)} 円）。仕入高に振り替えてから登録してください`,
+    );
+  const memo = data.memo ?? "";
+  const accountId = (code: string) => {
+    const account = inventory.accounts.find((a) => a.code === code);
+    if (!account?.isActive)
+      throw new SettingsError(
+        `設定 › 勘定科目 で「${findTemplateAccount(code)?.name}」を確かめてください`,
+      );
+    return account.id;
+  };
+  const entries = buildInventoryEntries({
+    date: monthEnd ?? fromDbDate(year.endDate),
+    monthly: !!monthEnd,
+    fiscalYearId: year.id,
+    segmentId: await corporateSegmentId(tx),
+    goodsId: inventory.opening || data.ending ? accountId("1270") : "",
+    openingAccountId: inventory.opening ? accountId("5010") : "",
+    endingAccountId: data.ending ? accountId("5020") : "",
+    opening: inventory.opening,
+    ending: data.ending,
+    memo,
+  });
+  if (monthEnd && !entries.length) throw new SettingsError("登録するものはありません");
+  const stored = await postJournalEntriesInTransaction(tx, year, entries, options.actor);
+  const posted = stored.map(({ id, no, entryDate }) => ({ id, no, entryDate }));
+  if (monthEnd) return posted;
+  if (!posted.length) await saveZeroInventory(tx, year, memo, options);
+  else {
+    const after = await loadInventory(tx, year);
+    if (after?.current !== data.ending)
+      throw new SettingsError("商品の残高が期末の商品と一致しません");
+  }
+  return posted;
+}
+
+async function saveZeroInventory(
+  tx: Tx,
+  year: FiscalYear,
+  memo: string | null,
+  options: ActorOptions,
+  reason?: string,
+) {
+  const checks = readChecks(year.yearEndChecks);
+  const stored = storedChecks(checks, memo);
+  await tx.fiscalYear.update({ where: { id: year.id }, data: { yearEndChecks: stored } });
+  await appendAuditLog(tx, {
+    actor: options.actor,
+    action: "fiscal_year.check",
+    entity: "fiscal_year",
+    entityId: year.id,
+    before: { inventoryMemo: zeroInventory(year) },
+    after: { inventoryMemo: memo },
+    reason,
+  });
+}
+
+export async function voidZeroInventory(
+  db: Db,
+  fiscalYearId: string,
+  input: YearEndVoidInput,
+  options: ActorOptions,
+) {
+  const data = yearEndVoidSchema.parse(input);
+  return runInTransaction(db, async (tx) => {
+    const year = await lockClosingYear(tx, fiscalYearId);
+    if (zeroInventory(year) === null) throw new SettingsError("棚卸の確認がありません");
+    await saveZeroInventory(tx, year, null, options, data.reason);
   });
 }
 
@@ -1384,6 +1762,23 @@ export async function voidYearEndEntry(
       select: { id: true, kind: true, fiscalYearId: true, sourceKind: true, sourceId: true },
     });
     if (!original) throw new SettingsError("仕訳が見つかりません。画面を読み込み直してください");
+    const isInventory =
+      original.kind === "adjusting" &&
+      original.sourceKind === "year_end" &&
+      parseYearEndSourceId(original.sourceId)?.purpose === "inventory";
+    const inventoryEntries = isInventory
+      ? await tx.journalEntry.findMany({
+          where: {
+            fiscalYearId: original.fiscalYearId,
+            sourceKind: "year_end",
+            sourceId: original.sourceId,
+            kind: "adjusting",
+            status: "posted",
+          },
+          orderBy: { no: "asc" },
+          select: { id: true },
+        })
+      : [];
     const isAccrual =
       original.sourceKind === "year_end" &&
       parseYearEndSourceId(original.sourceId)?.purpose === "accrual";
@@ -1398,7 +1793,9 @@ export async function voidYearEndEntry(
         })
       : null;
     // Entry rows first, then the fiscal years in ascending `no`.
-    await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
+    for (const id of isInventory ? inventoryEntries.map((row) => row.id) : [entryId]) {
+      await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${id} FOR UPDATE`;
+    }
     if (reversalOfAccrual) {
       await tx.$queryRaw`SELECT "id" FROM "journal_entry" WHERE "id" = ${reversalOfAccrual.id} FOR UPDATE`;
     }
@@ -1442,10 +1839,19 @@ export async function voidYearEndEntry(
         },
       };
     }
-    const result =
+    const cancel = (id: string) =>
       year.status === "open"
-        ? await voidJournalEntryWithOpenDate(tx, entryId, { reason: data.reason }, options)
-        : await voidEntryInYearEnd(tx, entryId, { reason: data.reason, actor: options.actor });
+        ? voidJournalEntryWithOpenDate(
+            tx,
+            id,
+            { reason: data.reason },
+            { ...options, owner: "year_end" },
+          )
+        : voidEntryInYearEnd(tx, id, { reason: data.reason, actor: options.actor });
+    for (const item of inventoryEntries) {
+      if (item.id !== entryId) await cancel(item.id);
+    }
+    const result = await cancel(entryId);
     return {
       voided: { id: result.voided.id, no: result.voided.no, entryDate: result.voided.entryDate },
       reversal: {
@@ -1479,6 +1885,11 @@ export async function setYearEndCheck(
     }
     const checks = readChecks(year.yearEndChecks);
     const before = checks[data.key];
+    if (data.checked && data.key === "accruals") {
+      const prepaid = await loadExpenseSchedules(tx, fromDbDate(year.endDate));
+      if (prepaid?.move || prepaid?.proposals.length)
+        throw new SettingsError("前払費用の計上と振替を先に登録してください");
+    }
     if (data.key === "corporate_tax") {
       const summary = await corporateTaxSummary(tx, year);
       if (data.checked && !summary.posted && summary.estimate.total !== 0n) {
@@ -1494,11 +1905,7 @@ export async function setYearEndCheck(
     }
     const after = data.checked ? { at: new Date().toISOString(), actor: options.actor } : null;
     const next: YearEndChecks = { ...checks, [data.key]: after };
-    const stored: Record<string, Prisma.InputJsonObject> = {};
-    for (const key of ["balances", "accruals", "corporate_tax"] as const) {
-      const item = next[key];
-      if (item) stored[key] = { at: item.at, actor: item.actor };
-    }
+    const stored = storedChecks(next, zeroInventory(year));
     await tx.fiscalYear.update({ where: { id: year.id }, data: { yearEndChecks: stored } });
     await appendAuditLog(tx, {
       actor: options.actor,

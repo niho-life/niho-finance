@@ -1,5 +1,8 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
+import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
 
 import type {
@@ -34,7 +37,7 @@ import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { MoneyInput } from "@/components/ui/money-input";
 import { useToast } from "@/components/ui/toast";
-import { formLevelErrors, type ActionError } from "@/lib/action-types";
+import { formLevelErrors, withoutFieldErrors, type ActionError } from "@/lib/action-types";
 import { expenseTaxCategory, selectedEvidenceTax, type TaxSource } from "@/lib/evidence-tax";
 import { entryNo, formatYenDisplay } from "@/lib/format";
 import { accountFromReading, lateReadingPatch, type ReadingField } from "@/lib/late-reading";
@@ -74,6 +77,9 @@ export interface ExpenseClaimInitial {
   accountId?: string;
   suggestedAccountId?: string;
   taxCategoryCode?: string;
+  /** As in `SimpleEntryInitial`. */
+  taxByDefault?: boolean;
+  evidenceFoodRate?: number | null;
   segmentId?: string;
   partnerId?: string;
   partnerNameCandidate?: string;
@@ -132,6 +138,7 @@ function fitsPurchase(code: string | null | undefined): code is string {
  * 提出 posts the accrual on 利用日 and returns to the list.
  */
 export function ExpenseClaimForm({
+  deal,
   claimants,
   defaultClaimantId,
   options,
@@ -148,6 +155,7 @@ export function ExpenseClaimForm({
   lateEvidence,
   nextHref,
 }: {
+  deal?: DocumentDeal | null;
   claimants: readonly ClaimantOption[];
   defaultClaimantId: string;
   options: EntryFormOptions;
@@ -167,6 +175,7 @@ export function ExpenseClaimForm({
   /** 続けて記録: the next document, opened once this one is submitted. */
   nextHref?: string | undefined;
 }) {
+  const [dealId, setDealId] = useState("");
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -214,6 +223,8 @@ export function ExpenseClaimForm({
         source: taxSource,
         defaults: tax,
         fallback: DEFAULT_TAX,
+        date: draft.spentOn,
+        accountCode: account?.code,
       }),
       segmentId: edited.segmentId
         ? draft.segmentId
@@ -229,9 +240,11 @@ export function ExpenseClaimForm({
   const openedFromDocument = Boolean(initial?.documentId) && !waitResolution;
   const initialTaxSource: TaxSource = {
     own: openedFromDocument ? undefined : initial?.taxCategoryCode,
+    ownByDefault: initial?.taxByDefault,
     evidence: {
       registrationNumberPresent: initial?.registrationNumberPresent,
       proposal: openedFromDocument ? initial?.taxCategoryCode : null,
+      foodRate: initial?.evidenceFoodRate,
     },
   };
   const [edited, setEdited] = useState<Edited>(initialEdited);
@@ -301,6 +314,7 @@ export function ExpenseClaimForm({
         ? { ...draft, accountId: "" }
         : draft;
     setDraft(withDefaults({ ...base, ...patch }, nextEdited, nextTaxSource, nextSuggestion));
+    setError((current) => withoutFieldErrors(current, Object.keys(patch)));
   }
 
   /** A change typed or chosen by the person. */
@@ -455,13 +469,14 @@ export function ExpenseClaimForm({
     }
   })();
 
+  const books = useBooks();
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     startTransition(async () => {
       const wait = waitResolution
         ? { id: waitResolution.id, updatedAt: waitResolution.updatedAt }
         : undefined;
-      const result = await submitExpenseClaimAction({ ...draft }, wait);
+      const result = await submitExpenseClaimAction({ ...draft }, wait, dealId || undefined);
       if (!result.ok) {
         setError(result);
         return;
@@ -469,7 +484,10 @@ export function ExpenseClaimForm({
       setError(null);
       const number = entryNo(result.data.entryNo);
       const onward = nextHref ?? completedHref;
-      if (onward) {
+      if (!books) {
+        toast("立替精算を提出しました");
+        router.push(onward ?? "/expenses?queue=claims");
+      } else if (onward) {
         toast(`立替精算を提出しました（仕訳 ${number}）`, {
           link: { href: `/entries/${result.data.entryId}`, label: "仕訳を開く" },
         });
@@ -626,6 +644,7 @@ export function ExpenseClaimForm({
             ))}
           </Select>
         </FormField>
+        <DealField deal={deal} partnerId={draft.partnerId} value={dealId} onChange={setDealId} />
       </div>
 
       {waitResolution &&
@@ -694,6 +713,8 @@ export function ExpenseClaimForm({
                     (category) => category.direction !== "sales",
                   )}
                   first="purchase"
+                  date={draft.spentOn}
+                  selected={draft.taxCategoryCode}
                 />
               </Select>
             </FormField>
@@ -797,16 +818,16 @@ export function ExpenseClaimForm({
         ) : null}
       </section>
 
-      {waitResolution ? null : (
+      {waitResolution || !books ? null : (
         <p className="text-[12px] text-muted">
           役員が自分のお金で支払った経費は{" "}
           {ownerWalletId ? (
-            <Link
+            <BooksLink
               href={`/entries/new?type=expense&counterpart=wallet:${ownerWalletId}`}
               className="font-bold text-text underline underline-offset-4"
             >
               役員立替を支払元にして取引を登録
-            </Link>
+            </BooksLink>
           ) : (
             <Link
               href="/settings/wallets#default-wallets"

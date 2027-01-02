@@ -2,8 +2,9 @@ import { INVOICE_DOC_TYPES } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import type { ActorOptions } from "./journal";
-import { INVOICE_TEXT_MAX, optionalText } from "./schemas";
-import { requireCompanyRow } from "./settings";
+import { INVOICE_TEXT_MAX } from "./schemas/invoicing";
+import { optionalText } from "./schemas/fields";
+import { requireCompanyRow } from "./settings-read";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export const documentPresetTypes = [...INVOICE_DOC_TYPES, "receipt"] as const;

@@ -6,6 +6,9 @@
  */
 import {
   addDays,
+  bookValueFloor,
+  carriedRevisedBase as inferRevisedBase,
+  type DepreciationChoice,
   buildDisposalEntry,
   checkDepreciationChoice,
   DEPRECIATION_EXPENSE_CODE,
@@ -60,8 +63,9 @@ import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { postSimpleEntry, type EntryRef } from "./entries";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { loadCurrentFiscalYear } from "./queries";
+import { carriedOpeningYear, postJournalEntryInTransaction, type ActorOptions } from "./journal";
+import { loadOpeningBalance } from "./opening-balance";
+import { loadCurrentFiscalYear } from "./fiscal-year-read";
 import {
   fixedAssetDisposeSchema,
   fixedAssetRegisterSchema,
@@ -73,8 +77,9 @@ import {
   type FixedAssetUpdateInput,
   type FixedAssetVoidInput,
   type PropertyTaxMunicipalityInput,
-} from "./schemas";
-import { requireCompanyRow } from "./settings";
+} from "./schemas/closing";
+import { listAccounts } from "./settings";
+import { requireCompanyRow } from "./settings-read";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -138,7 +143,7 @@ export interface YearPostings {
   /** Σ(debit − credit) on 減価償却費 over the asset's entries of the year (reversals included). */
   net: Money;
   /** The depreciation entries in force (posted, not voided). */
-  live: EntryRef[];
+  live: (EntryRef & { amount?: Money })[];
 }
 
 /** assetId → fiscalYearId → postings. */
@@ -189,11 +194,16 @@ export async function loadDepreciationPostings(
     const year = byYear.get(entry.fiscalYearId) ?? { net: 0n, live: [] };
     year.net += line.side === "debit" ? line.amount : -line.amount;
     if (
-      entry.kind === "adjusting" &&
+      (entry.kind === "adjusting" || entry.kind === "normal") &&
       entry.status === "posted" &&
       !year.live.some((ref) => ref.id === entry.id)
     ) {
-      year.live.push({ id: entry.id, no: entry.no, entryDate: fromDbDate(entry.entryDate) });
+      year.live.push({
+        id: entry.id,
+        no: entry.no,
+        entryDate: fromDbDate(entry.entryDate),
+        amount: line.amount,
+      });
     }
     byYear.set(entry.fiscalYearId, year);
     result.set(entry.sourceId, byYear);
@@ -209,12 +219,28 @@ export interface FixedAssetScheduleRow extends DepreciationRow {
   fiscalYearNo: number | null;
   fiscalYearStatus: FiscalYearStatus | null;
   /** The depreciation entries in force of the year. */
-  entries: EntryRef[];
+  entries: YearPostings["live"];
+  remaining: Money;
   /** 計上済み / 未計上 / なし (0, or a closed year without an entry) / 予定 (projected). */
   state: ScheduleRowState;
 }
 
-export interface SchedulableAsset {
+interface CarryFields {
+  carriedAccumulated: Money | null;
+  carriedRevisedBase: Money | null;
+  monthsBefore: number | null;
+  annualAmount: Money | null;
+}
+function carryFields(asset: CarryFields): CarryFields {
+  return {
+    carriedAccumulated: asset.carriedAccumulated,
+    carriedRevisedBase: asset.carriedRevisedBase,
+    monthsBefore: asset.monthsBefore,
+    annualAmount: asset.annualAmount,
+  };
+}
+
+export interface SchedulableAsset extends Partial<CarryFields> {
   id: string;
   method: DepreciationMethod;
   cost: Money;
@@ -226,9 +252,7 @@ export interface SchedulableAsset {
 }
 
 /**
- * The schedule of an asset over the fiscal years: the amount of each year from what was actually
- * posted (a closed year without an entry counts as 0; a year in progress without an entry is planned)
- * and, with `project`, 12-month years until the book value reaches its floor.
+ * Partial postings must not reduce the opening value used for the next year's plan.
  */
 export function assetSchedule(
   asset: SchedulableAsset,
@@ -236,13 +260,35 @@ export function assetSchedule(
   postings: DepreciationPostings,
   options: { project?: boolean } = {},
 ): FixedAssetScheduleRow[] {
-  const chain = scheduleChain(years, asset.inServiceDate ?? asset.acquisitionDate);
+  const before =
+    asset.carriedAccumulated === null || asset.carriedAccumulated === undefined
+      ? undefined
+      : years.reduce<ScheduleYear | undefined>(
+          (first, year) => (!first || year.no < first.no ? year : first),
+          undefined,
+        )?.startDate;
+  const carried =
+    asset.carriedAccumulated !== null && asset.carriedAccumulated !== undefined && before
+      ? {
+          before,
+          accumulated: asset.carriedAccumulated,
+          revisedBase: asset.carriedRevisedBase,
+          monthsBefore: asset.monthsBefore ?? undefined,
+        }
+      : undefined;
+  const chain = scheduleChain(
+    years,
+    carried?.before ?? asset.inServiceDate ?? asset.acquisitionDate,
+  );
   if (chain.length === 0) return [];
   const byYear = postings.get(asset.id) ?? new Map<string, YearPostings>();
   const periods: DepreciationPeriodInput[] = chain.map((year) => {
     const posted = byYear.get(year.id);
     const actual =
-      posted && (posted.live.length > 0 || year.status === "closed")
+      posted &&
+      (year.status === "closed" ||
+        posted.live.some((entry) => entry.entryDate === year.endDate) ||
+        (asset.method !== "lump_sum_3y" && asset.disposedOn && asset.disposedOn <= year.endDate))
         ? posted.net
         : year.status === "closed"
           ? 0n
@@ -252,26 +298,34 @@ export function assetSchedule(
   const rows = planDepreciation(
     {
       method: asset.method,
+      annualAmount: asset.annualAmount,
       cost: asset.cost,
       acquisitionDate: asset.inServiceDate ?? asset.acquisitionDate,
       usefulLifeYears: asset.usefulLifeYears,
       disposedOn: asset.disposedOn,
     },
     periods,
-    { project: options.project === true },
+    { project: options.project === true, carried },
   );
   return rows.map((row) => {
     const year = row.projected
       ? undefined
       : chain.find((candidate) => candidate.startDate === row.startDate);
     const entries = year ? (byYear.get(year.id)?.live ?? []) : [];
+    const actual = year ? byYear.get(year.id)?.net : undefined;
+    const posted = row.posted ?? (entries.length ? (actual ?? null) : null);
+    const amount = row.posted ?? row.amount;
+    const remaining = amount - (posted ?? 0n);
     let state: ScheduleRowState;
     if (row.projected) state = "projected";
-    else if (entries.length > 0) state = "posted";
+    else if (entries.length > 0 && remaining === 0n) state = "posted";
     else if (row.amount === 0n || year?.status === "closed") state = "none";
     else state = "unposted";
     return {
       ...row,
+      amount,
+      posted,
+      remaining,
       fiscalYearId: year?.id ?? null,
       fiscalYearNo: year?.no ?? null,
       fiscalYearStatus: year?.status ?? null,
@@ -306,7 +360,7 @@ export const FIXED_ASSET_STATUS_LABELS: Readonly<Record<FixedAssetStatus, string
 };
 
 const assetInclude = {
-  account: { select: { code: true, name: true } },
+  account: { select: { code: true, name: true, standardChart: true } },
   segment: { select: { name: true } },
   acquisitionEntry: { select: { id: true, no: true, entryDate: true, status: true } },
   disposalEntry: {
@@ -335,8 +389,12 @@ function statusOf(asset: AssetWithRelations): FixedAssetStatus {
   return asset.disposalEntry && asset.disposalEntry.lines.length > 0 ? "sold" : "disposed";
 }
 
-function schedulable(asset: AssetWithRelations | FixedAsset, disposedOn: CalendarDate | null) {
+export function schedulable(
+  asset: AssetWithRelations | FixedAsset,
+  disposedOn: CalendarDate | null,
+) {
   return {
+    ...carryFields(asset),
     id: asset.id,
     method: asset.method,
     cost: asset.cost,
@@ -351,7 +409,8 @@ function refOf(row: { id: string; no: number; entryDate: Date }): EntryRef {
   return { id: row.id, no: row.no, entryDate: fromDbDate(row.entryDate) };
 }
 
-export interface FixedAssetListRow {
+export interface FixedAssetListRow extends CarryFields {
+  before: CalendarDate | null;
   id: string;
   name: string;
   accountId: string;
@@ -377,10 +436,11 @@ function bookValueAt(
   rows: readonly DepreciationRow[],
   endDate: CalendarDate | null,
 ): Money {
-  if (endDate === null) return rows.at(-1)?.closing ?? asset.cost;
+  const opening = asset.cost - (asset.carriedAccumulated ?? 0n);
+  if (endDate === null) return rows.at(-1)?.closing ?? opening;
   if (asset.acquisitionDate > endDate) return asset.cost;
   if (asset.method !== "lump_sum_3y" && asset.disposedOn && asset.disposedOn <= endDate) return 0n;
-  let value = asset.cost;
+  let value = opening;
   for (const row of rows) if (row.endDate <= endDate) value = row.closing;
   return value;
 }
@@ -396,6 +456,8 @@ function toListRow(
   const base = schedulable(asset, disposedOn);
   const rows = status === "voided" ? [] : assetSchedule(base, years, postings, { project: true });
   return {
+    ...carryFields(asset),
+    before: asset.carriedAccumulated === null ? null : (rows[0]?.startDate ?? null),
     id: asset.id,
     name: asset.name,
     accountId: asset.accountId,
@@ -412,6 +474,68 @@ function toListRow(
     bookValue: status === "voided" ? null : bookValueAt(base, rows, asOfEnd),
     voidedAt: asset.voidedAt,
     voidReason: asset.voidReason,
+  };
+}
+
+export async function loadAssetReconciliation(db: Db) {
+  const assets = await db.fixedAsset.findMany({
+    where: { voidedAt: null, carriedAccumulated: { not: null } },
+    select: {
+      accountId: true,
+      cost: true,
+      carriedAccumulated: true,
+      method: true,
+      account: { select: { code: true } },
+    },
+  });
+  if (!assets.length) return null;
+  const [opening, accounts] = await Promise.all([loadOpeningBalance(db), listAccounts(db)]);
+  const balances = new Map<string, Money>();
+  for (const line of opening.lines) {
+    const amount = line.side === "debit" ? line.amount : -line.amount;
+    balances.set(line.accountId, (balances.get(line.accountId) ?? 0n) + amount);
+  }
+  const values = new Map<string, Money>();
+  let accumulated = 0n;
+  for (const asset of assets) {
+    const indirect = usesAccumulatedAccount(asset, asset.account.code);
+    const prior = asset.carriedAccumulated ?? 0n;
+    if (indirect) accumulated += prior;
+    const amount = indirect ? asset.cost : asset.cost - prior;
+    values.set(asset.accountId, (values.get(asset.accountId) ?? 0n) + amount);
+  }
+  const rows = accounts.flatMap((account) => {
+    const contra = account.code === ACCUMULATED_DEPRECIATION_CODE;
+    if (!contra && !isDepreciableAccount(account)) return [];
+    const balance = (balances.get(account.id) ?? 0n) * (contra ? -1n : 1n);
+    const ledger = contra ? accumulated : (values.get(account.id) ?? 0n);
+    if (!contra && !balance && !values.has(account.id)) return [];
+    return [
+      {
+        name: account.name,
+        code: account.code,
+        opening: balance,
+        ledger,
+        difference: balance - ledger,
+      },
+    ];
+  });
+  if (!rows.some((row) => row.code === ACCUMULATED_DEPRECIATION_CODE) && accumulated) {
+    rows.push({
+      name: "減価償却累計額",
+      code: ACCUMULATED_DEPRECIATION_CODE,
+      opening: 0n,
+      ledger: accumulated,
+      difference: -accumulated,
+    });
+  }
+  return {
+    rows,
+    matched: rows.every((row) => row.difference === 0n),
+    /** The old book took the depreciation off the assets themselves (直接法). */
+    direct:
+      accumulated > 0n &&
+      rows.some((row) => row.code === ACCUMULATED_DEPRECIATION_CODE && row.opening === 0n),
   };
 }
 
@@ -469,6 +593,7 @@ export interface FixedAssetHistoryRow {
 }
 
 export interface FixedAssetDetail extends FixedAssetListRow {
+  canEditAnnualAmount: boolean;
   inServiceDate: CalendarDate | null;
   note: string | null;
   residualValue: Money;
@@ -541,7 +666,11 @@ export async function loadFixedAssetSchedules(db: Db): Promise<AssetSchedule[]> 
     name: asset.name,
     periods: assetSchedule(schedulable(asset, disposalInForce(asset)), years, postings, {
       project: true,
-    }),
+    }).map((row) =>
+      asset.carriedAccumulated === null
+        ? row
+        : { ...row, accumulatedBefore: asset.cost - row.opening },
+    ),
   }));
 }
 
@@ -590,6 +719,10 @@ export async function getFixedAssetDetail(
       ? { ...refOf(asset.disposalEntry), status: asset.disposalEntry.status }
       : null,
     schedule,
+    canEditAnnualAmount:
+      asset.method === "manual_annual" &&
+      row.status === "active" &&
+      canChangeAnnualAmount(years, postings.get(asset.id)),
     canEditParameters: lock.edit === null,
     editBlockedReason: lock.edit,
     canVoid: lock.edit === null,
@@ -616,7 +749,11 @@ export async function getFixedAssetDetail(
     propertyTaxAssetType: asset.propertyTaxAssetType,
     propertyTaxExcludedReason: asset.propertyTaxExcludedReason,
     propertyTax: {
-      ...classifyDepreciableAsset({ ...asset, accountCode: asset.account.code }),
+      ...classifyDepreciableAsset({
+        ...asset,
+        accountCode: asset.account.code,
+        standardChart: asset.account.standardChart,
+      }),
       assetType: effectivePropertyTaxAssetType({ ...asset, accountCode: asset.account.code }),
     },
   };
@@ -634,6 +771,7 @@ export interface AcquisitionCandidate {
   fiscalYearNo: number;
   accountId: string;
   accountCode: string;
+  standardChart: boolean;
   accountName: string;
   /** The debit lines on the account in the entry. */
   amount: Money;
@@ -644,15 +782,17 @@ export interface AcquisitionCandidate {
 
 export const ACQUISITION_CANDIDATE_LIMIT = 200;
 
-async function depreciableAccountIds(db: Db): Promise<Map<string, { code: string; name: string }>> {
+async function depreciableAccountIds(
+  db: Db,
+): Promise<Map<string, { code: string; name: string; standardChart: boolean }>> {
   const accounts = await db.account.findMany({
     where: { group: "fixed_assets" },
-    select: { id: true, code: true, name: true, group: true },
+    select: { id: true, code: true, name: true, group: true, standardChart: true },
   });
   return new Map(
     accounts
       .filter((account) => isDepreciableAccount(account))
-      .map((account) => [account.id, { code: account.code, name: account.name }]),
+      .map(({ id, code, name, standardChart }) => [id, { code, name, standardChart }]),
   );
 }
 
@@ -682,11 +822,16 @@ async function registeredFrom(
 export async function listAcquisitionCandidates(db: Db): Promise<AcquisitionCandidate[]> {
   const accounts = await depreciableAccountIds(db);
   if (accounts.size === 0) return [];
+  // The assets of a carried opening balance are registered with 引き継ぎ, not from its entry.
+  const carried = await carriedOpeningYear(db);
   const lines = await db.journalLine.findMany({
     where: {
       side: "debit",
       accountId: { in: [...accounts.keys()] },
-      journalEntry: { status: "posted", kind: { not: "reversal" } },
+      journalEntry: {
+        status: "posted",
+        kind: { notIn: carried ? ["reversal", "opening"] : ["reversal"] },
+      },
     },
     select: {
       accountId: true,
@@ -717,6 +862,7 @@ export async function listAcquisitionCandidates(db: Db): Promise<AcquisitionCand
       fiscalYearNo: entry.fiscalYear.no,
       accountId: line.accountId,
       accountCode: account.code,
+      standardChart: account.standardChart,
       accountName: account.name,
       amount: 0n,
       registered: 0n,
@@ -757,13 +903,21 @@ interface AssetAccount {
   id: string;
   code: string;
   name: string;
+  standardChart: boolean;
 }
 
 /** The account must be an active depreciable account (§5.4). */
 async function requireDepreciableAccount(db: Db, accountId: string): Promise<AssetAccount> {
   const account = await db.account.findUnique({
     where: { id: accountId },
-    select: { id: true, code: true, name: true, group: true, isActive: true },
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      group: true,
+      isActive: true,
+      standardChart: true,
+    },
   });
   if (!account) {
     throw new SettingsError("勘定科目が見つかりません。一覧から選んでください", {
@@ -782,7 +936,12 @@ async function requireDepreciableAccount(db: Db, accountId: string): Promise<Ass
       { field: "accountId" },
     );
   }
-  return { id: account.id, code: account.code, name: account.name };
+  return {
+    id: account.id,
+    code: account.code,
+    name: account.name,
+    standardChart: account.standardChart,
+  };
 }
 
 /** Locks and returns the fiscal year containing `date` (the acquisition or the disposal). */
@@ -879,13 +1038,14 @@ function derivedColumns(asset: {
 }) {
   return {
     usefulLifeYears: asset.usefulLifeYears,
-    residualValue: isLifeBased(asset.method) ? 1n : 0n,
+    residualValue: bookValueFloor(asset.method),
     isDepreciableAssetTaxed: isDepreciableAssetTaxed(asset),
   };
 }
 
 function assetSnapshot(asset: FixedAsset) {
   return {
+    ...carryFields(asset),
     name: asset.name,
     accountId: asset.accountId,
     acquisitionDate: fromDbDate(asset.acquisitionDate),
@@ -937,7 +1097,12 @@ async function lockAsset(tx: Tx, id: string): Promise<FixedAsset> {
 /** Depreciation entries in force of an asset. */
 async function countLiveDepreciation(db: Db, assetId: string): Promise<number> {
   return db.journalEntry.count({
-    where: { sourceKind: "fixed_asset", sourceId: assetId, kind: "adjusting", status: "posted" },
+    where: {
+      sourceKind: "fixed_asset",
+      sourceId: assetId,
+      status: "posted",
+      lines: { some: { account: { code: DEPRECIATION_EXPENSE_CODE } } },
+    },
   });
 }
 
@@ -999,6 +1164,91 @@ export interface RegisteredFixedAsset {
  * checked against the cost, the date and the account; the special measure against the year's cap.
  * Audit: `fixed_asset.create`.
  */
+const REVISED_BASE_UNCLEAR =
+  "改定取得価額を入力してください。まだ切り替わっていないときは、期首の簿価を入力します";
+
+/** 引き継ぎ changes the opening of the first year: not once that year is closed. The year is locked. */
+export async function assertCarriedYearOpen(
+  tx: Tx,
+  first: { id: string; no: number } | null,
+  what: string,
+): Promise<void> {
+  if (!first) return;
+  const { status } = await tx.fiscalYear.findUniqueOrThrow({
+    where: { id: first.id },
+    select: { status: true },
+  });
+  if (status === "closed") {
+    throw new SettingsError(
+      `第 ${first.no} 期は締め済みのため、${what}。期末の締めを戻すと変えられます`,
+    );
+  }
+}
+
+function canChangeAnnualAmount(years: ScheduleYear[], postings?: Map<string, YearPostings>) {
+  const year = years.find((y) => y.status !== "closed");
+  return !!year && !postings?.get(year.id)?.live.length;
+}
+
+export function validateAssetCarry(
+  choice: DepreciationChoice & CarryFields,
+  service: CalendarDate,
+  before: CalendarDate | null,
+) {
+  const { carriedAccumulated, carriedRevisedBase, monthsBefore, method, cost } = choice;
+  const carried = before !== null && service < before;
+  if (carried !== (carriedAccumulated !== null)) {
+    throw new SettingsError(
+      carried
+        ? "期首の償却累計額を入力してください"
+        : "期首の償却累計額は最初の期より前に使い始めた資産だけに入力できます",
+      { field: "carriedAccumulated" },
+    );
+  }
+  if (
+    carriedAccumulated !== null &&
+    (carriedAccumulated < 0n || carriedAccumulated > cost - bookValueFloor(method))
+  ) {
+    throw new SettingsError("期首の償却累計額は取得価額から備忘価額を引いた額までです", {
+      field: "carriedAccumulated",
+    });
+  }
+  if (method === "immediate" && carried && carriedAccumulated !== cost) {
+    throw new SettingsError("即時償却の資産は全額を償却済みの場合だけ引き継げます", {
+      field: "carriedAccumulated",
+    });
+  }
+  if (
+    carriedRevisedBase !== null &&
+    (!carried ||
+      method !== "declining_balance" ||
+      carriedRevisedBase > cost ||
+      carriedRevisedBase < cost - (carriedAccumulated ?? 0n))
+  ) {
+    throw new SettingsError(
+      "改定取得価額は、引き継ぐ定率法の資産に、期首の簿価以上・取得価額以下で入力してください",
+      { field: "carriedRevisedBase" },
+    );
+  }
+  if (monthsBefore !== null && (!carried || method !== "lump_sum_3y")) {
+    throw new SettingsError("経過月数は引き継ぐ一括償却の資産だけに入力できます", {
+      field: "monthsBefore",
+    });
+  }
+  const fields = carryFields(choice);
+  if (before && carriedAccumulated !== null && carriedRevisedBase === null) {
+    const inferred = inferRevisedBase(
+      { ...choice, acquisitionDate: service },
+      before,
+      carriedAccumulated,
+    );
+    if (inferred.unclear)
+      throw new SettingsError(REVISED_BASE_UNCLEAR, { field: "carriedRevisedBase" });
+    fields.carriedRevisedBase = inferred.base;
+  }
+  return fields;
+}
+
 export async function registerFixedAsset(
   db: Db,
   input: FixedAssetRegisterInput,
@@ -1006,13 +1256,20 @@ export async function registerFixedAsset(
 ): Promise<RegisteredFixedAsset> {
   const data = fixedAssetRegisterSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "fiscalYears");
+    const first = await carriedOpeningYear(tx);
     const account = await requireDepreciableAccount(tx, data.accountId);
     const segmentId = data.segmentId ?? (await corporateSegmentId(tx));
     let acquisitionDate: CalendarDate;
     let cost: Money;
-    let acquisitionEntry: EntryRef;
-    let year: ScheduleYear;
-    if (data.source === "entry") {
+    let acquisitionEntry: EntryRef | null = null;
+    let year: ScheduleYear | null = null;
+    if (data.source === "carried") {
+      if (first) await lockFiscalYears(tx, [first.id]);
+      await assertCarriedYearOpen(tx, first, "引き継ぎの資産を登録できません");
+      acquisitionDate = data.acquisitionDate;
+      cost = data.cost;
+    } else if (data.source === "entry") {
       await tx.$queryRaw`SELECT id FROM journal_entry WHERE id = ${data.entryId} FOR UPDATE`;
       const entry = await tx.journalEntry.findUnique({
         where: { id: data.entryId },
@@ -1021,6 +1278,12 @@ export async function registerFixedAsset(
       if (!entry || entry.status !== "posted" || entry.kind === "reversal") {
         throw new SettingsError(
           "取得の仕訳が見つかりません。取消済みでない仕訳を一覧から選んでください",
+          { field: "entryId" },
+        );
+      }
+      if (first && entry.kind === "opening") {
+        throw new SettingsError(
+          "開始残高の資産は、取得日と期首の償却累計額を入力して引き継ぎで登録してください",
           { field: "entryId" },
         );
       }
@@ -1069,7 +1332,7 @@ export async function registerFixedAsset(
         field: "inServiceDate",
       });
     }
-    if (data.inServiceDate && data.inServiceDate > year.endDate) {
+    if (year && data.inServiceDate && data.inServiceDate > year.endDate) {
       year = await lockYearContaining(tx, data.inServiceDate, "inServiceDate");
     }
 
@@ -1082,34 +1345,55 @@ export async function registerFixedAsset(
       throw new SettingsError("使い始めた日は特例の適用期間外です", { field: "inServiceDate" });
     }
     const choice = {
+      ...carryFields(data),
       method: data.method,
       cost,
       acquisitionDate,
       accountCode: account.code,
+      standardChart: account.standardChart,
       usefulLifeYears: data.usefulLifeYears,
     };
-    throwFirstProblem(checkDepreciationChoice(choice), data.source === "entry" ? "cost" : "amount");
-    await assertSpecialCap(tx, choice, year);
+    throwFirstProblem(
+      checkDepreciationChoice(choice),
+      data.source === "purchase" ? "amount" : "cost",
+    );
+    const carry = validateAssetCarry(
+      choice,
+      data.inServiceDate ?? acquisitionDate,
+      first?.startDate ?? null,
+    );
+    if ((data.source === "carried") !== (carry.carriedAccumulated !== null)) {
+      throw new SettingsError("供用日と登録方法を確認してください", { field: "inServiceDate" });
+    }
+    if (year) await assertSpecialCap(tx, choice, year);
 
-    const created = await tx.fixedAsset.create({
-      data: {
-        id: newId(),
-        name: data.name,
-        accountId: account.id,
-        acquisitionDate: toDbDate(acquisitionDate),
-        inServiceDate: data.inServiceDate ? toDbDate(data.inServiceDate) : null,
-        cost,
-        method: data.method,
-        ...derivedColumns(choice),
-        segmentId,
-        note: data.note,
-        acquisitionEntryId: acquisitionEntry.id,
-      },
-    });
-    const asset = await tx.fixedAsset.update({
-      where: { id: created.id },
-      data: { schedule: await snapshotOf(tx, created) },
-    });
+    const columns = {
+      id: newId(),
+      name: data.name,
+      accountId: account.id,
+      acquisitionDate: toDbDate(acquisitionDate),
+      inServiceDate: data.inServiceDate ? toDbDate(data.inServiceDate) : null,
+      cost,
+      method: data.method,
+      ...derivedColumns(choice),
+      segmentId,
+      note: data.note,
+      ...carry,
+      ...(data.source === "carried" && data.isDepreciableAssetTaxed === false
+        ? { isDepreciableAssetTaxed: false, propertyTaxExcludedReason: "償却資産税の対象外" }
+        : {}),
+      acquisitionEntryId: acquisitionEntry?.id ?? null,
+    };
+    const base = {
+      ...columns,
+      acquisitionDate,
+      inServiceDate: data.inServiceDate,
+      disposedOn: null,
+    };
+    const schedule = scheduleSnapshot(
+      assetSchedule(base, await loadScheduleYears(tx), new Map(), { project: true }),
+    );
+    const asset = await tx.fixedAsset.create({ data: { ...columns, schedule } });
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "fixed_asset.create",
@@ -1135,21 +1419,36 @@ export async function updateFixedAsset(
 ): Promise<FixedAsset> {
   const data = fixedAssetUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "fiscalYears");
     const found = await tx.fixedAsset.findUnique({ where: { id } });
     if (!found) throw new SettingsError("固定資産が見つかりません。画面を読み込み直してください");
     const oldDate = fromDbDate(found.acquisitionDate);
     const newDate = data.acquisitionDate ?? oldDate;
-    const years = await loadScheduleYears(tx);
+    const unlocked = await loadScheduleYears(tx);
+    const first = await carriedOpeningYear(tx);
     await lockFiscalYears(tx, [
-      yearContaining(years, oldDate)?.id,
-      yearContaining(years, newDate)?.id,
+      found.carriedAccumulated === null ? undefined : first?.id,
+      unlocked.find((y) => y.status !== "closed")?.id,
+      yearContaining(unlocked, oldDate)?.id,
+      yearContaining(unlocked, newDate)?.id,
     ]);
+    const years = await loadScheduleYears(tx);
     const current = await lockAsset(tx, id);
     if (current.voidedAt) {
       throw new SettingsError("登録を取り消した固定資産は変更できません");
     }
 
     const next = {
+      carriedAccumulated:
+        data.carriedAccumulated === undefined
+          ? current.carriedAccumulated
+          : data.carriedAccumulated,
+      carriedRevisedBase:
+        data.carriedRevisedBase === undefined
+          ? current.carriedRevisedBase
+          : data.carriedRevisedBase,
+      monthsBefore: data.monthsBefore === undefined ? current.monthsBefore : data.monthsBefore,
+      annualAmount: data.annualAmount === undefined ? current.annualAmount : data.annualAmount,
       accountId: data.accountId ?? current.accountId,
       acquisitionDate: newDate,
       cost: data.cost ?? current.cost,
@@ -1158,6 +1457,9 @@ export async function updateFixedAsset(
         data.usefulLifeYears === undefined ? current.usefulLifeYears : data.usefulLifeYears,
     };
     const parametersChanged =
+      next.carriedAccumulated !== current.carriedAccumulated ||
+      next.carriedRevisedBase !== current.carriedRevisedBase ||
+      next.monthsBefore !== current.monthsBefore ||
       next.accountId !== current.accountId ||
       next.acquisitionDate !== oldDate ||
       next.cost !== current.cost ||
@@ -1179,7 +1481,24 @@ export async function updateFixedAsset(
       );
     }
 
-    let derived = {};
+    const annualChanged = next.annualAmount !== current.annualAmount;
+    if (annualChanged && !parametersChanged) {
+      const postings = await loadDepreciationPostings(tx, [id]);
+      if (
+        current.method !== "manual_annual" ||
+        (await disposalInForceOf(tx, current)) ||
+        !canChangeAnnualAmount(years, postings.get(id))
+      ) {
+        throw new SettingsError("年額は当期の償却を計上する前に変更してください", {
+          field: "annualAmount",
+        });
+      }
+      if (next.annualAmount === null)
+        throw new SettingsError("年額を入力してください", { field: "annualAmount" });
+    }
+    let derived: Prisma.FixedAssetUncheckedUpdateInput = annualChanged
+      ? { annualAmount: next.annualAmount }
+      : {};
     if (parametersChanged) {
       await assertParametersChangeable(
         tx,
@@ -1193,11 +1512,13 @@ export async function updateFixedAsset(
           field: "acquisitionDate",
         });
       }
-      const year = await lockYearContaining(
-        tx,
-        inServiceDate ?? next.acquisitionDate,
-        "acquisitionDate",
-      );
+      const service = inServiceDate ?? next.acquisitionDate;
+      if (current.carriedAccumulated !== null)
+        await assertCarriedYearOpen(tx, first, "引き継ぎの内容を変えられません");
+      const year =
+        first && service < first.startDate
+          ? null
+          : await lockYearContaining(tx, service, "acquisitionDate");
       if (current.acquisitionEntryId) {
         const remaining = await remainingOfEntry(tx, current.acquisitionEntryId, account, id);
         if (next.cost > remaining) {
@@ -1207,10 +1528,18 @@ export async function updateFixedAsset(
           );
         }
       }
-      const choice = { ...next, accountCode: account.code };
+      const choice = {
+        ...next,
+        accountCode: account.code,
+        standardChart: account.standardChart,
+      };
       throwFirstProblem(checkDepreciationChoice(choice), "cost");
-      await assertSpecialCap(tx, choice, year, id);
+      const carry = validateAssetCarry(choice, service, first?.startDate ?? null);
+      if ((current.carriedAccumulated === null) !== (carry.carriedAccumulated === null))
+        throw new SettingsError("供用日と登録方法を確認してください");
+      if (year) await assertSpecialCap(tx, choice, year, id);
       derived = {
+        ...carry,
         accountId: next.accountId,
         acquisitionDate: toDbDate(next.acquisitionDate),
         cost: next.cost,
@@ -1265,6 +1594,12 @@ export async function voidFixedAsset(
 ): Promise<FixedAsset> {
   const data = fixedAssetVoidSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    const found = await tx.fixedAsset.findUnique({ where: { id } });
+    if (found && found.carriedAccumulated !== null) {
+      const first = await carriedOpeningYear(tx);
+      if (first) await lockFiscalYears(tx, [first.id]);
+      await assertCarriedYearOpen(tx, first, "引き継ぎの登録は取り消せません");
+    }
     const current = await lockAsset(tx, id);
     if (current.voidedAt) throw new SettingsError("この固定資産の登録は取消済みです");
     await assertParametersChangeable(tx, current, "登録は取り消せません");
@@ -1301,7 +1636,7 @@ async function loadTaxRules(db: Db): Promise<TaxRateRule[]> {
 }
 
 /** Σ(debit − credit) on an account through a date (all segments and sub-accounts). */
-async function accountBalanceThrough(db: Db, accountId: string, date: CalendarDate) {
+export async function accountBalanceThrough(db: Db, accountId: string, date: CalendarDate) {
   const groups = await db.journalLine.groupBy({
     by: ["side"],
     where: { accountId, journalEntry: { entryDate: { lte: toDbDate(date) } } },
@@ -1325,7 +1660,7 @@ export interface DisposedFixedAsset {
 }
 
 /**
- * 除却・売却 (§5.3): no depreciation for the year of the disposal; the book value (cost − the
+ * 除却・売却 (§5.3): the book value (cost − the
  * depreciation posted) becomes a 除却損 or the cost of the sale (`buildDisposalEntry`). The proceeds
  * are split like a 収入 (`sales_10`). The date must be open (a year in progress, after the monthly
  * close). Audit: `fixed_asset.dispose`.
@@ -1371,19 +1706,25 @@ export async function disposeFixedAsset(
     }
 
     const postings = await loadDepreciationPostings(tx, [id]);
+    if (
+      [...(postings.get(id)?.values() ?? [])].some((period) =>
+        period.live.some((entry) => entry.entryDate > data.date),
+      )
+    ) {
+      throw new SettingsError("除却・売却日より後の償却を先に取り消してください");
+    }
     const accumulated = [...(postings.get(id)?.values() ?? [])].reduce(
       (sum, item) => sum + item.net,
-      0n,
+      current.carriedAccumulated ?? 0n,
     );
     const wallet = proceeds > 0n ? await requireWallet(tx, data.walletId) : null;
     const account = await tx.account.findUniqueOrThrow({
       where: { id: current.accountId },
       select: { code: true, name: true },
     });
-    const accumulatedAccount =
-      current.method === "straight_line" || current.method === "declining_balance"
-        ? await requireAccountByCode(tx, ACCUMULATED_DEPRECIATION_CODE)
-        : null;
+    const accumulatedAccount = usesAccumulatedAccount(current, account.code)
+      ? await requireAccountByCode(tx, ACCUMULATED_DEPRECIATION_CODE)
+      : null;
     let split: { amount: Money; taxAmount: Money; taxLineAmount: Money } | null = null;
     if (proceeds > 0n) {
       split = splitTaxInclusive(proceeds, "sales_10", data.date, {
@@ -1404,11 +1745,7 @@ export async function disposeFixedAsset(
     // The asset's account must still hold what the disposal takes off (its acquisition entry may
     // have been voided since the registration).
     const assetAccountBalance = await accountBalanceThrough(tx, current.accountId, data.date);
-    const removing = accumulatedAccount
-      ? current.cost
-      : current.method === "immediate"
-        ? bookValue
-        : 0n;
+    const removing = accumulatedAccount ? current.cost : bookValue;
     if (removing > assetAccountBalance) {
       throw new SettingsError(
         `勘定科目 ${account.code} ${account.name} の残高（${formatYen(assetAccountBalance)} 円）が外す額（${formatYen(removing)} 円）より少ないため、除却・売却できません。取得の仕訳を確かめてください`,
@@ -1421,6 +1758,7 @@ export async function disposeFixedAsset(
       method: current.method,
       cost: current.cost,
       accumulated,
+      direct: !accumulatedAccount,
       assetAccountBalance,
       assetAccountId: current.accountId,
       accumulatedAccountId: accumulatedAccount?.id ?? "",
@@ -1486,7 +1824,19 @@ async function requireWallet(db: Db, walletId: string | null) {
 // 固定資産の明細 for the statements (#15, §12)
 // ---------------------------------------------------------------------------
 
+export function usesAccumulatedAccount(
+  asset: Pick<FixedAsset, "method" | "carriedAccumulated">,
+  code: string,
+) {
+  return (
+    bookValueFloor(asset.method) === 1n && !(asset.carriedAccumulated !== null && code === "1520")
+  );
+}
+
 export interface FixedAssetLedgerRow {
+  carriedAccumulated: Money | null;
+  accumulatedBefore: Money;
+  indirect: boolean;
   assetId: string;
   name: string;
   accountId: string;
@@ -1502,7 +1852,7 @@ export interface FixedAssetLedgerRow {
   increase: Money;
   /** 当期減少: the book value removed by a disposal in the year. */
   decrease: Money;
-  /** 当期償却額: the depreciation posted in the year. */
+  /** 当期償却額: the full plan during monthly posting, actual after finalization. */
   depreciation: Money;
   /** The year's amount of the schedule (posted or not). */
   plannedDepreciation: Money;
@@ -1535,6 +1885,7 @@ export interface FixedAssetLedger {
 export async function loadFixedAssetLedger(
   db: Db,
   fiscalYearId: string,
+  options: { actual?: boolean } = {},
 ): Promise<FixedAssetLedger> {
   const years = await loadScheduleYears(db);
   const year = years.find((candidate) => candidate.id === fiscalYearId);
@@ -1548,6 +1899,14 @@ export async function loadFixedAssetLedger(
     db,
     assets.map((asset) => asset.id),
   );
+  const usePlan =
+    !options.actual &&
+    year.status !== "closed" &&
+    ([...postings.values()].some((byYear) =>
+      byYear.get(year.id)?.live.some((entry) => entry.entryDate !== year.endDate),
+    ) ||
+      (await db.company.findFirst({ select: { monthlyAdjustmentsEnabled: true } }))
+        ?.monthlyAdjustmentsEnabled);
   const startOf = new Map(years.map((candidate) => [candidate.id, candidate.startDate]));
   const rows: FixedAssetLedgerRow[] = [];
   for (const asset of assets) {
@@ -1555,7 +1914,7 @@ export async function loadFixedAssetLedger(
     const removes = asset.method !== "lump_sum_3y";
     if (removes && disposedOn && disposedOn < year.startDate) continue;
     const acquisitionDate = fromDbDate(asset.acquisitionDate);
-    let before = 0n;
+    let before = asset.carriedAccumulated ?? 0n;
     let depreciation = 0n;
     for (const [yearId, item] of postings.get(asset.id) ?? []) {
       const start = startOf.get(yearId);
@@ -1567,9 +1926,12 @@ export async function loadFixedAssetLedger(
     const openingBookValue = acquiredInYear ? 0n : asset.cost - before;
     const increase = acquiredInYear ? asset.cost : 0n;
     const removed = removes && disposedOn !== null && disposedOn <= year.endDate;
-    const decrease = removed ? openingBookValue + increase - depreciation : 0n;
+
     const schedule = assetSchedule(schedulable(asset, disposedOn), years, postings);
-    const planned = schedule.find((row) => row.fiscalYearId === year.id)?.amount ?? 0n;
+    const period = schedule.find((row) => row.fiscalYearId === year.id);
+    const planned = period?.amount ?? 0n;
+    if (usePlan && period) depreciation = planned;
+    const decrease = removed ? openingBookValue + increase - depreciation : 0n;
     const row: FixedAssetLedgerRow = {
       assetId: asset.id,
       name: asset.name,
@@ -1586,9 +1948,12 @@ export async function loadFixedAssetLedger(
       depreciation,
       plannedDepreciation: planned,
       closingBookValue: openingBookValue + increase - decrease - depreciation,
+      carriedAccumulated: asset.carriedAccumulated,
+      accumulatedBefore: before,
+      indirect: usesAccumulatedAccount(asset, asset.account.code),
       accumulated: removed ? 0n : before + depreciation,
       disposedAt: disposedOn,
-      isDepreciableAssetTaxed: asset.isDepreciableAssetTaxed,
+      isDepreciableAssetTaxed: asset.isDepreciableAssetTaxed && !asset.propertyTaxExcludedReason,
       isSpecialSmallAsset: isSpecialSmallAsset(asset),
     };
     const moves =
@@ -1596,7 +1961,7 @@ export async function loadFixedAssetLedger(
       row.increase !== 0n ||
       row.decrease !== 0n ||
       row.depreciation !== 0n;
-    if (moves) rows.push(row);
+    if (moves || asset.carriedAccumulated !== null) rows.push(row);
   }
   const totals = {
     openingBookValue: 0n,
@@ -1681,6 +2046,7 @@ export async function loadDepreciableAssetsReturn(
       name: asset.name,
       accountCode: asset.account.code,
       accountName: asset.account.name,
+      standardChart: asset.account.standardChart,
       acquisitionDate: fromDbDate(asset.acquisitionDate),
       cost: asset.cost,
       method: asset.method,

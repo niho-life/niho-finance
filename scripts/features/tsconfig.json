@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "types": ["node"], "esModuleInterop": true },
+  "include": ["*.ts", "../../packages/db/src/zengin-code.d.ts"]
+}

@@ -1,4 +1,5 @@
-import { postedYearEndDelta } from "./year-end-self-service";
+import type { TransferCandidate } from "./transfer-types";
+import { features } from "./features";
 import {
   writeZenginTransfer,
   ZENGIN_TRANSFER_KINDS,
@@ -13,16 +14,10 @@ import { appendAuditLog, type Db } from "./audit";
 import { personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
-import { loadExpenseOverview } from "./expenses";
 import { newId } from "./ids";
-import { listManualOpenTrades } from "./manual-trades";
 import { normalizeTransferKana, readPartnerBankAccount } from "./partner-directory";
-import { payableFeePreview } from "./payable-withholding";
-import { listPayables } from "./payables";
-import { getPayrollRun } from "./payroll";
-import { getBonusRun } from "./payroll-yearend";
 import { Prisma } from "./prisma";
-import { idField, optionalIdField, positiveYen, requiredDate } from "./schemas";
+import { idField, optionalIdField, positiveYen, requiredDate } from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 const holder = (length: number) =>
@@ -44,7 +39,18 @@ const senderSchema = z.object({
   accountNumber: z.string().regex(/^\d{7}$/, "口座番号は半角数字 7 桁です"),
   holderKana: holder(40),
 });
-const storedPayload = z.object({ file: z.string(), sender: senderSchema });
+const transferPart = z.object({
+  ref: z.string(),
+  amount: z.string().regex(/^\d+$/),
+  label: z.string(),
+  registrationId: z.string().optional(),
+  gross: z.string().optional(),
+});
+const storedPayload = z.object({
+  file: z.string(),
+  sender: senderSchema,
+  transfers: z.array(z.array(transferPart)).optional(),
+});
 const batchInput = z.object({
   kind: z.enum(ZENGIN_TRANSFER_KINDS),
   runId: optionalIdField("支給"),
@@ -53,22 +59,12 @@ const batchInput = z.object({
   walletId: idField("振込元"),
   transferDate: requiredDate("振込指定日"),
   expectedTotal: positiveYen("選択した振込額"),
+  combine: z.boolean().default(true),
+  expectedCount: z.number().int().positive().optional(),
   repeat: z.boolean().default(false),
   sender: senderSchema.optional(),
 });
 export type TransferBatchInput = z.input<typeof batchInput>;
-
-interface TransferCandidate {
-  ref: string;
-  label: string;
-  dueOn: CalendarDate;
-  amount: bigint;
-  withholding?: bigint;
-  recipient: ZenginAccount | null;
-  claimantId?: string;
-  problem: string | null;
-  settingsHref: string;
-}
 
 const employeeBank = z.object({
   bankName: z.string(),
@@ -87,8 +83,7 @@ const employeeBank = z.object({
 });
 
 const transferTarget = (id: string) => ({ id, field: "transfer_batch" as const });
-const employeeSettingsHref = (id: string) =>
-  `/payroll/employees?employee=${encodeURIComponent(id)}`;
+export const employeeSettingsHref = (id: string) => `/payroll/employees/${encodeURIComponent(id)}`;
 function withZenginBankNames<T extends ZenginAccount>(account: T): T {
   const bank = banks[account.bankCode];
   const branch = bank?.branches[account.branchCode];
@@ -117,7 +112,7 @@ export function matchesTransferBankName(
   );
 }
 
-async function employeeTransferAccount(db: Db, employeeId: string | null) {
+export async function employeeTransferAccount(db: Db, employeeId: string | null) {
   if (!employeeId) return null;
   const profile = await db.employeeProfile.findUnique({
     where: { employeeId },
@@ -184,7 +179,7 @@ async function employeeTransferAccount(db: Db, employeeId: string | null) {
   }
 }
 
-async function partnerAccount(db: Db, id: string | null) {
+export async function partnerAccount(db: Db, id: string | null) {
   if (!id) return null;
   try {
     return await readPartnerBankAccount(db, id);
@@ -202,156 +197,17 @@ async function collectTransferCandidates(
   const today = todayInJapan();
   const selected = refs ? new Set(refs) : null;
   const has = (ref: string) => !selected || selected.has(ref);
-  if (kind !== "general") {
-    const run = runId
-      ? await (kind === "bonus" ? getBonusRun(db, runId) : getPayrollRun(db, runId))
-      : null;
-    if (!run) return [];
-    const rows = await Promise.all(
-      run.items.map(async (row) => {
-        const delta = await postedYearEndDelta(
-          db,
-          kind === "bonus" ? "bonus" : "monthly",
-          run.id,
-          row.employeeId,
-        );
-        return { row, amount: row.result.netPay - delta };
-      }),
-    );
-    const baseKind = kind === "bonus" ? "bonus" : "monthly";
-    const payouts = await db.payrollPayout.findMany({
-      where: { sourceKind: baseKind, sourceId: run.id, voidedAt: null },
-      select: { employeeIds: true, yearEndRefundEmployeeIds: true },
-    });
-    const paidEmployees = new Set(
-      payouts.flatMap(({ employeeIds }) =>
-        Array.isArray(employeeIds)
-          ? employeeIds.filter((id): id is string => typeof id === "string")
-          : [],
-      ),
-    );
-    const includedRefundEmployees = new Set(
-      payouts.flatMap(({ yearEndRefundEmployeeIds }) =>
-        Array.isArray(yearEndRefundEmployeeIds)
-          ? yearEndRefundEmployeeIds.filter((id): id is string => typeof id === "string")
-          : [],
-      ),
-    );
-    const candidates = await Promise.all(
-      rows
-        .filter(
-          ({ row, amount }) =>
-            amount > 0n &&
-            !paidEmployees.has(row.employeeId) &&
-            has(`${kind}:${run.id}:${row.employeeId}`),
-        )
-        .map(async ({ row, amount }) => ({
-          ref: `${kind}:${run.id}:${row.employeeId}`,
-          label: row.name,
-          dueOn: run.paymentDate,
-          amount,
-          recipient: await employeeTransferAccount(db, row.employeeId),
-          problem: null,
-          settingsHref: employeeSettingsHref(row.employeeId),
-        })),
-    );
-    const yearEnds = await db.payrollYearEnd.findMany({
-      where: {
-        ...(kind === "bonus"
-          ? { settledBonusRunId: run.id }
-          : { settledRunId: run.id, settledBonusRunId: null }),
-        difference: { lt: 0n },
-        settlementEntry: { status: "posted" },
-      },
-      include: { employee: { select: { name: true } } },
-    });
-    for (const yearEnd of yearEnds) {
-      const paid = paidEmployees.has(yearEnd.employeeId);
-      const ref = `${kind}:${run.id}:${yearEnd.employeeId}:year-end:${yearEnd.id}`;
-      if (paid && !includedRefundEmployees.has(yearEnd.employeeId) && has(ref))
-        candidates.push({
-          ref,
-          label: `${yearEnd.employee.name} · 年末調整還付`,
-          dueOn: run.paymentDate,
-          amount: -yearEnd.difference,
-          recipient: await employeeTransferAccount(db, yearEnd.employeeId),
-          problem: null,
-          settingsHref: employeeSettingsHref(yearEnd.employeeId),
-        });
-    }
-    return candidates;
+  const sources = features
+    .flatMap((feature) => feature.transferSources ?? [])
+    .sort((a, b) => a.order - b.order);
+  const loaded = await Promise.all(
+    sources.map((source) => source.load({ db, kind, today, runId, has })),
+  );
+  const rows: TransferCandidate[] = [];
+  for (const read of loaded) {
+    if (read) rows.push(...(await read()));
   }
-  const [payables, manual, expense] = await Promise.all([
-    listPayables(db, { view: "due", status: "open" }, 1, { today, pageSize: 100_000 }),
-    listManualOpenTrades(db, "payable", { limit: 100_000 }),
-    loadExpenseOverview(db, { paymentsLimit: 1 }),
-  ]);
-  const payableRows = await Promise.all(
-    payables.rows
-      .filter((row) => has(`payable:${row.documentId}`))
-      .map(async (row) => {
-        const dueOn = row.dueDate ?? row.invoiceDate;
-        const fee = await payableFeePreview(
-          db,
-          row.registration.id,
-          row.amount,
-          row.remaining,
-          dueOn,
-        );
-        return {
-          ref: `payable:${row.documentId}`,
-          label: row.partnerName,
-          dueOn,
-          amount: fee?.net ?? row.remaining,
-          withholding: fee?.withheld ?? 0n,
-          recipient: await partnerAccount(db, row.partnerId),
-          problem: fee?.kind === "unknown" ? "源泉徴収を確かめる" : null,
-          settingsHref:
-            fee?.kind === "unknown"
-              ? `/payables/${row.documentId}#fee-withholding`
-              : `/settings/partners/${row.partnerId ?? ""}#partner-payment`,
-        };
-      }),
-  );
-  const manualRows = await Promise.all(
-    manual
-      .filter((row) => has(`manual:${row.id}`))
-      .map(async (row) => ({
-        ref: `manual:${row.id}`,
-        label: row.partner.name,
-        dueOn: fromDbDate(row.dueDate),
-        amount: row.balance,
-        recipient: await partnerAccount(db, row.partnerId),
-        problem: null,
-        settingsHref: `/settings/partners/${row.partnerId}#partner-payment`,
-      })),
-  );
-  const claimRows = (
-    await Promise.all(
-      expense.unpaid.groups.map(async (group) => {
-        const claims = group.claims.filter((row) => has(`claim:${row.id}`));
-        if (!claims.length) return [];
-        const claimant = await db.user.findUnique({
-          where: { id: group.claimant.id },
-          select: { employeeId: true },
-        });
-        const recipient = await employeeTransferAccount(db, claimant?.employeeId ?? null);
-        return claims.map((row) => ({
-          ref: `claim:${row.id}`,
-          claimantId: group.claimant.id,
-          label: group.claimant.displayName,
-          dueOn: row.spentOn > today ? row.spentOn : today,
-          amount: row.amount,
-          recipient,
-          problem: null,
-          settingsHref: claimant?.employeeId
-            ? employeeSettingsHref(claimant.employeeId)
-            : "/settings/users",
-        }));
-      }),
-    )
-  ).flat();
-  return [...payableRows, ...manualRows, ...claimRows];
+  return rows;
 }
 
 function issue(row: TransferCandidate) {
@@ -360,12 +216,40 @@ function issue(row: TransferCandidate) {
   );
 }
 
+export function transferGroups(
+  rows: TransferCandidate[],
+  kind: ZenginTransferKind,
+  combine: boolean,
+) {
+  const groups = new Map<string, TransferCandidate[]>();
+  for (const row of rows) {
+    const account = row.recipient;
+    const key = row.claimantId
+      ? `claim:${row.claimantId}`
+      : kind === "general" && combine && account
+        ? JSON.stringify([
+            account.bankCode,
+            account.branchCode,
+            account.accountType,
+            account.accountNumber,
+            account.holderKana,
+          ])
+        : row.ref;
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
 export async function loadTransferOptions(
   db: Db,
   kind: ZenginTransferKind,
   runId?: string,
   refs?: readonly string[],
+  options: { payrollDetail?: boolean } = {},
 ) {
+  requireTransferAccess(kind, options);
   const [rows, wallets, latest] = await Promise.all([
     collectTransferCandidates(db, kind, runId, refs),
     db.wallet.findMany({
@@ -392,15 +276,23 @@ export async function loadTransferOptions(
       if (!previous.has(ref))
         previous.set(ref, { id: batch.id, date: fromDbDate(batch.transferDate) });
     }
+  const destinations = new Map<string, string>();
+  for (const group of transferGroups(rows, kind, true)) {
+    for (const row of group) destinations.set(row.ref, group[0]!.ref);
+  }
   return {
     rows: rows.map((row) => ({
+      destination: destinations.get(row.ref)!,
+      claimantId: row.claimantId,
       ref: row.ref,
       label: row.label,
+      title: row.title,
       dueOn: row.dueOn,
       amount: row.amount,
       withholding: row.withholding ?? 0n,
       problem: issue(row),
-      settingsHref: row.settingsHref,
+      settingsHref:
+        !options.payrollDetail && row.settingsHref.startsWith("/payroll") ? null : row.settingsHref,
       previous: previous.get(row.ref) ?? null,
     })),
     wallets: wallets.map((row) => ({
@@ -419,28 +311,49 @@ function payload(batch: { id: string; encrypted: string }) {
   );
 }
 
-async function lockSources(tx: Tx, refs: ReadonlySet<string>) {
+/** A file that cannot be decrypted offers no match; the 要対応 screens load these files too. */
+function readableTransfers(batch: { id: string; encrypted: string }) {
+  try {
+    return payload(batch).transfers ?? [];
+  } catch {
+    return [];
+  }
+}
+
+export async function lockSources(tx: Tx, refs: ReadonlySet<string>) {
   const within = (prefix: string) =>
     [...refs].filter((ref) => ref.startsWith(prefix)).map((ref) => ref.slice(prefix.length));
   const payables = within("payable:");
   const manual = within("manual:");
   const claims = within("claim:");
-  if (payables.length)
-    await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(payables)}) ORDER BY id FOR UPDATE`;
   if (manual.length)
     await tx.$queryRaw`SELECT id FROM manual_open_trade WHERE id IN (${Prisma.join(manual)}) ORDER BY id FOR UPDATE`;
+  if (payables.length)
+    await tx.$queryRaw`SELECT id FROM document WHERE id IN (${Prisma.join(payables)}) ORDER BY id FOR UPDATE`;
   if (claims.length)
     await tx.$queryRaw`SELECT id FROM expense_claim WHERE id IN (${Prisma.join(claims)}) ORDER BY id FOR UPDATE`;
 }
 
-export async function createTransferBatch(db: Db, input: TransferBatchInput, actor: string) {
+function requireTransferAccess(kind: string, options: { payrollDetail?: boolean }) {
+  if (kind !== "general" && !options.payrollDetail)
+    throw new SettingsError("給与を扱う権限がありません。管理者に確認してください");
+}
+
+export async function createTransferBatch(
+  db: Db,
+  input: TransferBatchInput,
+  actor: string,
+  options: { payrollDetail?: boolean } = {},
+) {
+  requireTransferAccess(input.kind, options);
   const data = batchInput.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "transferBatches");
     const existing = await tx.transferBatch.findUnique({
       where: { requestKey: data.requestKey },
-      select: { id: true, createdBy: true },
+      select: { id: true, createdBy: true, kind: true },
     });
+    if (existing) requireTransferAccess(existing.kind, options);
     if (existing?.createdBy === actor) return existing.id;
     if (existing) throw new SettingsError("画面を読み込み直してください");
     const wallet = await tx.wallet.findUnique({
@@ -468,18 +381,17 @@ export async function createTransferBatch(db: Db, input: TransferBatchInput, act
     const amount = rows.reduce((sum, row) => sum + row.amount, 0n);
     if (amount !== data.expectedTotal)
       throw new SettingsError("支払額が変わりました。選び直してください");
-    const grouped = new Map<string, { recipient: ZenginAccount; amount: bigint }>();
     for (const row of rows) {
       if (issue(row) || !row.recipient)
         throw new SettingsError(`${row.label} の振込先・振込額を確かめてください`);
-      const group = row.claimantId ?? row.ref;
-      const previous = grouped.get(group);
-      grouped.set(group, {
-        recipient: row.recipient,
-        amount: (previous?.amount ?? 0n) + row.amount,
-      });
     }
-    const transfers = [...grouped.values()];
+    const groups = transferGroups(rows, data.kind, data.combine);
+    if (data.expectedCount !== undefined && groups.length !== data.expectedCount)
+      throw new SettingsError("振込先が変わりました。選び直してください");
+    const transfers = groups.map((group) => ({
+      recipient: group[0]!.recipient!,
+      amount: group.reduce((sum, row) => sum + row.amount, 0n),
+    }));
     const last = data.sender
       ? null
       : await tx.transferBatch.findFirst({
@@ -507,7 +419,19 @@ export async function createTransferBatch(db: Db, input: TransferBatchInput, act
     }
     const id = newId();
     const encrypted = personalDataCipher().encrypt(
-      JSON.stringify({ file: file.toString("base64"), sender }),
+      JSON.stringify({
+        file: file.toString("base64"),
+        sender,
+        transfers: groups.map((group) =>
+          group.map((row) => ({
+            ref: row.ref,
+            amount: String(row.amount),
+            label: row.title ? `${row.label} · ${row.title}` : row.label,
+            registrationId: row.registrationId,
+            gross: row.gross?.toString(),
+          })),
+        ),
+      }),
       transferTarget(id),
     );
     await tx.transferBatch.create({
@@ -542,10 +466,16 @@ export async function createTransferBatch(db: Db, input: TransferBatchInput, act
   });
 }
 
-export async function downloadTransferBatch(db: Db, id: string, actor: string) {
+export async function downloadTransferBatch(
+  db: Db,
+  id: string,
+  actor: string,
+  options: { payrollDetail?: boolean } = {},
+) {
   return runInTransaction(db, async (tx) => {
     const batch = await tx.transferBatch.findUnique({ where: { id } });
     if (!batch) return null;
+    requireTransferAccess(batch.kind, options);
     const prefix =
       batch.kind === "payroll" ? "kyuyo" : batch.kind === "bonus" ? "shoyo" : "furikomi";
     const fileName = `${prefix}-${fromDbDate(batch.transferDate).replaceAll("-", "")}-${batch.count}.txt`;
@@ -559,4 +489,46 @@ export async function downloadTransferBatch(db: Db, id: string, actor: string) {
     });
     return { bytes, fileName };
   });
+}
+
+export async function groupedTransfers(db: Db, walletIds: string[]) {
+  const result = new Map<
+    string,
+    { id: string; amount: bigint; parts: z.infer<typeof transferPart>[] }[]
+  >();
+  for (const walletId of new Set(walletIds)) {
+    const batches = await db.transferBatch.findMany({
+      where: { kind: "general", walletId, count: { gt: 0 } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 30,
+      select: { id: true, encrypted: true, sourceRefs: true },
+    });
+    const seen = new Set<string>();
+    const choices = [];
+    for (const batch of batches) {
+      if (batch.sourceRefs.length > 1 && batch.sourceRefs.some((ref) => !seen.has(ref))) {
+        const groups = readableTransfers(batch);
+        for (const [index, parts] of groups.entries()) {
+          if (
+            parts.length < 2 ||
+            parts.some(
+              (part) =>
+                seen.has(part.ref) ||
+                !batch.sourceRefs.includes(part.ref) ||
+                !/^(payable|manual):/.test(part.ref),
+            )
+          )
+            continue;
+          choices.push({
+            id: `${batch.id}:${index}`,
+            amount: parts.reduce((sum, part) => sum + BigInt(part.amount), 0n),
+            parts,
+          });
+        }
+      }
+      for (const ref of batch.sourceRefs) seen.add(ref);
+    }
+    result.set(walletId, choices);
+  }
+  return result;
 }

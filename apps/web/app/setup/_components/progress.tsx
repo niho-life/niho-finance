@@ -1,27 +1,40 @@
 import type { SetupProgress } from "@niho-finance/db";
 import Link from "next/link";
-import { isReachable, stepHref, WIZARD_STEPS, type WizardStep } from "../steps";
+import { isReachable, stepHref, wizardSteps, type WizardStep } from "../steps";
 
 /**
- * 1 事業所 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了. Steps that can be opened are links
+ * 1 会社情報 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了. Steps that can be opened are links
  * (going back shows what was saved); on phones only the step on screen is named.
  */
 export function SetupProgressBar({
   current,
   progress,
+  moving,
 }: {
   current: WizardStep;
   progress: SetupProgress;
+  moving?: boolean;
 }) {
-  const index = WIZARD_STEPS.findIndex((item) => item.step === current);
-  const currentItem = WIZARD_STEPS[index];
+  const steps = wizardSteps()
+    .filter((item) => !progress.booksOff || !["accounts", "opening"].includes(item.step))
+    .map((item) =>
+      progress.booksOff && item.step === "fiscal_year"
+        ? { ...item, label: "消費税" }
+        : moving && item.step === "opening"
+          ? { ...item, label: "開始残高" }
+          : item,
+    );
+  const index = steps.findIndex((item) => item.step === current);
+  const currentItem = steps[index];
   return (
     <nav aria-label="初期設定の進み具合">
       <p className="mb-2 text-[12px] font-bold text-muted md:hidden">
-        {current === "complete" ? "完了" : `${index + 1} / 5 ${currentItem?.label ?? ""}`}
+        {current === "complete"
+          ? "完了"
+          : `${index + 1} / ${steps.length - 1} ${currentItem?.label ?? ""}`}
       </p>
-      <ol className="grid grid-cols-6 gap-1.5">
-        {WIZARD_STEPS.map((item, position) => {
+      <ol className={progress.booksOff ? "grid grid-cols-4 gap-1.5" : "grid grid-cols-6 gap-1.5"}>
+        {steps.map((item, position) => {
           const done = item.step === "complete" ? false : progress.done[item.step];
           const isCurrent = item.step === current;
           const reachable = isReachable(item.step, progress);

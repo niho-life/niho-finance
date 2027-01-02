@@ -22,7 +22,14 @@ export interface InvoiceMailDraft {
 
 export type InvoiceMailSource = Pick<
   InvoiceDetail,
-  "docType" | "number" | "dueDate" | "total" | "issuer" | "recipient" | "sentTo"
+  | "docType"
+  | "number"
+  | "dueDate"
+  | "total"
+  | "issuer"
+  | "recipient"
+  | "sentTo"
+  | "lastPartnerSentTo"
 > &
   Partial<Pick<InvoiceDetail, "title">>;
 
@@ -123,7 +130,11 @@ export function buildInvoiceMailDraft(
   return applyDocumentMailPreset(
     {
       ...(invoice.recipient.cc?.length ? { cc: invoice.recipient.cc.join(", ") } : {}),
-      to: invoice.recipient.email ?? lastAddress(invoice.sentTo) ?? "",
+      to:
+        invoice.recipient.email ??
+        lastAddress(invoice.sentTo) ??
+        lastAddress(invoice.lastPartnerSentTo ?? null) ??
+        "",
       subject: `${reference}のご送付${issuer ? `｜${issuer}` : ""}`,
       text: `${lines.join("\n")}\n`,
     },
@@ -138,6 +149,17 @@ export function buildInvoiceMailDraft(
       amount: invoice.total,
       dueDate: invoice.dueDate,
     },
+  );
+}
+
+export function shouldRemind(
+  detail: Pick<InvoiceDetail, "status" | "sentAt" | "overdue" | "balance">,
+) {
+  return (
+    (detail.status === "sent" || detail.status === "issued") &&
+    detail.sentAt !== null &&
+    detail.overdue &&
+    (detail.balance ?? 0n) > 0n
   );
 }
 

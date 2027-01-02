@@ -2,7 +2,8 @@ import { formatYen, type CalendarDate, type Money } from "@niho-finance/ledger";
 import { PayrollInputError, type PayrollInputIssue } from "./errors";
 import { add, ceilToYen, floorToYen, mul, ratio } from "./rational";
 import { findYearEndTable } from "./registry";
-import { PAYROLL_SUB_ACCOUNTS, type PayrollEntryPlan, type PayrollLineTarget } from "./run";
+import { PAYROLL_SUB_ACCOUNTS } from "./sub-accounts";
+import type { PayrollEntryPlan, PayrollLineTarget } from "./run";
 import { tableRef, type TableRef, type YearEndFormulaBracket, type YearEndTable } from "./tables";
 
 /**
@@ -742,6 +743,24 @@ export function incomeAdjustmentQualifies(
 
 const yen = (amount: Money) => formatYen(amount);
 
+export function sumYearEndSalary(
+  lines: readonly {
+    kind: "monthly" | "bonus";
+    pay: Money;
+    socialInsurance: Money;
+    withheld: Money;
+  }[],
+): YearEndInput["salary"] {
+  const salary = { pay: 0n, bonus: 0n, socialInsurance: 0n, withheld: 0n };
+  for (const line of lines) {
+    if (line.kind === "monthly") salary.pay += line.pay;
+    else salary.bonus += line.pay;
+    salary.socialInsurance += line.socialInsurance;
+    salary.withheld += line.withheld;
+  }
+  return salary;
+}
+
 /**
  * 年末調整 of one person (22-payroll §11.2): every step, the eligibility and the 過不足. Throws
  * `PayrollInputError` for a broken input and `PayrollTableMissingError` for a year without data.
@@ -955,7 +974,7 @@ export function buildYearEndSettlementEntry(input: {
   const refund = input.difference < 0n;
   const amount = refund ? -input.difference : input.difference;
   return {
-    description: `年末調整 ${input.year} 年分 ${input.name}（${refund ? "過納額の還付" : "不足額の徴収"}）`,
+    description: `年末調整の精算 ${input.year}年分`,
     lines: [
       { side: "debit", target: refund ? withheld : pay, amount, taxCategoryCode: "na" },
       { side: "credit", target: refund ? pay : withheld, amount, taxCategoryCode: "na" },

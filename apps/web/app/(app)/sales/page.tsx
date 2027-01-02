@@ -1,3 +1,4 @@
+import { loadCompanyFeatures } from "@/lib/data";
 import { MoreMenu } from "@/components/ui/more-menu";
 import {
   getManualOpenTrade,
@@ -5,6 +6,7 @@ import {
   listRecurringInvoices,
   listSales,
   listSaleReceiptCandidates,
+  tradeOrigin,
   loadCurrentFiscalYear,
   todayInJapan,
 } from "@niho-finance/db";
@@ -18,7 +20,6 @@ import { Pagination } from "@/components/ui/pagination";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
 import {
-  DEFAULT_SALES_QUEUE,
   LEGACY_INVOICE_STATES,
   parseSalesQuery,
   salesHref,
@@ -31,7 +32,7 @@ import {
   type SalesQuery,
 } from "@/lib/sales-query";
 import { detailHref, newInvoiceHref } from "../invoices/_components/list-query";
-import { DepositList } from "../receivables/deposit-list";
+import { features as appFeatures } from "@/features";
 import { DocumentCsvImport } from "./csv/import-sheet";
 import { newSaleReceiptHref, newStandaloneReceiptHref } from "./receipt-links";
 import { ReceiptPicker } from "./receipt-picker";
@@ -97,6 +98,8 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const query = parseSalesQuery(params);
   if (params.type === "all") redirect(salesHref(query));
   const { type, queue, period, q, partner } = query;
+  const { books } = await loadCompanyFeatures();
+  const DepositList = appFeatures.find((feature) => feature.DepositList)?.DepositList;
   const prisma = await db();
   const today = todayInJapan();
   const fiscal = await loadCurrentFiscalYear(prisma, today);
@@ -105,6 +108,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
     await Promise.all([
       type !== "recurring" && queue !== "active" && queue !== "paused"
         ? listSales(prisma, {
+            books,
             ...dates,
             type,
             queue,
@@ -116,7 +120,9 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           })
         : null,
       type === "recurring" ? listRecurringInvoices(prisma, { today }) : null,
-      query.registered ? getManualOpenTrade(prisma, query.registered) : null,
+      books && query.registered
+        ? getManualOpenTrade(prisma, query.registered).then((row) => (row?.voidedAt ? null : row))
+        : null,
       type === "receipt"
         ? prisma.invoice.findMany({
             where: {
@@ -130,7 +136,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             orderBy: [{ issueDate: "desc" }, { id: "desc" }],
           })
         : [],
-      type === "receipt" ? listSaleReceiptCandidates(prisma, today) : [],
+      books && type === "receipt" ? listSaleReceiptCandidates(prisma, today) : [],
     ]);
   const matchingRecurring = (recurring?.rows ?? []).filter((row) => {
     if (partner && row.partnerId !== partner) return false;
@@ -161,19 +167,20 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   const label = SALES_TYPES.find(([key]) => key === type)?.[1] ?? "書類";
   const hasRows = Boolean(documents?.rows.length || scheduledRows.length);
   const counts: Partial<Record<SalesQuery["queue"], number>> = documents?.counts ?? recurringCounts;
+  const otherQueues = SALES_QUEUES[type].filter(([key]) => key !== queue && (counts[key] ?? 0) > 0);
+  const queueName = SALES_QUEUES[type].find(([key]) => key === queue)?.[1];
   const narrow =
     q ||
     partner ||
     query.status ||
     (salesQueueUsesPeriod(queue) && period === "month") ||
-    (salesQueueUsesPeriod(queue) && period === "previous") ||
-    queue !== DEFAULT_SALES_QUEUE[type];
+    (salesQueueUsesPeriod(queue) && period === "previous");
 
   return (
     <>
       <PageHeader
         title="売上・請求"
-        meta={fiscal ? `第 ${fiscal.no} 期` : undefined}
+        meta={books && fiscal ? `第 ${fiscal.no} 期` : undefined}
         actions={
           <>
             <MoreMenu>
@@ -242,14 +249,14 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           </Link>
         ))}
       </nav>
-      {registered?.direction === "receivable" ? (
+      {books && registered?.direction === "receivable" ? (
         <p role="status" className="mb-3 text-sm">
           入金予定を記録しました{" "}
           <Link
             className="font-bold underline"
             href={`/receivables/manual/${registered.id}?list=${encodeURIComponent(list)}`}
           >
-            {registered.journalEntry.description}
+            {tradeOrigin(registered).title}
           </Link>
         </p>
       ) : null}
@@ -259,7 +266,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             title="入金明細"
             back={{ href: salesHref({ type, queue, period, q, partner }), label: "入金待ち" }}
           />
-          <DepositList prisma={prisma} query={query} />
+          {DepositList ? <DepositList prisma={prisma} query={query} /> : null}
         </>
       ) : (
         <>
@@ -279,21 +286,45 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
           {type === "invoice" && (queue === "receivable" || queue === "overdue") ? (
             <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               <span>
-                {queue === "overdue" ? "期日超過の未入金" : "入金待ちの合計"}{" "}
-                <strong className="num">{formatYenDisplay(documents?.queueAmount ?? 0n)} 円</strong>
+                未入金の合計{" "}
+                <strong className="num">
+                  {formatYenDisplay(documents?.unpaidAmount ?? 0n)} 円
+                </strong>
+                {documents && documents.overdueAmount > 0n ? (
+                  <>
+                    （
+                    <Link
+                      className="font-bold underline"
+                      href={salesHref({ type, queue: "overdue", period, q, partner })}
+                    >
+                      期日超過 {formatYenDisplay(documents.overdueAmount)} 円
+                    </Link>
+                    ）
+                  </>
+                ) : null}
               </span>
-              <ButtonLink href={salesHref({ ...query, tab: "statements", page: 1 })} size="sm">
-                入金明細を探す
-              </ButtonLink>
-              <Link
-                href="/reports/aging?side=receivable"
-                className="text-[13px] font-bold underline"
-              >
-                取引先ごとの残高を見る
-              </Link>
-              <ButtonLink href="/record?type=income&from=sales" size="sm" variant="ghost">
-                入金予定を記録
-              </ButtonLink>
+              {books ? (
+                <ButtonLink href={salesHref({ ...query, tab: "statements", page: 1 })} size="sm">
+                  入金明細を探す
+                </ButtonLink>
+              ) : null}
+              {books ? (
+                <Link
+                  href="/reports/aging?side=receivable"
+                  className="hit-target inline-block text-[13px] font-bold underline"
+                >
+                  取引先ごとの残高を見る
+                </Link>
+              ) : null}
+              {books ? (
+                <ButtonLink
+                  href="/record?type=income&timing=later&from=sales"
+                  size="sm"
+                  variant="ghost"
+                >
+                  入金予定を記録
+                </ButtonLink>
+              ) : null}
             </div>
           ) : null}
           {recurring && recurring.dueCount > 0 ? (
@@ -325,9 +356,25 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             </>
           ) : (
             <EmptyState
-              title={narrow ? "条件に合う書類がありません" : `${label}がありません`}
+              title={
+                narrow
+                  ? "条件に合う書類がありません"
+                  : `${otherQueues.length && queueName ? queueName + "の" : ""}${label}がありません`
+              }
               action={
-                !narrow && type !== "receipt" ? (
+                !narrow && otherQueues.length ? (
+                  <div className="flex flex-wrap gap-2">
+                    {otherQueues.map(([key, name]) => (
+                      <ButtonLink
+                        key={key}
+                        size="sm"
+                        href={salesHref({ type, queue: key, period, q, partner })}
+                      >
+                        {name} {counts[key]}
+                      </ButtonLink>
+                    ))}
+                  </div>
+                ) : !narrow && type !== "receipt" ? (
                   <ButtonLink
                     href={
                       type === "recurring"
@@ -337,6 +384,17 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                     size="sm"
                   >
                     {label}を作る
+                  </ButtonLink>
+                ) : narrow ? (
+                  <ButtonLink
+                    href={salesHref({
+                      type,
+                      queue,
+                      ...(salesQueueUsesPeriod(queue) && { period: "all" }),
+                    })}
+                    size="sm"
+                  >
+                    絞り込みを外す
                   </ButtonLink>
                 ) : null
               }

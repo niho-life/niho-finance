@@ -1,6 +1,7 @@
 import {
   expenseReportHistory,
   expenseReportLines,
+  type listCardReceipts,
   type listExpenseReports,
   type listPaymentRequests,
 } from "@niho-finance/db";
@@ -20,6 +21,20 @@ export function reportRow(report: Awaited<ReturnType<typeof listExpenseReports>>
     href: `/me/expenses?report=${report.id}`,
     detail: `${lines.length} 件`,
     total: lines.reduce((sum, line) => sum + BigInt(line.amount), 0n),
+  };
+}
+
+export function cardRow(row: Awaited<ReturnType<typeof listCardReceipts>>[number]) {
+  return {
+    id: row.id,
+    title: row.description,
+    kind: "会社のカード",
+    label: row.label,
+    date: row.submittedAt,
+    updatedAt: row.withdrawnAt ?? row.submittedAt,
+    href: `/me/expenses?card=${row.id}`,
+    detail: row.itemName,
+    total: row.amount,
   };
 }
 

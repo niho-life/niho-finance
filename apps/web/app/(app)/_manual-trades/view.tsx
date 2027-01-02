@@ -1,6 +1,11 @@
+import { manualTradeHref } from "./href";
 import {
   fromDbDate,
+  tradeOrigin,
+  carriedTradeCutoff,
+  getSaleReceiptCandidate,
   getManualOpenTrade,
+  listStatementDeposits,
   loadEntryFormOptions,
   todayInJapan,
   type ManualOpenTradeDirection,
@@ -8,18 +13,14 @@ import {
 } from "@niho-finance/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ButtonLink } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatYenDisplay, walletLabel } from "@/lib/format";
-import { defaultEntryDate } from "../entries/_components/entry-date";
+import { defaultEntryDateWithReason, entryDateHelp } from "../entries/_components/entry-date";
+import { addDays } from "@niho-finance/ledger";
+import { newSaleReceiptHref, receiptDetailHref } from "../sales/receipt-links";
 import { CancelManualTradeButton, ManualTradeSettlementForm } from "./controls";
-
-export function manualTradeHref(direction: ManualOpenTradeDirection, id: string, listQuery = "") {
-  const href = `/${direction === "receivable" ? "receivables" : "payables"}/manual/${id}`;
-  return direction === "payable" && listQuery
-    ? `${href}?list=${encodeURIComponent(listQuery)}`
-    : href;
-}
 
 function JournalLink({ journal }: { journal: { id: string; no: number } }) {
   return (
@@ -43,7 +44,7 @@ export function ManualTradeList({
   return (
     <section aria-labelledby="manual-trades-title" className="mb-5">
       <h2 id="manual-trades-title" className="mb-2 text-sm font-bold">
-        手入力の後日入出金
+        後日入出金
       </h2>
       <ul className="divide-y divide-border rounded-card border border-border">
         {ordered.map((item) => (
@@ -61,7 +62,7 @@ export function ManualTradeList({
                 className="font-bold underline underline-offset-4"
                 href={manualTradeHref(item.direction, item.id)}
               >
-                {item.journalEntry.description}
+                {tradeOrigin(item).title}
               </Link>
               <p className="text-sm text-muted">
                 {item.partner.name} · 期日 {formatDate(fromDbDate(item.dueDate))}
@@ -70,7 +71,7 @@ export function ManualTradeList({
             <div className="text-right text-sm">
               <p>{item.cancelEntryId ? "取消済み" : item.balance === 0n ? "入出金済み" : "残額"}</p>
               <p className="num font-bold">{formatYenDisplay(item.balance || item.amount)} 円</p>
-              <JournalLink journal={item.journalEntry} />
+              {item.journalEntry ? <JournalLink journal={item.journalEntry} /> : "引き継ぎ"}
             </div>
           </li>
         ))}
@@ -98,12 +99,50 @@ export async function ManualTradePage({
   const label = incoming ? "入金" : "支払";
   const active = item.settlements.some((settlement) => !settlement.reversalEntryId);
   const today = todayInJapan();
-  const entryDate = fromDbDate(item.journalEntry.entryDate);
-  const paymentDate = defaultEntryDate(today < entryDate ? entryDate : today, options.fiscalYears);
+  const origin = tradeOrigin(item);
+  const entryDate = origin.date;
+  const earliest = origin.entry ? entryDate : addDays((await carriedTradeCutoff(prisma)).date, 1);
+  const anchor = item.settlements.find((row) => !row.reversalEntryId);
+  const sale =
+    incoming && !item.balance && anchor && !origin.entry
+      ? await getSaleReceiptCandidate(prisma, anchor.journalEntryId)
+      : null;
+  const open = item.balance > 0n && !item.cancelEntry;
+  // An untouched statement line of the same amount is almost always this deposit: recording it by
+  // hand as well would leave the line to be booked twice.
+  const deposits =
+    incoming && open
+      ? (await listStatementDeposits(prisma, { from: earliest }))
+          .filter((deposit) => deposit.remaining === item.balance)
+          .slice(0, 3)
+      : [];
+  const initialDate = defaultEntryDateWithReason(
+    today < earliest ? earliest : today,
+    options.fiscalYears,
+  );
+  const paymentDate = initialDate.date < entryDate ? entryDate : initialDate.date;
+  const settlementForm = (
+    <ManualTradeSettlementForm
+      key={item.balance.toString()}
+      tradeId={item.id}
+      incoming={incoming}
+      wallets={options.wallets
+        .filter(
+          (wallet) =>
+            wallet.isActive &&
+            (wallet.accountKind === "asset" || (!incoming && wallet.accountKind === "liability")),
+        )
+        .map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) }))}
+      date={paymentDate}
+      dateHelp={today >= earliest ? entryDateHelp(initialDate, paymentDate) : undefined}
+      earliest={entryDate}
+      amount={formatYenDisplay(item.balance)}
+    />
+  );
   return (
     <>
       <PageHeader
-        title={item.journalEntry.description}
+        title={origin.title}
         meta={item.partner.name}
         back={
           incoming
@@ -121,10 +160,8 @@ export async function ManualTradePage({
           <dd className="num">{formatYenDisplay(item.amount)} 円</dd>
           <dt>残額</dt>
           <dd className="num font-bold">{formatYenDisplay(item.balance)} 円</dd>
-          <dt>発生仕訳</dt>
-          <dd>
-            <JournalLink journal={item.journalEntry} />
-          </dd>
+          <dt>{origin.entry ? "発生仕訳" : "取引の種類"}</dt>
+          <dd>{item.journalEntry ? <JournalLink journal={item.journalEntry} /> : "引き継ぎ"}</dd>
           {item.cancelEntry ? (
             <>
               <dt>取消仕訳</dt>
@@ -134,24 +171,44 @@ export async function ManualTradePage({
             </>
           ) : null}
         </dl>
-        {item.balance > 0n && !item.cancelEntry ? (
-          <ManualTradeSettlementForm
-            key={item.balance.toString()}
-            tradeId={item.id}
-            incoming={incoming}
-            wallets={options.wallets
-              .filter(
-                (wallet) =>
-                  wallet.isActive &&
-                  (wallet.accountKind === "asset" ||
-                    (!incoming && wallet.accountKind === "liability")),
-              )
-              .map((wallet) => ({ id: wallet.id, label: walletLabel(wallet) }))}
-            date={paymentDate < entryDate ? entryDate : paymentDate}
-            earliest={entryDate}
-            amount={formatYenDisplay(item.balance)}
-          />
+        {deposits.length ? (
+          <section className="rounded-card border border-border p-4">
+            <h2 className="mb-2 font-bold">一致する入金明細</h2>
+            <ul className="divide-y divide-border">
+              {deposits.map((deposit) => (
+                <li
+                  key={deposit.id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"
+                >
+                  <span className="min-w-0 break-words">
+                    {formatDate(deposit.date)} · {deposit.walletName} · {deposit.description}
+                  </span>
+                  <span className="ml-auto flex items-center gap-3">
+                    <span className="num font-bold">{formatYenDisplay(deposit.remaining)} 円</span>
+                    <ButtonLink
+                      href={`/invoices/apply?statement=${deposit.id}&from=receivables&target=${item.id}`}
+                      size="sm"
+                      variant="primary"
+                      className="max-md:min-h-11"
+                    >
+                      入金に充てる
+                    </ButtonLink>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
+        {!open ? null : deposits.length ? (
+          <details>
+            <summary className="cursor-pointer py-2 text-sm font-bold">
+              明細を使わずに入金を登録
+            </summary>
+            {settlementForm}
+          </details>
+        ) : (
+          settlementForm
+        )}
         {item.settlements.length ? (
           <section className="rounded-card border border-border p-4">
             <h2 className="mb-2 font-bold">{label}履歴</h2>
@@ -170,7 +227,8 @@ export async function ManualTradePage({
                     <span>
                       取消済み · <JournalLink journal={settlement.reversalEntry} />
                     </span>
-                  ) : settlement.statementLineId ? (
+                  ) : settlement.statementLineId &&
+                    !(item.direction === "payable" && settlement.journalEntry.depositAllocation) ? (
                     <Link
                       href={
                         item.direction === "receivable"
@@ -183,6 +241,7 @@ export async function ManualTradePage({
                     </Link>
                   ) : (
                     <CancelManualTradeButton
+                      withdrawalPayments={settlement.withdrawalPayments}
                       id={settlement.id}
                       kind="settlement"
                       label={`${label}を取り消す`}
@@ -193,15 +252,33 @@ export async function ManualTradePage({
             </ul>
           </section>
         ) : null}
-        {item.cancelEntry ? (
+        {sale ? (
+          <Link
+            className="underline"
+            href={
+              sale.currentReceiptId
+                ? receiptDetailHref(sale.currentReceiptId, "")
+                : newSaleReceiptHref(sale.id, "")
+            }
+          >
+            {sale.currentReceiptId ? "領収書を開く" : "領収書を作る"}
+          </Link>
+        ) : null}
+        {item.cancelEntry || item.voidedAt ? (
           <p className="text-sm">取引を取り消しました</p>
         ) : active ? (
           <p className="text-sm text-muted">
-            取引を取り消すには、先に登録した{label}を取り消してください。
+            {origin.entry
+              ? `取引を取り消すには、先に登録した${label}を取り消してください。`
+              : `引き継ぎを取り消すには、先に登録した${label}を取り消してください。`}
           </p>
         ) : (
           <div className="flex justify-end">
-            <CancelManualTradeButton id={item.id} kind="trade" label="取引を取り消す" />
+            <CancelManualTradeButton
+              id={item.id}
+              kind={origin.entry ? "trade" : "carried"}
+              label={origin.entry ? "取引を取り消す" : "引き継ぎを取り消す"}
+            />
           </div>
         )}
       </div>

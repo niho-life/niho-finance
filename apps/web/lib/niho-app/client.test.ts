@@ -4,6 +4,63 @@ import { createNihoAppClient } from "./client";
 const config = { apiOrigin: "https://api.example.test", audience: "fixture-audience" };
 
 describe("NIHO app client", () => {
+  it("tells 8% and 1% of 軽減 apart from 2027-04-01 by the tax of the record", async () => {
+    const record = (id: string, occurredAt: string, taxAmountYen: number | null) => ({
+      id,
+      number: 1,
+      status: "UPSERT",
+      type: "OTHER_INCOME",
+      occurredAt,
+      categoryKey: "other_income",
+      categoryName: "収入",
+      amountYen: 1080,
+      currency: "JPY",
+      paymentMethod: "CASH",
+      taxTreatment: "REDUCED",
+      taxAmountYen,
+      qualifiedInvoiceNumber: null,
+      description: null,
+      counterpartyName: null,
+      evidence: [],
+    });
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+      Response.json({
+        items: [
+          record("before", "2027-03-31T14:59:00.000Z", null),
+          record("reduced", "2027-03-31T15:00:00.000Z", 80),
+          record("food", "2027-03-31T15:00:00.000Z", 10),
+          record("unknown", "2027-03-31T15:00:00.000Z", null),
+          {
+            id: "billing",
+            kind: "BILLING_SALE",
+            number: 1,
+            status: "UPSERT",
+            currency: "JPY",
+            occurredAt: "2027-04-10T03:00:00.000Z",
+            categoryKey: "food",
+            categoryName: "飲食",
+            amountYen: 1010,
+            paymentMethod: "CASH",
+            tax: { treatment: "REDUCED", ratePercent: 1 },
+            stripe: null,
+          },
+        ],
+        nextCursor: null,
+        checkpoint: "fixture-complete",
+      }),
+    );
+    const client = createNihoAppClient(config, {
+      fetch,
+      idToken: () => Promise.resolve("fixture-token"),
+    });
+    const { records } = await client.readPage({ spotId: "fixture-spot", cursor: null });
+    expect(records).toMatchObject(
+      ["sales_8r", "sales_8r", "sales_1r", null, "sales_1r"].map((taxCategoryCode) => ({
+        taxCategoryCode,
+      })),
+    );
+  });
+
   it("consumes the producer page and preserves original metadata without retaining member fields", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
       Response.json({

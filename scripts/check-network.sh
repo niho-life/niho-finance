@@ -63,6 +63,9 @@ collect interconnect.json gcp compute interconnects attachments list --format=js
 collect web-status status_of "$web_url/api/health"
 collect app-status status_of "${APP_URL:-$web_url}/api/health"
 collect jobs-status status_of "$jobs_url/api/health"
+if [[ -n "$API_SERVICE" ]]; then
+  collect api.json gcp run services describe "$API_SERVICE" --region "$GCP_REGION" --format=json
+fi
 collect db-5432 tcp_state "$db_ip" 5432
 collect db-3307 tcp_state "$db_ip" 3307
 collect local-db tcp_state lan 5433
@@ -70,11 +73,11 @@ for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || die "could not read ${names[$i]}; nothing was checked"
 done
 
-python3 -I - "$work" "$GCP_PROJECT" "$number" "$SCHEDULER_SA_EMAIL" "$VPC_NETWORK" <<'PY' \
+python3 -I - "$work" "$GCP_PROJECT" "$number" "$SCHEDULER_SA_EMAIL" "$VPC_NETWORK" "${API_SA_EMAIL:-}" "$SECRET_DATABASE_URL" "$DOCUMENTS_BUCKET" <<'PY' \
   || die "the boundary differs from docs/design/06-architecture.md §3.4 (see the NG lines)"
 import json, re, sys
 
-work, project, number, scheduler, network = sys.argv[1:]
+work, project, number, scheduler, network, api_account, database_secret, documents_bucket = sys.argv[1:]
 text = lambda name: open(f"{work}/{name}").read().strip()
 data = lambda name: json.loads(text(name))
 failed = False
@@ -108,6 +111,18 @@ check("jobs: ingress is internal", annotation("jobs.json", "ingress") == "intern
 check("jobs: the service lets only the scheduler account invoke it",
       only_invoker("jobs-iam.json", f"serviceAccount:{scheduler}"))
 check("jobs: not reachable from the internet (rejected at the ingress)", text("jobs-status") == "404")
+
+if api_account:
+    # Open to the internet by design (it refuses by key): what it can reach is what counts.
+    spec = data("api.json")["spec"]["template"]["spec"]
+    env = spec["containers"][0].get("env", [])
+    check("api: runs as its own service account", spec.get("serviceAccountName") == api_account)
+    check("api: documents bucket",
+          len(env) == 2 and {"name": "NIHO_FINANCE_DOCUMENTS_BUCKET", "value": documents_bucket} in env)
+    env = [item for item in env if item.get("name") != "NIHO_FINANCE_DOCUMENTS_BUCKET"]
+    check("api: only DATABASE_URL from the database secret",
+          len(env) == 1 and env[0].get("name") == "DATABASE_URL" and "value" not in env[0]
+          and env[0].get("valueFrom", {}).get("secretKeyRef", {}).get("name") == database_secret)
 
 settings = data("sql.json")["settings"]
 ip = settings["ipConfiguration"]

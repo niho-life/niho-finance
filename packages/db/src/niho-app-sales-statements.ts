@@ -14,7 +14,7 @@ import {
   sumNihoAppSales,
   type NihoAppSalesPeriod,
 } from "./niho-app-sales";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import type { Tx } from "./transaction";
 
 export const NIHO_APP_SALES_CATEGORY = "niho_app_sales";
@@ -90,7 +90,7 @@ async function appliedSales(db: Db, lastId: string | null) {
   let id = lastId;
   while (id) {
     const row = await db.walletTransaction.findUniqueOrThrow({
-      where: { id },
+      where: { cancelledAt: null, id },
       include: { journalEntry: { select: { status: true } } },
     });
     const snapshot = nihoAppSalesSnapshot(row);
@@ -240,6 +240,7 @@ export async function loadNihoAppSalesHandover(
 ) {
   const rows = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       category: NIHO_APP_SALES_CATEGORY,
       OR: [
         { journalEntry: { fiscalYearId } },

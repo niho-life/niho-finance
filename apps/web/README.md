@@ -1,6 +1,6 @@
 # apps/web
 
-NIHO finance の画面（Next.js App Router・Tailwind 4）。画面の仕様は [`docs/design/10-settings-and-setup.md`](../../docs/design/10-settings-and-setup.md)（S2）、[`docs/design/11-transactions.md`](../../docs/design/11-transactions.md)（S3）、[`docs/design/13-documents.md`](../../docs/design/13-documents.md)（S6）と [`docs/design/05-ui-ux.md`](../../docs/design/05-ui-ux.md)、見た目は [`docs/design/mock/v1.html`](../../docs/design/mock/v1.html) が正です。
+NIHO Office の画面（Next.js App Router・Tailwind 4）。画面の仕様は [`docs/design/10-settings-and-setup.md`](../../docs/design/10-settings-and-setup.md)（S2）、[`docs/design/11-transactions.md`](../../docs/design/11-transactions.md)（S3）、[`docs/design/13-documents.md`](../../docs/design/13-documents.md)（S6）と [`docs/design/05-ui-ux.md`](../../docs/design/05-ui-ux.md)、見た目は [`docs/design/mock/v1.html`](../../docs/design/mock/v1.html) が正です。
 
 ## ルート
 
@@ -27,10 +27,12 @@ NIHO finance の画面（Next.js App Router・Tailwind 4）。画面の仕様は
 | `/settings/segments` | セグメント |
 | `/settings/memo-tags` | タグ |
 | `/imports` | 明細の取込（取り込める口座と取込の履歴。Stripe はその場で同期） |
-| `/imports/csv` | CSV の取込（ファイル → プレビュー → 取込）。`?wallet=` で口座を選んで開く |
 | `/imports/<batchId>` | 取込の結果（新規 / 重複 / 失敗・失敗行・警告） |
 | `/imports/wallets/<walletId>` | 取込の設定（CSV の取込形式と汎用の列対応、Stripe の接続） |
 | `/settings/export` | 書き出しとバックアップ（freee・弥生・beancount・証憑一式・バックアップ・最近の書き出し） |
+| `/customers/profit/export` | 粗利の一覧の絞り込みに合わせた CSV |
+| `/customers/deals/[id]/export` | 案件ごとの収支の CSV |
+| `/customers/hours/export?month=YYYY-MM` | 全員の工数の月別 CSV |
 | `/settings/export/download` | 上の書き出し（GET の route handler。`kind=freee / yayoi / beancount / documents / backup`） |
 | `/reports` | 報告。`/reports/trial-balance` へ redirect |
 | `/reports/trial-balance` ・ `monthly` ・ `segments` ・ `cash` ・ `journal` ・ `ledger` | 試算表・月次推移・セグメント損益・現預金・仕訳帳・総勘定元帳。条件は検索パラメータ（`fy` `period` `from` `to` `segment`、仕訳帳は `status` `page`、総勘定元帳は `account` `sub`） |
@@ -55,14 +57,15 @@ NIHO finance の画面（Next.js App Router・Tailwind 4）。画面の仕様は
 - `components/settings/inline.tsx`: 一覧の中の直接編集（TextCell / SelectCell / CheckboxCell と `useRowSave`）。blur・Enter・変更で保存し、行の右端に「保存中 / 保存済み / エラー（理由）」を出す。Escape で保存済みの値に戻す。
 - `components/app-shell/`: 左ナビ（PC。768〜1023px は細い列）と下タブ（スマホ）。群と並びの正は `nav-items.ts` で、10 §1 の表と単体テストで照合する。
 - 色と字は `app/globals.css` のトークン（`bg-surface`、`text-muted`、`border-border` など）。
-- `lib/mail/`: メール送信（`sendMail`。件名に `[NIHO finance] ` を前置、本文はプレーンテキスト）。`NIHO_FINANCE_MAIL=log` はログに出すだけ、`smtp` は送る。失敗は throw せず `{ ok: false, error }`。
+- `lib/mail/`: メール送信（`sendMail`。件名に `[NIHO Office] ` を前置、本文はプレーンテキスト）。`NIHO_FINANCE_MAIL=log` はログに出すだけ、`smtp` は送る。失敗は throw せず `{ ok: false, error }`。
 - `lib/jobs/run.ts`: ジョブの共通入口（`runJob`）。`NIHO_FINANCE_SERVICE=jobs` 以外は 404、結果は `job.finished` の 1 行のログと 200 / 500（throw しない）。ジョブの書き込みの actor は `system`。
 
 ## Server Action の約束
 
 - 読みは Server Components（`lib/data.ts` の `db()` は `connection()` で毎回描画にする）、書きは Server Actions（`app/(app)/settings/actions.ts`、`app/setup/actions.ts`）。
 - 書き込みは必ず `@niho-finance/db` の repository を通す。入力は repository の Zod スキーマで検証され、監査ログに actor（`lib/actor.ts` の `actor()`）で残る。直接編集の action は行の編集できる項目だけを受け付ける（`inlinePatch`）。
-- actor は IAP が付ける署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証した email。`NIHO_FINANCE_ENV=prod` でヘッダーがない・検証に失敗したときは `ActorError` で書き込みを拒み、`{ ok: false, error }`（「ログイン情報を確認できませんでした…」）を返す。ローカル（IAP なし）は `NIHO_FINANCE_ACTOR`（既定 `owner@example.com` = seed の管理者。設定 › 利用者 に登録したメールでないと画面が開かない）。
+- 自社運用の画面は [ログインの設定](../../docs/integration/sign-in.md) を参照。OpenID Connect・引き継ぎで確認したメールを actor にする。健康確認の `iap` は `not-configured`。
+- IAP 使用時の actor は IAP が付ける署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証した email。`NIHO_FINANCE_ENV=prod` でヘッダーがない・検証に失敗したときは `ActorError` で書き込みを拒み、`{ ok: false, error }`（「ログイン情報を確認できませんでした…」）を返す。ローカル（ログイン方式の設定なし）は `NIHO_FINANCE_ACTOR`（既定 `owner@example.com` = seed の管理者。設定 › 利用者 に登録したメールでないと画面が開かない）。
 - 結果は `{ ok: true, data } | { ok: false, error, fieldErrors }`（`lib/action-types.ts`）。想定内の失敗（入力・規則）は throw せず返す。`error` は「状態と戻り方」を書いた利用者向けの文。
 - 書いたら `revalidatePath("/", "layout")`。ウィザードは保存してから次のステップへ redirect する。
 - 金額は画面では文字列（`50,000` も `50000` も可）、サーバーで `bigint` にする。

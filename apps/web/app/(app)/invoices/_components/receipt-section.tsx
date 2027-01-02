@@ -9,6 +9,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import Link from "next/link";
+import { useBooks } from "@/components/app-shell/books-context";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition } from "react";
 import { ReceiptStampInfo } from "@/components/documents/receipt-stamp-info";
@@ -239,7 +240,13 @@ export function IssueReceiptButton({ model }: { model: ReceiptSectionModel }) {
 }
 
 /** 無効にする (18 §15.1): a danger confirmation with the reason; the number stays. */
-export function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
+export function VoidReceiptButton({
+  receipt,
+  reversesSale = false,
+}: {
+  receipt: ReceiptRowModel;
+  reversesSale?: boolean;
+}) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -298,7 +305,10 @@ export function VoidReceiptButton({ receipt }: { receipt: ReceiptRowModel }) {
         onConfirm={confirm}
       >
         <p>
-          番号は残ります。発行し直すと新しい番号になります。無効にすると、入金の取消と書類の無効ができるようになります。
+          番号は残ります。発行し直すと新しい番号になります。
+          {reversesSale
+            ? "発行時に記録した売上も取り消します。"
+            : "無効にすると、入金の取消と書類の無効ができるようになります。"}
         </p>
         <div className="mt-3">
           <FormField
@@ -367,6 +377,7 @@ export function ReceiptSection({
   model: ReceiptSectionModel;
   showCreate?: boolean;
 }) {
+  const books = useBooks();
   const { current } = model;
   return (
     <section aria-labelledby="invoice-receipt" className="mt-8">
@@ -400,7 +411,11 @@ export function ReceiptSection({
             <p className="text-[13px] text-muted">
               控えを証憑に保存しました（
               <Link
-                href={`/documents/${current.pdfDocumentId}`}
+                href={
+                  books
+                    ? `/documents/${current.pdfDocumentId}`
+                    : `/api/documents/${current.pdfDocumentId}/file`
+                }
                 className="font-bold underline underline-offset-4"
               >
                 証憑を開く

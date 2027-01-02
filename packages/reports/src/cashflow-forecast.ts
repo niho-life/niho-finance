@@ -400,7 +400,9 @@ export function buildCashflowForecast(
   // Entries dated after the start: their change of 現預金 on their day. A voided entry and its
   // reversal on the same day net to 0 and are left out together; so is any entry that moves cash
   // between cash-like accounts only.
-  const periodEntries = index.entries.filter((entry) => inPeriod(entry.entryDate));
+  const periodEntries = index.entries.filter(
+    (entry) => !index.carriedOpeningIds.has(entry.id) && inPeriod(entry.entryDate),
+  );
   const cancelled = new Set<string>();
   for (const entry of periodEntries) {
     if (!entry.reversalOfId) continue;

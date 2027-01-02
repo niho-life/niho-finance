@@ -8,11 +8,13 @@ import { metadata as booksMetadata } from "@/app/(app)/entries/page";
 import { metadata as deadlinesMetadata } from "@/app/(app)/calendar/page";
 import { RECORD_GROUPS } from "@/components/app-shell/record-items";
 import {
+  type NavItem,
   BOTTOM_TAB_ITEMS,
   CLOSING_TABS,
   isActiveItem,
   isActivePath,
   isMorePath,
+  itemsInUse,
   MORE_GROUPS,
   MORE_SETTINGS_ITEM,
   NAV_ITEMS,
@@ -62,6 +64,7 @@ describe("navigation", () => {
       "ホーム",
       "要対応",
       "売上・請求",
+      "顧客・案件",
       "経費・支払",
       "給与",
       "帳簿",
@@ -120,6 +123,7 @@ describe("navigation", () => {
       "/sales/invoices/inv-1",
       "/expenses",
       "/payroll",
+      "/attendance/settings",
       "/closing",
       "/settings/export",
     ]) {
@@ -137,6 +141,8 @@ describe("navigation", () => {
     expect(actions).toBeDefined();
     expect(isActiveItem("/books/transactions/entry-1", books!)).toBe(true);
     expect(isActiveItem("/actions", actions!)).toBe(true);
+    const payroll = NAV_ITEMS.find((item) => item.label === "給与");
+    expect(isActiveItem("/payroll/employees/person", payroll!)).toBe(true);
     expect(isActivePath("/", "/")).toBe(true);
     expect(isActivePath("/entries-old", "/entries")).toBe(false);
   });
@@ -189,8 +195,8 @@ describe("navigation URL compatibility", () => {
     );
     expect(legacyNavigationTarget(url("/expenses/new"))?.pathname).toBe("/expenses/claims/new");
     expect(legacyNavigationTarget(url("/calendar?year=2026"))?.pathname).toBe("/closing");
-    expect(legacyNavigationTarget(url("/imports/csv"))?.pathname).toBe(
-      "/books/statements/imports/csv",
+    expect(legacyNavigationTarget(url("/imports/csv?wallet=w1"))?.toString()).toBe(
+      "https://finance.example/books?tab=statements&action=import",
     );
     expect(legacyNavigationTarget(url("/expenses"))).toBeNull();
     expect(legacyNavigationTarget(url("/expenses?queue=due&period=all"))).toBeNull();
@@ -246,11 +252,156 @@ describe("navigation URL compatibility", () => {
 
 it("shows the year-end tab only to a person with a request", () => {
   const hasTab = (hasEmployee: boolean, hasYearEndRequest: boolean, payrollOnly = false) =>
-    selfServiceItems({ payrollOnly, hasEmployee, hasYearEndRequest }).some(
-      ({ href }) => href === "/me/year-end",
-    );
+    selfServiceItems({
+      payrollOnly,
+      hasEmployee,
+      attendance: false,
+      hasYearEndRequest,
+      expenseRequests: true,
+      payslips: true,
+    }).some(({ href }) => href === "/me/year-end");
   expect(hasTab(true, false)).toBe(false);
   expect(hasTab(true, true)).toBe(true);
   expect(hasTab(false, true)).toBe(false);
   expect(hasTab(true, true, true)).toBe(false);
+});
+
+describe("使う機能 (10 §4.9)", () => {
+  it("勤怠・給与の権限に依存せず有給休暇を表示する", () => {
+    const features = { invoicing: true, attendance: false, payroll: false, paidLeave: true };
+    expect(itemsInUse(NAV_ITEMS, features).some((item) => item.href === "/leave")).toBe(true);
+    expect(
+      itemsInUse(MORE_GROUPS, features)
+        .find((item) => item.key === "payroll")
+        ?.items.map((item) => item.href),
+    ).toEqual(["/leave"]);
+    expect(
+      itemsInUse(NAV_ITEMS, { ...features, paidLeave: false }).some(
+        (item) => item.href === "/leave",
+      ),
+    ).toBe(false);
+  });
+  it("leaves out only the sections that are off, in the fixed order", () => {
+    const nav = (invoicing: boolean, payroll: boolean) =>
+      labels(itemsInUse(NAV_ITEMS, { invoicing, payroll, attendance: false, customers: true }));
+    expect(nav(true, true)).toEqual(labels(NAV_ITEMS));
+    expect(nav(false, true)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "売上・請求"));
+    expect(nav(true, false)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "給与"));
+    expect(
+      labels(itemsInUse(MORE_GROUPS, { invoicing: false, payroll: false, attendance: false })),
+    ).toEqual(["経費・支払", "月次・決算"]);
+  });
+
+  it("顧客・案件は本人の画面の先頭に置く", () => {
+    const user = {
+      customers: true,
+      hasEmployee: true,
+      attendance: true,
+      expenseRequests: true,
+      payslips: true,
+      hasYearEndRequest: false,
+      payrollOnly: false,
+    };
+    expect(selfServiceItems(user)[0]?.href).toBe("/customers");
+    expect(selfServiceItems({ ...user, payrollOnly: true }).map((i) => i.href)).toEqual([
+      "/me/payslips",
+    ]);
+    expect(selfServiceItems({ ...user, customers: false }).map((i) => i.href)).not.toContain(
+      "/customers",
+    );
+  });
+  it("keeps published payslips and hides 申請 on the person's own screens", () => {
+    const own = (expenseRequests: boolean, payslips: boolean, payrollOnly = false) =>
+      labels(
+        selfServiceItems({
+          payrollOnly,
+          hasEmployee: true,
+          attendance: false,
+          hasYearEndRequest: false,
+          expenseRequests,
+          payslips,
+        }),
+      );
+    expect(own(true, true)).toEqual(["申請", "給与明細", "登録情報"]);
+    expect(own(false, true)).toEqual(["給与明細", "登録情報"]);
+    expect(own(true, false)).toEqual(["申請", "登録情報"]);
+    expect(own(false, true, true)).toEqual(["給与明細"]);
+  });
+});
+
+it.each([
+  [true, true, false, "勤怠・給与", "/attendance"],
+  [false, true, false, "給与", "/payroll"],
+  [true, false, false, "勤怠", "/attendance"],
+  [false, false, false, undefined, undefined],
+  [true, true, true, "勤怠・給与", "/attendance"],
+  [true, false, true, "勤怠", "/attendance"],
+  [false, true, true, "給与・休暇", "/payroll"],
+  [false, false, true, "休暇", "/leave"],
+] as const)(
+  "勤怠 %s 給与 %s 休暇 %s の入口を PC とスマホでそろえる",
+  (attendance, payroll, paidLeave, label, href) => {
+    const features = { invoicing: true, attendance, payroll, paidLeave };
+    const nav = itemsInUse(NAV_ITEMS, features).find((item) => item.key === "payroll");
+    const mobile = itemsInUse(MORE_GROUPS, features).find((item) => item.key === "payroll");
+    expect(nav?.label).toBe(label);
+    expect(nav?.href).toBe(href);
+    expect(mobile?.items[0]?.label).toBe(label);
+    expect(mobile?.items[0]?.href).toBe(href);
+    if (nav) {
+      expect(isActiveItem("/attendance/settings", nav)).toBe(attendance);
+      expect(isActiveItem("/payroll/annual", nav)).toBe(payroll);
+      expect(isActiveItem("/leave/person", nav)).toBe(paidLeave);
+      expect(mobile?.items).toHaveLength(1);
+      if (paidLeave) expect(mobile?.items[0]?.summary).toContain("休暇");
+    }
+  },
+);
+
+it("本人の勤怠は対象者の先頭にだけ出す", () => {
+  const access = {
+    payrollOnly: false,
+    hasEmployee: true,
+    hasYearEndRequest: false,
+    expenseRequests: true,
+    payslips: true,
+    attendance: true,
+  };
+  expect(selfServiceItems(access)[0]?.href).toBe("/me/attendance");
+  expect(labels(selfServiceItems({ ...access, paidLeave: true })).slice(0, 2)).toEqual([
+    "勤怠",
+    "休暇",
+  ]);
+  expect(
+    selfServiceItems({ ...access, attendance: false, paidLeave: true, hasEmployee: false })[0]
+      ?.href,
+  ).toBe("/me/leave");
+  expect(labels(selfServiceItems({ ...access, paidLeave: false }))).not.toContain("休暇");
+  // 従業員に紐づかない承認者も、承認する申請があるあいだは開ける。
+  expect(selfServiceItems({ ...access, hasEmployee: false })[0]?.href).toBe("/me/attendance");
+  for (const change of [{ attendance: false }, { payrollOnly: true }]) {
+    expect(labels(selfServiceItems({ ...access, ...change }))).not.toContain("勤怠");
+  }
+});
+
+it("帳簿・支払・経費の申請が切でも未払があれば経費・支払を残す", () => {
+  const flags = {
+    books: false,
+    attendance: false,
+    payroll: false,
+    invoicing: false,
+    expenseRequests: false,
+    payables: false,
+  };
+  for (const items of [NAV_ITEMS, MORE_GROUPS]) {
+    const visible = (extra: Partial<typeof flags> & { openPayments?: boolean }) =>
+      itemsInUse<NavItem | (typeof MORE_GROUPS)[number]>(items, { ...flags, ...extra }).some(
+        (item) => item.key === "expenses",
+      );
+    expect(visible({})).toBe(false);
+    expect(visible({ openPayments: true })).toBe(true);
+    expect(visible({ payables: true })).toBe(true);
+    expect(visible({ expenseRequests: true })).toBe(true);
+    expect(visible({ books: true })).toBe(true);
+  }
 });

@@ -1,8 +1,9 @@
 "use server";
+import { saveDocument } from "@/lib/document-deals";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   cancelInvoicePayment,
-  createPartner,
   createInvoiceDraft,
   createQuoteRevisionDraft,
   discardInvoiceDraft,
@@ -29,14 +30,12 @@ import {
   removeDocumentMailAttachment,
   documentPresetTypes,
   updateInvoiceSettings,
+  updateBillingSettings,
   voidInvoice,
   voidReceipt,
   type CancelInvoicePaymentInput,
   type InvoiceDraftInput,
   type InvoiceDraftUpdateInput,
-  type InvoiceFormOptions,
-  cancelIncomingDeposit,
-  reconcileIncomingDeposit,
   type InvoicePaymentInput,
   type InvoiceRecord,
   type InvoiceSendInput,
@@ -68,25 +67,17 @@ import {
  * bigint stays on the server.
  */
 
-const prisma = () => getPrismaClient();
-const by = async () => ({ actor: await actor() });
+import { write, prisma, by } from "./write";
 
 /** Values from the client: a plain object (the repository checks every field). */
 const valuesSchema = z.record(z.string(), z.unknown());
-const inlinePartnerSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, { error: "取引先名を入力してください" })
-    .max(200, { error: "取引先名は 200 文字以内にしてください" }),
-});
-
 /** What the screens need after a write. */
 export interface SavedInvoice {
   id: string;
   /** Raw number (`invoiceNumberLabel` shows a draft's as 下書き). */
   number: string;
   status: InvoiceStatus;
+  remembered?: string | null;
   /** 残高 as decimal text (請求書 only). */
   balance: string | null;
 }
@@ -96,8 +87,6 @@ export interface IssuedInvoice extends SavedInvoice {
   pdfDocumentId: string | null;
   mailOutcome: InvoiceMailOutcome | null;
 }
-
-export type CreatedInvoicePartner = InvoiceFormOptions["partners"][number];
 
 /** A receipt after a write (18 §15.4). */
 export interface SavedReceipt {
@@ -121,97 +110,80 @@ function saved(record: InvoiceRecord): SavedInvoice {
     number: record.number,
     status: record.status,
     balance: record.balance === null ? null : record.balance.toString(),
+    ...(record.remembered ? { remembered: record.remembered } : {}),
   };
-}
-
-/** Quick-create a customer from the invoice recipient picker, with the same audited partner write. */
-export async function createInvoicePartnerAction(
-  name: string,
-): Promise<ActionResult<CreatedInvoicePartner>> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => {
-      const parsed = inlinePartnerSchema.parse({ name });
-      const partner = await createPartner(
-        prisma(),
-        { name: parsed.name, kind: "customer" },
-        await by(),
-      );
-      return {
-        id: partner.id,
-        name: partner.name,
-        kind: partner.kind,
-        address: null,
-        email: null,
-        defaultAccountId: null,
-        defaultSegmentId: null,
-        isActive: partner.isActive,
-      };
-    },
-    (partner) => partner,
-  );
-}
-
-async function write<T, R>(
-  run: () => Promise<T>,
-  toData: (value: T) => R,
-): Promise<ActionResult<R>> {
-  const result = await attempt(run);
-  if (!result.ok) return result;
-  // The list, the detail, the journal (売掛金 / 入金) and the home read what changed.
-  revalidatePath("/", "layout");
-  return { ok: true, data: toData(result.data) };
 }
 
 /** 新規 / 変換 / 複製: saves a draft. */
 export async function createInvoiceDraftAction(
   values: unknown,
+  dealId?: string,
+  copiedFrom?: string,
 ): Promise<ActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      createInvoiceDraft(prisma(), valuesSchema.parse(values) as InvoiceDraftInput, await by()),
-    saved,
-  );
+  return write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      (tx) => createInvoiceDraft(tx, valuesSchema.parse(values) as InvoiceDraftInput, options),
+      "invoice",
+      options,
+      dealId,
+      copiedFrom,
+    );
+  }, saved);
 }
 
 export async function createQuoteRevisionDraftAction(
   sourceId: string,
   values: unknown,
+  dealId?: string,
 ): Promise<ActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      createQuoteRevisionDraft(
-        prisma(),
-        parseId(sourceId),
-        valuesSchema.parse(values) as InvoiceDraftUpdateInput,
-        await by(),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        createQuoteRevisionDraft(
+          tx,
+          parseId(sourceId),
+          valuesSchema.parse(values) as InvoiceDraftUpdateInput,
+          options,
+        ),
+      "invoice",
+      options,
+      dealId,
+    );
+  }, saved);
 }
 
 /** 編集 of a draft. */
 export async function updateInvoiceDraftAction(
   id: string,
   values: unknown,
+  dealId?: string,
 ): Promise<ActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      updateInvoiceDraft(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as InvoiceDraftInput,
-        await by(),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await by();
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        updateInvoiceDraft(
+          tx,
+          parseId(id),
+          valuesSchema.parse(values) as InvoiceDraftInput,
+          options,
+        ),
+      "invoice",
+      options,
+      dealId,
+    );
+  }, saved);
 }
 
 const attachmentIdSchema = z.array(z.string().transform(parseId)).max(5).optional();
@@ -287,6 +259,7 @@ export async function issueSaleReceiptAction(
   if (denied) return denied;
   return write(
     async () => {
+      await requireBooks();
       const id = parseId(entryId);
       const byActor = await by();
       const receipt = await issueSaleReceipt(
@@ -342,6 +315,7 @@ export async function linkStandaloneReceiptAction(
       const target = z
         .object({ kind: z.enum(["invoice", "sale"]), id: z.string().transform(parseId) })
         .parse(source);
+      if (target.kind === "sale") await requireBooks();
       return linkStandaloneReceipt(prisma(), parseId(receiptId), target, await by());
     },
     (receipt) => savedReceipt(receipt),
@@ -510,27 +484,6 @@ export async function cancelInvoicePaymentAction(
   );
 }
 
-export async function reconcileDepositAction(
-  id: string,
-  values: unknown,
-): Promise<ActionResult<{ groupId: string }>> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => reconcileIncomingDeposit(prisma(), parseId(id), values, await by()),
-    ({ groupId }) => ({ groupId }),
-  );
-}
-
-export async function cancelDepositAction(id: string, values: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(
-    async () => cancelIncomingDeposit(prisma(), parseId(id), values, await by()),
-    () => null,
-  );
-}
-
 export async function saveInvoiceSealAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -577,6 +530,15 @@ export async function saveDocumentPresetAction(form: FormData): Promise<ActionRe
 }
 
 /** 請求の設定: the 振込先 printed on invoices. */
+export async function saveBillingSettingsAction(formData: FormData): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => updateBillingSettings(prisma(), formInput(formData), await by()),
+    () => null,
+  );
+}
+
 export async function saveInvoiceSettingsAction(formData: FormData): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;

@@ -10,7 +10,7 @@ import { actor } from "@/lib/actor";
 import { authorizeRoute } from "@/lib/authz";
 import { assertSameOrigin, handleApi, jsonError, readBodyBytes } from "@/lib/documents/api";
 import { zipResponse } from "@/lib/pdf/download";
-import { getDocumentStorage, StoredFileNotFoundError } from "@/lib/storage";
+import { getDocumentStorage, StoredFileNotFoundError } from "@niho-finance/storage";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 

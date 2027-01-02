@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 import { BACKUP_TABLES, backupTableSpecs, WITHHELD_COLUMNS } from "../src/backup";
 import { backupModels } from "../src/generated/backup/models";
 
+const liveOnly = new Set(["ChangeEvent", "ChangeCursor", "WebhookEndpoint", "WebhookDelivery"]);
+
 describe("BACKUP_TABLES", () => {
-  it("lists every Prisma model once, under its table name", () => {
+  it("lists every Prisma model except live feed and delivery state once, under its table name", () => {
     expect(BACKUP_TABLES.map((entry) => entry.model).sort()).toEqual(
-      backupModels.map((model) => model.name).sort(),
+      backupModels
+        .map((model) => model.name)
+        .filter((name) => !liveOnly.has(name))
+        .sort(),
     );
     for (const model of backupModels) {
+      if (liveOnly.has(model.name)) continue;
       const entry = BACKUP_TABLES.find((item) => item.model === model.name);
       expect(entry?.table, model.name).toBe(model.dbName ?? model.name);
     }
@@ -18,6 +24,7 @@ describe("BACKUP_TABLES", () => {
       BACKUP_TABLES.map((entry, index) => [entry.model, index]),
     );
     for (const model of backupModels) {
+      if (liveOnly.has(model.name)) continue;
       for (const field of model.fields) {
         if (field.kind !== "object" || (field.relationFromFields ?? []).length === 0) continue;
         expect(
@@ -39,6 +46,14 @@ describe("BACKUP_TABLES", () => {
 
   it("knows the columns, primary keys and self references from the schema", () => {
     const specs = new Map(backupTableSpecs().map((spec) => [spec.table, spec]));
+    expect(specs.get("company")?.byColumn.get("monthly_adjustments_enabled")?.field).toBe(
+      "monthlyAdjustmentsEnabled",
+    );
+    expect(specs.get("company")?.byColumn.get("attendance_enabled")?.field).toBe(
+      "attendanceEnabled",
+    );
+    expect(specs.get("journal_import")?.byColumn.get("reconciliation")?.type).toBe("Json");
+    expect(specs.get("journal_import_item")?.byColumn.get("import_id")?.field).toBe("importId");
     const entries = specs.get("journal_entry");
     expect(entries?.primaryKey).toEqual(["id"]);
     expect(entries?.byColumn.get("fiscal_year_id")).toEqual({

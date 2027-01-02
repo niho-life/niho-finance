@@ -18,10 +18,15 @@ import {
   loadAccountRefs,
   loadCorporateTaxEstimate,
   loadLedgerEntries,
+  loadStoredEntry,
   loadTrialBalance,
   loadYearEndBalances,
   loadYearEndChecklist,
   postAccrual,
+  postInventory,
+  voidZeroInventory,
+  addStandardAccounts,
+  postJournalEntryInTransaction,
   postConsumptionTaxSettlement,
   postCorporateTax,
   postDeferredAmortization,
@@ -34,6 +39,7 @@ import {
   setYearEndCheck,
   SettingsError,
   startYearEnd,
+  voidJournalEntryInTransaction,
   voidJournalEntryWithOpenDate,
   voidYearEndEntry,
   type SimpleEntryFormInput,
@@ -783,7 +789,9 @@ describe.skipIf(!hasTestDatabase)("year-end closing (決算)", () => {
     });
     expect(checklist.steps[5]?.state).toBe("todo");
 
-    const payable = tax.suggestedPayable - 100n;
+    expect(tax.suggestedFrom).toBe("balance");
+    expect(tax.suggestedPayable).not.toBeNull();
+    const payable = tax.suggestedPayable! - 100n;
     const entry = await postConsumptionTaxSettlement(
       prisma,
       taxable.id,
@@ -808,5 +816,150 @@ describe.skipIf(!hasTestDatabase)("year-end closing (決算)", () => {
     const after = await loadYearEndChecklist(prisma, taxable.id, { today: day });
     expect(after.steps[5]).toMatchObject({ state: "done" });
     expect(after.consumptionTax.posted?.id).toBe(entry.id);
+  });
+});
+
+describe.skipIf(!hasTestDatabase)("inventory adjustments", () => {
+  it.each([
+    [300000n, 450000n, 2],
+    [0n, 450000n, 1],
+    [300000n, 0n, 1],
+    [0n, 0n, 0],
+  ] as const)("opening %s, ending %s", async (opening, ending, count) => {
+    const rollback = new Error("restore the seeded book");
+    await expect(
+      testPrisma().$transaction(
+        async (tx) => {
+          await addStandardAccounts(tx, ["1270", "5000", "5010", "5020"], { actor });
+          const refs = await seededRefs(tx);
+          const year = await createFiscalYear(tx, {
+            no: 24850,
+            startDate: "2185-04-01",
+            endDate: "2186-03-31",
+          });
+          const next = await createFiscalYear(tx, {
+            no: 24851,
+            startDate: "2186-04-01",
+            endDate: "2187-03-31",
+          });
+          const checklist = () => loadYearEndChecklist(tx, year.id, { today: "2186-04-01" });
+          expect((await checklist()).inventory).toBeNull();
+          const post = async (code: string, amount: bigint, kind: "opening" | "normal") => {
+            const line = {
+              amount,
+              segmentId: refs.segment("corporate"),
+              taxCategoryCode: "na",
+              taxAmount: 0n,
+            };
+            return postJournalEntryInTransaction(
+              tx,
+              {
+                fiscalYearId: year.id,
+                entryDate: "2185-04-01",
+                kind,
+                sourceKind: "manual",
+                description: "商品",
+                lines: [
+                  { ...line, side: "debit", accountId: refs.account(code) },
+                  { ...line, side: "credit", accountId: refs.account("2000") },
+                ],
+              },
+              { actor },
+            );
+          };
+          if (opening) {
+            // A corrected opening counts once (the original, its reversal and the new entry).
+            const wrong = await post("1270", opening + 100000n, "opening");
+            await voidJournalEntryInTransaction(tx, wrong.id, { reason: "訂正", actor });
+            await post("1270", opening, "opening");
+          }
+          await post("5000", 2000000n, "normal");
+          const direct = await post("1270", 100n, "normal");
+          await startYearEnd(tx, year.id, {}, { actor, today: "2186-04-01" });
+          const register = () =>
+            postInventory(tx, year.id, { ending: String(ending), memo: "棚卸表" }, { actor });
+          await expect(register()).rejects.toThrow(
+            "商品の科目に期中の仕訳があります（100 円）。仕入高に振り替えてから登録してください",
+          );
+          await cancelYearEnd(tx, year.id, { reason: "振替" }, { actor });
+          await voidJournalEntryWithOpenDate(tx, direct.id, { reason: "振替" }, { actor });
+          await startYearEnd(tx, year.id, {}, { actor, today: "2186-04-01" });
+          const before = await checklist();
+          expect(before.steps.slice(4, 6).map((step) => step.key)).toEqual([
+            "inventory",
+            "accruals",
+          ]);
+          expect(before.inventory).toMatchObject({ opening, current: opening, posted: false });
+          const entries = await register();
+          expect(entries).toHaveLength(count);
+          await expect(register()).rejects.toThrow("計上済み");
+          expect((await checklist()).inventory).toMatchObject({
+            current: ending,
+            posted: true,
+            changed: false,
+          });
+          if (entries[0]) {
+            const copied = await loadStoredEntry(tx, entries[0].id);
+            await expect(
+              postVoucherEntry(
+                tx,
+                {
+                  entryDate: copied.entryDate,
+                  description: copied.description,
+                  kind: "adjusting",
+                  lines: copied.lines.map((line) => ({ ...line, amount: String(line.amount) })),
+                },
+                { actor, copyFrom: copied.id },
+              ),
+            ).rejects.toThrow("この取引はコピーできません");
+          }
+          expect(await tx.journalEntry.count({ where: { fiscalYearId: next.id } })).toBe(0);
+          if (entries[0])
+            await voidYearEndEntry(tx, entries[0].id, { reason: "再集計" }, { actor });
+          else await voidZeroInventory(tx, year.id, { reason: "再集計" }, { actor });
+          expect((await checklist()).inventory).toMatchObject({ current: opening, posted: false });
+          expect(await register()).toHaveLength(count);
+          await closeYear(tx, year.id, {}, { actor });
+          // The next year is registered, then this one is reopened and its count corrected.
+          const nextInventory = async () =>
+            (await loadYearEndChecklist(tx, next.id, { today: "2187-04-01" })).inventory;
+          if (ending) {
+            const rollbackNext = new Error("restore the next year");
+            await expect(
+              (async () => {
+                await tx.$executeRawUnsafe("SAVEPOINT next_year");
+                await startYearEnd(tx, next.id, {}, { actor, today: "2187-04-01" });
+                await postInventory(tx, next.id, { ending: "1000" }, { actor });
+                expect(await nextInventory()).toMatchObject({ posted: true, changed: false });
+                await reopenYear(tx, year.id, { reason: "棚卸の訂正" }, { actor });
+                const live = await tx.journalEntry.findFirstOrThrow({
+                  where: {
+                    fiscalYearId: year.id,
+                    kind: "adjusting",
+                    status: "posted",
+                    sourceKind: "year_end",
+                  },
+                });
+                await voidYearEndEntry(tx, live.id, { reason: "棚卸の訂正" }, { actor });
+                await postInventory(tx, year.id, { ending: String(ending + 1n) }, { actor });
+                expect(await nextInventory()).toMatchObject({ posted: true, changed: true });
+                throw rollbackNext;
+              })(),
+            ).rejects.toBe(rollbackNext);
+            await tx.$executeRawUnsafe("ROLLBACK TO SAVEPOINT next_year");
+          }
+          expect(
+            (await loadYearEndBalances(tx, year.id)).rows.find((row) => row.code === "1270")
+              ?.opening ?? 0n,
+          ).toBe(ending);
+          expect(
+            (await loadYearEndChecklist(tx, next.id, { today: "2186-04-01" })).inventory?.opening ??
+              0n,
+          ).toBe(ending);
+          throw rollback;
+        },
+        { timeout: 30000 },
+      ),
+    ).rejects.toBe(rollback);
   });
 });

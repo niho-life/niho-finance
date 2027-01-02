@@ -6,12 +6,16 @@
 
 | Secret | 使う所 | 中身 | 更新 |
 | --- | --- | --- | --- |
-| `niho-finance-database-url` | 画面・ジョブ（`DATABASE_URL`）、migrate ジョブ（`NIHO_FINANCE_APP_DATABASE_URL`） | アプリ用ロール `niho_finance_app` の接続 URL | 年 1 回 |
+| `niho-finance-database-url` | 画面・ジョブ（`DATABASE_URL`）、migrate ジョブ（`NIHO_FINANCE_APP_DATABASE_URL`）、API（[deploy.md §11](deploy.md#11-api)。専用のサービスアカウントが読む唯一の Secret） | アプリ用ロール `niho_finance_app` の接続 URL | 年 1 回 |
 | `niho-finance-migrate-database-url` | migrate ジョブ（`DATABASE_URL`） | migration 用ロール `niho_finance_migrate` の接続 URL | 年 1 回 |
 | `niho-finance-smtp-password` | 画面・ジョブ（`NIHO_FINANCE_SMTP_PASSWORD`） | 送信元アカウントのアプリパスワード | 年 1 回 |
 | `niho-finance-stripe-key-<name>` | 画面・ジョブ（`NIHO_FINANCE_STRIPE_KEY_<NAME>`。口座の取込の設定の「鍵の名前」） | Stripe の制限付きキー（読み取り専用） | 年 1 回（[07 §6](../design/07-operations.md)） |
 
 接続 URL の形は `postgresql://<role>:<password>@localhost/niho_finance?host=/cloudsql/<接続名>`（Cloud SQL コネクタの Unix ソケット）。パスワードは英数字だけ（`scripts/db/migrate.sh` が URL から取り出すため）。
+
+### 会社専用の部分
+
+`apps/web/own/` がある場合だけ、`scripts/gcp-bootstrap.sh resources` で `niho-finance-own-database-url` を用意します。画面と移行ジョブには `OWN_DATABASE_URL` として渡します。更新時は英数字の新しいパスワードで URL の版を足し、移行を含む配備を行います。
 
 ## 2. 発行
 
@@ -22,7 +26,7 @@
 scripts/set-smtp-password.sh
 ```
 
-スクリプトは Secret に新しい版を足し、`scripts/deploy.sh --no-build`（いま動いているイメージのまま、サービスを新しい版で起動し直す）と `scripts/run-job.sh mail-check` まで続けて行う。「[NIHO finance] 送信の確認」が届けば完了。Google アカウントのパスワードを変えるとアプリパスワードは無効になる。そのときは毎朝の `calendar-notify` が SMTP のログインで失敗し、「ジョブの失敗」のアラートが届くので、発行し直す。
+スクリプトは Secret に新しい版を足し、`scripts/deploy.sh --no-build`（いま動いているイメージのまま、サービスを新しい版で起動し直す）と `scripts/run-job.sh mail-check` まで続けて行う。「[NIHO Office] 送信の確認」が届けば完了。Google アカウントのパスワードを変えるとアプリパスワードは無効になる。そのときは毎朝の `calendar-notify` が SMTP のログインで失敗し、「ジョブの失敗」のアラートが届くので、発行し直す。
 
 - Stripe: 法人アカウント（D4）で制限付きキー（Balance transactions / Payouts / Charges / Invoices の read だけ）を発行し、口座の取込の設定に「鍵の名前」（例 `NIHO_FINANCE_STRIPE_KEY_PLATFORM`）を入れてから、端末で `scripts/set-stripe-key.sh NIHO_FINANCE_STRIPE_KEY_PLATFORM` を実行してキーを貼り付ける（画面に出ない。`rk_live_` / `rk_test_` で始まらなければ保存しない）。スクリプトは Secret `niho-finance-stripe-key-platform` を作って版を足し、実行サービスアカウントに読み取りを許し、`scripts/deploy.sh --no-build` まで行う。以後の配備でも自動で結ばれる。
 
@@ -45,7 +49,7 @@ scripts/set-smtp-password.sh
 
 ## 5. 個人情報の鍵セット
 
-画面サービスに、Secret Manager の `niho-finance-personal-data-keyset` の版番号を固定して `NIHO_FINANCE_PERSONAL_DATA_KEYS` として渡します。設定形は `{"active":"v1","keys":{"v1":"<32-byte-base64url>"}}`。値は端末ログに出さず、実行サービスアカウントに対象の Secret の読取りだけを許可します。[Cloud Run の Secret](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
+画面とジョブの両サービスに、Secret Manager の `niho-finance-personal-data-keyset` の版番号を固定して `NIHO_FINANCE_PERSONAL_DATA_KEYS` として渡します。設定形は `{"active":"v1","keys":{"v1":"<32-byte-base64url>"}}`。値は端末ログに出さず、実行サービスアカウントに対象の Secret の読取りだけを許可します。[Cloud Run の Secret](https://docs.cloud.google.com/run/docs/configuring/services/secrets)
 
 1. 新しいランダムな 32 バイト鍵を作り、既存の鍵とともに新しい Secret の版に追加します。最初は従来の鍵を active にしたままデプロイし、切戻しに使える版でも両方の鍵を読めるようにします。
 2. 次の版で新しい鍵を active に設定し、`PERSONAL_DATA_KEYSET_VERSION` をその版番号に変えてデプロイします。設定の読取りと暗号文の復号を、架空データの検証で確認します。

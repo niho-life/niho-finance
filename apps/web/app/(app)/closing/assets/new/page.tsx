@@ -1,4 +1,10 @@
-import { listAcquisitionCandidates, loadEntryFormOptions, todayInJapan } from "@niho-finance/db";
+import { assetReturn } from "../_lib/return";
+import {
+  carriedOpeningYear,
+  listAcquisitionCandidates,
+  loadEntryFormOptions,
+  todayInJapan,
+} from "@niho-finance/db";
 import { displayDate, formatYenInput } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -19,7 +25,7 @@ const SOURCE_LABELS: Readonly<Record<AssetSource, string>> = {
 };
 
 /** 取得の仕訳から / 仕訳も一緒に登録 as links: the URL keeps the choice (works without JS). */
-function SourceSwitch({ current }: { current: AssetSource }) {
+function SourceSwitch({ current, handover }: { handover: boolean; current: AssetSource }) {
   return (
     <nav aria-label="登録の方法" className="mb-5">
       <ul className="inline-flex flex-wrap gap-1 rounded-[10px] bg-track p-1">
@@ -28,7 +34,7 @@ function SourceSwitch({ current }: { current: AssetSource }) {
           return (
             <li key={source}>
               <Link
-                href={`/closing/assets/new?source=${source}`}
+                href={`/closing/assets/new?source=${source}${handover ? "&from=handover" : ""}`}
                 aria-current={active ? "page" : undefined}
                 className={`inline-flex min-h-9 items-center rounded-lg px-4 text-[14px] font-bold ${
                   active ? "bg-surface text-text shadow-raised" : "text-muted hover:text-text"
@@ -49,8 +55,10 @@ export default async function NewFixedAssetPage({
   searchParams,
 }: PageProps<"/closing/assets/new">) {
   const query = await searchParams;
+  const { handover, back } = assetReturn(query.from);
   const prisma = await db();
   const rows = await listAcquisitionCandidates(prisma);
+  const first = await carriedOpeningYear(prisma);
   const options = await loadEntryFormOptions(prisma);
   const { segments: showSegments } = await loadCompanyFeatures();
   const source: AssetSource =
@@ -64,6 +72,7 @@ export default async function NewFixedAssetPage({
     entryId: row.entryId,
     accountId: row.accountId,
     accountCode: row.accountCode,
+    standardChart: row.standardChart,
     accountLabel: row.accountName,
     entryDate: row.entryDate,
     description: row.description,
@@ -80,14 +89,13 @@ export default async function NewFixedAssetPage({
 
   return (
     <>
-      <PageHeader
-        title="固定資産の登録"
-        back={{ href: "/closing/assets", label: "固定資産台帳" }}
-      />
-      <SourceSwitch current={source} />
+      <PageHeader title="固定資産の登録" back={back} />
+      <SourceSwitch handover={handover} current={source} />
       <FixedAssetForm
+        handover={handover}
         key={source}
         source={source}
+        before={first?.startDate ?? null}
         candidates={candidates}
         options={options}
         showSegments={showSegments}

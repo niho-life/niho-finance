@@ -42,7 +42,7 @@ export const DOCUMENT_SOURCE_LABELS: Readonly<Record<DocumentSource, string>> = 
   email: "メール",
   stripe: "Stripe",
   generated: "生成",
-  niho_app: "NIHO アプリ",
+  niho_app: "外部連携",
 };
 
 export const DOCUMENT_STATUSES = ["inbox", "linked", "voided"] as const;

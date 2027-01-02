@@ -1,0 +1,55 @@
+import { claimWebhook, deliverWebhook, queueWebhooks, stopOwnChanges } from "@niho-finance/db";
+import { sender } from "@/.own/runtime";
+import { sendWebhook } from "./webhook-transport";
+import type { JobContext } from "./run";
+
+export async function webhooksJob({ prisma, startedAt }: JobContext) {
+  const claimUntil = startedAt.getTime() + 50_000;
+  const skipped = new Set<string>();
+  const running = new Map<string, Promise<void>>();
+  let sent = 0;
+  let failed = 0;
+  let claimed = 0;
+  let internalError = false;
+  const sendOwn = sender(prisma);
+  try {
+    if (!sendOwn) await stopOwnChanges(prisma);
+    if (!(await queueWebhooks(prisma))) return { sent, failed };
+    while (claimed < 100 && Date.now() < claimUntil) {
+      // One in flight per endpoint. A failed endpoint sits out the rest of this tick.
+      const claim =
+        running.size < 4
+          ? await claimWebhook(prisma, new Date(), [...skipped, ...running.keys()])
+          : undefined;
+      if (!claim) {
+        if (!running.size) break;
+        await Promise.race(running.values());
+        continue;
+      }
+      claimed++;
+      const task = (
+        claim.endpointId === "own"
+          ? deliverWebhook(prisma, claim, sendWebhook, sendOwn)
+          : deliverWebhook(prisma, claim, sendWebhook)
+      )
+        .then((result) => {
+          if (result === "done" || /^2\d\d$/.test(result)) sent++;
+          else {
+            if (result !== "paused") failed++;
+            skipped.add(claim.endpointId);
+          }
+        })
+        .catch(() => {
+          internalError = true;
+          failed++;
+          skipped.add(claim.endpointId);
+        })
+        .finally(() => running.delete(claim.endpointId));
+      running.set(claim.endpointId, task);
+    }
+  } catch {
+    internalError = true;
+  }
+  await Promise.all(running.values());
+  return internalError ? { ok: false, sent, failed, error: "通知処理失敗" } : { sent, failed };
+}

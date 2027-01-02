@@ -121,7 +121,7 @@ describe.skipIf(!hasTestDatabase)("handover package queries", () => {
     const key = `packages/20520510-1403_fy52_${requestId}.zip`;
     await recordHandoverReady(
       prisma,
-      { requestId, key, fileCount: 20, bytes: 25_000_000 },
+      { requestId, key, fileCount: 20, bytes: 25_000_000, payrollDetail: true },
       { actor: "system" },
     );
     expect(await findHandoverRequest(prisma, requestId, { now: later })).toMatchObject({
@@ -135,7 +135,7 @@ describe.skipIf(!hasTestDatabase)("handover package queries", () => {
 
     const rows = await prisma.auditLog.findMany({
       where: { action: HANDOVER_PACKAGE_AUDIT_ACTION, entityId: requestId },
-      orderBy: { at: "asc" },
+      orderBy: [{ at: "asc" }, { id: "asc" }],
     });
     expect(rows.map((row) => (row.after as { phase: string }).phase)).toEqual([
       "requested",

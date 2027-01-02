@@ -13,18 +13,25 @@ import { z } from "zod";
 import banks from "zengin-code";
 import type { ActionItem } from "./action-center";
 import { appendAuditLog, type Db } from "./audit";
+import { onboardingDependentCount } from "./payroll-dependents";
 import { wageCertificateFor } from "./labor-registers";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
 import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
+import { assertPayrollReady } from "./payroll-employee";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
-import { normalizeTransferKana } from "./partner-directory";
+import {
+  employeeBankChangeSchema,
+  verifiedEmployeeBank,
+  writeEmployeeBankProfile,
+} from "./employee-bank";
 import type { ActorOptions } from "./journal";
 import { createEmployee, toEmployeeRecord, updateEmployee } from "./payroll";
 import { getYearEndDeclaration, saveYearEndDeclaration } from "./payroll-yearend";
 import type { EmployeeOnboarding } from "./prisma";
-import { employeeCreateSchema, idField, requiredDate, requiredText } from "./schemas";
+import { employeeCreateSchema } from "./schemas/payroll";
+import { idField, requiredDate, requiredText } from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const text = (max = 100) => z.string().trim().max(max).default("");
@@ -367,6 +374,10 @@ export async function getOnboardingReview(db: Db, id: string, { actor }: ActorOp
       employmentType: profile.employmentType,
       municipality: profile.municipality,
       dependents: profile.dependents.length,
+      withholdingCandidate: onboardingDependentCount(
+        dateParts(view.hiredOn).year,
+        profile.dependents,
+      ),
       commuteRoute: profile.commuteRoute,
       commuteAllowance: profile.commuteAllowance,
       bankMasked: bankSummary(profile),
@@ -450,7 +461,9 @@ export async function updateEmployeeProfile(
   const profile = input.profile;
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUnique({ where: { id: employeeId } });
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
+    });
     if (!employee) throw new SettingsError("従業員が見つかりません");
     if (
       input.defaultSegmentId &&
@@ -615,7 +628,9 @@ export async function requestEmployeeOnboarding(db: Db, values: unknown, { actor
     await lockSettings(tx, "payroll");
     await lockSettings(tx, "users");
     const employee = input.employeeId
-      ? await tx.employee.findFirst({ where: { id: input.employeeId, isActive: true } })
+      ? await tx.employee.findFirst({
+          where: { payrollReady: true, id: input.employeeId, isActive: true },
+        })
       : null;
     if (input.employeeId && !employee) throw new SettingsError("有効な従業員を選んでください");
     if (employee && employee.kind !== input.workerKind) {
@@ -758,15 +773,18 @@ export async function importOnboardingRequest(db: Db, values: unknown, options: 
     const hiredOn = fromDbDate(row.hiredOn);
     const year = dateParts(hiredOn).year;
     const existingEmployee = row.employeeId
-      ? await tx.employee.findUniqueOrThrow({ where: { id: row.employeeId } })
+      ? await tx.employee.findUniqueOrThrow({ where: { payrollReady: true, id: row.employeeId } })
       : null;
+    // The person states a monthly amount, which must never become the amount of one day.
+    if (input.payroll.commuteDaily === true && input.payroll.commuteAllowance === undefined)
+      throw new SettingsError("通勤手当の日額を入力してください");
     const payroll = employeeCreateSchema.parse({
       ...input.payroll,
       name: profile.legalName,
       kind: row.workerKind,
       birthDate: profile.birthDate,
       hiredOn,
-      commuteAllowance: profile.commuteAllowance,
+      commuteAllowance: input.payroll.commuteAllowance ?? profile.commuteAllowance,
       taxColumn: profile.taxDeclaration ? "kou" : "otsu",
       leftOn: existingEmployee?.leftOn ? fromDbDate(existingEmployee.leftOn) : null,
       residentTax: existingEmployee?.residentTax ?? 0n,
@@ -882,7 +900,7 @@ export async function employeeFilingSource(
 ) {
   return runInTransaction(db, async (tx) => {
     const row = await tx.employee.findUnique({
-      where: { id: employeeId },
+      where: { payrollReady: true, id: employeeId },
       include: { profile: true },
     });
     if (!row) throw new SettingsError("従業員が見つかりません");
@@ -999,6 +1017,7 @@ export async function hasOnboardingRequest(db: Db, userId: string) {
 }
 
 export async function ownEmployeeProfile(db: Db, employeeId: string, actor: string) {
+  await assertPayrollReady(db, employeeId);
   const [row, pending] = await Promise.all([
     db.employeeProfile.findUnique({ where: { employeeId } }),
     db.employeeProfileChangeRequest.count({ where: { employeeId, status: "pending" } }),
@@ -1124,25 +1143,7 @@ const employeeProfileChangeInputSchema = z.discriminatedUnion("kind", [
     municipality: requiredText("市区町村", 100),
     street: requiredText("番地・建物", 160),
   }),
-  z.object({
-    kind: z.literal("bank"),
-    bankCode: z.string().regex(/^\d{4}$/, "金融機関を公式の一覧から選んでください"),
-    branchCode: z.string().regex(/^\d{3}$/, "支店を公式の一覧から選んでください"),
-    bankType: z.enum(["ordinary", "current"]),
-    bankHolder: z
-      .string()
-      .trim()
-      .min(1, "口座名義を入力してください")
-      .max(100)
-      .transform(normalizeTransferKana)
-      .pipe(
-        z
-          .string()
-          .max(30)
-          .regex(/^[0-9A-Z .()\-ｦ-ﾟ]+$/, "口座名義のカナを確認してください"),
-      ),
-    bankNumber: numberField(7).refine(Boolean, "口座番号を入力してください"),
-  }),
+  employeeBankChangeSchema,
 ]);
 
 const storedEmployeeProfileChangeSchema = z.discriminatedUnion("kind", [
@@ -1199,10 +1200,7 @@ function branchFromLegacyName(bankCode: string, name: string) {
 function parseEmployeeProfileChange(input: unknown): EmployeeProfileChange {
   const change = employeeProfileChangeInputSchema.parse(input);
   if (change.kind !== "bank") return change;
-  const bank = banks[change.bankCode];
-  const branch = bank?.branches[change.branchCode];
-  if (!bank || !branch) throw new SettingsError("金融機関と支店を公式の一覧から選んでください");
-  return { ...change, bankName: bank.name, bankBranch: branch.name };
+  return verifiedEmployeeBank(change);
 }
 
 function verifiedStoredChange(change: StoredEmployeeProfileChange): EmployeeProfileChange {
@@ -1240,37 +1238,27 @@ async function applyProfileChange(
   actor: string,
 ) {
   const employee = await tx.employee.findUnique({
-    where: { id: employeeId },
+    where: { payrollReady: true, id: employeeId },
     include: { profile: true },
   });
   if (!employee) throw new SettingsError("従業員を選び直してください");
+  if (change.kind === "bank") return writeEmployeeBankProfile(tx, employeeId, change, actor);
   const before =
     change.kind === "name"
       ? { name: employee.name }
-      : change.kind === "address"
-        ? { addressMunicipality: employee.profile?.addressMunicipality ?? null }
-        : { bankMasked: employee.profile?.bankMasked ?? null };
+      : { addressMunicipality: employee.profile?.addressMunicipality ?? null };
   if (change.kind === "name") {
     await tx.employee.update({ where: { id: employeeId }, data: { name: change.name } });
   } else {
     const { kind, ...value } = change;
     const cipher = personalDataCipher();
-    const data =
-      change.kind === "bank"
-        ? {
-            bankEncrypted: cipher.encrypt(JSON.stringify(value), {
-              id: employeeId,
-              field: "employee_bank_account",
-            }),
-            bankMasked: bankSummary(change),
-          }
-        : {
-            addressEncrypted: cipher.encrypt(JSON.stringify(value), {
-              id: employeeId,
-              field: "employee_address",
-            }),
-            addressMunicipality: change.municipality,
-          };
+    const data = {
+      addressEncrypted: cipher.encrypt(JSON.stringify(value), {
+        id: employeeId,
+        field: "employee_address",
+      }),
+      addressMunicipality: change.municipality,
+    };
     await tx.employeeProfile.upsert({
       where: { employeeId },
       create: {
@@ -1309,10 +1297,11 @@ export function requestOwnProfileChange(db: Db, employeeId: string, input: unkno
   const change = parseEmployeeProfileChange(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUniqueOrThrow({
-      where: { id: employeeId },
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
       include: { profile: true },
     });
+    if (!employee) throw new SettingsError("給与の情報が未登録です");
     const changeRequestId = newId();
     const encrypted = personalDataCipher().encrypt(
       JSON.stringify(change),
@@ -1419,6 +1408,7 @@ export function returnProfileChange(db: Db, id: string, reasonInput: unknown, ac
 export function withdrawOwnProfileChange(db: Db, id: string, employeeId: string, actor: string) {
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await assertPayrollReady(tx, employeeId);
     const row = await tx.employeeProfileChangeRequest.findFirst({
       where: { id, employeeId, status: "pending" },
       select: { id: true },
@@ -1441,6 +1431,7 @@ export function withdrawOwnProfileChange(db: Db, id: string, employeeId: string,
 }
 
 export async function listOwnProfileChanges(db: Db, employeeId: string, actor: string) {
+  await assertPayrollReady(db, employeeId);
   const rows = await db.employeeProfileChangeRequest.findMany({
     where: { employeeId },
     select: {
@@ -1472,7 +1463,7 @@ export async function listOwnProfileChanges(db: Db, employeeId: string, actor: s
 
 export async function listProfileChanges(db: Db) {
   const rows = await db.employeeProfileChangeRequest.findMany({
-    where: { status: "pending" },
+    where: { status: "pending", employee: { payrollReady: true } },
     select: { id: true, employeeId: true, createdAt: true, employee: { select: { name: true } } },
     orderBy: [{ employee: { name: "asc" } }, { createdAt: "asc" }, { id: "asc" }],
   });

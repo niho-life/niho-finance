@@ -3,8 +3,9 @@ import {
   computeInvoiceTotals,
   LedgerValidationError,
   parseQuantity,
-  parseYenInput,
+  parseUnitPrice,
   type CalendarDate,
+  type InvoiceRounding,
   type InvoiceLineAmountInput,
   type InvoiceTotals,
   type TaxRateRule,
@@ -40,6 +41,7 @@ export function draftLineTotals(
   lines: readonly LineValues[],
   options: {
     pricesIncludeTax: boolean;
+    rounding?: InvoiceRounding;
     date: CalendarDate | null;
     taxRules: readonly TaxRateRule[];
   },
@@ -47,7 +49,7 @@ export function draftLineTotals(
   const parsed = lines.map((line): InvoiceLineAmountInput | null => {
     if (line.kind === "text") return null;
     const quantity = parseQuantity(line.quantity);
-    const unitPrice = parseYenInput(line.unitPrice, { allowNegative: true });
+    const unitPrice = parseUnitPrice(line.unitPrice);
     return quantity === null || unitPrice === null
       ? null
       : { quantity, unitPrice, taxCategoryCode: line.taxCategoryCode };
@@ -62,6 +64,7 @@ export function draftLineTotals(
         {
           pricesIncludeTax: options.pricesIncludeTax,
           issueDate: options.date,
+          rounding: options.rounding,
           taxRules: options.taxRules,
         },
       );
@@ -77,7 +80,7 @@ export function draftLineTotals(
   return { parsed, totals, ruleProblems, incomplete: complete.length < amountLineCount };
 }
 
-/** 18 §8: the partner's revenue account when it is an active one, else 4040. */
+/** 18 §8: the partner's revenue account when it is an active one, else 4040 or 4000. */
 export function defaultRevenueAccountId(options: InvoiceFormOptions, partnerId: string): string {
   const preferred = options.partners.find((partner) => partner.id === partnerId)?.defaultAccountId;
   const account = preferred
@@ -86,7 +89,7 @@ export function defaultRevenueAccountId(options: InvoiceFormOptions, partnerId: 
   return account?.isActive ? account.id : (options.defaults.revenueAccountId ?? "");
 }
 
-/** 18 §8: the account's segment, else the partner's, else 受託 (active ones only). */
+/** 18 §8: the account's segment, else the partner's, else 受託 or 共通 (active ones only). */
 export function defaultSegmentId(
   options: InvoiceFormOptions,
   accountId: string,
@@ -102,4 +105,21 @@ export function defaultSegmentId(
     if (segmentId && active.has(segmentId)) return segmentId;
   }
   return options.defaults.segmentId ?? "";
+}
+
+export function lineAmountErrors(quantity: string, price: string) {
+  return {
+    quantity:
+      parseQuantity(quantity) !== null
+        ? undefined
+        : quantity.trim()
+          ? "数量を確認してください（0 より大きく、小数 2 桁まで）"
+          : "数量を入力してください",
+    unitPrice:
+      parseUnitPrice(price) !== null
+        ? undefined
+        : price.trim()
+          ? "単価は小数 2 桁までで入力してください"
+          : "単価を入力してください",
+  };
 }

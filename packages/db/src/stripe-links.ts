@@ -4,6 +4,7 @@
  * statement lines. The key itself is never stored, logged, audited or returned. Expected failures
  * (no key, a Stripe API error) are recorded as a batch with `error` and returned, never thrown.
  */
+import { queueChatEvent, queueChatFailure } from "./chat";
 import {
   convertBalanceTransaction,
   createStripeBalanceTransactionSource,
@@ -25,17 +26,19 @@ import { newId } from "./ids";
 import {
   finishImportBatch,
   insertWalletTransactions,
+  lockCarriedPeriod,
+  storedExternalIds,
   latestImportBatch,
   type ImportBatchSummary,
   type ImportOptions,
   type ImportOutcome,
 } from "./imports";
+import { idField } from "./schemas/fields";
 import {
-  idField,
   STRIPE_KEY_NAME_PATTERN,
   stripeAccountLinkInputSchema,
   type StripeAccountLinkInput,
-} from "./schemas";
+} from "./schemas/imports";
 import type { WriteOptions } from "./settings";
 import { runInTransaction } from "./transaction";
 
@@ -340,6 +343,7 @@ async function recordFailedSync(
       },
       select: { id: true },
     });
+    await queueChatEvent(tx, "failure", "stripe:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId,
@@ -427,23 +431,21 @@ export async function syncStripeWallet(
     rows.push(...converted.rows);
   }
   const syncCursor = laterCursor(cursor, fetched.newest);
-  // The overlap re-reads lines the wallet has: a batch is recorded only when something is new
-  // (a line or a failure), so the daily sync does not fill the history with 「新規 0」.
-  const stored = new Set(
-    rows.length === 0
-      ? []
-      : (
-          await db.walletTransaction.findMany({
-            where: { walletId: wallet.id, externalId: { in: rows.map((row) => row.externalId) } },
-            select: { externalId: true },
-          })
-        ).map((row) => row.externalId),
-  );
-  const hasNewLines = rows.some((row) => !stored.has(row.externalId));
-
   return runInTransaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "shared");
+    // The overlap re-reads lines the wallet has: a batch is recorded only when something is new
+    // (a line or a failure), so the daily sync does not fill the history with 「新規 0」.
+    const stored = await storedExternalIds(
+      tx,
+      wallet.id,
+      rows.map((row) => row.externalId),
+    );
+    const hasNewLines = rows.some((row) => !stored.has(row.externalId));
+
     let batchId: string | null = null;
     let created: string[] = [];
+    let carriedCount = 0;
+    let carriedMessage: string | null = null;
     let duplicateCount = rows.length;
     if (hasNewLines || failures.length > 0) {
       batchId = newId();
@@ -464,14 +466,21 @@ export async function syncStripeWallet(
         },
         select: { id: true },
       });
-      ({ created, duplicateCount } = await insertWalletTransactions(tx, {
-        walletId: wallet.id,
-        importBatchId: batchId,
-        drafts: rows,
-      }));
+      ({ created, duplicateCount, carriedCount, carriedMessage } = await insertWalletTransactions(
+        tx,
+        {
+          walletId: wallet.id,
+          importBatchId: batchId,
+          drafts: rows,
+        },
+      ));
       await tx.importBatch.update({
         where: { id: batchId },
-        data: { importedCount: created.length, duplicateCount },
+        data: {
+          importedCount: created.length,
+          duplicateCount,
+          warnings: carriedMessage ? [carriedMessage] : undefined,
+        },
         select: { id: true },
       });
       await finishImportBatch(
@@ -488,15 +497,17 @@ export async function syncStripeWallet(
         lastSyncedAt: now,
       },
     });
+    if (batchId && failures.length) await queueChatEvent(tx, "failure", "stripe:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId: wallet.id,
       source: "stripe",
       rowCount,
       importedCount: created.length,
+      ...(carriedCount ? { carriedCount, carriedMessage } : {}),
       duplicateCount,
       failedCount: failures.length,
-      warnings: [],
+      warnings: carriedMessage ? [carriedMessage] : [],
       error: null,
     };
     await appendAuditLog(tx, {
@@ -562,6 +573,7 @@ export async function syncAllStripeWallets(
         ),
       );
     } catch (error) {
+      await queueChatFailure(db, "stripe:" + newId());
       outcomes.push(unsyncedOutcome(id, error));
     }
   }

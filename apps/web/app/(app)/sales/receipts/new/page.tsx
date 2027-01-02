@@ -10,7 +10,7 @@ import { notFound, redirect } from "next/navigation";
 import { ReceiptStampInfo } from "@/components/documents/receipt-stamp-info";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { salesHref, salesListHref } from "@/lib/sales-query";
 import { listContext } from "../../../invoices/_components/list-query";
@@ -58,6 +58,7 @@ export default async function NewSaleReceiptPage({
       </>
     );
   }
+  if (!(await loadCompanyFeatures()).books) notFound();
   if (typeof entry !== "string" || entry.length > 64) notFound();
   const [sale, presets] = await Promise.all([
     getSaleReceiptCandidate(prisma, entry, today),

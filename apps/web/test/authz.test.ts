@@ -7,10 +7,75 @@ import { proxyDecision, viewerMayOpen, type CurrentUser } from "../lib/authz";
 const page = (pathname: string) => ({ pathname, serverAction: false });
 const action = (pathname: string) => ({ pathname, serverAction: true });
 
-function user(role: UserRole, state: "registered" | "first_owner" = "registered"): CurrentUser {
+function user(
+  role: UserRole,
+  state: "registered" | "first_owner" = "registered",
+): Extract<CurrentUser, { role: UserRole }> {
   return { email: "someone@example.com", role, name: null, state };
 }
 const unregistered: CurrentUser = { email: "someone@example.com", state: "unregistered" };
+
+describe("顧客・案件", () => {
+  it.each([
+    ["owner", false, false, true],
+    ["accountant", true, false, true],
+    ["accountant", false, false, false],
+    ["employee", true, false, true],
+    ["employee", false, false, false],
+    ["employee", true, true, false],
+    ["viewer", true, false, false],
+  ] as const)("%s の権限 %s・給与明細のみ %s", (role, customerAccess, payrollOnly, allowed) => {
+    const current = { ...user(role), customerAccess, payrollOnly };
+    const review = allowed && role !== "employee";
+    expect(proxyDecision(page("/customers/hours/settings"), current)).toEqual(
+      review ? { kind: "next" } : { kind: "forbidden_page", reason: "hours", status: 403 },
+    );
+    expect(proxyDecision(action("/customers/hours"), current)).toEqual(
+      review
+        ? { kind: "next" }
+        : {
+            kind: "refuse",
+            status: 403,
+            message: "全員の工数を見る権限がありません。管理者に確認してください",
+          },
+    );
+    expect(proxyDecision(page("/customers/hours/export"), current).kind === "next").toBe(review);
+    expect(proxyDecision(action("/me/hours"), current).kind === "next").toBe(
+      role !== "viewer" && !payrollOnly,
+    );
+    expect(proxyDecision(page("/me/hours"), current).kind === "next").toBe(
+      role !== "viewer" && !payrollOnly,
+    );
+    for (const path of [
+      "/customers/profit",
+      "/customers/profit/unassigned",
+      "/customers/profit/export",
+      "/customers/deals/d",
+      "/customers/deals/d/edit",
+    ]) {
+      expect(proxyDecision(page(path), current)).toEqual(
+        allowed && role !== "employee"
+          ? { kind: "next" }
+          : { kind: "forbidden_page", reason: "dealProfit", status: 403 },
+      );
+    }
+    expect(proxyDecision(page("/customers/deals"), current)).toEqual(
+      proxyDecision(page("/customers"), current),
+    );
+    expect(proxyDecision(page("/customers"), current)).toEqual(
+      allowed ? { kind: "next" } : { kind: "forbidden_page", reason: "customers", status: 403 },
+    );
+    expect(proxyDecision(action("/customers/list"), current)).toEqual(
+      allowed
+        ? { kind: "next" }
+        : {
+            kind: "refuse",
+            status: 403,
+            message: "顧客を扱う権限がありません。管理者に確認してください",
+          },
+    );
+  });
+});
 
 describe("viewerMayOpen", () => {
   it("opens the reports tab in 帳簿, 書き出し and the refusal page", () => {
@@ -168,4 +233,61 @@ describe("proxyDecision", () => {
     expect(proxyDecision(page("/forbidden"), unregistered)).toEqual({ kind: "next" });
     expect(proxyDecision(page("/forbidden"), null)).toEqual({ kind: "next" });
   });
+});
+
+it("blocks employee reading jobs and retired employees at expense entry points", () => {
+  const employee = user("employee");
+  expect(proxyDecision(page("/me/expenses/readings"), employee)).toMatchObject({ kind: "next" });
+  expect(
+    proxyDecision(page("/me/expenses/readings"), { ...employee, payrollOnly: true }),
+  ).toMatchObject({ status: 403 });
+  expect(proxyDecision(page("/me/expenses/readings"), user("viewer"))).toMatchObject({
+    status: 403,
+  });
+  expect(proxyDecision(page("/api/documents/readings"), employee)).toMatchObject({ status: 403 });
+  expect(proxyDecision(action("/me/expenses"), { ...employee, payrollOnly: true })).toMatchObject({
+    status: 403,
+  });
+  expect(
+    proxyDecision(page("/me/expenses/fictional/receipt/fictional"), {
+      ...employee,
+      payrollOnly: true,
+    }),
+  ).toMatchObject({ status: 403 });
+});
+
+it("restricts payroll pages and actions to authorized accountants and owners", () => {
+  // The file of a 総振 batch stays open to every 経理: its route checks the kind of the batch.
+  expect(
+    proxyDecision(page("/expenses/payables/transfers/batch/file"), user("accountant")),
+  ).toEqual({ kind: "next" });
+  for (const path of [
+    "/payroll",
+    "/payroll/employees/person",
+    "/payroll/runs/new",
+    "/payroll/runs/run/csv",
+    "/expenses/payables/transfers",
+  ]) {
+    expect(proxyDecision(page(path), user("accountant"))).toEqual({
+      kind: "forbidden_page",
+      reason: "payroll",
+      status: 403,
+    });
+    expect(proxyDecision(action(path), user("accountant"))).toMatchObject({
+      kind: "refuse",
+      status: 403,
+    });
+    expect(proxyDecision(page(path), { ...user("accountant"), payrollAccess: true })).toEqual({
+      kind: "next",
+    });
+    expect(proxyDecision(page(path), user("owner", "first_owner"))).toEqual({ kind: "next" });
+  }
+  expect(proxyDecision(page("/payables"), user("accountant"))).toEqual({ kind: "next" });
+});
+
+it("勤怠は給与の権限がない経理も使える", () => {
+  for (const path of ["/attendance", "/attendance/employee", "/attendance/settings"]) {
+    expect(proxyDecision(page(path), user("accountant"))).toEqual({ kind: "next" });
+    expect(proxyDecision(page(path), user("viewer"))).toMatchObject({ kind: "forbidden_page" });
+  }
 });

@@ -1,6 +1,25 @@
 "use client";
 
-import { PRORATION_LABELS, PRORATION_MODES, type ProrationMode } from "@niho-finance/payroll";
+import {
+  attendanceClock,
+  attendanceMinutes,
+  KENPO_BRANCHES,
+  EMPLOYMENT_INSURANCE_LABELS,
+  EMPLOYMENT_INSURANCE_BUSINESSES,
+  findKenpoTable,
+  findEmploymentInsuranceTable,
+  formatRational,
+  mul,
+  ratio,
+  PayrollTableMissingError,
+  type EmploymentInsuranceBusiness,
+  type Rational,
+  type YearMonth,
+  yearMonthLabel,
+  PRORATION_LABELS,
+  PRORATION_MODES,
+  type ProrationMode,
+} from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -42,6 +61,7 @@ function AllowanceForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     const values = {
       id: entry?.id,
@@ -177,7 +197,12 @@ function AllowanceForm({
             label="給与の計算で使う"
             defaultChecked={entry?.isActive ?? true}
           />
-          <Button type="submit" variant="primary" disabled={pending} className="self-start">
+          <Button
+            type="submit"
+            variant="primary"
+            aria-disabled={pending}
+            className="self-start min-h-11"
+          >
             保存
           </Button>
         </form>
@@ -186,14 +211,30 @@ function AllowanceForm({
   );
 }
 
+function rateHelp(select: () => { rate: Rational; effectiveTo: YearMonth | null }) {
+  try {
+    const { rate, effectiveTo } = select();
+    const percent = formatRational(mul(rate, ratio(100n)), 2);
+    return effectiveTo ? `${percent}%・${yearMonthLabel(effectiveTo)}分まで` : `${percent}%`;
+  } catch (error) {
+    if (!(error instanceof PayrollTableMissingError)) throw error;
+    return "今月の料率は未登録";
+  }
+}
+
 export function PayrollSettingsForm({
+  month,
   settings,
   employees,
   allowances,
 }: {
+  month: YearMonth;
   settings: {
+    kenpoPrefecture: string | null;
+    employmentInsuranceBusiness: EmploymentInsuranceBusiness | null;
     proration: ProrationMode;
     weekdays: number[];
+    averageWorkMinutes: number | null;
     retiredPaperOnly: boolean;
     residentTaxSpecialDue: boolean | null;
     withholdingSpecialDue: boolean | null;
@@ -204,7 +245,30 @@ export function PayrollSettingsForm({
   const id = useId();
   const toast = useToast();
   const [pending, start] = useTransition();
+  const router = useRouter();
+  const [prefecture, setPrefecture] = useState(settings.kenpoPrefecture ?? "");
+  const [business, setBusiness] = useState<EmploymentInsuranceBusiness | "">(
+    settings.employmentInsuranceBusiness ?? "",
+  );
+  const healthHelp =
+    prefecture &&
+    rateHelp(() => {
+      const table = findKenpoTable(month, prefecture);
+      return { rate: table.rates.health, effectiveTo: table.effectiveTo };
+    });
+  const employmentHelp =
+    business &&
+    rateHelp(() => {
+      const table = findEmploymentInsuranceTable(month, business);
+      return { rate: table.rates.total, effectiveTo: table.effectiveTo };
+    }) +
+      (business === "agriculture_sake"
+        ? "。園芸サービス・牛馬の育成・酪農・養鶏・養豚・内水面養殖は一般の事業"
+        : "");
   const [proration, setProration] = useState(settings.proration);
+  const [average, setAverage] = useState(
+    settings.averageWorkMinutes ? attendanceClock(settings.averageWorkMinutes) : "",
+  );
   const [weekdays, setWeekdays] = useState(settings.weekdays);
   const [retiredPaperOnly, setRetiredPaperOnly] = useState(settings.retiredPaperOnly);
   const [withholdingSpecial, setWithholdingSpecial] = useState(
@@ -215,8 +279,17 @@ export function PayrollSettingsForm({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     start(async () => {
+      const averageWorkMinutes = average.trim() ? attendanceMinutes(average) : null;
+      if (average.trim() && (!/^\d+:[0-5]\d$/.test(average.trim()) || !averageWorkMinutes)) {
+        setError("月平均所定労働時間は 160:00 の形で入力してください");
+        return;
+      }
       const result = await savePayrollSettingsAction({
+        averageWorkMinutes,
+        kenpoPrefecture: prefecture || null,
+        employmentInsuranceBusiness: business || null,
         proration,
         weekdays,
         retiredPaperOnly,
@@ -224,7 +297,10 @@ export function PayrollSettingsForm({
         withholdingSpecialDue: withholdingSpecial,
       });
       setError(result.ok ? null : result.error);
-      if (result.ok) toast("給与の設定を保存しました");
+      if (result.ok) {
+        toast("給与の設定を保存しました");
+        router.refresh();
+      }
     });
   }
 
@@ -236,6 +312,47 @@ export function PayrollSettingsForm({
             {error}
           </p>
         ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormField label="健康保険の支部" htmlFor={`${id}-prefecture`} help={healthHelp}>
+            <Select
+              id={`${id}-prefecture`}
+              value={prefecture}
+              onChange={(event) => setPrefecture(event.currentTarget.value)}
+            >
+              <option value="">未選択</option>
+              {KENPO_BRANCHES.map((branch) => (
+                <option key={branch.prefecture} value={branch.prefecture}>
+                  {branch.name}支部
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <FormField label="雇用保険の業種" htmlFor={`${id}-business`} help={employmentHelp}>
+            <Select
+              id={`${id}-business`}
+              value={business}
+              onChange={(event) =>
+                setBusiness(event.currentTarget.value as EmploymentInsuranceBusiness | "")
+              }
+            >
+              <option value="">未選択</option>
+              {EMPLOYMENT_INSURANCE_BUSINESSES.map((type) => (
+                <option key={type} value={type}>
+                  {EMPLOYMENT_INSURANCE_LABELS[type]}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+        </div>
+        <FormField label="月平均所定労働時間" htmlFor={`${id}-average`} help="例 160:00">
+          <Input
+            id={`${id}-average`}
+            value={average}
+            onChange={(event) => setAverage(event.currentTarget.value)}
+            aria-describedby={`${id}-average-help`}
+            disabled={pending}
+          />
+        </FormField>
         <FormField label="日割りの方式" htmlFor={`${id}-proration`}>
           <Select
             id={`${id}-proration`}
@@ -287,7 +404,12 @@ export function PayrollSettingsForm({
           checked={special}
           onChange={(event) => setSpecial(event.currentTarget.checked)}
         />
-        <Button type="submit" disabled={pending || weekdays.length === 0} className="self-start">
+        <Button
+          type="submit"
+          aria-disabled={pending}
+          disabled={weekdays.length === 0}
+          className="self-start min-h-11"
+        >
           給与の設定を保存
         </Button>
       </form>

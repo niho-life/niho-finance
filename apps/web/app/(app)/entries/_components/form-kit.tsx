@@ -2,11 +2,14 @@
 
 import type { EntryFormAccount, EntryFormFiscalYear, EntryFormOptions } from "@niho-finance/db";
 import {
+  SMALL_PURCHASE_MISSING_BEFORE,
   bookOnlyPurchase,
   bookOnlyPurchaseProblem,
   CHART_TEMPLATE,
+  matchesAccountSearch,
   displayDate,
   isCalendarDate,
+  offersTaxCategory,
   TAX_DIRECTION_LABELS,
   type CalendarDate,
   type TaxDirection,
@@ -132,9 +135,14 @@ export function TaxCategoryOptions({
   categories,
   first,
   bookOnly,
+  date = bookOnly?.date,
+  selected = bookOnly?.selected,
 }: {
   categories: EntryFormOptions["taxCategories"];
   first?: TaxDirection;
+  /** The transaction's date: 1%（飲食料品） is left out before its first day. */
+  date?: string | undefined;
+  selected?: string | undefined;
   bookOnly?: {
     date: string;
     year: EntryFormFiscalYear | null;
@@ -143,6 +151,7 @@ export function TaxCategoryOptions({
   };
 }) {
   const visible = categories.filter((category) => {
+    if (!offersTaxCategory(category.code, date, selected)) return false;
     if (!bookOnlyPurchase(category.code)) return true;
     if (!bookOnly || first === "sales") return false;
     if (category.code === bookOnly.selected) return true;
@@ -150,7 +159,10 @@ export function TaxCategoryOptions({
   });
 
   function disabled(code: string): boolean {
-    if (!bookOnlyPurchase(code) || !bookOnly || code === bookOnly.selected) return false;
+    if (!bookOnlyPurchase(code) || !bookOnly) return false;
+    if (bookOnly.year?.bookOnlyMissingBefore && bookOnlyPurchase(code)?.reason.key === "small")
+      return true;
+    if (code === bookOnly.selected) return false;
     const { date, year, gross } = bookOnly;
     if (!year || !isCalendarDate(date)) return true;
     return (
@@ -172,6 +184,9 @@ export function TaxCategoryOptions({
         if (inGroup.length === 0) return null;
         return (
           <optgroup key={direction} label={TAX_DIRECTION_LABELS[direction]}>
+            {direction === "purchase" && bookOnly?.year?.bookOnlyMissingBefore && (
+              <option disabled>{SMALL_PURCHASE_MISSING_BEFORE}</option>
+            )}
             {inGroup.map((category) => (
               <option key={category.code} value={category.code} disabled={disabled(category.code)}>
                 {category.isActive ? category.name : `${category.name}（無効）`}
@@ -271,15 +286,11 @@ export function AccountAutocomplete({
     [accounts],
   );
   const filter = (rows: readonly EntryFormAccount[]) => {
-    const needle = (value ? "" : query).normalize("NFKC").trim().toLocaleLowerCase("ja");
-    return needle
-      ? rows.filter((account) =>
-          `${account.name} ${accountGuidanceNote(account.note, accountCodes) ?? ""}`
-            .normalize("NFKC")
-            .toLocaleLowerCase("ja")
-            .includes(needle),
-        )
-      : rows;
+    return value || !query.trim()
+      ? rows
+      : rows.filter((account) =>
+          matchesAccountSearch(account, accountGuidanceNote(account.note, accountCodes), query),
+        );
   };
   const recentAccounts = useMemo(() => {
     const byId = new Map(accounts.map((account) => [account.id, account]));
@@ -335,6 +346,17 @@ export function AccountAutocomplete({
         onChange={(event) => {
           setQueryState({ accountId: "", text: event.currentTarget.value });
           onChange("");
+        }}
+        onKeyDown={(event) => {
+          const { key, keyCode, metaKey, ctrlKey } = event;
+          if (key !== "Enter" || event.nativeEvent.isComposing || keyCode === 229) return;
+          if (metaKey || ctrlKey || value || !query.trim()) return;
+          // Enter takes the account the search came down to, and never sends a half-typed name.
+          event.preventDefault();
+          const matches = filter(expenses);
+          const found =
+            matches.length === 1 ? matches[0] : matches.find(({ name }) => name === query.trim());
+          if (found) choose(found);
         }}
         placeholder="科目名・使い道で検索"
       />

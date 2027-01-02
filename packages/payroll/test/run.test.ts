@@ -19,6 +19,7 @@ import {
   residentTaxSlot,
   runPaymentSlots,
   scheduleAmount,
+  payrollBreakdown,
   serializePayrollRunItems,
   serializePayrollTableIds,
   shiftYearMonth,
@@ -32,6 +33,8 @@ import {
   type PayrollRunSummary,
   type WorkerKind,
 } from "../src";
+
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
 
 // ---------------------------------------------------------------------------------------------
 // Fixtures: the two people of §8.4 (fictional)
@@ -72,7 +75,7 @@ function item(
     kind,
     input: full,
     adjustmentNote: overrides.adjustments ? "前月の誤りの訂正" : null,
-    result: calculatePayroll(payrollInputOf(run, { kind, input: full })),
+    result: calculatePayroll(payrollInputOf(run, { kind, input: full }), insurance),
   };
 }
 
@@ -516,6 +519,69 @@ describe("run snapshot", () => {
     expect(parsePayrollRunItems(json)).toEqual(items);
   });
 
+  it("round trips half days and rejects invalid attendance without relaxing other numbers", () => {
+    const breakdown = payrollBreakdown(250000n, 10000n, [], { mode: "none", days: 1, total: 1 });
+    breakdown.attendance = {
+      scheduledDays: 20,
+      attendedDays: 19.5,
+      absentDays: 0,
+      paidLeaveDays: 0.5,
+      paidLeaveMinutes: 0,
+      workedMinutes: null,
+      withinMinutes: 30,
+      scheduledOvertimeMinutes: 20,
+      overtimeMinutes: 60,
+      over60Minutes: 0,
+      holidayMinutes: 0,
+      nightMinutes: 0,
+      averageWorkMinutes: 9600,
+      latenessMinutes: 0,
+    };
+    const row = employee({ breakdown });
+    const json = serializePayrollRunItems([row]);
+    expect(parsePayrollRunItems(json)).toEqual([row]);
+    const bad = structuredClone(json) as {
+      input: { breakdown: { attendance: { attendedDays: number } } };
+    }[];
+    bad[0]!.input.breakdown.attendance.attendedDays = 19.1;
+    expect(() => parsePayrollRunItems(bad)).toThrow(PayrollSnapshotError);
+  });
+
+  it("締め日の変更で 31 日を超える集計と勤務日数を保存できる", () => {
+    const breakdown = payrollBreakdown(250000n, 10000n, [], { mode: "none", days: 1, total: 1 });
+    breakdown.attendance = {
+      scheduledDays: 42,
+      attendedDays: 41.5,
+      paidLeaveDays: 0.5,
+      absentDays: 0,
+      paidLeaveMinutes: 0,
+      workedDays: 43,
+      workedMinutes: 20400,
+      withinMinutes: 480,
+      scheduledOvertimeMinutes: 0,
+      overtimeMinutes: 0,
+      over60Minutes: 0,
+      holidayMinutes: 0,
+      nightMinutes: 0,
+      averageWorkMinutes: 9600,
+      latenessMinutes: 0,
+    };
+    breakdown.wage = {
+      payType: "daily",
+      unitPay: 9600n,
+      commuteDaily: true,
+      dailyWorkMinutes: 480,
+      targetMinutes: null,
+      targetDays: 41.5,
+    };
+    const row = employee({ breakdown });
+    expect(parsePayrollRunItems(serializePayrollRunItems([row]))).toEqual([row]);
+    delete breakdown.attendance.workedDays;
+    expect(() => parsePayrollRunItems(serializePayrollRunItems([row]))).toThrow(
+      PayrollSnapshotError,
+    );
+  });
+
   it("recalculates identically with the stored table ids", () => {
     const ids = tableIdsOf(items.map((row) => row.result));
     expect(ids).toEqual({
@@ -528,7 +594,7 @@ describe("run snapshot", () => {
     const tables = pinnedTables(readIds);
     const again = parsePayrollRunItems(stored()).map((row) => ({
       ...row,
-      result: calculatePayroll(payrollInputOf(RUN, row, tables)),
+      result: calculatePayroll(payrollInputOf(RUN, row, tables), insurance),
     }));
     expect(serializePayrollRunItems(again)).toEqual(serializePayrollRunItems(items));
     expect(tableIdsOf([officer().result]).employment).toBeNull();
@@ -596,4 +662,64 @@ describe("run snapshot", () => {
       PayrollSnapshotError,
     );
   });
+});
+
+it("半日の日給を確定時の単価と対象日数で往復する", () => {
+  const breakdown = payrollBreakdown(250000n, 10000n, [], { mode: "none", days: 1, total: 1 });
+  breakdown.wage = {
+    payType: "daily",
+    unitPay: 10000n,
+    dailyWorkMinutes: 480,
+    commuteDaily: true,
+    targetDays: 19.5,
+    targetMinutes: null,
+  };
+  const saved = serializePayrollRunItems([item("employee", EMPLOYEE_INPUT, { breakdown })]);
+  expect(parsePayrollRunItems(saved)[0]?.input.breakdown?.wage).toEqual(breakdown.wage);
+  const invalid = structuredClone(saved) as {
+    input: { breakdown: { wage: { unitPay: string } } };
+  }[];
+  invalid[0]!.input.breakdown.wage.unitPay = "0";
+  expect(() => parsePayrollRunItems(invalid)).toThrow(PayrollSnapshotError);
+});
+
+it("通勤手当の課税分を控えに残し、旧控えは全額非課税とする", () => {
+  const proration = { mode: "calendar", days: 15, total: 30 } as const;
+  const terms = {
+    commuteMethod: "vehicle",
+    commuteKm: 2,
+    commuteFare: 0n,
+    commuteToll: 0n,
+    commuteParking: 0n,
+  } as const;
+  const breakdown = payrollBreakdown(500000n, 20000n, [], proration, undefined, {
+    paymentDate: RUN.paymentDate,
+    terms,
+  });
+  const old = payrollBreakdown(500000n, 20000n, [], proration);
+  expect(breakdown).toMatchObject({
+    commutePay: 10000n,
+    taxableCommute: 5800n,
+    taxablePay: 255800n,
+    nonTaxablePay: 4200n,
+    employmentWages: 260000n,
+    socialRemuneration: 260000n,
+  });
+  const paid = employee({
+    breakdown,
+    taxablePay: breakdown.taxablePay,
+    nonTaxablePay: breakdown.nonTaxablePay,
+  });
+  const past = employee({ breakdown: old });
+  expect(paid.result.employmentInsurance).toEqual(past.result.employmentInsurance);
+  expect(paid.result.socialInsurance).toEqual(past.result.socialInsurance);
+  expect(paid.result.grossPay).toBe(past.result.grossPay);
+  expect(paid.result.incomeTaxTotal).toBeGreaterThan(past.result.incomeTaxTotal);
+  const saved = serializePayrollRunItems([paid, past]);
+  expect(parsePayrollRunItems(saved)).toEqual([paid, past]);
+  const legacy = structuredClone(saved) as { input: { breakdown: { taxableCommute?: string } } }[];
+  delete legacy[1]!.input.breakdown.taxableCommute;
+  expect(parsePayrollRunItems(legacy)).toEqual([paid, past]);
+  legacy[0]!.input.breakdown.taxableCommute = "10001";
+  expect(() => parsePayrollRunItems(legacy)).toThrow(PayrollSnapshotError);
 });

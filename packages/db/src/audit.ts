@@ -1,4 +1,5 @@
 import type { Prisma, PrismaClient } from "./prisma";
+import { changeOf, writeAuditWithChanges } from "./changes";
 import { isContentWithheld } from "./document-content";
 import { newId } from "./ids";
 
@@ -25,7 +26,7 @@ export function toAuditJson(value: unknown): Prisma.InputJsonValue {
 }
 
 /** The names of the items that `entry` changes (13-documents §4.2), without their values. */
-function changedFields(entry: AuditEntry): string[] {
+export function changedFields(entry: Pick<AuditEntry, "before" | "after">): string[] {
   const before = (toAuditJson(entry.before ?? {}) ?? {}) as Record<string, unknown>;
   const after = (toAuditJson(entry.after ?? {}) ?? {}) as Record<string, unknown>;
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
@@ -58,18 +59,29 @@ async function withoutStagedContent(db: Db, entry: AuditEntry): Promise<AuditEnt
  * Appends to the audit log. There is deliberately no update or delete:
  * the table is append-only (DB triggers reject UPDATE / DELETE / TRUNCATE).
  */
+function auditLogData(entry: AuditEntry): Prisma.AuditLogCreateManyInput {
+  return {
+    id: newId(),
+    actor: entry.actor,
+    action: entry.action,
+    entity: entry.entity,
+    entityId: entry.entityId ?? null,
+    ...(entry.before === undefined ? {} : { before: toAuditJson(entry.before) }),
+    ...(entry.after === undefined ? {} : { after: toAuditJson(entry.after) }),
+    reason: entry.reason ?? null,
+  };
+}
+
 export async function appendAuditLog(db: Db, input: AuditEntry): Promise<void> {
   const entry = await withoutStagedContent(db, input);
-  await db.auditLog.create({
-    data: {
-      id: newId(),
-      actor: entry.actor,
-      action: entry.action,
-      entity: entry.entity,
-      entityId: entry.entityId ?? null,
-      ...(entry.before === undefined ? {} : { before: toAuditJson(entry.before) }),
-      ...(entry.after === undefined ? {} : { after: toAuditJson(entry.after) }),
-      reason: entry.reason ?? null,
-    },
-  });
+  const changes = changeOf(entry);
+  const data = auditLogData(entry);
+  if (changes.length) return writeAuditWithChanges(db, [data], changes);
+  await db.auditLog.create({ data });
+}
+
+/** Journal import and bulk cancellation pass complete snapshots, in posting order: one statement. */
+export async function appendAuditLogs(tx: Prisma.TransactionClient, entries: AuditEntry[]) {
+  if (!entries.length) return;
+  await writeAuditWithChanges(tx, entries.map(auditLogData), entries.flatMap(changeOf));
 }

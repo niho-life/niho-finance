@@ -11,9 +11,9 @@ import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
-import type { ActorOptions } from "./journal";
+import type { ActorOptions } from "./actor-types";
+import { idField } from "./schema-fields";
 import {
-  idField,
   normalizeUserEmail,
   userActiveSchema,
   userCreateSchema,
@@ -22,7 +22,7 @@ import {
   type UserActiveInput,
   type UserCreateInput,
   type UserUpdateInput,
-} from "./schemas";
+} from "./user-schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ export const VIEWER_CANNOT_WRITE_MESSAGE =
 export const EMPLOYEE_CANNOT_OPEN_MESSAGE =
   "この画面を開く権限がありません。本人の画面から操作してください";
 export const OWNER_ONLY_MESSAGE =
-  "この操作は管理者だけができます（締め・事業所・会計期間・証憑の規程・銀行 API の接続・利用者）";
+  "この操作は管理者だけができます（締め・会社情報・会計期間・証憑の規程・銀行 API の接続・利用者）";
 
 const LAST_OWNER_MESSAGE =
   "管理者がいなくなるため変えられません。先にほかの人を管理者にしてください";
@@ -84,7 +84,55 @@ const FIRST_OWNER_REASON = "最初の利用者を管理者として登録";
 
 type UserOrganization = Pick<User, "employeeId" | "defaultSegmentId" | "managerId">;
 
+export function canHandlePayroll(user: {
+  role?: UserRole;
+  payrollAccess?: boolean;
+  payrollOnly?: boolean;
+}): boolean {
+  return (
+    !user.payrollOnly &&
+    (user.role === "owner" || (user.role === "accountant" && user.payrollAccess === true))
+  );
+}
+
+export const CUSTOMER_ACCESS_MESSAGE = "顧客を扱う権限がありません。管理者に確認してください";
+
+export function canHandleCustomers(user: {
+  role?: UserRole;
+  customerAccess?: boolean;
+  payrollOnly?: boolean;
+}): boolean {
+  return (
+    !user.payrollOnly &&
+    (user.role === "owner" ||
+      ((user.role === "accountant" || user.role === "employee") && user.customerAccess === true))
+  );
+}
+
+export const DEAL_PROFIT_ACCESS_MESSAGE =
+  "案件の収支を扱う権限がありません。管理者に確認してください";
+
+export function canHandleDealProfit(user: Parameters<typeof canHandleCustomers>[0]) {
+  return user.role !== "employee" && canHandleCustomers(user);
+}
+
+export const HOURS_ACCESS_MESSAGE = "全員の工数を見る権限がありません。管理者に確認してください";
+export const canReviewHours = canHandleDealProfit;
+export function canWriteHours(user: Parameters<typeof canHandleCustomers>[0]) {
+  return (
+    !user.payrollOnly &&
+    (user.role === "owner" || user.role === "accountant" || user.role === "employee")
+  );
+}
+export function canSetHourRate(
+  user: Parameters<typeof canHandleCustomers>[0] & { payrollAccess?: boolean },
+) {
+  return canReviewHours(user) && canHandlePayroll(user);
+}
+
 export interface UserRecord extends UserOrganization {
+  customerAccess: boolean;
+  payrollAccess: boolean;
   id: string;
   /** Lower case; matched with the actor. */
   email: string;
@@ -106,6 +154,8 @@ function toRecord(row: User): UserRecord {
     id: row.id,
     email: row.email,
     name: row.name,
+    customerAccess: row.customerAccess === true,
+    payrollAccess: row.payrollAccess === true,
     role: row.role,
     isActive: row.isActive,
     ...organizationOf(row),
@@ -120,6 +170,8 @@ function auditSnapshot(row: User) {
   return {
     email: row.email,
     name: row.name,
+    customerAccess: row.customerAccess === true,
+    payrollAccess: row.payrollAccess === true,
     role: row.role,
     isActive: row.isActive,
     ...organizationOf(row),
@@ -177,6 +229,8 @@ interface AccessRow extends UserOrganization {
   hasUsers: boolean;
   acceptedAt: Date | null;
   payrollOnly: boolean | null;
+  customerAccess: boolean | null;
+  payrollAccess: boolean | null;
   id: string | null;
   email: string | null;
   name: string | null;
@@ -194,7 +248,7 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
   const normalized = normalizeUserEmail(email);
   const [row] = await db.$queryRaw<AccessRow[]>`
     SELECT EXISTS (SELECT 1 FROM "app_user") AS "hasUsers",
-           u."id", u."email", u."name", u."role"::text AS "role", u."is_active" AS "isActive",
+           u."id", u."email", u."name", u."role"::text AS "role", u."customer_access" AS "customerAccess", u."payroll_access" AS "payrollAccess", u."is_active" AS "isActive",
            u."created_at" AS "createdAt", u."updated_at" AS "updatedAt",
            u."employee_id" AS "employeeId", u."default_segment_id" AS "defaultSegmentId",
            u."manager_id" AS "managerId", u."accepted_at" AS "acceptedAt",
@@ -219,6 +273,8 @@ export async function resolveUserAccess(db: Db, email: string): Promise<UserAcce
       id: row.id,
       email: row.email,
       name: row.name,
+      customerAccess: row.customerAccess === true,
+      payrollAccess: row.payrollAccess === true,
       role: row.role,
       isActive: true,
       ...organizationOf(row),
@@ -350,12 +406,22 @@ export async function createUser(
     }
     const id = newId();
     await validateOrganization(tx, id, organizationOf(data));
-    const row = await tx.user.create({ data: { id, ...data } }).catch((error: unknown) => {
-      if (isUniqueViolation(error)) {
-        throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
-      }
-      throw error;
-    });
+    const row = await tx.user
+      .create({
+        data: {
+          id,
+          ...data,
+          customerAccess:
+            (data.role === "accountant" || data.role === "employee") && data.customerAccess,
+          payrollAccess: data.role === "accountant" && data.payrollAccess,
+        },
+      })
+      .catch((error: unknown) => {
+        if (isUniqueViolation(error)) {
+          throw new SettingsError(DUPLICATE_MESSAGE, { field: "email" });
+        }
+        throw error;
+      });
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.invite",
@@ -386,7 +452,14 @@ export async function updateUser(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "users");
     const current = await requireUser(tx, data.id);
+    const role = data.role ?? current.role;
+    const payrollAccess = role === "accountant" && (data.payrollAccess ?? current.payrollAccess);
+    const customerAccess =
+      (role === "accountant" || role === "employee") &&
+      (data.customerAccess ?? current.customerAccess);
     const changes = {
+      customerAccess: customerAccess === current.customerAccess ? undefined : customerAccess,
+      payrollAccess: payrollAccess === current.payrollAccess ? undefined : payrollAccess,
       name: data.name === current.name ? undefined : data.name,
       role: data.role === current.role ? undefined : data.role,
       employeeId: data.employeeId === current.employeeId ? undefined : data.employeeId,
@@ -408,6 +481,13 @@ export async function updateUser(
       }
     }
     const row = await tx.user.update({ where: { id: current.id }, data: changes });
+    if (changes.employeeId !== undefined && current.employeeId) {
+      // The employee's email is this user's. Once unlinked, only the employee can show the change.
+      await tx.employee.update({
+        where: { id: current.employeeId },
+        data: { updatedAt: new Date() },
+      });
+    }
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "user.update",
@@ -487,6 +567,12 @@ export async function setUserActive(
       where: { id: current.id },
       data: { isActive: data.isActive },
     });
+    if (!data.isActive) {
+      await tx.signInSession.updateMany({
+        where: { email: row.email, endedAt: null },
+        data: { endedAt: new Date() },
+      });
+    }
     await appendAuditLog(tx, {
       actor: options.actor,
       action: data.isActive ? "user.reactivate" : "user.deactivate",

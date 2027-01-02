@@ -100,7 +100,7 @@ function AccountPicker({
       </noscript>
       <Link
         href={reportHref("trial-balance", period)}
-        className="ml-auto text-[13px] font-bold text-muted hover:text-text"
+        className="hit-target ml-auto text-[13px] font-bold text-muted hover:text-text"
       >
         ‹ 試算表へ
       </Link>
@@ -110,7 +110,10 @@ function AccountPicker({
 
 function EntryNo({ row }: { row: LedgerRow }) {
   return (
-    <Link href={entryHref(row.entryId)} className="underline-offset-4 hover:underline">
+    <Link
+      href={entryHref(row.entryId)}
+      className="hit-target inline-block underline-offset-4 hover:underline"
+    >
       {row.no}
     </Link>
   );

@@ -1,18 +1,40 @@
+import { features } from "./features";
+import { effectiveBooks } from "./company-features";
+import { hasChanges, assertPreBookPeriods, audit, type WriteOptions } from "./company-write";
+export type { WriteOptions } from "./company-write";
+import {
+  toCompanySettings,
+  toFiscalYearSettings,
+  fiscalYearInclude,
+  requireCompanyRow,
+  listFiscalYears,
+  readPreBookTax,
+  type CompanySettings,
+  type FiscalYearSettings,
+} from "./settings-read";
 /**
- * Settings repository (10-settings-and-setup §4, §5): 事業所・会計期間・勘定科目・補助科目・税区分・
+ * Settings repository (10-settings-and-setup §4, §5): 会社情報・会計期間・勘定科目・補助科目・税区分・
  * 口座・取引先・セグメント・タグ. Every write is validated with the schemas in `schemas.ts`, runs in
  * one transaction and appends to the audit log. Nothing is deleted: rows are deactivated instead.
  */
 import {
+  firstFiscalYear,
+  isTokyoWard,
+  addDays,
   bookOnlyPurchase,
+  CHART_TEMPLATE,
+  isAddedStandardAccount,
+  findTemplateAccount,
+  standardAccountChoices,
   ACCOUNT_GROUP_LABELS,
   ACCOUNT_KIND_LABELS,
   checkFiscalYearPeriod,
   dateParts,
   deriveFirstFiscalYear,
+  addMonthsClamped,
+  proposeFiscalYear,
+  isFoundingYear,
   deriveNextFiscalYear,
-  fiscalYearEndMonthFromStartMonth,
-  fiscalYearStartMonthFromEndMonth,
   isAccountGroupOf,
   CORPORATE_SEGMENT_CODE,
   isStandardSegmentCode,
@@ -21,12 +43,10 @@ import {
   WALLET_DEFAULT_ACCOUNT_CODES,
   WALLET_KIND_LABELS,
   type AccountGroup,
-  type AccountingMethod,
   type AccountKind,
   type CalendarDate,
   type ConsumptionTaxMethod,
   type FiscalYearPeriod,
-  type FiscalYearStatus,
   type Money,
   type PartnerKind,
   type TaxDirection,
@@ -34,32 +54,17 @@ import {
   type TaxRateRule,
   type WalletKind,
 } from "@niho-finance/ledger";
-import {
-  ETAX_EDITIONS,
-  editionForFiscalYear,
-  normalizeEtaxCodeInput,
-  validateEtaxCodeOverride,
-  type EtaxEdition,
-} from "@niho-finance/reports";
-import type {
-  Account,
-  Company,
-  MemoTag,
-  Partner,
-  Prisma,
-  Segment,
-  TaxRateRule as TaxRateRuleRow,
-} from "./prisma";
-import { appendAuditLog, type Db } from "./audit";
+import type { Account, MemoTag, Partner, Segment, TaxRateRule as TaxRateRuleRow } from "./prisma";
+import { Prisma } from "./prisma";
+import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
-import { loadCurrentFiscalYear } from "./queries";
+import { loadCurrentFiscalYear } from "./fiscal-year-read";
 import {
   accountCreateSchema,
   accountUpdateSchema,
   activeToggleSchema,
-  companyInputSchema,
   firstFiscalYearSchema,
   fiscalYearUpdateSchema,
   memoTagCreateSchema,
@@ -78,7 +83,6 @@ import {
   type AccountCreateInput,
   type AccountUpdateInput,
   type ActiveToggleInput,
-  type CompanyInput,
   type FirstFiscalYearInput,
   type FiscalYearUpdateInput,
   type MemoTagCreateInput,
@@ -94,31 +98,9 @@ import {
   type TaxRateRuleToggleInput,
   type WalletCreateInput,
   type WalletUpdateInput,
-} from "./schemas";
+} from "./schemas/settings";
+import { preBookTaxSchema, localTaxSchema } from "./company-tax-schemas";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
-
-export interface WriteOptions {
-  /** Recorded in the audit log (the signed-in user's email; `owner` until S8). */
-  actor: string;
-}
-
-function hasChanges(row: object, patch: object): boolean {
-  const current = row as Record<string, unknown>;
-  return Object.entries(patch).some(([key, value]) => {
-    const before = current[key];
-    if (before instanceof Date && value instanceof Date)
-      return before.getTime() !== value.getTime();
-    return before !== value;
-  });
-}
-
-async function audit(
-  tx: Tx,
-  options: WriteOptions,
-  entry: { action: string; entity: string; entityId: string; before?: unknown; after?: unknown },
-): Promise<void> {
-  await appendAuditLog(tx, { actor: options.actor, ...entry });
-}
 
 /** Re-throws a unique violation (a concurrent duplicate) as an owner-facing error. */
 function rethrowUnique(error: unknown, message: string, field: string): never {
@@ -127,181 +109,83 @@ function rethrowUnique(error: unknown, message: string, field: string): never {
 }
 
 // ---------------------------------------------------------------------------
-// Company (事業所)
+// Company (会社情報)
 // ---------------------------------------------------------------------------
 
-export interface CompanySettings {
-  id: string;
-  name: string;
-  nameKana: string | null;
-  representative: string | null;
-  address: string | null;
-  invoiceBuildingName: string | null;
-  foundedOn: CalendarDate;
-  /** 決算月 (stored as the first month of the fiscal year). */
-  fiscalYearEndMonth: number;
-  corporateNumber: string | null;
-  invoiceRegistrationNumber: string | null;
-  invoiceRegisteredOn: CalendarDate | null;
-  electronicBooksNoticeFiledOn: CalendarDate | null;
-  electronicBooksNoticeOptedOut: boolean;
-}
-
-function toCompanySettings(row: Company): CompanySettings {
-  return {
-    id: row.id,
-    name: row.name,
-    nameKana: row.nameKana,
-    representative: row.representative,
-    address: row.address,
-    invoiceBuildingName: row.invoiceBuildingName,
-    foundedOn: fromDbDate(row.foundedOn),
-    fiscalYearEndMonth: fiscalYearEndMonthFromStartMonth(row.fiscalYearStartMonth),
-    corporateNumber: row.corporateNumber,
-    invoiceRegistrationNumber: row.invoiceRegistrationNumber,
-    invoiceRegisteredOn: fromDbDateOrNull(row.invoiceRegisteredOn),
-    electronicBooksNoticeFiledOn: fromDbDateOrNull(row.electronicBooksNoticeFiledOn),
-    electronicBooksNoticeOptedOut: row.electronicBooksNoticeOptedOut,
-  };
-}
-
-function companyAuditSnapshot({ invoiceSealImage, ...settings }: Company) {
-  return settings;
-}
-
-function companyData(input: CompanyInput) {
-  const data = companyInputSchema.parse(input);
-  return {
-    name: data.name,
-    nameKana: data.nameKana,
-    representative: data.representative,
-    address: data.address,
-    foundedOn: toDbDate(data.foundedOn),
-    fiscalYearStartMonth: fiscalYearStartMonthFromEndMonth(data.fiscalYearEndMonth),
-    corporateNumber: data.corporateNumber,
-    invoiceRegistrationNumber: data.invoiceRegistrationNumber,
-    invoiceRegisteredOn: data.invoiceRegisteredOn ? toDbDate(data.invoiceRegisteredOn) : null,
-  };
-}
-
-const NO_COMPANY = "事業所がまだ登録されていません。初期設定から登録してください";
-
-export async function requireCompanyRow(db: Db): Promise<Company> {
-  const company = await db.company.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!company) throw new SettingsError(NO_COMPANY);
-  return company;
-}
-
-export async function getCompany(db: Db): Promise<CompanySettings | null> {
-  const company = await db.company.findFirst({ orderBy: { createdAt: "asc" } });
-  return company ? toCompanySettings(company) : null;
-}
-
-/** Registers the company (Step 1 of the setup). There is only ever one. */
-export async function createCompany(
-  db: Db,
-  input: CompanyInput,
-  options: WriteOptions,
-): Promise<CompanySettings> {
-  const data = companyData(input);
-  return runInTransaction(db, async (tx) => {
+export async function saveLocalTax(db: Db, input: unknown, options: WriteOptions) {
+  const value = localTaxSchema.parse(input);
+  const localTax = value.prefecture.name ? value : null;
+  if (localTax && isTokyoWard(localTax)) {
+    localTax.municipality = {
+      name: localTax.municipality.name,
+      perCapitaAnnual: "0",
+      corporateTaxRateBp: 0,
+    };
+  }
+  await runInTransaction(db, async (tx) => {
     await lockSettings(tx, "company");
-    if ((await tx.company.count()) > 0) {
-      throw new SettingsError("事業所はすでに登録しています。直すときは 設定 › 事業所 から");
-    }
-    const row = await tx.company.create({ data: { id: newId(), ...data } });
-    await audit(tx, options, {
-      action: "company.create",
-      entity: "company",
-      entityId: row.id,
-      after: companyAuditSnapshot(row),
+    const company = await requireCompanyRow(tx);
+    const current = company.localTax && localTaxSchema.parse(company.localTax);
+    if (JSON.stringify(current) === JSON.stringify(localTax)) return;
+    await tx.company.update({
+      where: { id: company.id },
+      data: { localTax: localTax ?? Prisma.DbNull },
     });
-    return toCompanySettings(row);
+    await audit(tx, options, {
+      action: "company.local_tax",
+      entity: "company",
+      entityId: company.id,
+      before: { localTax: company.localTax },
+      after: { localTax },
+    });
   });
 }
 
-/**
- * Updates the company. Once a fiscal year exists the founding date and 決算月 change only with its
- * period (`updateFiscalYearPeriod`): the periods were derived from them.
- */
-export async function updateCompany(
-  db: Db,
-  input: CompanyInput,
-  options: WriteOptions,
-): Promise<CompanySettings> {
-  const data = companyData(input);
-  return runInTransaction(db, async (tx) => {
+export async function savePreBookTax(db: Db, input: unknown, options: WriteOptions) {
+  const preBookTax = preBookTaxSchema.parse(input);
+  await runInTransaction(db, async (tx) => {
     await lockSettings(tx, "company");
-    const current = await requireCompanyRow(tx);
-    if ((await tx.fiscalYear.count()) > 0) {
-      if (data.fiscalYearStartMonth !== current.fiscalYearStartMonth) {
-        throw new SettingsError("決算月は 設定 › 会計期間 の「期間を編集」で変えます", {
-          field: "fiscalYearEndMonth",
-        });
-      }
-      if (data.foundedOn.getTime() !== current.foundedOn.getTime()) {
-        throw new SettingsError("設立日は 設定 › 会計期間 の「期間を編集」で変えます", {
-          field: "foundedOn",
-        });
-      }
+    await lockSettings(tx, "fiscalYears");
+    const company = await requireCompanyRow(tx);
+    const first = firstFiscalYear(await listFiscalYears(tx));
+    const founded = fromDbDate(company.foundedOn);
+    if (!first || isFoundingYear(first, founded))
+      throw new SettingsError("導入前の期を登録できません");
+    const { years, losses } = preBookTax;
+    for (const period of [...years, ...losses]) {
+      if (
+        period.startDate < founded ||
+        period.endDate >= first.startDate ||
+        !checkFiscalYearPeriod(period).ok
+      )
+        throw new SettingsError("設立日から帳簿の最初の期の前日までの期間を確認してください");
     }
-    if (!hasChanges(current, data)) return toCompanySettings(current);
-    const row = await tx.company.update({ where: { id: current.id }, data });
+    years.sort((a, b) => b.no - a.no);
+    let next: { no: number; startDate: CalendarDate } = first;
+    for (const year of years) {
+      if (year.no !== next.no - 1 || addDays(year.endDate, 1) !== next.startDate)
+        throw new SettingsError("導入前の期は帳簿の最初の期から続く期間を入力してください");
+      next = year;
+    }
+    losses.sort((a, b) => a.startDate.localeCompare(b.startDate));
+    if (losses.some((loss, i) => i > 0 && losses[i - 1]!.endDate >= loss.startDate))
+      throw new SettingsError("繰越欠損金の事業年度が重なっています");
+    assertPreBookPeriods(preBookTax, founded);
+    if (JSON.stringify(readPreBookTax(company.preBookTax)) === JSON.stringify(preBookTax)) return;
+    await tx.company.update({ where: { id: company.id }, data: { preBookTax } });
     await audit(tx, options, {
-      action: "company.update",
+      action: "company.pre_book_tax",
       entity: "company",
-      entityId: row.id,
-      before: companyAuditSnapshot(current),
-      after: companyAuditSnapshot(row),
+      entityId: company.id,
+      before: { preBookTax: company.preBookTax },
+      after: { preBookTax },
     });
-    return toCompanySettings(row);
   });
 }
 
 // ---------------------------------------------------------------------------
 // Fiscal years (会計期間)
 // ---------------------------------------------------------------------------
-
-export interface FiscalYearSettings {
-  id: string;
-  no: number;
-  startDate: CalendarDate;
-  endDate: CalendarDate;
-  status: FiscalYearStatus;
-  consumptionTax: ConsumptionTaxMethod;
-  accountingMethod: AccountingMethod;
-  lockedThrough: CalendarDate | null;
-  invoiceRegistrationApplies?: boolean | null;
-  /** Journal entries in the year (changing the tax method of a year with entries is confirmed). */
-  entryCount: number;
-}
-
-const fiscalYearInclude = { _count: { select: { journalEntries: true } } } as const;
-
-type FiscalYearRow = Prisma.FiscalYearGetPayload<{ include: typeof fiscalYearInclude }>;
-
-function toFiscalYearSettings(row: FiscalYearRow): FiscalYearSettings {
-  return {
-    id: row.id,
-    no: row.no,
-    startDate: fromDbDate(row.startDate),
-    endDate: fromDbDate(row.endDate),
-    status: row.status,
-    consumptionTax: row.consumptionTax,
-    accountingMethod: row.accountingMethod,
-    lockedThrough: fromDbDateOrNull(row.lockedThrough),
-    invoiceRegistrationApplies: row.invoiceRegistrationApplies,
-    entryCount: row._count.journalEntries,
-  };
-}
-
-export async function listFiscalYears(db: Db): Promise<FiscalYearSettings[]> {
-  const rows = await db.fiscalYear.findMany({
-    orderBy: { no: "asc" },
-    include: fiscalYearInclude,
-  });
-  return rows.map(toFiscalYearSettings);
-}
 
 /** A fiscal year is at most a year and ends in the 決算月; `changedAt` says where to change that. */
 function assertFiscalYearPeriod(
@@ -324,7 +208,20 @@ export function proposeFirstFiscalYear(company: CompanySettings): FiscalYearPeri
   return deriveFirstFiscalYear(company.foundedOn, company.fiscalYearEndMonth);
 }
 
-/** Creates 第 1 期 from the founding date (Step 2 of the setup). Only the end date is chosen. */
+export function proposeExternalFiscalYear(
+  company: Pick<CompanySettings, "foundedOn" | "fiscalYearEndMonth">,
+  today: CalendarDate,
+) {
+  // 使い始めの月には前の期の日付の経費や請求が届く。
+  const { no, startDate, endDate } = proposeFiscalYear(
+    company.foundedOn,
+    company.fiscalYearEndMonth,
+    addMonthsClamped(today, -3),
+  );
+  return { endDate, carryOver: no === 1 ? undefined : { no, startDate } };
+}
+
+/** Creates the first year of the book, including a carried period when supplied. */
 export async function createFirstFiscalYear(
   db: Db,
   input: FirstFiscalYearInput,
@@ -332,18 +229,24 @@ export async function createFirstFiscalYear(
 ): Promise<FiscalYearSettings> {
   const data = firstFiscalYearSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
     await lockSettings(tx, "fiscalYears");
     const company = toCompanySettings(await requireCompanyRow(tx));
     if ((await tx.fiscalYear.count()) > 0) {
-      throw new SettingsError("第 1 期はすでに作っています。設定 › 会計期間 で確かめてください");
+      throw new SettingsError("最初の期はすでに作っています。設定 › 会計期間 で確かめてください");
     }
-    const period = { startDate: company.foundedOn, endDate: data.endDate };
-    assertFiscalYearPeriod(period, company.fiscalYearEndMonth, " 設定 › 事業所 で変えます");
+    if (data.carryOver && data.carryOver.startDate <= company.foundedOn)
+      throw new SettingsError("開始日は設立日より後にしてください", { field: "startDate" });
+    const period = {
+      startDate: data.carryOver?.startDate ?? company.foundedOn,
+      endDate: data.endDate,
+    };
+    assertFiscalYearPeriod(period, company.fiscalYearEndMonth, " 設定 › 会社情報 で変えます");
     const row = await tx.fiscalYear.create({
       data: {
         id: newId(),
         companyId: company.id,
-        no: 1,
+        no: data.carryOver?.no ?? 1,
         startDate: toDbDate(period.startDate),
         endDate: toDbDate(period.endDate),
         status: "open",
@@ -376,11 +279,12 @@ export async function createNextFiscalYear(
 ): Promise<FiscalYearSettings> {
   const data = nextFiscalYearSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
     await lockSettings(tx, "fiscalYears");
     const company = toCompanySettings(await requireCompanyRow(tx));
     const last = await tx.fiscalYear.findFirst({ orderBy: { no: "desc" } });
     if (!last) {
-      throw new SettingsError("第 1 期がまだありません。初期設定から作ってください");
+      throw new SettingsError("最初の期がまだありません。初期設定から作ってください");
     }
     const derived = deriveNextFiscalYear(fromDbDate(last.endDate));
     const period = { startDate: derived.startDate, endDate: data.endDate ?? derived.endDate };
@@ -409,6 +313,56 @@ export async function createNextFiscalYear(
       after: row,
     });
     return toFiscalYearSettings(row);
+  });
+}
+
+export async function ensureFiscalYears(tx: Tx, today: CalendarDate, includeNext = true) {
+  await lockSettings(tx, "company");
+  const company = await requireCompanyRow(tx);
+  if (effectiveBooks(company)) return;
+  await lockSettings(tx, "fiscalYears");
+  const last = await tx.fiscalYear.findFirst({ orderBy: { no: "desc" } });
+  if (!last) return;
+  let startDate = fromDbDate(last.startDate);
+  let endDate = fromDbDate(last.endDate);
+  while (endDate < today || (includeNext && startDate <= today)) {
+    const next = await createNextFiscalYear(
+      tx,
+      {
+        consumptionTax: last.consumptionTax,
+        accountingMethod: last.accountingMethod,
+      },
+      { actor: "system" },
+    );
+    startDate = next.startDate;
+    endDate = next.endDate;
+  }
+}
+
+export async function updateExternalTax(
+  db: Db,
+  consumptionTax: "general" | "exempt",
+  options: WriteOptions,
+  today = todayInJapan(),
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
+    if (effectiveBooks(await requireCompanyRow(tx)))
+      throw new SettingsError("帳簿の設定を確認してください");
+    await ensureFiscalYears(tx, today);
+    const day = toDbDate(today);
+    const years = await tx.fiscalYear.findMany({
+      where: { endDate: { gte: day } },
+      orderBy: { no: "asc" },
+    });
+    if (!years.length || years[0]!.startDate > day)
+      throw new SettingsError("会計期間を確認してください");
+    for (const year of years)
+      await updateFiscalYear(
+        tx,
+        { id: year.id, consumptionTax, accountingMethod: year.accountingMethod },
+        options,
+      );
   });
 }
 
@@ -466,6 +420,7 @@ export interface AccountSettings {
   subAccountCount: number;
   /** Names of the active wallets that post to the account. */
   walletNames: string[];
+  standardChart: boolean;
   /** 勘定科目コードの上書き (17-financial-statements §6.4); `null` = the standard code. */
   eTaxCode: string | null;
 }
@@ -493,6 +448,7 @@ function toAccountSettings(row: AccountRow): AccountSettings {
     note: row.note,
     subAccountCount: row._count.subAccounts,
     walletNames: row.wallets.filter((wallet) => wallet.isActive).map((wallet) => wallet.name),
+    standardChart: row.standardChart,
     eTaxCode: row.eTaxCode,
   };
 }
@@ -522,6 +478,55 @@ async function assertTaxCategoryExists(tx: Tx, code: string, field: string): Pro
   }
 }
 
+export async function addStandardAccounts(
+  db: Db,
+  codes: readonly string[],
+  options: WriteOptions,
+): Promise<AccountSettings[]> {
+  const selected = CHART_TEMPLATE.filter((account) => codes.includes(account.code));
+  if (!selected.length || selected.length !== codes.length)
+    throw new SettingsError("追加する科目を選んでください");
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "standardData");
+    const existing = await tx.account.findMany({ select: { code: true, name: true } });
+    const choices = standardAccountChoices(existing);
+    const added: AccountSettings[] = [];
+    for (const account of selected) {
+      const choice = choices.find((item) => item.code === account.code);
+      if (!choice) throw new SettingsError(`「${account.name}」は登録済みです`);
+      if (choice.conflict) throw new SettingsError(choice.conflict);
+      await assertTaxCategoryExists(tx, account.defaultTaxCategoryCode, "defaultTaxCategoryCode");
+      const segment = account.defaultSegmentCode
+        ? await tx.segment.findUnique({ where: { code: account.defaultSegmentCode } })
+        : null;
+      const row = await tx.account.create({
+        data: {
+          id: newId(),
+          standardChart: true,
+          code: account.code,
+          name: account.name,
+          kind: account.kind,
+          group: account.group,
+          defaultTaxCategoryCode: account.defaultTaxCategoryCode,
+          defaultSegmentId: segment?.id ?? null,
+          isCashLike: account.isCashLike,
+          sortOrder: Number(account.code),
+          note: account.note ?? null,
+        },
+        include: accountInclude,
+      });
+      await audit(tx, options, {
+        action: "account.create",
+        entity: "account",
+        entityId: row.id,
+        after: accountSnapshot(row),
+      });
+      added.push(toAccountSettings(row));
+    }
+    return added;
+  });
+}
+
 export async function createAccount(
   db: Db,
   input: AccountCreateInput,
@@ -530,6 +535,7 @@ export async function createAccount(
   const data = accountCreateSchema.parse(input);
   const taken = `コード ${data.code} はすでに使っています。別のコードにしてください`;
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "standardData");
     const existing = await tx.account.findUnique({ where: { code: data.code } });
     if (existing) {
       throw new SettingsError(
@@ -537,7 +543,15 @@ export async function createAccount(
         { field: "code" },
       );
     }
-    const taxCategoryCode = defaultTaxCategoryFor(data.kind);
+    const template = findTemplateAccount(data.code);
+    const standardChart =
+      isAddedStandardAccount(data.code) &&
+      template?.name === data.name &&
+      template.group === data.group;
+    const taxCategoryCode =
+      standardChart && template
+        ? template.defaultTaxCategoryCode
+        : defaultTaxCategoryFor(data.kind);
     const hasTaxCategory = await tx.taxCategory.findUnique({
       where: { code: taxCategoryCode },
       select: { id: true },
@@ -547,6 +561,7 @@ export async function createAccount(
         data: {
           id: newId(),
           code: data.code,
+          standardChart,
           name: data.name,
           kind: data.kind,
           group: data.group,
@@ -567,22 +582,6 @@ export async function createAccount(
 }
 
 /**
- * The e-Tax code table edition of today's fiscal year (17-financial-statements §6.1, §6.4): the year
- * containing today, the first before the books start, the latest after they end. Without any year,
- * the newest edition.
- */
-export async function loadCurrentEtaxEdition(
-  db: Db,
-  today: CalendarDate = todayInJapan(),
-): Promise<EtaxEdition> {
-  const fiscalYear = await loadCurrentFiscalYear(db, today);
-  if (fiscalYear) return editionForFiscalYear({ endDate: fiscalYear.endDate });
-  const newest = ETAX_EDITIONS[ETAX_EDITIONS.length - 1];
-  if (!newest) throw new Error("db: no e-Tax code table edition");
-  return newest;
-}
-
-/**
  * Edits 名前・決算書の区分・既定の税区分・現預金・勘定科目コード (the code and the kind stay). A 勘定科目コード
  * is checked against the code table of today's fiscal year (17 §6.3, §6.4) and stored normalized
  * (half-width, upper case); empty puts the standard code back.
@@ -594,6 +593,7 @@ export async function updateAccount(
 ): Promise<AccountSettings> {
   const data = accountUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "standardData");
     const current = await tx.account.findUnique({
       where: { id: data.id },
       include: accountInclude,
@@ -627,17 +627,9 @@ export async function updateAccount(
       patch.planningRole = role;
     }
     if (data.eTaxCode !== undefined) {
-      const code = data.eTaxCode === null ? "" : normalizeEtaxCodeInput(data.eTaxCode);
-      if (code !== "") {
-        const edition = await loadCurrentEtaxEdition(tx);
-        const reason = validateEtaxCodeOverride(
-          { group: data.group ?? current.group },
-          code,
-          edition,
-        );
-        if (reason) throw new SettingsError(reason, { field: "eTaxCode" });
-      }
-      patch.eTaxCode = code === "" ? null : code;
+      const validate = features.find((feature) => feature.accountEtaxCode)?.accountEtaxCode;
+      if (!validate) throw new SettingsError("帳簿を入にしてください", { field: "eTaxCode" });
+      patch.eTaxCode = await validate(tx, data.group ?? current.group, data.eTaxCode);
     }
     if (!hasChanges(current, patch)) return toAccountSettings(current);
     const row = await tx.account.update({
@@ -1048,6 +1040,11 @@ export async function setTaxRateRuleEnabled(
 // Wallets (口座)
 // ---------------------------------------------------------------------------
 
+async function defaultOpeningBalanceDate(db: Db) {
+  const first = await db.fiscalYear.findFirst({ orderBy: { no: "asc" } });
+  return first?.startDate ?? (await requireCompanyRow(db)).foundedOn;
+}
+
 export interface WalletSettings {
   id: string;
   name: string;
@@ -1104,6 +1101,9 @@ function walletSnapshot(row: WalletRow) {
     defaultSegment: _segment,
     bankApiTokens: _tokens,
     bankApiAccountId: _bankAccountId,
+    statementUrl: _statementUrl,
+    statementReminder: _statementReminder,
+    statementNoneThrough: _statementNoneThrough,
     ...wallet
   } = row;
   return wallet;
@@ -1187,6 +1187,13 @@ async function createWalletInTransaction(
   options: WriteOptions,
 ): Promise<WalletSettings> {
   const data = walletCreateSchema.parse(input);
+  if (data.kind === "stripe") {
+    await lockSettings(tx, "standardData");
+    const code = WALLET_DEFAULT_ACCOUNT_CODES.stripe!;
+    if (!(await tx.account.findUnique({ where: { code } }))) {
+      await addStandardAccounts(tx, [code], options);
+    }
+  }
   const account = await resolveWalletAccount(tx, data.kind, data.accountId);
   if (data.defaultSegmentId)
     await assertSegmentExists(tx, data.defaultSegmentId, "defaultSegmentId");
@@ -1197,7 +1204,7 @@ async function createWalletInTransaction(
       ? null
       : data.openingBalanceDate
         ? toDbDate(data.openingBalanceDate)
-        : (await requireCompanyRow(tx)).foundedOn;
+        : await defaultOpeningBalanceDate(tx);
 
   const subAccount = await tx.subAccount.create({
     data: { id: newId(), accountId: account.id, name: data.name },
@@ -1340,7 +1347,7 @@ export async function updateWallet(
       if (data.openingBalanceDate) openingBalanceDate = toDbDate(data.openingBalanceDate);
       else if (data.openingBalanceDate === undefined && current.openingBalanceDate) {
         openingBalanceDate = current.openingBalanceDate;
-      } else openingBalanceDate = (await requireCompanyRow(tx)).foundedOn;
+      } else openingBalanceDate = await defaultOpeningBalanceDate(tx);
     }
 
     const patch: Prisma.WalletUncheckedUpdateInput = {
@@ -1562,6 +1569,7 @@ export async function createPartner(
       data: {
         id: newId(),
         name: data.name,
+        isIndividual: data.isIndividual ?? null,
         nameKana: data.nameKana ?? null,
         kind: data.kind,
         invoiceRegistrationNumber: data.invoiceRegistrationNumber ?? null,

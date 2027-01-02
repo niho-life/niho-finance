@@ -3,26 +3,28 @@ import {
   FILING_PREPARATION,
   normalizeStatementSettings,
 } from "@niho-finance/reports";
-import { withholdingSlipValueFromRuleKey } from "./withholding-slip";
+import { withholdingSlipValueFromRuleKey } from "./withholding-key";
 import {
   addDays,
+  isFoundingYear,
+  firstFiscalYear,
   addMonthsClamped as addMonths,
   compareDates,
   corporateTaxDueDate,
   dateParts,
   daysBetween,
-  FEE_WITHHOLDING_CALENDAR_PREFIX,
   formatYen,
   lastDayOfMonth,
   monthsAfterInclusive,
   parseCalendarDate,
   SIMPLIFIED_TAX_SALES_LIMIT,
-  TAXABLE_SALES_LIMIT,
+  exceedsSpecificLimit,
   type ConsumptionTaxAssessment,
   type CalendarDate,
 } from "@niho-finance/ledger";
-import { paymentCategoryOfRuleKey } from "@niho-finance/payroll";
 import type { CalendarItem, CalendarItemKind, Prisma } from "./prisma";
+import { booksEnabled } from "./company-features";
+import { ASSESSMENT_KEY, calendarVisible } from "./calendar-visibility";
 import { appendAuditLog, type Db } from "./audit";
 import { loadConsumptionTaxAssessments } from "./consumption-tax-assessment";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
@@ -30,10 +32,15 @@ import { SettingsError } from "./errors";
 import {
   getLaborInsuranceSettings,
   LABOR_INSURANCE_FILING_PREFIX,
+  laborRenewalHref,
+  showLaborRenewals,
+  RENEWAL_PREFIX,
   syncInitialLaborFilings,
 } from "./labor-insurance";
 import { newId } from "./ids";
-import { getCompany, listFiscalYears, proposeNextFiscalYear, type WriteOptions } from "./settings";
+import { isPayrollCalendarItem } from "./payroll-privacy";
+import { getCompany, listFiscalYears, requireCompanyRow } from "./settings-read";
+import { proposeNextFiscalYear, type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 /*
@@ -115,10 +122,13 @@ function endOfFiscalMonth(fiscalYear: CalendarRuleInput["fiscalYear"], n: number
 }
 
 /** Founding filings exist in 第 1 期 only; `due` gets the founding date. */
-function firstYearOnly(
+function foundingYearOnly(
   due: (foundedOn: CalendarDate, input: CalendarRuleInput) => CalendarDate,
 ): CalendarRule["due"] {
-  return (input) => (input.fiscalYear.no === 1 ? due(input.company.foundedOn, input) : null);
+  return (input) =>
+    isFoundingYear(input.fiscalYear, input.company.foundedOn)
+      ? due(input.company.foundedOn, input)
+      : null;
 }
 
 /** The rules, in the order of 07-operations §4. Keys never change once released (stored rows). */
@@ -128,6 +138,7 @@ export const FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY = "annual.financial-statement-
 const ELECTRONIC_BOOKS_NOTICE_TITLE =
   "国税関係帳簿の電磁的記録等による保存等に係る過少申告加算税の特例の適用を受ける旨の届出書（税務署）";
 export const ELECTRONIC_BOOKS_NOTICE_HREF = "/settings/company#electronic-books-notice";
+/** 算定基礎届. The key once carried the withholding tax too (22-payroll §7.1): kept, as keys are. */
 const SOCIAL_INSURANCE_APPLICATION_KEY = "founding.social-insurance-application";
 const SOCIAL_INSURANCE_APPLICATION_TITLE = "健康保険・厚生年金 新規適用届（年金事務所）";
 const SOCIAL_INSURANCE_APPLICATION_NOTE = "役員報酬を払う場合";
@@ -143,7 +154,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     key: "founding.establishment-notice-tax-office",
     kind: "filing",
     title: "法人設立届出書（税務署）",
-    due: firstYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
+    due: foundingYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
   },
   {
     key: "founding.blue-return-application",
@@ -151,7 +162,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     title: "青色申告承認申請書（税務署）",
     note: "少額減価償却資産の特例の前提。最優先",
     // The day before the earlier of "3 months after founding" and the end of 第 1 期.
-    due: firstYearOnly((foundedOn, input) =>
+    due: foundingYearOnly((foundedOn, input) =>
       addDays(earlier(addMonths(foundedOn, 3), input.fiscalYear.endDate), -1),
     ),
   },
@@ -159,14 +170,14 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     key: "founding.salary-office-notice",
     kind: "filing",
     title: "給与支払事務所等の開設届出書（税務署）",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 1)),
+    due: foundingYearOnly((foundedOn) => addMonths(foundedOn, 1)),
   },
   {
     key: "founding.withholding-special-application",
     kind: "filing",
     title: "源泉所得税の納期の特例の承認申請（税務署）",
     note: "提出翌月から適用",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 1)),
+    due: foundingYearOnly((foundedOn) => addMonths(foundedOn, 1)),
   },
   {
     key: SOCIAL_INSURANCE_APPLICATION_KEY,
@@ -180,54 +191,54 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
           ? addDays(firstInsuredOn, 5)
           : null;
       }
-      return fiscalYear.no === 1 ? addDays(company.foundedOn, 5) : null;
+      return isFoundingYear(fiscalYear, company.foundedOn) ? addDays(company.foundedOn, 5) : null;
     },
   },
   {
     key: "founding.local-notice-city",
     kind: "filing",
     title: "法人設立・開設届出書（市役所）",
-    due: firstYearOnly((foundedOn) => addDays(foundedOn, 30)),
+    due: foundingYearOnly((foundedOn) => addDays(foundedOn, 30)),
   },
   {
     key: "founding.local-notice-prefecture",
     kind: "filing",
     title: "法人設立・開設届出書（県税事務所）",
-    due: firstYearOnly((foundedOn) => addMonths(foundedOn, 2)),
+    due: foundingYearOnly((foundedOn) => addMonths(foundedOn, 2)),
   },
   {
     key: "founding.prescheduled-salary-notice",
     kind: "filing",
     title: "事前確定届出給与に関する届出書（税務署）",
     note: "役員に賞与を出す場合",
-    due: firstYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
+    due: foundingYearOnly((foundedOn) => monthsAfterInclusive(foundedOn, 2)),
   },
   {
     key: "founding.invoice-registration",
     kind: "filing",
     title: "適格請求書発行事業者の登録申請（税務署）",
     note: "設立日に遡って登録する場合",
-    due: firstYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
+    due: foundingYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
   },
   {
     key: "founding.simplified-tax-election",
     kind: "filing",
     title: "簡易課税制度選択届出書（税務署）",
-    due: firstYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
+    due: foundingYearOnly((_foundedOn, input) => input.fiscalYear.endDate),
   },
   {
     key: "founding.depreciation-method-notice",
     kind: "filing",
     title: "減価償却資産の償却方法の届出書（税務署）",
     note: "定額法にしたい資産がある場合",
-    due: firstYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
+    due: foundingYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
   },
 
   ...FILING_PREPARATION.map(({ key, label }): CalendarRule => ({
     key,
     title: label,
     kind: "filing",
-    due: firstYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
+    due: foundingYearOnly((_foundedOn, input) => addMonths(input.fiscalYear.endDate, 2)),
   })),
 
   // Every fiscal year.
@@ -274,8 +285,7 @@ export const CALENDAR_RULES: readonly CalendarRule[] = [
     due: (input) => dayInFiscalYear(input.fiscalYear, 1, 31),
   },
   {
-    // The key predates 22-payroll §7.1 (it also carried the withholding tax then): kept, as keys are.
-    key: "annual.withholding-special-jul",
+    key: ASSESSMENT_KEY,
     kind: "filing",
     title: "算定基礎届（年金事務所）",
     note: "社会保険の適用事業所の場合",
@@ -346,11 +356,11 @@ function consumptionTaxFilings(
   const items: BuiltCalendarItem[] = [];
   const filing = assessment.basis?.exceedsLimit
     ? { key: "basis", label: "基準期間用", end: assessment.basis.ranges.at(-1)!.endDate }
-    : assessment.specific && assessment.specific.sales > TAXABLE_SALES_LIMIT
+    : assessment.specific && exceedsSpecificLimit(assessment.specific)
       ? { key: "specific", label: "特定期間用", end: assessment.specific.range.endDate }
       : null;
   const priorSalesThreshold =
-    previous?.basis?.exceedsLimit || (previous?.specific?.sales ?? 0n) > TAXABLE_SALES_LIMIT;
+    previous?.basis?.exceedsLimit || exceedsSpecificLimit(previous?.specific);
   if (filing && !priorSalesThreshold) {
     items.push({
       ruleKey: `consumption-tax.${filing.key}-notice`,
@@ -361,6 +371,7 @@ function consumptionTaxFilings(
     });
   }
   if (
+    previous?.taxable !== null &&
     !previous?.taxable &&
     previousMethod !== "simplified" &&
     (assessment.basis?.annualized ?? 0n) <= SIMPLIFIED_TAX_SALES_LIMIT
@@ -411,6 +422,7 @@ async function syncSocialInsuranceApplication(
   tx: Tx,
   company: CalendarRuleInput["company"],
   actor: string,
+  includeFounding: boolean,
 ): Promise<SyncCalendarItemsResult> {
   const dueDate = addDays(company.firstSocialInsuredOn ?? company.foundedOn, 5);
   const rows = await tx.calendarItem.findMany({
@@ -422,7 +434,7 @@ async function syncSocialInsuranceApplication(
   let removed = 0;
 
   // Once filed (or marked not applicable), keep the completed record and remove open duplicates.
-  if (completed.length > 0) {
+  if (completed.length > 0 || (!includeFounding && !company.firstSocialInsuredOn)) {
     for (const row of open) {
       await tx.calendarItem.delete({ where: { id: row.id } });
       await appendAuditLog(tx, {
@@ -522,7 +534,7 @@ export async function syncCalendarItems(
     const company = await getCompany(tx);
     if (!company) return { created: 0, updated: 0, removed: 0 };
     const firstSocialInsured = await tx.employee.findFirst({
-      where: { socialInsured: true, insuredFrom: { not: null } },
+      where: { payrollReady: true, socialInsured: true, insuredFrom: { not: null } },
       select: { insuredFrom: true },
       orderBy: { insuredFrom: "asc" },
     });
@@ -531,6 +543,12 @@ export async function syncCalendarItems(
       firstSocialInsuredOn: fromDbDateOrNull(firstSocialInsured?.insuredFrom ?? null),
     };
     const fiscalYears = await listFiscalYears(tx);
+    const first = firstFiscalYear(fiscalYears);
+    const startsAtFounding = !first || isFoundingYear(first, company.foundedOn);
+    // A company that moved here in the middle of its life: what was due before the day it registered
+    // was filed elsewhere, and is not reported as overdue.
+    const { createdAt } = await requireCompanyRow(tx);
+    const movedOn = startsAtFounding ? null : todayInJapan(createdAt);
     const statementSettings = await tx.fiscalYear.findMany({
       where: { id: { in: fiscalYears.map((year) => year.id) } },
       select: { id: true, statementSettings: true },
@@ -634,6 +652,7 @@ export async function syncCalendarItems(
       }
       for (const item of items) {
         if (item.ruleKey === SOCIAL_INSURANCE_APPLICATION_KEY) continue;
+        if (movedOn !== null && item.dueDate < movedOn) continue;
         given.add(itemKey(fiscalYear.id, item.ruleKey));
         const row = existing.get(itemKey(fiscalYear.id, item.ruleKey));
         if (!row) {
@@ -724,6 +743,7 @@ export async function syncCalendarItems(
       tx,
       calendarCompany,
       options.actor,
+      startsAtFounding,
     );
     await syncInitialLaborFilings(tx, options.actor);
     return {
@@ -783,14 +803,6 @@ export function selectCalendarNotices(
   return notices.sort((a, b) => compareDates(a.item.dueDate, b.item.dueDate));
 }
 
-export const feeCalendarVisible = {
-  OR: [
-    { ruleKey: null },
-    { ruleKey: { not: { startsWith: FEE_WITHHOLDING_CALENDAR_PREFIX } } },
-    { feeWithholdingPayments: { some: { entry: { status: "posted" } } } },
-  ],
-} satisfies Prisma.CalendarItemWhereInput;
-
 const feePaymentNotes = {
   feeWithholdingPayments: { where: { entry: { status: "posted" } }, select: { amount: true } },
 } satisfies Prisma.CalendarItemInclude;
@@ -820,7 +832,7 @@ function toNoticeItem(
 /** Open (not completed) items, by due date. */
 export async function loadOpenCalendarItems(db: Db): Promise<CalendarNoticeItem[]> {
   const rows = await db.calendarItem.findMany({
-    where: { completedAt: null, ...feeCalendarVisible },
+    where: { AND: [{ completedAt: null }, await calendarVisible(db)] },
     include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { id: "asc" }],
   });
@@ -869,7 +881,8 @@ export function filingCalendarSection(ruleKey: string | null): "annual" | "inter
   return undefined;
 }
 
-export const DEADLINE_WINDOW_DAYS = 7;
+import { DEADLINE_WINDOW_DAYS } from "./deadline-window";
+export { DEADLINE_WINDOW_DAYS } from "./deadline-window";
 
 /** A deadline as the calendar screen shows it. */
 export interface CalendarListItem {
@@ -884,11 +897,12 @@ export interface CalendarListItem {
    * Where the completion is recorded: on the calendar screen, or on the payroll screen for the
    * payments a pay run added (22 §7: 納付を登録 posts the entry and completes the item).
    */
-  managedBy: "calendar" | "payroll" | "company" | "labor_notice" | "statements";
+  managedBy: "calendar" | "payroll_summary" | "payroll" | "company" | "labor_notice" | "statements";
   statementTask?: "approval" | "announcement";
   statementHref?: string;
   filing?: "interim" | "annual";
   laborNoticeHref?: string;
+  laborRenewalHref?: string;
   withholdingPeriod?: string;
 }
 
@@ -901,16 +915,6 @@ export interface CalendarGroup {
   completed: CalendarListItem[];
 }
 
-/**
- * A payment deadline a pay run added (22 §7.1): no fiscal year, a `payroll.` rule key of a payment.
- * The 賞与支払届 a bonus run adds (`payroll.bonus_report.*`, §10.4) is a filing: completed here.
- */
-export function isPayrollCalendarItem(
-  row: Pick<CalendarItem, "fiscalYearId" | "ruleKey">,
-): boolean {
-  return row.fiscalYearId === null && paymentCategoryOfRuleKey(row.ruleKey ?? "") !== null;
-}
-
 /** The employee's current notice is where a fixed-term renewal is recorded. */
 export function laborNoticeCalendarHref(ruleKey: string | null): string | null {
   const employeeId = ruleKey?.match(
@@ -921,6 +925,7 @@ export function laborNoticeCalendarHref(ruleKey: string | null): string | null {
 
 function toListItem(row: CalendarItem): CalendarListItem {
   const laborNoticeHref = laborNoticeCalendarHref(row.ruleKey);
+  const renewal = laborRenewalHref(row.ruleKey);
   const withholdingPeriod = withholdingSlipValueFromRuleKey(row.ruleKey);
   const filing = filingCalendarSection(row.ruleKey);
   const statementTask =
@@ -947,6 +952,7 @@ function toListItem(row: CalendarItem): CalendarListItem {
           : isPayrollCalendarItem(row)
             ? "payroll"
             : "calendar",
+    ...(renewal ? { laborRenewalHref: renewal } : {}),
     ...(laborNoticeHref ? { laborNoticeHref } : {}),
     ...(statementTask ? { statementTask } : {}),
     ...(filing ? { filing } : {}),
@@ -958,7 +964,22 @@ function toListItem(row: CalendarItem): CalendarListItem {
  * included. An item of no fiscal year (the payroll payments) goes to the year its due date falls
  * in; the ones outside every year come last, in a group of their own.
  */
-export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
+export function visibleDeadline(
+  row: Pick<CalendarItem, "ruleKey" | "fiscalYearId">,
+  payrollDetail?: boolean,
+) {
+  return (
+    payrollDetail ||
+    isPayrollCalendarItem(row) ||
+    (!row.ruleKey?.startsWith("payroll.") &&
+      !row.ruleKey?.startsWith(LABOR_INSURANCE_FILING_PREFIX))
+  );
+}
+
+export async function listCalendarItems(
+  db: Db,
+  options: { payrollDetail?: boolean } = {},
+): Promise<CalendarGroup[]> {
   const fiscalYears = (
     await db.fiscalYear.findMany({
       orderBy: { no: "asc" },
@@ -971,7 +992,7 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
     endDate: fromDbDate(year.endDate),
   }));
   const rows = await db.calendarItem.findMany({
-    where: { OR: [{ completedAt: { not: null } }, feeCalendarVisible] },
+    where: { OR: [{ completedAt: { not: null } }, await calendarVisible(db)] },
     include: feePaymentNotes,
     orderBy: [{ dueDate: "asc" }, { title: "asc" }, { id: "asc" }],
   });
@@ -981,7 +1002,13 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
     fiscalYears.map((year) => [year.id, { fiscalYear: year, open: [], completed: [] }]),
   );
   const presentNotices = new Set<string | null>();
+  const renewals = await showLaborRenewals(db, rows);
   for (const row of rows) {
+    if (
+      !visibleDeadline(row, options.payrollDetail) ||
+      (laborRenewalHref(row.ruleKey) && (!renewals || row.completedBy === "labor-renewal"))
+    )
+      continue;
     if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY) {
       if (!company || company.electronicBooksNoticeFiledOn || company.electronicBooksNoticeOptedOut)
         continue;
@@ -989,6 +1016,8 @@ export async function listCalendarItems(db: Db): Promise<CalendarGroup[]> {
     }
     const owningYear = row.fiscalYearId ? yearById.get(row.fiscalYearId) : undefined;
     const item = toListItem({ ...row, note: feeNote(row) });
+    if (!options.payrollDetail && item.managedBy === "payroll") item.managedBy = "payroll_summary";
+    if (!options.payrollDetail) delete item.withholdingPeriod;
     if (item.statementTask && owningYear) {
       item.statementHref = `/closing/statements?fy=${owningYear.no}#settings`;
     }
@@ -1064,17 +1093,21 @@ async function setCalendarItemCompleted(
   return runInTransaction(db, async (tx) => {
     // The sync's lock: a sync that read the item as open cannot overwrite it once completed.
     await lockSettings(tx, "fiscalYears");
-    const row = await tx.calendarItem.findUnique({ where: { id } });
+    const row = (await booksEnabled(tx))
+      ? await tx.calendarItem.findUnique({ where: { id } })
+      : await tx.calendarItem.findFirst({ where: { id, AND: [await calendarVisible(tx)] } });
     if (!row) throw new SettingsError(CALENDAR_ITEM_NOT_FOUND);
     // A payroll payment is completed by registering it on the payroll screen, which posts the
     // entry (22 §7): completing or reopening it here would put the schedule and the ledger apart.
     if (row.ruleKey === ELECTRONIC_BOOKS_NOTICE_KEY)
-      throw new SettingsError("提出日は 設定 › 事業所 から記録してください");
+      throw new SettingsError("提出日は 設定 › 会社情報 から記録してください");
     if (
       row.ruleKey === STATEMENTS_APPROVAL_KEY ||
       row.ruleKey === FINANCIAL_STATEMENT_ANNOUNCEMENT_KEY
     )
       throw new SettingsError("日付は 決算 › 決算書の設定 から記録してください");
+    if (row.ruleKey?.startsWith(RENEWAL_PREFIX))
+      throw new SettingsError("年度更新の画面で納付を登録してください");
     if (laborNoticeCalendarHref(row.ruleKey))
       throw new SettingsError("契約の更新は対象の労働条件通知書から記録してください");
     if (isPayrollCalendarItem(row)) {

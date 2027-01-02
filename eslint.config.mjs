@@ -17,6 +17,8 @@ export default defineConfig(
     ".wrangler/",
     "docs/",
     "apps/web/next-env.d.ts",
+    "apps/web/.own/",
+    "apps/web/own/",
     "packages/db/prisma/migrations/",
     "packages/db/src/generated/",
   ]),
@@ -48,7 +50,11 @@ export default defineConfig(
     languageOptions: { globals: globals.serviceworker },
   },
   {
-    files: ["packages/ledger/src/**/*.ts", "packages/payroll/src/**/*.ts"],
+    files: [
+      "packages/ledger/src/**/*.ts",
+      "packages/parts/src/**/*.ts",
+      "packages/payroll/src/**/*.ts",
+    ],
     rules: {
       "no-restricted-globals": ["error", { name: "parseFloat", message: integerMoney }],
       "no-restricted-properties": [
@@ -57,6 +63,21 @@ export default defineConfig(
         { object: "Math", property: "floor", message: integerMoney },
         { object: "Math", property: "ceil", message: integerMoney },
         { object: "Number", property: "parseFloat", message: integerMoney },
+      ],
+    },
+  },
+  {
+    files: ["**/*.{ts,tsx,js,mjs,cjs}"],
+    ignores: ["packages/db/src/audit.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.property.name='auditLog'][callee.property.name=/^create(Many)?$/]",
+          message:
+            "Use appendAuditLog or appendAuditLogs so the audit and the change commit together.",
+        },
       ],
     },
   },

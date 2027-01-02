@@ -1,5 +1,7 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
+import { requireBooks } from "@/lib/books-guard";
 import {
   cancelExpenseWait,
   getPrismaClient,
@@ -43,6 +45,7 @@ export async function saveExpenseWaitAction(
 ): Promise<ActionResult<{ id: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => saveExpenseWait(getPrismaClient(), saveSchema.parse(values), await by()),
     ({ id }) => ({ id }),
@@ -52,6 +55,7 @@ export async function saveExpenseWaitAction(
 export async function loadExpenseWaitCandidatesAction(id: string) {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return attempt(() => loadExpenseWaitCandidates(getPrismaClient(), parseId(id)));
 }
 
@@ -61,6 +65,7 @@ export async function registerExpenseWaitFromStatementAction(
 ): Promise<ActionResult<{ entryId: string; entryNo: number }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () =>
       registerExpenseWaitFromStatement(
@@ -81,18 +86,29 @@ export async function recordExpenseWaitAction(
   method: unknown,
   values: unknown,
   assetDecision?: unknown,
+  dealId?: unknown,
 ): Promise<ActionResult<{ id: string; no: number; openTradeId?: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
-    async () =>
-      recordExpenseWait(
+    async () => {
+      const options = await by();
+      return saveDocument(
         getPrismaClient(),
-        { id: parseId(reference.id), updatedAt: z.iso.datetime().parse(reference.updatedAt) },
-        paymentSchema.parse(method),
-        entryValuesSchema.parse(values) as SimpleEntryFormInput,
-        { ...(await by()), assetDecision },
-      ),
+        (tx) =>
+          recordExpenseWait(
+            tx,
+            { id: parseId(reference.id), updatedAt: z.iso.datetime().parse(reference.updatedAt) },
+            paymentSchema.parse(method),
+            entryValuesSchema.parse(values) as SimpleEntryFormInput,
+            { ...options, assetDecision },
+          ),
+        "journal",
+        options,
+        dealId,
+      );
+    },
     ({ id, no, openTradeId }) => ({ id, no, ...(openTradeId ? { openTradeId } : {}) }),
   );
 }
@@ -103,6 +119,7 @@ export async function cancelExpenseWaitAction(
 ): Promise<ActionResult<null>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => {
       const { reason } = reasonSchema.parse(values);
@@ -117,6 +134,7 @@ export async function undoExpenseWaitMatchAction(
 ): Promise<ActionResult<{ reversalNo: number; reversalDate: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => undoExpenseWaitMatch(getPrismaClient(), parseId(id), await by()),
     (result) => ({ reversalNo: result.reversalNo, reversalDate: result.reversalDate }),

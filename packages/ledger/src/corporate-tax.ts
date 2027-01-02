@@ -1,3 +1,5 @@
+import { STANDARD_LOCAL_TAX, type LocalTaxSetting, type LocalTaxAuthority } from "./local-tax";
+export * from "./local-tax";
 import { addDays, dateParts, isCalendarDate, lastDayOfMonth, type CalendarDate } from "./date";
 import { countLocalTaxMonths, countMonths, monthPeriodEnd } from "./depreciation";
 import type { Money } from "./money";
@@ -79,26 +81,44 @@ const REDUCED_RATE_INCOME_LIMIT: Money = 8_000_000n;
 const DEFENSE_TAX_DEDUCTION: Money = 5_000_000n;
 const ENTERPRISE_TAX_BRACKETS: readonly [Money, Money] = [4_000_000n, 8_000_000n];
 
-export interface LocalTaxAuthority {
-  name: string;
-  /** 均等割 (年額). */
-  perCapitaAnnual: Money;
-  /** 法人税割 (× 法人税額, basis points). */
-  corporateTaxRateBp: number;
+export const TOKYO_WARD_TAX = { perCapitaAnnual: 70_000n, corporateTaxRateBp: 700 };
+
+export const TOKYO_WARDS = [
+  "千代田区",
+  "中央区",
+  "港区",
+  "新宿区",
+  "文京区",
+  "台東区",
+  "墨田区",
+  "江東区",
+  "品川区",
+  "目黒区",
+  "大田区",
+  "世田谷区",
+  "渋谷区",
+  "中野区",
+  "杉並区",
+  "豊島区",
+  "北区",
+  "荒川区",
+  "板橋区",
+  "練馬区",
+  "足立区",
+  "葛飾区",
+  "江戸川区",
+];
+
+export function isTokyoWard(local: {
+  prefecture: { name: string };
+  municipality: { name: string };
+}) {
+  return local.prefecture.name === "東京都" && TOKYO_WARDS.includes(local.municipality.name);
 }
 
-export interface LocalTaxSetting {
-  prefecture: LocalTaxAuthority;
-  municipality: LocalTaxAuthority;
-}
-
-/**
- * Values from docs/design/03-compliance.md §4.1 (均等割) and docs/research/jp-requirements.md §2-2
- * (法人税割). 県の法人税割 1.0% is 【要確認】.
- */
 export const DEFAULT_LOCAL_TAX: LocalTaxSetting = {
-  prefecture: { name: "神奈川県", perCapitaAnnual: 20_000n, corporateTaxRateBp: 100 },
-  municipality: { name: "鎌倉市", perCapitaAnnual: 50_000n, corporateTaxRateBp: 600 },
+  prefecture: { ...STANDARD_LOCAL_TAX.prefecture, name: "神奈川県" },
+  municipality: { ...STANDARD_LOCAL_TAX.municipality, name: "鎌倉市" },
 };
 
 // ---------------------------------------------------------------------------
@@ -172,7 +192,7 @@ function times(base: Money, bp: number): Money {
 function authorityLabel(key: CorporateTaxLineKey, authority: LocalTaxAuthority): string {
   const label = CORPORATE_TAX_LINE_LABELS[key];
   const name = authority.name.trim();
-  if (name === "") return label;
+  if (name === "") return label.replace("（県）", "（都道府県）").replace("（市）", "（市区町村）");
   return label.replace(/（[県市]）$/, `（${name}）`);
 }
 
@@ -187,7 +207,8 @@ export function estimateCorporateTax(input: {
   local?: LocalTaxSetting;
 }): CorporateTaxEstimate {
   const { startDate, endDate } = input.period;
-  const local = input.local ?? DEFAULT_LOCAL_TAX;
+  const local = input.local ?? STANDARD_LOCAL_TAX;
+  const tokyo = isTokyoWard(local);
   const rates = corporateTaxRates(startDate);
   const months = countMonths(startDate, endDate);
   const localMonths = countLocalTaxMonths(startDate, endDate);
@@ -232,32 +253,34 @@ export function estimateCorporateTax(input: {
     });
   }
 
-  lines.push(
-    {
-      key: "prefecture_tax",
-      label: authorityLabel("prefecture_tax", local.prefecture),
-      base: corporateTaxBase,
-      amount: floor100(times(corporateTaxBase, local.prefecture.corporateTaxRateBp)),
-    },
-    {
+  lines.push({
+    key: "prefecture_tax",
+    label: tokyo ? "都民税 法人税割" : authorityLabel("prefecture_tax", local.prefecture),
+    base: corporateTaxBase,
+    amount: floor100(times(corporateTaxBase, local.prefecture.corporateTaxRateBp)),
+  });
+  if (!tokyo) {
+    lines.push({
       key: "municipal_tax",
       label: authorityLabel("municipal_tax", local.municipality),
       base: corporateTaxBase,
       amount: floor100(times(corporateTaxBase, local.municipality.corporateTaxRateBp)),
-    },
-    {
-      key: "prefecture_per_capita",
-      label: authorityLabel("prefecture_per_capita", local.prefecture),
-      base: local.prefecture.perCapitaAnnual,
-      amount: floor100((local.prefecture.perCapitaAnnual * BigInt(localMonths)) / 12n),
-    },
-    {
+    });
+  }
+  lines.push({
+    key: "prefecture_per_capita",
+    label: tokyo ? "都民税 均等割" : authorityLabel("prefecture_per_capita", local.prefecture),
+    base: local.prefecture.perCapitaAnnual,
+    amount: floor100((local.prefecture.perCapitaAnnual * BigInt(localMonths)) / 12n),
+  });
+  if (!tokyo) {
+    lines.push({
       key: "municipal_per_capita",
       label: authorityLabel("municipal_per_capita", local.municipality),
       base: local.municipality.perCapitaAnnual,
       amount: floor100((local.municipality.perCapitaAnnual * BigInt(localMonths)) / 12n),
-    },
-  );
+    });
+  }
 
   // 事業税 所得割: 3 brackets of the income, prorated like the 法人税 bracket.
   const lowLimit = proratedBracket(ENTERPRISE_TAX_BRACKETS[0], months);
@@ -300,8 +323,14 @@ export function estimateCorporateTax(input: {
 // 繰越欠損金
 // ---------------------------------------------------------------------------
 
-/** Years a loss can be carried forward (法法57①: losses of years started within 10 years before). */
-export const LOSS_CARRYFORWARD_YEARS = 10;
+/**
+ * Whether the loss of the year started on `lossStart` can be used by the year starting on
+ * `yearStart` (法法57①: losses of years started within 10 years before; 9 years for a year started
+ * before 2018-04-01).
+ */
+export function isLossUsable(lossStart: CalendarDate, yearStart: CalendarDate): boolean {
+  return lossStart >= yearsBefore(yearStart, lossStart < "2018-04-01" ? 9 : 10);
+}
 
 /** The same date `years` earlier; 02-29 becomes 02-28 when the year has none. */
 export function yearsBefore(date: CalendarDate, years: number): CalendarDate {
@@ -314,17 +343,13 @@ export function yearsBefore(date: CalendarDate, years: number): CalendarDate {
 /**
  * The loss carried forward into the year starting on `currentStartDate` (§9). Walks the earlier years
  * in order: a loss is kept with its year's start date, a profit uses the oldest usable losses first.
- * A loss can be used by a year that starts within 10 years after the loss year started (法法57①:
- * 「各事業年度開始の日前十年以内に開始した事業年度において生じた欠損金額」).
+ * {@link isLossUsable} tells how long a loss lasts.
  */
 export function lossCarryforward(
   prior: readonly { startDate: CalendarDate; endDate: CalendarDate; pretaxIncome: Money }[],
   currentStartDate: CalendarDate,
 ): Money {
   const losses: { startDate: CalendarDate; remaining: Money }[] = [];
-  const usable = (loss: { startDate: CalendarDate }, yearStart: CalendarDate): boolean =>
-    loss.startDate >= yearsBefore(yearStart, LOSS_CARRYFORWARD_YEARS);
-
   const years = [...prior]
     .filter((year) => year.startDate < currentStartDate)
     .sort((a, b) => (a.startDate < b.startDate ? -1 : a.startDate > b.startDate ? 1 : 0));
@@ -336,14 +361,14 @@ export function lossCarryforward(
     let income = year.pretaxIncome;
     for (const loss of losses) {
       if (income <= 0n) break;
-      if (loss.remaining <= 0n || !usable(loss, year.startDate)) continue;
+      if (loss.remaining <= 0n || !isLossUsable(loss.startDate, year.startDate)) continue;
       const used = loss.remaining < income ? loss.remaining : income;
       loss.remaining -= used;
       income -= used;
     }
   }
   return losses
-    .filter((loss) => usable(loss, currentStartDate))
+    .filter((loss) => isLossUsable(loss.startDate, currentStartDate))
     .reduce((sum, loss) => sum + loss.remaining, 0n);
 }
 

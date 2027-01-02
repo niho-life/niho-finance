@@ -1,3 +1,4 @@
+import { payrollEntrySelect, payrollRedactions } from "./payroll-privacy";
 import {
   abs,
   dateParts,
@@ -23,7 +24,10 @@ import { runInTransaction } from "./transaction";
 import { waitForOriginalWhere } from "./evidence-correspondence";
 import { countOpenReceivableInvoices } from "./invoices";
 import { listOpenExpenseReports } from "./expense-reports";
-import { PENDING_STATEMENT_WORK_WHERE } from "./statements";
+import { PENDING_STATEMENT_WORK_WHERE } from "./statement-pending";
+import { listStatementCoverage } from "./statement-gaps";
+import { loadExpenseSchedules } from "./expense-schedules";
+import { loadMonthlyAdjustments } from "./monthly-adjustments";
 import { listWalletBalanceRows } from "./year-end";
 import { PAYROLL_SUB_ACCOUNTS, yearMonthOf } from "@niho-finance/payroll";
 import { listPayrollSchedule, loadPayrollPayoutCandidates } from "./payroll";
@@ -54,6 +58,7 @@ export async function loadMonthlyReview(
   from: CalendarDate,
   to: CalendarDate,
   today: CalendarDate,
+  options: { payrollDetail?: boolean } = {},
 ) {
   const scope = reviewScopes(from, to);
   const [
@@ -67,17 +72,21 @@ export async function loadMonthlyReview(
     observed,
     reports,
     payroll,
+    adjustments,
+    coverage,
   ] = await Promise.all([
     db.walletTransaction.count({ where: scope.statements }),
     db.document.count({ where: scope.evidence }),
     db.expenseWait.count({ where: scope.waiting }),
     db.documentEmail.count({ where: scope.originals }),
     listWalletBalanceRows(db, to),
-    listCalendarItems(db),
+    listCalendarItems(db, options),
     countOpenReceivableInvoices(db, today),
     db.monthlyWalletBalance.findMany({ where: { monthEnd: toDbDate(to) } }),
     listOpenExpenseReports(db, { from, to }),
     loadPayrollBalanceChecks(db, to),
+    loadMonthlyAdjustments(db, to.slice(0, 7), today),
+    listStatementCoverage(db, today, { until: to }),
   ]);
   const manual = new Map(observed.map((row) => [row.walletId, row.amount]));
   const balanceRows = wallets
@@ -106,6 +115,7 @@ export async function loadMonthlyReview(
     .filter((item) => item.dueDate <= to && item.dueDate < today).length;
   return {
     statements,
+    statementGaps: coverage.filter(({ gap }) => gap !== null).length,
     evidence,
     waiting,
     originals,
@@ -118,6 +128,8 @@ export async function loadMonthlyReview(
       amount: reports.reduce((sum, row) => sum + row.amount, 0n),
     },
     payroll,
+    adjustments,
+    prepaid: adjustments ? null : await loadExpenseSchedules(db, to),
   };
 }
 
@@ -382,6 +394,7 @@ export async function loadMonthlyBookChecks(
   db: Db,
   from: CalendarDate,
   to: CalendarDate,
+  options: { payrollDetail?: boolean } = {},
 ): Promise<MonthlyBookChecks> {
   const fiscalYears = await db.fiscalYear.findMany({
     where: { startDate: { lte: toDbDate(to) } },
@@ -438,12 +451,13 @@ export async function loadMonthlyBookChecks(
       subAccount: { select: { name: true } },
       journalEntry: {
         select: {
-          id: true,
+          ...payrollEntrySelect,
           entryDate: true,
           description: true,
           kind: true,
           status: true,
           reversal: { select: { entryDate: true } },
+          replaces: { select: { entryDate: true }, orderBy: { entryDate: "asc" }, take: 1 },
         },
       },
     },
@@ -454,6 +468,11 @@ export async function loadMonthlyBookChecks(
       { id: "asc" },
     ],
   });
+  const labels = await payrollRedactions(
+    db,
+    entries.map((line) => line.journalEntry),
+    options,
+  );
   const findings = findBookChecks(
     entries.map((line) => ({
       id: line.id,
@@ -466,7 +485,7 @@ export async function loadMonthlyBookChecks(
             line.journalEntry.reversal && fromDbDate(line.journalEntry.reversal.entryDate) > to,
           )),
       date: fromDbDate(line.journalEntry.entryDate),
-      description: line.journalEntry.description,
+      description: labels.get(line.journalEntry.id) ?? line.journalEntry.description,
       side: line.side,
       amount: line.amount,
       cash:
@@ -483,6 +502,7 @@ export async function loadMonthlyBookChecks(
         : "unknown",
       defaultTax: line.account.defaultTaxCategoryCode,
       tax: line.taxCategoryCode,
+      replacesDate: fromDbDateOrNull(line.journalEntry.replaces[0]?.entryDate ?? null),
     })),
     from,
     to,

@@ -1,3 +1,6 @@
+import { attendanceProblems, MAX_CLOSING_DAYS, type AttendanceInput } from "./attendance";
+import { fields } from "./attendance-mapping";
+import type { WageSnapshot } from "./wage";
 import { isCalendarDate, type Money } from "@niho-finance/ledger";
 import type { EmploymentInsurancePremium } from "./employment-insurance";
 import { PayrollSnapshotError } from "./errors";
@@ -21,6 +24,15 @@ export function toSnapshotJson(value: unknown, path: string): SnapshotJson {
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "string" || typeof value === "boolean" || value === null) return value;
   if (typeof value === "number") {
+    if (
+      /\.breakdown\.(?:attendance\.(scheduled|attended|absent|paidLeave)|wage\.target)Days$/.test(
+        path,
+      ) &&
+      value >= 0 &&
+      value <= MAX_CLOSING_DAYS &&
+      Number.isInteger(value * 2)
+    )
+      return value;
     if (!Number.isSafeInteger(value)) throw new PayrollSnapshotError(path, "is not a whole number");
     return value;
   }
@@ -192,4 +204,61 @@ export function readEmploymentInsurance(
     employee: nonNegativeMoney(ei.employee, child(path, "employee")),
     employer: rational(ei.employer, child(path, "employer")),
   };
+}
+
+export function readWage(value: unknown, path: string, dayLimit: number): WageSnapshot {
+  const data = record(value, path, [
+    "payType",
+    "unitPay",
+    "dailyWorkMinutes",
+    "commuteDaily",
+    "targetMinutes",
+    "targetDays",
+  ]);
+  const { payType, targetDays, targetMinutes } = data;
+  if (payType !== "hourly" && payType !== "daily") fail(path, "is not a wage type");
+  const unitPay = nonNegativeMoney(data.unitPay, child(path, "unitPay"));
+  const dailyWorkMinutes = count(data.dailyWorkMinutes, child(path, "dailyWorkMinutes"));
+  if (!unitPay || !dailyWorkMinutes || dailyWorkMinutes > 1440) fail(path, "is not a valid wage");
+  if (
+    targetDays !== null &&
+    (payType !== "daily" ||
+      typeof targetDays !== "number" ||
+      targetDays < 0 ||
+      targetDays > dayLimit ||
+      !Number.isInteger(targetDays * 2))
+  )
+    fail(path, "is not a valid day count");
+  if (
+    targetMinutes !== null &&
+    (payType !== "hourly" || count(targetMinutes, path) > dayLimit * 1440)
+  )
+    fail(path, "is not a valid minute count");
+  return {
+    payType,
+    unitPay,
+    dailyWorkMinutes,
+    commuteDaily: bool(data.commuteDaily, child(path, "commuteDaily")),
+    targetDays,
+    targetMinutes: targetMinutes as number | null,
+  };
+}
+
+export function attendanceOf(value: unknown, path: string): AttendanceInput {
+  const data = record(
+    value,
+    path,
+    fields.filter((key) => key !== "employee"),
+    ["workedDays", "scheduledOvertimeMinutes", "workedLeaveMinutes"],
+  );
+  for (const [key, amount] of Object.entries(data)) {
+    if (
+      typeof amount !== "number" &&
+      !((key === "workedMinutes" || key === "workedDays") && amount === null)
+    )
+      fail(child(path, key), "is not a valid attendance value");
+  }
+  const attendance = { scheduledOvertimeMinutes: 0, ...data } as unknown as AttendanceInput;
+  if (attendanceProblems(attendance).length) fail(path, "is not valid attendance");
+  return attendance;
 }

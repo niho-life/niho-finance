@@ -4,12 +4,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { backupFolder } from "../lib/jobs/backup-export";
 import { calendarNoticeText } from "../lib/jobs/calendar-notify";
 import { mailCheckText } from "../lib/jobs/mail-check";
-import { runJob } from "../lib/jobs/run";
+import { canRunTick, runJob } from "../lib/jobs/run";
 
 vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   // The handlers below never query: no database is needed.
   getPrismaClient: () => ({}),
+  getBranding: () => ({ name: "NIHO Office" }),
 }));
 
 /** The local bearer `verifyJobRequest` accepts outside production (12-imports §5). */
@@ -31,8 +32,30 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   process.env.NIHO_FINANCE_SERVICE = service;
+});
+
+describe("tick service", () => {
+  it("allows only the jobs service or an explicitly self-hosted web service", () => {
+    vi.stubEnv("NIHO_FINANCE_SERVICE", "web");
+    vi.stubEnv("K_SERVICE", undefined);
+    vi.stubEnv("NIHO_FINANCE_SELF_HOSTED_TICK", undefined);
+    expect(canRunTick()).toBe(false);
+    vi.stubEnv("NIHO_FINANCE_SELF_HOSTED_TICK", "1");
+    expect(canRunTick()).toBe(true);
+    vi.stubEnv("K_SERVICE", "web");
+    expect(canRunTick()).toBe(false);
+    vi.stubEnv("K_SERVICE", undefined);
+    for (const key of ["NIHO_FINANCE_JOB_AUDIENCE", "NIHO_FINANCE_JOB_SERVICE_ACCOUNT"]) {
+      vi.stubEnv(key, "configured");
+      expect(canRunTick()).toBe(false);
+      vi.stubEnv(key, undefined);
+    }
+    vi.stubEnv("NIHO_FINANCE_SERVICE", "jobs");
+    expect(canRunTick()).toBe(true);
+  });
 });
 
 describe("runJob", () => {
@@ -148,6 +171,16 @@ describe("calendarNoticeText", () => {
     );
   });
 
+  it("帳簿が切なら要対応を通知先にする", () => {
+    expect(
+      calendarNoticeText(
+        [notice("today", "2027-01-01", "架空の届出")],
+        "https://example.invalid",
+        false,
+      ),
+    ).toContain("https://example.invalid/actions");
+  });
+
   it("leaves out the URL when there is none", () => {
     expect(calendarNoticeText([notice("today", "2026-12-10", "届出")])).toBe(
       "本日\n- 2026/12/10 届出\n",
@@ -165,7 +198,7 @@ describe("mailCheckText", () => {
       }),
     ).toBe(
       [
-        "NIHO finance からの送信の確認です。",
+        "NIHO Office からの送信の確認です。",
         "このメールが届いていれば、期限のお知らせも同じ経路で届きます。",
         "",
         "送信: 2026-10-28 20:45（日本時間）",

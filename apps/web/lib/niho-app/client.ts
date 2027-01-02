@@ -4,9 +4,11 @@ import {
   nihoAppCursorSchema,
   nihoAppPageSchema,
   NIHO_APP_PAGE_SIZE,
+  todayInJapan,
   type NihoAppFeed,
   type NihoAppRevision,
 } from "@niho-finance/db";
+import { FOOD_RATE_PERIOD } from "@niho-finance/ledger";
 import { z } from "zod";
 import { Compute } from "google-auth-library";
 
@@ -125,6 +127,19 @@ const paymentMethods = {
   OTHER: "other",
 } as const;
 
+/**
+ * 軽減 as a rate. From 2027-04-01 food at 1% stands beside 8%, and the record has the treatment
+ * only: its tax tells them apart. `null` when it does not.
+ */
+function reducedRate(item: Movement): "8r" | "1r" | null {
+  if (todayInJapan(new Date(item.occurredAt)) < FOOD_RATE_PERIOD.from) return "8r";
+  const tax = item.taxAmountYen;
+  if (tax === null) return null;
+  // Within a yen of the rate's tax, however it was rounded.
+  const fits = (rate: number) => Math.abs(tax * (100 + rate) - item.amountYen * rate) <= 100 + rate;
+  return fits(8) === fits(1) ? null : fits(8) ? "8r" : "1r";
+}
+
 function taxCategory(item: Movement) {
   const side = item.type === "EXPENSE" ? "purchase" : "sales";
   switch (item.taxTreatment) {
@@ -135,8 +150,10 @@ function taxCategory(item: Movement) {
     // The upstream rate alone cannot establish the category for deductible purchases.
     case "STANDARD":
       return side === "sales" || item.qualifiedInvoiceNumber ? `${side}_10` : null;
-    case "REDUCED":
-      return side === "sales" || item.qualifiedInvoiceNumber ? `${side}_8r` : null;
+    case "REDUCED": {
+      const rate = reducedRate(item);
+      return rate && (side === "sales" || item.qualifiedInvoiceNumber) ? `${side}_${rate}` : null;
+    }
     case null:
     default:
       return null;
@@ -146,6 +163,7 @@ function taxCategory(item: Movement) {
 function billingTaxCategory(tax: z.infer<typeof billingMovementSchema>["tax"]) {
   if (tax?.treatment === "STANDARD" && tax.ratePercent === 10) return "sales_10";
   if (tax?.treatment === "REDUCED" && tax.ratePercent === 8) return "sales_8r";
+  if (tax?.treatment === "REDUCED" && tax.ratePercent === 1) return "sales_1r";
   if (tax?.treatment === "EXEMPT" && tax.ratePercent === 0) return "sales_exempt";
   if (tax?.treatment === "OUT_OF_SCOPE" && tax.ratePercent === 0) return "sales_out";
   return null;

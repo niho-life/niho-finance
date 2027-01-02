@@ -1,10 +1,10 @@
 /**
  * Progress of the setup wizard (10-settings-and-setup §3), derived from the database so that the
- * wizard resumes where it was left: 1 事業所 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳.
+ * wizard resumes where it was left: 1 会社情報 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳.
  * Steps 4 and 5 can be postponed (「あとで」); that choice is the only state stored for the wizard.
  */
 import { appendAuditLog, type Db } from "./audit";
-import { hasStandardData } from "./bootstrap";
+import { features } from "./features";
 import { SettingsError } from "./errors";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -21,40 +21,30 @@ export interface SetupProgress {
   /** Postponed with 「あとで」 and not done since. */
   skipped: Readonly<Record<SkippableSetupStep, boolean>>;
   /** The first step that is not done, or `complete`. */
+  booksOff?: boolean;
   current: SetupStep | "complete";
-  /** Company, fiscal year 1 and the chart exist: the rest of the app can be used. */
+  /** Company, the first fiscal year and the chart exist: the rest of the app can be used. */
   ready: boolean;
 }
 
 export async function getSetupProgress(db: Db): Promise<SetupProgress> {
   const company = await db.company.findFirst({
     orderBy: { createdAt: "asc" },
-    select: { setupWalletsSkippedAt: true, setupOpeningSkippedAt: true },
+    select: { booksEnabled: true, setupWalletsSkippedAt: true, setupOpeningSkippedAt: true },
   });
-  const hasFiscalYear = company ? (await db.fiscalYear.count({ where: { no: 1 } })) > 0 : false;
-  const hasAccounts = await hasStandardData(db);
-  const walletCount = await db.wallet.count();
-  const openingCount = await db.journalEntry.count({
-    where: { kind: "opening", fiscalYear: { no: 1 } },
-  });
-
-  const skipped = {
-    wallets: walletCount === 0 && Boolean(company?.setupWalletsSkippedAt),
-    opening: openingCount === 0 && Boolean(company?.setupOpeningSkippedAt),
-  };
-  const done: Record<SetupStep, boolean> = {
-    company: company !== null,
-    fiscal_year: hasFiscalYear,
-    accounts: hasAccounts,
-    wallets: walletCount > 0 || skipped.wallets,
-    opening: openingCount > 0 || skipped.opening,
-  };
-  const current = SETUP_STEPS.find((step) => !done[step]) ?? "complete";
+  const setup = features.find((feature) => feature.setup)?.setup;
+  if (setup) return setup(db, company);
   return {
-    done,
-    skipped,
-    current,
-    ready: done.company && done.fiscal_year && done.accounts,
+    done: {
+      company: !!company,
+      fiscal_year: false,
+      accounts: false,
+      wallets: false,
+      opening: false,
+    },
+    skipped: { wallets: false, opening: false },
+    current: company ? "complete" : "company",
+    ready: !!company,
   };
 }
 
@@ -68,7 +58,7 @@ export async function skipSetupStep(
     await lockSettings(tx, "company");
     const progress = await getSetupProgress(tx);
     if (!progress.ready) {
-      throw new SettingsError("先に事業所・会計期間・勘定科目を登録してください");
+      throw new SettingsError("先に会社情報・会計期間・勘定科目を登録してください");
     }
     const company = await tx.company.findFirstOrThrow({ orderBy: { createdAt: "asc" } });
     const column = step === "wallets" ? "setupWalletsSkippedAt" : "setupOpeningSkippedAt";

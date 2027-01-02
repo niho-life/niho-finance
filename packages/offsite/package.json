@@ -1,0 +1,20 @@
+{
+  "name": "@niho-finance/offsite",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Sends the self-hosted backups, encrypted, outside the server (27-platform §7.2), as one file.",
+  "type": "module",
+  "exports": "./src/upload.ts",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "age-encryption": "0.4.0",
+    "aws4fetch": "1.0.20"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

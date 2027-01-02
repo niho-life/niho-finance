@@ -1,8 +1,11 @@
+import { OwnDetail } from "@/lib/own/detail";
+import { BooksLink } from "@/components/app-shell/books-context";
 import { MoreMenu } from "@/components/ui/more-menu";
 import {
   canResolveReceiptMail,
   getReceiptPdfDataById,
   listReceiptLinkCandidates,
+  receiptSaleToReverse,
   listDocumentMailAttachments,
   documentMailScheduleSummary,
 } from "@niho-finance/db";
@@ -11,7 +14,7 @@ import { notFound } from "next/navigation";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { actionReturn } from "@/lib/action-center-view";
 import { formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { salesHref, salesListHref } from "@/lib/sales-query";
@@ -44,8 +47,9 @@ export default async function SalesReceiptPage({
   const detail = await getReceiptPdfDataById(prisma, id);
   if (!detail) notFound();
   const { receipt } = detail;
-  const unlinked = receipt.standalone && !receipt.invoiceId && !receipt.journalEntryId;
-  const [schedule, files, sendLog, linkCandidates] = await Promise.all([
+  const { books } = await loadCompanyFeatures();
+  const unlinked = books && receipt.standalone && !receipt.invoiceId && !receipt.journalEntryId;
+  const [schedule, files, sendLog, linkCandidates, saleToReverse] = await Promise.all([
     documentMailScheduleSummary(prisma, { receiptId: id }),
     listDocumentMailAttachments(prisma, { receiptId: id }),
     prisma.auditLog.findFirst({
@@ -54,6 +58,7 @@ export default async function SalesReceiptPage({
       select: { after: true },
     }),
     unlinked && !receipt.voided ? listReceiptLinkCandidates(prisma, id) : [],
+    receipt.voided ? null : receiptSaleToReverse(prisma, receipt),
   ]);
   const sentDetails = sendLog?.after;
   const sentFiles =
@@ -79,6 +84,8 @@ export default async function SalesReceiptPage({
           : "送付待ち";
   const pdf = receiptPdfHref(id);
   const send = new URLSearchParams({ type: "receipt", id, list });
+  const canSchedule = !receipt.voided && !delivery?.sentAt && (!blocked || Boolean(schedule));
+  const scheduleHref = `/sales/send?${send}&schedule=1`;
   return (
     <>
       <PageHeader
@@ -104,6 +111,7 @@ export default async function SalesReceiptPage({
               {canSend ? <ReceiptDeliveryAction id={id} /> : null}
               {!receipt.voided && !blocked && !scheduleActive ? (
                 <VoidReceiptButton
+                  reversesSale={saleToReverse !== null}
                   receipt={{
                     id,
                     number: receipt.number,
@@ -115,17 +123,15 @@ export default async function SalesReceiptPage({
                   }}
                 />
               ) : null}
+              {canSchedule && !schedule ? (
+                <ScheduleControls id={id} receipt href={scheduleHref} schedule={null} />
+              ) : null}
             </MoreMenu>
           </>
         }
       />
-      {!receipt.voided && !delivery?.sentAt && (!blocked || schedule) ? (
-        <ScheduleControls
-          id={id}
-          receipt
-          href={`/sales/send?${send}&schedule=1`}
-          schedule={schedule}
-        />
+      {canSchedule && schedule ? (
+        <ScheduleControls id={id} receipt href={scheduleHref} schedule={schedule} />
       ) : null}
       {resolvable && delivery?.attemptKey ? (
         <div className="mb-4 flex flex-wrap gap-2">
@@ -153,31 +159,33 @@ export default async function SalesReceiptPage({
         }))}
         editable={!receipt.voided && !blocked}
       />
-      <section className="mt-6 space-y-3">
-        <h2 className="font-bold">関連する取引・書類</h2>
-        {detail.invoice ? (
-          <Link
-            className="text-sm font-bold underline underline-offset-4"
-            href={detailHref(detail.invoice.id, list)}
-          >
-            請求書 {detail.invoice.number}
-          </Link>
-        ) : detail.sale ? (
-          <Link
-            className="text-sm font-bold underline underline-offset-4"
-            href={`/entries/${detail.sale.id}`}
-          >
-            取引 · {detail.sale.description}
-          </Link>
-        ) : (
-          <>
-            <p className="text-sm text-muted">取引未紐づけ</p>
-            {unlinked && !receipt.voided && !blocked ? (
-              <ReceiptLinkForm receiptId={id} candidates={linkCandidates} />
-            ) : null}
-          </>
-        )}
-      </section>
+      {(books || detail.invoice) && (
+        <section className="mt-6 space-y-3">
+          <h2 className="font-bold">関連する取引・書類</h2>
+          {detail.invoice ? (
+            <Link
+              className="text-sm font-bold underline underline-offset-4"
+              href={detailHref(detail.invoice.id, list)}
+            >
+              請求書 {detail.invoice.number}
+            </Link>
+          ) : detail.sale ? (
+            <BooksLink
+              className="text-sm font-bold underline underline-offset-4"
+              href={`/entries/${detail.sale.id}`}
+            >
+              取引 · {detail.sale.description}
+            </BooksLink>
+          ) : (
+            <>
+              <p className="text-sm text-muted">取引未紐づけ</p>
+              {unlinked && !receipt.voided && !blocked ? (
+                <ReceiptLinkForm receiptId={id} candidates={linkCandidates} />
+              ) : null}
+            </>
+          )}
+        </section>
+      )}
       {delivery?.sentAt ? (
         <section className="mt-6 space-y-3">
           <h2 className="font-bold">送付履歴</h2>
@@ -189,6 +197,7 @@ export default async function SalesReceiptPage({
           ) : null}
         </section>
       ) : null}
+      <OwnDetail on="invoice" id={id} />
     </>
   );
 }

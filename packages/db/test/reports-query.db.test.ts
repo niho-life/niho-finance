@@ -98,12 +98,13 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     expect(status).toHaveLength(active);
     for (const row of status) {
       const pending = await prisma.walletTransaction.count({
-        where: { walletId: row.walletId, status: "pending" },
+        where: { cancelledAt: null, walletId: row.walletId, status: "pending" },
       });
       expect(row.pendingCount).toBe(pending);
       // Through the same date as the status (other test files add lines in later years).
       const last = await prisma.walletTransaction.findFirst({
         where: {
+          cancelledAt: null,
           walletId: row.walletId,
           balanceAfter: { not: null },
           txnDate: { lte: toDbDate("2027-03-31") },
@@ -133,7 +134,7 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
           category: "deadline",
           calendarId,
           title: "架空の申告期限",
-          href: "/closing?tab=deadlines",
+          href: `/closing?tab=deadlines#deadline-${calendarId}`,
         }),
       );
       expect(far.total).toBe(far.items.length);
@@ -369,7 +370,9 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     const archive = await loadDocumentsForArchive(prisma, { from: "2026-11-01", to: "2027-03-31" });
     expect(archive.length).toBeLessThanOrEqual(await prisma.document.count());
     const source = await loadBackupSource(prisma);
-    expect(source.walletTransactions).toHaveLength(await prisma.walletTransaction.count());
+    expect(source.walletTransactions).toHaveLength(
+      await prisma.walletTransaction.count({ where: { cancelledAt: null } }),
+    );
     expect(source.documents).toHaveLength(
       await prisma.document.count({ where: { discardedAt: null } }),
     );

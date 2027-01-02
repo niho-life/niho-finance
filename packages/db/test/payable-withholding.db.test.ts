@@ -27,6 +27,81 @@ const options = { actor };
 const date = "2142-05-20";
 
 describe.skipIf(!hasTestDatabase)("fees withheld from payables", () => {
+  it("restores the original taxable lines and rejects a charge without taxable lines", async () => {
+    const rollback = new Error("fixture complete");
+    await expect(
+      testPrisma().$transaction(async (db) => {
+        const refs = await seededRefs(db);
+        const partner = await db.partner.create({
+          data: { id: newId(), name: "架空の制作所", kind: "vendor" },
+        });
+        for (const taxable of [true, false]) {
+          const { document } = await registerDocument(
+            db,
+            {
+              storageKey: `documents/2026/12/${newId()}.pdf`,
+              originalName: "架空請求.pdf",
+              kind: "invoice_in",
+              source: "upload",
+              mime: "application/pdf",
+              byteSize: 4096,
+              sha256: randomBytes(32).toString("hex"),
+            },
+            options,
+          );
+          const line = { accountId: refs.account("5100"), taxCategoryCode: "purchase_10" };
+          const registered = await registerPayable(
+            db,
+            {
+              documentId: document.id,
+              partnerId: partner.id,
+              isIndividual: true,
+              invoiceDate: "2026-12-01",
+              dueDate: "2026-12-20",
+              amount: "11000",
+              walletId: "",
+              lines: [
+                { ...line, amount: "10000", withholding: taxable },
+                { ...line, amount: "1000" },
+              ],
+              withholding: { kind: "none" },
+            },
+            options,
+          );
+          expect(
+            await db.payableWithholding.count({
+              where: { registrationEntryId: registered.entry.id },
+            }),
+          ).toBe(taxable ? 1 : 0);
+          expect(await db.partner.findUniqueOrThrow({ where: { id: partner.id } })).toMatchObject({
+            isIndividual: true,
+          });
+          expect(
+            (await getPayableDetail(db, document.id, { today: "2026-12-20" }))?.withholding,
+          ).toBeNull();
+          if (taxable)
+            expect(
+              await db.payableWithholding.findUniqueOrThrow({
+                where: { registrationEntryId: registered.entry.id },
+              }),
+            ).toMatchObject({ kind: "none" });
+          const change = { kind: "creative" as const, baseAmount: "" };
+          if (taxable) {
+            await updatePayableWithholding(db, document.id, change, options);
+            expect(
+              (await getPayableDetail(db, document.id, { today: "2026-12-20" }))?.withholding,
+            ).toMatchObject({ baseAmount: 10000n, withheld: 1021n, net: 9979n });
+          } else {
+            await expect(
+              updatePayableWithholding(db, document.id, { ...change, baseAmount: "1000" }, options),
+            ).rejects.toThrow("対象行");
+          }
+        }
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
   it("carries a partner default through actual payment, reporting, deadlines and cancellation", async () => {
     const root = testPrisma();
     const rollback = new Error("fixture complete");

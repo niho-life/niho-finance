@@ -1,7 +1,10 @@
+import type { StatementInspection } from "@niho-finance/db";
 import type {
   CsvEncoding,
   CsvFormatKey,
   GenericCsvConfig,
+  guessGenericColumns,
+  findUnmappedDirection,
   RowFailure,
 } from "@niho-finance/importers";
 import type { CalendarDate, WalletKind } from "@niho-finance/ledger";
@@ -52,12 +55,27 @@ export interface CsvPreviewView {
   format: CsvFormatKey | null;
   detectedFormat: CsvFormatKey | null;
   config: GenericCsvConfig | null;
+  guessed: boolean;
+  suggestedColumns: ReturnType<typeof guessGenericColumns>;
+  unmappedDirection: ReturnType<typeof findUnmappedDirection>;
+  directionError: string | null;
+  directionValues: string[];
+  summary: {
+    firstRow: number;
+    depositCount: number;
+    withdrawalCount: number;
+    deposit: string;
+    withdrawal: string;
+    ignoredCount: number;
+  };
   /** The first 20 rows of the file as cells. */
   table: string[][];
   columnCount: number;
   rows: PreviewRowView[];
   rowCount: number;
   duplicateCount: number;
+  carriedCount?: number;
+  carriedMessage?: string | null;
   failures: RowFailure[];
   warnings: string[];
   period: { from: CalendarDate; to: CalendarDate } | null;
@@ -68,6 +86,8 @@ export interface CsvPreviewView {
 
 export interface CsvImported {
   batchId: string;
+  importedCount: number;
+  duplicateCount: number;
 }
 
 /** The outcome of 同期. A sync that failed is `ok: true` with `error` (it is recorded as a batch). */
@@ -75,6 +95,23 @@ export interface StripeSyncView {
   batchId: string | null;
   importedCount: number;
   duplicateCount: number;
+  carriedCount?: number;
+  carriedMessage?: string | null;
   failedCount: number;
   error: string | null;
+}
+
+export interface StatementInspectionView extends Omit<StatementInspection, "imported"> {
+  imported: { batchId: string; executedAt: string } | null;
+}
+
+/** The mail a statement came with (12-imports §1.7), as shown beside the file. */
+export interface StatementMail {
+  id: string;
+  sender: string | null;
+}
+
+export interface StatementIntakeView {
+  inspection: StatementInspectionView;
+  outcome: CsvImported | null;
 }

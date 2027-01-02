@@ -1,7 +1,9 @@
 "use client";
 
 import type { BulkCorrectionPreview } from "@niho-finance/db";
+import { offersTaxCategory } from "@niho-finance/ledger";
 import { useState, useTransition, type FormEvent } from "react";
+import { SelectionBar } from "@/components/ui/selection-bar";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Sheet } from "@/components/ui/sheet";
@@ -14,26 +16,39 @@ export interface BulkOption {
   id: string;
   label: string;
   isActive: boolean;
+  /** 税区分 only: 売上 and 仕入 cannot replace each other. */
+  direction?: "sales" | "purchase" | "none";
 }
 
 export interface BulkOptions {
   account: BulkOption[];
   segment: BulkOption[];
   tag: BulkOption[];
+  partner: BulkOption[];
+  tax: BulkOption[];
 }
 
 const FIELD = "w-full rounded-lg border border-border bg-surface px-3 py-2";
-const LABELS = { account: "科目", segment: "セグメント", tag: "タグ" };
+const LABELS = {
+  partner: "取引先",
+  tax: "税区分",
+  account: "科目",
+  segment: "セグメント",
+  tag: "タグ",
+};
 type Kind = keyof BulkOptions;
 
 export function SelectionActions({
   ids,
+  firstDate,
   copyId,
   total,
   options,
   onClear,
 }: {
   ids: string[];
+  /** The earliest date of the selection: a 税区分 without a rate on it is not offered. */
+  firstDate: string;
   copyId: string | undefined;
   total: bigint;
   options: BulkOptions;
@@ -43,7 +58,7 @@ export function SelectionActions({
   const toast = useToast();
   return (
     <>
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 flex flex-wrap items-center gap-2 border-y border-border bg-surface px-3 py-2 text-[13px] shadow-float md:static md:z-auto md:mb-2 md:rounded-card md:border md:shadow-none">
+      <SelectionBar label="選択した取引">
         <p className="mr-auto flex flex-wrap items-baseline gap-x-2">
           <strong>{ids.length.toLocaleString("ja-JP")} 件を選択中</strong>
           <span className="num text-muted">合計 {formatYenDisplay(total)} 円</span>
@@ -59,10 +74,11 @@ export function SelectionActions({
         <Button size="sm" variant="ghost" onClick={onClear}>
           選択を外す
         </Button>
-      </div>
+      </SelectionBar>
       {open ? (
         <BulkCorrectionSheet
           ids={ids}
+          firstDate={firstDate}
           options={options}
           onClose={() => setOpen(false)}
           onDone={(count) => {
@@ -77,11 +93,13 @@ export function SelectionActions({
 
 function BulkCorrectionSheet({
   ids,
+  firstDate,
   options,
   onClose,
   onDone,
 }: {
   ids: string[];
+  firstDate: string;
   options: BulkOptions;
   onClose: () => void;
   onDone: (count: number) => void;
@@ -94,6 +112,17 @@ function BulkCorrectionSheet({
   const [error, setError] = useState<string | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const fromDirection = options[kind].find((option) => option.id === from)?.direction;
+  const targets = options[kind].filter(
+    (option) =>
+      option.isActive &&
+      option.id !== from &&
+      (kind !== "tax" || offersTaxCategory(option.id, firstDate)) &&
+      (!fromDirection ||
+        fromDirection === "none" ||
+        option.direction === "none" ||
+        option.direction === fromDirection),
+  );
   const values = { ids, change: { kind, from, to }, reason };
 
   function review(event: FormEvent<HTMLFormElement>) {
@@ -145,20 +174,25 @@ function BulkCorrectionSheet({
           >
             {options.segment.length ? <option value="segment">セグメント</option> : null}
             <option value="account">科目</option>
+            <option value="partner">取引先</option>
+            <option value="tax">税区分</option>
             <option value="tag">タグ</option>
           </select>
         </label>
-        {kind === "account" ? (
+        {kind === "account" || kind === "tax" ? (
           <label className="block space-y-1">
-            <span className="block font-semibold">変更元の科目</span>
+            <span className="block font-semibold">変更元の{LABELS[kind]}</span>
             <select
               className={FIELD}
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                setTo("");
+              }}
               required
             >
               <option value="">選択してください</option>
-              {options.account.map((option) => (
+              {options[kind].map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
                 </option>
@@ -177,13 +211,11 @@ function BulkCorrectionSheet({
             required
           >
             <option value="">選択してください</option>
-            {options[kind]
-              .filter((option) => option.isActive)
-              .map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label}
-                </option>
-              ))}
+            {targets.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
         <label className="block space-y-1">
@@ -208,14 +240,19 @@ function BulkCorrectionSheet({
         title={preview ? `${preview.count} 件を「${preview.destination}」で訂正` : ""}
         confirmLabel={`${preview?.count ?? ids.length} 件を訂正`}
         pending={pending}
+        confirmDisabled={preview?.count === 0}
         error={confirmError}
         onConfirm={correct}
         onCancel={() => setPreview(null)}
       >
         {preview ? (
           <>
-            <p>訂正前後の合計は {formatYenDisplay(preview.amount)} 円です。</p>
-            <p>各取引に反対仕訳と新しい仕訳を登録します。</p>
+            <p>合計 {formatYenDisplay(preview.amount)} 円</p>
+            {preview.excluded.map(({ reason, count }) => (
+              <p key={reason}>
+                対象外: {reason} {count} 件
+              </p>
+            ))}
             {preview.taxChanges.length > 0 ? (
               <div className="mt-2">
                 <p className="font-semibold">税区分</p>

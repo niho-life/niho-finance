@@ -1,3 +1,6 @@
+import { confirmPartnerType } from "./payable-withholding";
+import { calendarId } from "./contract-calendar";
+export { serviceContractCalendarHref } from "./contract-calendar";
 import {
   addDays,
   continuesServiceContract,
@@ -5,8 +8,6 @@ import {
   serviceMonthlySchedule,
   serviceNoticeDates,
   servicePaymentDates,
-  servicePeriodEnd,
-  serviceWithholdingKind,
   SERVICE_COMPENSATION_KINDS,
   SERVICE_FEE_KINDS,
   type CalendarDate,
@@ -17,18 +18,16 @@ import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
-import { registerPayable } from "./payables";
 import type { ServiceContract } from "./prisma";
 import {
   idField,
   optionalDate,
   optionalIdField,
-  optionalNonNegativeYen,
   optionalText,
   positiveYen,
   requiredDate,
   requiredText,
-} from "./schemas";
+} from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 const conditionFields = {
@@ -41,13 +40,15 @@ const conditionFields = {
   closingDay: z.coerce.number().int().min(1).max(31).default(31),
   dueMonths: z.coerce.number().int().min(0).max(3).default(1),
   dueDay: z.coerce.number().int().min(1).max(31).default(31),
-  feeKind: z.enum(SERVICE_FEE_KINDS).default("none"),
+  // "none" is a choice somebody made, so a contract saved without one stays to be confirmed.
+  feeKind: z.enum(SERVICE_FEE_KINDS).default("unknown"),
 };
 
 const contractInput = z.object({
   ...conditionFields,
   partnerId: idField("取引先"),
-  contractDocumentId: idField("契約書"),
+  isIndividual: z.boolean().optional(),
+  contractDocumentId: optionalIdField("契約書"),
   renewedFromId: optionalIdField("更新元"),
   agreedOn: optionalDate("契約日"),
   startsOn: requiredDate("開始日"),
@@ -65,19 +66,6 @@ const renewalInput = z.object({
 });
 export type ServiceRenewalInput = z.input<typeof renewalInput>;
 
-const receiptInput = z.object({
-  installmentId: optionalIdField("支払予定"),
-  documentId: idField("請求書"),
-  receivedOn: requiredDate("受領日"),
-  actualAmount: optionalNonNegativeYen("記録する報酬"),
-  baseAmount: optionalNonNegativeYen("源泉徴収の対象額"),
-  minutes: z.coerce.number().int().nonnegative().optional(),
-  reductionReason: optionalText("減額の理由", 500),
-  expenseAccountId: optionalIdField("科目"),
-  taxCategoryCode: requiredText("税区分", 50),
-});
-export type ContractReceiptInput = z.input<typeof receiptInput>;
-
 export const SERVICE_NOTICE_METHODS = ["書面", "電子メール", "FAX", "その他の電子的方法"] as const;
 export const SERVICE_EXEMPTIONS = [
   "災害等で予告が困難",
@@ -94,21 +82,19 @@ const noticeInput = z.object({
 });
 export type ContractNoticeInput = z.input<typeof noticeInput>;
 
-const NOTICE_CALENDAR_PREFIX = "service_contract.notice.";
-const calendarId = (id: string) => `${NOTICE_CALENDAR_PREFIX}${id}`;
-export const serviceContractCalendarHref = (ruleKey?: string | null) =>
-  ruleKey?.startsWith(NOTICE_CALENDAR_PREFIX)
-    ? `/payables/contracts/${ruleKey.slice(NOTICE_CALENDAR_PREFIX.length)}#renewal`
-    : null;
-const effectiveEnd = (row: { endsOn: Date; terminationOn: Date | null }) =>
+export const effectiveEnd = (row: { endsOn: Date; terminationOn: Date | null }) =>
   fromDbDate(row.terminationOn ?? row.endsOn);
 
-async function documentAvailable(tx: Tx, id: string) {
-  const doc = await tx.document.findUnique({ where: { id }, select: { id: true, status: true } });
-  if (!doc || doc.status === "voided") throw new SettingsError("有効な証憑を選んでください");
+async function documentAvailable(tx: Tx, id: string, contract = false) {
+  const doc = await tx.document.findUnique({
+    where: { id },
+    select: { id: true, status: true, source: true },
+  });
+  if (!doc || doc.status === "voided" || (contract && doc.source === "generated"))
+    throw new SettingsError("有効な証憑を選んでください");
 }
 
-async function activeContract(tx: Tx, id: string) {
+export async function activeContract(tx: Tx, id: string) {
   const row = await tx.serviceContract.findUnique({ where: { id }, include: { partner: true } });
   if (!row || row.cancelledAt) throw new SettingsError("有効な契約を選んでください");
   return row;
@@ -212,6 +198,31 @@ async function updateContractCalendar(tx: Tx, contract: ServiceContract, actor: 
   });
 }
 
+export async function attachServiceContractDocument(
+  db: Db,
+  id: string,
+  documentId: string,
+  actor: string,
+) {
+  return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "serviceContracts");
+    await documentAvailable(tx, idField("契約書").parse(documentId), true);
+    const result = await tx.serviceContract.updateMany({
+      where: { id, cancelledAt: null, contractDocumentId: null },
+      data: { contractDocumentId: documentId },
+    });
+    if (!result.count) throw new SettingsError("契約書が未登録の有効な契約を選んでください");
+    await appendAuditLog(tx, {
+      actor,
+      action: "service_contract.attach_document",
+      entity: "service_contract",
+      entityId: id,
+      before: { contractDocumentId: null },
+      after: { contractDocumentId: documentId },
+    });
+  });
+}
+
 export async function createServiceContract(db: Db, input: ServiceContractInput, actor: string) {
   const data = contractInput.parse(input);
   assertConditions(data);
@@ -221,10 +232,13 @@ export async function createServiceContract(db: Db, input: ServiceContractInput,
   }
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "serviceContracts");
+    if (data.isIndividual !== undefined) await lockSettings(tx, "partners");
     const partner = await tx.partner.findUnique({ where: { id: data.partnerId } });
     if (!partner?.isActive || partner.mergedIntoId)
       throw new SettingsError("有効な取引先を選んでください");
-    await documentAvailable(tx, data.contractDocumentId);
+    if (data.contractDocumentId) await documentAvailable(tx, data.contractDocumentId, true);
+    const { isIndividual, ...fields } = data;
+    await confirmPartnerType(tx, partner, isIndividual, actor);
     const subject = partner.isSpecifiedContractor === true;
     assertPaymentRule(
       data.startsOn,
@@ -269,7 +283,7 @@ export async function createServiceContract(db: Db, input: ServiceContractInput,
     }
     const row = await tx.serviceContract.create({
       data: {
-        ...data,
+        ...fields,
         id: newId(),
         subject,
         agreedOn: toDbDate(agreedOn),
@@ -475,7 +489,25 @@ export async function recordContractNotice(
     ) {
       throw new SettingsError("30 日を超える契約にはこの事由を選べません");
     }
-    if (data.documentId) await documentAvailable(tx, data.documentId);
+    if (data.documentId) {
+      await documentAvailable(tx, data.documentId);
+      const document = await tx.document.findUniqueOrThrow({
+        where: { id: data.documentId },
+        select: { source: true },
+      });
+      if (document.source === "generated" && data.kind === "disclosure") {
+        const order = await tx.invoice.findFirst({
+          where: {
+            pdfDocumentId: data.documentId,
+            docType: "purchase_order",
+            status: { not: "void" },
+            sentAt: { not: null },
+            partner: { OR: [{ id: row.partnerId }, { mergedIntoId: row.partnerId }] },
+          },
+        });
+        if (!order) throw new SettingsError("取引先へ送付した発注書を選んでください");
+      }
+    }
     const notice = await tx.contractNotice.create({
       data: {
         ...data,
@@ -493,142 +525,6 @@ export async function recordContractNotice(
       entityId: id,
       after: notice,
     });
-  });
-}
-
-export async function recordServiceReceipt(
-  db: Db,
-  id: string,
-  input: ContractReceiptInput,
-  options: { actor: string; today?: CalendarDate },
-) {
-  const data = receiptInput.parse(input);
-  if (data.receivedOn > (options.today ?? todayInJapan())) {
-    throw new SettingsError("実際に受領した日を入力してください", { field: "receivedOn" });
-  }
-  return runInTransaction(db, async (tx) => {
-    await lockSettings(tx, "serviceContracts");
-    const row = await activeContract(tx, id);
-    if (
-      data.receivedOn < fromDbDate(row.startsOn) ||
-      (row.terminationOn && data.receivedOn > effectiveEnd(row))
-    ) {
-      throw new SettingsError("契約の開始日・解除日と受領日を確認してください", {
-        field: "receivedOn",
-      });
-    }
-    const installment = data.installmentId
-      ? await tx.contractInstallment.findUnique({
-          where: { id: data.installmentId },
-        })
-      : null;
-    if (
-      row.compensationKind === "monthly" &&
-      (!installment ||
-        installment.contractId !== id ||
-        installment.plannedOn > (row.terminationOn ?? row.endsOn))
-    ) {
-      throw new SettingsError("この契約の有効な月額の支払予定を選んでください");
-    }
-    if (installment && (installment.receivedOn || row.compensationKind !== "monthly")) {
-      throw new SettingsError("この支払予定の受領はすでに記録されています");
-    }
-    const partner = row.partner.mergedIntoId
-      ? await tx.partner.findUniqueOrThrow({ where: { id: row.partner.mergedIntoId } })
-      : row.partner;
-    const subject = row.subject || partner.isSpecifiedContractor === true;
-    const due = servicePaymentDates(data.receivedOn, row, subject);
-    if (!due.valid)
-      throw new SettingsError(
-        `受領から ${due.day} 日目の支払期日は登録できません。支払条件を確認してください`,
-      );
-    let planned = installment?.plannedAmount ?? row.rate;
-    if (row.compensationKind === "hourly") {
-      if (!data.minutes)
-        throw new SettingsError("受領した作業時間を分で入力してください", { field: "minutes" });
-      planned = (row.rate * BigInt(data.minutes)) / 60n;
-    }
-    const amount = data.actualAmount ?? planned;
-    if (amount <= 0n)
-      throw new SettingsError("報酬は 1 円以上で入力してください", { field: "actualAmount" });
-    if (
-      subject &&
-      effectiveEnd(row) >= servicePeriodEnd(fromDbDate(row.continuousFrom), 1) &&
-      amount < planned &&
-      !data.reductionReason
-    ) {
-      throw new SettingsError("契約の報酬より少ない額を登録する理由を入力してください", {
-        field: "reductionReason",
-      });
-    }
-    const fee = serviceWithholdingKind(
-      partner.isIndividual,
-      SERVICE_FEE_KINDS.find((kind) => kind === row.feeKind) ?? "unknown",
-    );
-    const account =
-      data.expenseAccountId ??
-      partner.defaultAccountId ??
-      (
-        await tx.account.findUniqueOrThrow({
-          where: { code: partner.isIndividual ? "5110" : "5100" },
-          select: { id: true },
-        })
-      ).id;
-    const payable = await registerPayable(
-      tx,
-      {
-        documentId: data.documentId,
-        partnerId: partner.id,
-        invoiceDate: data.receivedOn,
-        dueDate: due.dueOn,
-        amount,
-        accountId: account,
-        segmentId: "",
-        description: row.work.slice(0, 200),
-        walletId: "",
-        taxCategoryCode: data.taxCategoryCode,
-        withholding: {
-          kind: fee,
-          baseAmount: data.baseAmount,
-          overrideTax: null,
-          reason: "契約で定めた報酬の種類",
-          specialDue: false,
-        },
-      },
-      options,
-    );
-    const receipt = {
-      receivedOn: toDbDate(data.receivedOn),
-      dueOn: toDbDate(due.dueOn),
-      actualAmount: amount,
-      minutes: row.compensationKind === "hourly" ? (data.minutes ?? null) : null,
-      payableDocumentId: payable.documentId,
-    };
-    if (installment)
-      await tx.contractInstallment.update({ where: { id: installment.id }, data: receipt });
-    else
-      await tx.contractInstallment.create({
-        data: {
-          id: newId(),
-          contractId: id,
-          plannedOn: toDbDate(data.receivedOn),
-          plannedAmount: planned,
-          ...receipt,
-        },
-      });
-    await appendAuditLog(tx, {
-      actor: options.actor,
-      action: "service_contract.receipt",
-      entity: "service_contract",
-      entityId: id,
-      after: {
-        ...receipt,
-        planned,
-        reductionReason: data.reductionReason,
-        journalEntryId: payable.entry.id,
-      },
-    });
-    return payable.documentId;
   });
 }
 
@@ -713,6 +609,7 @@ export async function getServiceContract(db: Db, id: string) {
           invoiceRegistrationNumber: true,
           isSpecifiedContractor: true,
           defaultTaxCategoryCode: true,
+          defaultAccount: { select: { code: true } },
           mergedIntoId: true,
         },
       },

@@ -1,6 +1,6 @@
 import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
 import type { ExpenseSettlement } from "@niho-finance/db";
-import { formatYen } from "@niho-finance/ledger";
+import { expenseLineDetails, formatYen } from "@niho-finance/ledger";
 import { renderPdf } from "./render";
 import { pdfStyles } from "./styles";
 import { PdfCell, PdfRow, PdfTable } from "./table";
@@ -32,6 +32,7 @@ export function renderExpenseSettlementPdf(
               <PdfCell width={80}>{line.spentOn}</PdfCell>
               <PdfCell flex={1}>
                 {line.description}
+                {line.detail ? "\n" + expenseLineDetails(line.detail) : ""}
                 {line.transport
                   ? `\n${line.transport.departure} → ${line.transport.arrival} · 片道 ${formatYen(BigInt(line.transport.oneWayFare))} 円・${line.transport.direction === "round_trip" ? "往復" : "片道"}`
                   : ""}

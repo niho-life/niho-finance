@@ -4,7 +4,9 @@ import { ONBOARDING_CHECKS, ONBOARDING_STEPS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { MoneyInput } from "@/components/ui/money-input";
+import { WageFields } from "../wage-fields";
+import { wageInput, type WageFieldsValue } from "../wage-values";
+import { InvitationUrl } from "@/components/settings/invitation-url";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { FormField, Input, Select, Checkbox } from "@/components/ui/form";
@@ -29,17 +31,19 @@ export function RequestForm({
   startRequest = false,
   mailMode,
   appUrl,
+  iap,
 }: {
   employees: Staff[];
   initialId?: string;
   startRequest?: boolean;
   mailMode: "log" | "smtp";
   appUrl: string;
+  iap: boolean;
 }) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
-  const [open, setOpen] = useState(startRequest || Boolean(initialId));
+  const [open, setOpen] = useState(startRequest);
   const [employeeId, setEmployeeId] = useState(initialId);
   const initial = employees.find((row) => row.id === initialId);
   const [name, setName] = useState(initial?.name ?? "");
@@ -47,15 +51,16 @@ export function RequestForm({
   const [kind, setKind] = useState(initial?.kind ?? "employee");
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
-  const [url, setUrl] = useState(appUrl);
-  const [urlInformed, setUrlInformed] = useState(false);
-  const [iapAllowed, setIapAllowed] = useState(false);
-  function showCurrentUrl() {
-    if (!url) setUrl(window.location.origin);
+  const [created, setCreated] = useState<string>();
+  function close() {
+    if (pending) return;
+    setOpen(false);
+    if (created) router.push(`/payroll/employees/onboarding?id=${created}`);
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const data = new FormData(event.currentTarget);
     start(async () => {
       const result = await requestOnboardingAction({
@@ -66,11 +71,8 @@ export function RequestForm({
         email: data.get("email"),
       });
       if (!result.ok) return setError(result.error);
-      toast(
-        mailMode === "log"
-          ? "入社の依頼を登録しました。本人への URL 案内と IAP 許可を確認してください"
-          : "入社の依頼を送りました",
-      );
+      if (mailMode === "log") return setCreated(result.data.id);
+      toast("入社の依頼を送りました");
       setOpen(false);
       router.push(`/payroll/employees/onboarding?id=${result.data.id}`);
     });
@@ -82,127 +84,104 @@ export function RequestForm({
         入社の依頼
       </Button>
       <Sheet
-        title={initialId ? "本人の画面に招待" : "入社の依頼"}
+        title={created ? "本人に渡す URL" : initialId ? "本人の画面に招待" : "入社の依頼"}
         open={open}
-        onClose={() => {
-          if (!pending) setOpen(false);
-        }}
+        onClose={close}
         footer={
-          <Button
-            type="submit"
-            form={id}
-            variant="primary"
-            disabled={pending || (mailMode === "log" && (!urlInformed || !iapAllowed))}
-          >
-            {pending ? "送信中…" : mailMode === "log" ? "依頼を登録する" : "依頼を送る"}
-          </Button>
+          created ? null : (
+            <Button
+              type="submit"
+              form={id}
+              variant="primary"
+              className="min-h-11"
+              aria-disabled={pending}
+              disabled={pending}
+            >
+              {pending ? "送信中…" : mailMode === "log" ? "依頼を登録する" : "依頼を送る"}
+            </Button>
+          )
         }
       >
-        <form id={id} onSubmit={submit} className="flex min-w-0 flex-col gap-3">
-          {mailMode === "log" ? (
-            <div className="rounded-lg bg-surface-2 p-3 text-[13px]">
-              <p>
-                メールは送らず送信内容をログに記録します。依頼登録後、本人へ画面の URL
-                を案内し、Google Cloud の IAP でアクセスを許可してください。
+        {created ? (
+          <InvitationUrl name={name} appUrl={appUrl} iap={iap} onClose={close} />
+        ) : (
+          <form id={id} onSubmit={submit} className="flex min-w-0 flex-col gap-3">
+            {error ? (
+              <p role="alert" className="text-sm text-danger">
+                {error}
               </p>
-              <p className="mt-1 break-all font-mono">
-                {url || "画面の URL は現在のブラウザーと同じです"}
-              </p>
-              {!url ? (
-                <Button variant="ghost" size="sm" onClick={showCurrentUrl}>
-                  接続先 URL を表示
-                </Button>
-              ) : null}
-              <Checkbox
-                id={`${id}-url-informed`}
-                label="本人への URL 案内を確認"
-                checked={urlInformed}
-                onChange={(event) => setUrlInformed(event.currentTarget.checked)}
+            ) : null}
+            {employees.length ? (
+              <FormField label="従業員台帳" htmlFor={`${id}-staff`}>
+                <Select
+                  id={`${id}-staff`}
+                  value={employeeId}
+                  onChange={(event) => {
+                    const selected = employees.find(({ id }) => id === event.currentTarget.value);
+                    setEmployeeId(selected?.id ?? "");
+                    setName(selected?.name ?? "");
+                    setHiredOn(selected?.hiredOn ?? "");
+                    setKind(selected?.kind ?? "employee");
+                  }}
+                >
+                  <option value="">新しく登録</option>
+                  {employees.map((employee) => (
+                    <option key={employee.id} value={employee.id}>
+                      {employee.name}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ) : null}
+            <FormField label="名前" htmlFor={`${id}-name`} required>
+              <Input
+                id={`${id}-name`}
+                value={name}
+                onChange={(event) => setName(event.currentTarget.value)}
+                required
               />
-              <Checkbox
-                id={`${id}-iap-allowed`}
-                label="IAP のアクセス許可を確認"
-                checked={iapAllowed}
-                onChange={(event) => setIapAllowed(event.currentTarget.checked)}
-              />
-            </div>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-sm text-danger">
-              {error}
-            </p>
-          ) : null}
-          {employees.length ? (
-            <FormField label="従業員台帳" htmlFor={`${id}-staff`}>
+            </FormField>
+            <FormField label="メール" htmlFor={`${id}-email`} required>
+              <Input id={`${id}-email`} name="email" type="email" required />
+            </FormField>
+            <FormField label="区分" htmlFor={`${id}-kind`}>
               <Select
-                id={`${id}-staff`}
-                value={employeeId}
-                onChange={(event) => {
-                  const selected = employees.find(({ id }) => id === event.currentTarget.value);
-                  setEmployeeId(selected?.id ?? "");
-                  setName(selected?.name ?? "");
-                  setHiredOn(selected?.hiredOn ?? "");
-                  setKind(selected?.kind ?? "employee");
-                }}
+                id={`${id}-kind`}
+                value={kind}
+                onChange={(event) => setKind(event.currentTarget.value as Staff["kind"])}
               >
-                <option value="">新しく登録</option>
-                {employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.name}
-                  </option>
-                ))}
+                <option value="employee">従業員</option>
+                <option value="officer">役員</option>
               </Select>
             </FormField>
-          ) : null}
-          <FormField label="名前" htmlFor={`${id}-name`} required>
-            <Input
-              id={`${id}-name`}
-              value={name}
-              onChange={(event) => setName(event.currentTarget.value)}
+            <FormField
+              label={kind === "officer" ? "就任日" : "入社日"}
+              htmlFor={`${id}-date`}
               required
-            />
-          </FormField>
-          <FormField label="メール" htmlFor={`${id}-email`} required>
-            <Input id={`${id}-email`} name="email" type="email" required />
-          </FormField>
-          <FormField label="区分" htmlFor={`${id}-kind`}>
-            <Select
-              id={`${id}-kind`}
-              value={kind}
-              onChange={(event) => setKind(event.currentTarget.value as Staff["kind"])}
             >
-              <option value="employee">従業員</option>
-              <option value="officer">役員</option>
-            </Select>
-          </FormField>
-          <FormField
-            label={kind === "officer" ? "就任日" : "入社日"}
-            htmlFor={`${id}-date`}
-            required
-          >
-            <Input
-              id={`${id}-date`}
-              type="date"
-              value={hiredOn}
-              onChange={(event) => setHiredOn(event.currentTarget.value)}
-              required
-            />
-          </FormField>
-        </form>
+              <Input
+                id={`${id}-date`}
+                type="date"
+                value={hiredOn}
+                onChange={(event) => setHiredOn(event.currentTarget.value)}
+                required
+              />
+            </FormField>
+          </form>
+        )}
       </Sheet>
     </>
   );
 }
 
-export interface PayrollDefaults {
-  basePay: string;
+export interface PayrollDefaults extends WageFieldsValue {
   defaultSegmentId: string;
   insuredFrom: string;
   socialInsured: boolean;
   healthSmr: string;
   pensionSmr: string;
   employmentInsured: boolean;
-  dependents: number;
+  withholdingCandidate: number;
 }
 
 export function ReviewActions({
@@ -224,12 +203,14 @@ export function ReviewActions({
   const router = useRouter();
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  const [wage, setWage] = useState(defaults);
   const [insured, setInsured] = useState(defaults.socialInsured);
 
   const toast = useToast();
 
   function importValues(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     start(async () => {
       const result = await importOnboardingAction({
@@ -237,7 +218,7 @@ export function ReviewActions({
         revision,
         defaultSegmentId: form.get("segment") || null,
         payroll: {
-          basePay: form.get("basePay"),
+          ...wageInput(wage),
           socialInsured: insured,
           insuredFrom: form.get("insuredFrom"),
           healthSmr: form.get("healthSmr"),
@@ -254,6 +235,7 @@ export function ReviewActions({
 
   function returnValues(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending) return;
     const form = new FormData(event.currentTarget);
     start(async () => {
       const result = await returnOnboardingAction({
@@ -276,13 +258,11 @@ export function ReviewActions({
         </p>
       ) : null}
       <form onSubmit={importValues} className="flex min-w-0 flex-col gap-3">
-        <FormField
-          label={kind === "officer" ? "役員報酬（円）" : "基本給（円）"}
-          htmlFor={`${id}-base`}
-          required
-        >
-          <MoneyInput id={`${id}-base`} name="basePay" defaultValue={defaults.basePay} required />
-        </FormField>
+        <WageFields
+          value={wage}
+          change={(patch) => setWage({ ...wage, ...patch })}
+          officer={kind === "officer"}
+        />
         {showSegments ? (
           <FormField label="既定のセグメント" htmlFor={`${id}-segment`}>
             <Select id={`${id}-segment`} name="segment" defaultValue={defaults.defaultSegmentId}>
@@ -301,7 +281,7 @@ export function ReviewActions({
           label="源泉徴収の扶養親族等の数"
           htmlFor={`${id}-dependents`}
           required
-          help={`本人が届けた扶養家族 ${defaults.dependents} 人`}
+          help={`候補 ${defaults.withholdingCandidate} 人 · 申告書で確認`}
         >
           <Input
             id={`${id}-dependents`}
@@ -357,8 +337,13 @@ export function ReviewActions({
             defaultChecked={defaults.employmentInsured}
           />
         ) : null}
-        <Button type="submit" variant="primary" disabled={pending} className="self-start">
-          台帳に取り込む
+        <Button
+          type="submit"
+          variant="primary"
+          aria-disabled={pending}
+          className="min-h-11 self-start"
+        >
+          {pending ? "処理中…" : "台帳に取り込む"}
         </Button>
       </form>
       <details className="border-y border-border py-3">
@@ -376,8 +361,13 @@ export function ReviewActions({
           <FormField label="理由" htmlFor={`${id}-reason`} required>
             <Input id={`${id}-reason`} name="reason" maxLength={500} required />
           </FormField>
-          <Button type="submit" variant="secondary" disabled={pending} className="self-start">
-            差し戻す
+          <Button
+            type="submit"
+            variant="secondary"
+            aria-disabled={pending}
+            className="min-h-11 self-start"
+          >
+            {pending ? "処理中…" : "差し戻す"}
           </Button>
         </form>
       </details>

@@ -1,0 +1,24 @@
+{
+  "name": "@niho-finance/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The operations promised to other systems (27-platform §4): permissions, HTTP and the OpenAPI document.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "openapi": "node --import tsx scripts/write-openapi.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@niho-finance/db": "*",
+    "@niho-finance/ledger": "*",
+    "@niho-finance/storage": "*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

@@ -113,6 +113,50 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             amount: "11000",
             description: "架空の仕入",
           };
+          const named = await attachPaymentRequestInvoice(tx, await invoice(), requester);
+          await savePaymentRequest(tx, named, {}, requester, false);
+          expect(await getPaymentRequest(tx, named, requester)).toMatchObject({
+            amount: null,
+            invoiceDate: null,
+            partnerId: null,
+          });
+          await expect(
+            savePaymentRequest(tx, named, { amount: {} }, requester, false),
+          ).rejects.toThrow();
+          const free = {
+            ...input,
+            partnerId: "",
+            partnerName: "架空の編集者",
+            invoiceNumber: "架空の名前だけ",
+            dueDate: "",
+          };
+          await savePaymentRequest(tx, named, free, requester, true);
+          expect(await getPaymentRequest(tx, named, approver)).toMatchObject({
+            partnerId: null,
+            preset: { partnerName: free.partnerName, dueDate: "2027-01-31" },
+          });
+          const duplicate = await attachPaymentRequestInvoice(tx, await invoice(), requester);
+          await expect(savePaymentRequest(tx, duplicate, free, requester, true)).rejects.toThrow(
+            "請求書番号",
+          );
+          await transitionPaymentRequest(tx, named, "approve", "", approver, {
+            isIndividual: true,
+          });
+          const namedPosted = await tx.paymentRequest.findUniqueOrThrow({
+            where: { id: named },
+            include: {
+              partner: true,
+              document: true,
+              registrationEntry: { include: { payableWithholding: true } },
+            },
+          });
+          expect(namedPosted.partner).toMatchObject({
+            name: free.partnerName,
+            kind: "vendor",
+            isIndividual: true,
+          });
+          expect(namedPosted.document.partnerId).toBe(namedPosted.partnerId);
+          expect(namedPosted.registrationEntry?.payableWithholding?.kind).toBe("unknown");
           const skipped = await attachPaymentRequestInvoice(tx, await invoice(), approver);
           await savePaymentRequest(
             tx,
@@ -124,6 +168,15 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
           const saved = await getPaymentRequest(tx, skipped, approver);
           expect(saved).toMatchObject({ status: "payable", approverId: null });
           expect(saved?.registrationEntryId).toBeTypeOf("string");
+          expect(
+            await tx.journalLine.count({
+              where: {
+                journalEntryId: saved!.registrationEntryId!,
+                side: "debit",
+                account: { code: { not: "1400" } },
+              },
+            }),
+          ).toBe(1);
           expect(
             await tx.auditLog.findFirst({
               where: { entityId: skipped, action: "payment_request.submit" },
@@ -245,8 +298,11 @@ describe.skipIf(!hasTestDatabase)("invoice payment requests", () => {
             expenseApprovalActorId: owner.id,
           });
           expect(
-            actions.items.some((item) => item.key === `payment-request-approval:${request}`),
-          ).toBe(true);
+            actions.items.find((item) => item.key === `payment-request-approval:${request}`),
+          ).toMatchObject({
+            category: "payment",
+            href: `/me/payment-requests/${request}?from=actions`,
+          });
           expect(actions.items.some((item) => item.key === `document:${documentId}`)).toBe(false);
           const direct = {
             ...input,

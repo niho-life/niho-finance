@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
   bootstrapStandardData,
+  addStandardAccounts,
   createAccount,
   createMemoTag,
   createPartner,
@@ -68,9 +69,49 @@ describe.skipIf(!hasTestDatabase)("settings repository", () => {
       accounts: 0,
     });
     expect(await prisma.auditLog.count()).toBe(before);
+    expect(await prisma.account.findUnique({ where: { code: "4000" } })).toBeNull();
   });
 
   describe("accounts", () => {
+    it("adds selected standard accounts atomically with account.create audits", async () => {
+      const rollback = new Error("restore the seeded accounts");
+      await expect(
+        prisma.$transaction(async (tx) => {
+          await createAccount(
+            tx,
+            { code: "1490", name: "設備", kind: "asset", group: "fixed_assets" },
+            { actor },
+          );
+          await createAccount(
+            tx,
+            { code: "1491", name: "車両運搬具", kind: "asset", group: "fixed_assets" },
+            { actor },
+          );
+          await expect(addStandardAccounts(tx, ["4000", "1490"], { actor })).rejects.toThrow(
+            "コード 1490 は「設備」で使っています",
+          );
+          await expect(addStandardAccounts(tx, ["4000", "1506"], { actor })).rejects.toThrow(
+            "「車両運搬具」はコード 1491 にあります",
+          );
+          const added = await addStandardAccounts(tx, ["4000", "1503"], { actor });
+          for (const account of added) {
+            const audit = await tx.auditLog.findMany({ where: { entityId: account.id } });
+            expect(audit).toHaveLength(1);
+            expect(audit[0]).toMatchObject({
+              entity: "account",
+              action: "account.create",
+              actor,
+              after: { code: account.code, name: account.name, standardChart: true },
+            });
+          }
+          expect(added.map((row) => row.defaultTaxCategoryCode)).toEqual([
+            "purchase_10",
+            "sales_10",
+          ]);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+    });
     it("adds an account with the default tax category of its kind", async () => {
       const account = await createAccount(
         prisma,
@@ -206,7 +247,12 @@ describe.skipIf(!hasTestDatabase)("settings repository", () => {
         deductiblePercent: 70,
       });
       expect(byCode.get("sales_8r")?.current?.ratePercent).toBe(8);
-      expect(byCode.get("sales_8r")?.rules.some((rule) => !rule.enabled)).toBe(true);
+      // 1%（飲食料品） is a category of its own, with no rate before 2027-04-01.
+      expect(byCode.get("sales_8r")?.rules.every((rule) => rule.ratePercent === 8)).toBe(true);
+      expect(byCode.get("sales_1r")).toMatchObject({
+        current: null,
+        rules: [{ effectiveFrom: "2027-04-01", effectiveTo: null, ratePercent: 1, enabled: true }],
+      });
     });
 
     it("adds rules, checks the deductible ratio and refuses ambiguous periods", async () => {

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { buildReversal, LedgerValidationError, type RecordedJournalEntry } from "../src";
+import {
+  buildReversal,
+  LedgerValidationError,
+  type CalendarDate,
+  type RecordedJournalEntry,
+} from "../src";
 import { ACCOUNTS, entry, line } from "./fixtures";
 
 const original: RecordedJournalEntry = {
@@ -43,6 +48,30 @@ describe("buildReversal", () => {
       ["debit", ACCOUNTS.payable.id, 1_650n, 0n, "sub_card"],
     ]);
     expect(reversal.lines[0]?.memoTagIds).toEqual(["tag_1"]);
+  });
+
+  it("keeps the rate of the original across the change of the food rate", () => {
+    const food = (date: CalendarDate, taxCategoryCode: string) =>
+      buildReversal(
+        {
+          ...original,
+          lines: [
+            line("debit", ACCOUNTS.fees, 1_080n, { taxCategoryCode, taxAmount: 10n }),
+            line("credit", ACCOUNTS.payable, 1_080n),
+          ],
+        },
+        { date, reason: "返品" },
+      ).lines[0];
+    expect(food("2027-04-05", "purchase_8r")).toMatchObject({
+      side: "credit",
+      taxCategoryCode: "purchase_8r",
+      taxAmount: 10n,
+    });
+    expect(food("2029-04-05", "purchase_1r")).toMatchObject({
+      side: "credit",
+      taxCategoryCode: "purchase_1r",
+      taxAmount: 10n,
+    });
   });
 
   it("refuses voided entries, reversals and an empty reason", () => {

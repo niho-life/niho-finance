@@ -7,6 +7,7 @@
  * the wallet, and returned, never thrown; a refused token marks the wallet 再接続が必要 and is
  * deleted with it (19-bank-api §2.4).
  */
+import { queueChatEvent, queueChatFailure } from "./chat";
 import {
   checkBalanceContinuity,
   convertGmoTransaction,
@@ -49,6 +50,8 @@ import {
   finishImportBatch,
   getImportBatch,
   insertWalletTransactions,
+  lockCsvImport,
+  storedExternalIds,
   type ImportBatchSummary,
   type ImportOptions,
   type ImportOutcome,
@@ -58,7 +61,7 @@ import {
   bankWalletInputSchema,
   type BankAccountChoiceInput,
   type BankWalletInput,
-} from "./schemas";
+} from "./schemas/imports";
 import type { WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -935,7 +938,7 @@ async function syncPeriodOf(
     from = addDays(syncedThrough, -OVERLAP_DAYS);
   } else {
     const latest = await db.walletTransaction.findFirst({
-      where: { walletId: wallet.id },
+      where: { cancelledAt: null, walletId: wallet.id },
       orderBy: [{ txnDate: "desc" }, { id: "desc" }],
       select: { txnDate: true },
     });
@@ -990,6 +993,7 @@ async function recordFailedSync(
       },
       select: { id: true },
     });
+    await queueChatEvent(tx, "failure", "bank:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId,
@@ -1108,37 +1112,6 @@ export async function syncBankWallet(
   const rowCount = drafts.length + failures.length;
   const warnings = checkBalanceContinuity(drafts, null);
 
-  // Stored before (by itemKey), then tied to the lines from elsewhere of the same day and amount.
-  const firsts = new Map<string, WalletTransactionDraft>();
-  for (const line of drafts) if (!firsts.has(line.externalId)) firsts.set(line.externalId, line);
-  const stored = new Set(
-    firsts.size === 0
-      ? []
-      : (
-          await db.walletTransaction.findMany({
-            where: { walletId: wallet.id, externalId: { in: [...firsts.keys()] } },
-            select: { externalId: true },
-          })
-        ).map((row) => row.externalId),
-  );
-  const unseen = [...firsts.values()].filter((line) => !stored.has(line.externalId));
-  const existing =
-    unseen.length === 0
-      ? []
-      : await db.walletTransaction.findMany({
-          where: {
-            walletId: wallet.id,
-            txnDate: { in: [...new Set(unseen.map((line) => line.txnDate))].map(toDbDate) },
-            OR: [{ importBatchId: null }, { importBatch: { source: { not: "api" } } }],
-          },
-          select: { txnDate: true, amount: true },
-        });
-  const { insert, matched } = matchExistingLines(
-    unseen,
-    existing.map((row) => ({ txnDate: fromDbDate(row.txnDate), amount: row.amount })),
-  );
-  const knownDuplicates = drafts.length - unseen.length + matched.length;
-
   let balance: { amount: Money; date: CalendarDate } | null = null;
   try {
     balance = readBalance(await connection.api.getBalance(accountId));
@@ -1150,6 +1123,8 @@ export async function syncBankWallet(
   const baseDate = isCalendarDate(fetched.baseDate) ? fetched.baseDate : period.to;
   const nextThrough = syncedThrough !== null && syncedThrough > baseDate ? syncedThrough : baseDate;
   return runInTransaction(db, async (tx) => {
+    // The same lock as a CSV import: the lines of both are told apart by reading what is stored.
+    await lockCsvImport(tx);
     // The lines were fetched for `accountId`. A connect or a disconnect (another tab, the job) may
     // have changed the wallet's link while the bank answered: under the same lock as those, store
     // nothing unless the wallet is still connected to that account, so another account's lines
@@ -1177,8 +1152,33 @@ export async function syncBankWallet(
         error: LINK_CHANGED,
       } satisfies ImportOutcome;
     }
+    // Stored before (by itemKey), then tied to the lines from elsewhere of the same day and amount.
+    const firsts = new Map<string, WalletTransactionDraft>();
+    for (const line of drafts) if (!firsts.has(line.externalId)) firsts.set(line.externalId, line);
+    const stored = await storedExternalIds(tx, wallet.id, [...firsts.keys()]);
+    const unseen = [...firsts.values()].filter((line) => !stored.has(line.externalId));
+    const existing =
+      unseen.length === 0
+        ? []
+        : await tx.walletTransaction.findMany({
+            where: {
+              cancelledAt: null,
+              walletId: wallet.id,
+              txnDate: { in: [...new Set(unseen.map((line) => line.txnDate))].map(toDbDate) },
+              OR: [{ importBatchId: null }, { importBatch: { source: { not: "api" } } }],
+            },
+            select: { txnDate: true, amount: true, balanceAfter: true },
+          });
+    const { insert, matched } = matchExistingLines(
+      unseen,
+      existing.map((row) => ({ ...row, txnDate: fromDbDate(row.txnDate) })),
+    );
+    const knownDuplicates = drafts.length - unseen.length + matched.length;
+
     let batchId: string | null = null;
     let created: string[] = [];
+    let carriedCount = 0;
+    let carriedMessage: string | null = null;
     let duplicateCount = knownDuplicates;
     if (insert.length > 0 || failures.length > 0) {
       batchId = newId();
@@ -1204,10 +1204,16 @@ export async function syncBankWallet(
         drafts: insert,
       });
       created = inserted.created;
+      carriedCount = inserted.carriedCount;
+      carriedMessage = inserted.carriedMessage;
       duplicateCount = knownDuplicates + inserted.duplicateCount;
       await tx.importBatch.update({
         where: { id: batchId },
-        data: { importedCount: created.length, duplicateCount },
+        data: {
+          importedCount: created.length,
+          duplicateCount,
+          warnings: carriedMessage ? [...warnings, carriedMessage] : undefined,
+        },
         select: { id: true },
       });
       await finishImportBatch(
@@ -1230,15 +1236,17 @@ export async function syncBankWallet(
           : { bankApiBalance: balance.amount, bankApiBalanceDate: toDbDate(balance.date) }),
       },
     });
+    if (batchId && failures.length) await queueChatEvent(tx, "failure", "bank:" + batchId);
     const outcome: ImportOutcome = {
       batchId,
       walletId: wallet.id,
       source: "api",
       rowCount,
       importedCount: created.length,
+      ...(carriedCount ? { carriedCount, carriedMessage } : {}),
       duplicateCount,
       failedCount: failures.length,
-      warnings,
+      warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
       error: null,
     };
     await appendAuditLog(tx, {
@@ -1314,6 +1322,7 @@ export async function syncAllBankWallets(
         ),
       );
     } catch (error) {
+      await queueChatFailure(db, "bank:" + newId());
       outcomes.push(unsyncedOutcome(id, error));
     }
   }

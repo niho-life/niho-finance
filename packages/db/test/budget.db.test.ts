@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { freezeBudget, loadFrozenBudget, previewBudget, saveCashPlanLine } from "../src";
+import {
+  captureCashPlanMonthStart,
+  freezeBudget,
+  loadCashPlan,
+  loadFrozenBudget,
+  previewBudget,
+  saveCashPlanLine,
+} from "../src";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
@@ -45,6 +52,49 @@ describe.skipIf(!hasTestDatabase)("frozen budgets", () => {
             1,
           );
           expect(await tx.journalEntry.count()).toBe(booked);
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps no budget or month start while the premium rates are not set", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-15T00:00:00Z"));
+    const rollback = new Error("Rollback the fictional plan");
+    try {
+      await expect(
+        testPrisma().$transaction(async (tx) => {
+          await tx.payrollSettings.update({
+            where: { id: 1 },
+            data: { kenpoPrefecture: null, employmentInsuranceBusiness: null },
+          });
+          await saveCashPlanLine(
+            tx,
+            null,
+            {
+              kind: "hire",
+              name: "架空の採用",
+              direction: "out",
+              amount: "300000",
+              startMonth: "2027-01",
+              endMonth: null,
+              growthYen: "0",
+              growthBps: 0,
+              timing: 0,
+              accountId: null,
+              partnerId: null,
+              segmentId: null,
+              counterparty: null,
+              insured: true,
+            },
+            { actor: "tester@example.com", payrollDetail: true },
+          );
+          expect((await loadCashPlan(tx)).insuranceSettingsMissing).toBe(true);
+          await expect(previewBudget(tx, 1)).rejects.toThrow("給与の設定");
+          expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:55:00Z"))).toBe(false);
           throw rollback;
         }),
       ).rejects.toBe(rollback);

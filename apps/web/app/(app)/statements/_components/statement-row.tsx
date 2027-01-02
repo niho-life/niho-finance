@@ -3,6 +3,7 @@
 import { displayDate, getTaxCategory } from "@niho-finance/ledger";
 import Link from "next/link";
 import { useState, useTransition, type KeyboardEvent, type Ref } from "react";
+import { shortDateParts } from "../../actions/row-format";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
@@ -11,11 +12,14 @@ import { entryNo } from "@/lib/format";
 import { applyNihoAppCorrectionAction } from "../actions";
 import { RowMenu, type MenuItem } from "./row-menu";
 import {
+  accountReason,
   amountOf,
   CHIP_ERROR_FIELDS,
   PRIMARY_LABELS,
   ROW_ERROR_LABELS,
   shortDate,
+  primaryPlan,
+  settlesImmediately,
   signedAmount,
   type ChipField,
   type ClientStatementRow,
@@ -43,7 +47,7 @@ type ChipTone = "rule" | "guess" | "edited" | "empty";
 
 function chipClass(tone: ChipTone, invalid: boolean): string {
   return [
-    "inline-flex min-h-7 shrink-0 items-center gap-1 rounded-full border px-2.5 text-[12px] whitespace-nowrap",
+    "inline-flex min-h-7 max-w-full items-center gap-1 rounded-full border px-2.5 text-left text-[12px] wrap-anywhere",
     tone === "rule" || tone === "edited" ? "border-solid" : "border-dashed",
     tone === "empty" ? "text-muted" : "text-text",
     invalid ? "border-danger" : tone === "empty" ? "border-border-2" : "border-muted-2",
@@ -54,6 +58,7 @@ function Chip({
   name,
   value,
   emptyLabel,
+  reason,
   tone,
   invalid,
   onClick,
@@ -62,6 +67,7 @@ function Chip({
   name: string;
   value: string | null;
   emptyLabel: string;
+  reason?: string;
   tone: ChipTone;
   invalid: boolean;
   onClick: () => void;
@@ -70,7 +76,8 @@ function Chip({
     <button
       type="button"
       onClick={onClick}
-      aria-label={value ? `${name}: ${value}（変更）` : emptyLabel}
+      title={reason}
+      aria-label={value ? `${name}: ${value}（変更）${reason ? ` ${reason}` : ""}` : emptyLabel}
       aria-invalid={invalid || undefined}
       className={`${chipClass(value ? tone : "empty", invalid)} hover:bg-surface-2`}
     >
@@ -107,8 +114,10 @@ function PendingChips({
   thisYear,
   error,
   handlers,
+  dealName,
 }: {
   row: ClientStatementRow;
+  dealName?: string | undefined;
   draft: RowDraft;
   lookups: Lookups;
   showSegments: boolean;
@@ -148,6 +157,17 @@ function PendingChips({
         {draft.ignoredReason ? `無視（${draft.ignoredReason}）` : "無視"}
       </span>,
     );
+  } else if (!draft.edited && suggestion?.splitTemplate) {
+    chips.push(
+      <button
+        type="button"
+        key="split"
+        className={chipClass("rule", false)}
+        onClick={() => handlers.onPrimary(row)}
+      >
+        分割: {suggestion.splitTemplate.name}
+      </button>,
+    );
   } else {
     const same = (key: "accountId" | "taxCategoryCode" | "partnerId" | "segmentId") =>
       (suggestion?.[key] ?? "") === draft[key];
@@ -156,6 +176,7 @@ function PendingChips({
       <Chip
         key="account"
         name="科目"
+        reason={accountReason(row, draft)}
         value={account ? account.name : null}
         emptyLabel="科目を選ぶ"
         tone={toneOf(sources?.account, draft.edited, same("accountId"))}
@@ -194,6 +215,12 @@ function PendingChips({
         />,
       );
   }
+  if (dealName && draft.mode === "register")
+    chips.push(
+      <span key="deal" className={chipClass("edited", false)}>
+        案件 {dealName}
+      </span>,
+    );
   if (amountOf(row) < 0n && !row.hasDocument) {
     chips.push(<NoDocumentChip key="document" row={row} handlers={handlers} />);
   }
@@ -361,8 +388,10 @@ export function StatementRowView({
   error,
   rowRef,
   handlers,
+  dealName,
 }: {
   row: ClientStatementRow;
+  dealName?: string | undefined;
   /** `null` for settled rows. */
   draft: RowDraft | null;
   lookups: Lookups;
@@ -377,7 +406,7 @@ export function StatementRowView({
 }) {
   const pending = row.status === "pending" && draft !== null;
   const date = shortDate(row.txnDate, thisYear);
-  const [year, monthDay] = date.length > 5 ? [date.slice(0, 4), date.slice(5)] : [null, date];
+  const { year, monthDay } = shortDateParts(row.txnDate, thisYear);
   const primary = draft ? (amountOf(row) === 0n ? "ignore" : draft.mode) : null;
   const sourceCategory = row.nihoAppHint?.categoryName;
   const sourceTaxCode = row.nihoAppHint?.taxCategoryCode;
@@ -396,19 +425,17 @@ export function StatementRowView({
       onFocus={() => handlers.onFocusRow(row)}
       className={`statement-row ${pending ? "" : "is-settled"} ${selected ? "bg-primary-soft/60" : ""}`}
     >
-      {pending ? (
-        <span role="cell" data-area="sel" className="flex min-h-7 items-center">
-          {!row.nihoAppSales ? (
-            <input
-              type="checkbox"
-              checked={selected}
-              aria-label={`選択: ${where}`}
-              onChange={() => handlers.onToggle(row)}
-              className="size-4 cursor-pointer accent-[var(--primary)]"
-            />
-          ) : null}
-        </span>
-      ) : null}
+      <span role="cell" data-area="sel" className="flex min-h-7 items-center">
+        {!row.nihoAppSales ? (
+          <input
+            type="checkbox"
+            checked={selected}
+            aria-label={`選択: ${where}`}
+            onChange={() => handlers.onToggle(row)}
+            className="size-4 cursor-pointer accent-[var(--primary)]"
+          />
+        ) : null}
+      </span>
       <span role="cell" data-area="date" className="num text-[13px] leading-tight text-muted">
         {year ? <span className="block text-[11px] text-muted">{year}</span> : null}
         {monthDay}
@@ -450,10 +477,10 @@ export function StatementRowView({
         {signedAmount(row.amount)}
       </span>
       <div className="statement-foot">
-        <span role="cell" data-area="chips" className="min-w-0 flex-1">
+        <span role="cell" data-area="chips" className="max-w-full min-w-0 grow">
           {pending && row.nihoAppSales ? null : pending && draft ? (
             <>
-              <span className="-my-1 flex gap-1.5 overflow-x-auto py-1 lg:flex-wrap lg:overflow-visible">
+              <span className="-my-1 flex flex-wrap gap-1.5 py-1">
                 <PendingChips
                   row={row}
                   draft={draft}
@@ -462,6 +489,7 @@ export function StatementRowView({
                   thisYear={thisYear}
                   error={error}
                   handlers={handlers}
+                  dealName={dealName}
                 />
               </span>
               <RowErrors error={error} stored={row.error} />
@@ -476,22 +504,26 @@ export function StatementRowView({
         <span
           role="cell"
           data-area="actions"
-          className="flex shrink-0 items-center justify-end gap-1"
+          className="ml-auto flex shrink-0 items-center justify-end gap-1"
         >
           {row.nihoAppSales ? (
-            <Button
-              size="sm"
-              variant={pending ? "primary" : "secondary"}
-              onClick={() => handlers.onSalesDetail(row)}
-            >
+            <Button size="sm" variant="secondary" onClick={() => handlers.onSalesDetail(row)}>
               内訳を確認
             </Button>
           ) : pending && primary ? (
             <>
-              <Button size="sm" variant="primary" onClick={() => handlers.onPrimary(row)}>
+              <Button
+                size="sm"
+                variant={
+                  draft && settlesImmediately(primaryPlan(row, draft, lookups))
+                    ? "primary"
+                    : "secondary"
+                }
+                onClick={() => handlers.onPrimary(row)}
+              >
                 {PRIMARY_LABELS[primary]}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => handlers.onSecondary(row)}>
+              <Button size="sm" variant="secondary" onClick={() => handlers.onSecondary(row)}>
                 {primary === "ignore" ? "登録" : "無視"}
               </Button>
             </>

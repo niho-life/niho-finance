@@ -1,5 +1,6 @@
 import {
   assessConsumptionTax,
+  type PreBookSales,
   consumptionTaxPeriods,
   type CalendarDate,
   type ConsumptionTaxAssessment,
@@ -7,16 +8,18 @@ import {
 } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
-import { fromDbDate } from "./dates";
+import { fromDbDate, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
-import type { CompanySettings, FiscalYearSettings, WriteOptions } from "./settings";
-import { idField } from "./schemas";
+import { getCompany, type CompanySettings, type FiscalYearSettings } from "./settings-read";
+import { type WriteOptions } from "./settings";
+import { idField } from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 type CompanyRegistration = Pick<
   CompanySettings,
   "invoiceRegistrationNumber" | "invoiceRegisteredOn"
->;
+> &
+  Partial<Pick<CompanySettings, "preBookTax">>;
 type AssessmentYear = Pick<
   FiscalYearSettings,
   "id" | "no" | "startDate" | "endDate" | "invoiceRegistrationApplies"
@@ -35,10 +38,42 @@ export async function loadConsumptionTaxAssessments(
   const last = fiscalYears.at(-1);
   const proposed = proposal && last ? { ...proposal, id: "next", no: last.no + 1 } : null;
   if (proposed) targets.push(proposed);
+  const settings = company?.preBookTax ?? (await getCompany(db))?.preBookTax;
+  const preBook: PreBookSales[] = (settings?.years ?? []).map((year) => ({
+    ...year,
+    sales: BigInt(year.sales),
+    specificSales: BigInt(year.specificSales),
+    payroll: year.payroll === null ? null : BigInt(year.payroll),
+  }));
+  const latestStart = targets
+    .filter((year) => year.no <= 2)
+    .map((year) => year.startDate)
+    .sort()
+    .at(-1);
+  const capitalLines = latestStart
+    ? await db.journalLine.findMany({
+        where: {
+          account: { code: "3000" },
+          // Voided entries and reversals count on their own dates, as in the balance of the book.
+          journalEntry: { entryDate: { lte: toDbDate(latestStart) } },
+        },
+        select: { side: true, amount: true, journalEntry: { select: { entryDate: true } } },
+      })
+    : [];
+  function capitalOn(date: CalendarDate) {
+    let balance = 0n;
+    for (const line of capitalLines) {
+      if (fromDbDate(line.journalEntry.entryDate) <= date)
+        balance += line.side === "credit" ? line.amount : -line.amount;
+    }
+    // Nothing registered, or only an entry that was voided on the same day.
+    return balance === 0n ? null : balance;
+  }
   const periods = targets.map((year) => ({
     year,
-    periods: consumptionTaxPeriods(year, fiscalYears),
+    periods: consumptionTaxPeriods(year, fiscalYears, preBook),
   }));
+  const methods = new Map(fiscalYears.map((year) => [year.id, year]));
   const sourceIds = [
     ...new Set(
       periods.flatMap(({ periods }) => [
@@ -46,7 +81,7 @@ export async function loadConsumptionTaxAssessments(
         ...(periods.specific ? [periods.specific.yearId] : []),
       ]),
     ),
-  ];
+  ].filter((id) => methods.has(id));
   const lines = sourceIds.length
     ? await db.journalLine.findMany({
         where: {
@@ -64,7 +99,6 @@ export async function loadConsumptionTaxAssessments(
         },
       })
     : [];
-  const methods = new Map(fiscalYears.map((year) => [year.id, year]));
   const amounts = new Map<string, Map<CalendarDate, bigint>>();
   for (const line of lines) {
     const id = line.journalEntry.fiscalYearId;
@@ -90,13 +124,18 @@ export async function loadConsumptionTaxAssessments(
         );
       return [
         year.id,
-        assessConsumptionTax(periods, registered, ({ yearId, startDate, endDate }) => {
-          let total = 0n;
-          for (const [date, value] of amounts.get(yearId) ?? []) {
-            if (date >= startDate && date <= endDate) total += value;
-          }
-          return total;
-        }),
+        assessConsumptionTax(
+          periods,
+          registered,
+          ({ yearId, startDate, endDate }) => {
+            let total = 0n;
+            for (const [date, value] of amounts.get(yearId) ?? []) {
+              if (date >= startDate && date <= endDate) total += value;
+            }
+            return total;
+          },
+          year.no <= 2 ? capitalOn(year.startDate) : undefined,
+        ),
       ];
     }),
   );

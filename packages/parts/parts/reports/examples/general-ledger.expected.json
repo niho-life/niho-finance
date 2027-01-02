@@ -1,0 +1,50 @@
+{
+  "part": "reports",
+  "version": "1.0.0",
+  "operation": "general-ledger",
+  "result": {
+    "from": "2026-04-01",
+    "to": "2027-03-31",
+    "account": {
+      "code": "1100",
+      "name": "普通預金"
+    },
+    "opening": 0,
+    "rows": [
+      {
+        "no": 1,
+        "date": "2026-04-01",
+        "description": "資本金の払込み",
+        "lineDescription": null,
+        "counterpart": "資本金",
+        "debit": 1000000,
+        "credit": 0,
+        "balance": 1000000
+      },
+      {
+        "no": 3,
+        "date": "2026-05-10",
+        "description": "仕入",
+        "lineDescription": null,
+        "counterpart": "仕入高",
+        "debit": 0,
+        "credit": 88000,
+        "balance": 912000
+      },
+      {
+        "no": 4,
+        "date": "2026-05-31",
+        "description": "売掛金の入金",
+        "lineDescription": null,
+        "counterpart": "売掛金",
+        "debit": 220000,
+        "credit": 0,
+        "balance": 1132000
+      }
+    ],
+    "debitTotal": 1220000,
+    "creditTotal": 88000,
+    "closing": 1132000
+  },
+  "basis": []
+}

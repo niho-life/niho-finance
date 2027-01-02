@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import {
   type listPayrollRuns,
   listPayrollSchedule,
@@ -7,25 +8,20 @@ import {
 import { displayDate } from "@niho-finance/ledger";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Section } from "./section";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay, walletLabel } from "@/lib/format";
 import { ScheduleTable } from "./schedule-table";
 import { toScheduleRowView } from "../_lib/views";
 
-const HISTORY_COLUMNS = {
-  columns: "minmax(0,1.1fr) 96px 56px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr)",
-  mobileColumns: "minmax(0,1fr) auto",
-};
-
-function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section id={id} className="flex scroll-mt-20 flex-col gap-3">
-      <h2 className="text-[15px] font-extrabold">{title}</h2>
-      {children}
-    </section>
-  );
+function historyColumns(books: boolean) {
+  return {
+    columns:
+      "minmax(0,1.1fr) 96px 56px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)" +
+      (books ? " minmax(0,1.1fr)" : ""),
+    mobileColumns: "minmax(0,1fr) auto",
+  };
 }
 
 export async function PayrollHistory({
@@ -33,6 +29,7 @@ export async function PayrollHistory({
 }: {
   runs: Awaited<ReturnType<typeof listPayrollRuns>>;
 }) {
+  const { books } = await loadCompanyFeatures();
   const prisma = await db();
   const today = todayInJapan();
   const [schedule, wallets, monthlySources, bonusSources] = await Promise.all([
@@ -79,7 +76,7 @@ export async function PayrollHistory({
           </p>
         ) : (
           <Table label="支給の履歴">
-            <TableHead {...HISTORY_COLUMNS}>
+            <TableHead {...historyColumns(books)}>
               <Th>支給月</Th>
               <Th sm="hide">支払日</Th>
               <Th sm="hide">人数</Th>
@@ -90,10 +87,10 @@ export async function PayrollHistory({
                 控除計（円）
               </Th>
               <Th align="right">差引支給（円）</Th>
-              <Th sm="hide">仕訳</Th>
+              {books && <Th sm="hide">仕訳</Th>}
             </TableHead>
             {runs.map((run) => (
-              <TableRow key={run.id} {...HISTORY_COLUMNS}>
+              <TableRow key={run.id} {...historyColumns(books)}>
                 <Td className="font-bold">
                   <Link
                     href={`/payroll/runs/${run.id}`}
@@ -121,21 +118,23 @@ export async function PayrollHistory({
                 <Td align="right" className="font-bold">
                   {formatYenDisplay(run.totals.netPay)}
                 </Td>
-                <Td sm="hide" className="text-[13px]">
-                  {[run.payEntry, run.employerEntry]
-                    .filter((entry) => entry !== null)
-                    .map((entry, index) => (
-                      <span key={entry.id}>
-                        {index > 0 ? " · " : null}
-                        <Link
-                          href={`/entries/${entry.id}`}
-                          className="num font-bold underline underline-offset-4"
-                        >
-                          {entryNo(entry.no)}
-                        </Link>
-                      </span>
-                    ))}
-                </Td>
+                {books && (
+                  <Td sm="hide" className="text-[13px]">
+                    {[run.payEntry, run.employerEntry]
+                      .filter((entry) => entry !== null)
+                      .map((entry, index) => (
+                        <span key={entry.id}>
+                          {index > 0 ? " · " : null}
+                          <BooksLink
+                            href={`/entries/${entry.id}`}
+                            className="num font-bold underline underline-offset-4"
+                          >
+                            {entryNo(entry.no)}
+                          </BooksLink>
+                        </span>
+                      ))}
+                  </Td>
+                )}
               </TableRow>
             ))}
           </Table>

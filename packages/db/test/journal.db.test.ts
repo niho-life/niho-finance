@@ -155,13 +155,13 @@ describe.skipIf(!hasTestDatabase)("postJournalEntry / voidJournalEntry", () => {
 
     const audit = await prisma.auditLog.findMany({
       where: { entityId: original.id },
-      orderBy: { at: "asc" },
+      orderBy: [{ at: "asc" }, { id: "asc" }],
     });
     expect(audit.map((row) => row.action)).toEqual(["journal_entry.post", "journal_entry.void"]);
     expect(audit[1]).toMatchObject({
       reason: "二重登録",
       before: { status: "posted" },
-      after: { status: "voided" },
+      after: { status: "voided", reversalEntryId: reversal.id },
     });
   });
 

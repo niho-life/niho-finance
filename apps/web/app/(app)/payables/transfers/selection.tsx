@@ -2,6 +2,7 @@
 
 import type { loadTransferOptions, TransferBatchInput } from "@niho-finance/db";
 import type { ZenginTransferKind } from "@niho-finance/importers";
+import { usePathname, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { createContext, useContext, useId, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { InfoButton } from "@/components/ui/info-button";
 import { Sheet } from "@/components/ui/sheet";
 import { useToast } from "@/components/ui/toast";
 import { formatDate, formatYenDisplay } from "@/lib/format";
+import { transferGroups } from "../_lib/transfer-groups";
 import { createTransferBatchAction } from "./actions";
 
 export type TransferOptions = Awaited<ReturnType<typeof loadTransferOptions>>;
@@ -33,11 +35,17 @@ export function TransferToggle({
 }) {
   const context = useContext(Selection);
   const hint = useId();
+  const path = usePathname();
+  const search = useSearchParams();
   if (!context || !refs.length) return null;
   const { options, chosen, change } = context;
   const items = refs.map((ref) => options.get(ref)).filter((row) => row !== undefined);
   const unavailable = items.find((row) => row.problem);
   const previous = items.find((row) => row.previous)?.previous;
+  const params = new URLSearchParams(search);
+  params.delete("selectedTransfer");
+  for (const ref of chosen) params.append("selectedTransfer", ref);
+  const back = `${path}?${params}`;
   const disabled = items.length !== refs.length || Boolean(unavailable);
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -55,12 +63,20 @@ export function TransferToggle({
       ) : null}
       {part === "pick" ? null : disabled ? (
         <span id={hint} className="min-w-0 text-muted">
-          {unavailable ? (
+          {unavailable?.settingsHref && unavailable.problem === "振込先を登録" ? (
+            <Link
+              className="inline-flex min-h-6 items-center break-words underline"
+              href={unavailable.settingsHref.replace("#", `?from=${encodeURIComponent(back)}#`)}
+            >
+              振込先を登録
+            </Link>
+          ) : unavailable?.settingsHref &&
+            !unavailable.settingsHref.startsWith("/settings/partners/") ? (
             <Link className="break-words underline" href={unavailable.settingsHref}>
               {unavailable.problem}
             </Link>
           ) : (
-            "振込できません"
+            (unavailable?.problem ?? "振込できません")
           )}
         </span>
       ) : previous ? (
@@ -107,7 +123,8 @@ export function TransferSelection({
   selectAllInTable?: boolean;
 }) {
   const toast = useToast();
-  const [chosen, setChosen] = useState(new Set<string>());
+  const search = useSearchParams();
+  const [chosen, setChosen] = useState(() => new Set(search.getAll("selectedTransfer")));
   const [requestKey, setRequestKey] = useState("");
   const rows = new Map(options.rows.map((row) => [row.ref, row]));
   const selected = options.rows.filter((row) => chosen.has(row.ref) && !row.problem);
@@ -198,6 +215,10 @@ function TransferSheet({
   const [date, setDate] = useState<string>(rows.map(({ dueOn }) => dueOn).sort()[0] ?? "");
   const [walletId, setWalletId] = useState(options.walletId);
   const [editSender, setEditSender] = useState(false);
+  const [combine, setCombine] = useState(true);
+  const groups = transferGroups(rows, combine);
+  const canCombine =
+    kind === "general" && transferGroups(rows, true).length < transferGroups(rows, false).length;
   const [repeat, setRepeat] = useState(false);
   const [message, setMessage] = useState("");
   const [repeatError, setRepeatError] = useState(false);
@@ -268,6 +289,8 @@ function TransferSheet({
             transferDate: date,
             expectedTotal: String(total),
             repeat,
+            combine,
+            expectedCount: groups.length,
             sender,
           };
           startTransition(async () => {
@@ -280,6 +303,37 @@ function TransferSheet({
           });
         }}
       >
+        {canCombine && (
+          <Checkbox
+            role="switch"
+            label="同じ振込先をまとめる"
+            checked={combine}
+            onChange={(event) => setCombine(event.currentTarget.checked)}
+          />
+        )}
+        {kind === "general" && (
+          <div className="grid gap-2 text-sm">
+            <b>
+              {rows.length} 件の支払 → {groups.length} 件の振込 · {formatYenDisplay(total)} 円
+            </b>
+            {groups
+              .filter((group) => group.length > 1)
+              .map((group) => (
+                <details key={group[0]!.ref} className="break-words">
+                  <summary className="cursor-pointer">
+                    {group[0]!.label} · {group.length} 件 ·{" "}
+                    {formatYenDisplay(group.reduce((sum, row) => sum + row.amount, 0n))} 円
+                  </summary>
+                  {group.map((row) => (
+                    <p key={row.ref}>
+                      {row.label} {row.title} · {formatDate(row.dueOn)} ·{" "}
+                      {formatYenDisplay(row.amount)} 円
+                    </p>
+                  ))}
+                </details>
+              ))}
+          </div>
+        )}
         <FormField label="振込元" htmlFor={`${id}-wallet`} required>
           <Select
             id={`${id}-wallet`}

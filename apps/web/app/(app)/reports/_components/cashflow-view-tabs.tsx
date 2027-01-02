@@ -1,19 +1,19 @@
 import type { ReportPeriod } from "@niho-finance/reports";
 import { reportHref } from "../_lib/query";
 import { ReportSwitch } from "./report-switch";
+import { loadCompanyFeatures } from "@/lib/data";
 
-export function CashflowViewTabs({
+/** 計画 and 予実 are 資金計画・予算 of 使う機能 (10 §4.9); one opened by URL keeps its tab. */
+export async function CashflowViewTabs({
   period,
   view,
 }: {
   period: ReportPeriod;
   view: "actual" | "plan" | "budget";
 }) {
-  const tabs = [
-    { value: "actual", label: "実績と予定" },
-    { value: "plan", label: "計画" },
-    { value: "budget", label: "予実" },
-  ] as const;
+  const { planning } = await loadCompanyFeatures();
+  const tabs = cashflowViews(view, planning);
+  if (tabs.length === 1) return null;
   return (
     <ReportSwitch
       label="資金繰りの見方"
@@ -24,4 +24,13 @@ export function CashflowViewTabs({
       }))}
     />
   );
+}
+
+export function cashflowViews(view: "actual" | "plan" | "budget", planning: boolean) {
+  const views = [
+    { value: "actual", label: "実績と予定" },
+    { value: "plan", label: "計画" },
+    { value: "budget", label: "予実" },
+  ] as const;
+  return views.filter(({ value }) => planning || value === "actual" || value === view);
 }

@@ -1,6 +1,7 @@
 import { findTemplateAccount } from "./chart-template";
-import { displayDate, type CalendarDate } from "./date";
+import type { CalendarDate } from "./date";
 import { LedgerValidationError, type LedgerError } from "./errors";
+import { missingTaxRuleMessage } from "./food-tax";
 import { abs, sum, type Money } from "./money";
 import { exclusiveTaxAmount, inclusiveTaxAmount, resolveTaxRule, type TaxRateRule } from "./tax";
 import { getTaxCategory } from "./tax-categories";
@@ -26,6 +27,7 @@ export const OUTPUT_TAX_ACCOUNT_CODE = "2310";
 export const INPUT_TAX_ACCOUNT_CODE = "1400";
 /** 支払手数料: the fee of a transfer (11 §4.3). */
 export const TRANSFER_FEE_ACCOUNT_CODE = "5400";
+export const SUGGESTED_FEE_LIMIT: Money = 1_100n;
 
 // ---------------------------------------------------------------------------
 // Consumption tax of a line
@@ -46,10 +48,9 @@ export function lineTaxRate(
 }
 
 function missingRule(taxCategoryCode: string, date: CalendarDate, field?: string): LedgerError {
-  const name = getTaxCategory(taxCategoryCode)?.name ?? taxCategoryCode;
   return {
     code: "TAX_RULE_MISSING",
-    message: `税区分「${name}」の税率が ${displayDate(date)} に設定されていません。設定 › 税区分 で足してください`,
+    message: missingTaxRuleMessage(taxCategoryCode, date),
     ...(field ? { field } : {}),
   };
 }
@@ -117,10 +118,25 @@ export function splitTaxInclusive(
     throw new LedgerValidationError([missingRule(taxCategoryCode, date, options.field)]);
   }
   const taxAmount = rule ? inclusiveTaxAmount(amountInclusive, rule.ratePercent) : 0n;
-  if (options.accountingMethod === "tax_exclusive") {
+  return splitRecordedTax(
+    amountInclusive,
+    taxAmount,
+    options.accountingMethod,
+    rule?.deductiblePercent,
+  );
+}
+
+/** Keep the recorded tax, including any rounding made by the source. */
+export function splitRecordedTax(
+  amountInclusive: Money,
+  taxAmount: Money,
+  accountingMethod: AccountingMethod,
+  deductiblePercent: number | null = null,
+): TaxSplit {
+  if (accountingMethod === "tax_exclusive") {
     // 経過措置 (02 §3): without a qualified invoice only the creditable share of the tax goes to
     // 仮払消費税; the rest stays in the cost. `deductiblePercent` is null for sales and 100% purchases.
-    const percent = rule?.deductiblePercent ?? 100;
+    const percent = deductiblePercent ?? 100;
     const taxLineAmount = percent === 100 ? taxAmount : (taxAmount * BigInt(percent)) / 100n;
     return { amount: amountInclusive - taxLineAmount, taxAmount, taxLineAmount };
   }
@@ -132,6 +148,7 @@ export function splitTaxInclusive(
 // ---------------------------------------------------------------------------
 
 export interface EntryAccount {
+  isActive?: boolean;
   id: string;
   code: string;
   name: string;

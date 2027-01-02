@@ -4,8 +4,10 @@ import type { InvoiceFormOptions } from "@niho-finance/db";
 import {
   invoiceRateLabel,
   lineAmount,
+  offersTaxCategory,
   type InvoiceLineAmountInput,
   type InvoiceTotals,
+  type InvoiceRounding,
 } from "@niho-finance/ledger";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -63,6 +65,8 @@ export function InvoiceLinesEditor({
   onLinesChange,
   parsed,
   taxCategories,
+  taxDate,
+  rounding,
   pricesIncludeTax,
   withDate,
   compact = false,
@@ -77,7 +81,10 @@ export function InvoiceLinesEditor({
   onLinesChange: (lines: EditorLine[]) => void;
   /** The amount input of each line (`draftLineTotals`). */
   parsed: readonly (InvoiceLineAmountInput | null)[];
+  rounding?: InvoiceRounding;
   taxCategories: InvoiceFormOptions["taxCategories"];
+  /** The date whose tax rules apply: 1% is a choice from 2027-04-01 (02 §3). */
+  taxDate: string;
   pricesIncludeTax: boolean;
   /** A document's lines have a date (取引年月日); a template's do not. */
   withDate: boolean;
@@ -205,7 +212,7 @@ export function InvoiceLinesEditor({
           const at = `${idPrefix}-line-${line.key}`;
           const row = index + 1;
           const input = parsed[index];
-          const amount = input ? lineAmount(input.quantity, input.unitPrice) : null;
+          const amount = input ? lineAmount(input.quantity, input.unitPrice, rounding) : null;
           const lineError = (name: string) => fieldError(`lines.${index}.${name}`);
           const taxProblem = lineError("taxCategoryCode") ?? ruleProblems.get(index);
           const label = (text: string, htmlFor: string) => (
@@ -334,6 +341,7 @@ export function InvoiceLinesEditor({
                     <MoneyInput
                       id={`${at}-price`}
                       allowNegative
+                      unitPrice
                       value={line.unitPrice}
                       aria-invalid={lineError("unitPrice") ? true : undefined}
                       onValueChange={(text) => changeLine(line.key, { unitPrice: text })}
@@ -353,11 +361,15 @@ export function InvoiceLinesEditor({
                         changeLine(line.key, { taxCategoryCode: event.currentTarget.value })
                       }
                     >
-                      {taxCategories.map((category) => (
-                        <option key={category.code} value={category.code}>
-                          {category.isActive ? category.name : `${category.name}（無効）`}
-                        </option>
-                      ))}
+                      {taxCategories
+                        .filter(({ code }) =>
+                          offersTaxCategory(code, taxDate, line.taxCategoryCode),
+                        )
+                        .map((category) => (
+                          <option key={category.code} value={category.code}>
+                            {category.isActive ? category.name : `${category.name}（無効）`}
+                          </option>
+                        ))}
                     </select>
                     {errorText(taxProblem)}
                   </div>

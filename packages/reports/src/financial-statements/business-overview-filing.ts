@@ -31,16 +31,23 @@ export function buildBusinessOverviewFiling(
       const account = accounts.get(line.accountId);
       const debit = line.side === "debit" ? line.amount : -line.amount;
       if (account?.group === "sales") amounts.sales -= debit;
-      if (account?.group === "cost_of_sales") amounts.purchases += debit;
-      if (account?.code === "5200" || account?.code === "5210") amounts.payroll += debit;
+      const inventory =
+        account?.standardChart !== false && (account?.code === "5010" || account?.code === "5020");
+      if (account?.group === "cost_of_sales" && !inventory) amounts.purchases += debit;
+      if (
+        account?.code === "5200" ||
+        account?.code === "5210" ||
+        (account?.code === "5215" && account.standardChart !== false)
+      )
+        amounts.payroll += debit;
       if (!paymentEntryIds.has(entry.id) && line.subAccountId && withholding.has(line.subAccountId))
         amounts.withheld -= debit;
     }
   }
   const rows = [
-    filingRow("法人名", "法人名", source.company.name, "事業所"),
+    filingRow("法人名", "法人名", source.company.name, "会社情報"),
     filingRow("事業年度", "事業年度の期間", `${year.startDate}〜${year.endDate}`, "会計期間"),
-    filingRow("所在地", "本店の所在地", source.company.address, "事業所"),
+    filingRow("所在地", "本店の所在地", source.company.address, "会社情報"),
     filingRow("1", "事業内容", null, "事業の実態"),
     filingRow("4", "期末従業員数", employees === null ? null : String(employees), "従業員名簿"),
     filingRow(

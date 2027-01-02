@@ -5,7 +5,8 @@
   "description": "Bank/card CSV parsers and Stripe sync (S4).",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./csv/guess": "./src/csv/guess.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -13,6 +14,7 @@
   },
   "dependencies": {
     "@niho-finance/ledger": "*",
+    "@niho-finance/reports": "*",
     "stripe": "^23.0.1"
   }
 }

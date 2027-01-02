@@ -12,7 +12,6 @@ import {
 } from "@niho-finance/ledger";
 import type { Prisma, Rule } from "./prisma";
 import { z } from "zod";
-import type { Db } from "./audit";
 
 const text = z
   .string()
@@ -41,16 +40,30 @@ const storedMatchSchema = z.object({
     .transform((value) => value ?? null),
 });
 
-const storedActionSchema = z.object({
-  mode: z.enum(RULE_MODES),
-  accountId: text,
-  taxCategoryCode: text,
-  partnerId: text,
-  segmentId: text,
-  descriptionTemplate: text,
-  transferToWalletId: text,
-  ignoredReason: text,
-});
+const storedActionSchema = z
+  .object({
+    splitTemplateId: z.string().trim().min(1).max(64).optional(),
+    mode: z.enum(RULE_MODES),
+    accountId: text,
+    taxCategoryCode: text,
+    partnerId: text,
+    segmentId: text,
+    descriptionTemplate: text,
+    transferToWalletId: text,
+    ignoredReason: text,
+  })
+  .refine(
+    (action) =>
+      !action.splitTemplateId ||
+      (action.mode === "suggest" &&
+        !action.accountId &&
+        !action.taxCategoryCode &&
+        !action.partnerId &&
+        !action.segmentId &&
+        !action.descriptionTemplate &&
+        !action.transferToWalletId &&
+        !action.ignoredReason),
+  );
 
 /** The stored conditions, or `null` when the JSON is broken. */
 export function parseRuleMatch(json: Prisma.JsonValue): RuleMatch | null {
@@ -59,7 +72,7 @@ export function parseRuleMatch(json: Prisma.JsonValue): RuleMatch | null {
 }
 
 /** The stored action, or `null` when the JSON is broken. */
-export function parseRuleAction(json: Prisma.JsonValue): RuleAction | null {
+export function parseRuleAction(json: unknown): RuleAction | null {
   const result = storedActionSchema.safeParse(json);
   return result.success ? result.data : null;
 }
@@ -79,6 +92,7 @@ export function ruleMatchToJson(match: RuleMatch): Prisma.InputJsonObject {
 export function ruleActionToJson(action: RuleAction): Prisma.InputJsonObject {
   return {
     mode: action.mode,
+    ...(action.splitTemplateId ? { splitTemplateId: action.splitTemplateId } : {}),
     accountId: action.accountId,
     taxCategoryCode: action.taxCategoryCode,
     partnerId: action.partnerId,
@@ -111,16 +125,4 @@ export function ruleDisplayName(row: Pick<Rule, "name" | "match">): string {
   if (row.name) return row.name;
   const match = parseRuleMatch(row.match);
   return match ? describeRuleMatch(match) : "条件を読めないルール";
-}
-
-/** The active rules with valid JSON (broken rows are left out: they never match). */
-export async function loadActiveRules(db: Db): Promise<SuggestRule[]> {
-  const rows = await db.rule.findMany({
-    where: { isActive: true },
-    orderBy: [{ priority: "desc" }, { id: "asc" }],
-  });
-  return rows.flatMap((row) => {
-    const rule = toSuggestRule(row);
-    return rule ? [rule] : [];
-  });
 }

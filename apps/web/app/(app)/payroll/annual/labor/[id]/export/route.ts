@@ -7,6 +7,7 @@ import {
   workerRosterFields,
   workerWageLedger,
 } from "@niho-finance/db";
+import type { YearMonth } from "@niho-finance/payroll";
 import { addDays } from "@niho-finance/ledger";
 import { actor } from "@/lib/actor";
 import { authorizeRoute } from "@/lib/authz";
@@ -21,7 +22,7 @@ const csvCell = (value: string) =>
 const text = (value: string | bigint | number | null | undefined) => String(value ?? "要確認");
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const denied = await authorizeRoute("accountant");
+  const denied = await authorizeRoute("payroll");
   if (denied) return denied;
   const { id } = await params;
   const { searchParams } = new URL(request.url);
@@ -33,7 +34,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   )
     return new Response("書類を選び直してください", { status: 404 });
   const prisma = getPrismaClient();
-  const employee = await prisma.employee.findFirst({ where: { id, kind: "employee" } });
+  const employee = await prisma.employee.findFirst({
+    where: { payrollReady: true, id, kind: "employee" },
+  });
   if (!employee) return new Response("労働者が見つかりません", { status: 404 });
   const by = await actor();
   let data;
@@ -61,6 +64,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!value || !/^[2-9]\d{3}$/.test(value))
       return new Response("年を選び直してください", { status: 404 });
     const { rows, totals } = await workerWageLedger(prisma, id, Number(value));
+    const showTax = rows.some((row) => row.taxableCommute > 0n);
     const headers = [
       "支給月",
       "支払日",
@@ -76,6 +80,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "手当",
       "控除項目",
       "通勤手当",
+      ...(showTax ? ["通勤手当の課税分", "課税支給"] : []),
       "社会保険料",
       "雇用保険料",
       "源泉所得税",
@@ -107,6 +112,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             row.allowances,
             row.deductionItems,
             row.commute,
+            ...(showTax ? [row.taxableCommute, row.taxablePay] : []),
             row.social,
             row.employment,
             row.incomeTax,
@@ -119,7 +125,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         ),
         [
           "合計",
-          ...Array<string>(18).fill(""),
+          ...Array<string>(showTax ? 20 : 18).fill(""),
           String(totals.gross),
           String(totals.deduction),
           String(totals.net),
@@ -145,6 +151,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           : null;
     if (!cutoff) return new Response("退職日または休業を選び直してください", { status: 404 });
     const certificate = await wageCertificateFor(prisma, id, cutoff);
+    const showWages = kind === "separation" && certificate.details.size > 0;
+    const details = (month: YearMonth) => {
+      if (!showWages) return [];
+      const row = certificate.details.get(month);
+      return row
+        ? [row.base, row.allowances, row.commute, row.workMinutes].map(text)
+        : ["", "", "", ""];
+    };
     const headers = [
       "支給月",
       "支払日",
@@ -153,6 +167,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       "賃金支払基礎日数",
       "賃金支払基礎時間（分）",
       "賃金額",
+      ...(showWages ? ["基本給", "手当", "通勤手当", "総労働時間（分）"] : []),
     ];
     data = {
       title: kind === "separation" ? "離職証明書の賃金欄" : "休業開始時賃金月額証明書の賃金欄",
@@ -169,6 +184,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
             period.basisDays,
             period.basisMinutes,
             period.wages,
+            ...details(period.payMonth),
           ].map(text),
         ),
         ...certificate.unconfirmed.map(({ run, item }) => [
@@ -179,6 +195,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
           "要確認",
           "要確認",
           String(item.input.breakdown?.employmentWages ?? item.result.grossPay),
+          ...details(run.payMonth),
         ]),
       ],
     };

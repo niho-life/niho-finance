@@ -1,9 +1,14 @@
+import { loadCompanyFeatures } from "@/lib/data";
 import { actorNames } from "@/lib/actor-names";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   listBookComments,
+  listPendingStatementMail,
+  roleAtLeast,
   buildReadingProposal,
   checkRecordedEvidence,
+  loadCardReceiptDefaults,
+  needsEntryForm,
   expenseEvidenceDetails,
   getWalletTransaction,
   listAccountOptions,
@@ -35,6 +40,8 @@ import {
   DOCUMENT_SOURCE_LABELS,
   ENTRY_STATUS_LABELS,
   formatYenInput,
+  offersTaxCategory,
+  taxCategoryCodeOn,
 } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -44,7 +51,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { InfoButton } from "@/components/ui/info-button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { PageHeader } from "@/components/ui/page-header";
-import { currentUser } from "@/lib/authz";
+import { currentUser, payrollVisibility } from "@/lib/authz";
 import { CommentPanel } from "../../_comments/comment-panel";
 import { db } from "@/lib/data";
 import { formatDate, formatDateTime, formatPeriod, formatYenDisplay } from "@/lib/format";
@@ -68,6 +75,7 @@ import {
 } from "../_components/email-evidence";
 import { CancelRecordedEvidenceButton } from "../_components/cancel-recorded-evidence";
 import { DiscardDocumentButton } from "../_components/discard-document";
+import { hasRecordedLink, registrationActions } from "../_components/registration-actions";
 import { recordedEvidenceSummary } from "../_components/recorded-evidence";
 import { ReplaceDocumentButton } from "../_components/replace-document";
 import { TimestampSection } from "../_components/timestamp-section";
@@ -220,8 +228,9 @@ export default async function DocumentDetailPage({
     query.actionReturn ?? (query.origin === "actions" ? "/actions?category=record" : undefined),
   );
   const prisma = await db();
+  const visibility = await payrollVisibility();
   const [detail, split, user, threads, expenseDraft] = await Promise.all([
-    getDocumentDetail(prisma, id),
+    getDocumentDetail(prisma, id, visibility),
     getDocumentSplitContext(prisma, id),
     currentUser(),
     listBookComments(prisma, "document", id),
@@ -232,11 +241,13 @@ export default async function DocumentDetailPage({
     }),
   ]);
   if (!detail) notFound();
+  const { books } = await loadCompanyFeatures();
   const linkedEntry = detail.links.find(
     (link) => link.kind === "journal_entry" && link.id === query.entry,
   );
   const back =
-    origin?.back ?? (linkedEntry ? { href: `/entries/${linkedEntry.id}`, label: "取引" } : null);
+    origin?.back ??
+    (books && linkedEntry ? { href: `/entries/${linkedEntry.id}`, label: "取引" } : null);
   const viewer = user.state === "registered" && user.role === "viewer";
   const comments = (
     <CommentPanel
@@ -297,6 +308,13 @@ export default async function DocumentDetailPage({
       </>
     );
   const voided = detail.status === "voided";
+  const mailedStatement =
+    (await prisma.document.count({ where: { id, statementSections: { not: null } } })) > 0;
+  const pendingStatement =
+    mailedStatement &&
+    user.state !== "unregistered" &&
+    roleAtLeast(user.role, "accountant") &&
+    (await listPendingStatementMail(prisma, id)).length > 0;
   const timestampSettings = timestampConfig();
   const timestamp = await getDocumentTimestamp(prisma, detail.id, timestampSettings?.from ?? null);
   const [proposal, readingStates, emailDetails, correspondence, retentionYears, paymentRequest] =
@@ -315,7 +333,8 @@ export default async function DocumentDetailPage({
     ]);
   const readingState = readingStates.get(detail.id);
   const retention = evidenceRetention(detail.txnDate, retentionYears);
-  const draft = expenseEvidenceDetails(detail, proposal);
+  const card = (await loadCardReceiptDefaults(prisma, [detail.id])).get(detail.id);
+  const draft = expenseEvidenceDetails(detail, proposal, card);
   const email = emailDetails?.email;
   const attachments =
     email?.attachments
@@ -341,6 +360,7 @@ export default async function DocumentDetailPage({
     readingState !== "reading";
   const manualEmailKind = detail.kind === "receipt" || detail.kind === "invoice_in";
   const canRecordEmail =
+    !mailedStatement &&
     !problem &&
     !hasClassifiedPrimary &&
     (!email ||
@@ -354,19 +374,26 @@ export default async function DocumentDetailPage({
   const originalDue = fromDbDateOrNull(email?.originalDueDate ?? null);
   const candidates = voided
     ? null
-    : await findLinkCandidates(prisma, {
-        documentId: detail.id,
-        ...(draft.date ? { suggestedDate: draft.date } : {}),
-        ...(draft.amount ? { suggestedAmount: draft.amount } : {}),
-      });
+    : await findLinkCandidates(
+        prisma,
+        {
+          documentId: detail.id,
+          ...(draft.date ? { suggestedDate: draft.date } : {}),
+          ...(draft.amount ? { suggestedAmount: draft.amount } : {}),
+        },
+        visibility,
+      );
   // 取引と証憑を取り消す (13 §4.2): only for a transaction with this one evidence.
   const recorded = voided ? null : (await checkRecordedEvidence(prisma, detail.id)).target;
   // 支払 (25 §5): a received invoice (or one still in the inbox) without a registration in force
   // can be registered as unpaid; a registered one opens its payable.
   const payable = await loadDocumentPayableStatus(prisma, detail.id);
-  const payableKind = detail.kind === "invoice_in" || detail.status === "inbox" || detail.unsorted;
-  const canRegisterPayable = Boolean(payable?.canRegister) && payableKind && canRecordEmail;
   const hasPayable = (payable?.state ?? null) !== null;
+  const hasEntry = hasRecordedLink(detail.links);
+  const booked =
+    hasEntry || (hasPayable && payable?.state !== "cancelled") || Boolean(expenseDraft);
+  const canRegisterPayable = !booked && !card && Boolean(payable?.canRegister) && canRecordEmail;
+  const primaryPayable = canRegisterPayable && detail.kind === "invoice_in";
   const partners = (await listPartners(prisma))
     .filter((partner) => partner.isActive || partner.id === detail.partnerId)
     .map((partner) => ({
@@ -381,6 +408,7 @@ export default async function DocumentDetailPage({
       ? `${detail.displayPartnerName} ${formatDate(detail.txnDate)} ${formatYenDisplay(detail.amount)} 円`
       : documentTitle(detail));
   const meta = [
+    ...(card ? [`${card.submitter}が提出`] : []),
     isEmailOriginal ? "メール原本" : DOCUMENT_KIND_LABELS[detail.kind],
     `${formatDateTime(detail.uploadedAt)} に ${names[detail.uploadedBy] ?? "名前未登録"} が保存`,
     DOCUMENT_SOURCE_LABELS[detail.source],
@@ -457,7 +485,6 @@ export default async function DocumentDetailPage({
     }
   }
   const outbound = [...outboundById.values()];
-  const hasEntry = detail.links.some((link) => link.kind === "journal_entry");
   const reading = {
     documentId: detail.id,
     mime: detail.mime,
@@ -467,11 +494,10 @@ export default async function DocumentDetailPage({
     reader: readerStatus(),
     ntaEnabled: ntaStatus().enabled,
   };
-  const canRegisterEntry =
-    canRecordEmail && !hasEntry && !hasPayable && !canRegisterPayable && !expenseDraft;
+  const canRegisterEntry = books && canRecordEmail && !booked;
   // The payment is probably booked already: linking comes first, recording again goes to the menu.
   const recordedPayment =
-    canRegisterEntry && draft.date && draft.amount
+    canRegisterEntry && !primaryPayable && draft.date && draft.amount
       ? (
           await findRecordedPayments(prisma, [
             { id: detail.id, date: draft.date, amount: draft.amount },
@@ -479,21 +505,27 @@ export default async function DocumentDetailPage({
         ).has(detail.id)
       : false;
   const readFirst =
+    !card &&
     !isEmailOriginal &&
     canRegisterEntry &&
+    !primaryPayable &&
     readingView(reading)?.state === "empty" &&
     readingState !== "queued" &&
     readingState !== "reading";
-  const complex =
-    proposal?.issues.some(
-      ({ code }) => code === "duplicate" || code === "rates_sum" || code === "currency",
-    ) || (proposal?.rates.length ?? 0) > 1;
+  const actions = registrationActions({
+    canRegisterEntry,
+    canRegisterPayable,
+    primaryPayable,
+    readFirst,
+    recordedPayment,
+  });
+  const complex = needsEntryForm(proposal, card);
   const partnerName = draft.partner.kind === "none" ? null : draft.partner.name;
   const partnerId = draft.partner.kind === "registered" ? draft.partner.id : null;
   let expenseReview: ExpenseReviewProps | null = null;
   if (
     canRecordEmail &&
-    !hasEntry &&
+    !booked &&
     !complex &&
     !hasPayable &&
     draft.date &&
@@ -510,9 +542,16 @@ export default async function DocumentDetailPage({
     ]);
     const suggestion = statement?.suggestion;
     const next = inbox.rows.find((row) => row.id !== detail.id);
+    const date = draft.date;
+    // The statement line's date can be later than the document's, on which the expense is recorded.
+    const suggestedTax =
+      suggestion?.mode === "register"
+        ? taxCategoryCodeOn(suggestion.taxCategoryCode, { date, origin: "saved" })
+        : null;
+    const taxCategoryCode = draft.taxCategoryCode ?? (card ? null : suggestedTax) ?? "";
     expenseReview = {
       documentId: detail.id,
-      date: draft.date,
+      date,
       amount: draft.amount.toString(),
       partner: partnerName,
       partnerId,
@@ -521,17 +560,16 @@ export default async function DocumentDetailPage({
         label: `${formatDate(line.txnDate)} · ${line.walletName} · ${line.description}`,
       })),
       accounts,
-      taxes,
+      taxes: taxes.filter((tax) => offersTaxCategory(tax.value, date, taxCategoryCode)),
       segments,
       segmentId: suggestion?.segmentId ?? (segments.length === 1 ? (segments[0]?.value ?? "") : ""),
       readAt: proposal?.readAt.toISOString() ?? "",
-      accountId:
-        suggestion?.mode === "register" && suggestion.sources.account !== "default"
+      accountId: card
+        ? (card.accountId ?? "")
+        : suggestion?.mode === "register" && suggestion.sources.account !== "default"
           ? (suggestion.accountId ?? "")
           : "",
-      taxCategoryCode:
-        draft.taxCategoryCode ??
-        (suggestion?.mode === "register" ? (suggestion.taxCategoryCode ?? "") : ""),
+      taxCategoryCode,
       hasExistingCandidates: Boolean(
         candidates?.journalEntries.length ||
         candidates?.walletTransactions.some((line) => line.status === "registered"),
@@ -564,6 +602,11 @@ export default async function DocumentDetailPage({
             ) : undefined
           ) : (
             <>
+              {books && pendingStatement ? (
+                <ButtonLink href={`/imports?document=${id}`} size="sm" variant="primary">
+                  内容を確かめる
+                </ButtonLink>
+              ) : null}
               {hasPayable ? (
                 <ButtonLink
                   href={withActionReturn(`/payables/${detail.id}`, origin?.back.href)}
@@ -572,7 +615,7 @@ export default async function DocumentDetailPage({
                   支払を開く
                 </ButtonLink>
               ) : null}
-              {canRegisterPayable ? (
+              {actions.payable ? (
                 <ButtonLink
                   href={withActionReturn(`/payables/new?document=${detail.id}`, origin?.back.href)}
                   size="sm"
@@ -582,7 +625,7 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               {readFirst ? <StartDocumentReading documentId={detail.id} /> : null}
-              {canRegisterEntry && !readFirst && !recordedPayment ? (
+              {actions.entry ? (
                 <ButtonLink
                   href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                   size="sm"
@@ -592,7 +635,18 @@ export default async function DocumentDetailPage({
                 </ButtonLink>
               ) : null}
               <MoreMenu>
-                {readFirst || recordedPayment ? (
+                {actions.menuPayable ? (
+                  <ButtonLink
+                    href={withActionReturn(
+                      `/payables/new?document=${detail.id}`,
+                      origin?.back.href,
+                    )}
+                    size="sm"
+                  >
+                    支払予定を登録
+                  </ButtonLink>
+                ) : null}
+                {actions.menuEntry ? (
                   <ButtonLink
                     href={withActionReturn(newEntryHref(detail, draft), origin?.back.href)}
                     size="sm"
@@ -606,7 +660,7 @@ export default async function DocumentDetailPage({
                   </ButtonLink>
                 ) : null}
                 <ReplaceDocumentButton documentId={detail.id} title={title} />
-                {recorded ? (
+                {books && recorded ? (
                   <CancelRecordedEvidenceButton
                     documentId={detail.id}
                     targetId={recorded.id}
@@ -778,7 +832,9 @@ export default async function DocumentDetailPage({
             />
           ) : null}
           {expenseReview ? <ExpenseReview key={detail.id} {...expenseReview} /> : null}
-          {!isEmailOriginal ? <ReadingSection {...reading} hideReadButton={readFirst} /> : null}
+          {!isEmailOriginal && !mailedStatement ? (
+            <ReadingSection {...reading} hideReadButton={readFirst} />
+          ) : null}
           <p className="flex flex-wrap items-center gap-1 text-[13px] font-bold text-muted">
             保存期限{" "}
             {retention
@@ -827,10 +883,14 @@ export default async function DocumentDetailPage({
           {comments}
           <DocumentLinks
             documentId={detail.id}
-            links={[...detail.importBatches.map(importLinkView), ...detail.links.map(linkView)]}
+            links={
+              books
+                ? [...detail.importBatches.map(importLinkView), ...detail.links.map(linkView)]
+                : detail.links.filter((link) => link.kind === "invoice").map(linkView)
+            }
             canUnlink={!voided}
           />
-          {!isEmailOriginal && candidates && canRecordEmail ? (
+          {books && !isEmailOriginal && candidates && canRecordEmail ? (
             <LinkCandidates
               documentId={detail.id}
               basis={candidates.basis}

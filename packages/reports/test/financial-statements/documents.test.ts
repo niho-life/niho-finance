@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountDetailSchedule,
   accountDetailsCsv,
   accountDetailsCsvRows,
   announcementDeadline,
@@ -69,6 +70,8 @@ describe("決算書の設定", () => {
     const inclusive = statementSettingsDefaults({
       accountingMethod: "tax_inclusive",
       hasDeferredAssets: true,
+      hasInventory: false,
+      legacyChart: true,
       previousIssuedShares: null,
       sales: 33_000n,
       netIncome: -71_884n,
@@ -83,11 +86,20 @@ describe("決算書の設定", () => {
     const exclusive = statementSettingsDefaults({
       accountingMethod: "tax_exclusive",
       hasDeferredAssets: false,
+      hasInventory: true,
+      legacyChart: false,
       previousIssuedShares: 10000,
       sales: 0n,
       netIncome: 0n,
     });
-    expect(exclusive.notes.otherSignificant).toBe("消費税等の会計処理は、税抜方式によっています。");
+    expect(exclusive.notes.otherSignificant).toBe(
+      "商品の評価基準及び評価方法は、最終仕入原価法による原価法によっています。\n消費税等の会計処理は、税抜方式によっています。",
+    );
+    expect(inclusive.notes.revenueRecognition).toContain("受託開発");
+    expect(exclusive.notes.revenueRecognition).toBe(
+      "商品の販売は引渡しの日に、役務の提供は提供を終えた日に収益を計上しています。",
+    );
+    expect(exclusive.notes.depreciation).toContain("建物並びに");
     expect(exclusive.issuedShares).toBe(10000);
     expect(businessProgressSentence(509_000n, 247_595n)).toBe(
       "当事業年度の売上高は509,000円、当期純利益は247,595円となりました。",
@@ -400,6 +412,50 @@ describe("勘定科目内訳の元データ", () => {
     return totals;
   }
 
+  it("独自科目と標準コードの転用を区分・名称で振り分ける", () => {
+    const asset = BOOK.accounts.find((a) => a.code === "1200")!;
+    const liability = BOOK.accounts.find((a) => a.code === "2100")!;
+    const expense = BOOK.accounts.find((a) => a.code === "5210")!;
+    expect(
+      accountDetailSchedule({ ...asset, code: "1390", name: "定期預金", isCashLike: true })?.key,
+    ).toBe("deposits");
+    expect(accountDetailSchedule({ ...asset, code: "1391", name: "仕掛品" })?.key).toBe(
+      "inventory",
+    );
+    expect(accountDetailSchedule({ ...liability, code: "1200", name: "仮受金" })?.key).toBe(
+      "receipts",
+    );
+    expect(accountDetailSchedule({ ...expense, code: "5290", name: "賞与" })?.key).toBe("officers");
+    expect(
+      accountDetailSchedule({ ...asset, code: "1490", name: "建物附属設備", group: "fixed_assets" })
+        ?.key,
+    ).toBe("outside");
+    for (const [name, group, key] of [
+      ["長期前払金", "fixed_assets", "outside"],
+      ["建物前払金", "fixed_assets", "outside"],
+      ["長期貸付金", "fixed_assets", "advances"],
+      ["駐車場用土地", "fixed_assets", "property"],
+      ["前払金（外注）", "current_assets", "advances"],
+    ] as const)
+      expect(accountDetailSchedule({ ...asset, code: "1394", name, group })?.key).toBe(key);
+    expect(accountDetailSchedule({ ...asset, code: "1392", name: "仮払消費税等" })).toBeUndefined();
+    expect(
+      accountDetailSchedule({ ...asset, code: "1393", name: "減価償却累計額" }),
+    ).toBeUndefined();
+  });
+
+  it("期末がゼロでも対象外の期中の動きを表示する", () => {
+    const accounts = BOOK.accounts.map((a) =>
+      a.code === "1150" ? { ...a, name: "預け金", isCashLike: false } : a,
+    );
+    const rows = buildAccountDetails(withSource({ accounts }), FY1.id).rows;
+    expect(rows.find((row) => row.accountCode === "1150")).toMatchObject({
+      schedule: "内訳書の対象外",
+      closing: 0n,
+    });
+    expect(rows.at(-1)?.schedule).toBe("内訳書の対象外");
+  });
+
   it("matches the balance sheet (第 1 期)", () => {
     const details = buildAccountDetails(BOOK, FY1.id);
     const byAccount = closingByAccount(details.rows);
@@ -476,6 +532,7 @@ describe("勘定科目内訳の元データ", () => {
       "預貯金等の内訳書",
       "借入金及び支払利子の内訳書",
       "地代家賃等の内訳書",
+      "内訳書の対象外",
     ]);
     for (const schedule of schedules) {
       const rows = details.rows.filter((row) => row.schedule === schedule);

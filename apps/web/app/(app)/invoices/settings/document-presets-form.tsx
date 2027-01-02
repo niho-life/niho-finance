@@ -3,7 +3,7 @@
 import type { listDocumentPresets } from "@niho-finance/db";
 import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
 import { useRef, useState } from "react";
-import { useFormSubmit } from "@/components/settings/inline";
+import { useSettingsForm } from "@/components/settings/settings-form";
 import { Button } from "@/components/ui/button";
 import { FormField, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
@@ -28,13 +28,40 @@ export function DocumentPresetsForm({
   area: "note" | "mail";
 }) {
   const [type, setType] = useState<keyof Presets>("invoice");
-  const preset = presets[type];
+  return (
+    <>
+      {types.map((value) => (
+        <Preset
+          key={value}
+          type={value}
+          preset={presets[value]}
+          area={area}
+          current={type}
+          change={setType}
+        />
+      ))}
+    </>
+  );
+}
+
+function Preset({
+  type,
+  preset,
+  area,
+  current,
+  change,
+}: {
+  type: keyof Presets;
+  preset: Presets[keyof Presets];
+  area: "note" | "mail";
+  current: keyof Presets;
+  change: (value: keyof Presets) => void;
+}) {
   const toast = useToast();
   const body = useRef<HTMLTextAreaElement>(null);
   const subject = useRef<HTMLInputElement>(null);
   const activeField = useRef<"subject" | "text">("text");
-  const form = useFormSubmit(saveDocumentPresetAction, {
-    reset: false,
+  const form = useSettingsForm(saveDocumentPresetAction, {
     onSuccess: () => toast("書類の設定を保存しました"),
   });
   const title = area === "note" ? "既定の備考" : "メールの雛形";
@@ -47,15 +74,17 @@ export function DocumentPresetsForm({
     const placeholder = `{{${token}}}`;
     if (input.value.length - (to - from) + placeholder.length > input.maxLength) return;
     input.setRangeText(placeholder, from, to, "end");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     input.focus();
   }
 
   return (
     <section
+      hidden={current !== type}
       className={`rounded-card border border-border bg-surface p-4 ${area === "mail" ? "md:col-span-2" : ""}`}
-      aria-labelledby={`preset-heading-${area}`}
+      aria-labelledby={`preset-heading-${area}-${type}`}
     >
-      <h2 id={`preset-heading-${area}`} className="mb-3 font-bold">
+      <h2 id={`preset-heading-${area}-${type}`} className="mb-3 font-bold">
         {title}
       </h2>
       <div role="group" aria-label={`${title}の書類の種類`} className="mb-4 flex flex-wrap gap-1.5">
@@ -65,13 +94,13 @@ export function DocumentPresetsForm({
             size="sm"
             variant={type === value ? "primary" : "secondary"}
             aria-pressed={type === value}
-            onClick={() => setType(value)}
+            onClick={() => change(value)}
           >
             {value === "receipt" ? "領収書" : INVOICE_DOC_TYPE_LABELS[value]}
           </Button>
         ))}
       </div>
-      <form key={type} onSubmit={form.onSubmit} className="grid gap-3">
+      <form {...form.props} className="grid gap-3">
         <input type="hidden" name="type" value={type} />
         {form.error ? (
           <p role="alert" className="text-sm text-danger">
@@ -79,9 +108,13 @@ export function DocumentPresetsForm({
           </p>
         ) : null}
         {area === "note" ? (
-          <FormField label="備考" htmlFor="preset-note" error={form.error?.fieldErrors.note}>
+          <FormField
+            label="備考"
+            htmlFor={`preset-note-${type}`}
+            error={form.error?.fieldErrors.note}
+          >
             <Textarea
-              id="preset-note"
+              id={`preset-note-${type}`}
               name="note"
               defaultValue={preset?.note ?? ""}
               rows={3}
@@ -92,12 +125,12 @@ export function DocumentPresetsForm({
           <>
             <FormField
               label="件名"
-              htmlFor="preset-subject"
+              htmlFor={`preset-subject-${type}`}
               error={form.error?.fieldErrors.subject}
             >
               <input
                 className="control w-full"
-                id="preset-subject"
+                id={`preset-subject-${type}`}
                 ref={subject}
                 onFocus={() => {
                   activeField.current = "subject";
@@ -108,10 +141,14 @@ export function DocumentPresetsForm({
                 placeholder="現在の既定文を使う"
               />
             </FormField>
-            <FormField label="本文" htmlFor="preset-text" error={form.error?.fieldErrors.text}>
+            <FormField
+              label="本文"
+              htmlFor={`preset-text-${type}`}
+              error={form.error?.fieldErrors.text}
+            >
               <textarea
                 className="control w-full"
-                id="preset-text"
+                id={`preset-text-${type}`}
                 ref={body}
                 onFocus={() => {
                   activeField.current = "text";
@@ -134,8 +171,8 @@ export function DocumentPresetsForm({
           </>
         )}
         <div>
-          <Button type="submit" variant="primary" disabled={form.pending}>
-            保存する
+          <Button type="submit" variant="secondary" disabled={form.pending || !form.dirty}>
+            保存
           </Button>
         </div>
       </form>

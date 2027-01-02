@@ -1,3 +1,7 @@
+import { DocumentDealPanel } from "@/lib/document-deals";
+import { OwnDetail } from "@/lib/own/detail";
+import { AttachExpenseSchedule } from "../_components/expense-schedule-fields";
+import { payrollVisibility } from "@/lib/authz";
 import {
   chainedEntryIds,
   checkEntryEvidence,
@@ -7,6 +11,8 @@ import {
   loadEntryHistory,
   listBookComments,
   type JournalEntryDetail,
+  isInventoryEntry,
+  isMonthlyAdjustmentEntry,
 } from "@niho-finance/db";
 import {
   displayDate,
@@ -25,11 +31,12 @@ import { currentUser } from "@/lib/authz";
 import { db } from "@/lib/data";
 import { entryNo, formatDate, formatDateTime } from "@/lib/format";
 import { CommentPanel } from "../../_comments/comment-panel";
-import { manualTradeHref } from "../../_manual-trades/view";
+import { manualTradeHref } from "../../_manual-trades/href";
 import { EntryDocuments } from "../../documents/_components/entry-documents";
 import { entryCorrectionHref, reportReturnHref } from "../../reports/_lib/links";
 import { newSaleReceiptHref, receiptDetailHref } from "../../sales/receipt-links";
 import { EntryHistory } from "../_components/entry-history";
+import { SaveTemplateMenu } from "../_components/save-template-menu";
 import { EntryLinesTable } from "../_components/entry-lines-table";
 import { listHref } from "../_components/list-query";
 import { canCopyEntry, recordCopyHref } from "../_components/record-copy";
@@ -58,7 +65,15 @@ function EntryLink({ entry }: { entry: { id: string; no: number } }) {
 }
 
 /** The state bands of the detail (11 §5): 取消済み / 反対仕訳 / 訂正 / 締め済み. */
-function Bands({ detail, blocked }: { detail: JournalEntryDetail; blocked: boolean }) {
+function Bands({
+  detail,
+  blocked,
+  payrollDetail,
+}: {
+  detail: JournalEntryDetail;
+  blocked: boolean;
+  payrollDetail: boolean;
+}) {
   const bands: ReactNode[] = [];
   if (detail.status === "voided") {
     bands.push(
@@ -106,7 +121,7 @@ function Bands({ detail, blocked }: { detail: JournalEntryDetail; blocked: boole
   }
   // Reasons the bands above do not already tell (決算済み, 決算整理中, no open day left).
   const told = detail.status === "voided" || detail.kind === "reversal";
-  if (detail.blockedReason && (blocked || !told)) {
+  if (detail.blockedReason && (blocked || (!told && !detail.withdrawalPayments))) {
     bands.push(
       <Band key="blocked" tone="warn">
         {blocked ? `訂正できません。${detail.blockedReason}` : detail.blockedReason}
@@ -127,7 +142,7 @@ function Bands({ detail, blocked }: { detail: JournalEntryDetail; blocked: boole
             請求書を開く
           </Link>
         ) : null}
-        {detail.sourceKind === "payroll" ? (
+        {detail.sourceKind === "payroll" && payrollDetail ? (
           <Link href="/payroll" className="ml-2 font-bold underline underline-offset-4">
             給与を開く
           </Link>
@@ -166,12 +181,12 @@ export default async function EntryDetailPage({
   const query = await searchParams;
   const reportReturn = reportReturnHref(query.reportReturn);
   const prisma = await db();
-  const detail = await getJournalEntryDetail(prisma, id);
+  const detail = await getJournalEntryDetail(prisma, id, await payrollVisibility());
   if (!detail) notFound();
   const user = await currentUser();
   const viewer = user.state === "registered" && user.role === "viewer";
   const [history, threads] = await Promise.all([
-    viewer ? [] : loadEntryHistory(prisma, chainedEntryIds(detail)),
+    viewer ? [] : loadEntryHistory(prisma, chainedEntryIds(detail), await payrollVisibility()),
     listBookComments(prisma, "entry", id),
   ]);
   const replyTo = typeof query.reply === "string" ? query.reply : undefined;
@@ -186,9 +201,21 @@ export default async function EntryDetailPage({
   const canChange =
     !sale?.currentReceiptId &&
     canWrite &&
-    detail.blockedReason === null &&
+    (detail.blockedReason === null || detail.withdrawalPayments) &&
     detail.reversalDate !== null;
-  const evidence = canChange ? (await checkEntryEvidence(prisma, id)).target : null;
+  const expenses =
+    ((canChange && !detail.withdrawalPayments) ||
+      (canWrite &&
+        detail.manualTrade?.direction === "payable" &&
+        detail.status === "posted" &&
+        detail.fiscalYear.status === "open")) &&
+    !detail.isLocked &&
+    detail.kind === "normal" &&
+    ["manual", "wallet_txn"].includes(detail.sourceKind)
+      ? detail.lines.filter((line) => line.side === "debit" && line.accountKind === "expense")
+      : [];
+  const evidence =
+    canChange && !detail.withdrawalPayments ? (await checkEntryEvidence(prisma, id)).target : null;
   const meta = [
     formatDate(detail.entryDate),
     ENTRY_KIND_LABELS[detail.kind],
@@ -224,17 +251,37 @@ export default async function EntryDetailPage({
                   {sale.currentReceiptId ? "領収書を開く" : "領収書を作る"}
                 </ButtonLink>
               ) : null}
-              {canCopyEntry(detail.kind) ? (
-                <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
-                  コピーして記録
-                </ButtonLink>
+              {expenses.length > 0 && (
+                <AttachExpenseSchedule entryId={id} date={detail.entryDate} lines={expenses} />
+              )}
+              {canCopyEntry(detail.kind) &&
+              !isInventoryEntry(detail) &&
+              !isMonthlyAdjustmentEntry(detail) ? (
+                <>
+                  <ButtonLink href={recordCopyHref(detail.id)} size="sm" variant="ghost">
+                    コピーして記録
+                  </ButtonLink>
+                  {detail.sourceKind === "payroll" ? null : (
+                    <SaveTemplateMenu
+                      description={detail.description}
+                      entryId={detail.id}
+                      lines={detail.lines.map((line) => ({
+                        label: `${line.side === "debit" ? "借方" : "貸方"} ${line.accountName}`,
+                        amount: line.amount.toString(),
+                      }))}
+                    />
+                  )}
+                </>
               ) : null}
               {canChange && detail.reversalDate ? (
                 <>
-                  <ButtonLink href={entryCorrectionHref(detail.id, reportReturn)} size="sm">
-                    訂正
-                  </ButtonLink>
+                  {!detail.withdrawalPayments && (
+                    <ButtonLink href={entryCorrectionHref(detail.id, reportReturn)} size="sm">
+                      訂正
+                    </ButtonLink>
+                  )}
                   <VoidEntryButton
+                    withdrawalPayments={detail.withdrawalPayments}
                     entryId={detail.id}
                     no={detail.no}
                     reversalDate={detail.reversalDate}
@@ -248,8 +295,9 @@ export default async function EntryDetailPage({
         }
       />
       <h2 className="mb-3 text-[17px] font-bold break-words">{detail.description}</h2>
-      <Bands detail={detail} blocked={query.blocked === "correct"} />
+      <Bands {...await payrollVisibility()} detail={detail} blocked={query.blocked === "correct"} />
       <EntryLinesTable detail={detail} showSegments={(await loadCompanyFeatures()).segments} />
+      <DocumentDealPanel kind="journal" id={id} />
       <EntryDocuments entryId={detail.id} canWrite={canWrite} />
       <p className="mt-2 text-[12px] text-muted">
         第 {detail.fiscalYear.no} 期 · 生成元{" "}
@@ -271,6 +319,7 @@ export default async function EntryDetailPage({
         />
       </div>
       {viewer ? null : <EntryHistory rows={history} />}
+      <OwnDetail on="entry" id={id} />
     </>
   );
 }

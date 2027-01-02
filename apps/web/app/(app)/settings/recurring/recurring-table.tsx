@@ -48,6 +48,7 @@ export interface RecurringRow {
   walletId: string | null;
   walletName: string | null;
   accountId: string;
+  payrollAccount?: boolean;
   accountLabel: string;
   /** 振替 (21 §10.1): the other wallet, chosen in the 科目 select's 「口座（振替）」. */
   transferWalletId: string | null;
@@ -90,8 +91,7 @@ interface Options {
 }
 
 const COLUMNS = {
-  columns:
-    "minmax(190px,1.4fr) 184px 228px minmax(100px,0.8fr) minmax(120px,1fr) 136px 112px minmax(56px,96px)",
+  columns: "minmax(0,1.3fr) 174px 206px minmax(0,0.8fr) minmax(0,1.2fr) 80px 56px",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
@@ -344,7 +344,10 @@ function cells(item: RecurringRow, options: Options, row: Save) {
         label={`${name} の科目`}
         value={accountValue}
         options={withCurrent(
-          accountOptions(options, item.walletId),
+          [
+            ...accountOptions(options, item.walletId),
+            ...(item.payrollAccount ? [{ value: item.accountId, label: item.accountLabel }] : []),
+          ],
           accountValue,
           item.transferWalletId ? item.transferWalletName : item.accountLabel,
         )}
@@ -426,12 +429,19 @@ function RecurringItemRow({
           <span className="min-w-0 flex-1">{cell.name}</span>
           <span className="shrink-0">{open}</span>
         </span>
+        {item.payrollAccount && item.isActive && !item.paidByPayroll && (
+          <span className="block text-xs">
+            給与と重なる{" "}
+            <Link className="underline" href="/payroll">
+              給与を開く
+            </Link>
+          </span>
+        )}
       </Td>
       <Td>{cell.amountCell}</Td>
       <Td>{cell.cadenceCell}</Td>
       <Td>{cell.wallet}</Td>
       <Td sm="hide">{cell.account}</Td>
-      <Td sm="hide">{cell.endDate}</Td>
       <Td sm="hide">{cell.active}</Td>
       <SaveStatus status={row.status} />
     </TableRow>
@@ -519,7 +529,7 @@ function RecurringSheet({
 }
 
 const ADD_COLUMNS = {
-  columns: "minmax(0,1.2fr) 184px 228px minmax(110px,0.9fr) minmax(130px,1fr) auto",
+  columns: "minmax(0,1.2fr) 174px 206px minmax(0,0.8fr) minmax(0,1.2fr) auto",
   mobileColumns: "minmax(0,1fr) minmax(0,1fr)",
 };
 
@@ -714,14 +724,13 @@ export function RecurringTable({
 
   return (
     <>
-      <Table label="定期取引" minWidth={1240}>
+      <Table label="定期取引" minWidth={930}>
         <TableHead {...COLUMNS}>
           <Th>名前</Th>
           <Th>入出金と金額（円）</Th>
           <Th>周期と日</Th>
           <Th>口座</Th>
           <Th sm="hide">科目</Th>
-          <Th sm="hide">終了日</Th>
           <Th sm="hide">状態</Th>
           <Th />
         </TableHead>

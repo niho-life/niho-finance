@@ -1,4 +1,5 @@
 import {
+  firstFiscalYear,
   addDays,
   countMonths,
   monthPeriodEnd,
@@ -8,11 +9,22 @@ import {
 import {
   buildConsumptionTaxSummary,
   collectTaxYear,
-  TAX_RATE_KEYS,
+  isTransitional,
+  purchaseNationalTax,
   taxRateKeyOf,
   type CountedLine,
 } from "./consumption-tax";
-import { atLeastZero, roundDown, totalOf, zeroRates, type RateAmounts } from "./consumption-rates";
+import {
+  atLeastZero,
+  netOfTax,
+  ratePercentOf,
+  ratesOf,
+  roundDown,
+  totalOf,
+  zeroRates,
+  type RateAmounts,
+  type TaxRateKey,
+} from "./consumption-rates";
 import {
   calculateSimplifiedConsumption,
   consumptionSalesBasis,
@@ -27,12 +39,45 @@ import {
   type FinancialStatementsSource,
 } from "./source";
 
-const FORMS_URL = "https://www.nta.go.jp/law/tsutatsu/kobetsu/kansetsu/951225/01.htm";
 const LEDGER = "税区分別の集計";
 const CALCULATED = "計算値";
 const RECORDED = "申告の入力";
-const RATE_NAME = { standard: "7.8%", reduced: "6.24%" };
-const COLUMN = { standard: "B", reduced: "A" };
+const RATE_NAME = { standard: "7.8%", reduced: "6.24%", food: "0.78%" };
+const COLUMN = { standard: "B", reduced: "A", food: "Y" };
+const NET_NAME = { standard: "標準税率", reduced: "軽減税率", food: "飲食料品 1%" };
+/** The columns of the forms before 2027-04-01, and of 付表5-3 always. */
+const ORDINARY_RATES: readonly TaxRateKey[] = ["reduced", "standard"];
+
+/**
+ * The forms of the periods ending from 2027-04-01 have a 0.78% column, which moves the numbers of
+ * 第二表 (公表 令和8年10月9日, 一部変更 12月18日). 第一表 and the 付表 keep theirs.
+ */
+const FORMS = {
+  before: {
+    url: "https://www.nta.go.jp/law/tsutatsu/kobetsu/kansetsu/951225/01.htm",
+    edition: null,
+    second: {
+      net: { food: null, reduced: "⑤", standard: "⑥" },
+      netTotal: "⑦",
+      output: "⑪",
+      outputOf: { food: null, reduced: "⑮", standard: "⑯" },
+      returns: "⑰・⑱",
+      local: "⑳・㉓",
+    },
+  },
+  from202704: {
+    url: "https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/zeiritsuhikisage.htm",
+    edition: "令和9年4月1日以後終了分",
+    second: {
+      net: { food: "⑤", reduced: "⑥", standard: "⑦" },
+      netTotal: "⑧",
+      output: "⑫",
+      outputOf: { food: "⑯", reduced: "⑰", standard: "⑱" },
+      returns: "⑲・⑳",
+      local: "㉒・㉕",
+    },
+  },
+} as const;
 export interface ConsumptionClassOverride {
   entryNo: number;
   lineNo: number;
@@ -59,19 +104,16 @@ export interface ConsumptionFilingInputs {
   voluntaryInterim?: boolean;
 }
 
-type YearPeriod = Pick<FinancialStatementsFiscalYear, "startDate" | "endDate">;
-
-function section(id: string, title: string, edition: string, rows: FilingRow[]): FilingSection {
-  return { id, title, edition, url: FORMS_URL, rows };
-}
+type YearPeriod = Pick<FinancialStatementsFiscalYear, "startDate" | "endDate"> & { no?: number };
 
 function byRate(
   field: string,
   label: string,
   values: RateAmounts | null,
   source: string,
+  rates = ORDINARY_RATES,
 ): FilingRow[] {
-  return (["reduced", "standard"] as const).map((rate) =>
+  return rates.map((rate) =>
     filingRow(
       `${field}${COLUMN[rate]}`,
       `${label}（${RATE_NAME[rate]}）`,
@@ -103,6 +145,7 @@ export function consumptionInterim(
   const prior = readFilingAmount(confirmed);
   const months = previous ? countMonths(previous.startDate, previous.endDate) : null;
   const result: ConsumptionInterim = { prior, months, required: null, periods: [] };
+  if (!previous && (year.no ?? 1) > 1) return result;
   if (!previous || countMonths(year.startDate, year.endDate) <= 1)
     return { ...result, required: 0 };
   if (prior === null || !months) return result;
@@ -145,6 +188,8 @@ function simplify(
   const { classes, amounts, netByRate, candidates, selected, unclassified, classificationLines } =
     calculateSimplifiedConsumption(source, lines, output, returnTax, inputs, fallback);
   const credits = selected?.credit ?? null;
+  // 付表5-3 has no 1%: its credit goes straight to 付表4-3 ④Y (②Y + ③Y − ⑤Y).
+  const ordinary = (credit: RateAmounts) => totalOf({ ...credit, food: 0n });
   return {
     credits,
     unclassified,
@@ -172,11 +217,11 @@ function simplify(
         ),
       ]),
       ...candidates.map((item) =>
-        filingRow(item.name, "控除対象仕入税額", totalOf(item.credit), CALCULATED),
+        filingRow(item.name, "控除対象仕入税額", ordinary(item.credit), CALCULATED),
       ),
       filingRow("計算式区分", "選択した計算式区分", selected?.name ?? null, CALCULATED),
       ...byRate("37", "選択した控除対象仕入税額", credits, CALCULATED),
-      filingRow("37C", "選択した控除対象仕入税額", credits ? totalOf(credits) : null, CALCULATED),
+      filingRow("37C", "選択した控除対象仕入税額", credits ? ordinary(credits) : null, CALCULATED),
     ],
   };
 }
@@ -193,6 +238,7 @@ export function buildConsumptionFiling(
   if (year.consumptionTax === "exempt") return null;
   const summary = buildConsumptionTaxSummary(source, fiscalYearId, data, inputs);
   const previous = previousFiscalYear(source, year);
+  const missingBasis = basisSales === null && (firstFiscalYear(source.fiscalYears)?.no ?? 1) > 1;
   const interim = consumptionInterim(
     year,
     previous,
@@ -202,9 +248,7 @@ export function buildConsumptionFiling(
   const counted = countedFilingTaxLines(data.collected.lines);
   const { gross, refunds, salesExcludingTax, base, output, returnTax } =
     consumptionSalesBasis(counted);
-  const purchaseTax = zeroRates();
   const purchaseGross = zeroRates();
-  const transitionalTax = zeroRates();
   const transitionalGross = zeroRates();
   let unsupportedRate = false;
   for (const item of counted) {
@@ -215,25 +259,20 @@ export function buildConsumptionFiling(
       item.entry.entryDate,
       source.taxRules,
     )?.ratePercent;
-    if (ratePercent !== (rate === "standard" ? 10 : 8)) unsupportedRate = true;
+    if (ratePercent !== ratePercentOf(rate)) unsupportedRate = true;
     if (item.direction === "purchase") {
-      purchaseTax[rate] += item.tax;
-      if (item.code === "purchase_10_ni" || item.code === "purchase_8r_ni") {
-        transitionalTax[rate] += item.tax;
+      if (isTransitional(item.code)) {
         transitionalGross[rate] += item.inclusive;
       } else {
         purchaseGross[rate] += item.inclusive;
       }
     }
   }
-  const inputTax = zeroRates();
-  const transitionalInputTax = zeroRates();
-  const ordinaryInputTax = zeroRates();
-  for (const rate of TAX_RATE_KEYS) {
-    inputTax[rate] = (purchaseTax[rate] * 78n) / 100n;
-    transitionalInputTax[rate] = (transitionalTax[rate] * 78n) / 100n;
-    ordinaryInputTax[rate] = inputTax[rate] - transitionalInputTax[rate];
-  }
+  const { total: inputTax, transitional: transitionalInputTax } = purchaseNationalTax(
+    counted,
+    source.taxRules,
+  );
+  const ordinaryInputTax = ratesOf((rate) => inputTax[rate] - transitionalInputTax[rate]);
   const simple = year.consumptionTax === "simplified";
   const months = BigInt(countMonths(summary.excludedBefore ?? year.startDate, year.endDate));
   const ratio = summary.ratio;
@@ -256,10 +295,7 @@ export function buildConsumptionFiling(
     : full
       ? inputTax
       : inputs.proportional && ratio.denominator > 0n && ratio.numerator >= 0n
-        ? {
-            standard: (inputTax.standard * ratio.numerator) / ratio.denominator,
-            reduced: (inputTax.reduced * ratio.numerator) / ratio.denominator,
-          }
+        ? ratesOf((rate) => (inputTax[rate] * ratio.numerator) / ratio.denominator)
         : null;
   const specialReviewed = inputs.ordinaryTransactions === true;
   const beforeInstallments =
@@ -288,6 +324,24 @@ export function buildConsumptionFiling(
   const localBalance = balance(local, paidLocal);
   const total =
     nationalBalance === null || localBalance === null ? null : nationalBalance + localBalance;
+  const forms = year.endDate >= "2027-04-01" ? FORMS.from202704 : FORMS.before;
+  const second = forms.second;
+  // The 0.78% column only for a period that has it.
+  const rates = [...summary.rates].reverse().filter((rate) => second.net[rate] !== null);
+  const perRate = (field: string, label: string, values: RateAmounts | null, source: string) =>
+    byRate(field, label, values, source, rates);
+  const section = (
+    id: string,
+    title: string,
+    edition: string,
+    rows: FilingRow[],
+  ): FilingSection => ({
+    id,
+    title,
+    edition: forms.edition ?? edition,
+    url: forms.url,
+    rows,
+  });
   const version =
     (summary.excludedBefore ?? year.startDate) >= "2026-10-01"
       ? "令和8年10月1日以後開始分"
@@ -301,7 +355,7 @@ export function buildConsumptionFiling(
   const sections = [
     section("consumption-first", `消費税 第一表（${simple ? "簡易課税用" : "一般用"}）`, version, [
       filingRow("①", "課税標準額", show(totalOf(base)), "第二表 ①"),
-      filingRow("②", "消費税額", show(totalOf(output)), "第二表 ⑪"),
+      filingRow("②", "消費税額", show(totalOf(output)), `第二表 ${second.output}`),
       filingRow(
         "③",
         simple ? "貸倒回収に係る消費税額" : "控除過大調整税額",
@@ -314,7 +368,12 @@ export function buildConsumptionFiling(
         show(deductible ? totalOf(deductible) : null),
         firstSource,
       ),
-      filingRow("⑤", "返還等対価に係る税額", show(totalOf(returnTax)), "第二表 ⑰"),
+      filingRow(
+        "⑤",
+        "返還等対価に係る税額",
+        show(totalOf(returnTax)),
+        `第二表 ${second.returns.slice(0, 1)}`,
+      ),
       filingRow("⑥", "貸倒れに係る税額", specialReviewed ? 0n : null, RECORDED),
       filingRow(
         "⑧",
@@ -347,7 +406,12 @@ export function buildConsumptionFiling(
           ]
         : [
             filingRow("⑮", "この課税期間の課税売上高", ratio.numerator, LEDGER),
-            filingRow("⑯", "基準期間の課税売上高", basisSales, "消費税の課税判定"),
+            filingRow(
+              "⑯",
+              "基準期間の課税売上高",
+              missingBasis ? "資料なし" : basisSales,
+              "消費税の課税判定",
+            ),
           ]),
       filingRow(
         "⑰",
@@ -389,35 +453,42 @@ export function buildConsumptionFiling(
     ]),
     section("consumption-second", "消費税 第二表 課税標準額等の内訳", "令和4年4月1日以後終了分", [
       filingRow("①", "課税標準額", show(totalOf(base)), CALCULATED),
-      filingRow(
-        "⑤",
-        "軽減税率の課税資産の譲渡等の対価の額",
-        show(salesExcludingTax.reduced),
-        LEDGER,
+      ...rates.map((rate) =>
+        filingRow(
+          second.net[rate]!,
+          `${NET_NAME[rate]}の課税資産の譲渡等の対価の額`,
+          show(salesExcludingTax[rate]),
+          LEDGER,
+        ),
       ),
       filingRow(
-        "⑥",
-        "標準税率の課税資産の譲渡等の対価の額",
-        show(salesExcludingTax.standard),
-        LEDGER,
-      ),
-      filingRow(
-        "⑦",
+        second.netTotal,
         "課税資産の譲渡等の対価の額の合計額",
         show(totalOf(salesExcludingTax)),
         CALCULATED,
       ),
-      filingRow("⑪", "消費税額", show(totalOf(output)), CALCULATED),
-      filingRow("⑮", "消費税額 6.24%適用分", show(output.reduced), CALCULATED),
-      filingRow("⑯", "消費税額 7.8%適用分", show(output.standard), CALCULATED),
-      filingRow("⑰・⑱", "売上げの返還等対価に係る税額", show(totalOf(returnTax)), LEDGER),
-      filingRow("⑳・㉓", "地方消費税の課税標準となる消費税額", show(localBase), attachment),
+      filingRow(second.output, "消費税額", show(totalOf(output)), CALCULATED),
+      ...rates.map((rate) =>
+        filingRow(
+          second.outputOf[rate]!,
+          `消費税額 ${RATE_NAME[rate]}適用分`,
+          show(output[rate]),
+          CALCULATED,
+        ),
+      ),
+      filingRow(second.returns, "売上げの返還等対価に係る税額", show(totalOf(returnTax)), LEDGER),
+      filingRow(second.local, "地方消費税の課税標準となる消費税額", show(localBase), attachment),
     ]),
     section("consumption-rates", `消費税 ${attachment} 税率別消費税額計算表`, "標準・軽減税率", [
-      ...byRate("①", "課税標準額", validBasis ? base : null, "第二表 ⑤・⑥"),
-      ...byRate("②", "消費税額", validBasis ? output : null, CALCULATED),
-      ...byRate("④", "控除対象仕入税額", validBasis ? deductible : null, firstSource),
-      ...byRate(
+      ...perRate(
+        "①",
+        "課税標準額",
+        validBasis ? base : null,
+        `第二表 ${rates.map((rate) => second.net[rate]).join("・")}`,
+      ),
+      ...perRate("②", "消費税額", validBasis ? output : null, CALCULATED),
+      ...perRate("④", "控除対象仕入税額", validBasis ? deductible : null, firstSource),
+      ...perRate(
         simple ? "⑤" : "⑤-1",
         "売上げの返還等対価に係る税額",
         validBasis ? returnTax : null,
@@ -429,7 +500,11 @@ export function buildConsumptionFiling(
           "consumption-credit",
           "消費税 付表5-3 控除対象仕入税額",
           "令和元年10月1日以後終了分",
-          simpleDetails!.rows,
+          validBasis
+            ? simpleDetails!.rows
+            : simpleDetails!.rows.map((row) =>
+                typeof row.value === "bigint" ? { ...row, value: null } : row,
+              ),
         )
       : section(
           "consumption-credit",
@@ -440,32 +515,32 @@ export function buildConsumptionFiling(
             filingRow("⑥", "非課税売上額", ratio.denominator - ratio.numerator, LEDGER),
             filingRow("⑦", "資産の譲渡等の対価の額", ratio.denominator, LEDGER),
             filingRow("⑧", "課税売上割合", ratio.label, CALCULATED),
-            ...byRate(
+            ...perRate(
               "⑨",
               "課税仕入れに係る支払対価の額（税込）",
               validBasis ? purchaseGross : null,
               LEDGER,
             ),
-            ...byRate(
+            ...perRate(
               "⑩",
               "課税仕入れに係る消費税額",
               validBasis ? ordinaryInputTax : null,
               LEDGER,
             ),
-            ...byRate(
+            ...perRate(
               "⑪",
               "経過措置対象の課税仕入れに係る支払対価の額（税込）",
               validBasis ? transitionalGross : null,
               LEDGER,
             ),
-            ...byRate(
+            ...perRate(
               "⑫",
               "経過措置によりみなされる消費税額",
               validBasis ? transitionalInputTax : null,
               LEDGER,
             ),
-            ...byRate("⑰", "課税仕入れ等の税額の合計額", validBasis ? inputTax : null, LEDGER),
-            ...byRate(
+            ...perRate("⑰", "課税仕入れ等の税額の合計額", validBasis ? inputTax : null, LEDGER),
+            ...perRate(
               full ? "⑱" : "㉒",
               full
                 ? "全額控除する課税仕入れ等の税額"
@@ -476,20 +551,23 @@ export function buildConsumptionFiling(
           ],
         ),
   ];
+  const missing = !previous && year.no > 1;
   const interimSection = section(
     "consumption-interim",
     "消費税及び地方消費税の中間申告書",
     "予定申告",
     [
-      filingRow("G01", "前課税期間の確定消費税額", interim.prior, RECORDED),
+      filingRow("G01", "前課税期間の確定消費税額", missing ? "資料なし" : interim.prior, RECORDED),
       filingRow(
         "判定",
         "中間申告の回数",
-        interim.required === null
-          ? null
-          : interim.required === 0
-            ? "不要"
-            : `${interim.required}回`,
+        missing
+          ? "資料なし"
+          : interim.required === null
+            ? null
+            : interim.required === 0
+              ? "不要"
+              : `${interim.required}回`,
         CALCULATED,
       ),
       ...interim.periods.flatMap((period, index) => [
@@ -526,9 +604,7 @@ export function buildConsumptionFiling(
     figures: {
       taxableBase: validBasis ? totalOf(base) : null,
       output: validBasis ? totalOf(output) : null,
-      netTaxableBase:
-        ((gross.standard - refunds.standard) * 100n) / 110n +
-        ((gross.reduced - refunds.reduced) * 100n) / 108n,
+      netTaxableBase: totalOf(ratesOf((rate) => netOfTax(gross[rate] - refunds[rate], rate))),
       refundTax: totalOf(returnTax),
       refundGross: refunds,
       national,

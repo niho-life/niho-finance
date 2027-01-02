@@ -134,10 +134,11 @@ export function legacyNavigationTarget(url: URL): URL | null {
     return setTab(target(url, "/closing"), "deadlines");
   }
 
-  if (path === "/imports") {
+  if (path === "/imports" || path === "/imports/csv" || path === "/books/statements/imports/csv") {
     const result = target(url, "/books");
     result.searchParams.set("tab", "statements");
     result.searchParams.set("action", "import");
+    if (path !== "/imports") result.searchParams.delete("wallet");
     return result;
   }
   if (path.startsWith("/imports/")) {
@@ -206,6 +207,9 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
     return target(url, `/imports/${path.slice("/books/statements/imports/".length)}`);
   }
 
+  if (path.startsWith("/payroll/bonuses/")) {
+    return target(url, `/payroll/bonus${path.slice("/payroll/bonuses".length)}`);
+  }
   if (path.startsWith("/sales/invoices/")) {
     return target(url, `/invoices${path.slice("/sales/invoices".length)}`);
   }

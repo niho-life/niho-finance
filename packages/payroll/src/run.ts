@@ -1,4 +1,17 @@
-import { PRORATION_MODES, type PayrollBreakdown } from "./components";
+import { PAYROLL_SUB_ACCOUNTS, type PayrollSubAccountKey } from "./sub-accounts";
+export * from "./sub-accounts";
+import type { PremiumTiming } from "./premium-timing";
+export { PREMIUM_TIMINGS, type PremiumTiming } from "./premium-timing";
+import { paymentCategoryOfRuleKey } from "./payment-keys";
+import {
+  PAYROLL_RULE_KEY_PREFIX,
+  PAYROLL_PAYMENT_CATEGORIES,
+  type PayrollPaymentCategory,
+} from "./payment-keys";
+import { yearMonthLabel } from "./month";
+import { attendanceDayLimit } from "./attendance";
+import { PRORATION_MODES } from "./proration";
+import { type PayrollBreakdown } from "./components";
 import {
   dateParts,
   lastDayOfMonth,
@@ -6,6 +19,8 @@ import {
   type Money,
   type Side,
 } from "@niho-finance/ledger";
+import { SHORT_TIME_CATEGORIES, type ShortTimeCategory } from "./filings";
+import type { LaborYear } from "./labor-insurance";
 import { PayrollSnapshotError } from "./errors";
 import {
   parseYearMonth,
@@ -26,6 +41,8 @@ import type {
 import { findTableById } from "./registry";
 import {
   bool,
+  readWage,
+  attendanceOf,
   child,
   fail,
   money,
@@ -60,10 +77,6 @@ import type { TaxColumn } from "./withholding";
 // Months and labels
 // ---------------------------------------------------------------------------------------------
 
-/** 社会保険料の控除の月: 翌月控除 (the previous month's premium, the default) or 当月控除. */
-export const PREMIUM_TIMINGS = ["next_month", "same_month"] as const;
-export type PremiumTiming = (typeof PREMIUM_TIMINGS)[number];
-
 export const PREMIUM_TIMING_LABELS: Readonly<Record<PremiumTiming, string>> = {
   next_month: "翌月控除",
   same_month: "当月控除",
@@ -81,12 +94,6 @@ export function premiumMonthFor(payMonth: YearMonth, timing: PremiumTiming): Yea
   throw new RangeError(`premiumMonthFor: "${String(timing)}" is not a premium timing`);
 }
 
-/** `"2026-12"` → 「2026 年 12 月」. */
-export function yearMonthLabel(value: YearMonth): string {
-  const { year, month } = yearMonthParts(value);
-  return `${year} 年 ${month} 月`;
-}
-
 function dateOf(year: number, month: number, day: number): CalendarDate {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` as CalendarDate;
 }
@@ -100,22 +107,6 @@ function tenthOfNextMonth(month: YearMonth): CalendarDate {
 // ---------------------------------------------------------------------------------------------
 // Payment deadlines (§7.1)
 // ---------------------------------------------------------------------------------------------
-
-export const PAYROLL_PAYMENT_CATEGORIES = [
-  "withholding",
-  "resident_tax",
-  "social_insurance",
-] as const;
-export type PayrollPaymentCategory = (typeof PAYROLL_PAYMENT_CATEGORIES)[number];
-
-export const PAYROLL_PAYMENT_CATEGORY_LABELS: Readonly<Record<PayrollPaymentCategory, string>> = {
-  withholding: "源泉所得税",
-  resident_tax: "住民税",
-  social_insurance: "社会保険料",
-};
-
-/** Calendar items made by pay runs have rule keys starting with this (07 §4 keeps clear of it). */
-export const PAYROLL_RULE_KEY_PREFIX = "payroll.";
 
 /** One payment deadline: the calendar item a pay run adds to. */
 export interface PayrollPaymentSlot {
@@ -230,14 +221,6 @@ export function paymentSlotFor(
       return socialInsuranceSlot(run.premiumMonth);
   }
 }
-
-/** The category of a pay run's calendar item, or `null` for a rule key not made by pay runs. */
-export function paymentCategoryOfRuleKey(ruleKey: string): PayrollPaymentCategory | null {
-  if (!ruleKey.startsWith(PAYROLL_RULE_KEY_PREFIX)) return null;
-  const rest = ruleKey.slice(PAYROLL_RULE_KEY_PREFIX.length);
-  return PAYROLL_PAYMENT_CATEGORIES.find((category) => rest.startsWith(`${category}.`)) ?? null;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Scheduled amounts (§7.2): derived from the confirmed runs
 // ---------------------------------------------------------------------------------------------
@@ -625,18 +608,6 @@ export const PAYROLL_ACCOUNT_CODES = {
   accruedExpenses: "2110",
 } as const;
 
-/** The sub-accounts the first confirmation makes (22-payroll §5.2). */
-export const PAYROLL_SUB_ACCOUNTS = {
-  withholdingTax: { accountCode: "2300", name: "源泉所得税" },
-  residentTax: { accountCode: "2300", name: "住民税" },
-  socialInsurance: { accountCode: "2300", name: "社会保険料" },
-  employmentInsurance: { accountCode: "2300", name: "雇用保険料" },
-  otherDeductions: { accountCode: "2300", name: "その他給与控除" },
-  pay: { accountCode: "2100", name: "給与" },
-  employerSocialInsurance: { accountCode: "2110", name: "社会保険料" },
-} as const;
-export type PayrollSubAccountKey = keyof typeof PAYROLL_SUB_ACCOUNTS;
-
 /** A line's account: by code and sub-account name, or the wallet the money is paid from. */
 export type PayrollLineTarget =
   { kind: "account"; accountCode: string; subAccountName: string | null } | { kind: "wallet" };
@@ -862,6 +833,8 @@ export interface PayrollRunItemInput {
   standardRemuneration: { health: Money; pension: Money };
   coverage: PayrollCoverage;
   socialInsuranceExempt?: boolean;
+  /** 短時間の区分 that month, for 算定基礎; left out before it was kept. */
+  shortTime?: ShortTimeCategory;
   taxColumn: TaxColumn;
   adjustments: PayrollAdjustments;
   /** 退職者の最後の給与で併せて控除する退職月 (§12.3); left out otherwise. */
@@ -1065,7 +1038,12 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     "socialRemuneration",
     "fixedRemuneration",
   ] as const;
-  const data = record(value, path, [...amounts, "proration", "allowances"], ["attendanceNotes"]);
+  const data = record(
+    value,
+    path,
+    [...amounts, "proration", "allowances"],
+    ["attendanceNotes", "attendance", "wage", "taxableCommute"],
+  );
   const prorationPath = child(path, "proration");
   const proration = record(data.proration, prorationPath, ["mode", "days", "total"]);
   const mode = PRORATION_MODES.find((entry) => entry === proration.mode);
@@ -1111,13 +1089,27 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     } satisfies PayrollBreakdown["allowances"][number];
   });
   const read = (key: (typeof amounts)[number]) => nonNegativeMoney(data[key], child(path, key));
+  const attendance =
+    data.attendance === undefined
+      ? undefined
+      : attendanceOf(data.attendance, child(path, "attendance"));
+  const taxableCommute =
+    data.taxableCommute === undefined
+      ? 0n
+      : nonNegativeMoney(data.taxableCommute, child(path, "taxableCommute"));
+  if (taxableCommute > read("commutePay") || taxableCommute > read("taxablePay"))
+    fail(child(path, "taxableCommute"), "exceeds the taxable payment");
   const attendanceNotes = data.attendanceNotes;
   if (attendanceNotes !== undefined && !Array.isArray(attendanceNotes))
     fail(child(path, "attendanceNotes"), "is not an array");
 
   return {
+    ...(data.wage === undefined
+      ? {}
+      : { wage: readWage(data.wage, child(path, "wage"), attendanceDayLimit(attendance)) }),
     basePay: read("basePay"),
     commutePay: read("commutePay"),
+    taxableCommute,
     taxablePay: read("taxablePay"),
     nonTaxablePay: read("nonTaxablePay"),
     postTaxDeductions: read("postTaxDeductions"),
@@ -1126,6 +1118,7 @@ function breakdownOf(value: unknown, path: string): PayrollBreakdown {
     fixedRemuneration: read("fixedRemuneration"),
     proration: { mode, days, total },
     allowances,
+    ...(attendance ? { attendance } : {}),
     ...(attendanceNotes
       ? {
           attendanceNotes: attendanceNotes.map((value, index) =>
@@ -1149,8 +1142,11 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
       "taxColumn",
       "adjustments",
     ],
-    ["extraPremium", "breakdown", "residentTaxMunicipality", "socialInsuranceExempt"],
+    ["extraPremium", "breakdown", "residentTaxMunicipality", "socialInsuranceExempt", "shortTime"],
   );
+  const shortTime = SHORT_TIME_CATEGORIES.find((entry) => entry === data.shortTime);
+  if (data.shortTime !== undefined && !shortTime)
+    fail(child(path, "shortTime"), "is not a category");
   const smrPath = child(path, "standardRemuneration");
   const smr = record(data.standardRemuneration, smrPath, ["health", "pension"]);
   return {
@@ -1181,6 +1177,7 @@ function itemInputOf(value: unknown, path: string): PayrollRunItemInput {
             child(path, "socialInsuranceExempt"),
           ),
         }),
+    ...(shortTime ? { shortTime } : {}),
     taxColumn: readTaxColumn(data.taxColumn, child(path, "taxColumn")),
     adjustments: adjustmentsOf(data.adjustments, child(path, "adjustments")),
     ...(data.extraPremium === undefined
@@ -1331,5 +1328,53 @@ export function parsePayrollTableIds(json: unknown): PayrollTableIds {
     kenpo: text(data.kenpo, "tableIds.kenpo"),
     pension: text(data.pension, "tableIds.pension"),
     employment: data.employment === null ? null : text(data.employment, "tableIds.employment"),
+  };
+}
+
+export function buildLaborPaymentEntry(
+  result: LaborYear,
+  period: number,
+  {
+    priorEmployee,
+    deposit,
+    expensed,
+  }: {
+    /** The employees' share of last year's estimate, held in 立替金. */
+    priorEmployee: Money;
+    /** What 預り金〔雇用保険料〕 pays of the final premium. */
+    deposit: Money;
+    /** Last year's estimate was booked as an expense when it was paid. */
+    expensed: boolean;
+  },
+): PayrollEntryPlan {
+  const payment = result.payments[period - 1]!;
+  const lines: PayrollEntryLine[] = [];
+  if (period === 1) {
+    const declared = result.declared - priorEmployee;
+    const welfare = result.final.total - deposit + result.contribution;
+    place(
+      lines,
+      "debit",
+      account(PAYROLL_ACCOUNT_CODES.welfare),
+      expensed ? welfare - declared : welfare,
+    );
+    place(lines, "debit", sub("employmentInsurance"), deposit);
+    if (!expensed) place(lines, "credit", account("1300"), declared);
+    place(lines, "credit", account("1350"), priorEmployee);
+    place(lines, "debit", account("1250"), result.refund);
+    // The credit the later payments use stays in 前払費用.
+    place(lines, "debit", account("1300"), result.credit - payment.applied);
+  } else {
+    place(lines, "credit", account("1300"), payment.applied);
+  }
+  place(lines, "debit", account("1300"), payment.premium - payment.employee);
+  place(lines, "debit", account("1350"), payment.employee);
+  place(lines, "credit", { kind: "wallet" }, payment.amount);
+  return {
+    description: `${result.year}年度 労働保険の年度更新 第${period}期`,
+    lines: [
+      ...lines.filter(({ side }) => side === "debit"),
+      ...lines.filter(({ side }) => side === "credit"),
+    ],
   };
 }

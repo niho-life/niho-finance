@@ -1,8 +1,12 @@
 import type { JournalEntryDetail } from "@niho-finance/db";
 import {
+  entryTemplateOn,
   formatYen,
+  resolveEntryTemplate,
   type CalendarDate,
   type EntryKind,
+  type EntryTemplateBody,
+  type EntryTemplateContext,
   type JournalLineInput,
 } from "@niho-finance/ledger";
 import type { VoucherDraft } from "./voucher-form";
@@ -44,7 +48,7 @@ export function voucherDraft(
       partnerId: line.partnerId ?? "",
       description: line.description ?? "",
       memoTagIds: (line.memoTagIds ?? []).filter((id) => !memoTagIds.includes(id)),
-      edited: { taxCategoryCode: false, segmentId: false },
+      edited: { taxCategoryCode: true, segmentId: true },
     })),
   };
   const original = {
@@ -59,4 +63,59 @@ export function voucherDraft(
     })),
   };
   return { initial, original, includeIds };
+}
+
+type TemplateOptions = Parameters<typeof resolveEntryTemplate>[1] & EntryTemplateContext;
+
+export function templateVoucherDraft(
+  body: EntryTemplateBody,
+  options: TemplateOptions,
+  date: CalendarDate,
+): VoucherDraft {
+  const { description, lines } = resolveEntryTemplate(
+    entryTemplateOn(body, options, date),
+    options,
+  );
+  return {
+    kind: "normal",
+    entryDate: date,
+    description,
+    partnerId: "",
+    memoTagIds: [],
+    lines: lines.map(({ taxAmount: _taxAmount, ...line }, index) => ({
+      ...line,
+      key: `line-${index + 1}`,
+      amount: line.amount === null ? "" : formatYen(BigInt(line.amount)),
+      subAccountId: line.subAccountId ?? "",
+      segmentId: line.segmentId ?? "",
+      partnerId: line.partnerId ?? "",
+      description: line.description ?? "",
+      edited: { taxCategoryCode: true, segmentId: true },
+    })),
+  };
+}
+
+/** The taxes saved with the amounts, for the rows still as the template has them. */
+export function templateTaxes(
+  body: EntryTemplateBody,
+  date: CalendarDate,
+  options: EntryTemplateContext,
+) {
+  return {
+    accountingMethod: body.accountingMethod,
+    rows: entryTemplateOn(body, options, date).lines.flatMap((line) =>
+      line.amount === null || line.taxAmount === null
+        ? []
+        : [
+            {
+              side: line.side,
+              accountId: line.accountId,
+              subAccountId: line.subAccountId ?? "",
+              amount: line.amount,
+              taxCategoryCode: line.taxCategoryCode,
+              taxAmount: line.taxAmount,
+            },
+          ],
+    ),
+  };
 }

@@ -16,12 +16,12 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
 import { loadRuns } from "./payroll";
-import { idField, nonNegativeYen, optionalDate, requiredDate } from "./schemas";
+import { idField, nonNegativeYen, optionalDate, requiredDate } from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 async function requireOfficer(db: Db, employeeId: string) {
   const row = await db.employee.findUnique({
-    where: { id: employeeId },
+    where: { payrollReady: true, id: employeeId },
     include: {
       officerTerms: true,
       officerRevisions: { orderBy: { firstPayMonth: "asc" } },
@@ -207,7 +207,7 @@ export async function syncOfficerDeadlinesOnFounding(
   actor: string,
 ): Promise<void> {
   const officers = await tx.employee.findMany({
-    where: { kind: "officer" },
+    where: { payrollReady: true, kind: "officer" },
     select: { id: true, hiredOn: true },
   });
   for (const { id, hiredOn } of officers) {

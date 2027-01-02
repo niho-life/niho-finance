@@ -1,5 +1,6 @@
 "use client";
 
+import { offersTaxCategory, taxCategoryCodeOn } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -35,7 +36,7 @@ export function PurchasePayableForm({
   amount: string;
   accountId: string;
   taxCode: string;
-  accounts: { id: string; name: string }[];
+  accounts: { id: string; code: string; name: string }[];
   taxes: { code: string; name: string }[];
   segments: { id: string; name: string }[];
   segmentId: string;
@@ -43,6 +44,17 @@ export function PurchasePayableForm({
   const key = useRef<string | null>(null);
   const [pending, start] = useTransition();
   const [money, setMoney] = useState(amount);
+  const [date, setDate] = useState(today);
+  const [chosenAccount, setChosenAccount] = useState(accountId);
+  /** 税区分 picked by hand; until then the partner's, on the date (02 §3). */
+  const [chosenTax, setChosenTax] = useState<string | null>(null);
+  const tax =
+    chosenTax ??
+    taxCategoryCodeOn(taxCode, {
+      date,
+      origin: "default",
+      accountCode: accounts.find((account) => account.id === chosenAccount)?.code,
+    });
   const [error, setError] = useState("");
   const router = useRouter();
   const toast = useToast();
@@ -90,14 +102,27 @@ export function PurchasePayableForm({
       </FormField>
       <div className="grid gap-3 sm:grid-cols-2">
         <FormField label="発生日" htmlFor="order-pay-date" required>
-          <Input id="order-pay-date" name="date" type="date" defaultValue={today} required />
+          <Input
+            id="order-pay-date"
+            name="date"
+            type="date"
+            value={date}
+            onChange={(event) => setDate(event.currentTarget.value)}
+            required
+          />
         </FormField>
         <FormField label="支払予定日" htmlFor="order-pay-due" required>
           <Input id="order-pay-due" name="due" type="date" defaultValue={due} required />
         </FormField>
       </div>
       <FormField label="科目" htmlFor="order-pay-account" required>
-        <Select id="order-pay-account" name="account" defaultValue={accountId} required>
+        <Select
+          id="order-pay-account"
+          name="account"
+          value={chosenAccount}
+          onChange={(event) => setChosenAccount(event.currentTarget.value)}
+          required
+        >
           <option value="">科目を選ぶ</option>
           {accounts.map(({ id, name }) => (
             <option key={id} value={id}>
@@ -107,13 +132,21 @@ export function PurchasePayableForm({
         </Select>
       </FormField>
       <FormField label="税区分" htmlFor="order-pay-tax" required>
-        <Select id="order-pay-tax" name="tax" defaultValue={taxCode} required>
+        <Select
+          id="order-pay-tax"
+          name="tax"
+          value={tax}
+          onChange={(event) => setChosenTax(event.currentTarget.value)}
+          required
+        >
           <option value="">税区分を選ぶ</option>
-          {taxes.map(({ code, name }) => (
-            <option key={code} value={code}>
-              {name}
-            </option>
-          ))}
+          {taxes
+            .filter(({ code }) => offersTaxCategory(code, date, tax))
+            .map(({ code, name }) => (
+              <option key={code} value={code}>
+                {name}
+              </option>
+            ))}
         </Select>
       </FormField>
       {segments.length ? (

@@ -1,3 +1,4 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
 import {
   getYearEndSettlementSetting,
@@ -47,14 +48,15 @@ export default async function YearEndListPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { year: yearParam, status } = await searchParams;
   const current = dateParts(todayInJapan()).year;
   const prisma = await db();
   const priorPending = await pendingPriorYearEnd(prisma, current);
   const year = readYear(yearParam, priorPending ? current - 1 : current);
+  const reviewer = await actor();
   const [requests, settlement, { yearEndSelfService }] = await Promise.all([
-    actor().then((email) => listYearEndSubmissions(prisma, year, email)),
+    listYearEndSubmissions(prisma, year, reviewer),
     getYearEndSettlementSetting(prisma, year),
     loadCompanyFeatures(),
   ]);
@@ -80,16 +82,18 @@ export default async function YearEndListPage({
   let overview: YearEndOverview | null = null;
   let missing: string | null = null;
   try {
-    overview = await loadYearEnd(prisma, year);
+    overview = await loadYearEnd(prisma, year, reviewer);
   } catch (error) {
     if (!(error instanceof PayrollTableMissingError)) throw error;
     missing = `${error.message}。${TABLE_MISSING_HINT}`;
   }
 
   const rows = overview?.rows ?? [];
+  const eligible = rows.filter((row) => !row.notAdjustedReason);
   const stateOf = (employeeId: string) => byEmployee.get(employeeId)?.status ?? "unrequested";
   const filteredRows = rows.filter(
-    ({ employee }) => activeFilter === "all" || stateOf(employee.id) === activeFilter,
+    ({ employee, notAdjustedReason }) =>
+      activeFilter === "all" || (!notAdjustedReason && stateOf(employee.id) === activeFilter),
   );
 
   return (
@@ -141,13 +145,13 @@ export default async function YearEndListPage({
               dueDefault={addDays(todayInJapan(), 14)}
               target={settlement.target}
               approved={settlement.januaryApproved}
-              people={overview.rows
+              people={eligible
                 .filter(({ employee }) => employee.isActive && employee.taxColumn === "kou")
                 .map(({ employee }) => ({ id: employee.id, name: employee.name }))}
             />
             <p className="text-sm">
               {yearEndSelfService
-                ? `確認済み ${rows.filter(({ employee }) => stateOf(employee.id) === "accepted").length} 人 · `
+                ? `確認済み ${eligible.filter(({ employee }) => stateOf(employee.id) === "accepted").length} 人 · `
                 : null}
               反映する支給 {settlement.label}
             </p>
@@ -161,7 +165,7 @@ export default async function YearEndListPage({
                   const count =
                     key === "all"
                       ? rows.length
-                      : rows.filter(({ employee }) => stateOf(employee.id) === key).length;
+                      : eligible.filter(({ employee }) => stateOf(employee.id) === key).length;
                   return (
                     <Link
                       key={key}
@@ -205,22 +209,34 @@ export default async function YearEndListPage({
                   <Th sm="hide">状態</Th>
                 </TableHead>
                 {filteredRows.map((row) => {
-                  const request = byEmployee.get(row.employee.id);
+                  const request = row.notAdjustedReason
+                    ? undefined
+                    : byEmployee.get(row.employee.id);
                   const selfStatus = request?.status;
+                  const declared = row.notAdjustedReason ? null : row.declaredDependents;
                   const href = `/payroll/year-end/${year}/${row.employee.id}`;
-                  const state = row.confirmed
-                    ? `確定済み · ${formatDateTime(row.confirmed.confirmedAt)}`
-                    : row.blockers.length === 0
-                      ? "確定できます"
-                      : (row.blockers[0] ?? "");
+                  const state =
+                    row.notAdjustedReason ??
+                    (row.confirmed
+                      ? `確定済み · ${formatDateTime(row.confirmed.confirmedAt)}`
+                      : row.blockers.length === 0
+                        ? "確定できます"
+                        : (row.blockers[0] ?? ""));
                   return (
                     <TableRow key={row.employee.id} {...COLUMNS}>
                       <Td className="font-bold">
-                        <Link href={href} className="underline-offset-4 hover:underline">
+                        <Link
+                          href={href}
+                          className="inline-flex min-h-11 items-center break-words underline-offset-4 hover:underline"
+                        >
                           {row.employee.name}
+                          {row.prior ? " · 導入前" : null}
                         </Link>
                         {selfStatus === "submitted" || request?.returnRequestedAt ? (
-                          <Link className="block text-xs underline" href={href}>
+                          <Link
+                            className="flex min-h-11 items-center text-xs underline"
+                            href={href}
+                          >
                             {request?.returnRequestedAt
                               ? "本人から差戻し依頼 · 内容を確かめる"
                               : "内容を確かめる"}
@@ -231,18 +247,25 @@ export default async function YearEndListPage({
                           {TAX_COLUMN_LABELS[row.employee.taxColumn]}
                           {row.employee.isActive ? "" : " · 無効"}
                         </span>
+                        {declared !== null && declared !== row.ledgerDependents ? (
+                          <span className="block break-words text-xs font-medium">
+                            扶養親族等 · 申告 {declared} 人 / 台帳 {row.ledgerDependents} 人
+                          </span>
+                        ) : null}
                         {request?.selfReview ? (
                           <span className="block text-xs font-medium text-muted">本人の申告</span>
                         ) : null}
                       </Td>
                       <Td sm="hide" className="text-[13px]">
-                        {selfStatus
-                          ? labels[selfStatus]
-                          : row.declaration
-                            ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
-                            : yearEndSelfService
-                              ? "依頼前"
-                              : "—"}
+                        {row.notAdjustedReason
+                          ? "—"
+                          : selfStatus
+                            ? labels[selfStatus]
+                            : row.declaration
+                              ? `保存済み · ${formatDateTime(row.declaration.updatedAt)}`
+                              : yearEndSelfService
+                                ? "依頼前"
+                                : "—"}
                       </Td>
                       <Td align="right" sm="hide">
                         {formatYenDisplay(row.result.annualTax)}
@@ -259,12 +282,12 @@ export default async function YearEndListPage({
                       <Td sm="hide" className="text-[13px]">
                         {state}
                         {row.confirmed?.settlementEntry ? (
-                          <Link
+                          <BooksLink
                             href={`/entries/${row.confirmed.settlementEntry.id}`}
                             className="num ml-2 font-bold underline underline-offset-4"
                           >
                             {entryNo(row.confirmed.settlementEntry.no)}
-                          </Link>
+                          </BooksLink>
                         ) : null}
                       </Td>
                     </TableRow>

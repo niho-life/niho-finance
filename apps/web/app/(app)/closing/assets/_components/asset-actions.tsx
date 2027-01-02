@@ -56,7 +56,12 @@ function Warn({ children }: { children: ReactNode }) {
 // 編集 (§5.2)
 // ---------------------------------------------------------------------------
 
-export interface EditableAsset {
+import { CarriedFields, carryPreview, type CarryDraft } from "./carried-fields";
+
+export interface EditableAsset extends CarryDraft {
+  before: CalendarDate | null;
+  inServiceDate: CalendarDate | null;
+  canEditAnnualAmount: boolean;
   id: string;
   name: string;
   segmentId: string;
@@ -73,7 +78,7 @@ export interface EditableAsset {
   propertyTaxExcludedReason: string;
 }
 
-interface EditDraft {
+interface EditDraft extends CarryDraft {
   name: string;
   segmentId: string;
   note: string;
@@ -87,6 +92,10 @@ interface EditDraft {
 }
 
 const EDIT_FIELDS = new Set([
+  "carriedAccumulated",
+  "carriedRevisedBase",
+  "monthsBefore",
+  "annualAmount",
   "name",
   "segmentId",
   "note",
@@ -124,6 +133,7 @@ export function EditAssetSheet({
   accounts: readonly {
     id: string;
     code: string;
+    standardChart?: boolean;
     label: string;
     propertyTaxDefault: string | null;
   }[];
@@ -136,6 +146,10 @@ export function EditAssetSheet({
   const router = useRouter();
   const toast = useToast();
   const initial = (): EditDraft => ({
+    carriedAccumulated: asset.carriedAccumulated,
+    carriedRevisedBase: asset.carriedRevisedBase,
+    monthsBefore: asset.monthsBefore,
+    annualAmount: asset.annualAmount,
     name: asset.name,
     segmentId: asset.segmentId,
     note: asset.note,
@@ -154,9 +168,25 @@ export function EditAssetSheet({
 
   const account = accounts.find((item) => item.id === draft.accountId) ?? null;
   const accountCode = account?.code ?? null;
+  const standardChart = account?.standardChart;
   const cost: Money | null = parseYenInput(draft.cost);
-  const allowed = accountCode ? allowedDepreciationMethods(accountCode) : [draft.method];
+  const allowed = accountCode
+    ? allowedDepreciationMethods({
+        accountCode,
+        standardChart,
+        acquisitionDate: isCalendarDate(draft.acquisitionDate) ? draft.acquisitionDate : undefined,
+      })
+    : [draft.method];
   const lifeBased = isLifeBased(draft.method);
+  const preview = carryPreview(
+    asset.before,
+    asset.inServiceDate ?? draft.acquisitionDate,
+    draft.method,
+    cost,
+    draft.usefulLifeYears,
+    draft.annualAmount,
+    draft.carriedAccumulated,
+  );
   // 定額・定率: the life is a parameter (locked once posted); 即時・一括: free at any time.
   const lifeEditable = lifeBased ? canEditParameters : true;
   const year = fiscalYearContaining(draft.acquisitionDate, fiscalYears);
@@ -168,9 +198,11 @@ export function EditAssetSheet({
     isCalendarDate(draft.acquisitionDate)
       ? checkDepreciationChoice({
           method: draft.method,
+          annualAmount: draft.method === "manual_annual" ? parseYenInput(draft.annualAmount) : null,
           cost,
           acquisitionDate: draft.acquisitionDate,
           accountCode,
+          standardChart,
           usefulLifeYears:
             draft.usefulLifeYears.trim() === "" ? null : Number(draft.usefulLifeYears),
         })
@@ -181,6 +213,7 @@ export function EditAssetSheet({
           method: draft.method,
           cost,
           accountCode,
+          standardChart,
           fiscalYear: year ? { no: year.no, endDate: year.endDate } : null,
         })
       : [];
@@ -202,9 +235,15 @@ export function EditAssetSheet({
     event.preventDefault();
     // Every field goes back; the parameters unchanged when they are locked.
     const values = canEditParameters
-      ? draft
+      ? {
+          ...draft,
+          annualAmount: draft.method === "manual_annual" ? draft.annualAmount : "",
+          carriedRevisedBase: draft.method === "declining_balance" ? draft.carriedRevisedBase : "",
+          monthsBefore: draft.method === "lump_sum_3y" ? draft.monthsBefore : "",
+        }
       : {
           ...initial(),
+          annualAmount: asset.canEditAnnualAmount ? draft.annualAmount : asset.annualAmount,
           name: draft.name,
           segmentId: draft.segmentId,
           note: draft.note,
@@ -382,6 +421,8 @@ export function EditAssetSheet({
                   <Warn>{problem("usefulLifeYears")}</Warn>
                 ) : lifeBased ? (
                   "2〜50 年"
+                ) : draft.method === "manual_annual" ? (
+                  "償却資産申告に使います"
                 ) : (
                   FREE_LIFE_HELP
                 )
@@ -399,6 +440,17 @@ export function EditAssetSheet({
                 onChange={(event) => change({ usefulLifeYears: event.currentTarget.value })}
               />
             </FormField>
+            <CarriedFields
+              id={id}
+              before={asset.before}
+              method={draft.method}
+              draft={draft}
+              preview={preview}
+              change={change}
+              error={fieldError}
+              locked={locked}
+              annualLocked={locked && !asset.canEditAnnualAmount}
+            />
             {lifeEditable ? <UsefulLifeHints /> : null}
           </fieldset>
           <fieldset className="flex min-w-0 flex-col gap-4 border-t border-border pt-4">

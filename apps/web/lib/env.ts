@@ -19,10 +19,18 @@ const optionalText = z.preprocess(unsetIfBlank, z.string().optional());
 
 const environmentSchema = z.object({
   NIHO_FINANCE_ENV: z.enum(["local", "prod"]).default("local"),
-  /** The Cloud Run service: `jobs` runs `/api/jobs/*`; on `web` (the screens) they answer 404. */
+  /** The Cloud Run service: `jobs` runs `/api/jobs/*`; on `web` they answer 404 except for opt-in self-hosted tick. */
   NIHO_FINANCE_SERVICE: z.preprocess(unsetIfBlank, z.enum(["web", "jobs"]).default("web")),
   /** Audience of the IAP signed header (`/projects/<number>/locations/<region>/services/<name>`). */
   NIHO_FINANCE_IAP_AUDIENCE: optionalText,
+  NIHO_FINANCE_OIDC_ISSUER: optionalText,
+  NIHO_FINANCE_OIDC_CLIENT_ID: optionalText,
+  NIHO_FINANCE_OIDC_CLIENT_SECRET: optionalText,
+  NIHO_FINANCE_OIDC_NAME: optionalText,
+  NIHO_FINANCE_OIDC_EMAIL_CLAIM: optionalText,
+  NIHO_FINANCE_HANDOFF_SECRET: optionalText,
+  NIHO_FINANCE_HANDOFF_SYSTEM_URL: optionalText,
+  NIHO_FINANCE_FIRST_OWNER: optionalText,
   /**
    * Who writes when there is no IAP header (local only; audit log `actor`). The default is the
    * seed's 管理者, so that a seeded book opens (23-users-and-expenses §2).
@@ -44,8 +52,10 @@ const environmentSchema = z.object({
   NIHO_FINANCE_BACKUP_BUCKET: optionalText,
   /** … or a local folder (development). */
   NIHO_FINANCE_BACKUP_DIR: optionalText,
+  NIHO_FINANCE_BACKUP_STATUS_DIR: optionalText,
   /** The screens' URL, put in mails. */
   NIHO_FINANCE_APP_URL: optionalText,
+  NIHO_FINANCE_EMBED_ORIGINS: optionalText,
   /** The deployed commit (backup manifest, health check). */
   NIHO_FINANCE_GIT_SHA: optionalText,
   /**

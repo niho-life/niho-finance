@@ -65,9 +65,11 @@ export function formatDateTime(value: Date | string): string {
   return `${parts.year}/${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
 }
 
-/** A system audit actor is shown in user-facing history as 「自動」. */
+/** Who did it, in user-facing history: 「自動」 for the system, never the ID of an 連携先. */
 export function displayActor(actor: string): string {
-  return actor === "system" ? "自動" : actor;
+  if (actor === "integration:own") return "会社専用の処理";
+  if (actor === "system") return "自動";
+  return actor.startsWith("integration:") ? "外部連携" : actor;
 }
 
 /** `No. 12`: the number owners see for an entry (01 §9). */

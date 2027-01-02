@@ -87,7 +87,7 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             },
             options,
           );
-          const first = await loadCashPlan(tx);
+          const first = await loadCashPlan(tx, undefined, undefined, 12, { payrollDetail: true });
           expect(first.lines[0]).toMatchObject({ timing: 3, partnerId: partner.id });
           expect(first.view.movements).toEqual(
             expect.arrayContaining([
@@ -117,13 +117,28 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             },
             options,
           );
-          const updated = await loadCashPlan(tx);
+          const updated = await loadCashPlan(tx, undefined, undefined, 12, { payrollDetail: true });
           const plannedSalary = (plan: typeof first) =>
             plan.view.movements.find(
               ({ key, profitMonth, segmentId }) =>
                 key === "payroll:salary" && profitMonth === "2027-10" && segmentId === segment.id,
             )?.profit;
           expect(plannedSalary(first)).toBeDefined();
+          await tx.employee.update({
+            where: { id: employee.id },
+            data: {
+              payType: "hourly",
+              unitPay: 1200n,
+              dailyWorkMinutes: 480,
+              commuteAllowance: 500n,
+              commuteDaily: true,
+            },
+          });
+          const estimate = await loadCashPlan(tx, undefined, undefined, 12, {
+            payrollDetail: true,
+          });
+          // 300000 円の見込みと 500 円 × 20 日を使う。
+          expect(plannedSalary(estimate)).toBe(plannedSalary(updated));
           expect(plannedSalary(updated)).toBe((plannedSalary(first) ?? 0n) - 20_000n);
           const copied = [[...CASH_PLAN_TRANSFER_COLUMNS], ...cashPlanTransferRows(first)]
             .map((line) => line.join("\t"))
@@ -153,8 +168,11 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
             counterparty: null,
             insured: true,
           } as const;
-          const hireLine = await saveCashPlanLine(tx, null, hire, options);
-          const before = await loadCashPlan(tx, "2026-12-31");
+          const payroll = { ...options, payrollDetail: true };
+          const hireLine = await saveCashPlanLine(tx, null, hire, payroll);
+          const before = await loadCashPlan(tx, "2026-12-31", undefined, 12, {
+            payrollDetail: true,
+          });
           expect(before.view.movements).toContainEqual(
             expect.objectContaining({
               key: `manual:${hireLine}:employer`,
@@ -166,12 +184,12 @@ describe.skipIf(!hasTestDatabase)("cash plan persistence", () => {
           expect(typeof plannedClosing).toBe("bigint");
           vi.setSystemTime(new Date("2026-12-31T14:55:00Z"));
           expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:55:00Z"))).toBe(true);
-          await saveCashPlanLine(tx, hireLine, { ...hire, amount: "300000" }, options);
+          await saveCashPlanLine(tx, hireLine, { ...hire, amount: "300000" }, payroll);
           expect(await captureCashPlanMonthStart(tx, new Date("2026-12-31T14:59:00Z"))).toBe(false);
           const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
           vi.setSystemTime(new Date("2027-02-01T00:00:00Z"));
           await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2027-01-31" }, options);
-          const closed = await loadCashPlan(tx);
+          const closed = await loadCashPlan(tx, undefined, undefined, 12, { payrollDetail: true });
           expect(closed.view.columns[0]).toMatchObject({
             key: "2026-12",
             actual: true,

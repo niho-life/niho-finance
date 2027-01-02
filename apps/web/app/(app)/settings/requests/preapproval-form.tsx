@@ -2,18 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
-import { Checkbox, FormField, Input } from "@/components/ui/form";
+import { FormField, Input } from "@/components/ui/form";
 import { saveRequestSettingsAction } from "./actions";
 
-export function PreapprovalForm({
-  enabled,
-  threshold,
-  canEdit,
-}: {
-  enabled: boolean;
-  threshold: string;
-  canEdit: boolean;
-}) {
+export function PreapprovalForm({ threshold, canEdit }: { threshold: string; canEdit: boolean }) {
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   return (
@@ -21,12 +13,9 @@ export function PreapprovalForm({
       className="grid w-fit gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        const checked = values.has("preapproval");
-        const minimum = values.get("threshold");
+        const minimum = new FormData(event.currentTarget).get("threshold");
         start(async () => {
           const result = await saveRequestSettingsAction(
-            checked,
             typeof minimum === "string" ? minimum : "",
           );
           setMessage(
@@ -40,12 +29,6 @@ export function PreapprovalForm({
         });
       }}
     >
-      <Checkbox
-        name="preapproval"
-        defaultChecked={enabled}
-        disabled={!canEdit || pending}
-        label="事前申請を使う"
-      />
       <FormField
         label="事前申請を求める金額（円）"
         htmlFor="preapproval-threshold"

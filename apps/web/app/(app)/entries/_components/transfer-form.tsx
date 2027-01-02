@@ -17,7 +17,7 @@ import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo, formatYenDisplay, walletLabel } from "@/lib/format";
 import { postSimpleEntryAction } from "../actions";
-import { defaultEntryDate } from "./entry-date";
+import { defaultEntryDateWithReason, entryDateHelp } from "./entry-date";
 import { entryFormKeyDown } from "./entry-keys";
 import { DateField, EntryFormActions, FormAlerts, TagsField } from "./form-kit";
 
@@ -65,8 +65,9 @@ export function TransferForm({
   const router = useRouter();
   const toast = useToast();
   const wallets = options.wallets.filter((wallet) => wallet.isActive);
+  const initialDate = defaultEntryDateWithReason(today, options.fiscalYears);
   const [draft, setDraft] = useState<Draft>(() => ({
-    entryDate: initial?.entryDate ?? defaultEntryDate(today, options.fiscalYears),
+    entryDate: initial?.entryDate ?? initialDate.date,
     description: initial?.description ?? "振替",
     fromWalletId: initial?.fromWalletId ?? wallets[0]?.id ?? "",
     toWalletId: initial?.toWalletId ?? wallets[1]?.id ?? "",
@@ -160,6 +161,11 @@ export function TransferForm({
           }}
           fiscalYears={options.fiscalYears}
           error={fieldError("entryDate")}
+          help={
+            !dateChanged && !initial?.entryDate
+              ? entryDateHelp(initialDate, draft.entryDate)
+              : undefined
+          }
           periodHint={dateChanged}
         />
         <FormField

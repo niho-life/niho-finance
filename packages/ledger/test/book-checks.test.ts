@@ -176,3 +176,76 @@ it("adds four checks using closing balances, the transaction date and the previo
   ).toBe(false);
   expect(findBookChecks([], from, to, { year, previous, today: "2030-05-31" })).toEqual([]);
 });
+
+it("lists 8% while food is at 1%, and 1% afterwards", () => {
+  const food = (id: string, date: BookCheckLine["date"], overrides: Partial<BookCheckLine> = {}) =>
+    line(id, { date, tax: "purchase_8r", defaultTax: "purchase_8r", amount: 1_080n, ...overrides });
+  const one = { tax: "purchase_1r", defaultTax: "purchase_1r" };
+  const sales = { tax: "sales_8r", defaultTax: "sales_8r", accountCode: "4010" };
+  const found = (
+    lines: BookCheckLine[],
+    start: BookCheckLine["date"],
+    end: BookCheckLine["date"],
+  ) =>
+    findBookChecks(lines, start, end)
+      .filter((item) => item.kind === "foodTax")
+      .map((item) => [item.key, item.amount]);
+
+  expect(
+    found(
+      [
+        food("before", "2027-03-31"),
+        food("purchase", "2027-04-01"),
+        food("second-line", "2027-04-01", { entryId: "purchase", amount: 540n }),
+        food("sale", "2027-04-02", { ...sales, side: "credit" }),
+        food("books", "2027-04-03", { tax: "purchase_8r_books_small" }),
+        food("one", "2027-04-02", one),
+        food("newspaper", "2027-04-02", { accountCode: "5420" }),
+        food("reversal", "2027-04-02", { kind: "reversal", inForce: false }),
+        food("voided", "2027-04-02", { inForce: false }),
+        food("sale-return", "2027-04-02", { ...sales, side: "debit" }),
+        food("purchase-return", "2027-04-02", { side: "credit" }),
+        food("corrected", "2027-04-02", { replacesDate: "2027-03-20" }),
+        food("corrected-later", "2027-04-04", { replacesDate: "2027-04-02" }),
+      ],
+      "2027-03-01",
+      "2027-04-30",
+    ),
+  ).toEqual([
+    ["corrected-later", 1_080n],
+    ["books", 1_080n],
+    ["sale", 1_080n],
+    ["purchase", 1_620n],
+  ]);
+
+  expect(
+    found(
+      [
+        food("last-day", "2029-03-31", one),
+        food("one", "2029-04-01", one),
+        food("eight", "2029-04-01"),
+        food("return", "2029-04-02", { ...one, side: "credit" }),
+        food("corrected", "2029-04-02", { ...one, replacesDate: "2029-03-31" }),
+        food("reversal", "2029-04-02", { ...one, kind: "reversal", inForce: false }),
+      ],
+      "2029-03-01",
+      "2029-04-30",
+    ),
+  ).toEqual([["one", 1_080n]]);
+});
+
+it("checks the registration of a 1% purchase too", () => {
+  const findings = findBookChecks(
+    [
+      line("food", {
+        date: "2027-04-01",
+        amount: 1_010n,
+        tax: "purchase_1r",
+        registration: "not_registered",
+      }),
+    ],
+    "2027-04-01",
+    "2027-04-30",
+  );
+  expect(findings).toMatchObject([{ kind: "registrationTax", entryId: "food" }]);
+});

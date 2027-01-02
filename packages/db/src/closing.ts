@@ -33,20 +33,18 @@ import type { FiscalYear } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
+import { loadExpenseSchedules } from "./expense-schedules";
 import {
   JournalEntryNotFoundError,
   postJournalEntryInTransaction,
   voidJournalEntryInTransaction,
   type ActorOptions,
+  type VoidJournalEntryOptions,
   type VoidJournalEntryResult,
 } from "./journal";
-import { toFiscalYearContext } from "./queries";
-import {
-  closeFiscalYearSchema,
-  yearEndTransitionSchema,
-  type CloseFiscalYearInput,
-  type YearEndTransitionInput,
-} from "./schemas";
+import { toFiscalYearContext } from "./fiscal-year-read";
+import { closeFiscalYearSchema, type CloseFiscalYearInput } from "./schemas/entries";
+import { yearEndTransitionSchema, type YearEndTransitionInput } from "./schemas/closing";
 import { runInTransaction, type Tx } from "./transaction";
 
 type ClosePeriod = Pick<FiscalYearContext, "startDate" | "endDate" | "lockedThrough">;
@@ -87,9 +85,9 @@ export function listCloseOptions(period: ClosePeriod, today: CalendarDate): Cale
 }
 
 export type MonthlyCloseAvailability =
-  | { state: "available"; fiscalYearId: string; no: number; target: CalendarDate }
-  | { state: "closed"; no: number; target: CalendarDate }
-  | { state: "unavailable"; reason: string };
+  | { state: "available"; fiscalYearId: string; no: number; target: CalendarDate; ended: boolean }
+  | { state: "closed"; no: number; target: CalendarDate; ended: boolean; canReopen: boolean }
+  | { state: "unavailable"; reason: string; ended: boolean };
 
 /** The close control on monthly review only targets the selected month's last day. */
 export async function getMonthlyCloseAvailability(
@@ -99,12 +97,13 @@ export async function getMonthlyCloseAvailability(
 ): Promise<MonthlyCloseAvailability> {
   const first = `${month}-01`;
   if (!/^\d{4}-\d{2}$/u.test(month) || !isCalendarDate(first)) {
-    return { state: "unavailable", reason: "対象月を確認してください" };
+    return { state: "unavailable", ended: false, reason: "対象月を確認してください" };
   }
   const target = lastDayOfMonth(dateParts(first).year, dateParts(first).month);
+  const ended = target < today;
   const todayParts = dateParts(today);
   if (target > lastDayOfMonth(todayParts.year, todayParts.month)) {
-    return { state: "unavailable", reason: "未来の月は締められません" };
+    return { state: "unavailable", ended, reason: "未来の月は締められません" };
   }
   const row = await db.fiscalYear.findFirst({
     where: { startDate: { lte: toDbDate(target) }, endDate: { gte: toDbDate(first) } },
@@ -118,24 +117,29 @@ export async function getMonthlyCloseAvailability(
       status: true,
     },
   });
-  if (!row) return { state: "unavailable", reason: "対象月を含む会計期間がありません" };
+  if (!row) return { state: "unavailable", ended, reason: "対象月を含む会計期間がありません" };
   if (target > fromDbDate(row.endDate)) {
-    return { state: "unavailable", reason: "対象月の月末日が会計期間に含まれていません" };
+    return { state: "unavailable", ended, reason: "対象月の月末日が会計期間に含まれていません" };
   }
   const lockedThrough = fromDbDateOrNull(row.lockedThrough);
   if (row.status === "closed" || (lockedThrough !== null && target <= lockedThrough)) {
-    return { state: "closed", no: row.no, target };
+    return { state: "closed", no: row.no, ended, target, canReopen: row.status === "open" };
   }
   if (row.status === "closing") {
-    return { state: "unavailable", reason: `第 ${row.no} 期は決算整理中のため締められません` };
+    return {
+      state: "unavailable",
+      ended,
+      reason: `第 ${row.no} 期は決算整理中のため締められません`,
+    };
   }
-  return { state: "available", fiscalYearId: row.id, no: row.no, target };
+  return { state: "available", fiscalYearId: row.id, no: row.no, ended, target };
 }
 
 export interface MonthlyClosePreview {
   fiscalYearId: string;
   no: number;
   target: CalendarDate;
+  ended: boolean;
   range: CloseRange;
   count: number;
   waitingExpenses: number;
@@ -165,6 +169,7 @@ export async function previewMonthlyClose(
     fiscalYearId: availability.fiscalYearId,
     no: availability.no,
     target: availability.target,
+    ended: availability.ended,
     range,
     count: preview.count,
     waitingExpenses,
@@ -730,6 +735,9 @@ export async function closeYear(
       );
     }
 
+    const prepaid = await loadExpenseSchedules(tx, fromDbDate(year.endDate));
+    if (prepaid?.move || prepaid?.proposals.length)
+      throw new SettingsError("前払費用の計上と振替を先に登録してください");
     const rows = await profitAndLossRows(tx, year.id);
     const inactive = rows.find((row) => row.net !== 0n && !row.isActive);
     if (inactive) {
@@ -852,7 +860,7 @@ export async function reopenYear(
 export async function voidEntryInYearEnd(
   tx: Tx,
   entryId: string,
-  options: { reason: string; actor: string },
+  options: Pick<VoidJournalEntryOptions, "reason" | "actor" | "monthlyAdjustment">,
 ): Promise<VoidJournalEntryResult> {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "journal_entry" WHERE "id" = ${entryId} FOR UPDATE`;
@@ -880,11 +888,7 @@ export async function voidEntryInYearEnd(
     ]);
   }
   await tx.fiscalYear.update({ where: { id: year.id }, data: { status: "open" } });
-  const result = await voidJournalEntryInTransaction(tx, entryId, {
-    reason: options.reason,
-    actor: options.actor,
-    date,
-  });
+  const result = await voidJournalEntryInTransaction(tx, entryId, { ...options, date });
   await tx.fiscalYear.update({ where: { id: year.id }, data: { status: year.status } });
   return result;
 }

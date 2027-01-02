@@ -1,39 +1,38 @@
-import { PRORATION_MODES, type ProrationMode } from "@niho-finance/payroll";
+import { getPayrollSettings } from "./payroll-settings-read";
+import type { PayrollSettingsValues } from "./payroll-settings-read";
+import {
+  EMPLOYMENT_INSURANCE_BUSINESSES,
+  KENPO_BRANCHES,
+  INSURANCE_SETTINGS_REQUIRED,
+  MINUTES_PER_MONTH,
+  type InsuranceSettings,
+  PRORATION_MODES,
+} from "@niho-finance/payroll";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
-import { idField, nonNegativeYen, requiredText } from "./schemas";
+import { idField, nonNegativeYen, requiredText } from "./schema-fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
-interface PayrollSettingsValues {
-  proration: ProrationMode;
-  weekdays: number[];
-  retiredPaperOnly: boolean;
-  residentTaxSpecialDue: boolean | null;
-  withholdingSpecialDue: boolean | null;
+export function requireInsuranceSettings(settings: PayrollSettingsValues): InsuranceSettings {
+  const { kenpoPrefecture, employmentInsuranceBusiness } = settings;
+  if (!kenpoPrefecture || !employmentInsuranceBusiness)
+    throw new SettingsError(INSURANCE_SETTINGS_REQUIRED);
+  return { kenpoPrefecture, employmentInsuranceBusiness };
 }
 
-const INITIAL_SETTINGS: PayrollSettingsValues = {
-  proration: "calendar",
-  weekdays: [1, 2, 3, 4, 5],
-  retiredPaperOnly: false,
-  residentTaxSpecialDue: null,
-  withholdingSpecialDue: null,
-};
-
-export async function getPayrollSettings(db: Db): Promise<PayrollSettingsValues> {
-  const row = await db.payrollSettings.findUnique({ where: { id: 1 } });
-  return row
-    ? {
-        proration: row.proration,
-        weekdays: row.weekdays,
-        retiredPaperOnly: row.retiredPaperOnly,
-        residentTaxSpecialDue: row.residentTaxSpecialDue,
-        withholdingSpecialDue: row.withholdingSpecialDue,
-      }
-    : INITIAL_SETTINGS;
+export function checkPreviewInsurance(
+  tables: { kenpo?: { prefecture: string }; employment?: { businessType: string } } | undefined,
+  insurance: InsuranceSettings,
+) {
+  if (
+    (tables?.kenpo && tables.kenpo.prefecture !== insurance.kenpoPrefecture) ||
+    (tables?.employment && tables.employment.businessType !== insurance.employmentInsuranceBusiness)
+  ) {
+    throw new SettingsError("保険料率の設定が変わりました。もう一度計算してから確定してください");
+  }
 }
 
 export async function listPayrollAllowances(db: Db, includeInactive = false) {
@@ -45,6 +44,15 @@ export async function listPayrollAllowances(db: Db, includeInactive = false) {
 }
 
 const settingsSchema = z.object({
+  averageWorkMinutes: z.number().int().min(1).max(MINUTES_PER_MONTH).nullish(),
+  kenpoPrefecture: z
+    .string()
+    .refine(
+      (code) => KENPO_BRANCHES.some((branch) => branch.prefecture === code),
+      "健康保険の支部を選んでください",
+    )
+    .nullish(),
+  employmentInsuranceBusiness: z.enum(EMPLOYMENT_INSURANCE_BUSINESSES).nullish(),
   proration: z.enum(PRORATION_MODES),
   retiredPaperOnly: z.boolean().optional(),
   residentTaxSpecialDue: z.boolean().optional(),
@@ -58,18 +66,20 @@ export async function savePayrollSettings(db: Db, input: unknown, { actor }: Act
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const before = await getPayrollSettings(tx);
-    await tx.payrollSettings.upsert({
+    const saved = await tx.payrollSettings.upsert({
       where: { id: 1 },
       create: { id: 1, ...data },
       update: data,
     });
+    const { attendanceMapping, ...audited } = saved;
+    void attendanceMapping;
     await appendAuditLog(tx, {
       actor,
       action: "payroll_settings.update",
       entity: "payroll_settings",
       entityId: "1",
       before,
-      after: data,
+      after: audited,
     });
   });
 }
@@ -121,7 +131,10 @@ export async function savePayrollAllowance(db: Db, input: unknown, { actor }: Ac
         : await tx.allowance.create({ data: { id: newId(), ...data } });
       if (employeeAllowances.length > 0) {
         const employees = await tx.employee.count({
-          where: { id: { in: employeeAllowances.map((row) => row.employeeId) } },
+          where: {
+            payrollReady: true,
+            id: { in: employeeAllowances.map((row) => row.employeeId) },
+          },
         });
         if (employees !== employeeAllowances.length)
           throw new SettingsError("従業員が見つかりません");

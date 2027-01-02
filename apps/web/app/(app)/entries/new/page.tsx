@@ -1,14 +1,20 @@
+import { documentDeal } from "@/lib/document-deals";
+import { payrollVisibility } from "@/lib/authz";
 import {
   getDocumentDetail,
   getJournalEntryDetail,
   buildReadingProposal,
+  loadCardReceiptDefaults,
   expenseEvidenceDetails,
   getExpenseWaitDraft,
+  isInventoryEntry,
+  isMonthlyAdjustmentEntry,
   loadExpenseFormOptions,
   loadExpenseAssetLimits,
   expenseEvidenceProblem,
   listRecordableEvidenceIds,
   listRecurringEntryTemplates,
+  listEntryTemplates,
   loadEntryCandidates,
   loadLastEvidencePayment,
   loadEntryFormOptions,
@@ -27,7 +33,7 @@ import {
 import type { Metadata } from "next";
 import Form from "next/form";
 import { cache } from "react";
-import { BOOKS } from "@/components/app-shell/nav-items";
+import { BOOKS } from "@/features/books-nav";
 import { RECORD_TYPES, recordType } from "@/components/app-shell/record-items";
 import { notFound, redirect } from "next/navigation";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
@@ -38,15 +44,19 @@ import { db } from "@/lib/data";
 import { currentUser } from "@/lib/authz";
 import { actor } from "@/lib/actor";
 import { isReadingPending } from "@/lib/documents/reading-summary";
+import { evidenceFoodRate } from "@/lib/evidence-tax";
 import { nextRecordHref, parseRecordQueue, recordDocumentHref } from "@/lib/record-queue";
 import { EntryTypeSwitch } from "../_components/entry-type-switch";
 import { ExpenseRecordFlow } from "../_components/expense-record-flow";
 import { SimpleEntryForm, type SimpleEntryInitial } from "../_components/simple-entry-form";
 import { TransferForm, type TransferInitial } from "../_components/transfer-form";
 import { canCopyEntry } from "../_components/record-copy";
-import { voucherDraft } from "../_components/voucher-draft";
+import { templateVoucherDraft, voucherDraft } from "../_components/voucher-draft";
 import { VoucherForm } from "../_components/voucher-form";
 
+const loadSaved = cache(async () =>
+  (await listEntryTemplates(await db())).filter((item) => item.body),
+);
 const loadTemplates = cache(async () => listRecurringEntryTemplates(await db()));
 
 async function recordTemplate(value: string | string[] | undefined) {
@@ -59,6 +69,7 @@ export async function generateMetadata({
 }: PageProps<"/entries/new">): Promise<Metadata> {
   const { template, type, copy } = await searchParams;
   if (copy !== undefined) return { title: "コピーして記録" };
+  if (queryText(template, 80)?.startsWith("entry:")) return { title: RECORD_TYPES.voucher.title };
   const selected = await recordTemplate(template);
   return { title: RECORD_TYPES[selected?.type ?? recordType(type)].title };
 }
@@ -70,32 +81,50 @@ function queryText(value: string | string[] | undefined, max: number): string | 
 }
 
 /**
- * 「テンプレートから」 (21-cashflow §10.7): the active recurring items whose entry can be built, by
- * name. A GET form: without JS the select and 「開く」 open `/record?template=<id>`.
+ * The prefix keeps saved vouchers distinct from existing recurring links.
  */
 function TemplatePicker({
   templates,
+  saved,
   current,
   context,
 }: {
   context: URLSearchParams;
   templates: readonly RecurringEntryTemplate[];
+  saved: readonly { id: string; name: string }[];
   current: string | null;
 }) {
   return (
-    <Form action="/record" className="flex items-center gap-2">
+    <Form action="/record" className="flex min-w-0 max-w-full items-center gap-2">
       {[...context].map(([key, value]) => (
         <input key={key} type="hidden" name={key} value={value} />
       ))}
       <label className="min-w-0">
         <span className="sr-only">テンプレートから</span>
-        <AutoSubmitSelect name="template" defaultValue={current ?? ""} className="min-w-44">
+        <AutoSubmitSelect
+          name="template"
+          defaultValue={current ?? ""}
+          className="max-w-full sm:w-52"
+        >
           <option value="">テンプレートから</option>
-          {templates.map((template) => (
-            <option key={template.recurringItemId} value={template.recurringItemId}>
-              {template.name}
-            </option>
-          ))}
+          {saved.length > 0 && (
+            <optgroup label="取引テンプレート">
+              {saved.map((item) => (
+                <option key={item.id} value={`entry:${item.id}`}>
+                  {item.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {templates.length > 0 && (
+            <optgroup label="定期取引">
+              {templates.map((template) => (
+                <option key={template.recurringItemId} value={template.recurringItemId}>
+                  {template.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </AutoSubmitSelect>
       </label>
       <Button type="submit" size="sm">
@@ -113,7 +142,9 @@ function simpleInitialOf(template: FlowTemplate): SimpleEntryInitial {
   return {
     counterpart: `wallet:${template.walletId}`,
     accountId: template.accountId,
-    ...(template.taxCategoryCode ? { taxCategoryCode: template.taxCategoryCode } : {}),
+    ...(template.taxCategoryCode
+      ? { taxCategoryCode: template.taxCategoryCode, taxByDefault: true }
+      : {}),
     ...(template.segmentId ? { segmentId: template.segmentId } : {}),
     ...(template.partnerId ? { partnerId: template.partnerId } : {}),
     amount: formatYenInput(template.amount),
@@ -151,6 +182,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     copy: copyParam,
     actionReturn: actionReturnParam,
     from,
+    timing,
     queue: queueParam,
   } = await searchParams;
   const origin = actionReturn(actionReturnParam);
@@ -177,8 +209,14 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   if (copyParam !== undefined) {
     const id = queryText(copyParam, 64);
     if (!id) notFound();
-    const source = await getJournalEntryDetail(prisma, id);
-    if (!source || !canCopyEntry(source.kind)) notFound();
+    const source = await getJournalEntryDetail(prisma, id, await payrollVisibility());
+    if (
+      !source ||
+      !canCopyEntry(source.kind) ||
+      isInventoryEntry(source) ||
+      isMonthlyAdjustmentEntry(source)
+    )
+      notFound();
     const today = todayInJapan();
     const preview = await previewVoucherCopyTax(
       prisma,
@@ -206,6 +244,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           back={{ href: `/entries/${source.id}`, label: "コピー元の取引" }}
         />
         <VoucherForm
+          deal={await documentDeal(prisma, {})}
           key={source.id}
           options={options}
           today={today}
@@ -219,8 +258,15 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       </>
     );
   }
-  const [templates, template] = await Promise.all([loadTemplates(), recordTemplate(templateParam)]);
-  const entryType = template?.type ?? recordType(type);
+  const [templates, template, saved] = await Promise.all([
+    loadTemplates(),
+    recordTemplate(templateParam),
+    loadSaved(),
+  ]);
+  const selectedId = queryText(templateParam, 80);
+  const savedTemplate = saved.find((item) => `entry:${item.id}` === selectedId);
+  if (selectedId?.startsWith("entry:") && !savedTemplate?.body) notFound();
+  const entryType = savedTemplate ? "voucher" : (template?.type ?? recordType(type));
   const [expenseOptions, assetLimits] =
     entryType === "expense"
       ? await Promise.all([loadExpenseFormOptions(prisma), loadExpenseAssetLimits(prisma)])
@@ -259,7 +305,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       category.code === taxCategoryCode &&
       (category.direction === "purchase" || category.direction === "none"),
   );
-  if (suggestedTaxCategory) initial.taxCategoryCode = suggestedTaxCategory.code;
+  if (suggestedTaxCategory) {
+    initial.taxCategoryCode = suggestedTaxCategory.code;
+    initial.taxByDefault = false;
+  }
   const registered = queryText(registeredParam, 1);
   if (registered === "1") initial.registrationNumberPresent = true;
   if (registered === "0") initial.registrationNumberPresent = false;
@@ -287,11 +336,13 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     initial.counterpart = `wallet:${waitDraft.walletId}`;
     initial.accountId = waitDraft.form.accountId;
     initial.taxCategoryCode = waitDraft.form.taxCategoryCode;
+    initial.taxByDefault = false;
     initial.segmentId = waitDraft.form.segmentId;
     initial.partnerId = waitDraft.form.partnerId;
     initial.partnerNameCandidate = waitDraft.partnerName ?? undefined;
     initial.memoTagIds = waitDraft.form.memoTagIds;
     initial.detailLines = waitDraft.form.detailLines;
+    initial.schedule = waitDraft.form.schedule;
     initial.documentId = waitDraft.documentId ?? undefined;
     initial.documentName = waitDraft.documentName ?? undefined;
   }
@@ -319,7 +370,10 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
   const readingPending = sourceId && simple ? await isReadingPending(prisma, sourceId) : false;
   const source = sourceId && simple ? await getDocumentDetail(prisma, sourceId) : null;
   const sourceProposal = source ? await buildReadingProposal(prisma, source.id) : null;
-  const sourceDraft = source ? expenseEvidenceDetails(source, sourceProposal) : null;
+  const card = source
+    ? (await loadCardReceiptDefaults(prisma, [source.id])).get(source.id)
+    : undefined;
+  const sourceDraft = source ? expenseEvidenceDetails(source, sourceProposal, card) : null;
   const queue =
     queueValue !== undefined && entryType === "expense" && !waitDraft && documentId
       ? await listRecordableEvidenceIds(prisma, parseRecordQueue(queueValue, documentId))
@@ -362,7 +416,9 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
     }
     if (!initial.taxCategoryCode && draft.taxCategoryCode)
       initial.taxCategoryCode = draft.taxCategoryCode;
-    if (draft.suggestedAccountId) initial.suggestedAccountId = draft.suggestedAccountId;
+    initial.evidenceFoodRate = evidenceFoodRate(draft.taxCategoryCode);
+    if (card && !waitDraft) initial.accountId = card.accountId ?? "";
+    else if (draft.suggestedAccountId) initial.suggestedAccountId = draft.suggestedAccountId;
   }
   const sourceEvidence =
     source && linkDocument && sourceDraft
@@ -379,10 +435,12 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           registrationNumberPresent: sourceDraft.registrationNumberPresent,
           taxCategoryCode: sourceDraft.taxCategoryCode ?? null,
           readingIssues: sourceProposal?.issues.map((issue) => issue.message) ?? [],
-          foreignAmount: sourceProposal?.foreignAmount ?? null,
-          suggestedAccountId: sourceDraft.suggestedAccountId ?? null,
+          foreignAmount: card ? null : (sourceProposal?.foreignAmount ?? null),
+          suggestedAccountId: card ? null : (sourceDraft.suggestedAccountId ?? null),
           staged: source.staged,
-          readingPending,
+          readingPending: !card && readingPending,
+          cardReceipt: !!card,
+          cardWalletId: card?.walletId,
         }
       : undefined;
   // From a document, the way the person paid the last one is chosen (05 §5).
@@ -412,10 +470,11 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           current={entryType}
           context={recordContext.toString()}
           aside={
-            templates.length > 0 ? (
+            templates.length > 0 || saved.length > 0 ? (
               <TemplatePicker
                 templates={templates}
-                current={template?.recurringItemId ?? null}
+                saved={saved}
+                current={savedTemplate ? selectedId : (template?.recurringItemId ?? null)}
                 context={recordContext}
               />
             ) : undefined
@@ -432,7 +491,15 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
       ) : null}
       {entryType === "voucher" ? (
         <VoucherForm
-          key={dateParam ?? "voucher"}
+          deal={await documentDeal(prisma, {})}
+          key={savedTemplate ? selectedId : (dateParam ?? "voucher")}
+          {...(savedTemplate?.body
+            ? {
+                initial: templateVoucherDraft(savedTemplate.body, options, today),
+                template: { id: savedTemplate.id, body: savedTemplate.body },
+                focusAmount: true,
+              }
+            : {})}
           options={options}
           candidates={candidates}
           today={today}
@@ -449,6 +516,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
         />
       ) : entryType === "expense" && expenseOptions ? (
         <ExpenseRecordFlow
+          deal={await documentDeal(prisma, {})}
           key={waitDraft?.id ?? initial.documentId ?? "new-expense"}
           options={expenseOptions}
           assetLimits={assetLimits}
@@ -465,14 +533,21 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           initialPayment={
             payment === "company" || payment === "cash" || payment === "owner"
               ? payment
-              : (lastPayment?.kind ?? null)
+              : card
+                ? "company"
+                : (lastPayment?.kind ?? null)
           }
           initialCompanyWalletId={
-            lastPayment?.kind === "company" ? lastPayment.walletId : undefined
+            card
+              ? (card.walletId ?? "")
+              : lastPayment?.kind === "company"
+                ? lastPayment.walletId
+                : undefined
           }
         />
       ) : (
         <SimpleEntryForm
+          deal={await documentDeal(prisma, {})}
           key={[
             entryType,
             template?.recurringItemId,
@@ -494,6 +569,7 @@ export default async function NewEntryPage({ searchParams }: PageProps<"/entries
           initial={initial}
           linkDocument={linkDocument}
           completedHref={origin?.completed}
+          initialTiming={timing === "later" ? "later" : "settled"}
         />
       )}
     </>

@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import {
   loadRecurringInvoiceFormOptions,
   RECURRING_DUE_DAYS,
@@ -9,6 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { salesHref } from "@/lib/sales-query";
 import { documentName, listContext, listHref } from "../../_components/list-query";
+import { invoiceSenderReady } from "@/lib/mail";
 import { RecurringInvoiceForm } from "../_components/recurring-invoice-form";
 
 export const metadata: Metadata = { title: "定期請求の追加" };
@@ -37,6 +39,7 @@ export default async function NewRecurringInvoicePage({
     : form.source
       ? `${documentName(form.source)} を雛形にします。件名や品名に {対象月} を入れると、月ごとに置き換えます`
       : null;
+  const deal = await documentDeal(prisma, form.source ? { copy: form.source.id } : {});
   return (
     <>
       <PageHeader
@@ -49,7 +52,12 @@ export default async function NewRecurringInvoicePage({
       />
       <RecurringInvoiceForm
         mode={{ kind: "new" }}
+        // 定期請求に付けられる案件は 1 つ。分かれた請求書から作るときは選んでもらう。
+        deal={deal && { ...deal, split: null }}
+        copiedFrom={form.source?.id}
         options={form.options}
+        senderReady={invoiceSenderReady()}
+        approvalRequired={form.approvalRequired}
         showSegments={showSegments}
         initial={form.values}
         today={today}

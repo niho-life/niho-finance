@@ -1,3 +1,18 @@
+export { expenseReportHistory } from "./expense-report-history";
+export { postStatementWithDocument } from "./statement-evidence";
+export { countPendingWalletTransactions } from "./statement-pending";
+export {
+  StatementError,
+  type StatementErrorCode,
+  EXPENSE_WAIT_MATCH_DAYS,
+  type StatementWriteOptions,
+  type ReopenResult,
+  reopenWalletTransaction,
+  settleWalletTransactionWithEntry,
+} from "./statement-settlement";
+export type { InvoiceStatusFilter } from "./invoice-types";
+export type { ActorOptions, ExpenseReportActor } from "./actor-types";
+export type { SalesQueue } from "./invoice-types";
 export {
   documentPresetTypes,
   listDocumentPresets,
@@ -28,19 +43,17 @@ export {
   BACKUP_SNAPSHOT_FORMAT,
   BACKUP_SNAPSHOT_VERSION,
   BACKUP_TABLES,
-  exportBackup,
   exportBackupSnapshot,
   latestAppliedMigration,
   restoreBackupSnapshot,
-  trialBalancesForBackup,
-  type BackupExport,
   type BackupJson,
   type BackupRow,
   type BackupSnapshot,
   type BackupTrialBalance,
   type RestoreBackupResult,
 } from "./backup";
-export { bootstrapStandardData, hasStandardData, type BootstrapResult } from "./bootstrap";
+export { bootstrapStandardData, type BootstrapResult } from "./bootstrap";
+export { hasStandardData } from "./standard-data";
 export {
   buildCalendarItems,
   CALENDAR_RULES,
@@ -64,6 +77,7 @@ export {
   type CalendarRuleInput,
   type SyncCalendarItemsResult,
 } from "./calendar";
+export { createSignInSession, signInEmail, endSignInSession } from "./sign-in-sessions";
 export { createPrismaClient, getPrismaClient, type CreatePrismaClientOptions } from "./client";
 export { claimScheduledJobSlot } from "./scheduled-job-slots";
 export {
@@ -108,7 +122,6 @@ export {
   checkRecordedEvidence,
   discardStagedDocument,
   getStagedFile,
-  isDocumentDiscarded,
   isStagedUpload,
   keepStagedDocument,
   listStagedFiles,
@@ -120,6 +133,7 @@ export {
   type RecordedEvidenceCheck,
   type StagedFile,
 } from "./document-staging";
+export type { TimestampSettings } from "./timestamp-settings";
 export {
   canRequestAgain,
   claimTimestampRequest,
@@ -140,7 +154,6 @@ export {
   type TimestampClaim,
   type TimestampFile,
   type TimestampResult,
-  type TimestampSettings,
   type TimestampState,
 } from "./document-timestamps";
 export {
@@ -163,6 +176,7 @@ export {
   linkDocument,
   listDocumentLinks,
   loadDocumentIndex,
+  lockDocument,
   loadSelectedDocumentsForArchive,
   loadDocumentIdsForArchive,
   countDocumentFacets,
@@ -202,7 +216,10 @@ export {
   type BulkCorrectionPreview,
   ENTRY_PAGE_SIZE,
   getJournalEntryDetail,
+  isInventoryEntry,
+  isMonthlyAdjustmentEntry,
   listJournalEntries,
+  listJournalEntriesAfter,
   loadEntryCandidates,
   loadEntryFormOptions,
   loadEntryHistory,
@@ -226,6 +243,9 @@ export {
   type JournalEntryListRow,
   type JournalEntryPage,
 } from "./entries";
+export { lockFiscalYearOn } from "./entries";
+export { ensureFiscalYears, updateExternalTax } from "./settings";
+export { deadlinePath } from "./calendar-visibility";
 export {
   assertNihoFinanceDatabase,
   describeDatabaseUrl,
@@ -235,7 +255,7 @@ export {
   requireDatabaseUrl,
   type DatabaseLocation,
 } from "./env";
-export { isUniqueViolation, SettingsError } from "./errors";
+export { isUniqueViolation, SettingsError, RevisionConflict } from "./errors";
 export {
   cancelExpensePayment,
   EXPENSE_CLAIM_STATUS_LABELS,
@@ -276,7 +296,6 @@ export {
   loadExpenseWaitCandidates,
   registerExpenseWaitFromStatement,
   recordExpenseWait,
-  submitExpenseClaimForWait,
   saveExpenseWait,
   undoExpenseWaitMatch,
   type ExpenseWaitCandidate,
@@ -287,6 +306,7 @@ export {
 export {
   ACQUISITION_CANDIDATE_LIMIT,
   disposeFixedAsset,
+  loadAssetReconciliation,
   FIXED_ASSET_STATUS_LABELS,
   getFixedAssetDetail,
   listAcquisitionCandidates,
@@ -317,7 +337,11 @@ export {
   type DepreciableAssetsReturnDeadline,
 } from "./fixed-assets";
 export { ASSET_EXPENSE_KEEP_ACTION, postExpenseWithAssetDecision } from "./fixed-asset-expenses";
-export { type ExpenseAssetDecision } from "./schemas";
+export {
+  fixedAssetImportHeader,
+  previewFixedAssetImport,
+  importFixedAssets,
+} from "./fixed-asset-import";
 export { saveElectronicBooksNotice } from "./electronic-books-notice";
 export { newId } from "./ids";
 export { setNihoAppBankMatch, type NihoAppBankCandidate } from "./niho-app-bank-matches";
@@ -331,12 +355,17 @@ export {
   createQuoteRevisionDraft,
   discardInvoiceDraft,
   getInvoiceDetail,
+  lastPartnerMail,
   getInvoiceSettings,
+  loadBillingSettings,
+  updateBillingSettings,
+  type BillingSettings,
   INVOICE_LIST_LIMIT,
   INVOICE_PAGE_SIZE,
-  invoiceAuditName,
   issueInvoice,
   listInvoices,
+  listInvoiceDocumentsAfter,
+  checkDraftAmounts,
   loadDepositCandidates,
   loadInvoiceDraftInput,
   partialBillingLines,
@@ -348,7 +377,6 @@ export {
   loadInvoicesForDeposit,
   markInvoiceSent,
   recordInvoicePayment,
-  updateInvoiceBuildingName,
   updateInvoiceDraft,
   updateInvoiceSeal,
   updateInvoiceLogo,
@@ -391,6 +419,7 @@ export {
   countPayablesDue,
   getPayableDetail,
   listPayables,
+  payablesForApi,
   listPayablesForCashflow,
   listRecordedPayables,
   loadDocumentPayableStatus,
@@ -400,7 +429,6 @@ export {
   loadPayableHistory,
   loadPaymentCandidates,
   PAYABLE_PAGE_SIZE,
-  payableAuditName,
   payPayable,
   registerPayable,
   updatePartnerPaymentTerms,
@@ -438,10 +466,11 @@ export {
   JournalEntryNotFoundError,
   loadStoredEntry,
   postJournalEntry,
+  postJournalEntriesInTransaction,
   postJournalEntryInTransaction,
   voidJournalEntry,
   voidJournalEntryInTransaction,
-  type ActorOptions,
+  carriedOpeningYear,
   type PostJournalEntryInput,
   type StoredJournalEntry,
   type StoredJournalLine,
@@ -456,24 +485,24 @@ export {
   postOpeningEntries,
   previewOpeningEntries,
   type OpeningContext,
-  type OpeningPreview,
-  type OpeningPreviewEntry,
-  type OpeningPreviewLine,
 } from "./opening";
 export {
   loadAccountRefs,
   loadCashPosition,
-  loadCurrentFiscalYear,
   loadLedgerEntries,
   loadTrialBalance,
-  toFiscalYearContext,
   type CashPosition,
-  type CurrentFiscalYear,
   type WalletBalance,
 } from "./queries";
 export {
+  loadCurrentFiscalYear,
+  toFiscalYearContext,
+  type CurrentFiscalYear,
+} from "./fiscal-year-read";
+export {
   CASHFLOW_PAYMENT_RULE_KEYS,
   countActiveRecurringItems,
+  payrollRecurringCodes,
   createRecurringItem,
   listRecurringItems,
   loadCashflowInputs,
@@ -481,6 +510,7 @@ export {
   type RecurringItemSettings,
 } from "./recurring";
 export {
+  runRecurringInvoiceAutomation,
   countDueRecurringInvoices,
   createRecurringInvoice,
   createRecurringInvoiceDraft,
@@ -525,6 +555,7 @@ export {
   type ReceiptLinkCandidate,
   type ReceiptLinkSource,
   issueReceipt,
+  receiptSaleToReverse,
   voidReceipt,
   type InvoiceReceipts,
   type ReceiptPdfData,
@@ -573,6 +604,7 @@ export {
   getPayrollRun,
   listEmployees,
   listPayrollRuns,
+  toStoredRun,
   listPayrollSchedule,
   loadPayrollDraft,
   loadRuns,
@@ -601,6 +633,7 @@ export {
   type PayrollPaymentPreview,
   type PayrollPaymentResult,
   type PayrollPreview,
+  type PayrollRowIssue,
   type PayrollRunDetail,
   type PayrollRunItemValues,
   type PayrollRunListRow,
@@ -612,13 +645,15 @@ export {
   type PayrollWriteOptions,
   type Payslip,
 } from "./payroll";
+export { getPayrollSettings } from "./payroll-settings-read";
 export {
-  getPayrollSettings,
+  requireInsuranceSettings,
   listPayrollAllowances,
   savePayrollSettings,
   savePayrollAllowance,
 } from "./payroll-settings";
 export { attendanceTemplate, previewAttendance, saveAttendance } from "./attendance";
+export * from "./prior-pay";
 export {
   importResidentTaxNotices,
   loadResidentTaxYear,
@@ -626,7 +661,14 @@ export {
   saveResidentTaxNotice,
   taxYearForDate,
 } from "./resident-tax";
-export { loadPayrollFilings, payrollRevisionCandidates } from "./payroll-filings";
+export * from "./labor-renewal";
+export * from "./labor-renewal-payment";
+export {
+  loadPayrollFilings,
+  payrollRevisionCandidates,
+  saveAssessmentDays,
+  saveRevisionNotice,
+} from "./payroll-filings";
 export {
   finishYearEndReview,
   getOwnYearEndSubmission,
@@ -680,8 +722,10 @@ export {
   getYearEndDeclaration,
   getYearEndRecord,
   listBonusRuns,
+  toStoredBonusRun,
   loadBonusDraft,
   loadAnnualTotals,
+  loadEmployeeAnnualPay,
   loadBonusPayslip,
   loadFeeReports,
   loadStatements,
@@ -721,12 +765,206 @@ export {
   type YearEndSettlementPreview,
   type YearEndTotals,
 } from "./payroll-yearend";
-export * from "./schemas";
+export * from "./schema-fields";
+export * from "./company-schema";
+export * from "./user-schemas";
+export * from "./customer-schemas";
+export * from "./customer-import-read";
+export * from "./customer-import";
+export * from "./customer-export";
+export * from "./customer-merge";
+export * from "./customer-erase";
+export * from "./customer-mail";
+export { customerImportName } from "./audit-labels";
+export {
+  listDealProfit,
+  searchDealTargets,
+  getDealProfit,
+  type DealProfitList,
+  type DealProfitDetail,
+} from "./deal-profit";
+export {
+  estimateHourRate,
+  saveWorkHours,
+  saveWorkCategory,
+  saveDealHoursForm,
+  saveHourRate,
+  previewHourRate,
+  setHoursClosedThrough,
+  listHourTargets,
+  saveDealHours,
+  type WorkHoursInput,
+} from "./hours";
+export {
+  loadHoursCalendar,
+  readWorkHours,
+  hoursReportRange,
+  type HoursReportQuery,
+  loadHoursReport,
+  closingWarnings,
+  loadDealHours,
+  loadHoursSettings,
+  type DealHoursDetail,
+  type HoursReport,
+  type HoursCalendar,
+} from "./hours-query";
+export {
+  saveDealOrder,
+  saveDealItem,
+  saveDealEdit,
+  saveDealPlan,
+  deleteDealRecord,
+} from "./deal-orders";
+export {
+  dealFeeAmount,
+  dealFeeState,
+  parseDealFeeRate,
+  saveDealFee,
+  removeDealFee,
+  saveDealFeeResult,
+  deleteDealFeeResult,
+  confirmDealFeeResult,
+  receiveDealFeeResults,
+  createDealFeeInvoice,
+  getDealFee,
+} from "./deal-fees";
+export {
+  loadDocumentDeal,
+  saveWithDeal,
+  getTargetDeals,
+  linkCustomerPartner,
+} from "./deal-documents";
+export type {
+  DocumentDeal,
+  DocumentDealInput,
+  DealTarget,
+  SaveDealInput,
+  ReadDocumentDeal,
+  SaveWithDeal,
+} from "./document-deal-types";
+export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
+export {
+  listCustomerHandlers,
+  listCustomers,
+  listDeletedCustomers,
+  listDeletedDeals,
+  listDealCustomers,
+  getCustomer,
+  findDuplicateCustomers,
+  updateCustomer,
+  deleteCustomer,
+  restoreCustomer,
+  createCustomerContact,
+  updateCustomerContact,
+  deleteCustomerContact,
+} from "./customers";
+export {
+  createCustomer,
+  saveCustomerRecord,
+  updateCustomerRecord,
+  deleteCustomerRecord,
+  listCustomerHistory,
+  createCustomerTask,
+  updateCustomerTask,
+  completeCustomerTask,
+  reopenCustomerTask,
+  deleteCustomerTask,
+  listCustomerTasks,
+  hasNextCustomerTask,
+} from "./customer-records";
+export {
+  createDeal,
+  updateDeal,
+  changeDealStage,
+  deleteDeal,
+  restoreDeal,
+  listDeals,
+  listDealStages,
+  createDealStage,
+  renameDealStage,
+  reorderDealStages,
+  setDealStageActive,
+} from "./deals";
+export {
+  taxCategoryCodeField,
+  optionalTaxCategoryCodeField,
+  optionalPositiveYen,
+  optionalNonNegativeYen,
+  optionalEnumField,
+} from "./schemas/fields";
+export * from "./schemas/settings";
+export {
+  openingCostLineSchema,
+  type OpeningCostLineInput,
+  openingInputSchema,
+  type OpeningInput,
+  type ParsedOpeningInput,
+  incomeEntrySchema,
+  expenseEntrySchema,
+  transferEntrySchema,
+  simpleEntrySchema,
+  type SimpleEntryFormInput,
+  type ParsedSimpleEntry,
+  VOUCHER_KINDS,
+  CORRECTION_KINDS,
+  voucherLineSchema,
+  type VoucherLineFormInput,
+  voucherEntrySchema,
+  type VoucherEntryFormInput,
+  type ParsedVoucherEntry,
+  copiedVoucherSchema,
+  voidEntrySchema,
+  type VoidEntryInput,
+  correctEntrySchema,
+  type CorrectEntryInput,
+  closeFiscalYearSchema,
+  type CloseFiscalYearInput,
+  ENTRY_STATUS_FILTERS,
+  type EntryStatusFilter,
+  entriesFilterSchema,
+  type EntriesFilter,
+} from "./schemas/entries";
+export * from "./schemas/schedules";
+export * from "./schemas/invoicing";
+export { mailCcField } from "./schemas/mail";
+export * from "./schemas/company";
+export * from "./schemas/payables";
+export * from "./schemas/imports";
+export * from "./schemas/statements";
+export * from "./schemas/documents";
+export * from "./schemas/payroll";
+export * from "./schemas/reading";
+export * from "./schemas/closing";
+export { expenseAssetDecisionSchema, type ExpenseAssetDecision } from "./schemas/assets";
+export * from "./schemas/expenses";
+export * from "./schemas/recurring";
+export * from "./schemas/partners";
+
+export { auditLogFilterSchema, type AuditLogFilter } from "./audit-filter";
+export { localTaxSchema, preBookTaxSchema } from "./company-tax-schemas";
 export * from "./settings";
+export { loadCurrentEtaxEdition } from "./account-etax";
+export { createCompany, updateCompany } from "./company-write";
+export {
+  readLocalTax,
+  readPreBookTax,
+  requireCompanyRow,
+  getCompany,
+  listFiscalYears,
+  type CompanySettings,
+  type FiscalYearSettings,
+} from "./settings-read";
 export * from "./fiscal-year-period";
 export * from "./partner-directory";
+export {
+  addPartnerPayerName,
+  removePartnerPayerName,
+  normalizePayerName,
+} from "./partner-payer-names";
 export * from "./partner-csv";
 export * from "./monthly-review";
+export * from "./monthly-adjustments";
+export * from "./expense-schedules";
 export {
   getSetupProgress,
   SETUP_STEPS,
@@ -744,9 +982,12 @@ export {
   isFirstMonthStepKey,
   loadFirstMonthFacts,
   loadFirstMonthGuide,
+  loadHandover,
   readSetupGuideState,
   showFirstMonthGuide,
+  skipHandoverStep,
   uncheckFirstMonthStep,
+  unskipHandoverStep,
   type FirstMonthCheck,
   type FirstMonthDeadline,
   type FirstMonthFacts,
@@ -756,15 +997,28 @@ export {
   type SetupGuideState,
 } from "./first-month";
 export {
+  buildHandover,
+  HANDOVER_STEP_KEYS,
+  loadHandoverFacts,
+  type Handover,
+  type HandoverFacts,
+  type HandoverStatus,
+  type HandoverStep,
+  type HandoverStepKey,
+} from "./handover";
+export {
   findClosingYear,
   loadCorporateTaxEstimate,
   loadYearEndBalances,
   loadYearEndChecklist,
   listWalletBalanceRows,
   postAccrual,
+  postInventory,
+  voidZeroInventory,
   postConsumptionTaxSettlement,
   postCorporateTax,
   postDeferredAmortization,
+  registerCarriedDeferredAsset,
   postDepreciation,
   setYearEndCheck,
   voidYearEndEntry,
@@ -787,12 +1041,11 @@ export {
   type YearEndDepreciationRow,
   type YearEndPurpose,
   type YearEndStep,
-  type YearEndStepKey,
   type YearEndStepState,
   type YearEndWalletRow,
   type YearEndYearRef,
 } from "./year-end";
-export { runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
+export { lockSettings, runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
 export {
   countUsers,
   createUser,
@@ -803,6 +1056,15 @@ export {
   OWNER_ONLY_MESSAGE,
   registerFirstOwner,
   resolveUserAccess,
+  canHandlePayroll,
+  canHandleCustomers,
+  canHandleDealProfit,
+  canReviewHours,
+  canWriteHours,
+  canSetHourRate,
+  HOURS_ACCESS_MESSAGE,
+  DEAL_PROFIT_ACCESS_MESSAGE,
+  CUSTOMER_ACCESS_MESSAGE,
   roleAtLeast,
   setUserActive,
   UNREGISTERED_USER_MESSAGE,
@@ -818,16 +1080,19 @@ export {
   type UserRecord,
   type UserRole,
 } from "./users";
-export type { PrismaClient } from "./prisma";
+export type { Prisma, PrismaClient } from "./prisma";
 export {
+  DEAL_EXPORT_LABELS,
   EXPORT_AUDIT_ACTION,
+  recordExport,
+  type ExportLogInput,
+} from "./export-log";
+export {
   listRecentExports,
   loadBackupSource,
   loadDocumentsForArchive,
   loadReportSource,
   loadWalletStatus,
-  recordExport,
-  type ExportLogInput,
   type ExportLogRow,
 } from "./reports-query";
 export {
@@ -854,6 +1119,7 @@ export {
   type AfterImportHook,
   type CsvImportPreview,
   type ImportableWallet,
+  cancelImportBatch,
   type ImportBatchDetail,
   type ImportBatchRef,
   type ImportBatchSummary,
@@ -861,6 +1127,16 @@ export {
   type ImportOutcome,
   type PreviewRow,
 } from "./imports";
+export {
+  listStatementCoverage,
+  listStatementSources,
+  getStatementSource,
+  updateStatementSource,
+  markStatementNone,
+  clearStatementNone,
+  formatStatementGap,
+  type StatementCoverage,
+} from "./statement-gaps";
 export {
   getStripeAccountLink,
   removeStripeAccountLink,
@@ -881,7 +1157,6 @@ export {
   createRule,
   getRule,
   listRules,
-  loadActiveRules,
   setRuleActive,
   updateRule,
   applyRuleToPending,
@@ -889,11 +1164,8 @@ export {
   type RuleRow,
 } from "./rules";
 export {
-  EXPENSE_WAIT_MATCH_DAYS,
   countPendingByWallet,
-  countPendingWalletTransactions,
   findTransferCandidates,
-  formatStatementAmount,
   getWalletTransaction,
   loadNihoAppSalesStatement,
   ignoreWalletTransaction,
@@ -902,22 +1174,17 @@ export {
   registerWalletTransaction,
   registerNihoAppSalesStatement,
   applyNihoAppCorrection,
-  reopenWalletTransaction,
   settleAfterImport,
   settleImportedWalletTransactions,
-  settleWalletTransactionWithEntry,
   STATEMENT_PAGE_SIZE,
-  StatementError,
   transferWalletTransaction,
   TRANSFER_CANDIDATE_DAYS,
   updateWalletTransactionNote,
   type AutoSettleResult,
   type CandidateTarget,
-  type ReopenResult,
   type StatementDocuments,
   type StatementEntrySummary,
   type StatementInboxDocument,
-  type StatementErrorCode,
   type StatementFilters,
   type StatementPage,
   type StatementRow,
@@ -935,7 +1202,9 @@ export {
   getDocumentReading,
   listUnreadInboxDocuments,
   loadReadingStates,
+  loadExpenseReadings,
   matchReadingPartner,
+  documentFoodRate,
   parseDocumentExtraction,
   DISCARDED_READING,
   performDocumentReading,
@@ -1067,11 +1336,7 @@ export {
   loadLastEvidencePayment,
   type LastEvidencePayment,
 } from "./evidence-record";
-export {
-  expenseEvidenceDetails,
-  postSimpleEntryWithDocument,
-  postStatementWithDocument,
-} from "./document-expenses";
+export { expenseEvidenceDetails, needsEntryForm } from "./document-expenses";
 export {
   attachEmailDocument,
   documentEmailDetails,
@@ -1095,15 +1360,16 @@ export {
 export {
   ACTION_CATEGORY_LABELS,
   loadActionCenter,
-  matchActionEvidence,
   summarizeActionItems,
   type ActionCategory,
   type ActionItem,
 } from "./action-center";
+export { matchActionEvidence } from "./features/books";
 export { loadPendingStatementDetails } from "./statements";
-export { DEADLINE_WINDOW_DAYS, markFilingDeadline } from "./calendar";
+export { markFilingDeadline } from "./calendar";
+export { DEADLINE_WINDOW_DAYS } from "./deadline-window";
 
-export { listSales, type SalesQueue, type SalesRow, type SalesType } from "./sales";
+export { listSales, type SalesRow, type SalesType } from "./sales";
 export {
   canResolveInvoiceMailAttempt,
   finishInvoiceMail,
@@ -1133,6 +1399,7 @@ export {
 
 export { freezeBudget, loadFrozenBudget, previewBudget } from "./budgets";
 export { auditPersonalDataAccess, createPersonalDataCipher, personalDataCipher } from "./crypto";
+export { saveEmployeeBankAccount } from "./employee-bank";
 
 export {
   claimNotificationDelivery,
@@ -1151,29 +1418,35 @@ export {
 } from "./expense-items";
 
 export * from "./service-contracts";
+export { recentFeeKinds } from "./payable-withholding";
+export * from "./service-contract-receipts";
 export {
   getDefaultExpenseApprover,
   getEffectiveExpenseApprover,
   resolveExpenseApprover,
   resolveRequestApproval,
   APPROVAL_SKIPPED_LABEL,
+  requireExpenseUser,
   setDefaultExpenseApprover,
 } from "./expense-approver";
 
 export {
   EXPENSE_REPORT_LABELS,
-  expenseReportHistory,
   expenseClosedPeriods,
   isExpenseDateClosed,
   listOpenExpenseReports,
   queueOverdueExpenseApprovals,
+  expenseDealOptions,
+  expenseDealNames,
   expenseReportLines,
+  expenseLineDetails,
+  expensePostingTaxes,
   getExpenseReport,
   listExpenseReports,
   recentExpenseTransport,
+  requireExpenseUpload,
   saveExpenseReport,
   transitionExpenseReport,
-  type ExpenseReportActor,
   type ExpenseReportLine,
 } from "./expense-reports";
 
@@ -1181,6 +1454,7 @@ export {
   attachPaymentRequestInvoice,
   getPaymentRequest,
   listPaymentRequests,
+  paymentRequestPartners,
   savePaymentRequest,
   transitionPaymentRequest,
 } from "./payment-requests";
@@ -1190,15 +1464,22 @@ export {
   loadTransferOptions,
   type TransferBatchInput,
 } from "./transfer-batches";
-export { type ExpenseTransport, transportAmount } from "./expense-transport";
+export { type ExpenseDistance, type ExpenseTransport, transportAmount } from "./expense-transport";
 
-export { loadExpenseSettlement, type ExpenseSettlement } from "./expense-settlement";
+export * from "./card-receipts";
+export {
+  expenseSettlementCsv,
+  exportExpenseReportCsv,
+  loadExpenseSettlement,
+  type ExpenseSettlement,
+} from "./expense-settlement";
 export {
   loadConsumptionTaxAssessments,
   saveFiscalYearInvoiceRegistration,
 } from "./consumption-tax-assessment";
 
 export * from "./payroll-absences";
+export * from "./payroll-employee-detail";
 export * from "./labor-registers";
 export * from "./labor-notices";
 export * from "./retirement";
@@ -1230,12 +1511,29 @@ export {
 } from "./labor-insurance";
 export {
   getCompanyFeatures,
-  getPreapprovalSettings,
-  savePreapprovalEnabled,
+  COMPANY_FEATURES,
+  requiredFeature,
+  featureRecord,
+  isCompanyFeatureKey,
+  type CompanyFeatureKey,
 } from "./company-features";
+export { setCompanyFeature } from "./company-feature-switch";
+export { getPreapprovalSettings, savePreapprovalThreshold } from "./preapproval-settings";
+export {
+  getChatSettings,
+  requestChatTest,
+  stopChatNotifications,
+  deliverChatNotifications,
+  queueChatDeadlines,
+  queueChatEvent,
+  queueChatFailure,
+} from "./chat";
+export type { ChatFetch } from "./chat-transport";
+export { countOpenFeatureWork } from "./company-feature-work";
 
 export {
   documentCsvExample,
+  exportInvoiceCsv,
   DOCUMENT_CSV_MAX_BYTES,
   importDocumentCsv,
   parseDocumentCsv,
@@ -1301,3 +1599,97 @@ export { pendingPriorYearEnd } from "./payroll-yearend";
 export { loadOutgoingMatches, applyOutgoingMatch } from "./reconcile-outgoing";
 
 export { postedYearEndDelta } from "./year-end-self-service";
+
+export * from "./opening-balance";
+
+export * from "./journal-import";
+export { savePreBookTax, saveLocalTax } from "./settings";
+export type { PreBookTax } from "./company-tax-schemas";
+
+export { loadActiveRules } from "./active-rules";
+export { tradeOrigin } from "./trade-origin";
+export {
+  registerCarriedTrades,
+  previewCarriedTrades,
+  loadCarriedTrades,
+  cancelCarriedTrade,
+  carriedTradeCutoff,
+  type CarriedTradeInput,
+} from "./carried-trades";
+
+export {
+  recordsAttendanceToday,
+  getWorkSettings,
+  listCompanyHolidays,
+  saveWorkSettings,
+  saveEmployeeWorkTerms,
+  saveCompanyHolidays,
+  loadPunchClock,
+  punch,
+  devicePunch,
+  employeeSelect,
+  records as recordsAttendance,
+  enterWorkday,
+  requestCorrection,
+  withdrawCorrection,
+  decideCorrection,
+  listPendingCorrections,
+  getAttendanceCorrection,
+  listOwnMonth,
+  listAttendanceMonth,
+  loadEmployeeAttendance,
+  listAttendanceEmployees,
+  setDayTypes,
+  type WorkSettings,
+  type EmployeeTerms,
+} from "./workdays";
+export * from "./attendance-closing";
+export * from "./paid-leave";
+export * from "./leave-requests";
+
+export * from "./entry-templates";
+export * from "./entry-template-body";
+
+export * from "./statement-intake";
+export * from "./statement-mail";
+
+export * from "./integrations";
+export * from "./webhooks";
+export { readOwnSnapshot } from "./own-backup";
+export { ownTarget } from "./own-target";
+export { stopOwnChanges, syncOwnChanges } from "./own-changes";
+export * from "./integration-requests";
+export * from "./external-references";
+export { payrollEntryWhere } from "./payroll-privacy";
+export { lockInvoice } from "./invoices";
+export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
+export * from "./employees";
+export * from "./branding";
+export { EMAIL_PATTERN } from "./user-schemas";
+export {
+  createJournalExport,
+  cancelJournalExport,
+  loadJournalExports,
+  downloadJournalExport,
+  saveExportNames,
+  pendingJournalExport,
+} from "./journal-export";
+export { availableCompanyFeatures, booksEnabled } from "./company-features";
+export { latestChange, readChanges, eraseChanges } from "./changes";
+
+export { isDocumentDiscarded } from "./document-discarded";
+
+export { type YearEndStepKey } from "./year-end-labels";
+
+export { invoiceAuditName, payableAuditName, formatStatementAmount } from "./audit-labels";
+
+export {
+  exportBackup,
+  featureBackupDenial,
+  trialBalancesForBackup,
+  type BackupExport,
+} from "./backup-export";
+export { submitExpenseClaimForWait } from "./book-expenses";
+export { updateInvoiceBuildingName } from "./invoice-building";
+export { postSimpleEntryWithDocument } from "./book-expenses";
+export type { OpeningPreview, OpeningPreviewEntry, OpeningPreviewLine } from "./opening-preview";

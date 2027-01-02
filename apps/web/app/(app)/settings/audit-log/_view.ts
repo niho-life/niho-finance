@@ -1,5 +1,7 @@
+import { DEAL_EXPORT_LABELS } from "@niho-finance/db";
 import {
   AUDIT_LOG_VIEWS,
+  integrationActorNames,
   type AuditLogFilter,
   type AuditLogRow,
   type AuditLogView,
@@ -87,16 +89,15 @@ export async function presentAuditRows(
       : [];
   const noticeIds =
     view === "notifications" ? rows.flatMap((row) => (row.entityId ? [row.entityId] : [])) : [];
-  const [users, notices] = await Promise.all([
+  const actorsToName = [...new Set([...rows.map(({ actor }) => actor), ...filterActors])];
+  const [users, integrations, notices] = await Promise.all([
     db.user.findMany({
       where: {
-        OR: [
-          { email: { in: [...new Set([...rows.map(({ actor }) => actor), ...filterActors])] } },
-          { id: { in: recipientIds } },
-        ],
+        OR: [{ email: { in: actorsToName } }, { id: { in: recipientIds } }],
       },
       select: { id: true, name: true, email: true },
     }),
+    integrationActorNames(db, actorsToName),
     noticeIds.length
       ? db.notification.findMany({
           where: { OR: [{ id: { in: noticeIds } }, { deliveryId: { in: noticeIds } }] },
@@ -104,9 +105,10 @@ export async function presentAuditRows(
         })
       : [],
   ]);
-  const actors = Object.fromEntries(
-    users.map(({ email, name }) => [email, name ?? displayActor(email)]),
-  );
+  const actors: Record<string, string> = {
+    ...Object.fromEntries(users.map(({ email, name }) => [email, name ?? displayActor(email)])),
+    ...integrations,
+  };
   const recipients = new Map(users.map(({ id, name, email }) => [id, name ?? displayActor(email)]));
   const kinds = new Map<string, string>();
   for (const notice of notices) {
@@ -145,7 +147,9 @@ export async function presentAuditRows(
       at,
       actor,
       action,
-      target,
+      row.action === "export.download" && typeof data.kind === "string"
+        ? (DEAL_EXPORT_LABELS[data.kind] ?? target)
+        : target,
       row.reason ?? (row.before === null && row.after === null ? "—" : "変更内容を開く"),
     ];
   });

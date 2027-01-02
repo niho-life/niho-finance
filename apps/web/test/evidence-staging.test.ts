@@ -4,17 +4,17 @@ import path from "node:path";
 import type * as Db from "@niho-finance/db";
 import type { StagedFile } from "@niho-finance/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type * as Storage from "@/lib/storage";
-import type { EvidenceStorages, StagingStorage } from "@/lib/storage";
-import { newDocumentKey } from "@/lib/storage/keys";
+import type * as Storage from "@niho-finance/storage";
+import type { EvidenceStorages, StagingStorage } from "@niho-finance/storage";
+import { newDocumentKey } from "@niho-finance/storage/keys";
 import {
   createLocalDocumentStorage,
   createLocalStagingStorage,
   LOCAL_UPLOAD_PATH,
   type LocalDocumentStorage,
   type LocalStagingStorage,
-} from "@/lib/storage/local";
-import { StoredFileExistsError, StoredFileNotFoundError } from "@/lib/storage/types";
+} from "@niho-finance/storage/local";
+import { StoredFileExistsError, StoredFileNotFoundError } from "@niho-finance/storage/types";
 
 // The rows of `document`, as far as the job sees them.
 const state = vi.hoisted(
@@ -29,6 +29,8 @@ const state = vi.hoisted(
 vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   getPrismaClient: () => ({}),
+  findDocumentBySha256: vi.fn().mockResolvedValue(null),
+  registerDocument: vi.fn().mockResolvedValue({ document: { id: "doc" }, duplicate: false }),
   listStagedFiles: (_db: unknown, staging: string, limit: number) =>
     Promise.resolve(state.files.filter((file) => file.staging === staging).slice(0, limit)),
   getStagedFile: (_db: unknown, id: string) =>
@@ -51,13 +53,13 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
     return true;
   },
 }));
-vi.mock("@/lib/storage", async (importOriginal) => ({
+vi.mock("@niho-finance/storage", async (importOriginal) => ({
   ...(await importOriginal<typeof Storage>()),
   getEvidenceStorages: () => state.storages,
 }));
 
-const { composeDocumentStorage } = await import("@/lib/storage/compose");
-const { sha256Hex } = await import("@/lib/storage/save");
+const { composeDocumentStorage } = await import("@niho-finance/storage/compose");
+const { prepareDocument, sha256Hex } = await import("@niho-finance/storage/save");
 const { deleteDiscardedPhoto, removeUnusedPhoto, settleStagedPhotos } =
   await import("@/lib/documents/staging");
 const { evidenceStagingJob } = await import("@/lib/jobs/evidence-staging");
@@ -412,4 +414,39 @@ describe("仮置きにするファイル", () => {
   ] as const)("%s from %s %o: %s", (mime, source, extra, expected) => {
     expect(isStagedUpload({ mime, source, ...extra })).toBe(expected);
   });
+});
+
+it("控えの PDF は先に別々のキーで書き、登録を実行した側のキーとハッシュだけを使う", async () => {
+  const { registerDocument } = await import("@niho-finance/db");
+  const write = vi.fn<LocalDocumentStorage["write"]>().mockResolvedValue(undefined);
+  const storage = { write } as unknown as LocalDocumentStorage;
+  const db = {} as Db.Db;
+  const prepare = (bytes: Uint8Array) =>
+    prepareDocument(
+      db,
+      {
+        bytes,
+        mime: "application/pdf",
+        source: "generated",
+        originalName: "架空の控え.pdf",
+      },
+      { actor: "system", storage },
+    );
+  const bytes = new TextEncoder().encode("%PDF-1.7\n架空の控え");
+  const register = await prepare(bytes);
+  await prepare(new TextEncoder().encode("%PDF-1.7\n別の控え"));
+  const writes = write.mock.calls;
+  expect(writes).toHaveLength(2);
+  expect(writes[0]![0]).not.toEqual(writes[1]![0]);
+  expect(registerDocument).not.toHaveBeenCalled();
+  await register(db);
+  expect(registerDocument).toHaveBeenCalledWith(
+    db,
+    expect.objectContaining({
+      storageKey: writes[0]![0],
+      sha256: sha256Hex(bytes),
+    }),
+    expect.anything(),
+  );
+  expect(write).toHaveBeenCalledTimes(2);
 });

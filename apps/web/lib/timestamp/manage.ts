@@ -5,9 +5,9 @@ import {
   SettingsError,
   type PrismaClient,
 } from "@niho-finance/db";
-import { getDocumentStorage } from "@/lib/storage";
-import { sha256Hex } from "@/lib/storage/save";
-import type { DocumentStorage } from "@/lib/storage/types";
+import { getDocumentStorage } from "@niho-finance/storage";
+import { sha256Hex } from "@niho-finance/storage/save";
+import type { DocumentStorage } from "@niho-finance/storage/types";
 import type { TimestampConfig } from "./config";
 import { requestTimestamp, type TimestampSending } from "./request";
 import { verifyTimestampCertificate } from "./verify";

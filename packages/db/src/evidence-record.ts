@@ -20,7 +20,7 @@ export async function listRecordableEvidenceIds(db: Db, ids: readonly string[]):
         none: {
           OR: [
             { journalEntry: { status: "posted" } },
-            { walletTransaction: { status: "registered" } },
+            { walletTransaction: { cancelledAt: null, status: "registered" } },
           ],
         },
       },

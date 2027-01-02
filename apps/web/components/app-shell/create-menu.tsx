@@ -32,6 +32,13 @@ export const PHONE_CREATE_ITEMS: readonly CreateItem[] = [
   { kind: "photos", label: "写真を選ぶ" },
   ...DESKTOP_CREATE_ITEMS.filter((item) => item.href !== evidence.href),
 ];
+export function createItems(variant: "sidebar" | "tab", books: boolean) {
+  if (variant === "sidebar")
+    return books
+      ? DESKTOP_CREATE_ITEMS
+      : DESKTOP_CREATE_ITEMS.filter((item) => item.href === evidence.href);
+  return books ? PHONE_CREATE_ITEMS : PHONE_CREATE_ITEMS.filter((item) => item.kind !== "link");
+}
 export const PHONE_CAMERA_INPUT = { accept: "image/*", capture: "environment" } as const;
 /** Photos already taken: several at once, without opening the camera. */
 export const PHONE_PHOTOS_INPUT = { accept: "image/*", multiple: true } as const;
@@ -106,7 +113,13 @@ export function CreateLinks({
 }
 
 /** Desktop disclosure below the trigger and a modal sheet on phones. */
-export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
+export function CreateMenu({
+  variant,
+  books = true,
+}: {
+  variant: "sidebar" | "tab";
+  books?: boolean;
+}) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -116,6 +129,15 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
   const router = useRouter();
   const toast = useToast();
 
+  if (variant === "sidebar" && !books)
+    return (
+      <Link
+        href={evidence.href}
+        className={buttonClass({ variant: "primary", className: "mb-2 w-full text-center" })}
+      >
+        {evidence.label}
+      </Link>
+    );
   if (variant === "sidebar") {
     return (
       <div
@@ -149,7 +171,7 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
           hidden={!open}
           className="absolute top-full left-0 z-40 mt-2 w-60 rounded-xl border border-border bg-surface text-text shadow-float"
         >
-          <CreateLinks items={DESKTOP_CREATE_ITEMS} close={() => setOpen(false)} />
+          <CreateLinks items={createItems("sidebar", books)} close={() => setOpen(false)} />
         </nav>
       </div>
     );
@@ -236,11 +258,7 @@ export function CreateMenu({ variant }: { variant: "sidebar" | "tab" }) {
           onDiscarded={(id) => setFiles((previous) => previous.filter((file) => file.id !== id))}
         />
         <CreateLinks
-          items={
-            files.length
-              ? PHONE_CREATE_ITEMS.filter((item) => item.kind !== "link")
-              : PHONE_CREATE_ITEMS
-          }
+          items={createItems("tab", books && !files.length)}
           close={closeSheet}
           camera={{
             capturing,

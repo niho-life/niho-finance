@@ -12,7 +12,7 @@ import {
   nihoAppSettlementFee,
 } from "./niho-app-sales";
 import { nihoAppSalesProjection } from "./niho-app-sales-statements";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export const NIHO_APP_SALES_FEE_CATEGORY = "niho_app_sales_fee";
@@ -30,6 +30,7 @@ async function payoutState(db: Db, group: NihoAppSalesGroup) {
   } satisfies Prisma.JournalLineWhereInput;
   const rows = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       wallet: { kind: "bank" },
       amount: { gt: 0 },
       OR: [
@@ -91,7 +92,7 @@ async function payoutState(db: Db, group: NihoAppSalesGroup) {
   const isProvisional = raw.method !== "paypay" && hasProvisionalNihoAppSales(details);
   const previous = group.feeId
     ? await db.walletTransaction.findUnique({
-        where: { id: group.feeId },
+        where: { cancelledAt: null, id: group.feeId },
         select: {
           id: true,
           amount: true,
@@ -225,7 +226,9 @@ export async function prepareNihoAppSalesFee(
     const feeId = group.feeId ?? newId();
     if (group.feeId)
       await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE id = ${feeId} FOR UPDATE`;
-    const current = await tx.walletTransaction.findUnique({ where: { id: feeId } });
+    const current = await tx.walletTransaction.findUnique({
+      where: { cancelledAt: null, id: feeId },
+    });
     if (current?.journalEntryId) throw new SettingsError("元の手数料の仕訳を確認してください");
     const data = {
       amount: -expected,

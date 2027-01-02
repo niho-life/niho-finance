@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   getPrismaClient,
   saveStatementSettings,
@@ -67,6 +68,7 @@ export async function saveStatementSettingsAction(
 ): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   const result = await attempt(async () =>
     saveStatementSettings(getPrismaClient(), parseId(fiscalYearId), settingsInput(formData), {
       actor: await actor(),

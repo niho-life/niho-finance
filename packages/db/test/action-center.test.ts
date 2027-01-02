@@ -1,7 +1,47 @@
-import { describe, expect, it } from "vitest";
-import { isLikelyWalletTransfer, matchActionEvidence } from "../src/action-center";
+import { collectActions, type ActionItem } from "../src/action-center";
+import type { Feature } from "../src/features/types";
+import { describe, expect, it, vi } from "vitest";
+import { payrollUnconfirmedActions } from "../src/payroll-edit-draft";
+import type { Db } from "../src/audit";
+import {
+  isDepositCandidate,
+  missingRecordedFields,
+  isLikelyWalletTransfer,
+  matchActionEvidence,
+} from "../src/features/books";
 import { expenseEvidenceDetails } from "../src/document-expenses";
 import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
+
+it("管理者にだけ36時間を過ぎた外の控えを知らせる", async () => {
+  const db = { chatSettings: { findFirst: () => null } } as unknown as Db;
+  const offsiteLastAt = "2027-01-01T00:00:00Z";
+  const boundary = Date.parse(offsiteLastAt) + 36 * 3600000;
+  const actions = (commentRole: "owner" | "accountant", last = offsiteLastAt) =>
+    collectActions([], db, "2027-01-02", {
+      commentRole,
+      offsiteLastAt: last,
+      offsiteUnconfirmedSince: offsiteLastAt,
+    });
+  const now = vi.spyOn(Date, "now").mockReturnValue(boundary);
+  try {
+    expect((await actions("owner")).total).toBe(0);
+    now.mockReturnValue(boundary + 1);
+    const result = await actions("owner");
+    expect(result.total).toBe(1);
+    expect(result.counts.record).toBe(1);
+    expect(result.urgent).toEqual(result.items);
+    expect(result.items[0]).toMatchObject({
+      title: "控えをサーバーの外へ送れていません",
+      href: "/settings/export",
+    });
+    expect((await actions("accountant")).total).toBe(0);
+    const key = await actions("owner", "2027-01-02T00:00:00Z");
+    expect(key.total).toBe(1);
+    expect(key.items[0]?.title).toBe("控えの復元の鍵を確かめる");
+  } finally {
+    now.mockRestore();
+  }
+});
 
 const line = { id: "a", date: "2026-12-10", amount: -3_300n, partner: "架空 Ａ商店" } as const;
 const receipt = {
@@ -129,6 +169,27 @@ describe("要対応の明細と証憑の組み合わせ", () => {
   });
 });
 
+it("在職中の未確定月のうち支払日まで7日以内の給与を要対応に出す", async () => {
+  const db = {
+    payrollRun: {
+      findMany: () =>
+        Promise.resolve([{ payMonth: "2026-10", paymentDate: new Date("2026-10-25") }]),
+    },
+    employee: {
+      findMany: () => Promise.resolve([{ hiredOn: new Date("2026-10-01"), leftOn: null }]),
+    },
+    payrollEditDraft: { findMany: () => Promise.resolve([]) },
+    fiscalYear: { findFirst: () => Promise.resolve({ startDate: new Date("2026-01-01") }) },
+  } as unknown as Db;
+  expect(await payrollUnconfirmedActions(db, "2026-12-17")).toMatchObject([
+    { key: "unconfirmed-payroll:2026-11", status: "未確定" },
+  ]);
+  expect(await payrollUnconfirmedActions(db, "2026-12-18")).toMatchObject([
+    { key: "unconfirmed-payroll:2026-12", dueDate: "2026-12-25" },
+    { key: "unconfirmed-payroll:2026-11", dueDate: "2026-11-25" },
+  ]);
+});
+
 describe("明細の振替候補", () => {
   const destinations = [
     { kind: "cash", name: "手許現金" },
@@ -149,4 +210,77 @@ describe("明細の振替候補", () => {
     expect(isLikelyWalletTransfer("カード引落", "bank", -10_000n, [destinations[0]!])).toBe(false);
     expect(isLikelyWalletTransfer("ATM引出", "card", -10_000n, destinations)).toBe(false);
   });
+});
+
+it("keeps the original insertion order for ties and counts only actionable rows", async () => {
+  const today = "2026-12-10";
+  const row = (title: string, fields: Partial<ActionItem> = {}): ActionItem => ({
+    key: "same",
+    category: "record",
+    kind: "problem",
+    date: today,
+    title,
+    status: "未完了",
+    label: "確認",
+    ...fields,
+  });
+  const waiting = row("明細待ち", { kind: "waiting" });
+  const feature = (actions: Feature["actions"]): Feature => ({
+    actions,
+    openWork: () => Promise.resolve({}),
+  });
+  const result = await collectActions(
+    [
+      feature(async function* () {
+        yield;
+        yield Promise.resolve([row("帳簿"), row("明細1", { key: "statement:1", date: null })]);
+        yield [row("発行")];
+        yield [
+          row("明細2", { key: "statement:2", date: null }),
+          row("支払", { category: "payment", dueDate: today }),
+        ];
+        return [waiting];
+      }),
+      feature(async function* () {
+        yield Promise.resolve([row("給与")]);
+        yield [row("変更届")];
+      }),
+      feature(async function* () {
+        yield;
+        yield;
+        yield Promise.resolve([row("勤怠")]);
+      }),
+    ],
+    {} as Db,
+    today,
+    {},
+  );
+  expect(result.items.map((item) => item.title)).toEqual([
+    "支払",
+    "給与",
+    "帳簿",
+    "変更届",
+    "発行",
+    "勤怠",
+    "明細2",
+    "明細1",
+  ]);
+  expect(result.total).toBe(8);
+  expect(result.counts).toEqual({ record: 7, payment: 1, sales: 0, deadline: 0 });
+  expect(result.urgent).toEqual(result.items.slice(0, 3));
+  expect(result.waiting).toEqual([waiting]);
+});
+
+it("未入金の合計以内と一部照合済みの入金を候補にする", () => {
+  const targets = [{ balance: 2000n }, { balance: 3000n }];
+  expect(isDepositCandidate({ remaining: 5001n, amount: 5001n }, targets)).toBe(false);
+  expect(isDepositCandidate({ remaining: 5000n, amount: 5000n }, targets)).toBe(true);
+  expect(isDepositCandidate({ remaining: 6000n, amount: 7000n }, [])).toBe(true);
+});
+
+it("記録済みの証憑の未入力項目を保存済みの値で判定する", () => {
+  const document = { partnerId: null, partnerName: null, txnDate: null, amount: null };
+  expect(missingRecordedFields(document)).toBe("取引先・日付・金額");
+  expect(missingRecordedFields({ ...document, amount: 0n })).toBe("取引先・日付");
+  expect(missingRecordedFields({ ...document, partnerId: "a", txnDate: new Date() })).toBe("金額");
 });

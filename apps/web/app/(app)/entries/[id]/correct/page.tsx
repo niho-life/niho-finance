@@ -1,3 +1,4 @@
+import { payrollVisibility } from "@/lib/authz";
 import {
   CORRECTION_KINDS,
   getJournalEntryDetail,
@@ -32,9 +33,9 @@ export default async function CorrectEntryPage({
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const reportReturn = reportReturnHref(query.reportReturn);
   const prisma = await db();
-  const detail = await getJournalEntryDetail(prisma, id);
+  const detail = await getJournalEntryDetail(prisma, id, await payrollVisibility());
   if (!detail) notFound();
-  if (detail.blockedReason !== null || detail.reversalDate === null) {
+  if (detail.withdrawalPayments || detail.blockedReason !== null || detail.reversalDate === null) {
     const href = entryHref(detail.id, reportReturn);
     redirect(`${href}${reportReturn ? "&" : "?"}blocked=correct`);
   }

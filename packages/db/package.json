@@ -5,7 +5,9 @@
   "description": "Prisma schema, migrations and the repository layer (atomic posting, numbering, audit log).",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./hours-math": "./src/hours-math.ts",
+    "./own": "./src/own.ts"
   },
   "scripts": {
     "generate": "prisma generate",

@@ -1,5 +1,7 @@
+import { BooksLink } from "@/components/app-shell/books-context";
 import { requirePageRole } from "@/lib/authz";
-import { ButtonLink, buttonClass } from "@/components/ui/button";
+import { TransferButton } from "../../_components/transfer-button";
+import { buttonClass } from "@/components/ui/button";
 import {
   getPayrollDeliveryPlan,
   getPayrollRun,
@@ -16,7 +18,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { entryNo, formatDateTime, formatYenDisplay } from "@/lib/format";
 import { WORKER_KIND_LABELS } from "../../_lib/labels";
 import {
@@ -69,12 +71,12 @@ function EntryRefLink({ label, entry }: { label: string; entry: PayrollRunDetail
       <span className="text-[13px] font-bold text-muted">{label}</span>
       {entry ? (
         <>
-          <Link
+          <BooksLink
             href={`/entries/${entry.id}`}
             className="num font-bold underline underline-offset-4"
           >
             {entryNo(entry.no)}
-          </Link>
+          </BooksLink>
           <span className="num text-[13px] text-muted">{displayDate(entry.entryDate)}</span>
         </>
       ) : (
@@ -86,8 +88,9 @@ function EntryRefLink({ label, entry }: { label: string; entry: PayrollRunDetail
 
 /** 確定した支給 (22-payroll §6.4): read only — the settings, the results, the tables, the entries. */
 export default async function PayrollRunPage({ params }: { params: Promise<{ id: string }> }) {
-  await requirePageRole("accountant");
+  await requirePageRole("payroll");
   const { id } = await params;
+  const { books, payables } = await loadCompanyFeatures();
   const prisma = await db();
   const run = await getPayrollRun(prisma, id);
   if (!run) notFound();
@@ -145,11 +148,9 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                 >
                   給与の一覧（CSV）
                 </a>
-                <ButtonLink href={`/payables/transfers?run=${id}`} size="sm" variant="ghost">
-                  振込のファイル
-                </ButtonLink>
               </div>
             </details>
+            <TransferButton id={id} payables={payables} />
           </>
         }
       />
@@ -327,17 +328,19 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
           </dl>
         </details>
 
-        <details>
-          <summary className="cursor-pointer font-bold">仕訳を見る</summary>
+        {books && (
+          <details>
+            <summary className="cursor-pointer font-bold">仕訳を見る</summary>
 
-          <ul className="mt-2 rounded-card border border-border bg-surface">
-            <EntryRefLink label="本人分（給与）" entry={run.payEntry} />
-            <EntryRefLink
-              label={`会社負担（法定福利費 ${yearMonthLabel(run.premiumMonth)}分 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
-              entry={run.employerEntry}
-            />
-          </ul>
-        </details>
+            <ul className="mt-2 rounded-card border border-border bg-surface">
+              <EntryRefLink label="本人分（給与）" entry={run.payEntry} />
+              <EntryRefLink
+                label={`会社負担（法定福利費 ${yearMonthLabel(run.premiumMonth)}分 ${formatYenDisplay(run.totals.employerTotal)} 円）`}
+                entry={run.employerEntry}
+              />
+            </ul>
+          </details>
+        )}
 
         <Section title="納付の予定">
           {run.schedule.length === 0 ? (
@@ -374,15 +377,15 @@ export default async function PayrollRunPage({ params }: { params: Promise<{ id:
                       {row.completedAt ? (
                         <>
                           納付済み
-                          {row.paymentEntry ? (
+                          {books && row.paymentEntry ? (
                             <>
                               {" "}
-                              <Link
+                              <BooksLink
                                 href={`/entries/${row.paymentEntry.id}`}
                                 className="font-bold text-text underline underline-offset-4"
                               >
                                 {entryNo(row.paymentEntry.no)}
-                              </Link>
+                              </BooksLink>
                             </>
                           ) : null}
                         </>

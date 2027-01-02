@@ -112,3 +112,19 @@ describe("action list returns", () => {
     }
   });
 });
+
+it.each([
+  "/invoices/recurring/due",
+  "/invoices/recurring/a",
+  "/sales/invoices/recurring/a",
+  "/payroll/bonuses/a",
+  "/payroll/bonus/a",
+  "/payables/contracts/a#renewal",
+])("要対応に戻る %s", (href) => {
+  const query = actionQuery({ item: "deadline:a", category: "deadline", q: "架空" });
+  const target = new URL(actionWorkHref(href, query), "https://example.test");
+  expect(actionReturn(target.searchParams.get("actionReturn") ?? undefined)?.back.href).toBe(
+    actionHref(query),
+  );
+  expect(target.hash).toBe(href.includes("#") ? "#renewal" : "");
+});

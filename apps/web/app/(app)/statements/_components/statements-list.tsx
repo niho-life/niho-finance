@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import type { StatementStatusFilter } from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -18,6 +20,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import type { ActionError, ActionResult } from "@/lib/action-types";
+import { withdrawalCancellation } from "@/app/(app)/payables/_components/withdrawal-cancellation";
 import { entryNo, formatYenDisplay } from "@/lib/format";
 import { RuleSheet } from "../../settings/rules/rule-sheet";
 import { emptyRuleValues, type RuleFormValues } from "../../settings/rules/rule-values";
@@ -28,6 +31,7 @@ import {
   transferStatementAction,
   type SettledStatement,
 } from "../actions";
+import { BulkRegisterSheet, type BulkRegistration } from "./bulk-register-sheet";
 import { SEARCH_INPUT_ID } from "./filter-bar";
 import {
   amountOf,
@@ -35,6 +39,7 @@ import {
   initialDraft,
   transferInput,
   primaryPlan,
+  settlesImmediately,
   registerInput,
   reversalDateOf,
   ruleKeyText,
@@ -50,7 +55,8 @@ import { SplitDialog } from "./split-dialog";
 import { NihoAppSalesDialog } from "./niho-app-sales-dialog";
 import { StatementDocumentsSheet } from "./statement-documents";
 import { StatementRowView, type RowHandlers } from "./statement-row";
-import { UndoBar, type UndoState } from "./undo-bar";
+import { SelectionBar } from "@/components/ui/selection-bar";
+import { UndoBar, undoGroup, skippedUndoMessage, type UndoState } from "./undo-bar";
 
 type DialogState =
   | { kind: "edit"; rowId: string; focus: ChipField }
@@ -61,6 +67,7 @@ type DialogState =
   | { kind: "nihoAppMatch"; rowId: string }
   | { kind: "ignore"; rowId: string }
   | { kind: "reopen"; rowId: string }
+  | { kind: "bulkAccount" }
   | { kind: "bulkRegister" }
   | { kind: "nihoAppSales"; rowId: string }
   | { kind: "bulkIgnore" };
@@ -92,6 +99,7 @@ function isTyping(target: EventTarget | null): boolean {
  * Server Actions run one at a time, in order.
  */
 export function StatementsList({
+  deal,
   rows,
   listQuery = "",
   status,
@@ -100,6 +108,7 @@ export function StatementsList({
   thisYear,
   empty,
 }: {
+  deal?: DocumentDeal | null;
   rows: ClientStatementRow[];
   listQuery?: string;
   status: StatementStatusFilter;
@@ -130,6 +139,7 @@ export function StatementsList({
   const [reason, setReason] = useState("");
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [dialogPending, startDialog] = useTransition();
+  const [bulkDeal, setBulkDeal] = useState("");
   const [bulkPending, setBulkPending] = useState(false);
 
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
@@ -212,6 +222,7 @@ export function StatementsList({
   }
 
   function closeDialog(rowId?: string) {
+    setBulkDeal("");
     setDialog(null);
     setReason("");
     setDialogError(null);
@@ -246,14 +257,8 @@ export function StatementsList({
         return;
       }
       hide(result.data.transactionIds);
-      const [first] = result.data.transactionIds;
-      if (first) {
-        showUndo(
-          message(result.data),
-          [{ id: first, ids: result.data.transactionIds }],
-          result.data.ruleSuggestionId,
-        );
-      }
+      const group = undoGroup(result.data);
+      if (group) showUndo(message(result.data), [group], result.data.ruleSuggestionId);
       router.refresh();
     });
   }
@@ -268,7 +273,17 @@ export function StatementsList({
   };
 
   function register(row: ClientStatementRow, draft: RowDraft) {
-    settle(row, () => registerStatementAction(row.id, registerInput(row, draft)), registered);
+    settle(
+      row,
+      () =>
+        registerStatementAction(
+          row.id,
+          registerInput(row, draft),
+          undefined,
+          draft.dealId || undefined,
+        ),
+      registered,
+    );
   }
 
   function transfer(
@@ -314,13 +329,16 @@ export function StatementsList({
   /** Enter / the primary button (15 §5). */
   function primary(row: ClientStatementRow) {
     const draft = draftOf(row);
-    const plan = primaryPlan(row, draft);
+    const plan = primaryPlan(row, draft, lookups);
     switch (plan.kind) {
+      case "split":
+        setDialog({ kind: "split", rowId: row.id, draft });
+        return;
       case "register":
         register(row, draft);
         return;
       case "edit":
-        setDialog({ kind: "edit", rowId: row.id, focus: "account" });
+        setDialog({ kind: "edit", rowId: row.id, focus: plan.focus });
         return;
       case "transfer":
         transfer(row, draft, { counterpart: plan.counterpart, fee: "" });
@@ -360,7 +378,8 @@ export function StatementsList({
         descriptionContains: row.nihoAppHint?.categoryKey ? "" : ruleKeyText(row.descriptionRaw),
         nihoAppCategory: row.nihoAppHint?.categoryKey ?? "",
         sign: amountOf(row) < 0n ? "out" : "in",
-        mode: draft.mode,
+        mode: !draft.edited && row.suggestion?.splitTemplate ? "suggest" : draft.mode,
+        splitTemplateId: !draft.edited ? (row.suggestion?.splitTemplate?.id ?? "") : "",
         accountId: draft.mode === "register" ? draft.accountId : "",
         taxCategoryCode: draft.mode === "register" ? draft.taxCategoryCode : "",
         partnerId: draft.mode === "register" ? draft.partnerId : "",
@@ -445,10 +464,15 @@ export function StatementsList({
     enqueue(async () => {
       const reversals: number[] = [];
       const reopened: string[] = [];
+      let skippedCount = 0;
       let failure: string | null = null;
       for (const group of state.groups) {
-        const result = await reopenStatementAction(group.id, { reason: UNDO_REASON });
+        const result = await reopenStatementAction(group.id, {
+          reason: UNDO_REASON,
+          expectedJournalEntryId: group.journalEntryId,
+        });
         if (result.ok) {
+          skippedCount += result.data.skippedCount;
           reopened.push(...result.data.reopenedIds);
           if (result.data.reversal) reversals.push(result.data.reversal.no);
         } else {
@@ -456,10 +480,14 @@ export function StatementsList({
         }
       }
       unhide(state.groups.flatMap((group) => group.ids));
-      if (failure) toast(failure, { tone: "error" });
-      else if (reversals.length > 0) {
-        toast(`取り消しました（反対仕訳 ${reversals.map(entryNo).join("・")}）`);
-      } else toast("取り消しました");
+      const messages: string[] = [];
+      if (reopened.length > 0) {
+        const detail = reversals.length ? `（反対仕訳 ${reversals.map(entryNo).join("・")}）` : "";
+        messages.push(`取り消しました${detail}`);
+      }
+      if (skippedCount > 0) messages.push(skippedUndoMessage(skippedCount));
+      if (failure) messages.push(failure);
+      toast(messages.join("。"), { tone: failure ? "error" : "default" });
       const [first] = reopened;
       if (first) focusRow(first);
       router.refresh();
@@ -490,22 +518,29 @@ export function StatementsList({
   // -------------------------------------------------------------------------
 
   const chosen = visible.filter((row) => selected.has(row.id));
-  const bulk = chosen.map((row) => ({ row, plan: primaryPlan(row, draftOf(row)) }));
-  const runnable = bulk.filter(
-    (item) =>
-      item.plan.kind === "register" || item.plan.kind === "transfer" || item.plan.kind === "ignore",
-  );
+  const bulk = chosen.map((row) => ({ row, plan: primaryPlan(row, draftOf(row), lookups) }));
+  const runnable = bulk.filter((item) => settlesImmediately(item.plan));
   const skipped = bulk.length - runnable.length;
+  const generalCount = runnable.filter(
+    ({ row, plan }) =>
+      plan.kind === "register" &&
+      row.suggestion?.sources.account === "general" &&
+      !draftOf(row).edited,
+  ).length;
   const totalOf = (items: readonly { row: ClientStatementRow }[], sign: 1 | -1) =>
     items.reduce((sum, { row }) => {
       const amount = amountOf(row);
       return sign > 0 ? (amount > 0n ? sum + amount : sum) : amount < 0n ? sum - amount : sum;
     }, 0n);
 
-  function runBulk(kind: "register" | "ignore") {
+  function runBulk(kind: "register" | "ignore", assignment?: BulkRegistration, dealId?: string) {
     if (bulkPending) return;
-    const items = kind === "register" ? runnable : bulk;
-    const skippedCount = kind === "register" ? skipped : 0;
+    const items = assignment
+      ? assignment.rows.map((row) => ({ row, plan: { kind: "register" as const } }))
+      : kind === "register"
+        ? runnable
+        : bulk;
+    const skippedCount = kind === "register" && !assignment ? skipped : 0;
     const optimisticIds = new Set(
       items.flatMap(({ row, plan }) => {
         const counterpart =
@@ -543,7 +578,22 @@ export function StatementsList({
             } else if (plan.kind === "transfer") {
               result = await transferStatementAction(row.id, { counterpart: plan.counterpart });
             } else {
-              result = await registerStatementAction(row.id, registerInput(row, draft));
+              const assigned = assignment
+                ? {
+                    ...draft,
+                    accountId: assignment.accountId,
+                    subAccountId: assignment.subAccountId,
+                    taxCategoryCode: assignment.taxCategoryCode,
+                    partnerId: assignment.partnerId,
+                    segmentId: assignment.segmentId,
+                  }
+                : draft;
+              result = await registerStatementAction(
+                row.id,
+                registerInput(row, assigned, Boolean(assignment)),
+                assignment?.direction,
+                dealId || draft.dealId || undefined,
+              );
             }
           } catch {
             uncertain = true;
@@ -552,8 +602,8 @@ export function StatementsList({
           if (result.ok) {
             ruleSuggestionId = result.data.ruleSuggestionId ?? ruleSuggestionId;
             for (const id of result.data.transactionIds) done.add(id);
-            const [first] = result.data.transactionIds;
-            if (first) groups.push({ id: first, ids: result.data.transactionIds });
+            const group = undoGroup(result.data);
+            if (group) groups.push(group);
             hide(result.data.transactionIds);
           } else {
             failures.set(row.id, result);
@@ -570,10 +620,11 @@ export function StatementsList({
         );
         setBulkPending(false);
         const verb = kind === "register" ? "登録" : "無視";
-        const note = skippedCount > 0 ? `。科目のない ${skippedCount} 件は登録しませんでした` : "";
+        const note =
+          skippedCount > 0 ? `。個別の確認が必要な ${skippedCount} 件は登録しませんでした` : "";
         if (groups.length > 0)
           showUndo(`${done.size} 件を${verb}しました${note}`, groups, ruleSuggestionId);
-        else if (note) toast(`科目のない ${skippedCount} 件は登録しませんでした`);
+        else if (note) toast(`個別の確認が必要な ${skippedCount} 件は登録しませんでした`);
         const firstFailed = failed[0]?.[0];
         const remaining = rows.find((row) => !hiddenRef.current.has(row.id));
         // The rows stay usable while they are processed: keep the focus the user moved meanwhile.
@@ -596,6 +647,7 @@ export function StatementsList({
       (wallet) => wallet.kind === "owner" && wallet.isActive && wallet.id !== dialogRow.walletId,
     );
   const reopenRow = dialog?.kind === "reopen" ? dialogRow : null;
+  const group = withdrawalCancellation(reopenRow?.withdrawalPayments);
   const voids = Boolean(
     reopenRow &&
     reopenRow.status !== "ignored" &&
@@ -732,25 +784,43 @@ export function StatementsList({
 
   return (
     <>
-      {pendingTab && selected.size > 0 ? (
-        <div
-          role="region"
-          aria-label="選択した明細"
-          className="mb-2 flex flex-wrap items-center gap-2 rounded-card border border-border px-3 py-2"
-        >
+      {chosen.length > 0 ? (
+        <SelectionBar label="選択した明細">
           <span className="text-[13px] font-bold">
-            選択 <span className="num">{selected.size}</span> 件
+            <span className="max-md:sr-only">選択 </span>
+            <span className="num">{chosen.length}</span> 件
           </span>
-          <Button size="sm" variant="primary" onClick={() => setDialog({ kind: "bulkRegister" })}>
-            登録
+          <Button
+            size="sm"
+            variant={pendingTab ? "secondary" : "primary"}
+            disabled={bulkPending}
+            onClick={() => setDialog({ kind: "bulkAccount" })}
+          >
+            科目を付けて登録
           </Button>
-          <Button size="sm" variant="secondary" onClick={() => setDialog({ kind: "bulkIgnore" })}>
-            無視
-          </Button>
+          {pendingTab ? (
+            <>
+              {" "}
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => setDialog({ kind: "bulkRegister" })}
+              >
+                登録
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setDialog({ kind: "bulkIgnore" })}
+              >
+                無視
+              </Button>
+            </>
+          ) : null}
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
             解除
           </Button>
-        </div>
+        </SelectionBar>
       ) : null}
 
       {visible.length === 0 ? (
@@ -775,22 +845,18 @@ export function StatementsList({
             className="rounded-card border border-border bg-surface"
           >
             <div role="row" className={`statement-head ${pendingTab ? "" : "is-settled"}`}>
-              {pendingTab ? (
-                <span role="columnheader" data-area="sel" className="flex items-center">
-                  <input
-                    type="checkbox"
-                    aria-label="このページの明細をすべて選択"
-                    checked={allSelected}
-                    disabled={selectable.length === 0}
-                    onChange={() =>
-                      setSelected(
-                        allSelected ? new Set() : new Set(selectable.map((row) => row.id)),
-                      )
-                    }
-                    className="size-4 cursor-pointer accent-[var(--primary)]"
-                  />
-                </span>
-              ) : null}
+              <span role="columnheader" data-area="sel" className="flex items-center">
+                <input
+                  type="checkbox"
+                  aria-label="このページの明細をすべて選択"
+                  checked={allSelected}
+                  disabled={selectable.length === 0}
+                  onChange={() =>
+                    setSelected(allSelected ? new Set() : new Set(selectable.map((row) => row.id)))
+                  }
+                  className="size-4 cursor-pointer accent-[var(--primary)]"
+                />
+              </span>
               <span role="columnheader" data-area="date">
                 日付
               </span>
@@ -817,6 +883,7 @@ export function StatementsList({
                 key={row.id}
                 row={row}
                 draft={row.status === "pending" ? draftOf(row) : null}
+                dealName={deal?.options.find((d) => d.id === drafts[row.id]?.dealId)?.title}
                 lookups={lookups}
                 thisYear={thisYear}
                 current={row.id === current}
@@ -835,10 +902,12 @@ export function StatementsList({
 
       {dialog?.kind === "edit" && dialogRow ? (
         <EditDialog
+          deal={deal}
           row={dialogRow}
           draft={draftOf(dialogRow)}
           focus={dialog.focus}
           errors={errors[dialogRow.id]?.fieldErrors ?? null}
+          issue={errors[dialogRow.id]?.error}
           options={options}
           lookups={lookups}
           thisYear={thisYear}
@@ -889,14 +958,15 @@ export function StatementsList({
 
       {dialog?.kind === "split" && dialogRow ? (
         <SplitDialog
+          deal={deal}
           row={dialogRow}
           draft={dialog.draft}
           options={options}
           lookups={lookups}
           thisYear={thisYear}
           onCancel={() => closeDialog(dialogRow.id)}
-          onSubmit={async (input) => {
-            const result = await registerStatementAction(dialogRow.id, input);
+          onSubmit={async (input, dealId) => {
+            const result = await registerStatementAction(dialogRow.id, input, undefined, dealId);
             if (result.ok) {
               const ids = result.data.transactionIds;
               const next = nextAfter(dialogRow.id, new Set(ids));
@@ -904,13 +974,8 @@ export function StatementsList({
               setErrors((current) => without(current, [dialogRow.id]));
               hide(ids);
               focusRow(next);
-              const [first] = ids;
-              if (first)
-                showUndo(
-                  registered(result.data),
-                  [{ id: first, ids }],
-                  result.data.ruleSuggestionId,
-                );
+              const group = undoGroup(result.data);
+              if (group) showUndo(registered(result.data), [group], result.data.ruleSuggestionId);
               router.refresh();
             }
             return result;
@@ -988,7 +1053,7 @@ export function StatementsList({
       <ConfirmDialog
         open={dialog?.kind === "reopen" && reopenRow !== null}
         title="未処理に戻します"
-        confirmLabel="未処理に戻す"
+        confirmLabel={group?.confirmLabel ?? "未処理に戻す"}
         pending={dialogPending}
         error={voids ? null : dialogError}
         onCancel={() => closeDialog(reopenRow?.id)}
@@ -996,7 +1061,9 @@ export function StatementsList({
       >
         {reopenRow ? (
           <>
-            {reopenRow.status === "ignored" ? (
+            {group ? (
+              group.content
+            ) : reopenRow.status === "ignored" ? (
               <p>この明細を無視から未処理に戻します。</p>
             ) : voids && reopenRow.entry ? (
               <p>
@@ -1043,6 +1110,15 @@ export function StatementsList({
         ) : null}
       </ConfirmDialog>
 
+      {dialog?.kind === "bulkAccount" ? (
+        <BulkRegisterSheet
+          deal={deal}
+          rows={chosen}
+          options={options}
+          onClose={closeDialog}
+          onSubmit={(input, dealId) => runBulk("register", input, dealId)}
+        />
+      ) : null}
       <ConfirmDialog
         open={dialog?.kind === "bulkRegister"}
         title={`${runnable.length} 件を登録します`}
@@ -1051,7 +1127,7 @@ export function StatementsList({
         onCancel={() => {
           if (!bulkPending) closeDialog();
         }}
-        onConfirm={() => runBulk("register")}
+        onConfirm={() => runBulk("register", undefined, bulkDeal || undefined)}
       >
         <p className="num">
           入金 {formatYenDisplay(totalOf(runnable, 1))} 円 / 出金{" "}
@@ -1060,9 +1136,17 @@ export function StatementsList({
         <p className="mt-2 text-[13px] text-muted">
           それぞれの行のチップの内容で、1 件ずつ順に登録します（振替・無視の推定の行はその操作）。
         </p>
+        {runnable.some((item) => item.plan.kind === "register") && (
+          <DealField deal={deal} partnerId="" value={bulkDeal} onChange={setBulkDeal} />
+        )}
+        {generalCount > 0 ? (
+          <p className="mt-2 text-[13px] text-muted">
+            うち {generalCount} 件は一般的な摘要からの候補です
+          </p>
+        ) : null}
         {skipped > 0 ? (
           <p className="mt-2 text-[13px] text-muted">
-            科目のない {skipped} 件は登録しません。行のチップで科目を選んでから登録します。
+            科目や税区分の確認が必要な {skipped} 件は登録しません。行ごとに登録します。
           </p>
         ) : null}
       </ConfirmDialog>
@@ -1105,6 +1189,7 @@ export function StatementsList({
         />
       ) : null}
 
+      {chosen.length > 0 ? <div aria-hidden className="h-[var(--selection-height)]" /> : null}
       <UndoBar undo={undo} onUndo={performUndo} onExpire={() => setUndo(null)} />
     </>
   );

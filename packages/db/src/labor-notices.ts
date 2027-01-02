@@ -1,5 +1,5 @@
 import { addDays } from "@niho-finance/ledger";
-import { addMonthsClamped } from "@niho-finance/payroll";
+import { addMonthsClamped } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
@@ -16,7 +16,7 @@ import {
   optionalText,
   requiredDate,
   requiredText,
-} from "./schemas";
+} from "./schemas/fields";
 import { lockSettings, runInTransaction } from "./transaction";
 
 export const LABOR_NOTICE_FIELDS = {
@@ -108,7 +108,7 @@ export async function issueLaborNotice(db: Db, employeeId: string, raw: unknown,
     await lockSettings(tx, "payroll");
     const [employee, company, previous] = await Promise.all([
       tx.employee.findFirst({
-        where: { id: employeeId, kind: "employee" },
+        where: { payrollReady: true, id: employeeId, kind: "employee" },
         include: { user: { select: { id: true, isActive: true, role: true } } },
       }),
       tx.company.findFirst({ select: { name: true, address: true, representative: true } }),
@@ -201,7 +201,12 @@ export async function setOwnLaborNoticeConsent(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     const user = await tx.user.findFirst({
-      where: { id: userId, isActive: true, role: { not: "viewer" } },
+      where: {
+        id: userId,
+        isActive: true,
+        role: { not: "viewer" },
+        employee: { payrollReady: true },
+      },
       include: { employee: true },
     });
     const employee = user?.employee;
@@ -235,7 +240,10 @@ export async function activeLaborNoticeIds(
     where: {
       id: { in: ids.filter((id): id is string => id !== null) },
       consentAt: { not: null },
-      employee: { user: { id: recipientId, isActive: true, role: { not: "viewer" } } },
+      employee: {
+        payrollReady: true,
+        user: { id: recipientId, isActive: true, role: { not: "viewer" } },
+      },
     },
     select: { id: true },
   });

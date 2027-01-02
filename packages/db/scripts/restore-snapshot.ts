@@ -15,10 +15,10 @@ import { isDeepStrictEqual } from "node:util";
 import {
   latestAppliedMigration,
   restoreBackupSnapshot,
-  trialBalancesForBackup,
   type BackupSnapshot,
   type BackupTrialBalance,
 } from "../src/backup";
+import { trialBalancesForBackup } from "../src/backup-export";
 import { createPrismaClient } from "../src/client";
 import { describeDatabaseUrl, requireDatabaseUrl } from "../src/env";
 

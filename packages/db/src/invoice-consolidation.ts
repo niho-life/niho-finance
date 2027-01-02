@@ -1,4 +1,4 @@
-import { dateParts, defaultDueDate, type CalendarDate } from "@niho-finance/ledger";
+import { dateParts, type CalendarDate } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
@@ -11,7 +11,7 @@ import {
 } from "./invoices";
 import { assertInvoiceBillingCapacity, loadBillingCapacity } from "./invoice-billing";
 import type { ActorOptions } from "./journal";
-import { invoiceDraftSchema, type InvoiceDocumentLineFormInput } from "./schemas";
+import { invoiceDraftSchema, type InvoiceDocumentLineFormInput } from "./schemas/invoicing";
 import { runInTransaction } from "./transaction";
 
 export async function createConsolidatedInvoice(
@@ -91,7 +91,7 @@ export async function createConsolidatedInvoice(
         partnerId: first.partnerId,
         title: `${year}年${month}月分`,
         issueDate: today,
-        dueDate: defaultDueDate("invoice", today) ?? "",
+        dueDate: "",
         pricesIncludeTax: hasPartial || first.pricesIncludeTax,
         note: "",
         revenueAccountId: "",
@@ -99,7 +99,7 @@ export async function createConsolidatedInvoice(
         sourceInvoiceId: "",
         lines,
       }),
-      options,
+      { ...options, fillMissingDueDate: true },
     );
     const stored = await tx.invoice.findUniqueOrThrow({ where: { id: draft.id } });
     await assertInvoiceBillingCapacity(tx, bases, draft.total, undefined, stored);

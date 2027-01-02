@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import {
   canReviseQuote,
   getInvoiceDetail,
@@ -5,7 +6,12 @@ import {
   loadInvoiceFormOptions,
   todayInJapan,
 } from "@niho-finance/db";
-import { defaultDueDate, INVOICE_DOC_TYPE_LABELS, isSupplierDocument } from "@niho-finance/ledger";
+import {
+  copiedDocumentLines,
+  defaultDueDate,
+  INVOICE_DOC_TYPE_LABELS,
+  isSupplierDocument,
+} from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
@@ -57,6 +63,7 @@ export default async function EditInvoicePage({
       values.dueDate = defaultDueDate("quote", today) ?? "";
     }
     values.sourceInvoiceId = "";
+    values.lines = copiedDocumentLines(values.lines, { to: values, from: source.values });
   }
   const options = await loadInvoiceFormOptions(prisma, {
     supplier: isSupplierDocument(source.docType),
@@ -85,6 +92,11 @@ export default async function EditInvoicePage({
       />
       <InvoiceForm
         mode={revise ? { kind: "revision", sourceId: id } : { kind: "edit", id }}
+        deal={
+          source.docType === "payment_notice"
+            ? null
+            : await documentDeal(prisma, revise ? { from: id } : { kind: "invoice", id })
+        }
         revisionSource={revisionSource}
         docType={source.docType}
         options={options}

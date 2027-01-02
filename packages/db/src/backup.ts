@@ -1,10 +1,11 @@
 import type { CalendarDate } from "@niho-finance/ledger";
 import { Prisma, type PrismaClient } from "./prisma";
+import { newId } from "./ids";
 import { toAuditJson, type Db } from "./audit";
-import { fromDbDate } from "./dates";
+
 import { DOCUMENT_CONTENT_FIELDS, isContentWithheld } from "./document-content";
+import { readOwnSnapshot, restoreOwnSnapshot, type OwnSnapshot } from "./own-backup";
 import { backupModels } from "./generated/backup/models";
-import { loadTrialBalance } from "./queries";
 
 /*
  * Daily export (06-architecture §6, docs/ops/deploy.md §7): every table as JSON (keyed by the
@@ -24,6 +25,7 @@ export const BACKUP_SNAPSHOT_FORMAT = "niho-finance-snapshot";
 export const BACKUP_SNAPSHOT_VERSION = 1;
 
 export interface BackupSnapshot {
+  own?: OwnSnapshot;
   format: typeof BACKUP_SNAPSHOT_FORMAT;
   version: typeof BACKUP_SNAPSHOT_VERSION;
   exportedAt: string;
@@ -53,9 +55,14 @@ export const BACKUP_TABLES = [
   { table: "segment", model: "Segment" },
   { table: "account", model: "Account" },
   { table: "partner", model: "Partner" },
+  { table: "partner_payer_name", model: "PartnerPayerName" },
   { table: "partner_bank_account", model: "PartnerBankAccount" },
   { table: "employee", model: "Employee" },
+  { table: "prior_pay", model: "PriorPay" },
+  { table: "labor_insurance_year", model: "LaborInsuranceYear" },
   { table: "employee_profile_change_request", model: "EmployeeProfileChangeRequest" },
+  { table: "assessment_days", model: "AssessmentDays" },
+  { table: "revision_notice", model: "RevisionNotice" },
   { table: "employee_standard_remuneration", model: "EmployeeStandardRemuneration" },
   { table: "employment_absence", model: "EmploymentAbsence" },
   { table: "labor_roster", model: "LaborRoster" },
@@ -84,13 +91,20 @@ export const BACKUP_TABLES = [
   { table: "transfer_batch", model: "TransferBatch" },
   { table: "niho_app_wallet_link", model: "NihoAppWalletLink" },
   { table: "stripe_account_link", model: "StripeAccountLink" },
+  { table: "entry_template", model: "EntryTemplate" },
   { table: "rule", model: "Rule" },
   { table: "rule_suggestion_dismissal", model: "RuleSuggestionDismissal" },
+  { table: "journal_import", model: "JournalImport" },
+  { table: "journal_import_item", model: "JournalImportItem" },
   { table: "journal_entry", model: "JournalEntry" },
+  { table: "journal_export", model: "JournalExport" },
+  { table: "journal_export_entry", model: "JournalExportEntry" },
   { table: "retirement_payment", model: "RetirementPayment" },
   { table: "payable_withholding", model: "PayableWithholding" },
   { table: "external_document_number", model: "ExternalDocumentNumber" },
   { table: "journal_line", model: "JournalLine" },
+  { table: "expense_schedule", model: "ExpenseSchedule" },
+  { table: "expense_schedule_posting", model: "ExpenseSchedulePosting" },
   { table: "journal_line_memo_tag", model: "JournalLineMemoTag" },
   // A document points at its payable's entry (25-payables §8.1), so it comes after the journal.
   { table: "document", model: "Document" },
@@ -116,16 +130,19 @@ export const BACKUP_TABLES = [
   { table: "niho_app_record", model: "NihoAppRecord" },
   { table: "recurring_invoice", model: "RecurringInvoice" },
   { table: "invoice", model: "Invoice" },
+  { table: "recurring_invoice_run", model: "RecurringInvoiceRun" },
   { table: "invoice_source", model: "InvoiceSource" },
   { table: "manual_open_trade", model: "ManualOpenTrade" },
   { table: "manual_open_trade_settlement", model: "ManualOpenTradeSettlement" },
   // A receipt points at its invoice and at the stored PDF (document), so it comes after both.
   { table: "receipt", model: "Receipt" },
+  { table: "api_receipt_draft", model: "ApiReceiptDraft" },
   { table: "receipt_delivery", model: "ReceiptDelivery" },
   { table: "document_mail_attachment", model: "DocumentMailAttachment" },
   { table: "document_mail_schedule", model: "DocumentMailSchedule" },
   { table: "document_link", model: "DocumentLink" },
   { table: "fixed_asset", model: "FixedAsset" },
+  { table: "carried_deferred_asset", model: "CarriedDeferredAsset" },
   { table: "recurring_item", model: "RecurringItem" },
   { table: "calendar_item", model: "CalendarItem" },
   { table: "fee_withholding_payment", model: "FeeWithholdingPayment" },
@@ -135,7 +152,44 @@ export const BACKUP_TABLES = [
   { table: "segment_allocation", model: "SegmentAllocation" },
   { table: "audit_log", model: "AuditLog" },
   { table: "external_api_usage", model: "ExternalApiUsage" },
+  { table: "sign_in_session", model: "SignInSession" },
   { table: "app_user", model: "User" },
+  { table: "customer_import", model: "CustomerImport" },
+  { table: "customer", model: "Customer" },
+  { table: "customer_contact", model: "CustomerContact" },
+  { table: "customer_merge", model: "CustomerMerge" },
+  { table: "customer_distinct", model: "CustomerDistinct" },
+  { table: "customer_import_fill", model: "CustomerImportFill" },
+  { table: "deal_stage", model: "DealStage" },
+  { table: "deal", model: "Deal" },
+  { table: "deal_stage_change", model: "DealStageChange" },
+  { table: "deal_order", model: "DealOrder" },
+  { table: "deal_link", model: "DealLink" },
+  { table: "deal_item", model: "DealItem" },
+  { table: "deal_plan", model: "DealPlan" },
+  { table: "deal_fee", model: "DealFee" },
+  { table: "deal_fee_result", model: "DealFeeResult" },
+
+  { table: "work_category", model: "WorkCategory" },
+  { table: "work_hour", model: "WorkHour" },
+  { table: "work_hour_day", model: "WorkHourDay" },
+  { table: "hour_rate", model: "HourRate" },
+  { table: "deal_hours", model: "DealHours" },
+  { table: "customer_record", model: "CustomerRecord" },
+  { table: "customer_record_version", model: "CustomerRecordVersion" },
+  { table: "customer_task", model: "CustomerTask" },
+  { table: "company_holiday", model: "CompanyHoliday" },
+  { table: "employee_work_terms", model: "EmployeeWorkTerms" },
+  { table: "integration", model: "Integration" },
+  { table: "own_value", model: "OwnValue" },
+  { table: "attendance_punch", model: "AttendancePunch" },
+  { table: "special_leave_type", model: "SpecialLeaveType" },
+  { table: "leave_grant", model: "LeaveGrant" },
+  { table: "attendance_day", model: "AttendanceDay" },
+  { table: "attendance_day_override", model: "AttendanceDayOverride" },
+  { table: "attendance_closing", model: "AttendanceClosing" },
+  { table: "leave_request", model: "LeaveRequest" },
+  { table: "attendance_correction", model: "AttendanceCorrection" },
   { table: "preapproval_request", model: "PreapprovalRequest" },
   { table: "preapproval_attachment", model: "PreapprovalAttachment" },
   { table: "document_issue_approval", model: "DocumentIssueApproval" },
@@ -143,22 +197,32 @@ export const BACKUP_TABLES = [
   { table: "employee_onboarding", model: "EmployeeOnboarding" },
   { table: "employee_onboarding_attachment", model: "EmployeeOnboardingAttachment" },
   { table: "notification", model: "Notification" },
+  { table: "chat_settings", model: "ChatSettings" },
+  { table: "chat_event", model: "ChatEvent" },
+  { table: "chat_attempt", model: "ChatAttempt" },
   { table: "expense_item", model: "ExpenseItem" },
+  { table: "card_receipt", model: "CardReceipt" },
   { table: "expense_payment", model: "ExpensePayment" },
   { table: "expense_report", model: "ExpenseReport" },
   { table: "expense_draft_evidence", model: "ExpenseDraftEvidence" },
   { table: "expense_claim", model: "ExpenseClaim" },
   { table: "payment_request", model: "PaymentRequest" },
   { table: "scheduled_job_slot", model: "ScheduledJobSlot" },
+  { table: "integration_key", model: "IntegrationKey" },
+  { table: "integration_request", model: "IntegrationRequest" },
+  { table: "external_reference", model: "ExternalReference" },
 ] as const satisfies readonly { table: string; model: Prisma.ModelName }[];
 
 /**
  * Columns written as null, by table. The exports are kept for 10 years and cannot be deleted
  * sooner, so the bank API's sealed tokens and the bank's account ID never go in (19-bank-api
  * §2.3). A restored connection has to be made again: see `restoreBackupSnapshot`.
+ * The answers kept for the API (27-platform §5.3) are erased after 30 days: they stay out too. A
+ * request sent again after a restore gets the ID of what it made.
  */
 export const WITHHELD_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   wallet: ["bank_api_tokens", "bank_api_account_id"],
+  integration_request: ["response"],
 };
 
 /**
@@ -197,6 +261,7 @@ const UNSUPPORTED_TYPES = new Set<string>();
 
 /** A column value before the JSON conversion: bytes (e.g. an imported file) become base64 text. */
 function columnValue(column: BackupColumn, value: unknown): unknown {
+  if (column.type === "Decimal" && value instanceof Prisma.Decimal) return value.toString();
   if (column.type === "Bytes" && value instanceof Uint8Array) {
     return Buffer.from(value).toString("base64");
   }
@@ -211,6 +276,11 @@ let tableSpecs: BackupTableSpec[] | undefined;
 export function backupTableSpecs(): BackupTableSpec[] {
   if (tableSpecs) return tableSpecs;
   const models = new Map(backupModels.map((model) => [model.name, model]));
+  // Feed positions and delivery credentials belong to the live database. Re-register after restore.
+  models.delete("ChangeEvent");
+  models.delete("ChangeCursor");
+  models.delete("WebhookEndpoint");
+  models.delete("WebhookDelivery");
   const listed = new Set<string>(BACKUP_TABLES.map((entry) => entry.model));
   const unlisted = [...models.keys()].filter((name) => !listed.has(name));
   if (unlisted.length > 0) {
@@ -268,7 +338,7 @@ function delegateOf(db: Db, model: Prisma.ModelName): ModelDelegate {
 }
 
 /** JSON-safe copy (bigint → decimal string, Date → ISO string): the audit log's conversion. */
-function toBackupJson(value: unknown): BackupJson {
+export function toBackupJson(value: unknown): BackupJson {
   return toAuditJson(value) as BackupJson;
 }
 
@@ -302,6 +372,15 @@ export async function exportBackupSnapshot(
   const migration = await latestAppliedMigration(db);
   const tables: Record<string, BackupRow[]> = {};
   for (const spec of backupTableSpecs()) {
+    if (spec.table === "own_value" && !tables.integration?.some((row) => row.id === "own")) {
+      tables.own_value = [];
+      continue;
+    }
+    // Keep the schema complete without exporting live credentials.
+    if (spec.model === "SignInSession") {
+      tables[spec.table] = [];
+      continue;
+    }
     const rows = await delegateOf(db, spec.model).findMany({
       orderBy: spec.primaryKey.map((field) => ({ [field]: "asc" as const })),
     });
@@ -325,56 +404,17 @@ export async function exportBackupSnapshot(
     exportedAt,
     migration,
     tables,
+    ...(tables.integration?.some((row) => row.id === "own")
+      ? { own: await readOwnSnapshot(db) }
+      : {}),
   };
 }
 
-/** The trial balance of every fiscal year (by 第 n 期), JSON-safe: what a restore must reproduce. */
-export async function trialBalancesForBackup(db: Db): Promise<BackupTrialBalance[]> {
-  const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
-  const result: BackupTrialBalance[] = [];
-  for (const fiscalYear of fiscalYears) {
-    result.push({
-      fiscalYearNo: fiscalYear.no,
-      startDate: fromDbDate(fiscalYear.startDate),
-      endDate: fromDbDate(fiscalYear.endDate),
-      trialBalance: toBackupJson(await loadTrialBalance(db, fiscalYear.id)),
-    });
-  }
-  return result;
-}
-
-export interface BackupExport<Extra = undefined> {
-  snapshot: BackupSnapshot;
-  trialBalances: BackupTrialBalance[];
-  /** What `options.extra` read in the same view of the database. */
-  extra: Extra | undefined;
-}
-
-const BACKUP_TRANSACTION = { maxWait: 60_000, timeout: 10 * 60_000 } as const;
-
-/**
- * The snapshot and the trial balances from one view of the database (REPEATABLE READ), so the
- * trial balances are exactly those of the snapshot even when something is posted meanwhile.
- * `extra` reads more in the same view (the job adds the reports' CSV / beancount source, S7).
- */
-export async function exportBackup<Extra = undefined>(
-  prisma: PrismaClient,
-  options: { now?: Date; extra?: (tx: Db) => Promise<Extra> } = {},
-): Promise<BackupExport<Extra>> {
-  return prisma.$transaction(
-    async (tx) => ({
-      snapshot: await exportBackupSnapshot(tx, options),
-      trialBalances: await trialBalancesForBackup(tx),
-      extra: options.extra ? await options.extra(tx) : undefined,
-    }),
-    { ...BACKUP_TRANSACTION, isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-  );
-}
+export const BACKUP_TRANSACTION = { maxWait: 60_000, timeout: 10 * 60_000 } as const;
 
 // ---------------------------------------------------------------------------
 // Restore
 // ---------------------------------------------------------------------------
-
 export interface RestoreBackupResult {
   /** Rows inserted, by table name. */
   tables: Record<string, number>;
@@ -387,11 +427,18 @@ function fromBackupValue(table: string, column: BackupColumn, value: BackupJson)
   if (column.type === "Json") return value === null ? Prisma.DbNull : value;
   if (value === null) return null;
   switch (column.type) {
+    case "Decimal":
+      if (typeof value === "number" && Number.isSafeInteger(value))
+        return new Prisma.Decimal(value);
+      if (typeof value === "string" && /^-?\d+(?:\.\d+)?$/.test(value))
+        return new Prisma.Decimal(value);
+      break;
     case "BigInt":
       if (typeof value === "string" && /^-?\d+$/.test(value)) return BigInt(value);
       if (typeof value === "number" && Number.isSafeInteger(value)) return BigInt(value);
       break;
     case "DateTime":
+      if (Array.isArray(value)) return value.map((item) => fromBackupValue(table, column, item));
       if (typeof value === "string" && !Number.isNaN(Date.parse(value))) return new Date(value);
       break;
     case "Bytes":
@@ -408,7 +455,7 @@ function fromBackupValue(table: string, column: BackupColumn, value: BackupJson)
 }
 
 /** Snapshot rows as Prisma create data (field names, bigint and Date restored). */
-function readSnapshotTables(
+export function readSnapshotTables(
   snapshot: BackupSnapshot,
   specs: BackupTableSpec[],
 ): Map<string, Row[]> {
@@ -434,6 +481,9 @@ function readSnapshotTables(
   const result = new Map<string, Row[]>();
   for (const spec of specs) {
     const rows = snapshot.tables[spec.table] ?? [];
+    if (spec.model === "SignInSession" && rows.length > 0) {
+      throw new Error("ログインの情報は復元できません");
+    }
     result.set(
       spec.table,
       rows.map((row) => {
@@ -446,6 +496,14 @@ function readSnapshotTables(
             );
           }
           data[column.field] = fromBackupValue(spec.table, column, value);
+        }
+        if (spec.table === "chat_settings") {
+          data.candidate = null;
+          data.candidateCategories = [];
+          data.candidateAttempts = 0;
+          data.candidateNextAt = null;
+          data.testResult = null;
+          if (data.destination) data.stoppedAt = new Date();
         }
         return data;
       }),
@@ -578,7 +636,15 @@ export async function restoreBackupSnapshot(
   const specs = backupTableSpecs();
   const rows = readSnapshotTables(snapshot, specs);
   return db.$transaction(async (tx) => {
+    if (snapshot.own) {
+      await tx.integration.deleteMany({ where: { id: "own", createdBy: "own", isActive: false } });
+    }
     await assertEmptyDatabase(tx, specs);
+    await tx.changeEvent.deleteMany();
+    await tx.changeCursor.update({
+      where: { id: 1 },
+      data: { generation: newId(), expiredThrough: 0n },
+    });
     const tables: Record<string, number> = {};
     for (const spec of specs) {
       const tableRows = rows.get(spec.table) ?? [];
@@ -589,6 +655,10 @@ export async function restoreBackupSnapshot(
         continue;
       }
       await insertRows(tx, spec.model, orderBySelfReferences(spec, tableRows));
+    }
+    if (snapshot.own) {
+      await restoreOwnSnapshot(tx, snapshot.own);
+      await tx.integration.update({ where: { id: "own" }, data: { isActive: false, scopes: [] } });
     }
     await tx.wallet.updateMany({
       where: { bankApiStatus: { not: null } },

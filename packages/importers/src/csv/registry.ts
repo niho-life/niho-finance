@@ -4,12 +4,12 @@ import { checkBalanceContinuity } from "./balance";
 import { assignExternalIds } from "./external-id";
 import { docomoSmtb } from "./formats/docomo-smtb";
 import { generic } from "./formats/generic";
-import { gmoAozoraZengin } from "./formats/gmo-aozora-zengin";
+import { zenginStatement } from "./formats/zengin-statement";
 import { rakutenCard } from "./formats/rakuten-card";
 import { orderChronologically, type StatementOrder } from "./order";
 
 const FORMATS_BY_KEY: Readonly<Record<CsvFormatKey, CsvFormat>> = {
-  gmo_aozora_zengin: gmoAozoraZengin,
+  gmo_aozora_zengin: zenginStatement,
   docomo_smtb: docomoSmtb,
   rakuten_card: rakutenCard,
   generic,
@@ -24,7 +24,7 @@ export const CSV_FORMATS: readonly CsvFormat[] = [
 ];
 
 export const CSV_FORMAT_LABELS: Readonly<Record<CsvFormatKey, string>> = {
-  gmo_aozora_zengin: gmoAozoraZengin.label,
+  gmo_aozora_zengin: zenginStatement.label,
   docomo_smtb: docomoSmtb.label,
   rakuten_card: rakutenCard.label,
   generic: generic.label,

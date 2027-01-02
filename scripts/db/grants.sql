@@ -15,11 +15,18 @@ ALTER DEFAULT PRIVILEGES FOR ROLE niho_finance_migrate IN SCHEMA public
   GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO niho_finance_app;
 
 -- Append-only and immutable tables: the app never rewrites history.
+REVOKE DELETE, TRUNCATE ON work_category, work_hour, work_hour_day, hour_rate, deal_hours FROM niho_finance_app;
+REVOKE DELETE, TRUNCATE ON deal_order, deal_link, deal_item, deal_plan, deal_fee, deal_fee_result FROM niho_finance_app;
+REVOKE DELETE, TRUNCATE ON customer, customer_contact, customer_record, customer_import, customer_import_fill, customer_merge, customer_distinct FROM niho_finance_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON deal_stage_change FROM niho_finance_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM niho_finance_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON journal_line FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON journal_entry FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON document FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON document_timestamp FROM niho_finance_app;
+-- A request sent again must find the first one, however late: only its answer is erased (UPDATE).
+REVOKE DELETE, TRUNCATE ON webhook_endpoint, webhook_delivery FROM niho_finance_app;
+REVOKE DELETE, TRUNCATE ON integration_request FROM niho_finance_app;
 -- The daily export records the last applied migration; nothing else touches this table.
 REVOKE ALL ON _prisma_migrations FROM niho_finance_app;
 GRANT SELECT ON _prisma_migrations TO niho_finance_app;

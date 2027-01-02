@@ -12,7 +12,7 @@ import { authorizeAction } from "@/lib/authz";
 import { attemptPayroll } from "../../_lib/errors";
 
 export async function saveNoticeAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await saveResidentTaxNotice(getPrismaClient(), values, { actor: await actor() });
@@ -22,7 +22,7 @@ export async function saveNoticeAction(values: unknown) {
 }
 
 export async function saveDesignationAction(values: unknown) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   return attemptPayroll(async () => {
     await saveResidentTaxDesignation(getPrismaClient(), values, { actor: await actor() });
@@ -32,7 +32,7 @@ export async function saveDesignationAction(values: unknown) {
 }
 
 export async function importNoticesAction(year: number, data: FormData) {
-  const denied = await authorizeAction("accountant");
+  const denied = await authorizeAction("payroll");
   if (denied) return denied;
   const file = data.get("file");
   if (!(file instanceof File) || file.size === 0 || file.size > 200_000) {

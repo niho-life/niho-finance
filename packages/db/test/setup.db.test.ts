@@ -1,16 +1,56 @@
 import {
   assertSequence,
   assertTrialBalanceIdentity,
-  CHART_TEMPLATE,
+  INITIAL_CHART_TEMPLATE,
+  CORPORATE_SEGMENT_CODE,
   STANDARD_SEGMENTS,
   STANDARD_TAX_RATE_RULES,
   TAX_CATEGORIES,
 } from "@niho-finance/ledger";
+import { buildTrialBalance } from "@niho-finance/reports";
 import type { PrismaClient } from "../src/prisma";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import {
+  savePreBookTax,
+  saveLocalTax,
+  loadCorporateTaxEstimate,
+  loadEntryFormOptions,
+  loadConsumptionTaxAssessments,
   bootstrapStandardData,
+  registerFixedAsset,
+  voidFixedAsset,
+  listAcquisitionCandidates,
+  loadFixedAssetLedger,
+  loadAssetReconciliation,
+  importFixedAssets,
+  previewFixedAssetImport,
+  fixedAssetImportHeader,
+  disposeFixedAsset,
+  updateFixedAsset,
+  registerCarriedDeferredAsset,
+  loadYearEndChecklist,
+  postDeferredAmortization,
+  postDepreciation,
+  postSimpleEntry,
+  loadInvoiceFormOptions,
+  createWallet,
+  postJournalEntryInTransaction,
+  postOpeningBalance,
+  voidJournalEntryInTransaction,
+  correctOpeningBalance,
+  loadOpeningBalance,
+  loadFirstMonthGuide,
+  loadReportSource,
+  closeFiscalYearThrough,
+  startYearEnd,
+  closeYear,
+  correctJournalEntry,
+  correctJournalEntries,
+  voidJournalEntryWithOpenDate,
+  postVoucherEntry,
+  loadStoredEntry,
+  type OpeningBalanceLine,
   createCompany,
   createEmployee,
   createFirstFiscalYear,
@@ -18,7 +58,9 @@ import {
   createWallets,
   ensureDefaultWallets,
   fromDbDate,
+  toDbDate,
   getCompany,
+  loadHandoverFacts,
   getSettingsSummary,
   getSetupProgress,
   listFiscalYears,
@@ -69,7 +111,7 @@ function issues(error: unknown): Record<string, string> {
 
 /**
  * The whole setup on an empty book, in order (one test depends on the previous ones):
- * 1 事業所 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了.
+ * 1 会社情報 → 2 会計期間 → 3 勘定科目 → 4 口座 → 5 開始仕訳 → 完了.
  */
 describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
   let prisma: PrismaClient;
@@ -81,6 +123,694 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
   async function auditCount(action: string): Promise<number> {
     return prisma.auditLog.count({ where: { action } });
   }
+
+  it("引き継ぎの資産を登録し、開始残高と照合して売却・除却・償却する", async () => {
+    const rollback = new Error("rollback carried assets");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          await createCompany(tx, { ...COMPANY, foundedOn: "2019-11-02" }, { actor });
+          const period = { no: 8, startDate: "2026-04-01" };
+          const year = await createFirstFiscalYear(
+            tx,
+            { carryOver: period, endDate: "2027-03-31", consumptionTax: "exempt" },
+            { actor },
+          );
+          await bootstrapStandardData(tx, { actor });
+          const wallet = await createWallet(tx, { kind: "bank", name: "架空の口座" }, { actor });
+          const accounts = await tx.account.findMany();
+          const id = (code: string) => accounts.find((a) => a.code === code)!.id;
+          const tool = {
+            source: "carried",
+            name: "架空の工具",
+            accountId: id("1510"),
+            cost: "600000",
+            acquisitionDate: "2024-04-01",
+            method: "declining_balance",
+            usefulLifeYears: "4",
+            carriedAccumulated: "450000",
+          } as const;
+          const register = (input: Record<string, unknown>) =>
+            registerFixedAsset(tx, { ...tool, ...input }, { actor });
+          for (const input of [
+            { carriedAccumulated: "" },
+            { carriedAccumulated: "600001" },
+            { inServiceDate: "2026-04-01" },
+            { acquisitionDate: "2012-03-31" },
+            { acquisitionDate: "2007-03-31", method: "straight_line" },
+            { method: "manual_annual", annualAmount: "100000" },
+            { method: "immediate", cost: "90000", carriedAccumulated: "1" },
+          ])
+            await expect(register(input)).rejects.toThrow();
+          const a = await register(tool);
+          expect(a.acquisitionEntry).toBeNull();
+          await expect(
+            updateFiscalYearPeriod(tx, { id: year.id, no: 7, endDate: year.endDate }, { actor }),
+          ).rejects.toThrow("固定資産");
+          const b = await register({
+            name: "架空の備品",
+            method: "straight_line",
+            usefulLifeYears: "5",
+            carriedAccumulated: "240000",
+          });
+          await register({
+            name: "架空のソフト",
+            accountId: id("1520"),
+            method: "straight_line",
+            cost: "500000",
+            carriedAccumulated: "200000",
+          });
+          await postOpeningBalance(
+            tx,
+            [
+              { accountId: id("1510"), side: "debit", amount: 1200000n },
+              { accountId: id("1520"), side: "debit", amount: 300000n },
+              { accountId: id("1590"), side: "credit", amount: 690000n },
+              { accountId: id("1700"), side: "debit", amount: 400000n },
+              { accountId: id("3000"), side: "credit", amount: 1210000n },
+            ],
+            { actor, ...period },
+          );
+          // 開始残高の仕訳からは登録できない（引き継ぎと二重になる）。
+          const opening = await tx.journalEntry.findFirstOrThrow({ where: { kind: "opening" } });
+          expect(await listAcquisitionCandidates(tx)).toEqual([]);
+          const { carriedAccumulated: _, acquisitionDate: __, ...fromEntry } = tool;
+          await expect(
+            registerFixedAsset(
+              tx,
+              { ...fromEntry, source: "entry", entryId: opening.id },
+              { actor },
+            ),
+          ).rejects.toThrow("引き継ぎ");
+          // 締めた期の期首は変えられない。
+          const setStatus = (status: "open" | "closed") =>
+            tx.fiscalYear.update({ where: { id: year.id }, data: { status } });
+          await setStatus("closed");
+          await expect(register(tool)).rejects.toThrow("締め済み");
+          await expect(
+            updateFixedAsset(tx, a.id, { carriedAccumulated: "440000" }, { actor }),
+          ).rejects.toThrow("締め済み");
+          await expect(
+            voidFixedAsset(tx, a.id, { reason: "架空の理由" }, { actor }),
+          ).rejects.toThrow("締め済み");
+          await setStatus("open");
+          const reconciliation = await loadAssetReconciliation(tx);
+          expect(reconciliation?.matched).toBe(true);
+          expect(reconciliation?.rows.find((row) => row.code === "1520")?.ledger).toBe(300000n);
+          await updateFixedAsset(tx, a.id, { carriedAccumulated: "440000" }, { actor });
+          const mismatch = await loadAssetReconciliation(tx);
+          expect(mismatch?.matched).toBe(false);
+          expect((await loadHandoverFacts(tx, { payroll: false }))?.assets.difference).toBe(10000n);
+          expect(mismatch?.rows.find((row) => row.code === "1590")?.difference).toBe(10000n);
+          await updateFixedAsset(tx, a.id, { carriedAccumulated: "450000" }, { actor });
+          const ledger = await loadFixedAssetLedger(tx, year.id);
+          expect(ledger.rows.find((row) => row.assetId === a.id)).toMatchObject({
+            openingBookValue: 150000n,
+            accumulated: 450000n,
+            plannedDepreciation: 75000n,
+          });
+          const scrap = await disposeFixedAsset(
+            tx,
+            a.id,
+            { date: "2026-06-01", proceeds: "" },
+            { actor },
+          );
+          const sale = await disposeFixedAsset(
+            tx,
+            b.id,
+            { date: "2026-06-02", proceeds: "400000", walletId: wallet.id },
+            { actor },
+          );
+          expect(scrap.bookValue).toBe(150000n);
+          expect(sale.bookValue).toBe(360000n);
+          const lines = async (entryId: string) =>
+            (await loadStoredEntry(tx, entryId)).lines.map((l) => [l.side, l.accountId, l.amount]);
+          expect(await lines(scrap.entry!.id)).toEqual([
+            ["debit", id("1590"), 450000n],
+            ["debit", id("5600"), 150000n],
+            ["credit", id("1510"), 600000n],
+          ]);
+          expect(await lines(sale.entry!.id)).toEqual(
+            expect.arrayContaining([
+              ["debit", id("1590"), 240000n],
+              ["credit", id("1510"), 600000n],
+              ["debit", id("4510"), 360000n],
+              ["credit", id("4510"), 400000n],
+            ]),
+          );
+          const deferred = {
+            accountId: id("1700"),
+            paidOn: "2024-08-01",
+            cost: "600000",
+            amortized: "200000",
+          };
+          await expect(
+            registerCarriedDeferredAsset(tx, { ...deferred, amortized: "100000" }, { actor }),
+          ).rejects.toThrow("開始残高");
+          const check = async () =>
+            (await loadYearEndChecklist(tx, year.id, { today: "2027-04-01" })).deferred.find(
+              (r) => r.accountCode === "1700",
+            );
+          expect(await check()).toMatchObject({ needsPaidOn: true });
+          await registerCarriedDeferredAsset(tx, deferred, { actor });
+          expect(await check()).toMatchObject({
+            fiveYears: 120000n,
+            full: 400000n,
+            needsPaidOn: false,
+          });
+          // 開始残高を直して合わなくなった登録は使わず、入力し直してもらう。
+          const stored = { where: { accountId: id("1700") } };
+          await tx.carriedDeferredAsset.update({ ...stored, data: { amortized: 100000n } });
+          expect(await check()).toMatchObject({ cost: 400000n, needsPaidOn: true });
+          await tx.carriedDeferredAsset.update({ ...stored, data: { amortized: 200000n } });
+          await postSimpleEntry(
+            tx,
+            {
+              type: "expense",
+              entryDate: "2026-10-01",
+              description: "架空の支出",
+              counterpart: "account:" + id("2100"),
+              accountId: id("1700"),
+              amount: "60000",
+              taxCategoryCode: "na",
+              segmentId: "",
+              partnerId: "",
+              memoTagIds: [],
+            },
+            { actor },
+          );
+          expect(await check()).toMatchObject({ fiveYears: 126000n, full: 460000n });
+          await startYearEnd(tx, year.id, {}, { actor, today: "2027-04-01" });
+          await postDeferredAmortization(
+            tx,
+            year.id,
+            { accountId: id("1700"), mode: "full" },
+            { actor },
+          );
+          expect(await check()).toMatchObject({ balance: 0n });
+          expect(await postDepreciation(tx, year.id, {}, { actor })).toMatchObject([
+            { amount: 125000n },
+          ]);
+          const table = [
+            fixedAssetImportHeader.join("\t"),
+            ...Array.from(
+              { length: 200 },
+              (_, i) => `架空の工具${i}\t1510\t2024/4/1\t\t600000\t定率法\t4\t450000\t\t\t\t対象`,
+            ),
+          ].join("\n");
+          const invalid = table.replace("450000", "600001");
+          expect(
+            (await previewFixedAssetImport(tx, invalid)).rows.filter((row) => row.error),
+          ).toHaveLength(1);
+          await expect(importFixedAssets(tx, invalid, { actor })).rejects.toThrow("1 行");
+          expect(await tx.fixedAsset.count()).toBe(3);
+          expect(await importFixedAssets(tx, table, { actor })).toBe(200);
+          expect(await tx.auditLog.count({ where: { action: "fixed_asset.create" } })).toBe(203);
+          const again = await previewFixedAssetImport(tx, table);
+          expect(again.rows.every((row) => row.duplicate)).toBe(true);
+          throw rollback;
+        },
+        { timeout: 60000 },
+      ),
+    ).rejects.toBe(rollback);
+  }, 90000);
+
+  it("導入前の売上と欠損金を保存し、帳簿の損益と合わせる", async () => {
+    const rollback = new Error("rollback tax settings");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const options = { actor };
+        const company = await createCompany(tx, { ...COMPANY, foundedOn: "2010-04-01" }, options);
+        const first = await createFirstFiscalYear(
+          tx,
+          {
+            carryOver: { no: 17, startDate: "2026-04-01" },
+            endDate: "2027-03-31",
+            consumptionTax: "general",
+            accountingMethod: "tax_inclusive",
+          },
+          options,
+        );
+        const load = async () =>
+          (await loadConsumptionTaxAssessments(tx, await listFiscalYears(tx), null)).years[
+            first.id
+          ];
+        expect(await load()).toMatchObject({ taxable: null, missingBefore: 17 });
+        const small = async () => (await loadEntryFormOptions(tx)).fiscalYears[0];
+        expect(await small()).toMatchObject({
+          bookOnlySmallEligible: false,
+          bookOnlyMissingBefore: true,
+        });
+        expect((await loadCorporateTaxEstimate(tx, first.id)).missingBefore).toBe(17);
+        const years = [
+          {
+            no: 16,
+            startDate: "2025-04-01",
+            endDate: "2026-03-31",
+            sales: "12000000",
+            specificSales: "11000000",
+            payroll: "9000000",
+          },
+          {
+            no: 15,
+            startDate: "2024-04-01",
+            endDate: "2025-03-31",
+            sales: "10000000",
+            specificSales: "1000000",
+            payroll: null,
+          },
+        ];
+        const losses = [
+          { startDate: "2017-04-01", endDate: "2018-03-31", amount: "500000" },
+          { startDate: "2025-04-01", endDate: "2026-03-31", amount: "300000" },
+        ];
+        // 直前期だけ: 課税の判定はできなくても、少額特例の対象とは決まる。
+        await savePreBookTax(tx, { years: years.slice(0, 1), losses: [] }, options);
+        expect(await load()).toMatchObject({ taxable: null, missingBefore: 17 });
+        expect(await small()).toMatchObject({
+          bookOnlySmallEligible: true,
+          bookOnlyMissingBefore: false,
+        });
+        await savePreBookTax(tx, { years, losses }, options);
+        await savePreBookTax(tx, { years, losses }, options);
+        await expect(
+          savePreBookTax(
+            tx,
+            { years, losses: [{ ...losses[1]!, startDate: "2025-10-01" }] },
+            options,
+          ),
+        ).rejects.toThrow("第 16 期の期間とそろえてください");
+        expect(await small()).toMatchObject({
+          bookOnlySmallEligible: true,
+          bookOnlyMissingBefore: false,
+        });
+        expect(await load()).toMatchObject({
+          taxable: false,
+          basis: { sales: 10000000n },
+          specific: { sales: 11000000n, payroll: 9000000n },
+        });
+        expect(await loadCorporateTaxEstimate(tx, first.id)).toMatchObject({
+          lossCarryforward: 800000n,
+          missingBefore: null,
+        });
+        await saveLocalTax(
+          tx,
+          {
+            prefecture: { name: "架空県", perCapitaAnnual: "30000", corporateTaxRateBp: 120 },
+            municipality: { name: "架空市", perCapitaAnnual: "60000", corporateTaxRateBp: 610 },
+          },
+          options,
+        );
+        for (const [action, saves] of [
+          ["company.local_tax", 1],
+          ["company.pre_book_tax", 2],
+        ] as const) {
+          expect(await tx.auditLog.count({ where: { action, entityId: company.id } })).toBe(saves);
+        }
+        await bootstrapStandardData(tx, options);
+        const account = async (code: string) =>
+          (await tx.account.findUniqueOrThrow({ where: { code } })).id;
+        const segment = await tx.segment.findUniqueOrThrow({
+          where: { code: CORPORATE_SEGMENT_CODE },
+        });
+        await postJournalEntryInTransaction(
+          tx,
+          {
+            fiscalYearId: first.id,
+            entryDate: "2026-07-01",
+            kind: "normal",
+            sourceKind: "manual",
+            description: "架空売上",
+            lines: [
+              {
+                accountId: await account("1000"),
+                side: "debit",
+                amount: 100000n,
+                taxCategoryCode: "na",
+                taxAmount: 0n,
+              },
+              {
+                accountId: await account("4000"),
+                side: "credit",
+                amount: 100000n,
+                taxCategoryCode: "sales_10",
+                taxAmount: 9090n,
+                segmentId: segment.id,
+              },
+            ],
+          },
+          options,
+        );
+        const next = await createNextFiscalYear(tx, { consumptionTax: "general" }, options);
+        expect(await loadCorporateTaxEstimate(tx, next.id)).toMatchObject({
+          lossCarryforward: 300000n,
+          missingBefore: null,
+        });
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("開始日までの資本金だけを第 1・2 期の判定に使う", async () => {
+    const rollback = new Error("rollback capital");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const options = { actor };
+        await createCompany(tx, COMPANY, options);
+        const first = await createFirstFiscalYear(
+          tx,
+          { endDate: "2027-03-31", consumptionTax: "exempt" },
+          options,
+        );
+        const second = await createNextFiscalYear(tx, { consumptionTax: "exempt" }, options);
+        const third = await createNextFiscalYear(tx, { consumptionTax: "exempt" }, options);
+        const load = async () =>
+          (await loadConsumptionTaxAssessments(tx, await listFiscalYears(tx), await getCompany(tx)))
+            .years;
+        const before = await load();
+        expect(before[first.id]).toMatchObject({ taxable: null, missingCapital: true });
+        expect(before[second.id]).toMatchObject({ taxable: null, missingCapital: true });
+        expect(before[third.id]?.taxable).toBe(false);
+        await bootstrapStandardData(tx, options);
+        const wallet = await createWallet(tx, { kind: "bank", name: "架空銀行 普通" }, options);
+        await postOpeningEntries(
+          tx,
+          {
+            capital: { date: first.startDate, amount: "9990000", walletId: wallet.id },
+            formationCosts: [],
+            startupCosts: [],
+          },
+          options,
+        );
+        await postJournalEntryInTransaction(
+          tx,
+          {
+            fiscalYearId: second.id,
+            entryDate: "2027-05-01",
+            kind: "normal",
+            sourceKind: "manual",
+            description: "架空増資",
+            lines: [
+              {
+                accountId: wallet.accountId,
+                subAccountId: wallet.subAccountId,
+                side: "debit",
+                amount: 10000n,
+                taxCategoryCode: "na",
+                taxAmount: 0n,
+              },
+              {
+                accountId: (await tx.account.findUniqueOrThrow({ where: { code: "3000" } })).id,
+                side: "credit",
+                amount: 10000n,
+                taxCategoryCode: "na",
+                taxAmount: 0n,
+              },
+            ],
+          },
+          options,
+        );
+        const after = await load();
+        expect(after[first.id]).toMatchObject({ taxable: false, capital: 9990000n });
+        expect(after[second.id]).toMatchObject({ taxable: false, capital: 9990000n });
+        expect(after[third.id]?.taxable).toBe(false);
+        expect(after[third.id]?.capital).toBeUndefined();
+        // 反対仕訳は計上した日から効く。開始日の残高は帳簿どおりに残る。
+        const opening = await tx.journalEntry.findFirstOrThrow({
+          where: { fiscalYearId: first.id, kind: "opening" },
+        });
+        await voidJournalEntryInTransaction(tx, opening.id, {
+          actor,
+          reason: "摘要の訂正",
+          date: "2026-12-01",
+        });
+        const corrected = await load();
+        expect(corrected[first.id]).toMatchObject({ taxable: false, capital: 9990000n });
+        expect(corrected[second.id]?.missingCapital).toBe(true);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
+  });
+
+  it("starts in year 8, corrects the opening on its first day and carries the close forward", async () => {
+    const rollback = new Error("rollback carried opening");
+    await expect(
+      prisma.$transaction(
+        async (tx) => {
+          const company = { ...COMPANY, foundedOn: "2019-11-02" };
+          await createCompany(tx, company, { actor });
+          const input = {
+            carryOver: { no: 8, startDate: "2026-04-01" },
+            endDate: "2027-03-31",
+            consumptionTax: "exempt",
+          };
+          for (const startDate of ["2019-11-01", "2019-11-02", "2025-04-01"]) {
+            await expect(
+              createFirstFiscalYear(tx, { ...input, carryOver: { no: 8, startDate } }, { actor }),
+            ).rejects.toThrow();
+          }
+          for (const no of [1, 201, 2.5]) {
+            await expect(
+              createFirstFiscalYear(
+                tx,
+                { ...input, carryOver: { ...input.carryOver, no } },
+                { actor },
+              ),
+            ).rejects.toThrow();
+          }
+          await expect(
+            createFirstFiscalYear(tx, { ...input, endDate: "2027-02-28" }, { actor }),
+          ).rejects.toThrow();
+          const year = await createFirstFiscalYear(tx, input, { actor });
+          expect(year).toMatchObject({ no: 8, startDate: "2026-04-01" });
+          expect((await getSetupProgress(tx)).done.fiscal_year).toBe(true);
+          await updateFiscalYearPeriod(
+            tx,
+            { id: year.id, no: 7, startDate: "2026-05-01", endDate: year.endDate },
+            { actor },
+          );
+          await updateFiscalYearPeriod(
+            tx,
+            { id: year.id, ...input.carryOver, endDate: year.endDate },
+            { actor },
+          );
+          expect((await getCompany(tx))?.foundedOn).toBe(company.foundedOn);
+          await updateCompany(tx, { ...company, foundedOn: "2019-10-01" }, { actor });
+          await expect(
+            updateCompany(tx, { ...company, foundedOn: year.startDate }, { actor }),
+          ).rejects.toThrow();
+          await bootstrapStandardData(tx, { actor });
+          const wallet = await createWallet(
+            tx,
+            { kind: "bank", name: "架空銀行 普通", openingBalance: "1200000" },
+            { actor },
+          );
+          expect(wallet.openingBalanceDate).toBe(year.startDate);
+          await skipSetupStep(tx, "opening", { actor });
+          const guide = await loadFirstMonthGuide(tx, year.startDate);
+          expect(guide?.visible).toBe(true);
+          expect(guide?.steps.map((step) => step.key)).not.toContain("filings");
+          // Registered in December: what was due before then was filed elsewhere.
+          await tx.company.updateMany({ data: { createdAt: new Date("2026-12-10T03:00:00Z") } });
+          await syncCalendarItems(tx, { actor });
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.interim-return" } })).toBe(
+            0,
+          );
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.tax-return" } })).toBe(1);
+          await tx.company.updateMany({ data: { createdAt: new Date("2026-04-10T03:00:00Z") } });
+          await syncCalendarItems(tx, { actor });
+          expect(
+            await tx.calendarItem.count({ where: { ruleKey: { startsWith: "founding." } } }),
+          ).toBe(0);
+          expect(await tx.calendarItem.count({ where: { ruleKey: "annual.interim-return" } })).toBe(
+            1,
+          );
+          await expect(
+            postOpeningEntries(
+              tx,
+              {
+                capital: { date: year.startDate, amount: "50000", walletId: wallet.id },
+                formationCosts: [],
+                startupCosts: [],
+              },
+              { actor },
+            ),
+          ).rejects.toThrow("開始残高");
+          const accounts = await tx.account.findMany();
+          const id = (code: string) => accounts.find((a) => a.code === code)!.id;
+          const rows: OpeningBalanceLine[] = [
+            {
+              accountId: id("1100"),
+              subAccountId: wallet.subAccountId,
+              side: "debit",
+              amount: 1200000n,
+            },
+            { accountId: id("1200"), side: "debit", amount: 340000n },
+            { accountId: id("2000"), side: "credit", amount: 210000n },
+            { accountId: id("2600"), side: "credit", amount: 800000n },
+            { accountId: id("3000"), side: "credit", amount: 500000n },
+            { accountId: id("3200"), side: "credit", amount: 30000n },
+          ];
+          const register = { actor, ...input.carryOver };
+          await expect(
+            postOpeningBalance(tx, rows, { ...register, startDate: "2026-05-01" }),
+          ).rejects.toThrow("期の番号か開始日が変わりました");
+          await expect(postOpeningBalance(tx, rows.slice(1), register)).rejects.toThrow(
+            "合計が 1,200,000 円違います",
+          );
+          await expect(postOpeningBalance(tx, [...rows, rows[0]!], register)).rejects.toThrow(
+            "重なっています",
+          );
+          await expect(
+            postOpeningBalance(
+              tx,
+              [...rows, { accountId: id("4090"), side: "credit", amount: 1n }],
+              register,
+            ),
+          ).rejects.toThrow("損益の科目");
+          await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2026-04-30" }, { actor });
+          await expect(postOpeningBalance(tx, rows, register)).rejects.toThrow(
+            "2026/04/30 まで締めている",
+          );
+          await closeFiscalYearThrough(
+            tx,
+            year.id,
+            { lockedThrough: null, reason: "開始残高を登録" },
+            { actor },
+          );
+          const opening = await postOpeningBalance(tx, rows, register);
+          expect(opening).toMatchObject({
+            entryDate: year.startDate,
+            description: "開始残高",
+            kind: "opening",
+            sourceKind: "system",
+          });
+          expect(
+            opening.lines.every(
+              (line) =>
+                line.taxAmount === 0n &&
+                line.taxCategoryCode === "na" &&
+                line.segmentId === opening.lines[0]?.segmentId,
+            ),
+          ).toBe(true);
+          await expect(postOpeningBalance(tx, rows, register)).rejects.toThrow("すでに");
+          await expect(
+            updateFiscalYearPeriod(tx, { id: year.id, no: 9, endDate: year.endDate }, { actor }),
+          ).rejects.toThrow("仕訳");
+          const voucher = {
+            kind: "normal",
+            entryDate: year.startDate,
+            description: "入金",
+            lines: [
+              {
+                accountId: id("1100"),
+                subAccountId: wallet.subAccountId,
+                side: "debit",
+                amount: "50000",
+                taxCategoryCode: "na",
+              },
+              {
+                accountId: id("4090"),
+                side: "credit",
+                amount: "50000",
+                taxCategoryCode: "sales_10",
+                segmentId: opening.lines[0]!.segmentId,
+              },
+            ],
+          };
+          const reason = "残高訂正";
+          const blocked = "引き継いだ開始残高の仕訳です";
+          await expect(
+            postJournalEntryInTransaction(
+              tx,
+              {
+                entryDate: year.startDate,
+                kind: "opening",
+                sourceKind: "system",
+                description: "開始残高",
+                lines: opening.lines,
+              },
+              { actor },
+            ),
+          ).rejects.toThrow(blocked);
+          await expect(
+            voidJournalEntryInTransaction(tx, opening.id, { actor, reason, date: "2026-05-01" }),
+          ).rejects.toThrow(blocked);
+          await expect(
+            voidJournalEntryWithOpenDate(tx, opening.id, { reason }, { actor }),
+          ).rejects.toThrow(blocked);
+          await expect(
+            correctJournalEntry(tx, opening.id, { replacement: voucher, reason }, { actor }),
+          ).rejects.toThrow(blocked);
+          await expect(
+            correctJournalEntries(
+              tx,
+              {
+                ids: [opening.id],
+                change: { kind: "account", from: id("1200"), to: id("1250") },
+                reason,
+              },
+              { actor },
+            ),
+          ).rejects.toThrow(blocked);
+          await expect(
+            postVoucherEntry(tx, voucher, { actor, copyFrom: opening.id }),
+          ).rejects.toThrow(blocked);
+          await postVoucherEntry(tx, voucher, { actor });
+          const options = { actor, entryId: opening.id, reason };
+          await expect(correctOpeningBalance(tx, [...rows].reverse(), options)).rejects.toThrow(
+            "変更がありません",
+          );
+          const nextRows = rows.map((row) =>
+            row.accountId === id("1100") || row.accountId === id("3200")
+              ? { ...row, amount: row.amount + 50000n }
+              : row,
+          );
+          await expect(
+            correctOpeningBalance(tx, nextRows, { ...options, reason: " " }),
+          ).rejects.toThrow("理由");
+          const corrected = await correctOpeningBalance(tx, nextRows, options);
+          expect((await loadStoredEntry(tx, opening.id)).replacedById).toBe(corrected.id);
+          expect(
+            await tx.journalEntry.findFirst({ where: { reversalOfId: opening.id } }),
+          ).toMatchObject({ entryDate: toDbDate(year.startDate), kind: "reversal" });
+          expect(
+            await tx.auditLog.findFirst({
+              where: { action: "journal_entry.correct", entityId: opening.id },
+            }),
+          ).toMatchObject({ reason });
+          expect((await loadOpeningBalance(tx)).entryId).toBe(corrected.id);
+          await closeFiscalYearThrough(tx, year.id, { lockedThrough: "2026-04-30" }, { actor });
+          await expect(
+            correctOpeningBalance(tx, rows, { ...options, entryId: corrected.id }),
+          ).rejects.toThrow("2026/04/30 まで締めている");
+          await startYearEnd(tx, year.id, {}, { actor, today: "2027-04-01" });
+          await closeYear(tx, year.id, {}, { actor });
+          const next = await createNextFiscalYear(tx, { consumptionTax: "exempt" }, { actor });
+          expect(next.no).toBe(9);
+          const source = await loadReportSource(tx);
+          const following = source.fiscalYears.find((y) => y.id === next.id)!;
+          const tb = buildTrialBalance(source, {
+            fiscalYear: following,
+            from: following.startDate,
+            to: following.endDate,
+            preset: "year",
+            segmentId: null,
+          });
+          expect(tb.balanceSheet.rows.find((row) => row.code === "1100")?.value).toMatchObject({
+            opening: 1300000n,
+            debit: 0n,
+            credit: 0n,
+          });
+          expect(tb.balanceSheet.rows.find((row) => row.code === "3200")?.value.opening).toBe(
+            130000n,
+          );
+          throw rollback;
+        },
+        { timeout: 30000 },
+      ),
+    ).rejects.toBe(rollback);
+  }, 35000);
 
   it("starts at the company step", async () => {
     const progress = await getSetupProgress(prisma);
@@ -201,6 +931,9 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       accountingMethod: "tax_inclusive",
       entryCount: 0,
     });
+    await expect(
+      postOpeningBalance(prisma, [], { actor, no: 1, startDate: year.startDate }),
+    ).rejects.toThrow("設立の期");
     expect((await getSetupProgress(prisma)).current).toBe("accounts");
     await expect(
       createFirstFiscalYear(prisma, { endDate: "2027-03-31", consumptionTax: "exempt" }, { actor }),
@@ -225,7 +958,15 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
     const representative = "代表取締役 架空 花子";
     await prisma.company.update({ where: { id: company.id }, data: { invoiceSealImage: seal } });
     try {
-      const renamed = await updateCompany(prisma, { ...COMPANY, representative }, { actor });
+      const before = await prisma.auditLog.count({ where: { entityId: company.id } });
+      const renamed = await updateCompany(
+        prisma,
+        { ...COMPANY, representative },
+        { actor },
+        { buildingName: "架空ビル" },
+      );
+      expect(renamed.invoiceBuildingName).toBe("架空ビル");
+      expect(await prisma.auditLog.count({ where: { entityId: company.id } })).toBe(before + 1);
       expect(renamed.representative).toBe(representative);
       const log = await prisma.auditLog.findFirstOrThrow({
         where: {
@@ -236,8 +977,12 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       });
       expect(log.before).not.toHaveProperty("invoiceSealImage");
       expect(log.after).not.toHaveProperty("invoiceSealImage");
+      expect(log.after).toMatchObject({ invoiceBuildingName: "架空ビル" });
     } finally {
-      await prisma.company.update({ where: { id: company.id }, data: { invoiceSealImage: null } });
+      await prisma.company.update({
+        where: { id: company.id },
+        data: { invoiceSealImage: null, invoiceBuildingName: company.invoiceBuildingName },
+      });
     }
   });
 
@@ -411,20 +1156,66 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
       taxCategories: TAX_CATEGORIES.length,
       taxRateRules: STANDARD_TAX_RATE_RULES.length,
       segments: STANDARD_SEGMENTS.length,
-      accounts: CHART_TEMPLATE.length,
+      accounts: INITIAL_CHART_TEMPLATE.length,
     });
     const second = await bootstrapStandardData(prisma, { actor });
     expect(second).toEqual({ taxCategories: 0, taxRateRules: 0, segments: 0, accounts: 0 });
-    expect(await prisma.account.count()).toBe(CHART_TEMPLATE.length);
+    expect(await prisma.account.count()).toBe(INITIAL_CHART_TEMPLATE.length);
     expect(await prisma.subAccount.count()).toBe(0);
     expect(await auditCount("standard_data.bootstrap")).toBe(1);
 
-    const revenue = await prisma.account.findUniqueOrThrow({
-      where: { code: "4030" },
-      include: { defaultSegment: true },
+    const { defaults } = await loadInvoiceFormOptions(prisma);
+    expect(defaults.revenueAccountId).toBe(
+      (await prisma.account.findUniqueOrThrow({ where: { code: "4000" } })).id,
+    );
+    expect(defaults.segmentId).toBe(
+      (await prisma.segment.findUniqueOrThrow({ where: { code: "corporate" } })).id,
+    );
+    expect(await prisma.segment.findMany({ select: { name: true } })).toEqual([{ name: "共通" }]);
+    expect(await prisma.account.findUnique({ where: { code: "4010" } })).toBeNull();
+    expect(await prisma.account.findUnique({ where: { code: "4000" } })).toMatchObject({
+      name: "売上高",
+      standardChart: true,
     });
-    expect(revenue.defaultSegment?.code).toBe("platform");
     expect((await getSetupProgress(prisma)).current).toBe("wallets");
+  });
+
+  it("Stripe 口座の作成時だけ残高科目を追加する", async () => {
+    const options = { actor };
+    await bootstrapStandardData(prisma, options);
+    const where = { code: "1150" };
+    expect(await prisma.account.count({ where })).toBe(0);
+    await expect(
+      createWallets(
+        prisma,
+        [
+          { kind: "stripe", name: "決済一" },
+          { kind: "other", name: "預け金" },
+        ],
+        options,
+      ),
+    ).rejects.toThrow();
+    expect(await prisma.account.count({ where })).toBe(0);
+    // 後の手順は口座がない状態から始めるため、作成した分は戻す。
+    const rollback = new Error("rollback stripe wallets");
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const first = await createWallet(tx, { kind: "stripe", name: "決済一" }, options);
+        const account = await tx.account.findUniqueOrThrow({ where });
+        expect(account).toMatchObject({
+          name: "Stripe 残高",
+          standardChart: true,
+          isCashLike: true,
+        });
+        expect(first.accountId).toBe(account.id);
+        const second = await createWallet(tx, { kind: "stripe", name: "決済二" }, options);
+        expect(second.accountId).toBe(account.id);
+        expect(await tx.account.count()).toBe(INITIAL_CHART_TEMPLATE.length + 1);
+        expect(await tx.auditLog.count({ where: { action: "account.create" } })).toBe(1);
+        expect((await bootstrapStandardData(tx, options)).accounts).toBe(0);
+        throw rollback;
+      }),
+    ).rejects.toBe(rollback);
   });
 
   it("Step 4 can be postponed and resumed", async () => {
@@ -716,7 +1507,7 @@ describe.skipIf(!hasTestDatabase)("setup wizard on an empty database", () => {
         consumptionTax: "exempt",
       },
       counts: {
-        accounts: CHART_TEMPLATE.length,
+        accounts: INITIAL_CHART_TEMPLATE.length,
         taxCategories: TAX_CATEGORIES.length,
         wallets: 3,
         partners: 0,

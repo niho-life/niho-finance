@@ -9,6 +9,8 @@ import {
   type PayrollInputErrorCode,
 } from "../src";
 
+const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
+
 /** §8.4 役員報酬 300,000 円・扶養 0 人: 社会保険 42,675 円、源泉 6,430 円、差引 250,895 円. */
 function officer(overrides: Partial<PayrollInput> = {}): PayrollInput {
   return {
@@ -29,7 +31,7 @@ const untyped = <T>(value: unknown): T => value as T;
 
 function issuesOf(value: PayrollInput): { code: PayrollInputErrorCode; field: string }[] {
   try {
-    calculatePayroll(value);
+    calculatePayroll(value, insurance);
   } catch (error) {
     if (!(error instanceof PayrollInputError)) throw error;
     return error.issues.map(({ code, field }) => ({ code, field }));
@@ -39,7 +41,7 @@ function issuesOf(value: PayrollInput): { code: PayrollInputErrorCode; field: st
 
 describe("calculatePayroll adjustments (調整)", () => {
   it("without adjustments the totals equal the table values", () => {
-    const result = calculatePayroll(officer());
+    const result = calculatePayroll(officer(), insurance);
     expect(result.adjustments).toEqual({ incomeTax: 0n, socialInsurance: 0n });
     expect(result.incomeTax).toBe(6_430n);
     expect(result.incomeTaxTotal).toBe(6_430n);
@@ -47,13 +49,14 @@ describe("calculatePayroll adjustments (調整)", () => {
     expect(result.totalDeductions).toBe(49_105n);
     expect(result.netPay).toBe(250_895n);
     expect(
-      calculatePayroll(officer({ adjustments: { incomeTax: 0n, socialInsurance: 0n } })),
+      calculatePayroll(officer({ adjustments: { incomeTax: 0n, socialInsurance: 0n } }), insurance),
     ).toEqual(result);
   });
 
   it("adds the income tax adjustment to the table tax only", () => {
     const result = calculatePayroll(
       officer({ adjustments: { incomeTax: -2_000n, socialInsurance: 0n } }),
+      insurance,
     );
     expect(result.withholdingBase).toBe(257_325n);
     expect(result.incomeTax).toBe(6_430n);
@@ -65,6 +68,7 @@ describe("calculatePayroll adjustments (調整)", () => {
   it("adds the social insurance adjustment to the deduction and lowers the withholding base", () => {
     const result = calculatePayroll(
       officer({ adjustments: { incomeTax: 0n, socialInsurance: 3_000n } }),
+      insurance,
     );
     expect(result.socialInsurance.employeeTotal).toBe(42_675n);
     expect(result.socialInsuranceEmployeeTotal).toBe(45_675n);
@@ -79,6 +83,7 @@ describe("calculatePayroll adjustments (調整)", () => {
   it("a negative social insurance adjustment raises the withholding base", () => {
     const result = calculatePayroll(
       officer({ adjustments: { incomeTax: 0n, socialInsurance: -2_675n } }),
+      insurance,
     );
     expect(result.socialInsuranceEmployeeTotal).toBe(40_000n);
     expect(result.withholdingBase).toBe(260_000n);
@@ -88,6 +93,7 @@ describe("calculatePayroll adjustments (調整)", () => {
   it("lets the deductions become negative: the net pay then exceeds the gross pay", () => {
     const result = calculatePayroll(
       officer({ adjustments: { incomeTax: -60_000n, socialInsurance: -50_000n } }),
+      insurance,
     );
     expect(result.socialInsuranceEmployeeTotal).toBe(-7_325n);
     expect(result.withholdingBase).toBe(307_325n);

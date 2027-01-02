@@ -1,10 +1,14 @@
 import {
   fromDbDate,
+  tradeOrigin,
+  getManualOpenTrade,
+  carriedTradeCutoff,
   getInvoiceDetail,
   listStatementDeposits,
   todayInJapan,
   type Db,
 } from "@niho-finance/db";
+import { addDays, invoicePaymentStart } from "@niho-finance/ledger";
 import Link from "next/link";
 import { ButtonLink } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
@@ -22,35 +26,51 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
           select: {
             title: true,
             issueDate: true,
-            partner: { select: { name: true, nameKana: true } },
+            journalEntry: { select: { entryDate: true } },
+            partner: { select: { name: true, nameKana: true, id: true } },
           },
         }),
-        prisma.manualOpenTrade.findUnique({
-          where: { id: target },
-          select: {
-            partner: { select: { name: true, nameKana: true } },
-            journalEntry: { select: { description: true, entryDate: true } },
-          },
-        }),
+        getManualOpenTrade(prisma, target),
       ])
     : [null, null];
-  const item = invoice
+  const item = invoice?.journalEntry
     ? {
+        partnerId: invoice.partner.id,
         name: invoice.partner.name,
         kana: invoice.partner.nameKana,
-        date: fromDbDate(invoice.issueDate),
+        date: invoicePaymentStart(
+          fromDbDate(invoice.issueDate),
+          fromDbDate(invoice.journalEntry.entryDate),
+        ),
         title: invoice.title,
       }
-    : trade
+    : trade && tradeOrigin(trade).active
       ? {
+          partnerId: trade.partnerId,
           name: trade.partner.name,
           kana: trade.partner.nameKana,
-          date: fromDbDate(trade.journalEntry.entryDate),
-          title: trade.journalEntry.description,
+          date: trade.journalEntryId
+            ? tradeOrigin(trade).date
+            : addDays((await carriedTradeCutoff(prisma)).date, 1),
+          title: tradeOrigin(trade).title,
         }
       : null;
+  const partner = item
+    ? await prisma.partner.findUnique({
+        where: { id: item.partnerId },
+        select: { mergedIntoId: true },
+      })
+    : null;
+  const aliases = item
+    ? await prisma.partnerPayerName.findMany({
+        where: { partnerId: partner?.mergedIntoId ?? item.partnerId, partner: { isActive: true } },
+        select: { name: true },
+      })
+    : [];
   const deposits = await listStatementDeposits(prisma, {
-    partnerNames: item ? [item.name, ...(item.kana ? [item.kana] : [])] : undefined,
+    partnerNames: item
+      ? [item.name, ...aliases.map((row) => row.name), ...(item.kana ? [item.kana] : [])]
+      : undefined,
     from: item?.date,
     partialOnly: partial,
   });

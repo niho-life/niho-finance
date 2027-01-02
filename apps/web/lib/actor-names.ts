@@ -1,3 +1,4 @@
+import { integrationActorNames } from "@niho-finance/db";
 import { db } from "@/lib/data";
 
 export async function actorNames(actors: readonly string[]): Promise<Record<string, string>> {
@@ -10,7 +11,10 @@ export async function actorNames(actors: readonly string[]): Promise<Record<stri
         select: { email: true, name: true },
       })
     : [];
-  const names: Record<string, string> = { system: "自動" };
+  const names: Record<string, string> = {
+    system: "自動",
+    ...(await integrationActorNames(await db(), emails)),
+  };
   for (const user of users) names[user.email] = user.name || "名前未登録";
   return names;
 }

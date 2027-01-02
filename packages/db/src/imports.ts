@@ -9,9 +9,17 @@ import {
   CSV_FORMAT_KEYS,
   CSV_FORMAT_LABELS,
   CSV_FORMATS,
-  decodeCsvBytes,
+  readStatementTable,
+  zenginAccountTables,
+  statementSource,
   detectCsvFormat,
-  parseCsvTable,
+  directionValuesOf,
+  findUnmappedDirection,
+  guessGenericColumns,
+  guessGenericConfig,
+  knownDirectionValues,
+  matchExistingLines,
+  rowNumberOf,
   parseStatement,
   sha256Hex,
   type CsvEncoding,
@@ -23,12 +31,15 @@ import {
   type WalletTransactionDraft,
 } from "@niho-finance/importers";
 import {
+  displayDate,
   formatYen,
   WALLET_KIND_LABELS,
   type CalendarDate,
   type Money,
   type WalletKind,
+  type WalletTransactionStatus,
 } from "@niho-finance/ledger";
+import { z } from "zod";
 import { Prisma, type Wallet } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
@@ -41,7 +52,7 @@ import {
   type CsvImportInput,
   type ParsedCsvImportInput,
   type WalletImporterInput,
-} from "./schemas";
+} from "./schemas/imports";
 import type { WriteOptions } from "./settings";
 import { runInTransaction, type Tx } from "./transaction";
 
@@ -50,6 +61,7 @@ import { runInTransaction, type Tx } from "./transaction";
 // ---------------------------------------------------------------------------
 
 export interface ImportBatchSummary {
+  cancelledAt: Date | null;
   id: string;
   walletId: string;
   walletName: string;
@@ -71,6 +83,7 @@ export interface ImportBatchSummary {
 }
 
 export interface ImportBatchDetail extends ImportBatchSummary {
+  blockers: { status: WalletTransactionStatus; count: number }[];
   failures: RowFailure[];
   warnings: string[];
 }
@@ -114,6 +127,19 @@ export interface CsvImportPreview {
   detectedFormat: CsvFormatKey | null;
   /** The column mapping used for the generic format. */
   config: GenericCsvConfig | null;
+  guessed: boolean;
+  suggestedColumns: ReturnType<typeof guessGenericColumns>;
+  unmappedDirection: ReturnType<typeof findUnmappedDirection>;
+  directionError: string | null;
+  directionValues: string[];
+  summary: {
+    firstRow: number;
+    depositCount: number;
+    withdrawalCount: number;
+    deposit: Money;
+    withdrawal: Money;
+    ignoredCount: number;
+  };
   /** The first rows of the file as cells (for the mapping editor). */
   table: string[][];
   columnCount: number;
@@ -122,6 +148,8 @@ export interface CsvImportPreview {
   rowCount: number;
   /** Lines whose external ID the wallet already has. */
   duplicateCount: number;
+  carriedCount: number;
+  carriedMessage: string | null;
   failures: RowFailure[];
   warnings: string[];
   period: { from: CalendarDate; to: CalendarDate } | null;
@@ -132,6 +160,8 @@ export interface CsvImportPreview {
 }
 
 export interface ImportOutcome {
+  carriedCount?: number;
+  carriedMessage?: string | null;
   /** `null` when nothing was recorded (a sync that fetched nothing). */
   batchId: string | null;
   walletId: string;
@@ -158,6 +188,9 @@ export type AfterImportHook = (
 export interface ImportOptions {
   /** Recorded in the audit log and as the batch's `executedBy`. */
   actor: string;
+  now?: Date;
+  /** The address of a mailed statement the person saw while importing it (`statementMailSender`). */
+  statementSender?: string | null;
   afterImport?: AfterImportHook;
 }
 
@@ -178,7 +211,7 @@ const DEFAULT_BATCH_LIMIT = 20;
 const MAX_BATCH_LIMIT = 200;
 
 const IMPORTABLE_WALLET_KINDS = ["bank", "card", "stripe", "other"] as const;
-const CSV_WALLET_KINDS: readonly WalletKind[] = ["bank", "card", "other"];
+export const CSV_WALLET_KINDS: readonly WalletKind[] = ["bank", "card", "other"];
 
 const NO_WALLET = "口座が見つかりません。画面を読み込み直してください";
 const NOT_CSV_WALLET = "この口座は取り込めません。銀行・カード・その他の口座を選んでください";
@@ -187,6 +220,7 @@ const ALREADY_IMPORTED = "このファイルは取り込み済みです。取込
 
 /** The columns of a batch summary: never `fileBytes`. */
 const batchSummarySelect = {
+  cancelledAt: true,
   id: true,
   walletId: true,
   source: true,
@@ -221,6 +255,7 @@ function toImportBatchSummary(row: BatchSummaryRow): ImportBatchSummary {
     duplicateCount: row.duplicateCount,
     failedCount: row.failedCount,
     error: row.error,
+    cancelledAt: row.cancelledAt,
     executedAt: row.executedAt,
     executedBy: row.executedBy,
   };
@@ -232,7 +267,7 @@ export async function latestImportBatch(
   walletId: string,
 ): Promise<ImportBatchSummary | null> {
   const row = await db.importBatch.findFirst({
-    where: { walletId },
+    where: { walletId, cancelledAt: null },
     orderBy: [{ executedAt: "desc" }, { id: "desc" }],
     select: batchSummarySelect,
   });
@@ -260,7 +295,7 @@ function readWarnings(value: Prisma.JsonValue): string[] {
 }
 
 /** A saved column mapping, or `null` when there is none or it no longer validates. */
-function readGenericCsvConfig(value: Prisma.JsonValue): GenericCsvConfig | null {
+export function readGenericCsvConfig(value: Prisma.JsonValue): GenericCsvConfig | null {
   if (value === null) return null;
   const parsed = genericCsvConfigSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -361,6 +396,7 @@ export async function getImportBatch(db: Db, id: string): Promise<ImportBatchDet
   if (!row) return null;
   return {
     ...toImportBatchSummary(row),
+    blockers: row.source === "csv" && !row.cancelledAt ? await cancellationBlockers(db, id) : [],
     failures: readFailures(row.failures),
     warnings: readWarnings(row.warnings),
   };
@@ -370,12 +406,12 @@ export async function getImportBatch(db: Db, id: string): Promise<ImportBatchDet
 // Formats of CSV wallets
 // ---------------------------------------------------------------------------
 
-function isCsvFormatKey(value: string | null): value is CsvFormatKey {
+export function isCsvFormatKey(value: string | null): value is CsvFormatKey {
   return value !== null && (CSV_FORMAT_KEYS as readonly string[]).includes(value);
 }
 
 /** A bank / card / other wallet that is active; anything else cannot import a CSV. */
-async function loadCsvWallet(db: Db, walletId: string): Promise<Wallet> {
+export async function loadCsvWallet(db: Db, walletId: string): Promise<Wallet> {
   const wallet = await db.wallet.findUnique({ where: { id: walletId } });
   if (!wallet) throw new SettingsError(NO_WALLET, { field: "walletId" });
   if (!CSV_WALLET_KINDS.includes(wallet.kind)) {
@@ -451,6 +487,8 @@ export async function updateWalletImporter(
 ): Promise<ImportableWallet> {
   const data = walletImporterInputSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    // An import reads the format it decided on once more: it must not change in between.
+    await lockCsvImport(tx);
     const wallet = await loadCsvWallet(tx, data.walletId);
     if (data.importer !== null) assertFormatFitsWallet(data.importer, wallet.kind, "importer");
     if (data.importer === "generic" && data.importerConfig === null) {
@@ -472,50 +510,175 @@ interface CsvReading {
   detectedFormat: CsvFormatKey | null;
   format: CsvFormatKey | null;
   config: GenericCsvConfig | null;
+  guessed: boolean;
+  suggestedColumns: ReturnType<typeof guessGenericColumns>;
+  unmappedDirection: ReturnType<typeof findUnmappedDirection>;
   /** `null` until a format (and, for 汎用, a column mapping) is known. */
   statement: ParsedStatement | null;
+}
+
+function parseCsvInput(input: CsvImportInput) {
+  if (typeof input.section === "number" && input.section < 0) {
+    throw new SettingsError("ファイルにこの口座の明細がありません", { field: "section" });
+  }
+  return csvImportInputSchema.parse(input);
+}
+
+export function readCsvSections(bytes: Uint8Array, section?: number) {
+  const { table, encoding } = readStatementTable(bytes);
+  const tables = zenginAccountTables(table);
+  const hash = sha256Hex(bytes);
+  if (section !== undefined && !tables[section]) {
+    throw new SettingsError("ファイルにこの口座の明細がありません", { field: "section" });
+  }
+  return tables.map((table, index) => ({
+    table,
+    encoding,
+    section: index,
+    sectionCount: tables.length,
+    detectedFormat: detectCsvFormat(table),
+    fileSha256: tables.length === 1 ? hash : sha256Hex(hash + "#" + index),
+  }));
 }
 
 /**
  * Reads the file: the format is the one chosen, else the one saved on the wallet, else the
  * detected one; the generic format uses the chosen mapping, else the saved one.
  */
-function readCsvFile(wallet: Wallet, input: ParsedCsvImportInput): CsvReading {
-  const { text, encoding } = decodeCsvBytes(input.bytes);
-  const table = parseCsvTable(text);
-  const detectedFormat = detectCsvFormat(table);
+export function readCsvFile(
+  wallet: Wallet,
+  input: Pick<ParsedCsvImportInput, "bytes" | "section" | "format" | "config">,
+  file = readCsvSections(input.bytes, input.section)[input.section]!,
+  detectedStatement?: ParsedStatement | null,
+): CsvReading {
+  const { table, encoding, detectedFormat, fileSha256 } = file;
   const savedFormat = isCsvFormatKey(wallet.importer) ? wallet.importer : null;
-  const format = input.format ?? savedFormat ?? detectedFormat;
+  const selected = input.format ?? savedFormat ?? detectedFormat;
+  const saved =
+    selected === "generic" || selected === null
+      ? (input.config ?? readGenericCsvConfig(wallet.importerConfig))
+      : null;
+  const suggestedColumns =
+    selected === null || (selected === "generic" && !saved) ? guessGenericColumns(table) : null;
+  const config = saved ?? guessGenericConfig(table, suggestedColumns);
+  const format = selected ?? (config ? "generic" : null);
+  if (config?.columns.direction !== undefined && !config.directionValues) {
+    const words = directionValuesOf(table, config);
+    const values = knownDirectionValues(words);
+    if (values) config.directionValues = values;
+  }
   if (format !== null) assertFormatFitsWallet(format, wallet.kind, "format");
-  const config =
-    format === "generic" ? (input.config ?? readGenericCsvConfig(wallet.importerConfig)) : null;
-  const statement =
+  const unmappedDirection = config ? findUnmappedDirection(table, config) : null;
+  let statement =
     format === null || (format === "generic" && config === null)
       ? null
-      : parseStatement({ table, format, config });
+      : detectedStatement?.format === format
+        ? detectedStatement
+        : parseStatement({ table, format, config });
+  if (suggestedColumns && wallet.kind === "card" && config && statement) {
+    const { amount, direction, deposit, withdrawal } = config.columns;
+    if (
+      amount !== undefined &&
+      direction === undefined &&
+      deposit === undefined &&
+      withdrawal === undefined &&
+      statement.rows.reduce((total, row) => total + row.amount, 0n) > 0n
+    ) {
+      config.invertSign = true;
+      statement = parseStatement({ table, format: "generic", config });
+    }
+  }
   return {
-    fileSha256: sha256Hex(input.bytes),
+    fileSha256,
     encoding,
     table,
     detectedFormat,
     format,
     config,
+    guessed: suggestedColumns !== null,
+    suggestedColumns,
+    unmappedDirection,
     statement,
   };
 }
 
 /** The external IDs among `externalIds` that the wallet already has. */
-async function storedExternalIds(
+export async function storedExternalIds(
   db: Db,
   walletId: string,
   externalIds: readonly string[],
 ): Promise<Set<string>> {
-  if (externalIds.length === 0) return new Set();
+  return new Set((await storedStatementBalances(db, walletId, externalIds)).keys());
+}
+
+/** The balances of the lines the wallet has under these external IDs. */
+export async function storedStatementBalances(
+  db: Db,
+  walletId: string,
+  externalIds: readonly string[],
+): Promise<Map<string, Money | null>> {
+  if (externalIds.length === 0) return new Map();
   const rows = await db.walletTransaction.findMany({
-    where: { walletId, externalId: { in: [...externalIds] } },
-    select: { externalId: true },
+    where: { cancelledAt: null, walletId, externalId: { in: [...externalIds] } },
+    select: { externalId: true, balanceAfter: true },
   });
-  return new Set(rows.map((row) => row.externalId));
+  return new Map(rows.map((row) => [row.externalId, row.balanceAfter]));
+}
+
+const apiLineTiesSchema = z.record(z.string(), z.string());
+
+/**
+ * The external IDs among `rows` that name a line the wallet already has: stored under the same ID,
+ * or fetched by the bank API and tied by date and amount (19-bank-api §3.3), whose wording differs
+ * from the file's. `ties` (row → line of the API) are kept on the batch, so that a later file with
+ * more lines of the same day and amount ties the same row to the same line.
+ */
+export async function knownStatementLines(
+  db: Db,
+  walletId: string,
+  rows: readonly WalletTransactionDraft[],
+): Promise<{ known: Set<string>; ties: Record<string, string> }> {
+  const known = await storedExternalIds(
+    db,
+    walletId,
+    rows.map((row) => row.externalId),
+  );
+  const ties: Record<string, string> = {};
+  const unseen = rows.filter((row) => !known.has(row.externalId));
+  if (unseen.length === 0) return { known, ties };
+  const fetched = await db.walletTransaction.findMany({
+    where: {
+      cancelledAt: null,
+      walletId,
+      txnDate: { in: [...new Set(unseen.map((row) => row.txnDate))].map(toDbDate) },
+      importBatch: { source: "api" },
+    },
+    select: { id: true, txnDate: true, amount: true, balanceAfter: true, descriptionRaw: true },
+  });
+  if (fetched.length === 0) return { known, ties };
+  const lines = new Map(
+    fetched.map((row) => [row.id, { ...row, txnDate: fromDbDate(row.txnDate) }]),
+  );
+  const tie = (externalId: string, lineId: string) => {
+    if (!lines.delete(lineId)) return;
+    known.add(externalId);
+    ties[externalId] = lineId;
+  };
+  const batches = await db.importBatch.findMany({
+    where: { walletId, cancelledAt: null, apiLineTies: { not: Prisma.DbNull } },
+    orderBy: [{ executedAt: "asc" }, { id: "asc" }],
+    select: { apiLineTies: true },
+  });
+  const unseenIds = new Set(unseen.map((row) => row.externalId));
+  for (const { apiLineTies } of batches)
+    for (const [externalId, lineId] of Object.entries(apiLineTiesSchema.parse(apiLineTies)))
+      if (unseenIds.has(externalId) && !known.has(externalId)) tie(externalId, lineId);
+  const { matched } = matchExistingLines(
+    unseen.filter((row) => !known.has(row.externalId)),
+    [...lines.values()],
+  );
+  for (const { draft, line } of matched) tie(draft.externalId, line.id);
+  return { known, ties };
 }
 
 function slashDate(date: CalendarDate): string {
@@ -527,13 +690,14 @@ function slashDate(date: CalendarDate): string {
  * stored line with a balance on or before that date (the last imported on the same day), else
  * the wallet's statement opening balance when it is dated on or before it.
  */
-async function balanceReference(
+export async function balanceReference(
   db: Db,
   wallet: Pick<Wallet, "id" | "openingBalance" | "openingBalanceDate">,
   firstDate: CalendarDate,
 ): Promise<{ date: CalendarDate; balance: Money; opening: boolean } | null> {
   const latest = await db.walletTransaction.findFirst({
     where: {
+      cancelledAt: null,
       walletId: wallet.id,
       balanceAfter: { not: null },
       txnDate: { lte: toDbDate(firstDate) },
@@ -553,22 +717,18 @@ async function balanceReference(
 /**
  * Whether the file follows on from what the wallet has (12-imports §3.4): the first line's balance
  * against the balance before it. A warning, never a refusal. When the first line is already
- * stored (a file overlapping the last one), the junction lies inside the file, whose own
+ * `known` (a file overlapping the last one), the junction lies inside the file, whose own
  * continuity `parseStatement` checks. Runs before the lines are inserted.
  */
-async function crossBatchWarnings(
+export async function crossBatchWarnings(
   db: Db,
   wallet: Pick<Wallet, "id" | "openingBalance" | "openingBalanceDate">,
   rows: readonly WalletTransactionDraft[],
+  known: ReadonlySet<string>,
 ): Promise<string[]> {
   const first = rows[0];
   const firstBalance = first?.balanceAfter ?? null;
-  if (first === undefined || firstBalance === null) return [];
-  const stored = await db.walletTransaction.findUnique({
-    where: { walletId_externalId: { walletId: wallet.id, externalId: first.externalId } },
-    select: { id: true },
-  });
-  if (stored) return [];
+  if (first === undefined || firstBalance === null || known.has(first.externalId)) return [];
   const reference = await balanceReference(db, wallet, first.txnDate);
   if (reference === null || reference.balance + first.amount === firstBalance) return [];
   const where = `${slashDate(reference.date)} の残高 ${formatYen(reference.balance)}`;
@@ -579,7 +739,7 @@ async function crossBatchWarnings(
   ];
 }
 
-function toPreviewRow(row: WalletTransactionDraft, stored: ReadonlySet<string>): PreviewRow {
+function toPreviewRow(row: WalletTransactionDraft, known: ReadonlySet<string>): PreviewRow {
   return {
     externalId: row.externalId,
     txnDate: row.txnDate,
@@ -589,7 +749,7 @@ function toPreviewRow(row: WalletTransactionDraft, stored: ReadonlySet<string>):
     counterpartyRaw: row.counterpartyRaw ?? null,
     balanceAfter: row.balanceAfter ?? null,
     category: row.category ?? null,
-    duplicate: stored.has(row.externalId),
+    duplicate: known.has(row.externalId),
   };
 }
 
@@ -599,26 +759,61 @@ function toPreviewRow(row: WalletTransactionDraft, stored: ReadonlySet<string>):
  * of the file come back for the mapping editor.
  */
 export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<CsvImportPreview> {
-  const data = csvImportInputSchema.parse(input);
+  const data = parseCsvInput(input);
   const wallet = await loadCsvWallet(db, data.walletId);
   const reading = readCsvFile(wallet, data);
   const { statement } = reading;
-  const rows = statement?.rows ?? [];
-  const stored = await storedExternalIds(
+  const { rows, carriedCount, carriedMessage } = await filterCarriedStatements(
     db,
-    wallet.id,
-    rows.map((row) => row.externalId),
+    statement?.rows ?? [],
   );
+
+  const { known } = await knownStatementLines(db, wallet.id, rows);
   const warnings = statement
-    ? [...statement.warnings, ...(await crossBatchWarnings(db, wallet, rows))]
+    ? [...statement.warnings, ...(await crossBatchWarnings(db, wallet, rows, known))]
     : [];
-  const imported = await db.importBatch.findUnique({
-    where: { fileSha256: reading.fileSha256 },
+  const imported = await db.importBatch.findFirst({
+    where: { cancelledAt: null, fileSha256: reading.fileSha256 },
     select: { id: true, executedAt: true },
   });
+  const directionValues = reading.config
+    ? directionValuesOf(reading.table, reading.config, reading.config.directionValues)
+    : [];
+  const firstRow = rows.reduce(
+    (first, row) => Math.min(first, rowNumberOf(row) ?? first),
+    Infinity,
+  );
+  const summary = {
+    firstRow:
+      reading.config || reading.suggestedColumns
+        ? (reading.config?.headerRows ?? reading.suggestedColumns?.headerRows ?? 0) + 1
+        : Number.isFinite(firstRow)
+          ? firstRow
+          : 1,
+    depositCount: 0,
+    withdrawalCount: 0,
+    deposit: 0n,
+    withdrawal: 0n,
+    ignoredCount: statement?.ignoredCount ?? 0,
+  };
+  for (const row of rows) {
+    if (row.amount > 0n) {
+      summary.depositCount++;
+      summary.deposit += row.amount;
+    } else if (row.amount < 0n) {
+      summary.withdrawalCount++;
+      summary.withdrawal -= row.amount;
+    }
+  }
   return {
     walletId: wallet.id,
     fileName: data.fileName,
+    guessed: reading.guessed,
+    suggestedColumns: reading.suggestedColumns,
+    unmappedDirection: reading.unmappedDirection,
+    directionError: statement?.directionError ?? null,
+    directionValues,
+    summary,
     fileSha256: reading.fileSha256,
     byteSize: data.bytes.byteLength,
     encoding: reading.encoding,
@@ -627,9 +822,11 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
     config: reading.config,
     table: reading.table.slice(0, PREVIEW_ROWS),
     columnCount: reading.table.reduce((count, row) => Math.max(count, row.length), 0),
-    rows: rows.slice(0, PREVIEW_ROWS).map((row) => toPreviewRow(row, stored)),
+    rows: rows.slice(0, PREVIEW_ROWS).map((row) => toPreviewRow(row, known)),
     rowCount: rows.length,
-    duplicateCount: rows.filter((row) => stored.has(row.externalId)).length,
+    carriedCount,
+    carriedMessage,
+    duplicateCount: rows.filter((row) => known.has(row.externalId)).length,
     failures: statement?.failures ?? [],
     warnings,
     period: statement?.period ?? null,
@@ -637,6 +834,12 @@ export async function previewCsvImport(db: Db, input: CsvImportInput): Promise<C
     closingBalance: statement?.closingBalance ?? null,
     alreadyImported: imported ? { batchId: imported.id, executedAt: imported.executedAt } : null,
   };
+}
+
+/** One import at a time: what a file adds depends on what is stored (also taken by bank sync). */
+export async function lockCsvImport(tx: Tx) {
+  await lockCarriedPeriod(tx, "shared");
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('csv_import'))::text`;
 }
 
 /**
@@ -652,10 +855,19 @@ export async function importCsv(
   input: CsvImportInput & { rememberFormat: boolean },
   options: ImportOptions,
 ): Promise<ImportOutcome> {
-  const data = csvImportInputSchema.parse(input);
+  const data = parseCsvInput(input);
   return runInTransaction(db, async (tx) => {
+    await lockCsvImport(tx);
     const wallet = await loadCsvWallet(tx, data.walletId);
-    const { fileSha256, format, config, statement } = readCsvFile(wallet, data);
+    const { table, fileSha256, format, config, statement, unmappedDirection } = readCsvFile(
+      wallet,
+      data,
+    );
+    if (unmappedDirection || statement?.directionError) {
+      throw new SettingsError(statement?.directionError ?? "入金と出金の区分の列を選んでください", {
+        field: "config.columns.direction",
+      });
+    }
     if (format === null) throw new SettingsError("取込形式を選んでください", { field: "format" });
     if (statement === null) {
       throw new SettingsError("列の対応を指定してください", { field: "config" });
@@ -665,14 +877,19 @@ export async function importCsv(
         field: "format",
       });
     }
-    const imported = await tx.importBatch.findUnique({
-      where: { fileSha256 },
+    const imported = await tx.importBatch.findFirst({
+      where: { cancelledAt: null, fileSha256 },
       select: { id: true },
     });
     if (imported) throw new SettingsError(ALREADY_IMPORTED, { field: "bytes" });
+    const { rows, carriedCount, carriedMessage } = await filterCarriedStatements(
+      tx,
+      statement.rows,
+    );
+    const { known, ties } = await knownStatementLines(tx, wallet.id, rows);
     const warnings = [
       ...statement.warnings,
-      ...(await crossBatchWarnings(tx, wallet, statement.rows)),
+      ...(await crossBatchWarnings(tx, wallet, rows, known)),
     ];
 
     const batchId = newId();
@@ -685,6 +902,7 @@ export async function importCsv(
           importer: format,
           originalName: data.fileName,
           fileSha256,
+          sourceKey: statementSource(table, format, config)?.key ?? null,
           fileBytes: Buffer.from(data.bytes),
           periodFrom: statement.period ? toDbDate(statement.period.from) : null,
           periodTo: statement.period ? toDbDate(statement.period.to) : null,
@@ -692,7 +910,10 @@ export async function importCsv(
           failedCount: statement.failures.length,
           failures: toAuditJson(statement.failures),
           warnings,
+          ...(Object.keys(ties).length ? { apiLineTies: ties } : {}),
           executedBy: options.actor,
+          statementSender: options.statementSender ?? null,
+          ...(options.now ? { executedAt: options.now } : {}),
         },
         select: { id: true },
       });
@@ -700,15 +921,19 @@ export async function importCsv(
       if (isUniqueViolation(error)) throw new SettingsError(ALREADY_IMPORTED, { field: "bytes" });
       throw error;
     }
-    const { created, duplicateCount } = await insertWalletTransactions(tx, {
+    const { created } = await insertWalletTransactions(tx, {
       walletId: wallet.id,
       importBatchId: batchId,
-      drafts: statement.rows,
+      drafts: rows.filter((row) => !known.has(row.externalId)),
     });
     const batch = await tx.importBatch.update({
       where: { id: batchId },
-      data: { importedCount: created.length, duplicateCount },
-      omit: { fileBytes: true },
+      data: {
+        importedCount: created.length,
+        duplicateCount: rows.length - created.length,
+        warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
+      },
+      omit: { fileBytes: true, sourceKey: true },
     });
     if (data.rememberFormat) await saveWalletImporter(tx, wallet, format, config, options);
     await finishImportBatch(
@@ -731,8 +956,9 @@ export async function importCsv(
       rowCount: batch.rowCount,
       importedCount: batch.importedCount,
       duplicateCount: batch.duplicateCount,
+      ...(carriedCount ? { carriedCount, carriedMessage } : {}),
       failedCount: batch.failedCount,
-      warnings,
+      warnings: carriedMessage ? [...warnings, carriedMessage] : warnings,
       error: null,
     };
   });
@@ -766,6 +992,47 @@ function toTransactionRow(
 }
 
 /**
+ * Imports and syncs take this lock before checking duplicates or locking a wallet or fiscal year.
+ * Journal imports and cancellations take it exclusively so writers see the committed state.
+ */
+export async function lockCarriedPeriod(tx: Tx, mode: "shared" | "exclusive") {
+  await (mode === "shared"
+    ? tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtext('journal_import'))::text`
+    : tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('journal_import'))::text`);
+}
+
+async function carriedPeriod(db: Db) {
+  const active = await db.journalImport.findFirst({
+    where: { status: "registered" },
+    select: { throughDate: true, fiscalYear: { select: { startDate: true } } },
+  });
+  if (!active) return null;
+  const start = fromDbDate(active.fiscalYear.startDate);
+  const through = fromDbDate(active.throughDate);
+  return {
+    includes: (date: CalendarDate) => date >= start && date <= through,
+    notice: `${displayDate(through)} までは仕訳を引き継いだ期間です。明細を帳簿に入れられません`,
+    message: (count: number) =>
+      `${displayDate(through)} までは仕訳を引き継いだ期間のため、${count} 件を取り込みませんでした`,
+  };
+}
+
+export async function assertStatementDate(tx: Tx, date: Date) {
+  const day = fromDbDate(date);
+  await lockCarriedPeriod(tx, "shared");
+  const period = await carriedPeriod(tx);
+  if (period?.includes(day)) throw new SettingsError(period.notice);
+}
+
+export async function filterCarriedStatements(db: Db, drafts: readonly WalletTransactionDraft[]) {
+  const period = await carriedPeriod(db);
+  const rows = drafts.filter((row) => !period?.includes(row.txnDate));
+  const carriedCount = drafts.length - rows.length;
+  const carriedMessage = period && carriedCount ? period.message(carriedCount) : null;
+  return { rows, carriedCount, carriedMessage };
+}
+
+/**
  * Stores statement lines as `pending` (12-imports §3.3). A line whose external ID the wallet
  * already has is a duplicate: counted, never changed; within `drafts` the first of an external ID
  * wins. Inserting skips conflicts, so a concurrent import of the same lines is counted as
@@ -774,8 +1041,14 @@ function toTransactionRow(
 export async function insertWalletTransactions(
   tx: Tx,
   params: { walletId: string; importBatchId: string; drafts: readonly WalletTransactionDraft[] },
-): Promise<{ created: string[]; duplicateCount: number }> {
-  const { walletId, importBatchId, drafts } = params;
+) {
+  await lockCarriedPeriod(tx, "shared");
+  const {
+    rows: drafts,
+    carriedCount,
+    carriedMessage,
+  } = await filterCarriedStatements(tx, params.drafts);
+  const { walletId, importBatchId } = params;
   const firsts = new Map<string, WalletTransactionDraft>();
   for (const draft of drafts) {
     if (draft.externalId === "") {
@@ -787,15 +1060,16 @@ export async function insertWalletTransactions(
   const data = [...firsts.values()]
     .filter((draft) => !stored.has(draft.externalId))
     .map((draft) => toTransactionRow(draft, walletId, importBatchId));
-  if (data.length === 0) return { created: [], duplicateCount: drafts.length };
+  if (data.length === 0)
+    return { created: [], duplicateCount: drafts.length, carriedCount, carriedMessage };
   await tx.walletTransaction.createMany({ data, skipDuplicates: true });
   const rows = await tx.walletTransaction.findMany({
-    where: { id: { in: data.map((row) => row.id) } },
+    where: { cancelledAt: null, id: { in: data.map((row) => row.id) } },
     select: { id: true },
     orderBy: { id: "asc" },
   });
   const created = rows.map((row) => row.id);
-  return { created, duplicateCount: drafts.length - created.length };
+  return { created, duplicateCount: drafts.length - created.length, carriedCount, carriedMessage };
 }
 
 /**
@@ -814,4 +1088,70 @@ export async function finishImportBatch(
     { id: batch.id, walletId: batch.walletId, source: batch.source, transactionIds: [...created] },
     { actor: options.actor },
   );
+}
+
+async function cancellationBlockers(db: Db, id: string) {
+  // Reopening clears the journal link, but a previously registered or matched line still has history.
+  const records = await db.$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT wt.id FROM wallet_transaction wt
+    JOIN audit_log a ON a.entity_id = wt.id
+    WHERE wt.import_batch_id = ${id} AND wt.cancelled_at IS NULL
+      AND a.entity = 'wallet_transaction' AND a.action IN
+        ('wallet_transaction.register','wallet_transaction.transfer','wallet_transaction.niho_app_match','wallet_transaction.allocate_deposit')`;
+  const rows = await db.walletTransaction.groupBy({
+    by: ["status"],
+    where: {
+      importBatchId: id,
+      cancelledAt: null,
+      OR: [
+        { status: { notIn: ["pending", "ignored"] } },
+        { id: { in: records.map((row) => row.id) } },
+        { journalEntryId: { not: null } },
+        { documentLinks: { some: {} } },
+        { depositAllocations: { some: {} } },
+        { manualTradeSettlements: { some: {} } },
+        { payrollPayout: { isNot: null } },
+        { expensePayments: { some: {} } },
+        { expenseWait: { isNot: null } },
+        { nihoAppBankMatch: { isNot: null } },
+        { nihoAppRecord: { isNot: null } },
+      ],
+    },
+    _count: { _all: true },
+  });
+  return rows.map((row) => ({ status: row.status, count: row._count._all }));
+}
+
+export async function cancelImportBatch(db: Db, id: string, reason: string, options: WriteOptions) {
+  const note = z.string().trim().max(500).parse(reason);
+  return runInTransaction(db, async (tx) => {
+    await lockCarriedPeriod(tx, "exclusive");
+    await tx.$queryRaw`SELECT id FROM import_batch WHERE id = ${id} FOR UPDATE`;
+    const batch = await tx.importBatch.findUnique({
+      where: { id },
+      select: { source: true, cancelledAt: true },
+    });
+    if (batch?.source !== "csv" || batch.cancelledAt)
+      throw new SettingsError("この取込は取り消せません");
+    await tx.$queryRaw`SELECT id FROM wallet_transaction WHERE import_batch_id = ${id} ORDER BY id FOR UPDATE`;
+    const blockers = await cancellationBlockers(tx, id);
+    if (blockers.length)
+      throw new SettingsError("登録・照合・証憑の記録があります。取込の結果を確認してください");
+    const cancelledAt = new Date();
+    const { count } = await tx.walletTransaction.updateMany({
+      where: { importBatchId: id, cancelledAt: null },
+      data: { cancelledAt },
+    });
+    await tx.importBatch.update({ where: { id }, data: { cancelledAt } });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      action: "import_batch.cancel",
+      entity: "import_batch",
+      entityId: id,
+      before: { cancelledAt: null },
+      after: { cancelledAt, transactionCount: count },
+      reason: note || null,
+    });
+    return count;
+  });
 }

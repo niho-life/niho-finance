@@ -1,4 +1,7 @@
 "use client";
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
+import { ExpenseScheduleFields } from "../../entries/_components/expense-schedule-fields";
 
 import {
   ACCOUNT_KIND_LABELS,
@@ -16,6 +19,8 @@ import { noteStatementAction } from "../actions";
 import { DialogLink, Modal } from "./modal";
 import {
   accountChoices,
+  needsSegment,
+  accountReason,
   amountOf,
   directionOf,
   shortDate,
@@ -39,10 +44,12 @@ export function lineSummary(row: ClientStatementRow, thisYear: number): string {
 // ---------------------------------------------------------------------------
 
 export function EditDialog({
+  deal,
   row,
   draft: initial,
   focus,
   errors,
+  issue,
   options,
   lookups,
   thisYear,
@@ -55,18 +62,20 @@ export function EditDialog({
   onIgnore,
   onPersonalUse,
 }: {
+  deal?: DocumentDeal | null;
   row: ClientStatementRow;
   draft: RowDraft;
   /** The chip that opened the dialog (Enter without an account: 科目). */
   focus: ChipField;
   /** The server's problems of the last attempt (`lines.0.accountId` …). */
   errors: FieldErrors | null;
+  issue?: string | undefined;
   options: StatementOptions;
   lookups: Lookups;
   thisYear: number;
   onCancel: () => void;
-  /** 下書きに残す: keep as the row's draft. */
-  onApply: (draft: RowDraft) => void;
+  /** 一覧に反映: keep as the row's draft. */
+  onApply?: (draft: RowDraft) => void;
   onRegister: (draft: RowDraft) => void;
   onSplit?: (draft: RowDraft) => void;
   onRule?: (draft: RowDraft) => void;
@@ -78,7 +87,14 @@ export function EditDialog({
   const direction = directionOf(row);
   const [draft, setDraft] = useState<RowDraft>(initial);
   const [problem, setProblem] = useState<string | null>(null);
+  const segmentRequired = needsSegment(lookups, draft.accountId);
+  const [missingSegment, setMissingSegment] = useState(false);
+  const segmentError =
+    missingSegment && segmentRequired && !draft.segmentId
+      ? "セグメントを選んでください"
+      : errors?.["lines.0.segmentId"];
   const groups = accountChoices(direction, options);
+  const reason = accountReason(row, draft);
   const wallet = lookups.wallets.get(row.walletId);
   const year = fiscalYearOn(row.txnDate, options.fiscalYears);
   const amount = amountOf(row);
@@ -127,6 +143,11 @@ export function EditDialog({
           document.getElementById(`${id}-account`)?.focus();
           return;
         }
+        if (segmentRequired && !draft.segmentId) {
+          setMissingSegment(true);
+          document.getElementById(`${id}-segment`)?.focus();
+          return;
+        }
         onRegister(result());
       }}
       footer={
@@ -145,15 +166,22 @@ export function EditDialog({
           <Button variant="ghost" onClick={onCancel}>
             キャンセル
           </Button>
-          <Button variant="secondary" onClick={() => onApply(result())}>
-            下書きに残す
-          </Button>
+          {onApply ? (
+            <Button variant="secondary" onClick={() => onApply(result())}>
+              一覧に反映
+            </Button>
+          ) : null}
           <Button type="submit" variant="primary">
             登録
           </Button>
         </>
       }
     >
+      {issue ? (
+        <p role="alert" className="text-sm text-danger">
+          {issue}
+        </p>
+      ) : null}
       {onTransfer && onIgnore ? (
         <div className="mb-3 flex flex-wrap gap-2" aria-label="処理の種類">
           <Button size="sm" type="button" aria-pressed="true">
@@ -170,6 +198,8 @@ export function EditDialog({
       <div className="grid gap-3">
         <FormField
           label="科目"
+          help={reason}
+          className="break-words"
           htmlFor={`${id}-account`}
           required
           error={problem ?? fieldError("lines.0.accountId")}
@@ -179,12 +209,14 @@ export function EditDialog({
             value={draft.accountId}
             {...autofocus("account")}
             {...describedBy(`${id}-account`, {
+              help: reason,
               error: problem ?? fieldError("lines.0.accountId"),
             })}
             onChange={(event) => {
               setProblem(null);
               setDraft(
                 withAccount(draft, event.currentTarget.value, {
+                  date: row.txnDate,
                   direction,
                   accounts: lookups.accounts,
                   walletSegmentId: wallet?.defaultSegmentId ?? null,
@@ -248,6 +280,14 @@ export function EditDialog({
             />
           </Select>
         </FormField>
+        {direction === "out" && lookups.accounts.get(draft.accountId)?.kind === "expense" && (
+          <ExpenseScheduleFields
+            date={row.txnDate}
+            tax={draft.taxCategoryCode}
+            value={draft.schedule}
+            onChange={(schedule) => setDraft({ ...draft, schedule, edited: true })}
+          />
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <FormField label="取引先" htmlFor={`${id}-partner`} error={fieldError("partnerId")}>
             <Select
@@ -267,14 +307,15 @@ export function EditDialog({
           {options.showSegments ? (
             <FormField
               label="セグメント"
+              required={segmentRequired}
               htmlFor={`${id}-segment`}
-              error={fieldError("lines.0.segmentId")}
+              error={segmentError}
             >
               <Select
                 id={`${id}-segment`}
                 value={draft.segmentId}
                 {...autofocus("segment")}
-                {...describedBy(`${id}-segment`, { error: fieldError("lines.0.segmentId") })}
+                {...describedBy(`${id}-segment`, { error: segmentError })}
                 onChange={(event) =>
                   setDraft({
                     ...draft,
@@ -293,6 +334,12 @@ export function EditDialog({
             </FormField>
           ) : null}
         </div>
+        <DealField
+          deal={deal}
+          partnerId={draft.partnerId}
+          value={draft.dealId ?? ""}
+          onChange={(dealId) => setDraft({ ...draft, dealId })}
+        />
         <FormField label="摘要" htmlFor={`${id}-description`} error={fieldError("description")}>
           <Input
             id={`${id}-description`}

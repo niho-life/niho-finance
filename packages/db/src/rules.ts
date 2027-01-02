@@ -1,3 +1,4 @@
+import { loadActiveRules } from "./active-rules";
 /**
  * 設定 › ルール (15-statements §10): the rules that suggest or settle statement lines. Every write is
  * validated with the schemas in `schemas.ts` and against the rows it refers to, runs in one
@@ -27,6 +28,7 @@ import {
   type RuleNames,
   type StatementDirection,
 } from "@niho-finance/ledger";
+import { listEntryTemplates } from "./entry-templates";
 import type { Rule } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
@@ -34,7 +36,6 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import type { ActorOptions } from "./journal";
 import {
-  loadActiveRules,
   parseRuleAction,
   parseRuleMatch,
   ruleActionToJson,
@@ -47,12 +48,10 @@ import {
   ruleUpdateSchema,
   type RuleCreateInput,
   type RuleUpdateInput,
-} from "./schemas";
+} from "./schemas/statements";
 import { settlePendingLines, type AutoSettleResult } from "./statements";
 import { loadNihoAppStatementInfo } from "./niho-app-statements";
 import { runInTransaction, type Tx } from "./transaction";
-
-export { loadActiveRules } from "./rule-json";
 
 export interface RuleRow {
   id: string;
@@ -109,6 +108,7 @@ async function loadRuleNames(db: Db): Promise<RuleNames> {
     partners: pairs(await db.partner.findMany({ select })),
     segments: pairs(await db.segment.findMany({ select })),
     wallets: pairs(await db.wallet.findMany({ select })),
+    splitTemplates: pairs((await listEntryTemplates(db)).filter((item) => item.body)),
   };
 }
 
@@ -191,6 +191,12 @@ async function assertRuleReferences(tx: Tx, rule: RuleValues): Promise<void> {
     }
   }
   const { action } = rule;
+  if (
+    action.splitTemplateId &&
+    !(await listEntryTemplates(tx)).some((item) => item.id === action.splitTemplateId && item.body)
+  ) {
+    throw new SettingsError("テンプレートが使えません", { field: "action.splitTemplateId" });
+  }
   if (action.accountId) {
     const field = "action.accountId";
     const account = await tx.account.findUnique({ where: { id: action.accountId } });
@@ -429,6 +435,7 @@ export interface RuleMatchCount {
 async function pendingLinesOfActiveWallets(db: Db, walletId: string | null) {
   return db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       status: "pending",
       wallet: { isActive: true },
       ...(walletId ? { walletId } : {}),
@@ -565,7 +572,7 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
   const today = todayInJapan(now);
   const reference = options.statementId
     ? await db.walletTransaction.findUnique({
-        where: { id: options.statementId },
+        where: { cancelledAt: null, id: options.statementId },
         select: { walletId: true, descriptionRaw: true, amount: true, settledAt: true },
       })
     : null;
@@ -575,6 +582,7 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
   const [rows, rules, wallets] = await Promise.all([
     db.walletTransaction.findMany({
       where: {
+        cancelledAt: null,
         wallet: { isActive: true },
         ...(walletId ? { walletId } : {}),
         settledAt: { not: null, ...(toastCutoff ? { lte: toastCutoff } : {}) },

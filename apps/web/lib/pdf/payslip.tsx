@@ -31,6 +31,7 @@ export interface PayslipData {
   deductions: PayslipLine[];
   totalDeductions: string;
   netPay: string;
+  attendance?: { label: string; value: string }[];
   reference: { label: string; value: string }[];
 }
 
@@ -138,6 +139,18 @@ export function PayslipDocument({
         <Text style={{ fontSize: PDF_FONT_SIZES.heading, fontWeight: 700 }}>差引支給額</Text>
         <Text style={{ fontSize: PDF_FONT_SIZES.title, fontWeight: 700 }}>{payslip.netPay} 円</Text>
       </View>
+      {payslip.attendance ? (
+        <View wrap={false}>
+          <Text style={pdfStyles.heading}>勤怠</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between" }}>
+            {payslip.attendance.map(({ label, value }) => (
+              <Text key={label} style={pdfStyles.muted}>
+                {label} {value}
+              </Text>
+            ))}
+          </View>
+        </View>
+      ) : null}
       <Text style={pdfStyles.heading}>参考</Text>
       <PdfTable>
         {payslip.reference.map((row) => (

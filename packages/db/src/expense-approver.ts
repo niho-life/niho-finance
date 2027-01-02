@@ -152,3 +152,21 @@ export function setDefaultExpenseApprover(db: Db, selectedId: string | null, act
     });
   });
 }
+
+/** The person applying for expenses: an active user who has not left. */
+export async function requireExpenseUser(
+  db: Db,
+  actor: { id: string; email: string; role: UserRole },
+) {
+  const user = await db.user.findFirst({
+    where: { id: actor.id, email: actor.email, isActive: true, role: actor.role },
+    select: { employee: { select: { leftOn: true, isActive: true } } },
+  });
+  if (
+    !user ||
+    actor.role === "viewer" ||
+    user.employee?.isActive === false ||
+    (user.employee?.leftOn && user.employee.leftOn < toDbDate(todayInJapan()))
+  )
+    throw new SettingsError("経費の申請を利用できません");
+}

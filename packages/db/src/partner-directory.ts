@@ -6,8 +6,14 @@ import {
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
+import { features } from "./features";
+import { mergePayerNames } from "./partner-payer-names";
 import { SettingsError } from "./errors";
-import { partnerPaymentTermsSchema } from "./schemas";
+import {
+  partnerPaymentTermsSchema,
+  billingSettingsSchema,
+  type BillingSettingsInput,
+} from "./schemas/payables";
 import { lockSettings, runInTransaction } from "./transaction";
 
 const optional = (label: string, max: number) =>
@@ -18,7 +24,7 @@ const optional = (label: string, max: number) =>
     .transform((v) => v || null);
 const partnerId = z.string().min(1).max(100);
 
-import { mailCcField } from "./schemas";
+import { mailCcField } from "./schemas/mail";
 
 export const partnerContactSchema = z.object({
   legalName: optional("正式な名前", 200),
@@ -183,9 +189,14 @@ export async function getPartnerDirectory(db: Db, id: string) {
       isIndividual: true,
       withholdingKind: true,
       mergedIntoId: true,
+      billingClosingDay: true,
+      billingDueMonths: true,
+      billingDueDay: true,
+      invoiceRounding: true,
       paymentClosingDay: true,
       paymentDueMonths: true,
       paymentDueDay: true,
+      payerNames: { select: { name: true, matchKey: true }, orderBy: { lastUsedAt: "desc" } },
       aliases: { select: { id: true, name: true }, orderBy: { name: "asc" } },
       bankAccount: { select: { encrypted: true, isActive: true } },
     },
@@ -243,6 +254,7 @@ export async function savePartnerPaymentSettings(
   db: Db,
   input: {
     partnerId: string;
+    billing?: BillingSettingsInput;
     closingDay: string;
     dueMonths: string;
     dueDay: string;
@@ -253,6 +265,7 @@ export async function savePartnerPaymentSettings(
   actor: string,
 ) {
   const { partnerId: id, terms } = partnerPaymentTermsSchema.parse(input);
+  const billing = input.billing ? billingSettingsSchema.parse(input.billing) : undefined;
   const requestedWithholding = partnerWithholdingSchema.parse(input.withholdingKind);
   const bank = input.bankChange === "replace" ? partnerBankAccountSchema.parse(input.bank) : null;
   await runInTransaction(db, async (tx) => {
@@ -261,6 +274,7 @@ export async function savePartnerPaymentSettings(
     if (!row || row.mergedIntoId)
       throw new SettingsError("変更する取引先を一覧から選び直してください");
     const patch = {
+      ...billing,
       paymentClosingDay: terms?.closingDay ?? null,
       paymentDueMonths: terms?.dueMonths ?? null,
       paymentDueDay: terms?.dueDay ?? null,
@@ -355,12 +369,13 @@ export async function listPartnerDuplicates(db: Db) {
 
 export async function partnerMergeCounts(db: Db, id: string) {
   const where = { partnerId: id };
-  const [entries, invoices, documents] = await Promise.all([
+  const [entries, invoices, documents, payerNames] = await Promise.all([
     db.journalEntry.count({ where: { lines: { some: where } } }),
-    db.invoice.count({ where }),
+    features.find((feature) => feature.partnerInvoices)?.partnerInvoices?.(db, id) ?? 0,
     db.document.count({ where }),
+    db.partnerPayerName.count({ where }),
   ]);
-  return { entries, invoices, documents };
+  return { entries, invoices, documents, payerNames };
 }
 
 export async function decidePartnerDuplicate(
@@ -387,6 +402,7 @@ export async function decidePartnerDuplicate(
     if (!source.isActive || source.mergedIntoId || !duplicate(source, target)) {
       throw new SettingsError("統合の候補が変わりました。一覧を読み込み直してください");
     }
+    const payerNames = decision === "merge" ? await mergePayerNames(tx, sourceId, targetId) : [];
     if (decision === "merge") {
       await tx.partner.updateMany({
         where: { mergedIntoId: sourceId },
@@ -407,7 +423,7 @@ export async function decidePartnerDuplicate(
       action: decision === "merge" ? "partner.merge" : "partner.merge_dismiss",
       entity: "partner",
       entityId: sourceId,
-      after: { targetId },
+      after: { targetId, payerNames },
     });
   });
 }

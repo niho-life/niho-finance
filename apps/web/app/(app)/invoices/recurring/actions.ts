@@ -1,4 +1,5 @@
 "use server";
+import { saveDocument } from "@/lib/document-deals";
 
 import {
   createRecurringInvoice,
@@ -16,6 +17,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { attempt, parseId } from "@/lib/action-result";
 import type { ActionResult } from "@/lib/action-types";
+import { invoiceSenderReady } from "@/lib/mail";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 
@@ -27,6 +29,15 @@ import { authorizeAction } from "@/lib/authz";
 
 const prisma = () => getPrismaClient();
 const by = async () => ({ actor: await actor() });
+
+async function automationOptions(values: unknown) {
+  const { confirmedEmail } = z.object({ confirmedEmail: z.string().optional() }).parse(values);
+  return {
+    ...(await by()),
+    senderReady: invoiceSenderReady(),
+    confirmedEmail: confirmedEmail ?? "",
+  };
+}
 
 /** Values from the client: a plain object (the repository checks every field). */
 const valuesSchema = z.record(z.string(), z.unknown());
@@ -73,37 +84,49 @@ async function write<T, R>(
 /** 定期請求の追加. */
 export async function createRecurringInvoiceAction(
   values: unknown,
+  dealId?: string,
+  copiedFrom?: string,
 ): Promise<ActionResult<SavedRecurringInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      createRecurringInvoice(
-        prisma(),
-        valuesSchema.parse(values) as RecurringInvoiceInput,
-        await by(),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await automationOptions(values);
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        createRecurringInvoice(tx, valuesSchema.parse(values) as RecurringInvoiceInput, options),
+      "recurring",
+      options,
+      dealId,
+      copiedFrom,
+    );
+  }, saved);
 }
 
 /** 定期請求の編集: the drafts and invoices already made never change. */
 export async function updateRecurringInvoiceAction(
   id: string,
   values: unknown,
+  dealId?: string,
 ): Promise<ActionResult<SavedRecurringInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      updateRecurringInvoice(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as RecurringInvoiceInput,
-        await by(),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await automationOptions(values);
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        updateRecurringInvoice(
+          tx,
+          parseId(id),
+          valuesSchema.parse(values) as RecurringInvoiceInput,
+          options,
+        ),
+      "recurring",
+      options,
+      dealId,
+    );
+  }, saved);
 }
 
 /** 停止: no due dates until it is resumed. */

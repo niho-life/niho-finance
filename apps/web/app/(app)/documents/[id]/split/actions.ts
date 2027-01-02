@@ -15,7 +15,7 @@ import { authorizeAction } from "@/lib/authz";
 import { splitDocumentBytes } from "@/lib/documents/split";
 import { logEvent } from "@/lib/log";
 import { scheduleAutomaticReading } from "@/lib/reader/automatic";
-import { getDocumentStorage, StoredFileExistsError } from "@/lib/storage";
+import { getDocumentStorage, StoredFileExistsError } from "@niho-finance/storage";
 
 export async function splitDocumentAction(id: string, values: unknown) {
   const denied = await authorizeAction("accountant");

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireBooks } from "@/lib/books-guard";
 import {
   attachEmailDocument,
   cancelRecordedEvidence,
@@ -10,7 +11,6 @@ import {
   setEmailAttachmentDisposition,
   getPrismaClient,
   linkDocument,
-  postStatementWithDocument,
   unlinkDocument,
   updateDocument,
   voidDocument,
@@ -133,6 +133,7 @@ export async function cancelRecordedEvidenceAction(values: {
 }): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  await requireBooks();
   return write(
     async () => cancelRecordedEvidence(prisma(), cancelSchema.parse(values), await by()),
     nothing,
@@ -170,19 +171,15 @@ export interface DocumentLinkValues {
 export async function linkDocumentAction(values: DocumentLinkValues): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  if (values.kind !== "invoice") await requireBooks();
   return write(async () => linkDocument(prisma(), values, await by()), nothing);
 }
 
 export async function unlinkDocumentAction(values: DocumentLinkValues): Promise<ActionResult> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
+  if (values.kind !== "invoice") await requireBooks();
   return write(async () => unlinkDocument(prisma(), values, await by()), nothing);
-}
-
-export async function postEvidenceStatementAction(values: unknown): Promise<ActionResult> {
-  const denied = await authorizeAction("accountant");
-  if (denied) return denied;
-  return write(async () => postStatementWithDocument(prisma(), values, await by()), nothing);
 }
 
 export async function attachEmailDocumentAction(

@@ -1,14 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { CreateMenu } from "./create-menu";
+import { Fragment, type ReactNode } from "react";
 import { NavIcon, type NavIconName } from "./icons";
+import { SignOutButton } from "./sign-out-button";
 import { NavPendingHint } from "./nav-pending-hint";
-import { BOTTOM_TAB_ITEMS, isActivePath, isMorePath, VIEWER_NAV_ITEMS } from "./nav-items";
+import { isActiveItem, isActivePath, type NavItem } from "./nav-paths";
 import { useNavigationPathname } from "./use-navigation-pathname";
 
 interface TabItem {
-  key: NavIconName | "more";
+  key: NavIconName | "more" | "link";
   label: string;
   href: string;
 }
@@ -48,17 +49,37 @@ const BAR =
   "fixed inset-x-0 bottom-0 z-40 grid border-t border-border bg-surface px-1.5 pt-1.5 pb-[calc(8px+env(safe-area-inset-bottom))] md:hidden";
 
 /** 閲覧 on phones (23 §3.4). */
-function ViewerTabs({ pathname, pendingCount }: { pathname: string; pendingCount: number }) {
+function ViewerTabs({
+  items,
+  booksEnabled,
+  pathname,
+  pendingCount,
+  signOut,
+}: {
+  items: readonly NavItem[];
+  booksEnabled: boolean;
+  pathname: string;
+  pendingCount: number;
+  signOut: boolean;
+}) {
+  const columns = booksEnabled
+    ? signOut
+      ? "grid-cols-5"
+      : "grid-cols-4"
+    : signOut
+      ? "grid-cols-4"
+      : "grid-cols-3";
   return (
-    <nav aria-label="メイン" className={`${BAR} grid-cols-4`}>
-      {VIEWER_NAV_ITEMS.map((item) => (
+    <nav aria-label="メイン" className={`${BAR} ${columns}`}>
+      {items.map((item) => (
         <Tab
           key={item.key}
           item={item}
-          active={isActivePath(pathname, item.href)}
+          active={booksEnabled ? isActivePath(pathname, item.href) : isActiveItem(pathname, item)}
           {...(item.showCount ? { count: pendingCount } : {})}
         />
       ))}
+      {signOut ? <SignOutButton placement="tab" /> : null}
     </nav>
   );
 }
@@ -68,22 +89,57 @@ function ViewerTabs({ pathname, pendingCount }: { pathname: string; pendingCount
  * own sections, `/search` and `/more` (`isMorePath`, 10 §1).
  */
 export function BottomTabs({
+  items,
+  sections = false,
+  morePaths,
+  booksEnabled = true,
+  createMenu,
   viewer = false,
+  signOut = false,
   pendingCount = 0,
 }: {
+  items: readonly NavItem[];
+  /** Each tab is current on its whole section, not only on its own path. */
+  sections?: boolean;
+  morePaths: readonly string[];
+  booksEnabled?: boolean;
+  createMenu: ReactNode;
   viewer?: boolean;
+  signOut?: boolean;
   pendingCount?: number;
 }) {
   const pathname = useNavigationPathname();
-  if (viewer) return <ViewerTabs pathname={pathname} pendingCount={pendingCount} />;
-  const [home, actions, books] = BOTTOM_TAB_ITEMS;
+  if (viewer)
+    return (
+      <ViewerTabs
+        items={items}
+        booksEnabled={booksEnabled}
+        signOut={signOut}
+        pathname={pathname}
+        pendingCount={pendingCount}
+      />
+    );
+  const columns =
+    items.length === 3 && createMenu
+      ? "grid-cols-5"
+      : items.length === 3
+        ? "grid-cols-4"
+        : items.length === 2
+          ? "grid-cols-3"
+          : "grid-cols-2";
   return (
-    <nav aria-label="メイン" className={`${BAR} grid-cols-5`}>
-      <Tab item={home} active={isActivePath(pathname, home.href)} />
-      <Tab item={actions} active={isActivePath(pathname, actions.href)} count={pendingCount} />
-      <CreateMenu variant="tab" />
-      <Tab item={books} active={isActivePath(pathname, books.href)} />
-      <Tab item={MORE_TAB} active={isMorePath(pathname)} />
+    <nav aria-label="メイン" className={`${BAR} ${columns}`}>
+      {items.map((item) => (
+        <Fragment key={item.href}>
+          <Tab
+            item={item}
+            active={sections ? isActiveItem(pathname, item) : isActivePath(pathname, item.href)}
+            {...(item.showCount ? { count: pendingCount } : {})}
+          />
+          {item.showCount ? createMenu : null}
+        </Fragment>
+      ))}
+      <Tab item={MORE_TAB} active={morePaths.some((path) => isActivePath(pathname, path))} />
     </nav>
   );
 }

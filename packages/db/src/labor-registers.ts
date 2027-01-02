@@ -1,10 +1,8 @@
+import { loadPriorPay } from "./prior-pay";
+import { attendanceInput } from "./attendance";
 import { addDays, daysBetween, type CalendarDate } from "@niho-finance/ledger";
-import {
-  addMonthsClamped,
-  parseYearMonth,
-  wageCertificatePeriods,
-  type YearMonth,
-} from "@niho-finance/payroll";
+import { addMonthsClamped } from "@niho-finance/ledger";
+import { parseYearMonth, wageCertificatePeriods, type YearMonth } from "@niho-finance/payroll";
 import { z } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { auditPersonalDataAccess, personalDataCipher } from "./crypto";
@@ -19,7 +17,7 @@ import {
   optionalIntegerInRange,
   optionalText,
   requiredDate,
-} from "./schemas";
+} from "./schemas/fields";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { postedYearEndDelta } from "./year-end-self-service";
 
@@ -47,10 +45,10 @@ export async function workerRosterFields(
   mode: "view" | "export",
 ) {
   const row = await db.employee.findFirst({
-    where: { id: employeeId, kind: "employee" },
+    where: { payrollReady: true, id: employeeId, kind: "employee" },
     include: { laborRoster: true, profile: { select: { addressEncrypted: true } } },
   });
-  if (!row) throw new SettingsError("労働者を選んでください");
+  if (!row?.birthDate) throw new SettingsError("労働者を選んでください");
   const target = { field: "labor_roster" as const, id: employeeId };
   const details = row.laborRoster
     ? storedRoster.parse(
@@ -114,7 +112,9 @@ export async function saveLaborRoster(db: Db, employeeId: string, raw: unknown, 
   const { separationRequested, ...details } = rosterInput.parse(raw);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findFirst({ where: { id: employeeId, kind: "employee" } });
+    const employee = await tx.employee.findFirst({
+      where: { payrollReady: true, id: employeeId, kind: "employee" },
+    });
     if (!employee) throw new SettingsError("労働者を選んでください");
     const encrypted = personalDataCipher().encrypt(JSON.stringify(details), {
       id: employeeId,
@@ -200,7 +200,7 @@ async function wageRows(db: Db, employeeId: string, from: YearMonth, to: YearMon
     db.attendanceSummary.findMany({ where: { employeeId, payMonth: range } }),
   ]);
   const periodByMonth = new Map(periods.map((row) => [row.payMonth, row]));
-  const attendanceByMonth = new Map(attendance.map((row) => [row.payMonth, row]));
+  const attendanceByMonth = new Map(attendance.map((row) => [row.payMonth, attendanceInput(row)]));
   return runs.flatMap((row) => {
     const run = toStoredRun(row);
     const item = run.items.find(
@@ -208,15 +208,41 @@ async function wageRows(db: Db, employeeId: string, from: YearMonth, to: YearMon
     );
     if (!item) return [];
     const period = periodByMonth.get(row.payMonth);
-    const detail = attendanceByMonth.get(row.payMonth);
+    const detail = item.input.breakdown?.attendance ?? attendanceByMonth.get(row.payMonth);
     return [{ run, item, period, detail }];
   });
+}
+
+function wageAllowances(item: Awaited<ReturnType<typeof wageRows>>[number]["item"]) {
+  return (
+    item.input.breakdown?.allowances
+      .filter(({ kind }) => kind === "payment")
+      .map(({ name, amount }) => `${name} ${amount}`)
+      .join(" / ") ?? ""
+  );
 }
 
 export async function wageCertificateFor(db: Db, employeeId: string, cutoff: CalendarDate) {
   const from = parseYearMonth(addMonthsClamped(cutoff, -24).slice(0, 7));
   const to = parseYearMonth(addMonthsClamped(cutoff, 1).slice(0, 7));
   const raw = await wageRows(db, employeeId, from, to);
+  const details = new Map(
+    raw.flatMap(({ run, item, detail, period }) => {
+      const breakdown = item.input.breakdown;
+      if (!breakdown?.wage) return [];
+      return [
+        [
+          run.payMonth,
+          {
+            base: breakdown.basePay,
+            allowances: wageAllowances(item),
+            commute: breakdown.commutePay,
+            workMinutes: period?.workMinutes ?? detail?.workedMinutes ?? null,
+          },
+        ] as const,
+      ];
+    }),
+  );
   const confirmed = raw.flatMap(({ run, item, period }) =>
     period
       ? [
@@ -236,13 +262,18 @@ export async function wageCertificateFor(db: Db, employeeId: string, cutoff: Cal
   const unconfirmed = raw.filter(
     ({ period, run }) => !period && run.payMonth <= cutoff.slice(0, 7),
   );
-  return { ...selected, unconfirmed };
+  return { ...selected, unconfirmed, details };
 }
 
 export async function workerWageLedger(db: Db, employeeId: string, year: number) {
   const from = parseYearMonth(`${year}-01`);
   const to = parseYearMonth(`${year}-12`);
-  const [monthly, bonuses] = await Promise.all([
+  const [prior, employee, monthly, bonuses] = await Promise.all([
+    loadPriorPay(db, { employeeId, year }),
+    db.employee.findUnique({
+      where: { payrollReady: true, id: employeeId },
+      select: { name: true, kind: true },
+    }),
     wageRows(db, employeeId, from, to),
     db.payrollBonusRun.findMany({ where: { payMonth: { gte: from, lte: to } } }),
   ]);
@@ -254,22 +285,23 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         month: run.payMonth,
         date: run.paymentDate,
         type: "給与",
+        taxablePay: item.input.taxablePay,
+        taxableCommute: item.input.breakdown?.taxableCommute ?? 0n,
         name: item.name,
         from: period ? fromDbDate(period.startsOn) : null,
         through: period ? fromDbDate(period.endsOn) : null,
         basisDays: period?.basisDays ?? null,
         basisMinutes: period?.basisMinutes ?? null,
-        workDays: detail?.attendedDays ?? null,
-        workMinutes: period?.workMinutes ?? null,
-        overtime: detail?.overtimeMinutes ?? null,
+        workDays: detail?.workedDays ?? detail?.attendedDays ?? null,
+        workMinutes:
+          period?.workMinutes ??
+          (item.input.breakdown?.wage ? (detail?.workedMinutes ?? null) : null),
+        suggestedWorkMinutes: detail?.workedMinutes ?? null,
+        overtime: detail ? detail.overtimeMinutes + detail.withinMinutes : null,
         holiday: detail?.holidayMinutes ?? null,
         night: detail?.nightMinutes ?? null,
         base: item.input.breakdown?.basePay ?? item.input.taxablePay,
-        allowances:
-          item.input.breakdown?.allowances
-            .filter(({ kind }) => kind === "payment")
-            .map(({ name, amount }) => `${name} ${amount}`)
-            .join(" / ") ?? "",
+        allowances: wageAllowances(item),
         deductionItems:
           item.input.breakdown?.allowances
             .filter(({ kind }) => kind === "deduction")
@@ -303,6 +335,8 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         month: run.payMonth,
         date: run.paymentDate,
         type: row.title,
+        taxablePay: item.result.bonus,
+        taxableCommute: 0n,
         name: item.name,
         from: null,
         through: null,
@@ -310,6 +344,7 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
         basisMinutes: null,
         workDays: null,
         workMinutes: null,
+        suggestedWorkMinutes: null,
         overtime: null,
         holiday: null,
         night: null,
@@ -328,8 +363,49 @@ export async function workerWageLedger(db: Db, employeeId: string, year: number)
       };
     }),
   );
-  const rows = [...salaryRows, ...bonusRows.filter((row) => row !== null)].sort((a, b) =>
-    a.date.localeCompare(b.date),
+  const imported = prior
+    .filter((p) => !p.fromMonth && employee?.kind === "employee")
+    .map((p) => {
+      const gross = p.taxablePay + p.nonTaxablePay;
+      const deduction = p.socialInsurance + p.employmentInsurance + p.withheld + p.residentTax;
+      return {
+        kind: p.kind,
+        month: p.payMonth,
+        date: p.paymentDate,
+        type: p.kind === "bonus" ? "導入前 賞与" : "導入前 給与",
+        taxablePay: p.taxablePay,
+        taxableCommute: 0n,
+        name: employee!.name,
+        from: p.startsOn,
+        through: p.endsOn,
+        basisDays: p.basisDays,
+        basisMinutes: null,
+        workDays: p.workDays,
+        workMinutes: p.workMinutes,
+        suggestedWorkMinutes: null,
+        overtime: p.overtime,
+        holiday: p.holiday,
+        night: p.night,
+        base: 0n,
+        allowances:
+          p.kind === "bonus"
+            ? `賞与 ${p.taxablePay}`
+            : `課税支給 ${p.taxablePay} / 非課税支給 ${p.nonTaxablePay}`,
+        deductionItems: "",
+        commute: 0n,
+        social: p.socialInsurance,
+        employment: p.employmentInsurance,
+        incomeTax: p.withheld,
+        residentTax: p.residentTax,
+        gross,
+        deduction,
+        net: gross - deduction,
+        settlement: 0n,
+        prior: true,
+      };
+    });
+  const rows = [...salaryRows, ...bonusRows.filter((row) => row !== null), ...imported].sort(
+    (a, b) => a.date.localeCompare(b.date),
   );
   return {
     rows,

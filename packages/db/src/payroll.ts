@@ -1,3 +1,4 @@
+import { requireStatements } from "./book-statements";
 /**
  * 給与 (22-payroll §5–§7): 従業員, the pay run (計算 → 確定), its payslips and the payment schedule.
  *
@@ -23,6 +24,7 @@ import {
   LedgerValidationError,
   splitTaxInclusive,
   validateEntry,
+  entryPeriodErrors,
   type AccountKind,
   type CalendarDate,
   type JournalEntryInput,
@@ -38,16 +40,21 @@ import {
   calculatePayroll,
   compareYearMonths,
   coverageByAge,
-  employedInPayMonth,
+  monthlyPayStatus,
   finalPayExtraPremiumMonth,
   findKenpoTable,
+  findWithholdingTable,
+  findEmploymentInsuranceTable,
   findPensionTable,
   findTableById,
   findAttendancePremiumTable,
   nextWageCutoffDate,
+  wageCutoffForPayment,
   hireFilingSlots,
   isTableEffective,
   leaveFilingSlots,
+  leaveBalance,
+  leaveDayMinutes,
   parseBonusRunItems,
   parsePayrollRunItems,
   parsePayrollTableIds,
@@ -59,7 +66,6 @@ import {
   PAYROLL_PAYMENT_CATEGORY_LABELS,
   PAYROLL_RULE_KEY_PREFIX,
   PAYROLL_SUB_ACCOUNTS,
-  payrollBreakdown,
   payrollInputOf,
   prorationFor,
   shiftYearMonth,
@@ -106,8 +112,24 @@ import {
   monthlyLeaveExemption,
   type InsuranceAbsence,
 } from "@niho-finance/payroll";
-import type { CalendarItem, Employee, FiscalYear, PayrollRun, Prisma } from "./prisma";
-import { attendanceAdjustments } from "./attendance";
+import type { CalendarItem, FiscalYear, PayrollRun, Prisma } from "./prisma";
+import { assertEmployeeLeave, leaveRecordsByEmployee } from "./paid-leave-records";
+import { attendanceInput } from "./attendance";
+import { payrollClosings } from "./attendance-closing";
+import { payForRow } from "./payroll-wage";
+import {
+  calculatedAmounts,
+  employeeOrder,
+  toEmployeeRecord,
+  employeeData,
+  type EmployeeRecord,
+} from "./payroll-employee";
+export {
+  employeeOrder,
+  toEmployeeRecord,
+  listEmployees,
+  type EmployeeRecord,
+} from "./payroll-employee";
 import { appendAuditLog, type Db } from "./audit";
 import { syncInitialLaborFilings } from "./labor-insurance";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
@@ -120,23 +142,29 @@ import {
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { reopenWalletTransaction, settleWalletTransactionWithEntry } from "./statements";
 import { officerAmountsAt, syncOfficerDeadlines } from "./officer-pay";
 import { postedYearEndDelta } from "./year-end-self-service";
 import { toStoredBonusRun } from "./payroll-yearend";
 import { payrollRevisionCandidates } from "./payroll-filings";
 import { absencesByEmployee } from "./payroll-absences";
 import { syncSeparationReminder } from "./labor-registers";
-import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
-import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
-import { toFiscalYearContext } from "./queries";
+import { getPayrollSettings } from "./payroll-settings-read";
 import {
-  activeToggleSchema,
+  listPayrollAllowances,
+  requireInsuranceSettings,
+  checkPreviewInsurance,
+} from "./payroll-settings";
+import { unregisteredPayeeCount } from "./payable-withholding";
+import { advanceOpenResidentTaxDeadline, residentTaxDefaults } from "./resident-tax";
+import { toFiscalYearContext } from "./fiscal-year-read";
+import { activeToggleSchema, type ActiveToggleInput } from "./schemas/settings";
+import {
   employeeCreateSchema,
   employeeUpdateSchema,
   payrollPaymentSchema,
   payrollRunSchema,
-  type ActiveToggleInput,
+  payrollRunPreviewSchema,
+  type ParsedPayrollPreview,
   type EmployeeCreateInput,
   type EmployeeUpdateInput,
   type ParsedEmployeeInput,
@@ -144,10 +172,12 @@ import {
   type ParsedPayrollRun,
   type PayrollPaymentInput,
   type PayrollRunInput,
-} from "./schemas";
+} from "./schemas/payroll";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
+import { assertAfterPriorPay, lockPayrollEmployees } from "./prior-pay";
 import { setUserEmployeeLink } from "./users";
+import { effectiveTerms, settingsOf } from "./workdays";
 
 export interface PayrollWriteOptions extends ActorOptions {
   standardRemunerationMonth?: string;
@@ -158,27 +188,6 @@ export interface PayrollWriteOptions extends ActorOptions {
 // ---------------------------------------------------------------------------------------------
 // 従業員 (§5.1・§6.2)
 // ---------------------------------------------------------------------------------------------
-
-export interface EmployeeRecord {
-  id: string;
-  name: string;
-  kind: WorkerKind;
-  birthDate: CalendarDate;
-  basePay: Money;
-  commuteAllowance: Money;
-  socialInsured: boolean;
-  insuredFrom: CalendarDate | null;
-  healthSmr: Money | null;
-  pensionSmr: Money | null;
-  employmentInsured: boolean;
-  taxColumn: "kou" | "otsu";
-  dependents: number;
-  residentTax: Money;
-  isActive: boolean;
-  hiredOn: CalendarDate | null;
-  /** 退職日 (22-payroll §12.3); `null` = 在職. */
-  leftOn: CalendarDate | null;
-}
 
 export const EMPLOYEE_WARNING_CODES = [
   "OFFICER_ZERO_PAY_INSURED",
@@ -211,76 +220,20 @@ export interface EmployeeWriteResult {
   leaveFilings: LeaveFilingRow[];
 }
 
-export function toEmployeeRecord(row: Employee): EmployeeRecord {
-  return {
-    id: row.id,
-    name: row.name,
-    kind: row.kind,
-    birthDate: fromDbDate(row.birthDate),
-    basePay: row.basePay,
-    commuteAllowance: row.commuteAllowance,
-    socialInsured: row.socialInsured,
-    insuredFrom: fromDbDateOrNull(row.insuredFrom),
-    healthSmr: row.healthSmr,
-    pensionSmr: row.pensionSmr,
-    employmentInsured: row.employmentInsured,
-    taxColumn: row.taxColumn,
-    dependents: row.dependents,
-    residentTax: row.residentTax,
-    isActive: row.isActive,
-    hiredOn: fromDbDateOrNull(row.hiredOn),
-    leftOn: fromDbDateOrNull(row.leftOn),
-  };
-}
-
-function employeeData(data: ParsedEmployeeInput) {
-  return {
-    name: data.name,
-    kind: data.kind,
-    birthDate: toDbDate(data.birthDate),
-    basePay: data.basePay,
-    commuteAllowance: data.commuteAllowance,
-    socialInsured: data.socialInsured,
-    insuredFrom: data.insuredFrom ? toDbDate(data.insuredFrom) : null,
-    healthSmr: data.healthSmr,
-    pensionSmr: data.pensionSmr,
-    employmentInsured: data.employmentInsured,
-    taxColumn: data.taxColumn,
-    dependents: data.dependents,
-    residentTax: data.residentTax,
-    ...(data.hiredOn === undefined
-      ? {}
-      : { hiredOn: data.hiredOn ? toDbDate(data.hiredOn) : null }),
-    leftOn: data.leftOn ? toDbDate(data.leftOn) : null,
-  };
-}
-
-/** 役員が先、次に追加の順。無効の従業員は後ろ. */
-export function employeeOrder(a: Employee, b: Employee): number {
-  if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-  if (a.kind !== b.kind) return a.kind === "officer" ? -1 : 1;
-  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
-}
-
-/** Every employee, active ones first (the screen folds the inactive ones). */
-export async function listEmployees(db: Db): Promise<EmployeeRecord[]> {
-  const rows = await db.employee.findMany();
-  return rows.sort(employeeOrder).map(toEmployeeRecord);
-}
-
 /**
  * The 標準報酬月額 must be a grade amount of the kenpo / pension table in force this month, when
  * such a table is registered (the run checks again against the premium month's table).
  */
-function assertGradeAmounts(data: ParsedEmployeeInput, today: CalendarDate): void {
+async function assertGradeAmounts(db: Db, data: ParsedEmployeeInput, today: CalendarDate) {
   if (!data.socialInsured) return;
   const month = yearMonthOf(today);
+  const { kenpoPrefecture } = await getPayrollSettings(db);
   const checks = [
     {
       field: "healthSmr",
       label: "健康保険",
       amount: data.healthSmr,
-      grades: () => findKenpoTable(month).grades,
+      grades: () => (kenpoPrefecture ? findKenpoTable(month, kenpoPrefecture).grades : null),
     },
     {
       field: "pensionSmr",
@@ -293,7 +246,9 @@ function assertGradeAmounts(data: ParsedEmployeeInput, today: CalendarDate): voi
     if (check.amount === null) continue;
     let grades: readonly { smr: Money }[];
     try {
-      grades = check.grades();
+      const available = check.grades();
+      if (!available) continue;
+      grades = available;
     } catch (error) {
       if (error instanceof PayrollTableMissingError) continue;
       throw error;
@@ -423,20 +378,26 @@ async function ensureFiling(
 }
 
 /**
- * A 退職日 must not come before a confirmed pay run of a later month that pays the person (the run
- * would then have paid someone who had left: correct the 退職日, or the run by the next one).
+ * A confirmed payment after leaving requires attendance in the stored breakdown.
  */
-async function assertLeaveAfterRuns(
+export async function assertLeaveAfterRuns(
   tx: Tx,
   employeeId: string,
   leftOn: CalendarDate | null,
 ): Promise<StoredRun[]> {
   const runs = await loadRuns(tx);
   if (leftOn === null) return runs;
-  const later = runs.find(
-    (run) =>
-      !employedInPayMonth(leftOn, run.payMonth) &&
-      run.items.some((item) => item.employeeId === employeeId),
+  const later = runs.find((run) =>
+    run.items.some(
+      (item) =>
+        item.employeeId === employeeId &&
+        !monthlyPayStatus(
+          leftOn,
+          run.payMonth,
+          null,
+          item.input.breakdown?.attendance ? "summary" : null,
+        ),
+    ),
   );
   if (later) {
     throw new SettingsError(
@@ -481,9 +442,9 @@ export async function createEmployee(
 ): Promise<EmployeeWriteResult> {
   const data = employeeCreateSchema.parse(input);
   const today = options.today ?? todayInJapan();
-  assertGradeAmounts(data, today);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await assertGradeAmounts(tx, data, today);
     const row = await tx.employee.create({ data: { id: newId(), ...employeeData(data) } });
     const employee = toEmployeeRecord(row);
     if (row.healthSmr !== null || row.pensionSmr !== null) {
@@ -530,9 +491,8 @@ export async function createEmployee(
 
 /**
  * 従業員の変更 (every field). Nothing changes, nothing is logged, when the values are the same.
- * Setting or changing the 退職日 (§12.3) is refused before a confirmed run of a later month that
- * pays the person, and puts the 退職 filings on the calendar (returned in `leaveFilings`); clearing
- * it leaves the filings already made.
+ * Setting or changing the 退職日 (§12.3) checks later runs for attendance and puts the 退職 filings
+ * on the calendar (returned in `leaveFilings`); clearing it leaves the filings already made.
  */
 export async function updateEmployee(
   db: Db,
@@ -541,13 +501,23 @@ export async function updateEmployee(
 ): Promise<EmployeeWriteResult> {
   const { id, ...data } = employeeUpdateSchema.parse(input);
   const today = options.today ?? todayInJapan();
-  assertGradeAmounts(data, today);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await assertGradeAmounts(tx, data, today);
     const current = await tx.employee.findUnique({ where: { id } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
-    const before = toEmployeeRecord(current);
+    const before = current.payrollReady
+      ? toEmployeeRecord(current)
+      : {
+          id,
+          name: current.name,
+          kind: current.kind,
+          hiredOn: fromDbDateOrNull(current.hiredOn),
+          leftOn: fromDbDateOrNull(current.leftOn),
+          payrollReady: false,
+        };
     if (
+      "basePay" in before &&
       before.kind === "officer" &&
       data.kind === "officer" &&
       before.hiredOn &&
@@ -570,10 +540,10 @@ export async function updateEmployee(
         field: "hiredOn",
       });
     }
-    const changed = (Object.keys(data) as (keyof typeof data)[]).some(
-      (key) => before[key] !== next[key],
-    );
-    if (!changed) {
+    if (
+      "basePay" in before &&
+      (Object.keys(data) as (keyof typeof data)[]).every((key) => before[key] === next[key])
+    ) {
       return {
         employee: before,
         warnings: employeeWarnings(before),
@@ -581,6 +551,7 @@ export async function updateEmployee(
       };
     }
     const leftOnChanged = before.leftOn !== data.leftOn;
+    await assertEmployeeLeave(tx, before, next);
     const runs = leftOnChanged ? await assertLeaveAfterRuns(tx, id, data.leftOn) : [];
     const row = await tx.employee.update({ where: { id }, data: employeeData(data) });
     if (current.healthSmr !== row.healthSmr || current.pensionSmr !== row.pensionSmr) {
@@ -600,9 +571,12 @@ export async function updateEmployee(
       });
     }
     const employee = toEmployeeRecord(row);
-    const leaveFilings = leftOnChanged ? await ensureLeaveFilings(tx, employee, options.actor) : [];
+    const leaveFilings =
+      leftOnChanged || !current.payrollReady
+        ? await ensureLeaveFilings(tx, employee, options.actor)
+        : [];
     if (
-      (!leftOnChanged && before.employmentInsured !== employee.employmentInsured) ||
+      (!leftOnChanged && current.employmentInsured !== employee.employmentInsured) ||
       (leftOnChanged && !employee.leftOn)
     ) {
       await syncSeparationReminder(tx, employee, options.actor);
@@ -615,9 +589,10 @@ export async function updateEmployee(
       action: "employee.update",
       entity: "employee",
       entityId: id,
-      before,
+      before: { ...before, payrollReady: current.payrollReady },
       after: {
         ...employee,
+        payrollReady: row.payrollReady,
         ...(leftOnChanged ? { leaveFilings: leaveFilings.map((filing) => filing.ruleKey) } : {}),
       },
     });
@@ -641,9 +616,14 @@ export async function setEmployeeActive(
   const data = activeToggleSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const current = await tx.employee.findUnique({ where: { id: data.id } });
+    const current = await tx.employee.findUnique({ where: { id: data.id, payrollReady: true } });
     if (!current) throw new SettingsError("従業員が見つかりません。画面を読み込み直してください");
     if (current.isActive === data.isActive) return toEmployeeRecord(current);
+    if (!data.isActive) {
+      await tx.$queryRaw`SELECT id FROM employee WHERE id = ${data.id} FOR UPDATE`;
+      if (await tx.leaveRequest.findFirst({ where: { employeeId: data.id, status: "pending" } }))
+        throw new SettingsError("承認待ちの休暇申請を確認してください");
+    }
     const row = await tx.employee.update({
       where: { id: current.id },
       data: { isActive: data.isActive },
@@ -1014,6 +994,7 @@ export async function loadLedgerRefs(
     lock: boolean;
     dateField: string;
     walletField: string;
+    additionalAccounts?: string[];
   },
 ): Promise<LedgerRefs> {
   const fiscalYear = await fiscalYearOn(db, options.date, {
@@ -1021,7 +1002,7 @@ export async function loadLedgerRefs(
     field: options.dateField,
   });
   const accountRows = await db.account.findMany({
-    where: { code: { in: LEDGER_ACCOUNT_CODES } },
+    where: { code: { in: [...LEDGER_ACCOUNT_CODES, ...(options.additionalAccounts ?? [])] } },
     select: {
       id: true,
       code: true,
@@ -1359,8 +1340,10 @@ function itemInputError(error: PayrollInputError, index: number, name: string): 
   );
 }
 
+type RunSettings = Omit<ParsedPayrollRun, "items">;
+
 interface RunPlan {
-  data: ParsedPayrollRun;
+  data: RunSettings;
   premiumMonth: YearMonth;
   employees: EmployeeRecord[];
   items: PayrollRunItem[];
@@ -1381,7 +1364,7 @@ interface RunPlan {
 }
 
 /** The rules of a new run that need no calculation (22-payroll §5.1, §5.5, §6.3). */
-function checkRunRules(data: ParsedPayrollRun, runs: readonly StoredRun[]): YearMonth {
+function checkRunRules(data: RunSettings, runs: readonly StoredRun[]): YearMonth {
   if (yearMonthOf(data.paymentDate) !== data.payMonth) {
     throw new SettingsError(
       `支払日は ${yearMonthLabel(data.payMonth)}の日付にしてください（支給月は支払日の月です）`,
@@ -1452,19 +1435,94 @@ function requestedTables(
   return pinnedTables(ids);
 }
 
-async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
-  const [runs, bonusRuns, settings, allowances, officerAmounts, attendance, residentTax] =
+async function configuredCutoff(db: Db, paymentDate: CalendarDate, previous?: PayrollRun | null) {
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { attendanceEnabled: true },
+  });
+  if (company?.attendanceEnabled) {
+    const settings = await db.payrollSettings.findUnique({
+      where: { id: 1 },
+      select: { wageClosingDay: true },
+    });
+    return wageCutoffForPayment(paymentDate, settings?.wageClosingDay ?? 31);
+  }
+  return previous
+    ? nextWageCutoffDate(
+        fromDbDateOrNull(previous.wageCutoffDate),
+        fromDbDate(previous.paymentDate),
+        paymentDate,
+      )
+    : null;
+}
+
+function isAfterLeave(employee: EmployeeRecord, month: YearMonth) {
+  return monthlyPayStatus(employee.leftOn, month, employee.hiredOn, "summary") === "after_leave";
+}
+
+function monthlyEmployees(
+  rows: EmployeeRecord[],
+  month: YearMonth,
+  summaries: Map<string, unknown>,
+) {
+  return rows.filter((employee) => {
+    const status = monthlyPayStatus(
+      employee.leftOn,
+      month,
+      employee.hiredOn,
+      employee.kind === "employee" && summaries.has(employee.id) ? "summary" : null,
+    );
+    return status === "after_leave" || (status === "employed" && employee.isActive);
+  });
+}
+
+function monthlyCoverage(
+  employee: EmployeeRecord,
+  premiumMonth: YearMonth,
+  month: YearMonth,
+  runs: StoredRun[],
+) {
+  const coverage = employeeCoverage(employee, premiumMonth);
+  const leftMonth = employee.leftOn && yearMonthOf(employee.leftOn);
+  if (
+    leftMonth &&
+    isAfterLeave(employee, month) &&
+    runs.some(
+      (run) => run.payMonth === leftMonth && run.items.some((i) => i.employeeId === employee.id),
+    )
+  )
+    return coverageAfterLeave(coverage, true);
+  return coverage;
+}
+
+async function planRun(
+  db: Db,
+  entered: ParsedPayrollRun | ParsedPayrollPreview,
+  preview = false,
+): Promise<RunPlan | PartialPayrollPreview> {
+  await assertAfterPriorPay(
+    db,
+    entered.items.map((item) => item.employeeId),
+    entered.payMonth,
+  );
+  const [runs, bonusRuns, settings, allowances, officerAmounts, attendance, residentTax, closings] =
     await Promise.all([
       loadRuns(db),
       loadBonusSummaries(db),
       getPayrollSettings(db),
       listPayrollAllowances(db),
       officerAmountsAt(db, entered.payMonth),
-      db.attendanceSummary.findMany({ where: { payMonth: entered.payMonth } }),
+      db.attendanceSummary.findMany({
+        where: { payMonth: entered.payMonth, employee: { payrollReady: true } },
+      }),
       residentTaxDefaults(db, entered.payMonth),
+      payrollClosings(db, entered.payMonth),
     ]);
-  const attendanceById = new Map(attendance.map((row) => [row.employeeId, row]));
+  const insurance = requireInsuranceSettings(settings);
+  const attendanceById = new Map(attendance.map((row) => [row.employeeId, attendanceInput(row)]));
   const data = { ...entered };
+  if (!data.wageCutoffDate)
+    data.wageCutoffDate = closings[0]?.end ?? (await configuredCutoff(db, data.paymentDate));
   const allowanceDefaults = new Map(
     allowances.flatMap((allowance) =>
       allowance.employeeAllowances.map(
@@ -1491,13 +1549,17 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
   });
   const remuneration = new Map(remunerationRows.map((row) => [row.employeeId, row]));
 
-  const activeRows = (await db.employee.findMany({ where: { isActive: true } })).sort(
-    employeeOrder,
+  const activeRows = await db.employee.findMany({
+    where: {
+      payrollReady: true,
+      OR: [{ isActive: true }, { id: { in: [...attendanceById.keys()] } }],
+    },
+  });
+  const employees = monthlyEmployees(
+    activeRows.sort(employeeOrder).map(toEmployeeRecord),
+    data.payMonth,
+    attendanceById,
   );
-  // 退職した月より後の支給には出さない (§12.3).
-  const employees = activeRows
-    .map(toEmployeeRecord)
-    .filter((employee) => employedInPayMonth(employee.leftOn, data.payMonth, employee.hiredOn));
   const absences = await absencesByEmployee(
     db,
     employees.map(({ id }) => id),
@@ -1506,7 +1568,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
   const previousTaxSchedule = [...runs].reverse().find((row) => row.payMonth < data.payMonth)
     ?.row.residentTaxSpecialDue;
   const residentTaxApprovalLost =
-    employees.length >= 10 &&
+    employees.length + (await unregisteredPayeeCount(db, data.paymentDate)) >= 10 &&
     (requestedSpecialDue ||
       (settings.residentTaxSpecialDue === null && previousTaxSchedule === true));
   data.residentTaxSpecialDue = requestedSpecialDue && !residentTaxApprovalLost;
@@ -1514,7 +1576,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
     !data.residentTaxSpecialDue &&
     (settings.residentTaxSpecialDue === false || residentTaxApprovalLost);
   const byId = new Map(employees.map((employee) => [employee.id, employee]));
-  const rows = new Map<string, ParsedPayrollRun["items"][number]>();
+  const rows = new Map<string, { row: ParsedPayrollPreview["items"][number]; index: number }>();
   data.items.forEach((row, index) => {
     if (!byId.has(row.employeeId)) {
       throw new SettingsError(
@@ -1527,7 +1589,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
         field: `items.${index}.employeeId`,
       });
     }
-    rows.set(row.employeeId, row);
+    rows.set(row.employeeId, { row, index });
   });
   const missing = employees.find((employee) => !rows.has(employee.id));
   if (missing) {
@@ -1538,11 +1600,13 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
 
   const run = { paymentDate: data.paymentDate, premiumMonth, wageCutoffDate: data.wageCutoffDate };
   const tables = requestedTables(data.tableIds, run);
+  checkPreviewInsurance(tables, insurance);
   const officerWarnings: string[] = [];
-  const items = employees.map((employee): PayrollRunItem => {
-    const row = rows.get(employee.id);
-    const index = data.items.findIndex((item) => item.employeeId === employee.id);
-    if (!row) throw new Error("unreachable: every employee has a row");
+  function calculateItem(
+    employee: EmployeeRecord,
+    row: ParsedPayrollRun["items"][number],
+    index: number,
+  ): PayrollRunItem {
     const entered = new Map(row.allowances.map(({ id, amount }) => [id, amount]));
     if (
       entered.size !== row.allowances.length ||
@@ -1552,13 +1616,14 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
         field: `items.${index}`,
       });
     }
+    const afterLeave = isAfterLeave(employee, data.payMonth);
     let proration;
     try {
       proration = prorationFor(
         data.payMonth,
         employee.hiredOn,
         employee.leftOn,
-        settings.proration,
+        afterLeave ? "none" : settings.proration,
         settings.weekdays,
         data.daysOff,
         data.extraWorkdays,
@@ -1567,7 +1632,14 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       if (!(error instanceof RangeError)) throw error;
       throw new SettingsError(error.message);
     }
-    const paidAllowances = allowances.map(
+    if (
+      afterLeave &&
+      allowances.some(
+        (a) => a.fixed && (allowanceDefaults.get(`${employee.id}:${a.id}`) ?? 0n) > 0n,
+      )
+    )
+      officerWarnings.push(`${employee.name} · 登録した手当は含めていません`);
+    const registeredAllowances = allowances.map(
       ({
         id,
         name,
@@ -1589,41 +1661,23 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
         amount: entered.get(id) ?? allowanceDefaults.get(`${employee.id}:${id}`) ?? 0n,
       }),
     );
+    const paidAllowances = afterLeave
+      ? registeredAllowances.map((a) => (a.fixed ? { ...a, amount: 0n } : a))
+      : registeredAllowances;
     const summary = employee.kind === "employee" ? attendanceById.get(employee.id) : undefined;
-    let computed;
-    const correctedTaxablePay = row.taxablePay + row.salaryCorrection;
-    if (correctedTaxablePay < 0n) {
-      throw new SettingsError(`${employee.name}: 訂正後の課税支給額が 0 円未満です`, {
-        field: `items.${index}.salaryCorrection`,
-      });
-    }
-    try {
-      computed = summary
-        ? attendanceAdjustments(
-            data.payMonth,
-            correctedTaxablePay,
-            summary,
-            paidAllowances,
-            proration,
-          )
-        : null;
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-      throw new SettingsError(`${employee.name}: ${error.message}`, { field: `items.${index}` });
-    }
-    const breakdown = payrollBreakdown(
-      correctedTaxablePay,
-      row.commuteAllowance,
-      [
-        ...paidAllowances.map(({ attendanceTreatment, ...item }) => {
-          void attendanceTreatment;
-          return item;
-        }),
-        ...(computed?.adjustments ?? []),
-      ],
+    const breakdown = payForRow(
+      employee,
+      row,
+      index,
+      data.payMonth,
+      summary,
+      paidAllowances,
       proration,
+      afterLeave
+        ? registeredAllowances.filter((a) => a.attendanceTreatment !== "fixed_overtime")
+        : paidAllowances,
+      data.paymentDate,
     );
-    if (computed) breakdown.attendanceNotes = computed.detail;
     if (
       [
         breakdown.taxablePay,
@@ -1643,7 +1697,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       );
     }
     const leave = absences.get(employee.id) ?? [];
-    const normalCoverage = employeeCoverage(employee, premiumMonth);
+    const normalCoverage = monthlyCoverage(employee, premiumMonth, data.payMonth, runs);
     const exempt =
       (normalCoverage.health || normalCoverage.pension) &&
       monthlyLeaveExemption(leave, premiumMonth);
@@ -1651,6 +1705,7 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
     const municipality = residentTax.municipalities.get(employee.id);
     const input: PayrollRunItemInput = {
       breakdown,
+      shortTime: employee.shortTime,
       ...(municipality && row.residentTax > 0n ? { residentTaxMunicipality: municipality } : {}),
       taxablePay: breakdown.taxablePay,
       nonTaxablePay: breakdown.nonTaxablePay,
@@ -1673,7 +1728,10 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       ...(extraPremium ? { extraPremium } : {}),
     };
     try {
-      const result = calculatePayroll(payrollInputOf(run, { kind: employee.kind, input }, tables));
+      const result = calculatePayroll(
+        payrollInputOf(run, { kind: employee.kind, input }, tables),
+        insurance,
+      );
       if (breakdown.postTaxDeductions > 0n && result.netPay < 0n) {
         throw new SettingsError(`${employee.name}: 控除が差引支給額を超えています`, {
           field: `items.${index}`,
@@ -1694,7 +1752,54 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
       if (error instanceof PayrollInputError) throw itemInputError(error, index, employee.name);
       throw error;
     }
-  });
+  }
+
+  const items: PayrollRunItem[] = [];
+  const issues: PayrollRowIssue[] = [];
+  for (const employee of employees) {
+    const { row, index } = rows.get(employee.id)!;
+    const person = { employeeId: employee.id, name: employee.name };
+    const path = `items.${index}`;
+    if ("issues" in row) {
+      for (const issue of row.issues) {
+        issues.push({ ...person, field: [path, ...issue.path].join("."), message: issue.message });
+      }
+      continue;
+    }
+    try {
+      items.push(calculateItem(employee, row, index));
+    } catch (error) {
+      if (!preview) throw error;
+      const problems =
+        error instanceof PayrollInputError
+          ? error.issues
+          : error instanceof SettingsError
+            ? [error]
+            : [];
+      if (
+        !problems.length ||
+        problems.some(({ field }) => field !== path && !field?.startsWith(path + "."))
+      ) {
+        throw error;
+      }
+      for (const { field, message } of problems) {
+        issues.push({ ...person, field: field ?? path, message });
+      }
+    }
+  }
+  if (issues.length) {
+    // Missing rows can prevent the calculator from looking up the applicable tables.
+    findWithholdingTable(data.paymentDate);
+    findKenpoTable(premiumMonth, insurance.kenpoPrefecture);
+    findPensionTable(premiumMonth);
+    if (employees.some((employee) => employee.employmentInsured)) {
+      findEmploymentInsuranceTable(
+        yearMonthOf(data.wageCutoffDate ?? data.paymentDate),
+        insurance.employmentInsuranceBusiness,
+      );
+    }
+    return { kind: "partial", premiumMonth, items, issues };
+  }
 
   const tableIds = tableIdsOf(items.map((item) => item.result));
   const summary = summarizePayrollRun({
@@ -1742,6 +1847,8 @@ async function planRun(db: Db, entered: ParsedPayrollRun): Promise<RunPlan> {
     .update(
       JSON.stringify([
         data.paymentDate,
+        data.wageCutoffDate,
+        closings,
         data.payFromWalletId,
         data.premiumTiming,
         data.withholdingSpecialDue,
@@ -1803,7 +1910,24 @@ function schedulePreview(plan: RunPlan): PayrollSchedulePreviewRow[] {
   }));
 }
 
-export interface PayrollPreview {
+export interface PayrollRowIssue {
+  employeeId: string;
+  name: string;
+  field: string;
+  message: string;
+}
+
+export interface PartialPayrollPreview {
+  kind: "partial";
+  premiumMonth: YearMonth;
+  items: PayrollRunItem[];
+  issues: PayrollRowIssue[];
+}
+
+export type PayrollPreview = CompletePayrollPreview | PartialPayrollPreview;
+
+export interface CompletePayrollPreview {
+  kind: "complete";
   payMonth: YearMonth;
   premiumMonth: YearMonth;
   paymentDate: CalendarDate;
@@ -1831,10 +1955,11 @@ export interface PayrollPreview {
 
 function previewOf(
   plan: RunPlan,
-  revisionCandidates: PayrollPreview["revisionCandidates"],
+  revisionCandidates: CompletePayrollPreview["revisionCandidates"],
   entries: { pay: PayrollEntryPreview; employer: PayrollEntryPreview | null },
-): PayrollPreview {
+): CompletePayrollPreview {
   return {
+    kind: "complete",
     payMonth: plan.data.payMonth,
     premiumMonth: plan.premiumMonth,
     paymentDate: plan.data.paymentDate,
@@ -1870,8 +1995,8 @@ function previewOf(
  * shows is what `confirmPayrollRun` posts.
  */
 export async function previewPayrollRun(db: Db, input: PayrollRunInput): Promise<PayrollPreview> {
-  const data = payrollRunSchema.parse(input);
-  const plan = await planRun(db, data);
+  const data = payrollRunPreviewSchema.parse(input);
+  const plan = await planRun(db, data, true);
   try {
     const refs = await loadLedgerRefs(db, {
       date: data.paymentDate,
@@ -1880,6 +2005,14 @@ export async function previewPayrollRun(db: Db, input: PayrollRunInput): Promise
       dateField: "paymentDate",
       walletField: "payFromWalletId",
     });
+    if ("kind" in plan) {
+      const errors = entryPeriodErrors(
+        { entryDate: data.paymentDate, kind: "normal" },
+        toFiscalYearContext(refs.fiscalYear),
+      );
+      if (errors.length) throw new LedgerValidationError(errors);
+      return plan;
+    }
     const context = { date: data.paymentDate, sourceId: "preview", pendingSubAccounts: true };
     const pay = toJournalEntry(plan.pay, refs, context);
     const employer = plan.employer ? toJournalEntry(plan.employer, refs, context) : null;
@@ -1929,7 +2062,12 @@ export async function confirmPayrollRun(
   const entered = payrollRunSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
+    await lockPayrollEmployees(
+      tx,
+      entered.items.map((item) => item.employeeId),
+    );
     const plan = await planRun(tx, entered);
+    if ("kind" in plan) throw new Error("Expected a complete payroll plan");
     const { data } = plan;
     if (plan.transitionResidentTaxDeadline) {
       await advanceOpenResidentTaxDeadline(tx, data.payMonth, options.actor);
@@ -1985,13 +2123,43 @@ export async function confirmPayrollRun(
       throw error;
     }
 
+    const cutoff = data.wageCutoffDate ?? data.paymentDate;
+    const company = await tx.company.findFirst({ select: { paidLeaveEnabled: true } });
+    const leaveBalances: Record<string, number | { days: number; minutes: number }> = {};
+    if (company?.paidLeaveEnabled) {
+      const ids = plan.items
+        .filter((item) => item.kind === "employee")
+        .map((item) => item.employeeId)
+        .sort();
+      for (const id of ids) await tx.$queryRaw`SELECT id FROM employee WHERE id = ${id} FOR UPDATE`;
+      const settings = await settingsOf(tx);
+      const employees = await tx.employee.findMany({
+        where: { payrollReady: true, id: { in: ids } },
+        select: { id: true, workTerms: true },
+      });
+      const records = await leaveRecordsByEmployee(tx, ids);
+      for (const { id, workTerms } of employees) {
+        const { grants, uses } = records.get(id)!;
+        const { remaining, remainingMinutes } = leaveBalance(
+          grants,
+          uses,
+          cutoff,
+          cutoff,
+          leaveDayMinutes(effectiveTerms(settings, workTerms)),
+        );
+        leaveBalances[id] = remainingMinutes
+          ? { days: remaining, minutes: remainingMinutes }
+          : remaining;
+      }
+    }
     await tx.payrollRun
       .create({
         data: {
           id: runId,
           payMonth: data.payMonth,
           paymentDate: toDbDate(data.paymentDate),
-          wageCutoffDate: toDbDate(data.wageCutoffDate ?? data.paymentDate),
+          wageCutoffDate: toDbDate(cutoff),
+          ...(company?.paidLeaveEnabled ? { leaveBalances } : {}),
           attendanceTableId: findAttendancePremiumTable(data.payMonth).id,
           premiumTiming: data.premiumTiming,
           premiumMonth: plan.premiumMonth,
@@ -2083,11 +2251,12 @@ export async function confirmPayrollRun(
 
 export interface PayrollRunItemValues {
   employeeId: string;
-  taxablePay: Money;
+  taxablePay: Money | null;
   /** 誤りを翌月以降の給与に加算・減算する額。 */
   salaryCorrection?: Money;
   allowances?: { id: string; amount: Money }[];
-  commuteAllowance: Money;
+  /** `null`: counted from the attendance (a daily commuting allowance). */
+  commuteAllowance: Money | null;
   residentTax: Money;
   incomeTaxAdjustment: Money;
   socialInsuranceAdjustment: Money;
@@ -2109,7 +2278,10 @@ export interface PayrollRunValues {
 }
 
 export interface PayrollDraftEmployee {
+  afterLeave: boolean;
   employee: EmployeeRecord;
+  calculatedBase: Money | null;
+  calculatedCommute: Money | null;
   /** Coverage in the draft's premium month (介護・厚年・健保 by age, from 資格取得日). */
   coverage: PayrollCoverage;
   /** 退職者の最後の給与で併せて控除する退職月 (§12.3), `null` otherwise. */
@@ -2151,13 +2323,8 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
   const previousDay = previous ? dateParts(fromDbDate(previous.paymentDate)).day : 25;
   const day = previousDay > lastDay ? lastDay : previousDay;
   const paymentDate = dateOf(year, monthNumber, day);
-  const wageCutoffDate = previous
-    ? nextWageCutoffDate(
-        fromDbDateOrNull(previous.wageCutoffDate),
-        fromDbDate(previous.paymentDate),
-        paymentDate,
-      )
-    : null;
+  const saved = await payrollClosings(db, month);
+  const wageCutoffDate = saved[0]?.end ?? (await configuredCutoff(db, paymentDate, previous));
 
   const wallets = await db.wallet.findMany({
     where: { isActive: true },
@@ -2168,19 +2335,24 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     previous?.payFromWalletId && wallets.some((wallet) => wallet.id === previous.payFromWalletId)
       ? previous.payFromWalletId
       : null;
-  const [settings, allowances, rows, officerAmounts, residentTax] = await Promise.all([
-    getPayrollSettings(db),
-    listPayrollAllowances(db),
-    db.employee.findMany({
-      where: { isActive: true },
-      include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
-    }),
-    officerAmountsAt(db, month),
-    residentTaxDefaults(db, month),
-  ]);
-  const employees = rows
-    .sort(employeeOrder)
-    .map((row) => {
+  const [summaries, settings, allowances, rows, officerAmounts, residentTax, unregistered] =
+    await Promise.all([
+      db.attendanceSummary.findMany({
+        where: { payMonth: month, employee: { payrollReady: true } },
+      }),
+      getPayrollSettings(db),
+      listPayrollAllowances(db),
+      db.employee.findMany({
+        where: { payrollReady: true, OR: [{ isActive: true }, { leftOn: { not: null } }] },
+        include: { profile: { select: { residentTaxStart: true, residentTaxAmount: true } } },
+      }),
+      officerAmountsAt(db, month),
+      residentTaxDefaults(db, month),
+      unregisteredPayeeCount(db, paymentDate),
+    ]);
+  const summaryById = new Map(summaries.map((row) => [row.employeeId, attendanceInput(row)]));
+  const employees = monthlyEmployees(
+    rows.sort(employeeOrder).map((row) => {
       const employee = toEmployeeRecord(row);
       const transfer = row.profile;
       if (
@@ -2191,12 +2363,15 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
         employee.residentTax = transfer.residentTaxAmount;
       }
       return employee;
-    })
-    .filter((employee) => employedInPayMonth(employee.leftOn, month, employee.hiredOn));
+    }),
+    month,
+    summaryById,
+  );
   const absences = await absencesByEmployee(
     db,
     employees.map(({ id }) => id),
   );
+  const confirmedRuns = employees.some((e) => isAfterLeave(e, month)) ? runs.map(toStoredRun) : [];
   return {
     payMonth: month,
     settings,
@@ -2211,22 +2386,32 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
       withholdingSpecialDue:
         settings.withholdingSpecialDue ?? previous?.withholdingSpecialDue ?? false,
       residentTaxSpecialDue:
-        employees.length < 10 &&
+        employees.length + unregistered < 10 &&
         (settings.residentTaxSpecialDue ?? previous?.residentTaxSpecialDue ?? false),
       items: employees.map((employee) => ({
         employeeId: employee.id,
         taxablePay:
           employee.kind === "officer"
             ? (officerAmounts.get(employee.id) ?? employee.basePay)
-            : employee.basePay,
+            : employee.payType === "monthly" && !isAfterLeave(employee, month)
+              ? employee.basePay
+              : null,
         allowances: allowances
           .filter(({ fixed }) => !fixed)
           .map(({ id, employeeAllowances }) => ({
             id,
-            amount: employeeAllowances.find((row) => row.employeeId === employee.id)?.amount ?? 0n,
+            amount: isAfterLeave(employee, month)
+              ? 0n
+              : (employeeAllowances.find((row) => row.employeeId === employee.id)?.amount ?? 0n),
           })),
-        commuteAllowance: employee.commuteAllowance,
-        residentTax: residentTax.amounts.get(employee.id) ?? employee.residentTax,
+        commuteAllowance: employee.commuteDaily
+          ? null
+          : isAfterLeave(employee, month)
+            ? 0n
+            : employee.commuteAllowance,
+        residentTax: isAfterLeave(employee, month)
+          ? 0n
+          : (residentTax.amounts.get(employee.id) ?? employee.residentTax),
         incomeTaxAdjustment: 0n,
         salaryCorrection: 0n,
         socialInsuranceAdjustment: 0n,
@@ -2237,8 +2422,10 @@ export async function loadPayrollDraft(db: Db, payMonth: string): Promise<Payrol
     premiumTimingLocked: runs.length > 0,
     employees: employees.map((employee) => ({
       employee,
+      afterLeave: isAfterLeave(employee, month),
+      ...calculatedAmounts(employee, summaryById.get(employee.id)),
       coverage: coverageAfterLeave(
-        employeeCoverage(employee, premiumMonth),
+        monthlyCoverage(employee, premiumMonth, month, confirmedRuns),
         monthlyLeaveExemption(absences.get(employee.id) ?? [], premiumMonth),
       ),
       extraPremiumMonth:
@@ -2322,6 +2509,7 @@ export async function getPayrollRun(db: Db, id: string): Promise<PayrollRunDetai
 
 /** 給与明細 (§6.5): A4 一枚の項目. */
 export interface Payslip {
+  leaveRemaining?: number | { days: number; minutes: number };
   runId: string;
   companyName: string;
   payMonth: YearMonth;
@@ -2370,16 +2558,20 @@ export async function loadPayslip(
   const company = await db.company.findFirst({ select: { name: true } });
   const { input, result } = item;
   const delta = await postedYearEndDelta(db, "monthly", runId, employeeId);
+  const leaveRemaining = (
+    row.leaveBalances as Record<string, number | { days: number; minutes: number }> | null
+  )?.[employeeId];
   return {
     runId: row.id,
     companyName: company?.name ?? "",
+    ...(leaveRemaining !== undefined ? { leaveRemaining } : {}),
     payMonth: run.payMonth,
     paymentDate: run.paymentDate,
     employee: { id: item.employeeId, name: item.name, kind: item.kind },
     ...(input.breakdown ? { breakdown: input.breakdown } : {}),
     pay: {
       taxablePay: input.taxablePay,
-      commuteAllowance: input.nonTaxablePay,
+      commuteAllowance: input.breakdown?.commutePay ?? input.nonTaxablePay,
       grossPay: result.grossPay,
     },
     deductions: {
@@ -2747,13 +2939,18 @@ export async function saveStandardRemuneration(
   const month = input.effectiveMonth as YearMonth;
   const health = input.health === null ? null : BigInt(input.health);
   const pension = input.pension === null ? null : BigInt(input.pension);
-  if (health !== null && !findKenpoTable(month).grades.some((grade) => grade.smr === health))
-    throw new SettingsError("健康保険の標準報酬月額を確かめてください");
   if (pension !== null && !findPensionTable(month).grades.some((grade) => grade.smr === pension))
     throw new SettingsError("厚生年金の標準報酬月額を確かめてください");
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
-    const employee = await tx.employee.findUnique({ where: { id: input.employeeId } });
+    if (health !== null) {
+      const { kenpoPrefecture } = requireInsuranceSettings(await getPayrollSettings(tx));
+      if (!findKenpoTable(month, kenpoPrefecture).grades.some((grade) => grade.smr === health))
+        throw new SettingsError("健康保険の標準報酬月額を確かめてください");
+    }
+    const employee = await tx.employee.findUnique({
+      where: { payrollReady: true, id: input.employeeId },
+    });
     if (!employee || !employee.socialInsured)
       throw new SettingsError("社会保険の対象者を確認してください");
     const existing = await tx.employeeStandardRemuneration.findUnique({
@@ -2806,16 +3003,16 @@ export async function cancelPayrollPayment(db: Db, id: string, options: ActorOpt
         { ...options, owner: "payroll" },
       );
       const statements = await tx.walletTransaction.findMany({
-        where: { journalEntryId: entry.id },
+        where: { cancelledAt: null, journalEntryId: entry.id },
         select: { id: true },
         orderBy: { id: "asc" },
       });
       for (const statement of statements) {
-        await reopenWalletTransaction(
+        await requireStatements().reopenWalletTransaction(
           tx,
           statement.id,
           { reason: "給与の納付登録を取り消す" },
-          options,
+          { ...options, payrollDetail: true },
         );
       }
     }
@@ -2860,7 +3057,11 @@ export async function loadPayrollPayoutCandidates(db: Db): Promise<PayrollPayout
       },
     }),
     db.payrollYearEnd.findMany({
-      where: { difference: { lt: 0n }, settlementEntry: { status: "posted" } },
+      where: {
+        employee: { payrollReady: true },
+        difference: { lt: 0n },
+        settlementEntry: { status: "posted" },
+      },
       include: { employee: { select: { name: true } } },
     }),
   ]);
@@ -3013,7 +3214,7 @@ export async function payPayrollFromStatement(
     await lockSettings(tx, "payroll");
     await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${input.statementId} FOR UPDATE`;
     const line = await tx.walletTransaction.findUnique({
-      where: { id: input.statementId },
+      where: { cancelledAt: null, id: input.statementId },
       include: { wallet: true },
     });
     if (!line || line.status !== "pending" || line.amount >= 0n || !line.wallet.isActive)
@@ -3063,7 +3264,7 @@ export async function payPayrollFromStatement(
         {
           fiscalYearId: refs.fiscalYear.id,
           entryDate: date,
-          description: `給与振込 ${choice.name}`,
+          description: `給与の支払 ${yearMonthLabel(parseYearMonth(choice.paymentDate.slice(0, 7)))}支給`,
           kind: "normal",
           sourceKind: "payroll",
           sourceId: `payout:${line.id}`,
@@ -3113,7 +3314,7 @@ export async function payPayrollFromStatement(
         data: { id: newId(), statementLineId: line.id, ...payoutData },
       });
     }
-    await settleWalletTransactionWithEntry(tx, line.id, entryId, options);
+    await requireStatements().settleWalletTransactionWithEntry(tx, line.id, entryId, options);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "payroll.payout.match",
@@ -3139,7 +3340,9 @@ export async function payPayrollTaxFromStatement(
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "payroll");
     await tx.$queryRaw`SELECT "id" FROM "wallet_transaction" WHERE "id" = ${input.statementId} FOR UPDATE`;
-    const line = await tx.walletTransaction.findUnique({ where: { id: input.statementId } });
+    const line = await tx.walletTransaction.findUnique({
+      where: { cancelledAt: null, id: input.statementId },
+    });
     if (!line || line.status !== "pending" || line.amount >= 0n)
       throw new SettingsError("未処理の出金明細を選んでください");
     const item = (await listPayrollSchedule(tx)).find(
@@ -3157,7 +3360,12 @@ export async function payPayrollTaxFromStatement(
       },
       options,
     );
-    await settleWalletTransactionWithEntry(tx, line.id, result.entry.id, options);
+    await requireStatements().settleWalletTransactionWithEntry(
+      tx,
+      line.id,
+      result.entry.id,
+      options,
+    );
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "payroll_payment.match",

@@ -50,9 +50,9 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { queueNotification } from "./notifications";
 import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
-import { toFiscalYearContext } from "./queries";
+import { toFiscalYearContext } from "./fiscal-year-read";
+import { documentSearchSchema } from "./schemas/documents";
 import {
-  documentSearchSchema,
   expenseClaimSubmitSchema,
   expensePaymentSchema,
   expenseReasonSchema,
@@ -60,7 +60,7 @@ import {
   type ExpensePaymentInput,
   type ExpenseReasonInput,
   type ParsedExpenseClaimSubmit,
-} from "./schemas";
+} from "./schemas/expenses";
 import { createSubAccount, setSubAccountActive } from "./settings";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 import { userDisplayName } from "./users";
@@ -250,7 +250,7 @@ async function lockWalletTransaction(tx: Tx, id: string) {
   const locked = await tx.$queryRaw<{ id: string }[]>`
     SELECT "id" FROM "wallet_transaction" WHERE "id" = ${id} FOR UPDATE`;
   if (locked.length === 0) return null;
-  return tx.walletTransaction.findUnique({ where: { id } });
+  return tx.walletTransaction.findUnique({ where: { cancelledAt: null, id } });
 }
 
 /** The reversal of an entry that was already voided elsewhere (e.g. on the transaction screen). */
@@ -914,6 +914,7 @@ export async function loadExpensePaymentCandidates(
   if (input.amount <= 0n) return [];
   const rows = await db.walletTransaction.findMany({
     where: {
+      cancelledAt: null,
       walletId: input.walletId,
       status: "pending",
       amount: -input.amount,
@@ -1071,6 +1072,7 @@ export async function submitExpenseClaim(
           data.documentId,
           true,
           report ? { id: report.id, amount: data.amount } : undefined,
+          true,
         )
       : undefined;
     const numberPlan = await prepareExternalDocumentNumber(

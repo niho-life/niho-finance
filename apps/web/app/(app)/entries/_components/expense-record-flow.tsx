@@ -1,5 +1,6 @@
 "use client";
 
+import type { DocumentDeal } from "@niho-finance/db";
 import type {
   EntryCandidates,
   ExpenseFormOptions,
@@ -18,7 +19,7 @@ import { DefaultWalletsButton } from "@/components/wallets/default-wallets-butto
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Select } from "@/components/ui/form";
 import { useReadingStates } from "@/lib/documents/use-reading-states";
-import { selectedEvidenceTax } from "@/lib/evidence-tax";
+import { evidenceFoodRate, selectedEvidenceTax } from "@/lib/evidence-tax";
 import { formatDate, formatYenDisplay } from "@/lib/format";
 import { DiscardDocumentButton } from "../../documents/_components/discard-document";
 import { loadExpenseEvidenceAction, type ExpenseEvidenceSelection } from "../../expenses/actions";
@@ -106,6 +107,7 @@ export function EvidencePreview({
 }
 
 export function ExpenseRecordFlow({
+  deal,
   options,
   candidates,
   today,
@@ -121,6 +123,7 @@ export function ExpenseRecordFlow({
   discardedHref,
   assetLimits,
 }: {
+  deal?: DocumentDeal | null;
   options: ExpenseFormOptions;
   candidates: EntryCandidates;
   today: CalendarDate;
@@ -234,6 +237,7 @@ export function ExpenseRecordFlow({
       descriptionTruncated: (next.description?.length ?? 0) > 200,
       suggestedAccountId: next.suggestedAccountId ?? undefined,
       taxCategoryCode: selectedEvidenceTax(next)?.proposal ?? current.taxCategoryCode,
+      evidenceFoodRate: evidenceFoodRate(next.taxCategoryCode),
       registrationNumberPresent: next.registrationNumberPresent ?? undefined,
     }));
   });
@@ -263,12 +267,17 @@ export function ExpenseRecordFlow({
       setFormInitial((current) => ({
         ...current,
         taxCategoryCode: ownTaxCategoryCode,
+        evidenceFoodRate: null,
         registrationNumberPresent: undefined,
         suggestedAccountId: undefined,
         documentId: undefined,
         documentName: undefined,
       }));
       return;
+    }
+    if (next.cardReceipt && !waitDraft) {
+      setMethod("company");
+      setCompanyWalletId(next.cardWalletId ?? "");
     }
     const amount = next.amount === null ? null : BigInt(next.amount);
     const partnerId =
@@ -286,9 +295,13 @@ export function ExpenseRecordFlow({
       descriptionTruncated: (next.description?.length ?? 0) > 200,
       taxCategoryCode: waitDraft
         ? ownTaxCategoryCode
-        : (selectedEvidenceTax(next)?.proposal ?? ownTaxCategoryCode),
+        : next.cardReceipt
+          ? (next.taxCategoryCode ?? undefined)
+          : (selectedEvidenceTax(next)?.proposal ?? ownTaxCategoryCode),
+      evidenceFoodRate: evidenceFoodRate(next.taxCategoryCode),
       registrationNumberPresent: next.registrationNumberPresent ?? undefined,
-      suggestedAccountId: next.suggestedAccountId ?? undefined,
+      ...(next.cardReceipt ? { accountId: next.suggestedAccountId ?? undefined } : {}),
+      suggestedAccountId: next.cardReceipt ? undefined : (next.suggestedAccountId ?? undefined),
       documentId: next.id,
       documentName: next.title,
     }));
@@ -310,6 +323,8 @@ export function ExpenseRecordFlow({
       ? { suggestedAccountId: formInitial.suggestedAccountId }
       : {}),
     ...(formInitial.taxCategoryCode ? { taxCategoryCode: formInitial.taxCategoryCode } : {}),
+    ...(formInitial.taxByDefault ? { taxByDefault: true } : {}),
+    evidenceFoodRate: formInitial.evidenceFoodRate ?? null,
     ...(formInitial.segmentId ? { segmentId: formInitial.segmentId } : {}),
     ...(formInitial.partnerId ? { partnerId: formInitial.partnerId } : {}),
     ...(formInitial.partnerNameCandidate
@@ -408,6 +423,7 @@ export function ExpenseRecordFlow({
                     value={companyWalletId}
                     onChange={(event) => setCompanyWalletId(event.currentTarget.value)}
                   >
+                    {!companyWalletId ? <option value="">選ぶ</option> : null}
                     {companyWallets.map((wallet) => (
                       <option key={wallet.id} value={wallet.id}>
                         {wallet.name}
@@ -427,6 +443,7 @@ export function ExpenseRecordFlow({
             {method === "employee" ? (
               claimants.length ? (
                 <ExpenseClaimForm
+                  deal={deal}
                   claimants={claimants}
                   defaultClaimantId={defaultClaimantId}
                   options={options.entry}
@@ -451,6 +468,7 @@ export function ExpenseRecordFlow({
             ) : method === "cash" || method === "owner" ? (
               (method === "cash" ? cashWalletId : ownerWalletId) ? (
                 <SimpleEntryForm
+                  deal={deal}
                   key={`${method}:${method === "cash" ? cashWalletId : ownerWalletId}`}
                   type="expense"
                   options={options.entry}
@@ -482,6 +500,7 @@ export function ExpenseRecordFlow({
             ) : method === "company" ? (
               companyWalletId ? (
                 <SimpleEntryForm
+                  deal={deal}
                   key={`company:${companyWalletId}`}
                   type="expense"
                   options={options.entry}
@@ -504,6 +523,7 @@ export function ExpenseRecordFlow({
               ) : null
             ) : (
               <SimpleEntryForm
+                deal={deal}
                 key="unpaid"
                 type="expense"
                 options={options.entry}

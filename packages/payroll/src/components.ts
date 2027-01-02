@@ -1,60 +1,8 @@
-import {
-  addDays,
-  dateParts,
-  lastDayOfMonth,
-  type CalendarDate,
-  type Money,
-} from "@niho-finance/ledger";
-import { yearMonthParts, type YearMonth } from "./month";
-
-export const PRORATION_MODES = ["calendar", "workdays", "none"] as const;
-export type ProrationMode = (typeof PRORATION_MODES)[number];
-
-export const PRORATION_LABELS: Record<ProrationMode, string> = {
-  calendar: "暦日",
-  workdays: "所定労働日",
-  none: "日割りしない",
-};
-
-export interface Proration {
-  mode: ProrationMode;
-  days: number;
-  total: number;
-}
-
-export function prorationFor(
-  month: YearMonth,
-  hiredOn: CalendarDate | null,
-  leftOn: CalendarDate | null,
-  mode: ProrationMode,
-  weekdays: readonly number[],
-  daysOff: readonly number[] = [],
-  extraWorkdays: readonly number[] = [],
-): Proration {
-  if (mode === "none") return { mode, days: 1, total: 1 };
-  const { year, month: monthNumber } = yearMonthParts(month);
-  const end = lastDayOfMonth(year, monthNumber);
-  const lastDay = dateParts(end).day;
-  let days = 0;
-  let total = 0;
-  for (let day = 1; day <= lastDay; day++) {
-    const date = addDays(end, day - lastDay);
-    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-    const scheduled =
-      mode === "calendar" ||
-      extraWorkdays.includes(day) ||
-      (weekdays.includes(weekday) && !daysOff.includes(day));
-    if (!scheduled) continue;
-    total++;
-    if ((!hiredOn || date >= hiredOn) && (!leftOn || date <= leftOn)) days++;
-  }
-  if (total === 0) throw new RangeError("所定労働日を 1 日以上にしてください");
-  return { mode, days, total };
-}
-
-export function prorate(amount: Money, { days, total }: Proration): Money {
-  return (amount * BigInt(days)) / BigInt(total);
-}
+import { prorate, type Proration } from "./proration";
+import { type CalendarDate, type Money } from "@niho-finance/ledger";
+import { splitCommute, type Commuting } from "./commuting";
+import type { WageSnapshot } from "./wage";
+import type { AttendanceInput } from "./attendance";
 
 export interface AllowanceAmount {
   id: string;
@@ -70,6 +18,7 @@ export interface AllowanceAmount {
 export interface PayrollBreakdown {
   basePay: Money;
   commutePay: Money;
+  taxableCommute?: Money;
   taxablePay: Money;
   nonTaxablePay: Money;
   postTaxDeductions: Money;
@@ -79,6 +28,8 @@ export interface PayrollBreakdown {
   proration: Proration;
   allowances: AllowanceAmount[];
   attendanceNotes?: string[];
+  attendance?: AttendanceInput;
+  wage?: WageSnapshot;
 }
 
 export function payrollBreakdown(
@@ -86,20 +37,23 @@ export function payrollBreakdown(
   commute: Money,
   allowances: readonly AllowanceAmount[],
   proration: Proration,
+  wage?: WageSnapshot & { comparable: Money; comparableCommute: Money },
+  commuting?: { paymentDate: CalendarDate; terms: Commuting },
 ): PayrollBreakdown {
-  const basePay = prorate(base, proration);
-  const commutePay = prorate(commute, proration);
+  const basePay = wage ? base : prorate(base, proration);
+  const commutePay = wage?.commuteDaily ? commute : prorate(commute, proration);
   const items = allowances.map((item) => ({
     ...item,
     amount: item.fixed ? prorate(item.amount, proration) : item.amount,
   }));
-  let taxablePay = basePay;
-  let nonTaxablePay = commutePay;
+  const split = commuting && splitCommute(commutePay, commuting.paymentDate, commuting.terms);
+  let taxablePay = basePay + (split?.taxable ?? 0n);
+  let nonTaxablePay = split?.nonTaxable ?? commutePay;
   let postTaxDeductions = 0n;
   let employmentWages = basePay + commutePay;
   let socialRemuneration = basePay + commutePay;
   // The contracted monthly amounts identify fixed wage changes independently of proration.
-  let fixedRemuneration = base + commute;
+  let fixedRemuneration = wage ? wage.comparable + wage.comparableCommute : base + commute;
   for (const [index, item] of items.entries()) {
     const direction = item.kind === "deduction" ? -1n : 1n;
     const amount = item.amount * direction;
@@ -115,6 +69,7 @@ export function payrollBreakdown(
   return {
     basePay,
     commutePay,
+    taxableCommute: split?.taxable ?? 0n,
     taxablePay,
     nonTaxablePay,
     postTaxDeductions,

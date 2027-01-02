@@ -15,8 +15,8 @@ import {
   StoredFileExistsError,
   type EvidenceStorages,
   type StagingStorage,
-} from "@/lib/storage";
-import { sha256Hex } from "@/lib/storage/save";
+} from "@niho-finance/storage";
+import { sha256Hex } from "@niho-finance/storage/save";
 
 /*
  * 仮置きの写真 (13-documents §4.2): copying the used ones to the evidence bucket and deleting the

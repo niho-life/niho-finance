@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { FormField, Input } from "@/components/ui/form";
-import { cancelDepositAction } from "../actions";
+import { cancelDepositAction } from "../deposit-actions";
 
 export function CancelDepositButton({
   statement,

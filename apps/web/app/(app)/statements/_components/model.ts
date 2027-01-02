@@ -1,16 +1,25 @@
-import type { EntryFormOptions, StatementRow } from "@niho-finance/db";
+import type {
+  EntryFormOptions,
+  ExpenseScheduleInput,
+  StatementRow,
+  UsableEntryTemplate,
+} from "@niho-finance/db";
 import {
   addDays,
+  SEGMENT_REQUIRED_KINDS,
   allowedStatementAccount,
-  dateParts,
   descriptionKey,
+  displayDate,
   firstOpenDate,
   formatYen,
+  parseYenInput,
   getTaxCategory,
   statementDirection,
+  taxCategoryCodeOn,
   walletAccountIdsOf,
   type AccountKind,
   type CalendarDate,
+  type Side,
   type StatementDirection,
   type TransferCandidate,
 } from "@niho-finance/ledger";
@@ -33,13 +42,14 @@ export type ClientStatementRow = Omit<StatementRow, "amount" | "candidates" | "s
 export type StatementOptions = Pick<
   EntryFormOptions,
   | "accounts"
+  | "subAccounts"
   | "taxCategories"
   | "partners"
   | "segments"
   | "showSegments"
   | "wallets"
   | "fiscalYears"
->;
+> & { entryTemplates?: UsableEntryTemplate[] };
 
 export type Account = StatementOptions["accounts"][number];
 
@@ -51,10 +61,13 @@ export type DraftMode = "register" | "transfer" | "ignore";
  * the browser until the row is settled (15 §4).
  */
 export interface RowDraft {
+  schedule?: ExpenseScheduleInput | undefined;
   mode: DraftMode;
+  subAccountId?: string;
   accountId: string;
   taxCategoryCode: string;
   partnerId: string;
+  dealId?: string;
   segmentId: string;
   /** The entry's 摘要. */
   description: string;
@@ -80,17 +93,32 @@ export function directionOf(
   return statementDirection(amountOf(row), row.nihoAppHint?.salesRefund);
 }
 
-/** 「12,340」 for money in, 「−12,340」 (U+2212) for money out; never red (05 §3). */
-export function signedAmount(value: bigint | string): string {
-  const amount = typeof value === "string" ? BigInt(value) : value;
-  return amount < 0n ? `−${formatYen(-amount)}` : formatYen(amount);
-}
-
-/** `MM/DD`, or `YYYY/MM/DD` when the year is not this year's. */
-export function shortDate(date: CalendarDate, thisYear: number): string {
-  const { year, month, day } = dateParts(date);
-  const md = `${String(month).padStart(2, "0")}/${String(day).padStart(2, "0")}`;
-  return year === thisYear ? md : `${year}/${md}`;
+export { shortDate, signedAmount } from "../../actions/row-format";
+export function accountReason(
+  row: Pick<ClientStatementRow, "suggestion">,
+  draft: Pick<RowDraft, "accountId">,
+): string | undefined {
+  const suggestion = row.suggestion;
+  if (!suggestion || !draft.accountId || draft.accountId !== suggestion.accountId) return;
+  const evidence = suggestion.accountEvidence;
+  switch (evidence?.source) {
+    case "rule":
+      return `ルール「${evidence.label}」`;
+    case "recurring":
+      return `定期取引「${evidence.label}」`;
+    case "history":
+      return `同じ摘要の明細 ${displayDate(evidence.date)}`;
+    case "book":
+      return `${evidence.sourceKind === "import" ? "引き継いだ仕訳" : "登録した取引"} ${displayDate(evidence.date)}`;
+    case "partner":
+      return `取引先の前回の仕訳 ${displayDate(evidence.date)}`;
+    case "general":
+      return `一般的な摘要「${evidence.label}」`;
+    case undefined:
+      if (suggestion.sources.account === "partner") return "取引先の既定";
+      if (suggestion.sources.account === "rule") return "ルール";
+      return;
+  }
 }
 
 export function initialDraft(row: ClientStatementRow): RowDraft {
@@ -145,23 +173,34 @@ export function accountChoices(
     .filter((group) => group.accounts.length > 0);
 }
 
+/** The 税区分 an account gives a line of this date (02 §3); `null` when none fits the direction. */
+export function accountTaxOn(
+  account: Account | undefined,
+  direction: StatementDirection,
+  date: string,
+): string | null {
+  const code = account?.defaultTaxCategoryCode ?? null;
+  return taxFits(code, direction)
+    ? taxCategoryCodeOn(code, { date, origin: "default", accountCode: account?.code })
+    : null;
+}
+
 /** A new 科目: the 税区分 and セグメント not chosen by hand follow its defaults (11 §4). */
 export function withAccount(
   draft: RowDraft,
   accountId: string,
   context: {
+    date: CalendarDate;
     direction: StatementDirection;
     accounts: ReadonlyMap<string, Account>;
     walletSegmentId: string | null;
   },
 ): RowDraft {
   const account = context.accounts.get(accountId);
-  const next: RowDraft = { ...draft, accountId };
-  if (
-    !draft.touched.taxCategoryCode &&
-    taxFits(account?.defaultTaxCategoryCode, context.direction)
-  ) {
-    next.taxCategoryCode = account?.defaultTaxCategoryCode ?? next.taxCategoryCode;
+  const next: RowDraft = { ...draft, accountId, schedule: undefined };
+  if (!draft.touched.taxCategoryCode) {
+    next.taxCategoryCode =
+      accountTaxOn(account, context.direction, context.date) ?? next.taxCategoryCode;
   }
   if (!draft.touched.segmentId) {
     const segment = account?.defaultSegmentId ?? context.walletSegmentId;
@@ -173,6 +212,7 @@ export function withAccount(
 /** Names for the chips and the dialogs. */
 export interface Lookups {
   accounts: Map<string, Account>;
+  showSegments: boolean;
   taxCategories: Map<string, string>;
   partners: Map<string, string>;
   segments: Map<string, string>;
@@ -181,6 +221,7 @@ export interface Lookups {
 
 export function buildLookups(options: StatementOptions): Lookups {
   return {
+    showSegments: options.showSegments,
     accounts: new Map(options.accounts.map((account) => [account.id, account])),
     taxCategories: new Map(options.taxCategories.map((category) => [category.code, category.name])),
     partners: new Map(options.partners.map((partner) => [partner.id, partner.name])),
@@ -192,12 +233,23 @@ export function buildLookups(options: StatementOptions): Lookups {
 /** What Enter does on a pending row (15 §5). */
 export type PrimaryPlan =
   | { kind: "register" }
-  | { kind: "edit" }
+  | { kind: "split" }
+  | { kind: "edit"; focus: "account" | "taxCategory" | "segment" }
   | { kind: "transfer"; counterpart: string }
   | { kind: "transferDialog" }
   | { kind: "ignore" };
 
-export function primaryPlan(row: ClientStatementRow, draft: RowDraft): PrimaryPlan {
+export function needsSegment(lookups: Lookups, accountId: string) {
+  return (
+    lookups.showSegments && SEGMENT_REQUIRED_KINDS.has(lookups.accounts.get(accountId)?.kind ?? "")
+  );
+}
+
+export function primaryPlan(
+  row: ClientStatementRow,
+  draft: RowDraft,
+  lookups: Lookups,
+): PrimaryPlan {
   if (amountOf(row) === 0n || draft.mode === "ignore") return { kind: "ignore" };
   if (draft.mode === "transfer") {
     if (draft.counterpart) return { kind: "transfer", counterpart: draft.counterpart };
@@ -210,7 +262,16 @@ export function primaryPlan(row: ClientStatementRow, draft: RowDraft): PrimaryPl
     }
     return { kind: "transferDialog" };
   }
-  return draft.accountId ? { kind: "register" } : { kind: "edit" };
+  if (!draft.edited && row.suggestion?.splitTemplate) return { kind: "split" };
+  if (!draft.accountId) return { kind: "edit", focus: "account" };
+  if (!draft.taxCategoryCode) return { kind: "edit", focus: "taxCategory" };
+  if (!draft.segmentId && needsSegment(lookups, draft.accountId))
+    return { kind: "edit", focus: "segment" };
+  return { kind: "register" };
+}
+
+export function settlesImmediately(plan: PrimaryPlan) {
+  return plan.kind === "register" || plan.kind === "transfer" || plan.kind === "ignore";
 }
 
 export const PRIMARY_LABELS: Readonly<Record<DraftMode, string>> = {
@@ -225,14 +286,16 @@ export function ruleIdOf(row: ClientStatementRow, draft: RowDraft): string {
 }
 
 /** The input of 登録 with the row's chips (one line: the whole amount). */
-export function registerInput(row: ClientStatementRow, draft: RowDraft) {
+export function registerInput(row: ClientStatementRow, draft: RowDraft, bulk = false) {
   return {
     description: draft.description,
     partnerId: draft.partnerId,
-    ruleId: ruleIdOf(row, draft),
+    ruleId: bulk ? "" : ruleIdOf(row, draft),
     lines: [
       {
         accountId: draft.accountId,
+        schedule: bulk ? undefined : draft.schedule,
+        subAccountId: draft.subAccountId ?? "",
         amount: "",
         taxCategoryCode: draft.taxCategoryCode,
         segmentId: draft.segmentId,
@@ -301,4 +364,82 @@ export function reversalDateOf(
   const year = fiscalYears.find((item) => item.startDate <= date && item.endDate >= date);
   if (!year?.lockedThrough || date > year.lockedThrough) return date;
   return firstOpenDate(year) ?? addDays(year.lockedThrough, 1);
+}
+
+export type BulkDirection = "in" | "out";
+export function bulkTargets(
+  rows: ClientStatementRow[],
+  years: StatementOptions["fiscalYears"],
+  direction: BulkDirection | "",
+) {
+  const excluded = new Map<string, number>();
+  const eligible: Record<BulkDirection, ClientStatementRow[]> = { in: [], out: [] };
+  for (const row of rows) {
+    const year = years.find((year) => year.startDate <= row.txnDate && row.txnDate <= year.endDate);
+    let reason = "";
+    if (row.status === "ignored") reason = "無視";
+    else if (row.status !== "pending") reason = row.status === "transfer" ? "振替" : "登録済み";
+    else if (
+      !year ||
+      year.status !== "open" ||
+      (year.lockedThrough && row.txnDate <= year.lockedThrough)
+    )
+      reason = "締め済み・期間外";
+    else if (!row.walletActive) reason = "無効口座";
+    else if (amountOf(row) === 0n) reason = "金額 0 円";
+    else if (
+      row.bulkMatch ||
+      row.candidates.length ||
+      row.nihoAppBankCandidates?.length ||
+      row.nihoAppSales ||
+      row.nihoAppCorrection ||
+      row.nihoAppBankMatch === "changed" ||
+      row.nihoAppBankMatch === "cancelled"
+    )
+      reason = "照合候補・個別確認";
+    if (reason) excluded.set(reason, (excluded.get(reason) ?? 0) + 1);
+    else eligible[amountOf(row) > 0n ? "in" : "out"].push(row);
+  }
+  const counts = { in: eligible.in.length, out: eligible.out.length };
+  // One account fits one direction only: start with the one that has more lines.
+  const chosen = direction || (counts.in > counts.out ? "in" : "out");
+  return { targets: eligible[chosen], excluded, counts, direction: chosen };
+}
+
+type SplitAmount = {
+  amount: string;
+  automatic?: boolean;
+  side?: Side;
+};
+
+export function splitTotals(lines: readonly SplitAmount[], amount: bigint) {
+  const side = amount < 0n ? "debit" : "credit";
+  const values = lines.map((line) => parseYenInput(line.amount));
+  const total = values.reduce<bigint>(
+    (sum, value, index) =>
+      sum + (lines[index]?.side && lines[index]?.side !== side ? -(value ?? 0n) : (value ?? 0n)),
+    0n,
+  );
+  return {
+    total,
+    difference: (amount < 0n ? -amount : amount) - total,
+    complete: values.every((value) => value !== null && value > 0n),
+  };
+}
+
+export function fillSplitRemainder<T extends SplitAmount>(lines: T[], amount: bigint): T[] {
+  lines = lines.map((line) => (line.automatic ? { ...line, amount: "", automatic: false } : line));
+  const blanks = lines.filter((line) => !line.amount.trim());
+  if (blanks.length !== 1) return lines;
+  const blank = blanks[0]!;
+  const { difference, complete } = splitTotals(
+    lines.filter((line) => line !== blank),
+    amount,
+  );
+  const remainder =
+    blank.side && blank.side !== (amount < 0n ? "debit" : "credit") ? -difference : difference;
+  if (!complete || remainder <= 0n) return lines;
+  return lines.map((line) =>
+    line === blank ? { ...line, amount: formatYen(remainder), automatic: true } : line,
+  );
 }

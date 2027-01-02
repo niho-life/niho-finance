@@ -23,6 +23,7 @@ import {
   residentTaxSlot,
   yearMonthParts,
   type PayrollTable,
+  type InsuranceSettings,
   type YearMonth,
 } from "@niho-finance/payroll";
 import {
@@ -34,32 +35,44 @@ import {
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull } from "./dates";
 import { employeeCoverage, listEmployees, taxColumnOf } from "./payroll";
-import { getPayrollSettings, listPayrollAllowances } from "./payroll-settings";
+import { type getPayrollSettings } from "./payroll-settings-read";
+import { listPayrollAllowances, requireInsuranceSettings } from "./payroll-settings";
 
 function planningTable<Table extends PayrollTable>(
   kind: Table["kind"],
   month: YearMonth,
   select: (period: YearMonth) => Table,
+  matches: (table: PayrollTable) => boolean = () => true,
 ): Table {
   try {
     return select(month);
   } catch (error) {
     if (!(error instanceof PayrollTableMissingError)) throw error;
-    const latest = REGISTERED_TABLES.filter((table) => table.kind === kind).at(-1);
+    const latest = REGISTERED_TABLES.filter((table) => table.kind === kind && matches(table)).at(
+      -1,
+    );
     if (!latest) throw error;
     const effectiveFrom = kind === "withholding-monthly" ? (`${month}-01` as CalendarDate) : month;
     return { ...latest, effectiveFrom, effectiveTo: null } as Table;
   }
 }
 
-function tablesFor(month: YearMonth, employmentMonth = month) {
+function tablesFor(insurance: InsuranceSettings, month: YearMonth, employmentMonth = month) {
   return {
-    kenpo: planningTable("kyokai-kenpo", month, findKenpoTable),
+    kenpo: planningTable(
+      "kyokai-kenpo",
+      month,
+      (period) => findKenpoTable(period, insurance.kenpoPrefecture),
+      (table) => table.kind === "kyokai-kenpo" && table.prefecture === insurance.kenpoPrefecture,
+    ),
     pension: planningTable("pension", month, findPensionTable),
     employment: planningTable(
       "employment-insurance",
       employmentMonth,
-      findEmploymentInsuranceTable,
+      (period) => findEmploymentInsuranceTable(period, insurance.employmentInsuranceBusiness),
+      (table) =>
+        table.kind === "employment-insurance" &&
+        table.businessType === insurance.employmentInsuranceBusiness,
     ),
   };
 }
@@ -68,8 +81,9 @@ export function estimateCashPlanHiringCost(
   month: YearMonth,
   salary: Money,
   insured: boolean,
+  insurance: InsuranceSettings,
 ): Money {
-  const tables = tablesFor(month);
+  const tables = tablesFor(insurance, month);
   const standard = determineStandardRemuneration(tables, salary);
   const social = socialInsurancePremiums(
     tables.kenpo,
@@ -89,11 +103,12 @@ export async function cashPlanPayroll(
   source: ReportSource,
   start: CalendarDate,
   today: CalendarDate,
+  settings: Awaited<ReturnType<typeof getPayrollSettings>>,
   monthCount = 12,
 ): Promise<CashPlanMovement[]> {
-  const [employees, settings, allowances, runs, users] = await Promise.all([
+  const [employees, allowances, runs, users] = await Promise.all([
     listEmployees(db),
-    getPayrollSettings(db),
+
     listPayrollAllowances(db),
     db.payrollRun.findMany({
       select: {
@@ -138,7 +153,8 @@ export async function cashPlanPayroll(
           date,
         )
       : null;
-    const tables = tablesFor(premiumMonth, yearMonthOf(wageCutoffDate ?? date));
+    const insurance = requireInsuranceSettings(settings);
+    const tables = tablesFor(insurance, premiumMonth, yearMonthOf(wageCutoffDate ?? date));
     const withholding = planningTable("withholding-monthly", month, (period) =>
       findWithholdingTable(`${period}-01` as CalendarDate),
     );
@@ -156,29 +172,34 @@ export async function cashPlanPayroll(
       });
       const pay = payrollBreakdown(
         employee.basePay,
-        employee.commuteAllowance,
+        employee.commuteAllowance * (employee.commuteDaily ? 20n : 1n),
         components,
         proration,
+        undefined,
+        { paymentDate: date, terms: employee },
       );
       const standard = determineStandardRemuneration(tables, pay.socialRemuneration);
-      const result = calculatePayroll({
-        paymentDate: date,
-        wageCutoffDate,
-        premiumMonth,
-        worker: employee.kind,
-        taxablePay: pay.taxablePay,
-        nonTaxablePay: pay.nonTaxablePay,
-        employmentWages: pay.employmentWages,
-        postTaxDeductions: pay.postTaxDeductions,
-        residentTax: employee.residentTax,
-        standardRemuneration: {
-          health: employee.healthSmr ?? standard.health.smr,
-          pension: employee.pensionSmr ?? standard.pension.smr,
+      const result = calculatePayroll(
+        {
+          paymentDate: date,
+          wageCutoffDate,
+          premiumMonth,
+          worker: employee.kind,
+          taxablePay: pay.taxablePay,
+          nonTaxablePay: pay.nonTaxablePay,
+          employmentWages: pay.employmentWages,
+          postTaxDeductions: pay.postTaxDeductions,
+          residentTax: employee.residentTax,
+          standardRemuneration: {
+            health: employee.healthSmr ?? standard.health.smr,
+            pension: employee.pensionSmr ?? standard.pension.smr,
+          },
+          coverage: employeeCoverage(employee, premiumMonth),
+          taxColumn: taxColumnOf(employee),
+          tables: { ...tables, withholding },
         },
-        coverage: employeeCoverage(employee, premiumMonth),
-        taxColumn: taxColumnOf(employee),
-        tables: { ...tables, withholding },
-      });
+        insurance,
+      );
       return { ...result, kind: employee.kind, segmentId: segments.get(employee.id) ?? null };
     });
     const employer = aggregateSocialInsurance(

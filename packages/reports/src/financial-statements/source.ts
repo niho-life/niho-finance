@@ -5,9 +5,10 @@
  * each fiscal year's statement settings and the tax rate rules. Every type extends the S7 one, so a
  * `FinancialStatementsSource` is also a `ReportSource` (the trial balance runs on it unchanged).
  */
-import type { CalendarDate, TaxRateRule } from "@niho-finance/ledger";
+import type { CalendarDate, LocalTaxSetting, TaxRateRule } from "@niho-finance/ledger";
 import {
   closingEntryIdsOf,
+  openingEntryIdsOf,
   type ReportAccount,
   type ReportCompany,
   type ReportEntry,
@@ -19,6 +20,7 @@ import {
 import { normalizeStatementSettings, type StatementSettings } from "./settings";
 
 export interface FinancialStatementsCompany extends ReportCompany {
+  localTax?: LocalTaxSetting;
   /** 本店所在地 (決算公告). */
   address: string | null;
   /** 代表取締役の氏名 (事業報告・決算公告). */
@@ -58,7 +60,10 @@ export interface FinancialStatementsSource extends ReportSource {
 
 /** What the db layer reads on top of `loadReportSource` (keys are ids). */
 export interface FinancialStatementsExtras {
-  company: Pick<FinancialStatementsCompany, "address" | "representative" | "invoiceRegisteredOn">;
+  company: Pick<
+    FinancialStatementsCompany,
+    "localTax" | "address" | "representative" | "invoiceRegisteredOn"
+  >;
   /** `Account.eTaxCode` by account id (missing = no override). */
   accountETaxCodes?: Readonly<Record<string, string | null>>;
   /** `Partner.address` by partner id. */
@@ -94,6 +99,7 @@ export function toFinancialStatementsSource(
     ...base,
     company: {
       ...base.company,
+      localTax: extras.company.localTax,
       address: blankToNull(extras.company.address),
       representative: representativeName(extras.company.representative),
       invoiceRegisteredOn: extras.company.invoiceRegisteredOn,
@@ -146,7 +152,7 @@ export interface YearEntries {
   /** Dated before the year: earlier years' closing entries included (当期首残高). */
   before: ReportEntry[];
   /**
-   * 成立の日の仕訳: in the first year of the book, the opening entries on its start date with their
+   * In the first year of the book, the opening entries on its start date with their
    * reversals and replacements. Empty in later years.
    */
   opening: ReportEntry[];
@@ -156,13 +162,7 @@ export interface YearEntries {
   excludedClosing: number;
 }
 
-/** Whether `fiscalYear` is the first of the book (the smallest `no`). */
-export function isFirstFiscalYear(
-  source: FinancialStatementsSource,
-  fiscalYear: FinancialStatementsFiscalYear,
-): boolean {
-  return source.fiscalYears.every((year) => year.no >= fiscalYear.no);
-}
+export { isFirstFiscalYear } from "@niho-finance/ledger";
 
 /** The year's 決算振替 and their reversals (`closingEntryIdsOf`): left out of the statements. */
 export function yearClosingEntryIds(
@@ -194,34 +194,7 @@ export function yearEntries(
     }
   }
 
-  const openingIds = new Set<string>();
-  if (isFirstFiscalYear(source, fiscalYear)) {
-    for (const entry of year) {
-      if (entry.kind === "opening" && entry.entryDate === fiscalYear.startDate) {
-        openingIds.add(entry.id);
-      }
-    }
-    // Reversals and replacements of those entries belong to them (a corrected 成立の日 entry).
-    let grew = openingIds.size > 0;
-    while (grew) {
-      grew = false;
-      for (const entry of year) {
-        if (openingIds.has(entry.id)) {
-          if (entry.replacedById && !openingIds.has(entry.replacedById)) {
-            if (year.some((candidate) => candidate.id === entry.replacedById)) {
-              openingIds.add(entry.replacedById);
-              grew = true;
-            }
-          }
-          continue;
-        }
-        if (entry.kind === "reversal" && entry.reversalOfId && openingIds.has(entry.reversalOfId)) {
-          openingIds.add(entry.id);
-          grew = true;
-        }
-      }
-    }
-  }
+  const openingIds = openingEntryIdsOf(source);
   const opening = year.filter((entry) => openingIds.has(entry.id));
   const during = year.filter((entry) => !openingIds.has(entry.id));
   return { year, before, opening, during, excludedClosing };
