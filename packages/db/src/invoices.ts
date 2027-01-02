@@ -83,10 +83,12 @@ import {
   type SalesTaxCategoryCode,
   type TaxRateRule,
   type WalletKind,
+  takeOrderLines,
 } from "@niho-finance/ledger";
 import {
   allocateInvoiceAmount,
   assertInvoiceBillingCapacity,
+  billedSources,
   type BillingAmounts,
   billingQuotes,
   billingSourceFamily,
@@ -2237,6 +2239,21 @@ export async function loadInvoiceDraftInput(
             },
       ),
     },
+  };
+}
+
+/** 受注につながる納品書から請求書を作るときの行と、行ごとの請求の残り（31 §2.2）。 */
+export async function orderInvoiceLines(db: Db, source: InvoiceDraftSource) {
+  const orderId = source.values.dealOrderId;
+  const quantities = (orderId && (await orderHook()?.quantities(db, [orderId], "invoice"))) || [];
+  const billed = await billedSources(db, [source.id]);
+  return {
+    quantities,
+    ...takeOrderLines(
+      source.values.lines,
+      new Map(quantities.map((row) => [row.id, parseQuantity(row.remaining) ?? 0n])),
+      !billed.has(source.id),
+    ),
   };
 }
 

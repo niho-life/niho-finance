@@ -38,6 +38,8 @@ import {
   correctJournalEntry,
   createInvoiceDraft,
   issueInvoice,
+  orderInvoiceLines,
+  loadInvoiceDraftInput,
   voidInvoice,
   createQuoteRevisionDraft,
   createRecurringInvoice,
@@ -344,6 +346,43 @@ describe.skipIf(!hasTestDatabase)("受注・粗利", () => {
       await expect(
         createConsolidatedInvoice(tx, [linked.id, plain.id], { ...owner, today: day }),
       ).rejects.toThrow("上限までの請求書");
+    }));
+  it("納品書から作る請求書は請求の残りを使い、受注に無い行は 1 回だけ引き継ぐ", () =>
+    scenario(async ({ tx, deal, draft, issue }) => {
+      const order = await saveDealOrder(tx, deal.id, fields, owner);
+      const line = { ...item, orderLineId: orderLines(order.lines)[0]!.id };
+      const postage = { ...item, name: "架空の送料", quantity: "1", unitPrice: "300" };
+      const delivery = await issue(
+        draft({ docType: "delivery", dealOrderId: order.id, lines: [line, postage] }),
+      );
+      const plain = await issue(
+        draft({ docType: "delivery", lines: [{ ...item, quantity: "5", unitPrice: "133" }] }),
+      );
+      const input = async () => {
+        const source = await loadInvoiceDraftInput(tx, delivery.id);
+        const { lines, quantities } = await orderInvoiceLines(tx, source!);
+        return [lines.map((l) => l.name + l.quantity), quantities.map((q) => q.remaining)];
+      };
+      expect(await input()).toEqual([[item.name + "10", postage.name + "1"], ["10"]]);
+      // 受注に無い行の分は、合算した相手の書類の残りの額に数えない: 1,300 + 665 の税込
+      const combined = await createConsolidatedInvoice(tx, [delivery.id, plain.id], {
+        ...owner,
+        today: day,
+      });
+      expect(combined.draft.total).toBe(2161n);
+      await issueInvoice(tx, combined.draft.id, owner);
+      await expect(
+        createInvoiceDraft(
+          tx,
+          draft({ sourceInvoiceId: plain.id, lines: [{ ...item, quantity: "1" }] }),
+          owner,
+        ),
+      ).rejects.toThrow("残りの額を超えています");
+      await voidInvoice(tx, combined.draft.id, { reason: "取消" }, owner);
+      await issue(
+        draft({ sourceInvoiceId: delivery.id, lines: [{ ...line, quantity: "4" }, postage] }),
+      );
+      expect(await input()).toEqual([[item.name + "6"], ["6"]]);
     }));
   it("端数の切り上げでも、納品書を分けて全部の数量を請求できる", () =>
     scenario(async ({ tx, deal, draft, issue }) => {

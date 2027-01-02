@@ -2,6 +2,7 @@ import { documentDeal, documentOrder } from "@/lib/document-deals";
 import { actionReturn } from "@/lib/action-center-view";
 import {
   loadInvoiceDraftInput,
+  orderInvoiceLines,
   getInvoiceDetail,
   partialBillingLines,
   loadInvoiceFormOptions,
@@ -11,8 +12,6 @@ import {
 } from "@niho-finance/db";
 import {
   canConvertInvoice,
-  parseQuantity,
-  formatQuantity,
   copiedDocumentLines,
   defaultDueDate,
   INVOICE_CONVERSIONS,
@@ -174,19 +173,10 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
         />
       );
     if (source.values.dealOrderId) {
-      const remaining = new Map(
-        source.values.orderQuantities?.map((r) => [r.id, parseQuantity(r.remaining) ?? 0n]),
-      );
-      source.values.lines = source.values.lines.flatMap((line) => {
-        if (line.kind === "text") return [line];
-        if (!line.orderLineId) return [];
-        const limit = remaining.get(line.orderLineId) ?? 0n;
-        const quantity = parseQuantity(line.quantity) ?? 0n;
-        const take = quantity < limit ? quantity : limit;
-        remaining.set(line.orderLineId, limit - take);
-        return take > 0n ? [{ ...line, quantity: formatQuantity(take) }] : [];
-      });
-      if (!source.values.lines.some((l) => l.kind === "amount")) redirect(back.href);
+      const input = await orderInvoiceLines(prisma, source);
+      if (!input.ordered) redirect(back.href);
+      source.values.lines = input.lines;
+      source.values.orderQuantities = input.quantities;
     }
     if (detail?.billing?.remaining === 0n) redirect(back.href);
     let partial: ReturnType<typeof partialBillingLines> | null = null;

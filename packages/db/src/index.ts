@@ -368,6 +368,7 @@ export {
   checkDraftAmounts,
   loadDepositCandidates,
   loadInvoiceDraftInput,
+  orderInvoiceLines,
   partialBillingLines,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
