@@ -13,6 +13,7 @@ import {
   readFileSync,
   readlinkSync,
   rmSync,
+  statSync,
   writeFileSync,
   mkdirSync,
 } from "node:fs";
@@ -865,6 +866,8 @@ test("own: 配る版の入れ替えと、断ったときの前の版", async (t)
   assert.equal(first.current.split("-")[0], first.active);
   assert.equal(first.problem, undefined);
   assert.equal(readFileSync(join(root, "current/box.mjs"), "utf8"), "box 1");
+  if (process.platform !== "win32")
+    assert.equal(statSync(join(root, "current")).mode & 0o777, 0o755);
 
   write("2");
   const waiting = await run();
