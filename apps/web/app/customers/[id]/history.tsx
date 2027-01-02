@@ -96,7 +96,8 @@ export function History({
             <>
               <div className="flex flex-wrap gap-2 text-sm">
                 <strong>{context.records[item.row.kind]}</strong>
-                {item.row.contact?.name} {handlerName(item.row.createdBy)}
+                {item.row.contact?.name}{" "}
+                {item.row.createdBy ? handlerName(item.row.createdBy) : item.row.integration?.name}
               </div>
               <p className="whitespace-pre-wrap">{item.row.content}</p>
               {item.row.versions.length > 0 && (
@@ -105,7 +106,10 @@ export function History({
                   {item.row.versions.map((version) => (
                     <div key={version.id} className="border-t border-border py-2 text-sm">
                       <p>
-                        {formatDateTime(version.editedAt)} {handlerName(version.editedBy)}
+                        {formatDateTime(version.editedAt)}{" "}
+                        {version.editedBy
+                          ? handlerName(version.editedBy)
+                          : version.integration?.name}
                       </p>
                       <p>
                         {formatDateTime(version.occurredAt)} {context.records[version.kind]}
@@ -133,12 +137,16 @@ export function History({
             <p>
               {item.row.fromStage ? item.row.fromStage.name + " → " : "案件を追加 "}
               {item.row.toStage.name}{" "}
-              <span className="text-sm text-muted">{handlerName(item.row.changedBy)}</span>
+              <span className="text-sm text-muted">
+                {item.row.changedBy ? handlerName(item.row.changedBy) : item.row.integration?.name}
+              </span>
             </p>
           ) : (
             <p>
               完了 {item.row.content}{" "}
-              <span className="text-sm text-muted">{handlerName(item.row.doneBy)}</span>
+              <span className="text-sm text-muted">
+                {item.row.doneBy ? handlerName(item.row.doneBy) : item.row.integration?.name}
+              </span>
             </p>
           )}
         </article>

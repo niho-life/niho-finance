@@ -69,6 +69,7 @@ describe("顧客・案件", () => {
         assigneeId: "u",
       }).success,
     ).toBe(false);
+    expect(customerTaskSchema.parse({ dueOn: "2027-01-01", assigneeId: "a" }).content).toBe("連絡");
     expect(customerTaskSchema.safeParse({ content: "予定", dueOn: "2027-01-01" }).success).toBe(
       false,
     );

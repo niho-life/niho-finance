@@ -735,9 +735,10 @@ async function verify() {
     // 受注・粗利と工数は、設定を変えなくても使える。
     const customers = `
       const customer = await db.createCustomer(book, { name: "架空商店", kind: "company" }, options);
+      await db.saveCustomerRecord(book, {customerId:customer.id, content:"架空の問い合わせ"}, options);
       const deal = await db.createDeal(book, customer.id, { title: "架空の制作" }, options);
       await db.saveDealOrder(book, deal.id, { title: "受注", orderedOn: db.todayInJapan(), amount: "12345" }, options);
-      console.log(deal.id);
+      console.log(customer.id + ":" + deal.id);
     `;
     const id = fixture(`
       await db.registerFirstOwner(book, options.actor, options);
@@ -767,7 +768,9 @@ async function verify() {
       assert.match(result.headers["content-type"], /^application\/pdf/);
       assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
     } else if (feature === "customers") {
-      assert.match(await page("/customers/deals/" + id, cookie), /12,345/);
+      const [customerId, dealId] = id.split(":");
+      assert.match(await page("/customers/" + customerId, cookie), /架空の問い合わせ/);
+      assert.match(await page("/customers/deals/" + dealId, cookie), /12,345/);
       assert.match(await page("/customers/profit/export", cookie), /架空商店,架空の制作/);
       assert.match(await page("/customers/hours", cookie), /<title>工数/);
     } else {

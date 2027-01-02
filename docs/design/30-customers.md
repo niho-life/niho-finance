@@ -1,6 +1,6 @@
 # 30. 顧客の対応履歴と案件
 
-状態: §1〜§6 と、取り込み・書き出し・統合・消去・朝のメール（§9〜§12、[#604](https://github.com/niho-life/niho-finance/issues/604)）は実装済み。API・変化の知らせ・会社専用の項目（§13・§14）は [#605](https://github.com/niho-life/niho-finance/issues/605) で作る。決定は [台帳](../decisions/2027-01-02-customers-and-deals.md)、[移す・まとめる・消す](../decisions/2027-01-02-customer-data.md)、[ほかのシステムとつなぐ](../decisions/2027-01-02-customer-api.md)。機能のキーは `customers`、既定は切。
+状態: §1〜§6、取り込み・書き出し・統合・消去・朝のメール（§9〜§12、[#604](https://github.com/niho-life/niho-finance/issues/604)）、API・変化の知らせ・会社専用の項目（§13・§14、[#605](https://github.com/niho-life/niho-finance/issues/605)）は実装済み。決定は [台帳](../decisions/2027-01-02-customers-and-deals.md)、[移す・まとめる・消す](../decisions/2027-01-02-customer-data.md)、[ほかのシステムとつなぐ](../decisions/2027-01-02-customer-api.md)。機能のキーは `customers`、既定は切。
 
 従業員 1〜80 人の会社が、**前に何を話したか**と**次にだれへ連絡するか**を 1 か所で扱う。会社の客も個人の客も扱う。機能の部品（[27 §7.2](27-platform.md)）として単独でも動かす。
 

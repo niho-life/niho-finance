@@ -11,6 +11,10 @@ import type { OperationContext } from "../operation";
 
 type Entity =
   | "partner"
+  | "customer"
+  | "customer_record"
+  | "customer_task"
+  | "deal"
   | "employee"
   | "journal_entry"
   | "invoice"

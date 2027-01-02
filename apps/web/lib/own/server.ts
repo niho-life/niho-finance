@@ -1,5 +1,5 @@
 import { ApiError, type DeclaredOperation } from "@niho-finance/api";
-import { validateItems, type Items, type Target, type Item } from "./items";
+import { targets, validateItems, type Items, type Target, type Item } from "./items";
 import type { webhookNames } from "@niho-finance/db";
 import type { z } from "zod";
 
@@ -147,7 +147,7 @@ export function defineOwn<
   }
   for (const card of cards) {
     if (
-      !["partner", "invoice", "payable", "entry"].includes(card.on) ||
+      !targets.includes(card.on) ||
       !card.title.trim() ||
       !access.includes(card.access ?? "owner") ||
       cards.filter((c) => c.on === card.on).length !== 1

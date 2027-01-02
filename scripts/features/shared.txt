@@ -82,6 +82,7 @@ apps/web/lib/jobs/run.ts
 apps/web/lib/log.ts
 apps/web/lib/mail/index.ts
 apps/web/lib/mail/smtp.ts
+apps/web/lib/own/declaration.ts
 apps/web/lib/own/problem.ts
 apps/web/lib/pdf/download.ts
 apps/web/lib/pdf/font.ts

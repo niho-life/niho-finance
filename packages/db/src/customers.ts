@@ -9,7 +9,8 @@ import {
   isPhoneLike,
   normalizeCustomerText,
 } from "./customer-schemas";
-import { SettingsError } from "./errors";
+import { integrationIdOf } from "./integrations";
+import { RevisionConflict, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { Prisma, type CustomerKind, type CustomerRecordKind, type CustomerContact } from "./prisma";
 import { runInTransaction, type Tx } from "./transaction";
@@ -34,6 +35,12 @@ export const openDeal = { ...active, stage: { kind: "open" } } as const;
 export async function customerActor(tx: Tx, { actor }: ActorOptions, ownerOnly = false) {
   const [company] = await tx.$queryRaw<{ enabled: boolean }[]>`
     SELECT customers_enabled AS enabled FROM company ORDER BY created_at LIMIT 1 FOR SHARE`;
+  const integrationId = integrationIdOf(actor);
+  if (integrationId) {
+    if (!company?.enabled) throw new SettingsError("顧客・案件をオンにしてください");
+    if (ownerOnly) throw new SettingsError(OWNER_ONLY_MESSAGE);
+    return { id: null, role: "accountant" as const, integrationId };
+  }
   await tx.$queryRaw`SELECT id FROM app_user WHERE email = ${actor.trim().toLowerCase()} FOR SHARE`;
   const access = await resolveUserAccess(tx, actor);
   if (
@@ -43,11 +50,26 @@ export async function customerActor(tx: Tx, { actor }: ActorOptions, ownerOnly =
     throw new SettingsError(CUSTOMER_ACCESS_MESSAGE);
   if (!company?.enabled) throw new SettingsError("顧客・案件をオンにしてください");
   if (ownerOnly && access.user.role !== "owner") throw new SettingsError(OWNER_ONLY_MESSAGE);
-  return access.user;
+  return { ...access.user, integrationId: null };
+}
+
+export async function customerUser(tx: Tx, options: ActorOptions, ownerOnly = false) {
+  const user = await customerActor(tx, options, ownerOnly);
+  if (!user.id) throw new SettingsError(CUSTOMER_ACCESS_MESSAGE);
+  return user;
+}
+
+export async function customerHandlerId(tx: Tx, email: string) {
+  const user = await tx.user.findFirst({
+    where: { ...handler, email: email.trim().toLowerCase() },
+    select: { id: true },
+  });
+  if (!user) throw new SettingsError("顧客を扱える利用者を選んでください");
+  return user.id;
 }
 
 export function checkRevision(row: { revision: number }, expectedRevision: number) {
-  if (row.revision !== expectedRevision) throw new SettingsError("画面を読み込み直してください");
+  if (row.revision !== expectedRevision) throw new RevisionConflict("画面を読み込み直してください");
 }
 
 export async function lockCustomer(
@@ -94,8 +116,10 @@ export function isUnchanged(row: object, data: object) {
 }
 
 export function deletion(userId: string | null) {
-  return { deletedAt: userId ? new Date() : null, deletedById: userId };
+  return { deletedAt: new Date(), deletedById: userId };
 }
+
+export const restored = { deletedAt: null, deletedById: null };
 
 const auditValues = new Set([
   "kind",
@@ -125,7 +149,9 @@ export function customerAuditFields(before: object | undefined, after: object) {
   );
   const values = (row: object) =>
     Object.fromEntries(
-      Object.entries(row).filter(([key]) => fields.includes(key) && auditValues.has(key)),
+      Object.entries(row).filter(
+        ([key]) => key === "customerId" || (fields.includes(key) && auditValues.has(key)),
+      ),
     );
   return {
     ...(before && { before: values(before) }),
@@ -184,12 +210,16 @@ export async function updateCustomer(db: Db, input: unknown, options: ActorOptio
 async function setCustomerDeleted(db: Db, input: unknown, options: ActorOptions, deleted: boolean) {
   const { id, expectedRevision } = customerRevision.parse(input);
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options, true);
+    const user = await customerUser(tx, options, true);
     const before = await lockCustomer(tx, id, !deleted);
     checkRevision(before, expectedRevision);
     const row = await tx.customer.update({
       where: { id },
-      data: { ...deletion(deleted ? user.id : null), partnerId: null, revision: { increment: 1 } },
+      data: {
+        ...(deleted ? deletion(user.id) : restored),
+        partnerId: null,
+        revision: { increment: 1 },
+      },
     });
     await auditCustomer(tx, options, deleted ? "customer.delete" : "customer.restore", before, row);
     if (!deleted)
@@ -216,6 +246,7 @@ async function saveContact(
   id: string | null,
   data: (Contact & { role: string | null }) | null,
   options: ActorOptions,
+  expectedRevision?: number,
 ) {
   return runInTransaction(db, async (tx) => {
     const user = await customerActor(tx, options);
@@ -225,6 +256,7 @@ async function saveContact(
         ? await tx.customerContact.findFirst({ where: { id, customerId, ...active } })
         : null;
     if (!before && (id !== null || !data)) throw new SettingsError("連絡先が見つかりません");
+    if (before && expectedRevision !== undefined) checkRevision(before, expectedRevision);
     if (before && data && isUnchanged(before, data)) return before;
     const row = before
       ? await tx.customerContact.update({
@@ -262,15 +294,24 @@ export function updateCustomerContact(
   input: unknown,
   options: ActorOptions,
 ) {
-  return saveContact(db, customerId, id, customerContactSchema.parse(input), options);
+  const { expectedRevision } = customerRevision.partial().parse(input);
+  return saveContact(
+    db,
+    customerId,
+    id,
+    customerContactSchema.parse(input),
+    options,
+    expectedRevision,
+  );
 }
 export function deleteCustomerContact(
   db: Db,
   customerId: string,
   id: string,
   options: ActorOptions,
+  expectedRevision?: number,
 ) {
-  return saveContact(db, customerId, id, null, options);
+  return saveContact(db, customerId, id, null, options, expectedRevision);
 }
 
 /** Customers with the same phone or email, their own or of a contact. */

@@ -10,6 +10,7 @@ import {
 } from "./customer-schemas";
 import { fromDbDateOrNull, todayInJapan } from "./dates";
 import { userDisplayName } from "./users";
+import { customerValues } from "./customer-own";
 import { safe } from "./csv-safe";
 
 const name = (user: { name: string | null; email: string } | null) =>
@@ -21,7 +22,20 @@ export const customerExportKinds = {
   records: "customer-records",
   deals: "deals",
 } as const;
-export async function customerExport(db: Db, kind: keyof typeof customerExportKinds) {
+export async function customerExport(
+  db: Db,
+  kind: keyof typeof customerExportKinds,
+  fields: readonly {
+    key: string;
+    label: string;
+    display: (value: string | boolean | undefined) => string;
+  }[] = [],
+) {
+  const headers = fields.map((f) => safe(f.label));
+  async function columns(target: "customer" | "deal", ids: string[]) {
+    const values = fields.length ? await customerValues(db, target, ids) : null;
+    return (id: string) => fields.map((f) => safe(f.display(values?.get(id)?.[f.key])));
+  }
   if (kind === "records") {
     const records = await db.customerRecord.findMany({
       where: { ...active, customer: visibleCustomer },
@@ -31,6 +45,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
         contact: { select: { name: true, deletedAt: true } },
         deal: { select: { title: true, deletedAt: true } },
         createdBy: userName,
+        integration: { select: { name: true } },
       },
     });
     return {
@@ -44,7 +59,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
           CUSTOMER_RECORD_KIND_LABELS[r.kind],
           safe(r.content),
           r.deal?.deletedAt ? null : safe(r.deal?.title),
-          name(r.createdBy),
+          name(r.createdBy) ?? safe(r.integration?.name),
         ]),
       ]),
     };
@@ -55,6 +70,10 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
       orderBy: { id: "desc" },
       include: { customer: { select: { name: true } }, stage: true, assignee: userName },
     });
+    const extra = await columns(
+      "deal",
+      deals.map((d) => d.id),
+    );
     return {
       count: deals.length,
       csv: toCsv([
@@ -71,6 +90,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
           "担当",
           "メモ",
           "追加日",
+          ...headers,
         ],
         ...deals.map((d) => [
           safe(d.title),
@@ -85,6 +105,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
           name(d.assignee),
           safe(d.memo),
           todayInJapan(d.createdAt),
+          ...extra(d.id),
         ]),
       ]),
     };
@@ -102,6 +123,10 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
   const lastById = new Map(last.map((r) => [r.customerId, r._max.occurredAt]));
   const nextById = new Map(next.map((r) => [r.customerId, r._min.dueOn]));
   const openById = new Map(open.map((r) => [r.customerId, r._count._all]));
+  const extra = await columns(
+    "customer",
+    customers.map((c) => c.id),
+  );
   const rows = customers.flatMap((c) => {
     const date = lastById.get(c.id);
     return (c.contacts.length ? c.contacts : [null]).map((person) => [
@@ -125,6 +150,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
       date ? time(date) : null,
       fromDbDateOrNull(nextById.get(c.id) ?? null),
       openById.get(c.id) ?? 0,
+      ...extra(c.id),
     ]);
   });
   return {
@@ -151,6 +177,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
         "最後の対応",
         "次の予定",
         "進行中の案件（件数）",
+        ...headers,
       ],
       ...rows,
     ]),

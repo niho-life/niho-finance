@@ -46,6 +46,8 @@ const partners = defineOwnApi({
 export default defineOwn({
   api: [register, list, partners],
   items: {
+    customer: [{ key: "industry", label: "業種", type: "select", options: ["小売", "製造"] }],
+    deal: [{ key: "referrer", label: "紹介元", type: "text" }],
     partner: [
       { key: "area", label: "担当地域", type: "select", options: ["東", "西"] },
       { key: "visitedOn", label: "前回の訪問日", type: "date" },

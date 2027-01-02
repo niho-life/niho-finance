@@ -148,6 +148,7 @@ void test("attendance operations and shared employees", () => {
       "employees",
       "expenses",
       "payroll",
+      "customers",
       "deals",
       "hours",
       "changes",

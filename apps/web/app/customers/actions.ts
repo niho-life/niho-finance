@@ -1,4 +1,5 @@
 "use server";
+import { declaration } from "@/lib/own/declaration";
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -164,7 +165,7 @@ export async function recordAction(form: FormData) {
           nextTask: fields.dueOn
             ? {
                 dueOn: fields.dueOn,
-                content: fields.nextContent?.trim() || "連絡",
+                content: fields.nextContent,
                 assigneeId: fields.assigneeId,
               }
             : undefined,
@@ -186,7 +187,7 @@ export async function taskAction(form: FormData) {
   if (denied) return denied;
   return write(async (tx, options) => {
     const fields = formValues(form);
-    const task = { ...fields, content: fields.content?.trim() || "連絡" };
+    const task = fields;
     if (!fields.id) await createCustomerTask(tx, parseId(fields.customerId), task, options);
     else if (fields.remove === "yes") await deleteCustomerTask(tx, revision(fields), options);
     else await updateCustomerTask(tx, { ...task, ...revision(fields) }, options);
@@ -289,6 +290,7 @@ export async function mergeAction(input: MergeInput) {
       tx,
       { a: revision(input.a), b: revision(input.b), choices: input.choices },
       options,
+      declaration.items.customer,
     ),
   );
 }

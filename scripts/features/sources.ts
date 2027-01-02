@@ -48,7 +48,12 @@ export function sampleDirs(features: readonly string[]) {
 }
 
 // Only the visit sample's entry declarations depend on the partner page and invoice reads.
-export function visitSample(source: ts.SourceFile, partner: boolean, invoices: boolean) {
+export function visitSample(
+  source: ts.SourceFile,
+  partner: boolean,
+  invoices: boolean,
+  customers = false,
+) {
   const entry = source.statements.find(ts.isExportAssignment)?.expression;
   const config = entry && ts.isCallExpression(entry) && entry.arguments[0];
   if (!config || !ts.isObjectLiteralExpression(config)) throw new Error("Invalid visit sample");
@@ -58,6 +63,31 @@ export function visitSample(source: ts.SourceFile, partner: boolean, invoices: b
     if (key === "changes") return invoices;
     return true;
   });
+  if (!customers) {
+    const items = fields.find((f) => f.name?.getText(source) === "items");
+    if (
+      items &&
+      ts.isPropertyAssignment(items) &&
+      ts.isObjectLiteralExpression(items.initializer)
+    ) {
+      const kept = items.initializer.properties.filter(
+        (f) => f.name?.getText(source) === "partner",
+      );
+      if (kept.length !== items.initializer.properties.length) {
+        const text =
+          source.text.slice(0, items.initializer.getStart(source)) +
+          "{" +
+          kept.map((f) => f.getFullText(source)).join(",") +
+          "}" +
+          source.text.slice(items.initializer.end);
+        return visitSample(
+          ts.createSourceFile(source.fileName, text, ts.ScriptTarget.Latest),
+          partner,
+          invoices,
+        );
+      }
+    }
+  }
   if (fields.length === config.properties.length) return source.text;
   const body = fields.map((field) => field.getFullText(source)).join(",");
   const end = body.includes("\n") ? ",\n}" : " }";
@@ -194,6 +224,7 @@ export function sources(features: readonly string[]) {
           ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest),
           files.has(join(root, "apps/web/app/(app)/settings/partners/[id]/page.tsx")),
           features.includes("invoicing"),
+          features.includes("customers"),
         ),
       );
     else if (/^packages\/[^/]+\/src\/index\.ts$/.test(name))

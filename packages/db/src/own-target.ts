@@ -2,11 +2,28 @@ import { payrollEntrySelect, payrollRedactions, isPayrollPayable } from "./payro
 import type { Tx } from "./transaction";
 export async function ownTarget(
   tx: Tx,
-  on: "partner" | "invoice" | "payable" | "entry",
+  on: "partner" | "invoice" | "payable" | "entry" | "customer" | "deal",
   id: string,
   payrollDetail: boolean,
   write: boolean,
 ) {
+  if (on === "customer" || on === "deal") {
+    const company = await tx.company.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { customersEnabled: true },
+    });
+    if (!company?.customersEnabled) return;
+    const visible = { deletedAt: null, erasedAt: null, mergedIntoId: null };
+    if (on === "customer") {
+      if (write) await tx.$queryRaw`SELECT id FROM customer WHERE id=${id} FOR UPDATE`;
+      return (await tx.customer.count({ where: { id, ...visible } })) ? true : undefined;
+    }
+    if (write)
+      await tx.$queryRaw`SELECT id FROM customer WHERE id=(SELECT customer_id FROM deal WHERE id=${id}) FOR UPDATE`;
+    return (await tx.deal.count({ where: { id, deletedAt: null, customer: visible } }))
+      ? true
+      : undefined;
+  }
   if (on === "partner") {
     if (write) await tx.$queryRaw`SELECT id FROM partner WHERE id=${id} FOR UPDATE`;
     const row = await tx.partner.findUnique({ where: { id }, select: { isActive: true } });

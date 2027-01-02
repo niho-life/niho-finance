@@ -3,13 +3,15 @@ import type { ActorOptions } from "./actor-types";
 import { appendAuditLogs, type Db } from "./audit";
 import { keys } from "./customer-import";
 import { customerNameKey } from "./customer-import-read";
+import { compareOwn, mergeOwn, undoOwn, type OwnFields } from "./customer-own";
 import { customerMemoLimit } from "./customer-schemas";
 import {
   active,
   checkRevision,
-  customerActor,
+  customerUser,
   customerSearchText,
   deletion,
+  restored,
   lockCustomer,
   userName,
   visibleCustomer,
@@ -94,7 +96,7 @@ export function markCustomersDistinct(
   undo = false,
 ) {
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options);
+    const user = await customerUser(tx, options);
     await lockPair(tx, a, b);
     const ids = pair(a, b);
     const where = { firstId_secondId: ids };
@@ -105,7 +107,7 @@ export function markCustomersDistinct(
         where,
         data: undo
           ? deletion(user.id)
-          : { ...deletion(null), createdAt: new Date(), createdById: user.id },
+          : { ...restored, createdAt: new Date(), createdById: user.id },
       });
     else await tx.customerDistinct.create({ data: { ...ids, createdById: user.id } });
     await appendAuditLogs(tx, [
@@ -141,7 +143,7 @@ const labels = {
   memo: "メモ",
 } as const;
 type Field = keyof typeof labels;
-type Choices = Partial<Record<Field, "a" | "b">>;
+type Choices = Partial<Record<Field | `own.${string}`, "a" | "b">>;
 type Values = Pick<Customer, Field | "nameKana">;
 const fields = Object.keys(labels) as Field[];
 function compare(a: Customer, b: Customer) {
@@ -171,7 +173,7 @@ function compare(a: Customer, b: Customer) {
     initial: a.updatedAt >= b.updatedAt ? ("a" as const) : ("b" as const),
   };
 }
-export async function previewCustomerMerge(db: Db, a: string, b: string) {
+export async function previewCustomerMerge(db: Db, a: string, b: string, fields: OwnFields = []) {
   pair(a, b);
   const customers = await db.customer.findMany({
     where: { id: { in: [a, b] }, ...visibleCustomer },
@@ -193,7 +195,8 @@ export async function previewCustomerMerge(db: Db, a: string, b: string) {
   if (!left || !right) throw new SettingsError("顧客が見つかりません");
   const { rows, into, initial, memo } = compare(left, right);
   const sameName = customerNameKey(left.name) === customerNameKey(right.name);
-  return { a: left, b: right, rows, intoId: into.id, initial, memo, sameName };
+  const own = fields.length ? (await compareOwn(db, a, b, fields)).rows : [];
+  return { a: left, b: right, rows, own, intoId: into.id, initial, memo, sameName };
 }
 function choose(a: Customer, b: Customer, choices: Choices) {
   const { rows, into, from, memo } = compare(a, b);
@@ -282,7 +285,15 @@ async function move(tx: Tx, source: string, target: string, moved: Moved) {
     where: { customerId: source, dealId: null, id: { in: tasks } },
     data: { customerId: target },
   });
-  await tx.$executeRaw`UPDATE customer_record r SET contact_id=l.contact FROM jsonb_to_recordset(${JSON.stringify(links)}::jsonb) AS l(id text,contact text,keep boolean) WHERE r.id=l.id AND l.keep`;
+  await tx.customerRecord.updateMany({
+    where: { customerId: target, dealId: { in: deals } },
+    data: { updatedAt: new Date() },
+  });
+  await tx.customerTask.updateMany({
+    where: { customerId: target, dealId: { in: deals } },
+    data: { updatedAt: new Date() },
+  });
+  await tx.$executeRaw`UPDATE customer_record r SET contact_id=l.contact,updated_at=clock_timestamp() FROM jsonb_to_recordset(${JSON.stringify(links)}::jsonb) AS l(id text,contact text,keep boolean) WHERE r.id=l.id AND l.keep`;
 }
 async function update(tx: Tx, row: Customer, values: Partial<Values>) {
   const contacts = await tx.customerContact.findMany({ where: { customerId: row.id, ...active } });
@@ -310,7 +321,7 @@ async function audit(
       entity: "customer",
       entityId,
       action: undo ? "customer.merge.undo" : "customer.merge",
-      after: { otherId: entityId === intoId ? fromId : intoId, ...mergeCounts(moved) },
+      after: { intoId, otherId: entityId === intoId ? fromId : intoId, ...mergeCounts(moved) },
     })),
   );
 }
@@ -319,9 +330,14 @@ export type MergeInput = {
   b: { id: string; expectedRevision: number };
   choices: Choices;
 };
-export function mergeCustomers(db: Db, input: MergeInput, options: ActorOptions) {
+export function mergeCustomers(
+  db: Db,
+  input: MergeInput,
+  options: ActorOptions,
+  declared: OwnFields = [],
+) {
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options);
+    const user = await customerUser(tx, options);
     const [a, b] = await lockPair(tx, input.a.id, input.b.id);
     checkRevision(a, input.a.expectedRevision);
     checkRevision(b, input.b.expectedRevision);
@@ -367,7 +383,12 @@ export function mergeCustomers(db: Db, input: MergeInput, options: ActorOptions)
     const values = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v.after]));
     await update(tx, into, values);
     const id = newId();
-    const fields = { changes, fromPartnerId: from.partnerId };
+    const own = await mergeOwn(tx, into.id, a.id, b.id, declared, input.choices ?? {});
+    const fields = {
+      changes,
+      fromPartnerId: from.partnerId,
+      ...(Object.keys(own).length && { own }),
+    };
     await tx.customerMerge.create({
       data: {
         id,
@@ -387,7 +408,7 @@ export function mergeCustomers(db: Db, input: MergeInput, options: ActorOptions)
 export const newestMerge = [{ createdAt: "desc" }, { id: "desc" }] as const;
 export function undoCustomerMerge(db: Db, id: string, options: ActorOptions) {
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options);
+    const user = await customerUser(tx, options);
     const merge = await tx.customerMerge.findUnique({ where: { id } });
     if (!merge || merge.undoneAt) throw new SettingsError("統合が見つかりません");
 
@@ -399,10 +420,12 @@ export function undoCustomerMerge(db: Db, id: string, options: ActorOptions) {
     });
     if (current?.id !== id) throw new SettingsError("先に新しい統合を戻してください");
     const moved = merge.moved as Moved;
-    const { changes, fromPartnerId } = merge.fields as {
+    const { changes, fromPartnerId, own } = merge.fields as {
+      own?: Awaited<ReturnType<typeof mergeOwn>>;
       changes: Record<string, { before: string | null; after: string | null }>;
       fromPartnerId: string | null;
     };
+    await undoOwn(tx, into.id, own);
     await move(tx, into.id, from.id, moved);
     if (merge.contactId)
       await tx.customerContact.updateMany({
@@ -427,7 +450,7 @@ export function undoCustomerMerge(db: Db, id: string, options: ActorOptions) {
     const partnerId = taken ? null : fromPartnerId;
     await tx.customer.update({
       where: { id: from.id },
-      data: { ...deletion(null), mergedIntoId: null, partnerId },
+      data: { ...restored, mergedIntoId: null, partnerId },
     });
     await update(tx, from, {});
     await tx.customerMerge.update({

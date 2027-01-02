@@ -1,7 +1,7 @@
 // Requires features: customers
 import type { ActorOptions } from "./actor-types";
 import { appendAuditLog, type Db } from "./audit";
-import { customerActor } from "./customers";
+import { customerUser } from "./customers";
 import { todayInJapan } from "./dates";
 import { queueNotification } from "./notifications";
 import { runInTransaction } from "./transaction";
@@ -33,7 +33,7 @@ export async function queueCustomerTasksDue(db: Db, now: Date) {
 }
 export function setCustomerMail(db: Db, enabled: boolean, options: ActorOptions) {
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options);
+    const user = await customerUser(tx, options);
     const where = { id: user.id, customerMail: !enabled };
     const changed = await tx.user.updateMany({ where, data: { customerMail: enabled } });
     if (changed.count)

@@ -3,6 +3,7 @@ import { invoicing } from "./invoicing";
 import { expenses } from "./expenses";
 import { attendance } from "./attendance";
 import { payroll } from "./payroll";
+import { customers } from "./customers";
 import { dealProfit } from "./deal-profit";
 import { hours } from "./hours";
 export const features = [
@@ -11,6 +12,7 @@ export const features = [
   expenses,
   attendance,
   payroll,
+  customers,
   dealProfit,
   hours,
 ] as const;

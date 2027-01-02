@@ -87,13 +87,13 @@ console.log(partner.id);
 
 ```php
 <?php
-function put(string $path, string $idempotencyKey, array $body): array
+function put(string $path, string $idempotencyKey, array $body, string $method = "PUT"): array
 {
     for ($attempt = 1; ; $attempt++) {
         $wait = $attempt;
         $curl = curl_init(getenv('FINANCE_URL') . '/api/v1' . $path);
         curl_setopt_array($curl, [
-            CURLOPT_CUSTOMREQUEST => 'PUT',
+            CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_HTTPHEADER => [
                 'Authorization: Bearer ' . getenv('FINANCE_KEY'),
                 'Content-Type: application/json',
@@ -258,6 +258,30 @@ call("/payables", {
     "accountCode": "5330", "taxCategoryCode": "purchase_10",
 }, "bill-35")
 ```
+
+### 自社サイトの問い合わせを受け付ける
+
+フォームを受け取るサーバーのプログラムから、`customers:write` のキーで `POST /customers/intake` を送ります。1 回で、顧客・対応の記録・次の予定（`task`、任意）が残ります。同じ電話かメールと名前の顧客がいれば、新しく作らずに、空いている項目と記録を足します。
+
+```php
+// 上の put を使う。フォームの画面を作るときに、送信の番号を隠し項目に入れておく:
+// <input type="hidden" name="submission" value="<?= bin2hex(random_bytes(16)) ?>">
+$result = put('/customers/intake', $_POST['submission'], [
+    'kind' => 'person',
+    'name' => $_POST['name'],
+    'email' => $_POST['email'],
+    'source' => '自社サイト',
+    'record' => ['kind' => 'message', 'content' => $_POST['message']],
+], 'POST');
+```
+
+送信の番号が同じなら、二重に押されても 1 件しか残りません。キーは公開しないでください。ブラウザの JavaScript からは呼べません。
+
+### 基幹システムの顧客と案件をそろえる
+
+`customers:write` で `PUT /customers/external/{externalId}` に区分と名前を、`PUT /customers/deals/external/{externalId}` に顧客の番号（`customerExternalId`）と件名（`title`）を送ります。登録済みなら送った項目だけを更新します。
+
+`customers:read` で変化を受け、ID で最新の情報を読みます。`customer.merged` では関連 ID の顧客に付け替え、`customer.erased` では顧客と記録・予定・案件の控えを消します。
 
 ### 案件の受注を登録し、収支と工数を読む
 

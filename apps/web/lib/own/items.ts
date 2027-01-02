@@ -1,6 +1,9 @@
 import { z } from "zod";
-export const targets = ["partner", "invoice", "payable", "entry"] as const;
+export const targets = ["partner", "invoice", "payable", "entry", "customer", "deal"] as const;
 export type Target = (typeof targets)[number];
+export function customerTarget(on: Target) {
+  return on === "customer" || on === "deal";
+}
 export type Item = { key: string; label: string; required?: never } & (
   { type: "text" | "number" | "date" | "check" } | { type: "select"; options: readonly string[] }
 );

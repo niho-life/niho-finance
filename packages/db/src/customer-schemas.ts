@@ -96,7 +96,11 @@ export const customerRecordSchema = z.object({
   contactId: optionalIdField("連絡先"),
 });
 export const customerTaskSchema = z.object({
-  content: requiredText("予定の内容", 100),
+  content: z.preprocess(
+    (value) =>
+      value === undefined || (typeof value === "string" && !value.trim()) ? "連絡" : value,
+    requiredText("予定の内容", 100),
+  ),
   dueOn: requiredDate("期日"),
   assigneeId: idField("担当"),
   dealId: optionalIdField("案件"),
@@ -131,6 +135,7 @@ export const customerRevision = z.object({
 });
 export const saveCustomerRecordSchema = customerRecordSchema.extend({
   customerId: idField("顧客"),
+  recordedById: idField("記入者").optional(),
   nextTask: customerTaskSchema.optional(),
   stageChange: dealStageChangeSchema
     .extend({ expectedRevision: customerRevision.shape.expectedRevision })
