@@ -24,6 +24,7 @@ export function checkOwnSnapshot(current: OwnSnapshot, snapshot: OwnSnapshot) {
 }
 export async function restoreOwnSnapshot(tx: Tx, snapshot: OwnSnapshot) {
   checkOwnSnapshot(await readOwnSnapshot(tx), snapshot);
+  // Until the commit: the entries of the book go in before their lines.
   await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
   for (const [name, rows] of Object.entries(snapshot.tables)) {
     const table = "own." + quote(name);
@@ -35,5 +36,4 @@ export async function restoreOwnSnapshot(tx: Tx, snapshot: OwnSnapshot) {
       "[" + rows.join(",") + "]",
     );
   }
-  await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
 }
