@@ -47,7 +47,30 @@ export type BillingControlsProps = {
   selected: string;
   PartnerPicker: Feature["PartnerPicker"];
 };
+export type ApplicationRow = {
+  id: string;
+  title: string;
+  kind: string;
+  date: Date;
+  updatedAt: Date;
+  label: string;
+  href: string;
+  total: bigint | null;
+  detail: string | null;
+  applicant: string | null;
+};
 export interface Feature {
+  applications?: (
+    db: Db,
+    user: ExpenseReportActor,
+  ) => Promise<{
+    own: ApplicationRow[];
+    waiting: ApplicationRow[];
+    starts: { label: string; href: string }[];
+    /** Where someone who may see the requests of others finds them. */
+    list: { label: string; href: string } | null;
+  }>;
+
   billingView?: {
     Headline: ComponentType<{ totals: CustomerBilling["totals"] }>;
     Section: ComponentType<{
