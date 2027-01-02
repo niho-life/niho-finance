@@ -56,6 +56,8 @@ export function PartnerPicker({
   const canCreate = allowCreate && normalizedQuery.length > 0 && !hasExactName;
   const optionCount = matches.length + Number(canCreate);
   const listId = `${id}-options`;
+  // A free name that matches nothing has no list to show.
+  const expanded = open && (allowCreate || optionCount > 0);
 
   function choose(partner: Recipient) {
     if (!partner.isActive) return;
@@ -111,7 +113,7 @@ export function PartnerPicker({
         type="search"
         role="combobox"
         aria-autocomplete="list"
-        aria-expanded={open}
+        aria-expanded={expanded}
         aria-controls={listId}
         aria-activedescendant={
           open && activeIndex < optionCount ? `${listId}-${activeIndex}` : undefined
@@ -133,7 +135,7 @@ export function PartnerPicker({
         }}
         onKeyDown={onKeyDown}
       />
-      {open ? (
+      {expanded ? (
         <div className="absolute z-30 mt-1 max-h-72 w-full overflow-y-auto rounded-lg border border-border bg-surface p-1 shadow-lg">
           <ul id={listId} role="listbox" aria-label="取引先候補" className="flex flex-col gap-0.5">
             {matches.map((partner, index) => (

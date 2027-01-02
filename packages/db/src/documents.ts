@@ -880,6 +880,13 @@ async function voidRow(
   reason: string,
   options: WriteOptions,
 ): Promise<void> {
+  if (
+    await tx.contractDocument.findFirst({
+      where: { documentId: current.id, contract: { deletedAt: null } },
+      select: { contractId: true },
+    })
+  )
+    throw new SettingsError("契約書に使っています。先に契約から外してください");
   const row = await tx.document.update({
     where: { id: current.id },
     data: { status: "voided", voidedAt: new Date(), voidReason: reason },
@@ -1346,6 +1353,7 @@ export async function listDocumentLinks(
 export const DOCUMENT_INBOX_WHERE: Prisma.DocumentWhereInput = {
   ...DOCUMENT_EVIDENCE_SCOPE,
   expenseDrafts: { none: {} },
+  contractDocuments: { none: { contract: { deletedAt: null } } },
   NOT: [
     // Imported, not recorded as a receipt; 要対応 lists it until then (statement-mail.ts).
     { statementSections: { not: null } },
