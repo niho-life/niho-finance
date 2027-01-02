@@ -36,7 +36,7 @@ export default async function EditRecurringInvoicePage({
         mode={{ kind: "edit", id }}
         deal={await documentDeal(prisma, { kind: "recurring", id })}
         options={form.options}
-        senderReady={invoiceSenderReady()}
+        senderReady={await invoiceSenderReady()}
         approvalRequired={form.approvalRequired}
         showSegments={showSegments}
         initial={form.values}

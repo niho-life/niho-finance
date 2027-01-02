@@ -28,6 +28,7 @@ const dirs = [
   "(app)/settings/features",
   "(app)/settings/users",
   "(app)/settings/chat",
+  "(app)/settings/mail",
   "(app)/settings/company",
   "(app)/settings/audit-log",
   "(app)/settings/integrations",

@@ -1,5 +1,5 @@
 import { features } from "./index";
-import { deliveryActions } from "./delivery-actions";
+import { deliveryActions } from "./document-delivery-actions";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import { invoicePageSetting } from "../invoice-pages";

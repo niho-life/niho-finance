@@ -1,12 +1,15 @@
 import {
   CARD_LINK_ERROR,
   claimScheduledDocumentMail,
+  holdScheduledDocumentMail,
   closeStalledDocumentMail,
   finishScheduledDocumentMail,
   readDocumentMailSchedule,
 } from "@niho-finance/db";
 import { deliverReviewedInvoiceMail } from "@/app/(app)/invoices/_lib/mail";
 import { deliverReceiptMail } from "@/app/(app)/invoices/_lib/receipt-mail";
+import { randomUUID } from "node:crypto";
+import { mailSource } from "../mail";
 import { JOB_ACTOR, type JobContext } from "./run";
 
 const JOB_LIMIT = 50;
@@ -22,13 +25,19 @@ export async function scheduledDocumentMailJob({ prisma, startedAt }: JobContext
     count < JOB_LIMIT && Date.now() < startedAt.getTime() + JOB_BUDGET_MS;
     count++
   ) {
+    const source = await mailSource("customer", { db: prisma });
+    if (source.mode === "stopped") {
+      await holdScheduledDocumentMail(prisma, new Date(), options);
+      break;
+    }
     const row = await claimScheduledDocumentMail(prisma, new Date(), startedAt);
     if (!row) break;
     let failure: string | undefined;
     try {
       const snapshot = readDocumentMailSchedule(row);
       const review = {
-        key: row.id,
+        source,
+        key: row.failure === "mail_sender" ? randomUUID() : row.id,
         pdfDocumentId: row.pdfDocumentId,
         schedule: { id: row.id, files: snapshot.files },
       };
@@ -43,11 +52,13 @@ export async function scheduledDocumentMailJob({ prisma, startedAt }: JobContext
         : await deliverReceiptMail(prisma, row.receiptId!, review, snapshot.mail, JOB_ACTOR);
       if (result.status !== "sent")
         failure =
-          result.status === "retryable" && result.message === CARD_LINK_ERROR
-            ? "card_link"
-            : result.status === "retryable" && result.pageFailure
-              ? "invoice_page"
-              : result.status;
+          result.status === "retryable" && result.senderRetry
+            ? "mail_sender"
+            : result.status === "retryable" && result.message === CARD_LINK_ERROR
+              ? "card_link"
+              : result.status === "retryable" && result.pageFailure
+                ? "invoice_page"
+                : result.status;
     } catch {
       failure = "check_delivery";
     }
@@ -57,6 +68,7 @@ export async function scheduledDocumentMailJob({ prisma, startedAt }: JobContext
       { sent: failure === undefined, failure },
       options,
     );
+    if (failure === "mail_sender") continue;
     if (failure) failed++;
     else sent++;
   }

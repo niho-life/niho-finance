@@ -2,6 +2,7 @@ import type { CalendarDate, InvoiceDocType } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { UserRole } from "./prisma";
 import type { TimestampSettings } from "./timestamp-settings";
+import { mailDeliveryActions, type MailDeliveryStatus } from "./features/delivery-actions";
 import { externalApi } from "./features/external-api";
 import { loadCommentActions } from "./comments";
 import { booksEnabled } from "./company-features";
@@ -80,9 +81,14 @@ export function summarizeActionItems(items: readonly ActionItem[]) {
   return { total: items.length, counts, urgent: items.slice(0, 3) };
 }
 
+/** カードの異議申し立てと、送信メールの停止・確認待ちの予約は、期日に関係なく先頭に出す。 */
+function comesFirst(item: ActionItem) {
+  return item.stripe?.kind === "dispute" || /^mail-(?:stopped|held):/.test(item.key);
+}
+
 function compareActionItems(a: ActionItem, b: ActionItem) {
-  const dispute = Number(b.stripe?.kind === "dispute") - Number(a.stripe?.kind === "dispute");
-  if (dispute) return dispute;
+  const first = Number(comesFirst(b)) - Number(comesFirst(a));
+  if (first) return first;
   if (a.dueDate !== b.dueDate) {
     if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
     if (a.dueDate || b.dueDate) return a.dueDate ? -1 : 1;
@@ -96,6 +102,7 @@ function compareActionItems(a: ActionItem, b: ActionItem) {
 }
 
 export interface ActionOptions {
+  mailStatus?: MailDeliveryStatus;
   books?: boolean;
   invoices?: Awaited<ReturnType<NonNullable<Feature["invoices"]>>>;
   payrollDetail?: boolean;
@@ -157,6 +164,8 @@ export async function collectActions(
     }
     pending = next;
   }
+  if (options.mailStatus && options.commentRole)
+    items.push(...(await mailDeliveryActions(db, options.commentRole, options.mailStatus)));
   items.push(...comments);
   items.sort(compareActionItems);
   if (options.commentRole === "viewer") return { items, waiting, ...summarizeActionItems(items) };

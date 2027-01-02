@@ -1,115 +1,77 @@
-import { customerMailReturns } from "../customer-mail-delivery";
+import { availableCompanyFeatures } from "../company-features";
+import { SALE_SEND_LIMIT } from "@niho-finance/ledger";
+import type { UserRole } from "../prisma";
 import type { Db } from "../audit";
-
-import { fromDbDate, todayInJapan } from "../dates";
-
-import { canResolveReceiptMail } from "../receipt-delivery";
-
 import type { ActionItem } from "../action-center";
 
-export async function deliveryActions(db: Db) {
-  const items: ActionItem[] = [];
-  for (const notice of await customerMailReturns(db)) {
-    const target = notice.target;
-    items.push({
-      key: `customer-mail:${notice.id}`,
-      category: "sales",
-      kind: "problem",
-      salesDocumentType: notice.docType,
-      date: todayInJapan(notice.at),
-      title: notice.title,
-      detail: notice.detail,
-      status: notice.number,
-      tone: "warn",
-      label: "書類を開く",
-      href:
-        "invoiceId" in target
-          ? `/invoices/${target.invoiceId}`
-          : `/sales/receipts/${target.receiptId}`,
-    });
-  }
-  const sendFailures = await db.documentMailSchedule.findMany({
-    where: {
-      status: "failed",
-      OR: [
-        {
-          invoice: {
-            status: { in: ["issued", "paid"] },
-            sentAt: null,
-            mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
-          },
-        },
-        {
-          receipt: {
-            voidedAt: null,
-            OR: [{ delivery: null }, { delivery: { sentAt: null } }],
-            mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
-          },
-        },
-      ],
-    },
-    select: {
-      id: true,
-      scheduledAt: true,
-      invoice: { select: { id: true, docType: true, number: true, title: true } },
-      receipt: { select: { id: true, number: true } },
-    },
-    orderBy: { scheduledAt: "desc" },
+export interface MailDeliveryStatus {
+  stopped: { id: string; purpose: string }[];
+  customerReady: boolean;
+  customerStopped: boolean;
+}
+
+export async function mailDeliveryActions(db: Db, role: UserRole, status: MailDeliveryStatus) {
+  if (role !== "owner" && role !== "accountant") return [];
+  if (!status.stopped.length && !status.customerReady) return [];
+  const held = await db.documentMailSchedule.findMany({
+    where: { status: "pending", heldAt: { not: null } },
+    orderBy: [{ heldAt: "asc" }, { id: "asc" }],
+    select: { invoiceId: true, receiptId: true },
   });
-  const seen = new Set<string>();
-  for (const failure of sendFailures) {
-    const document = failure.invoice ?? failure.receipt;
-    if (!document || seen.has(document.id)) continue;
-    const latest = await db.documentMailSchedule.findFirst({
-      where: failure.invoice ? { invoiceId: document.id } : { receiptId: document.id },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      select: { id: true },
+  const items: ActionItem[] = status.stopped.map((row) => ({
+    key: "mail-stopped:" + row.id,
+    category: "record",
+    kind: "problem",
+    date: null,
+    title: "送信メールが止まっています",
+    status: "停止中",
+    tone: "danger",
+    detail: [
+      row.purpose === "customer" ? "取引先へ送るメール" : "社内への知らせ",
+      role === "accountant" ? "管理者に連絡してください" : "",
+      status.customerStopped && row.purpose === "customer" && held.length
+        ? `送付予約 ${held.length} 件が待っています`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("　"),
+    label: role === "owner" ? "設定を開く" : "",
+    ...(role === "owner" && { href: "/settings/mail" }),
+  }));
+  if (
+    status.customerReady &&
+    held.length &&
+    availableCompanyFeatures().some((feature) => feature.key === "invoicing")
+  ) {
+    const company = await db.company.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { invoicingEnabled: true },
     });
-    if (latest?.id !== failure.id) continue;
-    seen.add(document.id);
-    items.push({
-      key: `document-send:${failure.id}`,
-      category: "sales",
-      kind: "problem",
-      salesDocumentType: failure.invoice?.docType ?? "receipt",
-      date: todayInJapan(failure.scheduledAt),
-      title: failure.invoice?.title || document.number,
-      status: "予約した送付に失敗",
-      tone: "warn",
-      label: "送付結果を確認",
-      href: failure.invoice ? `/invoices/${document.id}` : `/sales/receipts/${document.id}`,
-    });
-  }
-  const unsentReceipts = await db.receipt.findMany({
-    where: {
-      voidedAt: null,
-      OR: [{ delivery: null }, { delivery: { sentAt: null } }],
-      mailSchedules: { none: { status: { in: ["pending", "processing", "sent"] } } },
-    },
-    select: {
-      id: true,
-      issueDate: true,
-      amount: true,
-      number: true,
-      delivery: { select: { status: true, attemptedAt: true } },
-    },
-  });
-  for (const receipt of unsentReceipts) {
-    const needsResultCheck = canResolveReceiptMail(receipt.delivery);
-    if (seen.has(receipt.id) || (receipt.delivery?.status === "processing" && !needsResultCheck))
-      continue;
-    items.push({
-      key: `receipt:${receipt.id}`,
-      kind: "invoice",
-      salesDocumentType: "receipt",
-      category: "sales",
-      date: fromDbDate(receipt.issueDate),
-      title: receipt.number,
-      amount: receipt.amount,
-      status: needsResultCheck ? "結果確認中" : "送付待ち",
-      label: needsResultCheck ? "送付結果を確認" : "送付を確認",
-      href: `/sales/receipts/${receipt.id}`,
-    });
+    if (!company?.invoicingEnabled) return items;
+    for (const type of ["invoice", "receipt"] as const) {
+      const ids = held
+        .flatMap((row) => {
+          const id = type === "receipt" ? row.receiptId : row.invoiceId;
+          return id ? [id] : [];
+        })
+        .slice(0, SALE_SEND_LIMIT);
+      if (!ids.length) continue;
+      const query = new URLSearchParams();
+      if (type === "receipt") query.set("type", "receipt");
+      for (const id of ids) query.append("id", id);
+      query.set("schedule", "1");
+      items.push({
+        key: "mail-held:" + type,
+        category: "sales",
+        kind: "problem",
+        date: null,
+        title: `止まっていた間の送付予約 ${ids.length} 件`,
+        status: "内容を確認",
+        label: "送付内容を確認",
+        href: "/sales/send?" + query.toString(),
+        ...(type === "receipt" && { salesDocumentType: "receipt", detail: "領収書" }),
+      });
+    }
   }
   return items;
 }

@@ -17,7 +17,7 @@ function sendMessage(issued: string, outcome: InvoiceMailOutcome): string {
     case "already_sent":
       return `${issued}を発行し、送付しました`;
     case "logged":
-      return `${issued}を発行しました。開発用のためメールはログに出力しました`;
+      return `${issued}を発行しました。メールは送っていません。設定の「送信メール」を確認してください`;
     case "retryable":
       return `${issued}を発行しました。メールを送付できませんでした。${outcome.message}`;
     case "processing":
@@ -89,7 +89,7 @@ export function InvoiceIssueReview({
       const outcome = result.data.mailOutcome;
       if (outcome) {
         toast(sendMessage(number, outcome), {
-          tone: ["sent", "already_sent", "logged"].includes(outcome.status) ? "default" : "error",
+          tone: ["sent", "already_sent"].includes(outcome.status) ? "default" : "error",
         });
       } else {
         toast(`${number}を発行しました`);

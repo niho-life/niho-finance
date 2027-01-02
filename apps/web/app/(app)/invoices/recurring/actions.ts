@@ -34,7 +34,7 @@ async function automationOptions(values: unknown) {
   const { confirmedEmail } = z.object({ confirmedEmail: z.string().optional() }).parse(values);
   return {
     ...(await by()),
-    senderReady: invoiceSenderReady(),
+    senderReady: await invoiceSenderReady(),
     confirmedEmail: confirmedEmail ?? "",
   };
 }

@@ -28,6 +28,11 @@ import { SendReview, type SaleMailReviewRow } from "./review";
 
 export const metadata: Metadata = { title: "書類の送付内容を確認" };
 
+function reviewTime(scheduledAt: Date) {
+  if (scheduledAt.getTime() <= Date.now()) return "";
+  return new Date(scheduledAt.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16);
+}
+
 export default async function SendReviewPage({ searchParams }: PageProps<"/sales/send">) {
   await authorize("accountant");
   const params = await searchParams;
@@ -64,7 +69,7 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
     if (!row || row.status !== "pending") return undefined;
     return {
       id: row.id,
-      at: new Date(row.scheduledAt.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16),
+      at: reviewTime(row.scheduledAt),
     };
   }
   function scheduledMail(id: string) {

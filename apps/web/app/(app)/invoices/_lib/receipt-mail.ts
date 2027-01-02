@@ -10,6 +10,7 @@ import { sendCustomerMail } from "./customer-mail";
 import { receiptPdfFileNames } from "@/lib/pdf/receipt";
 import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
 import { receiptPdfBytes } from "./issued-receipt-pdf";
+import type { MailSource } from "@/lib/mail/source";
 import type { InvoiceMailOutcome } from "./mail";
 
 export async function deliverReceiptMail(
@@ -17,6 +18,7 @@ export async function deliverReceiptMail(
   id: string,
   review: {
     key: string;
+    source?: MailSource;
     pdfDocumentId: string | null;
     attachmentIds?: string[];
     schedule?: ScheduledDelivery;
@@ -82,15 +84,20 @@ export async function deliverReceiptMail(
       },
       actor,
       review.key,
+      review.source,
     );
     if (!sent.ok) {
       if (sent.deliveryFailure === "before_smtp" || sent.deliveryFailure === "smtp_rejected") {
         return finish("failed", {
           status: "retryable",
-          message: "宛先とメール設定を確認してください",
+          senderRetry: sent.category === "auth" || sent.category === "stopped",
+          message: sent.category ? sent.error : "宛先とメール設定を確認してください",
         });
       }
-      return finish("uncertain", { status: "uncertain" });
+      return finish("uncertain", {
+        status: "uncertain",
+        ...(sent.category && { message: sent.error }),
+      });
     }
     if (sent.transport === "log") return finish("failed", { status: "logged" });
     const confirmed = await finishReceiptMail(

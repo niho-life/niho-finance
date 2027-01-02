@@ -15,6 +15,7 @@ import {
 } from "@niho-finance/db";
 import { CARD_URL_TOKEN, INVOICE_PAGE_URL_TOKEN } from "@niho-finance/ledger";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
+import type { MailSource } from "@/lib/mail/source";
 import type { MailTransport } from "@/lib/mail";
 import { sendCustomerMail } from "./customer-mail";
 import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
@@ -28,11 +29,13 @@ export interface SentInvoiceMail {
 }
 
 export type InvoiceMailOutcome =
-  | { status: "sent" | "already_sent" | "processing" | "uncertain" | "unavailable" }
-  | { status: "retryable"; message: string; pageFailure?: true }
+  | { status: "sent" | "already_sent" | "processing" | "unavailable" }
+  | { status: "uncertain"; message?: string }
+  | { status: "retryable"; message: string; pageFailure?: true; senderRetry?: boolean }
   | { status: "logged" };
 
 export interface InvoiceMailReview {
+  source?: MailSource;
   key: string;
   pdfDocumentId: string | null;
   attachmentIds?: string[];
@@ -97,7 +100,9 @@ export async function deliverReviewedInvoiceMail(
     db,
     id,
     {
-      ...reviewed,
+      key: reviewed.key,
+      pdfDocumentId: reviewed.pdfDocumentId,
+      review: reviewed.review,
       attachmentIds: reviewed.schedule ? undefined : files.map(({ id }) => id),
       scheduleId: reviewed.schedule?.id,
     },
@@ -147,6 +152,8 @@ export async function deliverReviewedInvoiceMail(
         attachments,
       },
       options.actor,
+      undefined,
+      reviewed.source,
     );
     if (!result.ok) {
       const error = result.deliveryFailure;
@@ -155,14 +162,19 @@ export async function deliverReviewedInvoiceMail(
           { status: "failed", error },
           {
             status: "retryable",
-            message:
-              error === "before_smtp"
+            senderRetry: result.category === "auth" || result.category === "stopped",
+            message: result.category
+              ? result.error
+              : error === "before_smtp"
                 ? "SMTP の設定を確認してください"
                 : "メールサーバーが受け付けませんでした。宛先とメール設定を確認してください",
           },
         );
       }
-      return recordFailure({ status: "uncertain", error: "smtp_unknown" }, { status: "uncertain" });
+      return recordFailure(
+        { status: "uncertain", error: "smtp_unknown" },
+        { status: "uncertain", ...(result.category && { message: result.error }) },
+      );
     }
     if (result.transport === "log") {
       return recordFailure({ status: "failed", error: "test_transport" }, { status: "logged" });
@@ -215,7 +227,9 @@ export async function sendInvoiceMail(
         "この書類を送付しています。画面を読み込み直して結果を確認してください",
       );
     case "uncertain":
-      throw new SettingsError("結果確認中です。画面を読み込み直して送付の状態を確認してください");
+      throw new SettingsError(
+        result.message ?? "結果確認中です。画面を読み込み直して送付の状態を確認してください",
+      );
     case "unavailable":
       throw new SettingsError("書類の状態が変わりました。画面を読み込み直してください");
   }

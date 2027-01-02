@@ -3,6 +3,7 @@ import { loadActions } from "./actions";
 import { currentUser } from "./authz";
 import { readBackupStatus } from "./backup/status";
 
+vi.mock("./mail/source", () => ({ mailSources: () => ({ status: {} }) }));
 vi.mock("./authz", () => ({ currentUser: vi.fn(), payrollVisibility: () => ({}) }));
 vi.mock("./backup/status", () => ({ readBackupStatus: vi.fn() }));
 vi.mock("./timestamp/config", () => ({ timestampConfig: () => null }));

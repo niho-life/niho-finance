@@ -8,6 +8,7 @@ import {
   finishInvoiceMail,
   finishScheduledDocumentMail,
   issueInvoice,
+  holdScheduledDocumentMail,
   newId,
   readDocumentMailSchedule,
   removeDocumentMailAttachment,
@@ -123,6 +124,41 @@ describe.skipIf(!hasTestDatabase)("document mail schedules", () => {
     expect(completed.status).toBe("sent");
     expect(completed.finishedAt).toBeInstanceOf(Date);
     expect(await claimScheduledDocumentMail(db, timestamp)).toBeNull();
+  });
+
+  it("holds due reservations until a new review and keeps a refused login pending", async () => {
+    const invoice = await issued();
+    const input = schedule(invoice.id);
+    await scheduleDocumentMail(db, [input], options);
+    expect(await holdScheduledDocumentMail(db, timestamp, options)).toBe(1);
+    expect(await holdScheduledDocumentMail(db, timestamp, options)).toBe(0);
+    expect(await claimScheduledDocumentMail(db, timestamp)).toBeNull();
+    const row = await db.documentMailSchedule.findFirstOrThrow({ where: input.target });
+    expect(row.heldAt).toEqual(timestamp);
+    expect(
+      await db.auditLog.count({ where: { entityId: invoice.id, action: "document.mail.hold" } }),
+    ).toBe(1);
+    const next = new Date(timestamp.getTime() + 1800000);
+    await scheduleDocumentMail(
+      db,
+      [{ ...input, timestamp: next, review: { ...input.review, scheduleId: row.id } }],
+      options,
+    );
+    const claimed = await claimScheduledDocumentMail(db, next);
+    expect(claimed).toMatchObject({ id: row.id, heldAt: null });
+    await finishScheduledDocumentMail(
+      db,
+      claimed!,
+      { sent: false, failure: "mail_sender" },
+      options,
+    );
+    expect(await claimScheduledDocumentMail(db, next, next)).toBeNull();
+    const retry = await claimScheduledDocumentMail(db, new Date(next.getTime() + 1));
+    expect(retry?.id).toBe(row.id);
+    await finishScheduledDocumentMail(db, retry!, { sent: false, failure: "retryable" }, options);
+    expect(
+      await db.documentMailSchedule.findUniqueOrThrow({ where: { id: row.id } }),
+    ).toMatchObject({ status: "failed" });
   });
 
   it("keeps cancellations out of the queue and makes interrupted sends fail without retrying", async () => {

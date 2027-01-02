@@ -34,6 +34,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/company/labor-insurance-action.ts": ["saveLaborInsuranceAction"],
   "(app)/settings/fiscal-years/carried-trades/actions.ts": "all",
   "(app)/settings/chat/actions.ts": "all",
+  "(app)/settings/mail/actions.ts": "all",
   "(app)/settings/features/actions.ts": "all",
   "(app)/settings/integrations/actions.ts": "all",
   "(app)/settings/integrations/[id]/webhook-actions.ts": "all",

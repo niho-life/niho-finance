@@ -21,7 +21,7 @@ import { displayDate } from "@niho-finance/ledger";
 import { prepareIssuedInvoice } from "@/app/(app)/invoices/_lib/evidence";
 import { deliverReviewedInvoiceMail } from "@/app/(app)/invoices/_lib/mail";
 import { buildInvoiceMailDraft } from "@/app/(app)/invoices/_lib/mail-draft";
-import { checkMail, sendMail, invoiceSenderReady } from "../mail";
+import { checkMail, sendMail, mailSource } from "../mail";
 import { JOB_ACTOR, type JobContext, type JobSummary } from "./run";
 
 /*
@@ -68,7 +68,9 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
     if (error) return error;
     if (!pdfDocumentId) return "発行した PDF を証憑に保存してください";
     if (!send) return null;
-    if (!invoiceSenderReady()) return "差出の設定を確認してください";
+    const source = await mailSource("customer", { db: prisma });
+    if (source.mode === "stopped") return "送信メールが止まっています";
+    if (source.mode !== "smtp") return "差出の設定を確認してください";
     const detail = await getInvoiceDetail(prisma, id, { today });
     if (!detail?.recipient.email || !detail.recipient.partnerIsActive)
       return "取引先と宛先を確認してください";
@@ -80,6 +82,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
       id,
       {
         key,
+        source,
         pdfDocumentId,
         review: { mode: "unsent" },
       },
@@ -88,6 +91,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
     );
     if (result.status === "sent" || result.status === "already_sent") return null;
     if (result.status === "retryable") return result.message;
+    if (result.status === "uncertain" && result.message) return result.message;
     return "メールの送付結果を確認してください";
   });
   if (automation.failed) await queueChatFailure(prisma, "invoices:" + today);
@@ -98,7 +102,7 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
   });
   const notices = selectCalendarNotices(await loadOpenCalendarItems(prisma), today);
   if (notices.length === 0) {
-    const check = await checkMail();
+    const check = await checkMail(undefined, prisma);
     if (!check.ok) throw new Error(check.error);
     return {
       automationFailed: automation.failed,
@@ -124,6 +128,8 @@ export async function calendarNotifyJob({ prisma, today }: JobContext): Promise<
     today,
     { actor: JOB_ACTOR },
   );
+  const check = await checkMail(undefined, prisma, true);
+  if (!check.ok) throw new Error(check.error);
   const count = (stage: CalendarNoticeStage) =>
     notices.filter((notice) => notice.stage === stage).length;
   return {

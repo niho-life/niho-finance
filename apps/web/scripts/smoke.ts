@@ -170,6 +170,7 @@ function shouldRefuse(role: Role, pattern: string) {
     return (
       pattern === "/settings/audit-log" ||
       pattern === "/settings/chat" ||
+      pattern === "/settings/mail" ||
       pattern.startsWith("/settings/integrations") ||
       pattern === "/settings/own" ||
       pattern === "/payables/transfers" ||

@@ -23,6 +23,7 @@ const state = vi.hoisted(
     sends: [string, string][];
     certificates: { documentId: string; sha256: string; result: Db.TimestampResult }[];
     imported: number;
+    senders: Awaited<ReturnType<typeof Db.mailSenderRows>>;
   } => ({
     trust: [],
     storage: null,
@@ -32,6 +33,7 @@ const state = vi.hoisted(
     sends: [],
     certificates: [],
     imported: 0,
+    senders: [],
   }),
 );
 
@@ -43,6 +45,7 @@ vi.mock("@/lib/timestamp/anchors", () => ({
 vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   getPrismaClient: () => ({}),
+  mailSenderRows: () => Promise.resolve(state.senders),
   getBranding: () => ({ name: "NIHO Office" }),
   listStagedFiles: () => Promise.resolve([]),
   listTimestampWaiting: () => Promise.resolve([...state.waiting]),
@@ -117,6 +120,7 @@ beforeEach(async () => {
     sends: [],
     certificates: [],
     imported: 0,
+    senders: [],
   });
 });
 afterEach(async () => {
@@ -230,6 +234,20 @@ describe("タイムスタンプの依頼", () => {
     expect(broken.sent).toHaveLength(1);
   });
 
+  it("keeps the photos waiting while the sender is stopped", async () => {
+    await waitingPhoto(1);
+    state.senders = [
+      { purpose: "customer", status: "active", stoppedAt: new Date(), stopReason: "auth" },
+    ] as typeof state.senders;
+    const { sent, send } = sender();
+    await expect(requestWaitingTimestamps(prisma, { config, actor, send })).resolves.toEqual({
+      sent: 0,
+      failed: 0,
+    });
+    expect(sent).toEqual([]);
+    expect(state.sends).toEqual([]);
+  });
+
   it("is off unless both the address and the day are set", async () => {
     expect(timestampConfig()).toBeNull();
     vi.stubEnv("NIHO_FINANCE_TIMESTAMP_ADDRESS", "Stamp@TSA.example.com");
@@ -244,7 +262,7 @@ describe("タイムスタンプの依頼", () => {
     expect(timestampConfig()).toEqual({ address: SERVICE, from: "2027-01-01", monthlyLimit: 5 });
     vi.stubEnv("NIHO_FINANCE_TIMESTAMP_MONTHLY_LIMIT", "15");
     expect(timestampConfig()?.monthlyLimit).toBe(15);
-    expect(appEnv().NIHO_FINANCE_MAIL).toBe("log");
+    expect(appEnv().NIHO_FINANCE_MAIL).toBeUndefined();
     await expect(
       evidenceStagingJob({ prisma, today: "2026-12-27", startedAt: new Date() }),
     ).resolves.toEqual({ skipped: true, timestampsSent: 1, timestampsFailed: 0 });

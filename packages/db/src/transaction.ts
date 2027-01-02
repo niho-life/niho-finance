@@ -45,6 +45,7 @@ const LOCK_KEYS = {
   segmentAllocation: 7_301_197,
   notifications: 7_301_010,
   chat: 7_301_240,
+  mailSender: 7_301_242,
   expenseReports: 7_301_011,
   initialLaborInsurance: 7_301_012,
   partners: 7_301_210,

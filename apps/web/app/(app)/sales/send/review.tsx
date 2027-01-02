@@ -42,11 +42,11 @@ function resultLabel(result: Result): string {
     case "processing":
       return "送付処理中";
     case "uncertain":
-      return "結果確認中。詳細で送付結果を確認してください";
+      return result.message ?? "結果確認中。詳細で送付結果を確認してください";
     case "unavailable":
       return "一覧を読み込み直して書類の状態を確認してください";
     case "logged":
-      return "開発設定のため、ログに記録しました";
+      return "メールは送っていません。設定の「送信メール」を確認してください";
     case "retryable":
       return result.message;
     case "invalid":

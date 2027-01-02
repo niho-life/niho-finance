@@ -30,6 +30,7 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "invoice.cancel_payment": "入金の取消",
   "invoice.void": "無効",
   "invoice.discard": "破棄",
+  "document.mail.hold": "送付予約（確認待ち）",
   "document.mail.schedule": "送付予約",
   "document.mail.reschedule": "送付予約の変更",
   "document.mail.cancel": "送付予約の取消",

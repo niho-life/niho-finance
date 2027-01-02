@@ -1,4 +1,5 @@
 import { collectActions, type ActionItem } from "../src/action-center";
+import type { MailDeliveryStatus } from "../src/features/delivery-actions";
 import type { Feature } from "../src/features/types";
 import { describe, expect, it, vi } from "vitest";
 import { payrollUnconfirmedActions } from "../src/payroll-edit-draft";
@@ -41,6 +42,37 @@ it("管理者にだけ36時間を過ぎた外の控えを知らせる", async ()
   } finally {
     now.mockRestore();
   }
+});
+
+it("送信メールの停止と確認待ちの予約を、期日のある物より先に出す", async () => {
+  const db = {
+    documentMailSchedule: { findMany: () => [{ invoiceId: "invoice", receiptId: null }] },
+    company: { findFirst: () => ({ invoicingEnabled: true }) },
+    chatSettings: { findFirst: () => null },
+  } as unknown as Db;
+  const due = { key: "due", date: "2027-01-02", dueDate: "2027-01-02" } as unknown as ActionItem;
+  const feature = {
+    key: "due",
+    // eslint-disable-next-line @typescript-eslint/require-await
+    async *actions() {
+      yield [due];
+    },
+  } as unknown as Feature;
+  const keys = async (mailStatus: MailDeliveryStatus) =>
+    (
+      await collectActions([feature], db, "2027-01-02", { commentRole: "accountant", mailStatus })
+    ).items.map((item) => item.key);
+  expect(
+    await keys({
+      stopped: [{ id: "sender", purpose: "customer" }],
+      customerReady: false,
+      customerStopped: true,
+    }),
+  ).toEqual(["mail-stopped:sender", "due"]);
+  expect(await keys({ stopped: [], customerReady: true, customerStopped: false })).toEqual([
+    "mail-held:invoice",
+    "due",
+  ]);
 });
 
 const line = { id: "a", date: "2026-12-10", amount: -3_300n, partner: "架空 Ａ商店" } as const;

@@ -1,3 +1,4 @@
+import type { MailFailure, MailPurpose } from "@niho-finance/db";
 import type { AppEnv } from "../env";
 
 export interface MailAttachment {
@@ -7,6 +8,7 @@ export interface MailAttachment {
 }
 
 export interface MailMessage {
+  purpose?: MailPurpose;
   /** Defaults to `NIHO_FINANCE_MAIL_TO`. */
   to?: string[];
   cc?: string[];
@@ -32,9 +34,16 @@ export type MailDeliveryFailure = "before_smtp" | "smtp_rejected" | "smtp_unknow
 
 export type MailResult =
   | { ok: true; transport: MailTransport; messageId: string | null }
-  | { ok: false; error: string; deliveryFailure?: MailDeliveryFailure };
+  | {
+      ok: false;
+      error: string;
+      category?: MailFailure | "stopped";
+      deliveryFailure?: MailDeliveryFailure;
+    };
 
-export type MailCheckResult = { ok: true; transport: MailTransport } | { ok: false; error: string };
+export type MailCheckResult =
+  | { ok: true; transport: MailTransport }
+  | { ok: false; error: string; category?: MailFailure | "stopped" };
 
 /** What sending reads from the environment (`appEnv()`); tests pass their own. */
 export type MailEnv = Pick<

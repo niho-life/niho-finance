@@ -1,6 +1,12 @@
 import type { SalesQueue } from "@niho-finance/db";
 import type { InvoiceStatusFilter } from "@niho-finance/db";
-import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-finance/ledger";
+import {
+  addDays,
+  dateParts,
+  lastDayOfMonth,
+  SALE_SEND_LIMIT,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 
 export const SALES_TYPES = [
   ["invoice", "請求書"],
@@ -55,7 +61,7 @@ export const SALES_PERIODS = [
   ["all", "すべての期間"],
 ] as const;
 
-export const SALE_SEND_LIMIT = 50;
+export { SALE_SEND_LIMIT };
 
 export const LEGACY_INVOICE_STATES = {
   active: "有効な書類",

@@ -1,7 +1,11 @@
 import { DEFAULT_BRAND_NAME, getBranding, getPrismaClient } from "@niho-finance/db";
+import { recordMailAuth, type Db } from "@niho-finance/db";
+import { mailSource, mailSources, stoppedMail, type MailSource } from "./source";
+import { classifyMailFailure, mailFailureText } from "./failure";
+export { mailSource, invoiceSenderReady, stoppedMail } from "./source";
 import { appEnv } from "../env";
 import { logEvent } from "../log";
-import { sendSmtp, verifySmtp, type SmtpSettings } from "./smtp";
+import { sendSmtp, verifySmtp } from "./smtp";
 import type {
   MailCheckResult,
   MailDeliveryFailure,
@@ -45,61 +49,80 @@ function smtpFailure(error: unknown): MailDeliveryFailure {
   return "smtp_unknown";
 }
 
-type SmtpConfig = { ok: true; from: string; settings: SmtpSettings } | { ok: false; error: string };
-
-/** Whether a mail can be sent from here: 定期請求 may choose 発行・送付 (18 §14.4). */
-export function invoiceSenderReady(): boolean {
-  const env = appEnv();
-  return env.NIHO_FINANCE_MAIL === "smtp" && smtpConfig(env).ok;
+export async function mailRecipients(env: MailEnv, db?: Db) {
+  if (env.NIHO_FINANCE_MAIL_TO?.length) return env.NIHO_FINANCE_MAIL_TO;
+  const owners = await (db ?? getPrismaClient()).user.findMany({
+    where: { role: "owner", isActive: true },
+    select: { email: true },
+  });
+  return owners.map((owner) => owner.email);
 }
 
-/** The SMTP settings, or which of them are missing (names only, never values). */
-function smtpConfig(env: MailEnv): SmtpConfig {
-  const from = env.NIHO_FINANCE_MAIL_FROM;
-  const user = env.NIHO_FINANCE_SMTP_USER;
-  const password = env.NIHO_FINANCE_SMTP_PASSWORD;
-  if (!from || !user || !password) {
-    const missing = [
-      from ? null : "NIHO_FINANCE_MAIL_FROM",
-      user ? null : "NIHO_FINANCE_SMTP_USER",
-      password ? null : "NIHO_FINANCE_SMTP_PASSWORD",
-    ].filter((name) => name !== null);
-    return { ok: false, error: `SMTP の設定が足りません（${missing.join("、")}）` };
+async function countAuth(source: MailSource, success: boolean) {
+  if (source.mode === "smtp" && source.row?.status === "active" && source.db) {
+    await recordMailAuth(source.db, source.row.id, success).catch(() =>
+      logEvent("ERROR", "mail.auth_record_failed", { count: 1 }),
+    );
   }
-  return {
-    ok: true,
-    from,
-    settings: {
-      host: env.NIHO_FINANCE_SMTP_HOST,
-      port: env.NIHO_FINANCE_SMTP_PORT,
-      user,
-      password,
-    },
-  };
 }
 
-/**
- * Sends a plain-text mail (deadline notices, invoices) through `NIHO_FINANCE_MAIL`: `log` only
- * logs it (`mail.logged`), `smtp` sends it. Never throws: a failure comes back as `{ ok: false }`
- * with what is wrong (setting names, never their values). `settings` defaults to `appEnv()`.
- */
-export async function sendMail(message: MailMessage, settings?: MailEnv): Promise<MailResult> {
-  const failure = (error: string, deliveryFailure: MailDeliveryFailure): MailResult =>
-    message.trackDelivery ? { ok: false, error, deliveryFailure } : { ok: false, error };
-  let smtpStarted = false;
+async function failureResult(
+  source: MailSource,
+  error: unknown,
+  track = false,
+): Promise<MailResult> {
+  if (source.mode === "smtp" && source.row) {
+    const category = classifyMailFailure(error);
+    if (category === "auth") await countAuth(source, false);
+    const deliveryFailure = category === "blocked" ? "before_smtp" : smtpFailure(error);
+    return {
+      ok: false,
+      category,
+      error: mailFailureText(category, source.row.kind),
+      ...(track && { deliveryFailure }),
+    };
+  }
+  if (track)
+    return {
+      ok: false,
+      error: "メールの送付結果を確認してください",
+      deliveryFailure: smtpFailure(error),
+    };
+  const message = errorMessage(error);
+  const password = source.mode === "smtp" ? source.settings.password : "";
+  const unsafe =
+    password &&
+    (message.includes(password) ||
+      message.includes(Buffer.from(password).toString("base64")) ||
+      (error && typeof error === "object" && "response" in error));
+  return { ok: false, error: unsafe ? "メールの送付結果を確認してください" : message };
+}
+
+const noRecipients = "メールの宛先がありません（NIHO_FINANCE_MAIL_TO）";
+
+export async function sendMail(
+  message: MailMessage,
+  settings?: MailEnv,
+  resolved?: MailSource,
+): Promise<MailResult> {
+  const failure = (error: string) => ({
+    ok: false as const,
+    error,
+    ...(message.trackDelivery && { deliveryFailure: "before_smtp" as const }),
+  });
+
   try {
     const env = settings ?? appEnv();
-    const to = message.to ?? env.NIHO_FINANCE_MAIL_TO;
-    if (to.length === 0) {
-      return failure("メールの宛先がありません（NIHO_FINANCE_MAIL_TO）", "before_smtp");
-    }
+    const source = resolved ?? (await mailSource(message.purpose, { env }));
+    if (source.mode === "stopped") return { ...failure(stoppedMail), category: "stopped" };
+    const to = message.to ?? (await mailRecipients(env));
+    if (!to.length) return failure(noRecipients);
     const subject =
       message.prefixSubject === false
         ? message.subject
         : `[${(await getBranding(getPrismaClient())).name}] ${message.subject}`;
     const attachments = message.attachments ?? [];
-
-    if (env.NIHO_FINANCE_MAIL === "log") {
+    if (source.mode === "log") {
       logEvent("INFO", "mail.logged", {
         recipients: to.length,
         copies: message.cc?.length ?? 0,
@@ -108,12 +131,9 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
       });
       return { ok: true, transport: "log", messageId: null };
     }
-
-    const config = smtpConfig(env);
-    if (!config.ok) return failure(config.error, "before_smtp");
-    smtpStarted = true;
-    const messageId = await sendSmtp(config.settings, {
-      from: config.from,
+    if (source.mode === "missing") return failure(source.error);
+    const sent = await sendSmtp(source.settings, {
+      from: source.from,
       ...(message.replyTo ? { replyTo: message.replyTo } : {}),
       ...(message.headers ? { headers: message.headers } : {}),
       to,
@@ -122,32 +142,53 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
       text: message.text,
       attachments,
       ...(message.trackDelivery ? { trackDelivery: true } : {}),
-    });
-    return { ok: true, transport: "smtp", messageId };
-  } catch (error) {
-    if (!message.trackDelivery) return { ok: false, error: errorMessage(error) };
-    const reason = smtpStarted ? smtpFailure(error) : "before_smtp";
-    return failure("メールの送付結果を確認してください", reason);
+    }).then(
+      (messageId) => ({ ok: true as const, transport: "smtp" as const, messageId }),
+      (error) => failureResult(source, error, message.trackDelivery),
+    );
+    if (!sent.ok) return sent;
+    await countAuth(source, true);
+    return sent;
+  } catch {
+    return failure("メールの送付結果を確認してください");
   }
 }
 
-/**
- * Checks that mail can go out without sending any: the recipients are set and, with `smtp`, the
- * server accepts the login. The daily calendar job runs it on days without a notice, so a revoked
- * app password fails the job (and alerts) before a deadline mail is due. Never throws.
- */
-export async function checkMail(settings?: MailEnv): Promise<MailCheckResult> {
+export async function checkMail(
+  settings?: MailEnv,
+  db?: Db,
+  customerOnly = false,
+): Promise<MailCheckResult> {
   try {
     const env = settings ?? appEnv();
-    if (env.NIHO_FINANCE_MAIL_TO.length === 0) {
-      return { ok: false, error: "メールの宛先がありません（NIHO_FINANCE_MAIL_TO）" };
+    if (!customerOnly && !(await mailRecipients(env, db)).length)
+      return { ok: false, error: noRecipients };
+    const { internal, customer } = await mailSources(db ?? getPrismaClient(), undefined, env);
+    let failure: MailCheckResult | undefined;
+    for (const source of customerOnly ? [customer] : [internal, customer]) {
+      if (
+        source === customer &&
+        (!("row" in source) ||
+          !source.row ||
+          ("row" in internal && internal.row?.id === source.row.id))
+      )
+        continue;
+      if (source.mode === "log") continue;
+      if (source.mode === "stopped")
+        failure ??= { ok: false, error: stoppedMail, category: "stopped" };
+      else if (source.mode === "missing") failure ??= { ok: false, error: source.error };
+      else {
+        try {
+          await verifySmtp(source.settings);
+          await countAuth(source, true);
+        } catch (error) {
+          const result = await failureResult(source, error);
+          if (!result.ok) failure ??= result;
+        }
+      }
     }
-    if (env.NIHO_FINANCE_MAIL === "log") return { ok: true, transport: "log" };
-    const config = smtpConfig(env);
-    if (!config.ok) return config;
-    await verifySmtp(config.settings);
-    return { ok: true, transport: "smtp" };
-  } catch (error) {
-    return { ok: false, error: errorMessage(error) };
+    return failure ?? { ok: true, transport: internal.mode === "log" ? "log" : "smtp" };
+  } catch {
+    return { ok: false, error: "メールの送付結果を確認してください" };
   }
 }
