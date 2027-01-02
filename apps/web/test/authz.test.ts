@@ -15,6 +15,19 @@ function user(
 }
 const unregistered: CurrentUser = { email: "someone@example.com", state: "unregistered" };
 
+describe("資料", () => {
+  it("閲覧と従業員は資料の個別権限の判定へ進み、給与明細だけの人は拒否する", () => {
+    for (const role of ["viewer", "employee"] as const) {
+      expect(proxyDecision(page("/library/one/file"), user(role))).toEqual({ kind: "next" });
+      expect(proxyDecision(action("/library"), user(role))).toEqual({ kind: "next" });
+    }
+    expect(
+      proxyDecision(page("/library"), { ...user("employee"), payrollOnly: true }),
+    ).toMatchObject({ kind: "forbidden_page" });
+    expect(proxyDecision(action("/library"), unregistered)).toMatchObject({ kind: "refuse" });
+  });
+});
+
 describe("顧客・案件", () => {
   it.each([
     ["owner", false, false, true],

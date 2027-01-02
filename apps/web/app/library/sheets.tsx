@@ -133,7 +133,10 @@ export function LibrarySheets({
     if (!sheet || pending) return;
     setError(null);
     const form = new FormData(event.currentTarget);
-    const text = (name: string) => String(form.get(name) ?? "").trim();
+    const text = (name: string) => {
+      const value = form.get(name);
+      return typeof value === "string" ? value.trim() : "";
+    };
     const name = text("name");
     switch (sheet.type) {
       case "folder":
@@ -159,10 +162,9 @@ export function LibrarySheets({
       }
       case "move": {
         const target = form.get("parentId");
-        if (target === null) return setError("移動先を選んでください");
+        if (typeof target !== "string") return setError("移動先を選んでください");
         return run(
-          (confirmed) =>
-            moveAction({ ids: ids.split(" "), parentId: String(target) || null, confirmed }),
+          (confirmed) => moveAction({ ids: ids.split(" "), parentId: target || null, confirmed }),
           "移動しました",
         );
       }
@@ -171,6 +173,8 @@ export function LibrarySheets({
           (confirmed) => accessAction({ ids: ids.split(" "), access, confirmed }),
           "閲覧権限を保存しました",
         );
+      case "trash":
+        return;
     }
   }
 
@@ -226,7 +230,7 @@ export function LibrarySheets({
       </Sheet>
       <ConfirmDialog
         open={widens !== null}
-        title={`${widens?.names.length ?? 0} 人が新しく見られるようになります`}
+        title={`${widens?.names.length ?? 0} 人が新しく閲覧できるようになります`}
         confirmLabel={type === "move" ? "移動する" : "保存する"}
         pending={pending}
         onConfirm={() => widens?.run()}

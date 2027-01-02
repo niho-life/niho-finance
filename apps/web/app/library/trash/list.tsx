@@ -108,7 +108,7 @@ export function TrashList({ rows, owner }: { rows: readonly TrashRow[]; owner: b
       </Table>
       <ConfirmDialog
         open={widens !== null}
-        title={`${widens?.names.length ?? 0} 人が新しく見られるようになります`}
+        title={`${widens?.names.length ?? 0} 人が新しく閲覧できるようになります`}
         confirmLabel="戻す"
         pending={pending}
         onConfirm={() => widens && restore(widens.row, true)}

@@ -13,14 +13,12 @@ export interface AccessSetting {
 export interface AccessOptions {
   own: AccessSetting | null;
   inherited: { folder: string | null; setting: AccessSetting };
+  /** Without the owners: they always edit everything. */
   people: readonly { id: string; name: string }[];
+  me: string;
 }
 
 const READ = { all: "全員", office: "管理者と経理", people: "選んだ人" } as const;
-
-function summary({ read, members }: AccessSetting) {
-  return read === "people" ? `選んだ ${members.length} 人` : READ[read];
-}
 
 /** The nearest setting wins, so the choice is one of: follow the folder, or replace it. */
 export function AccessFields({
@@ -35,16 +33,22 @@ export function AccessFields({
   const id = useId();
   const { folder, setting } = options.inherited;
   const choices = [
-    ["", "フォルダに合わせる", `${folder ? `${folder}: ` : ""}${summary(setting)}`],
+    ["", "フォルダに合わせる", `${folder ? `${folder}: ` : ""}${READ[setting.read]}`],
     ["all", READ.all, null],
     ["office", READ.office, null],
     ["people", READ.people, null],
   ] as const;
 
+  // Who sets it stays in, unless they take themselves out.
+  const own = options.people.some(({ id: userId }) => userId === options.me)
+    ? [{ userId: options.me, canEdit: true }]
+    : [];
+
   function choose(read: ReadScope | "") {
     if (!read) return onChange(null);
     const edit = read === "office" ? "office" : read === "people" ? "people" : "readers";
-    onChange({ read, edit, members: read === "people" ? (value?.members ?? []) : [] });
+    const members = value?.members.length ? value.members : own;
+    onChange({ read, edit, members: read === "people" ? members : [] });
   }
 
   function member(userId: string, level: "none" | "read" | "edit") {
@@ -81,9 +85,10 @@ export function AccessFields({
           <Select
             id={`${id}-edit`}
             value={value.edit}
-            onChange={(event) =>
-              onChange({ ...value, edit: event.currentTarget.value as EditScope, members: [] })
-            }
+            onChange={(event) => {
+              const edit = event.currentTarget.value as EditScope;
+              onChange({ ...value, edit, members: edit === "people" ? own : [] });
+            }}
           >
             <option value="readers">全員</option>
             <option value="office">管理者と経理</option>
@@ -93,6 +98,12 @@ export function AccessFields({
       ) : null}
       {value && (value.read === "people" || value.edit === "people") ? (
         <ul aria-label="選んだ人" className="divide-y divide-border border-y border-border">
+          <li className="flex min-h-11 items-center justify-between gap-3">
+            <Checkbox id={`${id}-owners`} label="管理者" checked disabled readOnly />
+            {value.read === "people" ? (
+              <span className="w-24 px-3 text-[14px] text-muted">編集</span>
+            ) : null}
+          </li>
           {options.people.map(({ id: userId, name }) => {
             const chosen = value.members.find((item) => item.userId === userId);
             return (
@@ -103,7 +114,14 @@ export function AccessFields({
                   className="min-h-11 min-w-0 flex-1"
                   checked={Boolean(chosen)}
                   onChange={(event) =>
-                    member(userId, event.currentTarget.checked ? "edit" : "none")
+                    member(
+                      userId,
+                      !event.currentTarget.checked
+                        ? "none"
+                        : value.read === "people"
+                          ? "read"
+                          : "edit",
+                    )
                   }
                 />
                 {chosen && value.read === "people" ? (
@@ -115,8 +133,8 @@ export function AccessFields({
                       member(userId, event.currentTarget.value as "read" | "edit")
                     }
                   >
-                    <option value="edit">編集</option>
                     <option value="read">閲覧</option>
+                    <option value="edit">編集</option>
                   </Select>
                 ) : null}
               </li>

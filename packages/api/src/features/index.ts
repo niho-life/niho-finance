@@ -7,6 +7,7 @@ import { dealProfit } from "./deal-profit";
 import { workflow } from "./workflow";
 import { calendar } from "./calendar";
 import { contracts } from "./contracts";
+import { library } from "./library";
 import { hours } from "./hours";
 export const features = [
   books,
@@ -18,5 +19,6 @@ export const features = [
   hours,
   workflow,
   contracts,
+  library,
   calendar,
 ] as const;

@@ -1,10 +1,11 @@
 import type { NavIconName } from "./icons";
 import { navigation } from "../../features/destinations";
-export type NavFeature = "invoicing" | "payroll" | "customers" | "contracts";
+export type NavFeature = "invoicing" | "payroll" | "customers" | "contracts" | "library";
 export type NavFeatures = Readonly<
-  Record<Exclude<NavFeature, "customers" | "contracts">, boolean> & {
+  Record<Exclude<NavFeature, "customers" | "contracts" | "library">, boolean> & {
     customers?: boolean;
     contracts?: boolean;
+    library?: boolean;
   } & {
     attendance: boolean;
     paidLeave?: boolean;
@@ -29,7 +30,8 @@ export interface NavItem {
   feature?: NavFeature;
 }
 
-export type NavGroupKey = "sales" | "customers" | "expenses" | "payroll" | "closing" | "contracts";
+export type NavGroupKey =
+  "sales" | "customers" | "expenses" | "payroll" | "closing" | "contracts" | "library";
 
 /** A row of その他 on phones: the section and what it holds, in one line. */
 export interface MoreItem {

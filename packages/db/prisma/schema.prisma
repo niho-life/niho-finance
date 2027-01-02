@@ -364,6 +364,7 @@ model Company {
   planningEnabled               Boolean            @default(true) @map("planning_enabled")
   workflowEnabled               Boolean            @default(false) @map("workflow_enabled")
   contractsEnabled              Boolean            @default(false) @map("contracts_enabled")
+  libraryEnabled                Boolean            @default(false) @map("library_enabled")
   calendarEnabled               Boolean            @default(false) @map("calendar_enabled")
   preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?            @map("preapproval_threshold")
@@ -787,6 +788,83 @@ model PartnerBankAccount {
   partner Partner @relation(fields: [partnerId], references: [id])
 
   @@map("partner_bank_account")
+}
+
+model LibraryItem {
+  id               String           @id
+  kind             String
+  parentId         String?          @map("parent_id")
+  name             String
+  note             String?
+  url              String?
+  currentVersionId String?          @map("current_version_id")
+  readScope        String?          @map("read_scope")
+  editScope        String?          @map("edit_scope")
+  searchText       String           @map("search_text")
+  revision         Int              @default(0)
+  createdById      String           @map("created_by_id")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedById      String           @map("updated_by_id")
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt        DateTime?        @map("deleted_at") @db.Timestamptz
+  deletedById      String?          @map("deleted_by_id")
+  trashRootId      String?          @map("trash_root_id")
+  trashSetting     Json?            @map("trash_setting")
+  purgedAt         DateTime?        @map("purged_at") @db.Timestamptz
+  purgedById       String?          @map("purged_by_id")
+  parent           LibraryItem?     @relation("LibraryParent", fields: [parentId], references: [id], onDelete: Restrict)
+  children         LibraryItem[]    @relation("LibraryParent")
+  creator          User             @relation("LibraryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updater          User             @relation("LibraryUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  deleter          User?            @relation("LibraryDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
+  purger           User?            @relation("LibraryPurger", fields: [purgedById], references: [id], onDelete: Restrict)
+  versions         LibraryVersion[]
+  members          LibraryMember[]
+
+  @@index([parentId, deletedAt])
+  @@index([trashRootId])
+  @@map("library_item")
+}
+
+model LibraryVersion {
+  id             String           @id
+  itemId         String           @map("item_id")
+  no             Int
+  storageKey     String           @map("storage_key")
+  sha256         String
+  mime           String
+  byteSize       Int              @map("byte_size")
+  originalName   String           @map("original_name")
+  createdById    String           @map("created_by_id")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  restoredFromId String?          @map("restored_from_id")
+  item           LibraryItem      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  creator        User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  restoredFrom   LibraryVersion?  @relation("LibraryRestoredFrom", fields: [restoredFromId], references: [id], onDelete: Restrict)
+  restored       LibraryVersion[] @relation("LibraryRestoredFrom")
+
+  @@unique([itemId, no])
+  @@index([storageKey])
+  @@map("library_version")
+}
+
+model LibraryMember {
+  itemId  String      @map("item_id")
+  userId  String      @map("user_id")
+  canEdit Boolean     @map("can_edit")
+  item    LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([itemId, userId])
+  @@map("library_member")
+}
+
+model LibraryPending {
+  storageKey String   @id @map("storage_key")
+  uploaderId String?  @map("uploader_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("library_pending")
 }
 
 model Contract {
@@ -2548,6 +2626,12 @@ model User {
 
   workflowRequests    WorkflowRequest[]
   workflowSteps       WorkflowStep[]
+  createdLibraryItems LibraryItem[]        @relation("LibraryCreator")
+  updatedLibraryItems LibraryItem[]        @relation("LibraryUpdater")
+  deletedLibraryItems LibraryItem[]        @relation("LibraryDeleter")
+  purgedLibraryItems  LibraryItem[]        @relation("LibraryPurger")
+  libraryVersions     LibraryVersion[]
+  libraryMemberships  LibraryMember[]
   assignedContracts   Contract[]           @relation("ContractAssignee")
   createdContracts    Contract[]           @relation("ContractCreator")
   deletedContracts    Contract[]           @relation("ContractDeleter")

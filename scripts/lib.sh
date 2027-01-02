@@ -23,7 +23,11 @@ load_deploy_env() {
   done
   # Optional (docs/ops/deploy.md §3.1). The runtime deletes files there, so it is never one of the
   # buckets that keep them.
+  LIBRARY_BUCKET="${LIBRARY_BUCKET:-}"
   EVIDENCE_STAGING_BUCKET="${EVIDENCE_STAGING_BUCKET:-}"
+  if [[ -n "$LIBRARY_BUCKET" && ( "$LIBRARY_BUCKET" == "$DOCUMENTS_BUCKET" || "$LIBRARY_BUCKET" == "$BACKUPS_BUCKET" || "$LIBRARY_BUCKET" == "$EVIDENCE_STAGING_BUCKET" ) ]]; then
+    die "LIBRARY_BUCKET must be a bucket of its own in $DEPLOY_ENV"
+  fi
   if [[ "$EVIDENCE_STAGING_BUCKET" == "$DOCUMENTS_BUCKET" || "$EVIDENCE_STAGING_BUCKET" == "$BACKUPS_BUCKET" ]]; then
     die "EVIDENCE_STAGING_BUCKET must be a bucket of its own in $DEPLOY_ENV"
   fi
@@ -91,6 +95,7 @@ service_env_vars() {
     "NIHO_FINANCE_BACKUP_BUCKET=$BACKUPS_BUCKET"
     "NIHO_FINANCE_AUTO_READ_BUDGET_CENTS=${NIHO_FINANCE_AUTO_READ_BUDGET_CENTS:-0}"
   )
+  [[ -z "$LIBRARY_BUCKET" ]] || vars+=("NIHO_FINANCE_LIBRARY_BUCKET=$LIBRARY_BUCKET")
   [[ -z "$EVIDENCE_STAGING_BUCKET" ]] \
     || vars+=("NIHO_FINANCE_EVIDENCE_STAGING_BUCKET=$EVIDENCE_STAGING_BUCKET")
   # タイムスタンプ (13-documents §4.3): off unless both the address and the day are set.

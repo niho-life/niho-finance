@@ -42,6 +42,9 @@ export function checkHosts() {
     allowed.add(host);
   }
   const unused = new Set(allowed);
+  // The SDK supplies the authority for signed PUT and GET URLs.
+  if (readFileSync(join(root, "packages/storage/src/gcs.ts"), "utf8").includes("getSignedUrl"))
+    unused.delete("storage.googleapis.com");
   const files = ts.sys.readDirectory(
     root,
     [".ts", ".tsx", ".js", ".mjs", ".cjs", ".css", ".html", ".svg"],

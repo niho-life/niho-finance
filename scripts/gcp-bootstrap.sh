@@ -19,7 +19,7 @@ load_deploy_env
 cd "$REPO_ROOT" || exit 1
 
 phase="${1:-all}"
-case "$phase" in resources|access|scheduler|staging|api|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|api|all]" ;; esac
+case "$phase" in resources|access|scheduler|staging|library|api|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|library|api|all]" ;; esac
 
 PROJECT_NUMBER="$(project_number)"
 CONNECTION="$(cloudsql_connection_name)"
@@ -190,6 +190,20 @@ scheduler() {
   ensure_scheduler_jobs
 }
 
+library() {
+  [[ -n "$LIBRARY_BUCKET" ]] || die "Set LIBRARY_BUCKET in $DEPLOY_ENV"
+  local name="$LIBRARY_BUCKET"
+  if ! gcp storage buckets describe "gs://$name" > /dev/null 2>&1; then
+    gcp storage buckets create "gs://$name" --location "$GCP_REGION" \
+      --uniform-bucket-level-access --public-access-prevention --soft-delete-duration 7d
+  fi
+  gcp storage buckets update "gs://$name" --no-versioning --clear-retention-period \
+    --soft-delete-duration 7d --update-labels "$COST_LABEL" > /dev/null
+  gcp storage buckets add-iam-policy-binding "gs://$name" \
+    --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/storage.objectUser > /dev/null
+  allow_uploads "$name" '"Content-Type", "x-goog-if-generation-match"'
+}
+
 staging() {
   [[ -n "$EVIDENCE_STAGING_BUCKET" ]] || die "EVIDENCE_STAGING_BUCKET is not set in $DEPLOY_ENV"
   log "staging bucket: permissions and CORS"
@@ -288,6 +302,7 @@ case "$phase" in
   access) access ;;
   scheduler) scheduler ;;
   staging) staging ;;
+  library) library ;;
   api) api ;;
   all) resources; access ;;
 esac

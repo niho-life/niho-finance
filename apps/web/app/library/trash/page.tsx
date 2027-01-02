@@ -15,7 +15,7 @@ const PAGE_SIZE = 50;
 export default async function LibraryTrashPage({ searchParams }: PageProps<"/library/trash">) {
   const query = await searchParams;
   const page = Math.max(1, Number.parseInt(String(query.page ?? ""), 10) || 1);
-  const user = await selfServiceIdentity();
+  const user = await selfServiceIdentity("library");
   const { rows, total } = await listLibraryTrash(await db(), user, page);
   return (
     <>

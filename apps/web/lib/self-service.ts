@@ -45,6 +45,7 @@ export const loadSelfServiceAccess = cache(
           select: { id: true },
         })) !== null);
     return {
+      library: features.library && !payrollOnly,
       contracts:
         features.contracts &&
         !payrollOnly &&

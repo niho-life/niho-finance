@@ -15,7 +15,11 @@ export default async function LibraryItemPage({
   params,
   searchParams,
 }: PageProps<"/library/[id]">) {
-  const [{ id }, query, user] = await Promise.all([params, searchParams, selfServiceIdentity()]);
+  const [{ id }, query, user] = await Promise.all([
+    params,
+    searchParams,
+    selfServiceIdentity("library"),
+  ]);
   const item = await getLibraryItem(await db(), user, id);
   if (!item) notFound();
   if (item.kind === "folder")
@@ -38,6 +42,7 @@ export default async function LibraryItemPage({
           url: item.url,
           revision: item.revision,
           canEdit: item.canEdit,
+          canCopy: item.canCopy,
           canSetAccess: item.canSetAccess,
           restricted: accessLabel(item.access),
         }}

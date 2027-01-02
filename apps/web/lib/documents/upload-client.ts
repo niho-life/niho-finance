@@ -5,8 +5,17 @@ import {
   type DocumentLinkKind,
   type DocumentSource,
 } from "@niho-finance/ledger";
+import {
+  errorOf,
+  postJson,
+  PUT_ERROR,
+  send,
+  sha256Hex,
+  UploadFailure,
+  type UploadState,
+  SERVER_ERROR,
+} from "./upload-transport";
 import type {
-  ApiErrorBody,
   CompleteRequest,
   CompleteResponse,
   PrepareRequest,
@@ -21,7 +30,7 @@ import type {
  */
 
 /** Where one file is: 計算中 / 送信中 / 登録中. */
-export type UploadState = "hashing" | "uploading" | "registering";
+export type { UploadState } from "./upload-transport";
 
 export type UploadResult =
   /** `saved`: stored now. `duplicate`: a document that is not voided already has the file. */
@@ -48,64 +57,7 @@ const FORMAT_ERROR =
   "この形式のファイルは保存できません。画像（JPEG・PNG・WebP・HEIC）・PDF・CSV を選んでください";
 const TOO_LARGE_ERROR = "ファイルは 20 MB までです。小さくしてから選び直してください";
 const EMPTY_ERROR = "空のファイルは保存できません。中身のあるファイルを選んでください";
-const NETWORK_ERROR = "送信できませんでした。通信を確かめてもう一度試してください";
-const READ_ERROR = "ファイルを読めませんでした。ファイルを選び直してください";
-const INSECURE_ERROR =
-  "この接続ではファイルを確かめられません。https のアドレス（または localhost）で開き直してください";
-const SERVER_ERROR =
-  "処理できませんでした。もう一度試してください。続くときは画面を読み込み直してください";
-const PUT_ERROR =
-  "ファイルを送信できませんでした。もう一度試してください。続くときは画面を読み込み直してください";
-
-class UploadFailure extends Error {}
-
-/** SHA-256 of the file as 64 lower-case hex digits (`crypto.subtle`: https or localhost only). */
-export async function sha256Hex(file: Blob): Promise<string> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) throw new UploadFailure(INSECURE_ERROR);
-  let bytes: ArrayBuffer;
-  try {
-    bytes = await file.arrayBuffer();
-  } catch {
-    throw new UploadFailure(READ_ERROR);
-  }
-  const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
-  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-/** The server's `{ error }`, or `fallback` when the body is not one (e.g. GCS's XML errors). */
-async function errorOf(response: Response, fallback: string): Promise<string> {
-  try {
-    const body = (await response.json()) as Partial<ApiErrorBody> | null;
-    if (body && typeof body.error === "string" && body.error !== "") return body.error;
-  } catch {
-    // Not JSON.
-  }
-  return fallback;
-}
-
-async function send(url: string, init: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, init);
-  } catch {
-    throw new UploadFailure(NETWORK_ERROR);
-  }
-}
-
-async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const response = await send(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    credentials: "same-origin",
-  });
-  if (!response.ok) throw new UploadFailure(await errorOf(response, SERVER_ERROR));
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new UploadFailure(SERVER_ERROR);
-  }
-}
+export { errorOf, postJson, PUT_ERROR, send, sha256Hex } from "./upload-transport";
 
 /** Why the file cannot be stored, before anything is sent; `null` when it can. */
 export function fileProblem(file: File): string | null {

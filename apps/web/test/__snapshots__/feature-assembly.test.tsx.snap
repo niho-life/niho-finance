@@ -46,6 +46,12 @@ exports[`本体の画面 > 帳簿あり 1`] = `
       "label": "契約書",
     },
     {
+      "feature": "library",
+      "href": "/library",
+      "key": "library",
+      "label": "資料",
+    },
+    {
       "feature": "payroll",
       "href": "/attendance",
       "key": "payroll",
@@ -175,6 +181,12 @@ exports[`本体の画面 > 帳簿なし 1`] = `
       "href": "/contracts",
       "key": "contracts",
       "label": "契約書",
+    },
+    {
+      "feature": "library",
+      "href": "/library",
+      "key": "library",
+      "label": "資料",
     },
     {
       "feature": "payroll",

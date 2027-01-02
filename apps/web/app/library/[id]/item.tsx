@@ -27,7 +27,12 @@ export function LibraryItem({
   version,
   versions,
 }: {
-  item: SheetTarget & { canEdit: boolean; canSetAccess: boolean; restricted: string | null };
+  item: SheetTarget & {
+    canEdit: boolean;
+    canCopy: boolean;
+    canSetAccess: boolean;
+    restricted: string | null;
+  };
   folderId: string | null;
   version: VersionView | null;
   versions: readonly {
@@ -127,7 +132,7 @@ export function LibraryItem({
                   </Button>
                 ) : null}
                 <Button onClick={() => setSheet({ type: "move", items: [item] })}>移動</Button>
-                <Button onClick={copy}>複製</Button>
+                {item.canCopy ? <Button onClick={copy}>複製</Button> : null}
                 <Button onClick={() => setSheet({ type: "trash", items: [item] })}>
                   ゴミ箱に入れる
                 </Button>

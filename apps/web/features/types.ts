@@ -98,6 +98,7 @@ export interface Feature {
     prefix: string;
     DealList: (props: { query: Record<string, string | undefined> }) => Promise<ReactNode>;
   };
+  libraryStorageReady?: () => boolean;
   routes?: readonly string[];
   actionCategories?: readonly ActionFilter[];
   companyBookSettings?: (

@@ -1,0 +1,438 @@
+import type { Db } from "./audit";
+import { enabledFeatures, featureColumns } from "./company-features";
+import { toDbDate, todayInJapan } from "./dates";
+import {
+  LIBRARY_FORMATS,
+  LIBRARY_PAGE_SIZE,
+  resolveAccess,
+  type AccessSetting,
+  type LibraryKind,
+  type LibraryUser,
+  type ReadScope,
+} from "./library-rules";
+import { Prisma, type LibraryItem } from "./prisma";
+import { runInTransaction, type Tx } from "./transaction";
+import { userDisplayName } from "./users";
+
+export type LibraryIdentity =
+  LibraryUser | { id: string; role: LibraryUser["role"]; payrollOnly?: boolean };
+export const LIBRARY_MISSING = "資料が見つかりません。画面を読み込み直してください";
+export const LIBRARY_DEFAULT: AccessSetting = { read: "all", edit: "readers", members: [] };
+
+export async function libraryPeople(db: Db) {
+  const people = await db.user.findMany({
+    where: {
+      isActive: true,
+      OR: [
+        { employee: null },
+        {
+          employee: {
+            isActive: true,
+            OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(todayInJapan()) } }],
+          },
+        },
+      ],
+    },
+    select: { id: true, name: true, email: true, role: true },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+  });
+  return people.map((person) => ({
+    id: person.id,
+    name: userDisplayName(person),
+    role: person.role,
+  }));
+}
+
+export type LibraryPerson = Awaited<ReturnType<typeof libraryPeople>>[number];
+
+export const libraryInclude = {
+  members: { select: { userId: true, canEdit: true } },
+  updater: { select: { name: true, email: true } },
+  deleter: { select: { name: true, email: true } },
+} satisfies Prisma.LibraryItemInclude;
+
+export type Item = Prisma.LibraryItemGetPayload<{ include: typeof libraryInclude }>;
+
+export function own(item: Item): AccessSetting | null {
+  return item.readScope
+    ? {
+        read: item.readScope as ReadScope,
+        edit: item.editScope as AccessSetting["edit"],
+        members: item.members,
+      }
+    : null;
+}
+
+export function ancestors(folders: Map<string, Item>, id: string | null) {
+  const path: Item[] = [];
+  while (id) {
+    const folder = folders.get(id);
+    if (!folder || path.includes(folder)) break;
+    path.push(folder);
+    id = folder.parentId;
+  }
+  return path;
+}
+
+export function inherited(folders: Map<string, Item>, parentId: string | null) {
+  for (const folder of ancestors(folders, parentId)) {
+    const setting = own(folder);
+    if (setting) return { folder, setting };
+  }
+  return { folder: null, setting: LIBRARY_DEFAULT };
+}
+
+export function effective(folders: Map<string, Item>, item: Item) {
+  return (
+    own(item) ??
+    (item.trashSetting as AccessSetting | null) ??
+    inherited(folders, item.parentId).setting
+  );
+}
+
+export async function libraryContext(tx: Tx, user: LibraryIdentity) {
+  if (
+    ("active" in user && (!user.active || user.payslipOnly)) ||
+    ("payrollOnly" in user && user.payrollOnly)
+  )
+    return null;
+  const company = await tx.company.findFirst({
+    select: featureColumns,
+    orderBy: { createdAt: "asc" },
+  });
+  if (!enabledFeatures(company).library) return null;
+  const people = await libraryPeople(tx);
+  const person = people.find((p) => p.id === user.id && p.role === user.role);
+  if (!person) return null;
+  const actor: LibraryUser = { id: person.id, role: person.role, active: true, payslipOnly: false };
+  const folders = new Map(
+    (
+      await tx.libraryItem.findMany({
+        where: { kind: "folder", deletedAt: null },
+        include: libraryInclude,
+      })
+    ).map((item) => [item.id, item]),
+  );
+  const level = (item: Item) => resolveAccess(effective(folders, item), actor);
+  const canAdd = (id: string | null) =>
+    id === null
+      ? resolveAccess(null, actor) === "edit"
+      : !!folders.get(id) && level(folders.get(id)!) === "edit";
+  const canSet = (item: Item) =>
+    level(item) === "edit" &&
+    (actor.role === "owner" || actor.role === "accountant" || item.createdById === actor.id);
+  return { tx, actor, people, folders, level, canAdd, canSet };
+}
+
+export type LibraryContext = NonNullable<Awaited<ReturnType<typeof libraryContext>>>;
+
+async function read<T>(db: Db, user: LibraryIdentity, fn: (ctx: LibraryContext) => Promise<T> | T) {
+  return runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(7301241::bigint)::text`;
+    const ctx = await libraryContext(tx, user);
+    return ctx ? fn(ctx) : null;
+  });
+}
+
+async function visible(ctx: LibraryContext, id: string) {
+  const item =
+    ctx.folders.get(id) ??
+    (await ctx.tx.libraryItem.findFirst({
+      where: { id, deletedAt: null },
+      include: libraryInclude,
+    }));
+  return item && ctx.level(item) !== "none" ? item : null;
+}
+
+export type LibraryRow = {
+  id: string;
+  kind: LibraryKind;
+  name: string;
+  note: string | null;
+  url: string | null;
+  mime: string | null;
+  byteSize: number | null;
+  updatedAt: Date;
+  updatedBy: string;
+  access: { inherited: boolean; read: ReadScope; people: number };
+  canEdit: boolean;
+  /** A copy goes into the same folder. */
+  canCopy: boolean;
+  canSetAccess: boolean;
+  revision: number;
+  path: { id: string; name: string }[];
+};
+
+function row(
+  ctx: LibraryContext,
+  item: Item,
+  version?: { mime: string; byteSize: number },
+): LibraryRow {
+  const setting = effective(ctx.folders, item);
+  const path = ancestors(ctx.folders, item.parentId)
+    .reverse()
+    .filter((f) => ctx.level(f) !== "none")
+    .map(({ id, name }) => ({ id, name }));
+  return {
+    id: item.id,
+    kind: item.kind as LibraryKind,
+    name: item.name,
+    note: item.note,
+    url: item.url,
+    mime: version?.mime ?? null,
+    byteSize: version?.byteSize ?? null,
+    updatedAt: item.updatedAt,
+    updatedBy: userDisplayName(item.updater),
+    access: {
+      inherited: !item.readScope,
+      read: setting.read,
+      people: ctx.people.filter(
+        (p) => resolveAccess(setting, { ...p, active: true, payslipOnly: false }) !== "none",
+      ).length,
+    },
+    canEdit: ctx.level(item) === "edit",
+    canCopy: item.kind !== "folder" && ctx.canAdd(item.parentId),
+    canSetAccess: ctx.canSet(item),
+    revision: item.revision,
+    path,
+  };
+}
+
+function scopeSql(actor: LibraryUser, trash: boolean) {
+  if (actor.role === "owner") return Prisma.sql`TRUE`;
+  const office = actor.role === "accountant";
+  const read = trash
+    ? Prisma.sql`coalesce(i.read_scope,i.trash_setting->>'read')`
+    : Prisma.sql`i.read_scope`;
+  const member = Prisma.sql`EXISTS (SELECT 1 FROM library_member m WHERE m.item_id=i.id AND m.user_id=${actor.id})`;
+  const visible = Prisma.sql`((${read}='all' AND ${actor.role !== "viewer"}) OR (${read}='office' AND ${office}) OR (${read}='people' AND (${member} OR i.trash_setting->'members' @> ${JSON.stringify([{ userId: actor.id }])}::jsonb)))`;
+  if (!trash) return visible;
+  const edit = Prisma.sql`coalesce(i.edit_scope,i.trash_setting->>'edit')`;
+  return Prisma.sql`${visible} AND (${edit}='readers' OR (${edit}='office' AND ${office}) OR (${edit}='people' AND (
+ EXISTS (SELECT 1 FROM library_member m WHERE m.item_id=i.id AND m.user_id=${actor.id} AND m.can_edit)
+ OR i.trash_setting->'members' @> ${JSON.stringify([{ userId: actor.id, canEdit: true }])}::jsonb)))`;
+}
+
+function visibleSql(ctx: LibraryContext) {
+  const { actor, folders, level } = ctx;
+  if (actor.role === "owner") return Prisma.sql`TRUE`;
+  const parents = [...folders.values()].filter((f) => level(f) !== "none").map((f) => f.id);
+  const inheritedParents = parents.length
+    ? Prisma.sql`i.parent_id IN (${Prisma.join(parents)})`
+    : Prisma.sql`FALSE`;
+  return Prisma.sql`(
+ (i.read_scope IS NULL AND (${inheritedParents} OR (i.parent_id IS NULL AND ${actor.role !== "viewer"})))
+ OR ${scopeSql(actor, false)})`;
+}
+
+function location(ctx: LibraryContext, folderId: string | null, search: boolean, within: boolean) {
+  const folders = [...ctx.folders.values()];
+  if (search) {
+    if (!within || !folderId) return Prisma.sql`TRUE`;
+    const ids = folders
+      .filter((f) => ancestors(ctx.folders, f.id).some((a) => a.id === folderId))
+      .map((f) => f.id);
+    return Prisma.sql`i.parent_id IN (${Prisma.join(ids)})`;
+  }
+  if (folderId) return Prisma.sql`i.parent_id=${folderId}`;
+  const hidden = folders.filter((f) => ctx.level(f) === "none").map((f) => f.id);
+  return hidden.length
+    ? Prisma.sql`(i.parent_id IS NULL OR i.parent_id IN (${Prisma.join(hidden)}))`
+    : Prisma.sql`i.parent_id IS NULL`;
+}
+
+async function versions(tx: Tx, items: LibraryItem[]) {
+  const versions = await tx.libraryVersion.findMany({
+    where: { id: { in: items.flatMap((i) => (i.currentVersionId ? [i.currentVersionId] : [])) } },
+    select: { id: true, itemId: true, mime: true, byteSize: true },
+  });
+  return new Map(versions.map((v) => [v.itemId, v]));
+}
+
+export async function listLibrary(
+  db: Db,
+  user: LibraryIdentity,
+  {
+    folderId,
+    sort,
+    q,
+    within,
+    page,
+  }: {
+    folderId: string | null;
+    sort: "name" | "updated";
+    q?: string;
+    within?: boolean;
+    page: number;
+  },
+) {
+  return read(db, user, async (ctx) => {
+    const folder = folderId ? ctx.folders.get(folderId) : null;
+    if (folderId && (!folder || ctx.level(folder) === "none")) return null;
+    const query = q?.trim();
+    const search = query
+      ? Prisma.sql`lower(normalize(i.search_text,NFKC)) LIKE lower(normalize(${"%" + query.replace(/[\\%_]/gu, (c) => "\\" + c) + "%"},NFKC))`
+      : Prisma.sql`TRUE`;
+    const where = Prisma.sql`FROM library_item i WHERE i.deleted_at IS NULL AND ${visibleSql(ctx)} AND ${location(ctx, folderId, !!query, !!within)} AND ${search}`;
+    const order =
+      sort === "updated"
+        ? Prisma.sql`i.updated_at DESC`
+        : Prisma.sql`lower(normalize(i.name,NFKC))`;
+    const [count] = await ctx.tx.$queryRaw<
+      { total: number }[]
+    >`SELECT count(*)::int AS total ${where}`;
+    const total = count?.total ?? 0;
+    const offset = Math.min(total, Math.max(0, page - 1) * LIBRARY_PAGE_SIZE);
+    const ids = await ctx.tx.$queryRaw<
+      { id: string }[]
+    >`SELECT i.id ${where} ORDER BY (i.kind='folder') DESC,${order},i.id LIMIT ${LIBRARY_PAGE_SIZE} OFFSET ${offset}`;
+    const items = await ctx.tx.libraryItem.findMany({
+      where: { id: { in: ids.map((i) => i.id) } },
+      include: libraryInclude,
+    });
+    const files = await versions(ctx.tx, items);
+    const byId = new Map(items.map((item) => [item.id, row(ctx, item, files.get(item.id))]));
+    return {
+      folder: folder ? row(ctx, folder) : null,
+      rows: ids.map(({ id }) => byId.get(id)!),
+      total,
+      canAdd: ctx.canAdd(folderId),
+    };
+  });
+}
+
+function view(mime: string) {
+  return LIBRARY_FORMATS.find((f) => f.mime === mime)?.view ?? null;
+}
+
+export async function getLibraryItem(db: Db, user: LibraryIdentity, id: string) {
+  return read(db, user, async (ctx) => {
+    const item = await visible(ctx, id);
+    if (!item) return null;
+    const history = await ctx.tx.libraryVersion.findMany({
+      where: { itemId: id },
+      orderBy: { no: "desc" },
+      include: {
+        creator: { select: { name: true, email: true } },
+        restoredFrom: { select: { no: true } },
+      },
+    });
+    return {
+      ...row(
+        ctx,
+        item,
+        history.find((v) => v.id === item.currentVersionId),
+      ),
+      versions: history.map((v) => ({
+        id: v.id,
+        no: v.no,
+        current: v.id === item.currentVersionId,
+        mime: v.mime,
+        byteSize: v.byteSize,
+        view: view(v.mime),
+        createdAt: v.createdAt,
+        createdBy: userDisplayName(v.creator),
+        restoredFromNo: v.restoredFrom?.no ?? null,
+      })),
+    };
+  });
+}
+
+export type LibraryDetail = NonNullable<Awaited<ReturnType<typeof getLibraryItem>>>;
+
+export async function libraryFile(
+  db: Db,
+  user: LibraryIdentity,
+  itemId: string,
+  versionId?: string,
+) {
+  return read(db, user, async (ctx) => {
+    const item = await visible(ctx, itemId);
+    if (!item?.currentVersionId) return null;
+    const file = await ctx.tx.libraryVersion.findFirst({
+      where: { itemId, id: versionId ?? item.currentVersionId },
+    });
+    if (!file) return null;
+    return {
+      storageKey: file.storageKey,
+      mime: file.mime,
+      name: file.originalName,
+      inline: view(file.mime) !== null,
+    };
+  });
+}
+
+export async function libraryFolders(db: Db, user: LibraryIdentity) {
+  return (
+    (await read(db, user, (ctx) =>
+      [...ctx.folders.values()]
+        .filter((f) => ctx.level(f) === "edit")
+        .map((f) => {
+          const path = ancestors(ctx.folders, f.parentId).filter((a) => ctx.level(a) === "edit");
+          return { id: f.id, name: f.name, depth: path.length + 1, parentId: path[0]?.id ?? null };
+        }),
+    )) ?? []
+  );
+}
+
+export async function libraryAccessOf(db: Db, user: LibraryIdentity, ids: string[]) {
+  return read(db, user, async (ctx) => {
+    const items = await ctx.tx.libraryItem.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      include: libraryInclude,
+    });
+    if (!items.length || items.length !== ids.length || !items.every(ctx.canSet)) return null;
+    const first = items[0]!;
+    const parent = inherited(ctx.folders, first.parentId);
+    return {
+      own: items.length === 1 ? own(first) : null,
+      inherited: {
+        folder: parent.folder && ctx.level(parent.folder) !== "none" ? parent.folder.name : null,
+        setting: parent.setting,
+      },
+      // An owner always edits everything, so there is nothing to choose.
+      people: ctx.people.filter(({ role }) => role !== "owner"),
+      me: ctx.actor.id,
+    };
+  });
+}
+
+export async function listLibraryTrash(db: Db, user: LibraryIdentity, page: number) {
+  return (
+    (await read(db, user, async (ctx) => {
+      const where = Prisma.sql`FROM library_item i WHERE i.deleted_at IS NOT NULL AND i.purged_at IS NULL AND ${scopeSql(ctx.actor, true)}`;
+      const [count] = await ctx.tx.$queryRaw<
+        { total: number }[]
+      >`SELECT count(*)::int AS total ${where} AND i.trash_root_id=i.id`;
+      const total = count?.total ?? 0;
+      const offset = Math.min(total, Math.max(0, page - 1) * LIBRARY_PAGE_SIZE);
+      const roots = await ctx.tx.$queryRaw<
+        { id: string }[]
+      >`SELECT i.id ${where} AND i.trash_root_id=i.id ORDER BY i.deleted_at DESC,i.id LIMIT ${LIBRARY_PAGE_SIZE} OFFSET ${offset}`;
+      const ids = roots.map((i) => i.id);
+      const selected = await ctx.tx.libraryItem.findMany({
+        where: { id: { in: ids } },
+        include: libraryInclude,
+        orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
+      });
+      const inside = ids.length
+        ? await ctx.tx.$queryRaw<
+            { id: string; count: number }[]
+          >`SELECT i.trash_root_id AS id,count(*)::int AS count ${where} AND i.trash_root_id IN (${Prisma.join(ids)}) AND i.id<>i.trash_root_id GROUP BY i.trash_root_id`
+        : [];
+      const files = await versions(ctx.tx, selected);
+      return {
+        total,
+        rows: selected.map((i) => ({
+          id: i.id,
+          kind: i.kind as LibraryKind,
+          name: i.name,
+          mime: files.get(i.id)?.mime ?? null,
+          inside: inside.find((a) => a.id === i.id)?.count ?? 0,
+          deletedAt: i.deletedAt!,
+          deletedBy: userDisplayName(i.deleter!),
+        })),
+      };
+    })) ?? { rows: [], total: 0 }
+  );
+}

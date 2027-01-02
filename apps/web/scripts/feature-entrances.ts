@@ -110,6 +110,7 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
     settings: "/settings/request-forms",
     retained: { "/me/requests": ["/me/requests", "/me/expenses"] },
   },
+  library: { nav: "/library", more: ["/library"], personal: "/library" },
   calendar: {},
   preapproval: { settings: "/settings/requests", personalActions: ["/me/preapprovals/new"] },
   paidLeave: {

@@ -67,6 +67,7 @@ describe("navigation", () => {
       "顧客・案件",
       "経費・支払",
       "契約書",
+      "資料",
       "給与",
       "帳簿",
       "月次・決算",
@@ -291,6 +292,7 @@ describe("使う機能 (10 §4.9)", () => {
           attendance: false,
           customers: true,
           contracts: true,
+          library: true,
         }),
       );
     expect(nav(true, true)).toEqual(labels(NAV_ITEMS));

@@ -15,6 +15,8 @@ export interface LibraryRowView {
   /** 「管理者と経理」「5 人」; `null` when everyone sees it. */
   restricted: string | null;
   canEdit: boolean;
+  canCopy: boolean;
+  canSetAccess: boolean;
   revision: number;
   /** The visible folders above it, for a search result. */
   place: string;

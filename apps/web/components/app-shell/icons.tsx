@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 export type NavIconName =
   | "contracts"
+  | "library"
   | "customers"
   | "home"
   | "statements"
@@ -41,6 +42,7 @@ const PATHS: Record<
       <path d="M14 3v5h5" />
     </>
   ),
+  library: <path d="M3 5h7l2 3h9v12H3zM3 11h18" />,
   contracts: (
     <>
       <path d="M7 3h7l5 5v13H7z" />

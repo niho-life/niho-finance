@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SelectionBar } from "@/components/ui/selection-bar";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
-import type { UploadState } from "@/lib/documents/upload-client";
+import type { UploadState } from "@/lib/documents/upload-transport";
 import { uploadLibraryFile } from "@/lib/library/upload-client";
 import { copyAction } from "./actions";
 import { LibrarySheets, parentUrl, type LibrarySheet, type SheetTarget } from "./sheets";
@@ -285,10 +285,12 @@ export function LibraryBrowser({
           <Button size="sm" onClick={() => setSheet({ type: "move", items: chosen })}>
             移動
           </Button>
-          <Button size="sm" onClick={() => setSheet({ type: "access", items: chosen })}>
-            閲覧権限
-          </Button>
-          {one && one.kind !== "folder" ? (
+          {chosen.every((row) => row.canSetAccess) ? (
+            <Button size="sm" onClick={() => setSheet({ type: "access", items: chosen })}>
+              閲覧権限
+            </Button>
+          ) : null}
+          {one?.canCopy ? (
             <Button size="sm" onClick={() => void copy()}>
               複製
             </Button>

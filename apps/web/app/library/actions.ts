@@ -1,0 +1,192 @@
+"use server";
+
+import {
+  createLibraryFolder,
+  createLibraryLink,
+  renameLibraryItem,
+  copyLibraryItem,
+  moveLibraryItems,
+  setLibraryAccess,
+  restoreLibraryVersion,
+  trashLibraryItems,
+  restoreLibraryItems,
+  purgeLibraryItems,
+  libraryFolders,
+  libraryAccessOf,
+  LibraryAccessWidens,
+  LIBRARY_MISSING,
+  SettingsError,
+  removeLibraryFiles,
+} from "@niho-finance/db";
+import { getLibraryStorage } from "@niho-finance/storage";
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+import { toActionError } from "@/lib/action-result";
+import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
+import { db as database, loadCompanyFeatures } from "@/lib/data";
+import type { LibraryResult } from "./types";
+
+const id = z.string().min(1).max(64);
+const ids = z.array(id).min(1);
+const parentId = id.nullable();
+const name = z.string().trim().min(1).max(400);
+const note = z.string().max(4000).nullable();
+const url = z.string().url().startsWith("https://");
+const revision = z.number().int().nonnegative();
+const confirmed = z.boolean();
+const access = z
+  .object({
+    read: z.enum(["all", "office", "people"]),
+    edit: z.enum(["readers", "office", "people"]),
+    members: z.array(z.object({ userId: id, canEdit: z.boolean() })),
+  })
+  .nullable();
+
+const createFolderSchema = z.object({ parentId, name });
+const createLinkSchema = z.object({ parentId, name, url });
+const renameSchema = z.object({ id, name, note, url: url.nullable(), revision });
+const copySchema = z.object({ id });
+const moveSchema = z.object({ ids, parentId, confirmed });
+const accessSchema = z.object({ ids, access, confirmed });
+const restoreVersionSchema = z.object({ id, versionId: id, revision });
+const trashSchema = z.object({ ids });
+const restoreSchema = z.object({ ids, confirmed });
+const purgeSchema = z.object({ ids });
+const loadAccessSchema = z.object({ ids });
+
+async function run<T>(
+  fn: (
+    db: Awaited<ReturnType<typeof database>>,
+    user: Awaited<ReturnType<typeof selfServiceIdentity>>,
+  ) => Promise<T>,
+): Promise<LibraryResult<T>> {
+  try {
+    if (!(await loadCompanyFeatures()).library) throw new SettingsError(LIBRARY_MISSING);
+    const data = await fn(await database(), await selfServiceIdentity("library"));
+
+    revalidatePath("/library", "layout");
+    return { ok: true, data };
+  } catch (error) {
+    if (error instanceof LibraryAccessWidens)
+      return { ...toActionError(error), widens: error.added.map((p) => p.name) };
+    return toActionError(error);
+  }
+}
+
+export async function createFolderAction(body: z.input<typeof createFolderSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = createFolderSchema.parse(body);
+    return createLibraryFolder(db, user, input);
+  });
+}
+
+export async function createLinkAction(body: z.input<typeof createLinkSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = createLinkSchema.parse(body);
+    return createLibraryLink(db, user, input);
+  });
+}
+
+export async function renameAction(body: z.input<typeof renameSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = renameSchema.parse(body);
+    await renameLibraryItem(db, user, input);
+    return null;
+  });
+}
+
+export async function copyAction(body: z.input<typeof copySchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = copySchema.parse(body);
+    return copyLibraryItem(db, user, input.id);
+  });
+}
+
+export async function moveAction(body: z.input<typeof moveSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = moveSchema.parse(body);
+    await moveLibraryItems(db, user, input);
+    return null;
+  });
+}
+
+export async function accessAction(body: z.input<typeof accessSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = accessSchema.parse(body);
+    await setLibraryAccess(db, user, input);
+    return null;
+  });
+}
+
+export async function restoreVersionAction(body: z.input<typeof restoreVersionSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = restoreVersionSchema.parse(body);
+    await restoreLibraryVersion(db, user, input.id, input.versionId, input.revision);
+    return null;
+  });
+}
+
+export async function trashAction(body: z.input<typeof trashSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = trashSchema.parse(body);
+    await trashLibraryItems(db, user, input.ids);
+    return null;
+  });
+}
+
+export async function restoreAction(body: z.input<typeof restoreSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = restoreSchema.parse(body);
+    await restoreLibraryItems(db, user, input.ids, input);
+    return null;
+  });
+}
+
+export async function purgeAction(body: z.input<typeof purgeSchema>) {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = purgeSchema.parse(body);
+    const { keys } = await purgeLibraryItems(db, user, input.ids);
+    const storage = getLibraryStorage();
+    if (storage) await removeLibraryFiles(db, (key) => storage.remove(key), keys);
+    return null;
+  });
+}
+
+export async function loadFoldersAction() {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    return libraryFolders(db, user);
+  });
+}
+
+export async function loadAccessAction(body: z.input<typeof loadAccessSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = loadAccessSchema.parse(body);
+    const data = await libraryAccessOf(db, user, input.ids);
+    if (!data) throw new SettingsError(LIBRARY_MISSING);
+    return data;
+  });
+}

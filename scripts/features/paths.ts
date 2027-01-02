@@ -152,6 +152,11 @@ const optional = [
     "/api/documents/** /api/jobs/read-document /api/jobs/evidence-mail",
     "配布ファイルの追跡設定",
   ],
+  [
+    "packages/storage/src/local.ts",
+    "/api/documents/upload",
+    "証憑のローカル送信先。資料は専用の送信先を使う",
+  ],
   ["proxy.ts", "/api/own/", "会社専用 API の拒否判定"],
   ["lib/authz.ts", "/api/ /api/own/", "権限判定の接頭辞"],
   [

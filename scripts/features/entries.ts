@@ -83,6 +83,7 @@ export const names = [
   "customers",
   "workflow",
   "contracts",
+  "library",
 ];
 export function selectedFeatures(requested: string[]) {
   if (!requested.length || requested.some((name) => !names.includes(name) && name !== "calendar"))

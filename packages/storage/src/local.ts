@@ -3,7 +3,7 @@ import { link, lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { findRepoRoot } from "@niho-finance/db";
 import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
-import { isSafeDocumentKey } from "./keys";
+import { isSafeDocumentKey, isSafeLibraryKey } from "./keys";
 import { fileBytesResponse } from "./response";
 import {
   StoredFileExistsError,
@@ -52,6 +52,7 @@ export function verifyUploadToken(
   params: URLSearchParams,
   secret: string,
   now: Date = new Date(),
+  validKey = isSafeDocumentKey,
 ): UploadTokenCheck {
   const key = params.get("key");
   const mime = params.get("mime");
@@ -65,7 +66,7 @@ export function verifyUploadToken(
   const fields: UploadTokenFields = { key, mime, size: Number(size), exp: Number(exp) };
   const expected = Buffer.from(signUploadToken(fields, secret), "hex");
   if (!timingSafeEqual(expected, Buffer.from(sig, "hex"))) return { ok: false, reason: "invalid" };
-  if (!isSafeDocumentKey(key)) return { ok: false, reason: "invalid" };
+  if (!validKey(key)) return { ok: false, reason: "invalid" };
   if (fields.exp * 1000 < now.getTime()) return { ok: false, reason: "expired" };
   return { ok: true, fields };
 }
@@ -100,6 +101,8 @@ export interface LocalDocumentStorage extends DocumentStorage {
 export type LocalStagingStorage = LocalDocumentStorage & StagingStorage;
 
 export interface LocalDocumentStorageOptions {
+  library?: boolean;
+  maxBytes?: number;
   /** Defaults to `localStorageDir()`. */
   rootDir?: string;
   /** Defaults to `uploadSecret()`. */
@@ -122,11 +125,13 @@ export function createLocalDocumentStorage(
 ): LocalDocumentStorage {
   const rootDir = path.resolve(/* turbopackIgnore: true */ options.rootDir ?? localStorageDir());
   const secret = options.secret ?? uploadSecret();
+  const validKey = options.library ? isSafeLibraryKey : isSafeDocumentKey;
+  const maxBytes = options.maxBytes ?? DOCUMENT_MAX_BYTES;
   const clock = options.now ?? (() => new Date());
 
   /** The file of a key, refusing anything that is not a plain key under the root. */
   function fileOf(key: string): string {
-    if (!isSafeDocumentKey(key)) throw new RangeError(`unsafe document key "${key}"`);
+    if (!validKey(key)) throw new RangeError(`unsafe document key "${key}"`);
     const file = path.resolve(/* turbopackIgnore: true */ rootDir, ...key.split("/"));
     if (!file.startsWith(`${rootDir}${path.sep}`)) {
       throw new RangeError(`document key "${key}" leaves the storage folder`);
@@ -147,7 +152,7 @@ export function createLocalDocumentStorage(
   async function read(key: string): Promise<Uint8Array<ArrayBuffer>> {
     const info = await stat(key);
     if (!info) throw new StoredFileNotFoundError(key);
-    if (info.byteSize > DOCUMENT_MAX_BYTES) throw new StoredFileTooLargeError(key);
+    if (info.byteSize > maxBytes) throw new StoredFileTooLargeError(key);
     try {
       return new Uint8Array(await readFile(fileOf(key)));
     } catch (error) {
@@ -158,7 +163,7 @@ export function createLocalDocumentStorage(
   }
 
   async function write(key: string, bytes: Uint8Array, _mime: string): Promise<void> {
-    if (bytes.byteLength > DOCUMENT_MAX_BYTES) throw new StoredFileTooLargeError(key);
+    if (bytes.byteLength > maxBytes) throw new StoredFileTooLargeError(key);
     const file = fileOf(key);
     const dir = path.dirname(file);
     await mkdir(dir, { recursive: true });
@@ -194,7 +199,7 @@ export function createLocalDocumentStorage(
           sig: signUploadToken(fields, secret),
         });
         return {
-          url: `${LOCAL_UPLOAD_PATH}?${query.toString()}`,
+          url: `${options.library ? "/library/files/upload" : LOCAL_UPLOAD_PATH}?${query.toString()}`,
           method: "PUT" as const,
           headers: { "Content-Type": mime },
           expiresAt: new Date(exp * 1000),
@@ -208,7 +213,7 @@ export function createLocalDocumentStorage(
       return fileBytesResponse(await read(key), file);
     },
     verifyUpload(params, now) {
-      return verifyUploadToken(params, secret, now ?? clock());
+      return verifyUploadToken(params, secret, now ?? clock(), validKey);
     },
   };
 }
@@ -220,6 +225,21 @@ export const LOCAL_STAGING_QUERY = { staging: "1" } as const;
 export function createLocalStagingStorage(
   options: LocalDocumentStorageOptions = {},
 ): LocalStagingStorage {
+  if (options.library) {
+    const rootDir = options.rootDir ?? path.dirname(localStorageDir());
+    const storage = createLocalDocumentStorage({
+      ...options,
+      rootDir,
+      secret: `${options.secret ?? uploadSecret()}:library`,
+    });
+    return {
+      ...storage,
+      async remove(key) {
+        if (!isSafeLibraryKey(key)) throw new RangeError("unsafe library key");
+        await rm(path.join(/* turbopackIgnore: true */ rootDir, key), { force: true });
+      },
+    };
+  }
   const rootDir = `${path.resolve(/* turbopackIgnore: true */ options.rootDir ?? localStorageDir())}-staging`;
   const storage = createLocalDocumentStorage({
     ...options,

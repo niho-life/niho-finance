@@ -1,0 +1,38 @@
+// Requires features: library
+import { describe, expect, it } from "vitest";
+import {
+  libraryNameProblem,
+  resolveAccess,
+  type AccessSetting,
+  type LibraryUser,
+} from "../src/library-rules";
+
+const roles = ["owner", "accountant", "employee", "viewer"] as const;
+const members = [
+  { userId: "employee", canEdit: false },
+  { userId: "viewer", canEdit: true },
+];
+const cases: [AccessSetting | null, string[]][] = [
+  [null, ["edit", "edit", "edit", "none"]],
+  [{ read: "all", edit: "office", members: [] }, ["edit", "edit", "read", "none"]],
+  [{ read: "office", edit: "readers", members: [] }, ["edit", "edit", "none", "none"]],
+  [{ read: "people", edit: "people", members }, ["edit", "none", "read", "edit"]],
+  [{ read: "all", edit: "people", members }, ["edit", "read", "read", "none"]],
+  [{ read: "people", edit: "readers", members }, ["edit", "none", "edit", "edit"]],
+];
+
+describe("資料の閲覧権限", () => {
+  it.each(cases)("設定 %j", (setting, expected) => {
+    for (const [i, role] of roles.entries()) {
+      const user: LibraryUser = { id: role, role, active: true, payslipOnly: false };
+      expect(resolveAccess(setting, user)).toBe(expected[i]);
+      expect(resolveAccess(setting, { ...user, active: false })).toBe("none");
+      expect(resolveAccess(setting, { ...user, payslipOnly: true })).toBe("none");
+    }
+  });
+  it("名前の長さを文字数で数える", () => {
+    expect(libraryNameProblem("𠮷".repeat(200))).toBeNull();
+    for (const name of [" ", "a".repeat(201), "a\0b"])
+      expect(libraryNameProblem(name)).toBeTruthy();
+  });
+});

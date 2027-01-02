@@ -21,8 +21,8 @@ sql() {
 dump() {
   name="$(date +%Y%m%d-%H%M%S)-$1-$(date +%N).dump"
   pg_dump -Fc -f "$name.tmp"
-  mkdir -p /storage/documents
-  tar -C /storage -cf "$name.files.tmp" documents
+  mkdir -p /storage/documents /storage/library
+  tar -C /storage -cf "$name.files.tmp" documents library
   mv "$name.files.tmp" "$name.files"
   mv "$name.tmp" "$name"
   mkdir -p /storage/status
@@ -136,6 +136,9 @@ restore() {
   sql "BEGIN; ALTER DATABASE niho_finance RENAME TO niho_finance_old; ALTER DATABASE niho_finance_restore RENAME TO niho_finance; COMMIT"
   mv /storage/documents /storage/restore/previous
   mv /storage/restore/documents /storage/documents
+  mkdir -p /storage/library /storage/restore/library
+  mv /storage/library /storage/restore/previous-library
+  mv /storage/restore/library /storage/library
   rm -rf /storage/restore
   trap - EXIT
   dropdb niho_finance_old

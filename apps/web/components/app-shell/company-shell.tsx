@@ -34,6 +34,7 @@ export async function CompanyShell({
   const {
     customers,
     contracts,
+    library,
     invoicing,
     payroll,
     attendance,
@@ -53,6 +54,7 @@ export async function CompanyShell({
       pendingCount={pendingCount}
       features={{
         customers: customers && !!user && user.state !== "unregistered" && canHandleCustomers(user),
+        library: library && user?.state === "registered" && !user.payrollOnly,
         contracts: contracts && !!companyAccount(user),
         invoicing,
         payables,

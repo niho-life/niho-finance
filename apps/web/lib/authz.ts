@@ -44,7 +44,8 @@ export async function payrollVisibility() {
   return { payrollDetail: user.state !== "unregistered" && canHandlePayroll(user) };
 }
 
-export type MinimumRole = UserRole | "payroll" | "customers" | "dealProfit" | "hours" | "hourRate";
+export type MinimumRole =
+  UserRole | "payroll" | "customers" | "dealProfit" | "hours" | "hourRate" | "library";
 
 /** Why a request was refused: the viewer's role, an 管理者-only operation, or no user at all. */
 export type ForbiddenReason =
@@ -147,7 +148,10 @@ export async function authorize(
 ): Promise<string> {
   const user = await currentUser();
   if (user.state === "unregistered") deny(minimum, null, "unregistered");
-  if (minimum === "hours" || minimum === "hourRate") {
+  if (minimum === "library") {
+    if (user.state !== "registered" || !user.id || user.payrollOnly)
+      deny(minimum, user.role, "employee");
+  } else if (minimum === "hours" || minimum === "hourRate") {
     if (!canReviewHours(user)) deny(minimum, user.role, "hours");
     if (minimum === "hourRate" && !canSetHourRate(user)) deny(minimum, user.role, "payroll");
   } else if (minimum === "dealProfit") {
@@ -375,6 +379,7 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       ? { kind: "refuse", status: 403, message: FORBIDDEN_MESSAGES.customers }
       : { kind: "forbidden_page", reason: "customers", status: 403 };
   }
+  if (!user.payrollOnly && /^\/library(?:\/|$)/.test(request.pathname)) return { kind: "next" };
   if (user.role === "employee") {
     if (!user.payrollOnly && /^\/contracts(?:\/|$)/.test(request.pathname)) return { kind: "next" };
     const ownPage = request.pathname === "/me" || request.pathname.startsWith("/me/");
@@ -415,11 +420,11 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
 }
 
 /** Subject IDs come from the authenticated user, never the browser. */
-export async function selfServiceIdentity(scope: "profile" | "payroll" = "profile") {
+export async function selfServiceIdentity(scope: "profile" | "payroll" | "library" = "profile") {
   const cached = await currentUser();
   // The first write can have registered the owner earlier in this request.
   const user = cached.state === "first_owner" ? await readCurrentUser() : cached;
-  if (user.state !== "registered" || !user.id || user.role === "viewer") {
+  if (user.state !== "registered" || !user.id || (user.role === "viewer" && scope !== "library")) {
     throw new ForbiddenError("unregistered");
   }
   if (user.payrollOnly && scope !== "payroll") throw new ForbiddenError("employee");

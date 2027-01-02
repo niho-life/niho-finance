@@ -25,7 +25,7 @@ export async function LibraryFolderPage({
   const sort = text("sort") === "updated" ? "updated" : "name";
   const within = Boolean(folderId) && text("within") === "yes";
   const page = Math.max(1, Number.parseInt(text("page"), 10) || 1);
-  const user = await selfServiceIdentity();
+  const user = await selfServiceIdentity("library");
   const list = await listLibrary(await db(), user, {
     folderId,
     sort,
@@ -80,6 +80,8 @@ export async function LibraryFolderPage({
           updated: `${formatDateTime(row.updatedAt)} · ${row.updatedBy}`,
           restricted: accessLabel(row.access),
           canEdit: row.canEdit,
+          canCopy: row.canCopy,
+          canSetAccess: row.canSetAccess,
           revision: row.revision,
           place: q ? row.path.map(({ name }) => name).join(" › ") : "",
         }))}
@@ -108,7 +110,7 @@ export async function LibraryFolderPage({
             placeholder="名前・説明で検索"
             defaultValue={q}
             maxLength={100}
-            className="w-full md:w-72"
+            className="min-w-0 flex-1 md:w-72 md:flex-none"
           />
           {folder ? (
             <Checkbox
