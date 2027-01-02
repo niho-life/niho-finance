@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdtempSync,
@@ -862,12 +863,30 @@ test("own: 配る版の入れ替えと、断ったときの前の版", async (t)
 
   await link(source, false, dist, true);
   writeFileSync(join(dist, "current/.DS_Store"), "");
-  const first = await run();
+  const previousMask = process.umask(0o077);
+  let first;
+  try {
+    first = await run();
+  } finally {
+    process.umask(previousMask);
+  }
   assert.equal(first.current.split("-")[0], first.active);
   assert.equal(first.problem, undefined);
   assert.equal(readFileSync(join(root, "current/box.mjs"), "utf8"), "box 1");
-  if (process.platform !== "win32")
+  if (process.platform !== "win32") {
     assert.equal(statSync(join(root, "current")).mode & 0o777, 0o755);
+    const names = ["manifest.json", "server.mjs", "view.html", "box.mjs"];
+    for (const name of names) {
+      const file = join(root, "current", name);
+      assert.equal(statSync(file).mode & 0o777, 0o444);
+      chmodSync(file, 0o400);
+    }
+    chmodSync(join(root, "current"), 0o700);
+    assert.deepEqual(await run(), first);
+    assert.equal(statSync(join(root, "current")).mode & 0o777, 0o755);
+    for (const name of names)
+      assert.equal(statSync(join(root, "current", name)).mode & 0o777, 0o444);
+  }
 
   write("2");
   const waiting = await run();
