@@ -277,6 +277,45 @@ describe.skipIf(!hasTestDatabase)("顧客・案件の API", () => {
       ).toMatchObject({ created: true });
       expect(await tx.customerImport.count()).toBe(imports);
     }));
+  it("統合を戻してから消去しても、統合中の API 応答から連絡先を再取得できない", () =>
+    scenario(async (tx, api) => {
+      const create = async (name: string) => {
+        const result = await api.call("POST", base, {
+          body: { ...customer, name, contacts: [{ name: name + "の担当" }] },
+        });
+        expect(result.status).toBe(201);
+        return result.body.id as string;
+      };
+      const a = await create("架空甲");
+      const b = await create("架空乙");
+      const revision = async (id: string) => ({
+        id,
+        expectedRevision: (await tx.customer.findUniqueOrThrow({ where: { id } })).revision,
+      });
+      const merge = await mergeCustomers(
+        tx,
+        { a: await revision(a), b: await revision(b), choices: { name: "a" } },
+        owner,
+      );
+      const path = base + "/" + merge.intoId;
+      const request = { body: { memo: "統合中の更新" }, once: "merged-response" };
+      const saved = await api.call("PATCH", path, request);
+      expect(saved.status).toBe(200);
+      const sourceContact = merge.intoId === a ? "架空乙の担当" : "架空甲の担当";
+      expect(saved.body.contacts).toEqual(
+        expect.arrayContaining([expect.objectContaining({ name: sourceContact })]),
+      );
+      const undone = await undoCustomerMerge(tx, merge.id, owner);
+      const source = await tx.customer.findUniqueOrThrow({ where: { id: undone.fromId } });
+      await eraseCustomer(
+        tx,
+        { id: source.id, name: source.name, expectedRevision: source.revision },
+        owner,
+      );
+      const replay = await api.call("PATCH", path, request);
+      expect(replay.headers.get("Idempotency-Replayed")).toBe("true");
+      expect(replay.body).toEqual({ id: merge.intoId });
+    }));
   it("統合の番号と取消、消去後の応答と控え", () =>
     scenario(async (tx, api) => {
       const put = (n: string, body: unknown) => api.call("PUT", base + "/external/" + n, { body });

@@ -146,7 +146,17 @@ export function eraseCustomer(
     await tx.customerMerge.updateMany({ where: merges, data: { fields: {} } });
     await tx.customerImportFill.updateMany({ where, data: { values: {} } });
     await tx.ownValue.deleteMany({ where: own });
-    await tx.$executeRaw`UPDATE integration_request SET response=NULL WHERE entity_id=ANY(${[...ids, ...dealIds]}::text[])
+    // A response written during a merge can contain the source's data under the
+    // destination ID even after the merge has been undone.
+    await tx.$executeRaw`WITH RECURSIVE related(id) AS (
+       SELECT unnest(${ids}::text[])
+       UNION
+       SELECT CASE WHEN m.from_id=r.id THEN m.into_id ELSE m.from_id END
+       FROM customer_merge m JOIN related r ON m.from_id=r.id OR m.into_id=r.id
+     )
+     UPDATE integration_request SET response=NULL
+     WHERE (entity='customer' AND entity_id IN (SELECT id FROM related))
+       OR entity_id=ANY(${[...ids, ...dealIds]}::text[])
        OR entity_id IN (SELECT id FROM customer_contact WHERE customer_id=ANY(${ids}::text[])
        UNION ALL SELECT id FROM customer_record WHERE customer_id=ANY(${ids}::text[])
        UNION ALL SELECT id FROM customer_task WHERE customer_id=ANY(${ids}::text[]))`;

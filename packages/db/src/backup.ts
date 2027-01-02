@@ -168,6 +168,8 @@ export const BACKUP_TABLES = [
   { table: "deal_link", model: "DealLink" },
   { table: "deal_item", model: "DealItem" },
   { table: "deal_plan", model: "DealPlan" },
+  { table: "deal_fee", model: "DealFee" },
+  { table: "deal_fee_result", model: "DealFeeResult" },
 
   { table: "work_category", model: "WorkCategory" },
   { table: "work_hour", model: "WorkHour" },
