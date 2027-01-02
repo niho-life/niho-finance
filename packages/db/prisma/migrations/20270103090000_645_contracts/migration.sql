@@ -49,3 +49,7 @@ CREATE TABLE contract_document (
 );
 
 CREATE INDEX contract_document_document_id_idx ON contract_document(document_id);
+
+CREATE TRIGGER document_id_in_use
+AFTER INSERT OR UPDATE OF document_id ON contract_document
+FOR EACH ROW EXECUTE FUNCTION ledger_document_in_use('document_id');
