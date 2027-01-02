@@ -41,7 +41,7 @@ export function checkEmbedOrigins(env: Environment) {
 
 /** 画面ではなく、ファイルか JSON を返す経路。足りない経路と余分な画面は試験が見つける。 */
 const filePath =
-  /(?:^\/api(?:\/|$)|\/(?:pdf|download|file|files|attachments?|evidence|readings|confirmation|filing-export)(?:\/|$)|\/receipt\/[^/]+$|\/(?:terms|filings)\/[^/]+|\/(?:runs\/[^/]+|partners|settlements\/[^/]+|withholding)\/csv$|^\/(?:customers(?:\/hours|\/profit|\/deals\/[^/]+)?|me\/requests|reports|entries|attendance|leave|closing(?:\/assets(?:\/return)?|\/statements)?|settings\/audit-log|payroll\/(?:annual\/(?:labor\/[^/]+|labor-insurance)|withholding))\/export$)/;
+  /(?:^\/api(?:\/|$)|\/(?:pdf|download|file|files|attachments?|evidence|readings|confirmation|filing-export)(?:\/|$)|\/receipt\/[^/]+$|\/(?:terms|filings)\/[^/]+|\/(?:runs\/[^/]+|partners|settlements\/[^/]+|withholding)\/csv$|^\/(?:customers(?:\/hours|\/profit|\/deals\/[^/]+)?|contracts|me\/requests|reports|entries|attendance|leave|closing(?:\/assets(?:\/return)?|\/statements)?|settings\/audit-log|payroll\/(?:annual\/(?:labor\/[^/]+|labor-insurance)|withholding))\/export$)/;
 
 type Policy =
   | { nonce: string; methods: ReturnType<typeof signInMethods>; env: NodeJS.ProcessEnv }
