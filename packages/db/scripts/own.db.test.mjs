@@ -1,7 +1,7 @@
 // Requires features: books
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Client } from "pg";
@@ -35,6 +35,7 @@ import {
 } from "../src/index.ts";
 import { runUserOperation } from "../../api/src/run.ts";
 import { migrate } from "./own-migrate.mjs";
+import { install as publishOwn } from "./own-publish.mjs";
 import { ownSql } from "../src/own.ts";
 
 test("own: migrations, privileges and user operations", async (t) => {
@@ -56,6 +57,24 @@ test("own: migrations, privileges and user operations", async (t) => {
   const before = await countActiveIntegrations(db);
   await migrate(sample.dist);
   await migrate(sample.dist);
+  const published = join(dir, "published");
+  mkdirSync(published);
+  const release = join(published, sample.hash);
+  const previousMask = process.umask(0o077);
+  try {
+    await publishOwn(published, sample.dist, resolve("apps/web/samples/own"));
+    for (const name of ["manifest.json", "server.mjs", "box.mjs"]) {
+      assert.equal(statSync(join(release, name)).mode & 0o777, 0o444);
+      chmodSync(join(release, name), 0o400);
+    }
+    chmodSync(release, 0o700);
+    await publishOwn(published, sample.dist, resolve("apps/web/samples/own"));
+    assert.equal(statSync(release).mode & 0o777, 0o755);
+    for (const name of ["manifest.json", "server.mjs", "box.mjs"])
+      assert.equal(statSync(join(release, name)).mode & 0o777, 0o444);
+  } finally {
+    process.umask(previousMask);
+  }
   const owner = await db.user.create({
     data: { id: newId(), email: "approval@example.test", role: "owner" },
   });

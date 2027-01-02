@@ -52,6 +52,11 @@ async function deactivate() {
   }
 }
 
+function setPublishedModes(path, files) {
+  chmodSync(path, 0o755);
+  for (const name of Object.keys(files)) chmodSync(join(path, name), 0o444);
+}
+
 function publish(root, hash, files) {
   const temporary = mkdtempSync(join(root, "stage-"));
   try {
@@ -68,9 +73,11 @@ function publish(root, hash, files) {
         })
       )
         throw new Error("会社専用の部分の保存済みの版を確認してください");
+      setPublishedModes(dest, files);
     } else {
       // The box has a different UID and reads this directory through a read-only mount.
-      chmodSync(temporary, 0o755);
+      // backup.sh runs this with a private umask, which also applies to the mode of a new file.
+      setPublishedModes(temporary, files);
       renameSync(temporary, dest);
     }
     const current = join(root, "current");
