@@ -80,7 +80,7 @@ describe.skipIf(!hasTestDatabase)("card links and statement settlement", () => {
     vi.stubEnv(paymentSecretName, "fake-write");
     await saveStripeAccountLink(
       db,
-      { walletId, stripeAccountId: "acct_FICTIONAL01", secretName, paymentSecretName },
+      { walletId, stripeAccountId: "acct_FICTIONALPF01", secretName, paymentSecretName },
       options,
     );
     expect((await invoicePaymentSettings(db)).reason).toBeTruthy();
