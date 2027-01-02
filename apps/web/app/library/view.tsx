@@ -1,3 +1,4 @@
+import { LIBRARY_READ_LABELS, type ReadScope } from "@niho-finance/db/library-rules";
 import type { ReactNode } from "react";
 
 export type LibraryKind = "folder" | "file" | "link" | "doc" | "sheet";
@@ -44,9 +45,9 @@ export function hostOf(url: string) {
   }
 }
 
-export function accessLabel(access: { read: "all" | "office" | "people"; people: number }) {
-  if (access.read === "all") return null;
-  return access.read === "office" ? "管理者と経理" : `${access.people} 人`;
+export function accessLabel({ read, people }: { read: ReadScope; people: number }) {
+  if (read === "all") return null;
+  return read === "people" ? `${people} 人` : LIBRARY_READ_LABELS[read];
 }
 
 const SHAPES = {

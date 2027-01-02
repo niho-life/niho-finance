@@ -285,6 +285,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       "workflow_step",
       "workflow_attachment",
       "library_item",
+      "library_link",
       "library_version",
       "library_body",
       "library_image",
@@ -411,6 +412,9 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           await tx.deal.create({
             data: { id: dealId, customerId, stageId, title: "架空の制作", createdById },
           });
+          await tx.libraryLink.create({
+            data: { id: newId(), itemId, dealId, createdById },
+          });
           const entry = await tx.journalEntry.findFirstOrThrow();
           const date = new Date("2026-12-01");
           const common = { dealId, createdById };
@@ -462,6 +466,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           const fixture = roundTrip(await exportBackupSnapshot(tx));
           for (const name of [
             "library_item",
+            "library_link",
             "library_body",
             "library_version",
             "library_image",
@@ -495,6 +500,9 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     const previous = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
     const result = await restoreBackupSnapshot(target, legacy);
     const image = await target.libraryImage.findFirstOrThrow({ where: { storageKey } });
+    expect(await target.libraryLink.findFirstOrThrow({ where: { dealId } })).toMatchObject({
+      itemId: image.itemId,
+    });
     const request = await target.libraryConfirmationRequest.findFirstOrThrow({
       where: { itemId: image.itemId },
       include: { targets: true, confirmations: true },

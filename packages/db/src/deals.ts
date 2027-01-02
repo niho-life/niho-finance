@@ -181,7 +181,7 @@ export function updateDeal(db: Db, input: unknown, options: ActorOptions) {
   const { expectedOn, ...fields } = dealSchema.parse(input);
   const data = { ...fields, expectedOn: dbDateOrNull(expectedOn) };
   return runInTransaction(db, async (tx) => {
-    await customerActor(tx, options);
+    const user = await customerActor(tx, options);
     const before = await readDeal(tx, id, expectedRevision);
     if (isUnchanged(before, data)) return before;
     await checkAssignee(tx, data.assigneeId, before.assigneeId);
@@ -189,6 +189,13 @@ export function updateDeal(db: Db, input: unknown, options: ActorOptions) {
       where: { id },
       data: { ...data, revision: { increment: 1 } },
     });
+    if (before.title !== row.title)
+      for (const feature of features)
+        await feature.onCustomerChange?.(tx, {
+          dealIds: [id],
+          actor: options.actor,
+          userId: user.id,
+        });
     await auditCustomer(tx, options, "deal.update", before, row);
     return row;
   });

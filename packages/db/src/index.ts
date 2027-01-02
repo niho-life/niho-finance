@@ -1707,6 +1707,12 @@ export * from "./contract-rules";
 export * from "./contracts";
 export * from "./library-rules";
 export * from "./library";
+export {
+  openCustomerFolder,
+  customerLibrary,
+  linkLibraryItem,
+  unlinkLibraryItem,
+} from "./library-customers";
 export * from "./library-write";
 export {
   libraryConfirmationAudience,

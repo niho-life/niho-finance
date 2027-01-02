@@ -13,14 +13,20 @@ import {
 } from "./library-rules";
 import { Prisma, type LibraryItem } from "./prisma";
 import { runInTransaction, type Tx } from "./transaction";
-import { userDisplayName } from "./users";
+import { canHandleCustomers, userDisplayName } from "./users";
 
 export type LibraryIdentity =
   LibraryUser | { id: string; role: LibraryUser["role"]; payrollOnly?: boolean };
 export const LIBRARY_MISSING = "資料が見つかりません。画面を読み込み直してください";
 export const LIBRARY_DEFAULT: AccessSetting = { read: "all", edit: "readers", members: [] };
 
-export async function libraryPeople(db: Db, today = todayInJapan()) {
+export async function libraryPeople(db: Db, today = todayInJapan(), customersEnabled?: boolean) {
+  customersEnabled ??= enabledFeatures(
+    await db.company.findFirst({
+      select: featureColumns,
+      orderBy: { createdAt: "asc" },
+    }),
+  ).customers;
   const people = await db.user.findMany({
     where: {
       isActive: true,
@@ -34,13 +40,14 @@ export async function libraryPeople(db: Db, today = todayInJapan()) {
         },
       ],
     },
-    select: { id: true, name: true, email: true, role: true },
+    select: { id: true, name: true, email: true, role: true, customerAccess: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
   });
   return people.map((person) => ({
     id: person.id,
     name: userDisplayName(person),
     role: person.role,
+    customers: customersEnabled && canHandleCustomers(person),
   }));
 }
 
@@ -53,6 +60,10 @@ export const libraryInclude = {
 } satisfies Prisma.LibraryItemInclude;
 
 export type Item = Prisma.LibraryItemGetPayload<{ include: typeof libraryInclude }>;
+
+export function fixedFolder(item: Pick<LibraryItem, "readScope" | "customerId" | "dealId">) {
+  return item.readScope === "customers" || item.customerId !== null || item.dealId !== null;
+}
 
 export function own(item: Item): AccessSetting | null {
   return item.readScope
@@ -96,8 +107,9 @@ export async function libraryScope(tx: Tx, today = todayInJapan()) {
     select: featureColumns,
     orderBy: { createdAt: "asc" },
   });
-  if (!enabledFeatures(company).library) return null;
-  const people = await libraryPeople(tx, today);
+  const features = enabledFeatures(company);
+  if (!features.library) return null;
+  const people = await libraryPeople(tx, today, features.customers);
   const folders = new Map(
     (
       await tx.libraryItem.findMany({
@@ -120,13 +132,14 @@ export async function libraryContext(tx: Tx, user: LibraryIdentity, today = toda
   const { people, folders } = scope;
   const person = people.find((p) => p.id === user.id && p.role === user.role);
   if (!person) return null;
-  const actor: LibraryUser = { id: person.id, role: person.role, active: true, payslipOnly: false };
+  const actor: LibraryUser = { ...person, active: true, payslipOnly: false };
   const level = (item: Item) => resolveAccess(effective(folders, item), actor);
   const canAdd = (id: string | null) =>
     id === null
       ? resolveAccess(null, actor) === "edit"
       : !!folders.get(id) && level(folders.get(id)!) === "edit";
   const canSet = (item: Item) =>
+    !fixedFolder(item) &&
     level(item) === "edit" &&
     (actor.role === "owner" || actor.role === "accountant" || item.createdById === actor.id);
   return { tx, actor, people, folders, level, canAdd, canSet };
@@ -177,7 +190,7 @@ export type LibraryRow = {
   excerpt?: string;
 };
 
-function row(
+export function row(
   ctx: LibraryContext,
   item: Item,
   version?: { mime: string | null; byteSize: number | null },
@@ -204,8 +217,8 @@ function row(
         (p) => resolveAccess(setting, { ...p, active: true, payslipOnly: false }) !== "none",
       ).length,
     },
-    canEdit: ctx.level(item) === "edit",
-    canCopy: item.kind !== "folder" && ctx.canAdd(item.parentId),
+    canEdit: !fixedFolder(item) && ctx.level(item) === "edit",
+    canCopy: !fixedFolder(item) && item.kind !== "folder" && ctx.canAdd(item.parentId),
     canSetAccess: ctx.canSet(item),
     revision: item.revision,
     path,
@@ -219,7 +232,7 @@ function scopeSql(actor: LibraryUser, trash: boolean) {
     ? Prisma.sql`coalesce(i.read_scope,i.trash_setting->>'read')`
     : Prisma.sql`i.read_scope`;
   const member = Prisma.sql`EXISTS (SELECT 1 FROM library_member m WHERE m.item_id=i.id AND m.user_id=${actor.id})`;
-  const visible = Prisma.sql`((${read}='all' AND ${actor.role !== "viewer"}) OR (${read}='office' AND ${office}) OR (${read}='people' AND (${member} OR i.trash_setting->'members' @> ${JSON.stringify([{ userId: actor.id }])}::jsonb)))`;
+  const visible = Prisma.sql`((${read}='all' AND ${actor.role !== "viewer"}) OR (${read}='office' AND ${office}) OR (${read}='customers' AND ${actor.customers}) OR (${read}='people' AND (${member} OR i.trash_setting->'members' @> ${JSON.stringify([{ userId: actor.id }])}::jsonb)))`;
   if (!trash) return visible;
   const edit = Prisma.sql`coalesce(i.edit_scope,i.trash_setting->>'edit')`;
   return Prisma.sql`${visible} AND (${edit}='readers' OR (${edit}='office' AND ${office}) OR (${edit}='people' AND (
@@ -255,7 +268,7 @@ function location(ctx: LibraryContext, folderId: string | null, search: boolean,
     : Prisma.sql`i.parent_id IS NULL`;
 }
 
-async function versions(tx: Tx, items: LibraryItem[]) {
+export async function versions(tx: Tx, items: LibraryItem[]) {
   const versions = await tx.libraryVersion.findMany({
     where: { id: { in: items.flatMap((i) => (i.currentVersionId ? [i.currentVersionId] : [])) } },
     select: { id: true, itemId: true, mime: true, byteSize: true },
@@ -443,8 +456,9 @@ export async function libraryAccessOf(db: Db, user: LibraryIdentity, ids: string
     if (!items.length || items.length !== ids.length || !items.every(ctx.canSet)) return null;
     const first = items[0]!;
     const parent = inherited(ctx.folders, first.parentId);
+    const setting = items.length === 1 ? own(first) : null;
     return {
-      own: items.length === 1 ? own(first) : null,
+      own: setting && setting.read !== "customers" ? { ...setting, read: setting.read } : null,
       inherited: {
         folder: parent.folder && ctx.level(parent.folder) !== "none" ? parent.folder.name : null,
         setting: parent.setting,

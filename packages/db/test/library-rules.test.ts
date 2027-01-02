@@ -13,6 +13,7 @@ const members = [
   { userId: "viewer", canEdit: true },
 ];
 const cases: [AccessSetting | null, string[]][] = [
+  [{ read: "customers", edit: "readers", members: [] }, ["edit", "none", "edit", "none"]],
   [null, ["edit", "edit", "edit", "none"]],
   [{ read: "all", edit: "office", members: [] }, ["edit", "edit", "read", "none"]],
   [{ read: "office", edit: "readers", members: [] }, ["edit", "edit", "none", "none"]],
@@ -24,11 +25,23 @@ const cases: [AccessSetting | null, string[]][] = [
 describe("資料の閲覧権限", () => {
   it.each(cases)("設定 %j", (setting, expected) => {
     for (const [i, role] of roles.entries()) {
-      const user: LibraryUser = { id: role, role, active: true, payslipOnly: false };
+      const user: LibraryUser = {
+        id: role,
+        role,
+        customers: role === "employee",
+        active: true,
+        payslipOnly: false,
+      };
       expect(resolveAccess(setting, user)).toBe(expected[i]);
       expect(resolveAccess(setting, { ...user, active: false })).toBe("none");
       expect(resolveAccess(setting, { ...user, payslipOnly: true })).toBe("none");
     }
+  });
+  it("顧客の機能が切でも管理者は閲覧・編集できる", () => {
+    const setting: AccessSetting = { read: "customers", edit: "readers", members: [] };
+    const user = { id: "a", active: true, payslipOnly: false, customers: false };
+    expect(resolveAccess(setting, { ...user, role: "owner" })).toBe("edit");
+    expect(resolveAccess(setting, { ...user, role: "employee" })).toBe("none");
   });
   it("名前の長さを文字数で数える", () => {
     expect(libraryNameProblem("𠮷".repeat(200))).toBeNull();

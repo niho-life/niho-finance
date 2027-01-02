@@ -34,6 +34,7 @@ export const LIBRARY_KINDS = {
 } as const;
 export const LIBRARY_READ_LABELS = {
   all: "全員",
+  customers: "顧客を扱う人",
   office: "管理者と経理",
   people: "選んだ人",
 } as const;
@@ -50,7 +51,14 @@ export type AccessSetting = {
   edit: EditScope;
   members: { userId: string; canEdit: boolean }[];
 };
-export type LibraryUser = { id: string; role: UserRole; active: boolean; payslipOnly: boolean };
+export type SelectableAccess = AccessSetting & { read: Exclude<ReadScope, "customers"> };
+export type LibraryUser = {
+  customers: boolean;
+  id: string;
+  role: UserRole;
+  active: boolean;
+  payslipOnly: boolean;
+};
 export type LibraryView = "image" | "pdf" | "text" | null;
 export const LIBRARY_FORMATS: readonly {
   extensions: readonly string[];
@@ -108,7 +116,14 @@ export function resolveAccess(
   const { read, edit, members } = setting ?? { read: "all", edit: "readers", members: [] };
   const member = members.find((m) => m.userId === user.id);
   const office = user.role === "accountant";
-  const visible = read === "all" ? user.role !== "viewer" : read === "office" ? office : !!member;
+  const visible =
+    read === "all"
+      ? user.role !== "viewer"
+      : read === "office"
+        ? office
+        : read === "customers"
+          ? user.customers
+          : !!member;
   if (!visible) return "none";
   return edit === "readers" ||
     (edit === "office" && office) ||

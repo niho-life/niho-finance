@@ -166,7 +166,7 @@ export async function updateCustomer(db: Db, input: unknown, options: ActorOptio
   const { id, expectedRevision } = customerRevision.parse(input);
   const data = customerSchema.parse(input);
   return runInTransaction(db, async (tx) => {
-    await customerActor(tx, options);
+    const user = await customerActor(tx, options);
     const before = await lockCustomer(tx, id);
     checkRevision(before, expectedRevision);
     if (isUnchanged(before, data)) return before;
@@ -176,6 +176,13 @@ export async function updateCustomer(db: Db, input: unknown, options: ActorOptio
       where: { id },
       data: { ...data, searchText: customerSearchText(data, contacts), revision: { increment: 1 } },
     });
+    if (before.name !== row.name)
+      for (const feature of features)
+        await feature.onCustomerChange?.(tx, {
+          customerIds: [id],
+          actor: options.actor,
+          userId: user.id,
+        });
     await auditCustomer(tx, options, "customer.update", before, row);
     return row;
   });

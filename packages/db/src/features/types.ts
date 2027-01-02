@@ -51,6 +51,13 @@ export type DealLabour = {
   }[];
   currentRate: bigint | null;
 };
+export type CustomerChange = {
+  customerIds?: string[];
+  dealIds?: string[];
+  actor: string;
+  userId: string;
+};
+export type CustomerErase = CustomerChange & { customerIds: string[]; dealIds: string[] };
 export type ClaimDeal = { id: string; title: string; customer: string };
 export interface ClaimDeals {
   list(db: Db): Promise<ClaimDeal[] | null>;
@@ -248,17 +255,20 @@ export interface Feature {
     tx: Tx,
     change: { before: EmployeeDates | null; after: EmployeeDates; actor: string },
   ): Promise<void>;
+  onCustomerChange?(tx: Tx, change: CustomerChange): Promise<void>;
   customerEraseCounts?(
     db: Db,
-    input: { dealIds: string[] },
+    input: CustomerErase,
   ): Promise<{
+    files?: number;
+    links?: number;
     orders?: number;
     items?: number;
     hours?: number;
     documents?: number;
     entries?: number;
   }>;
-  onCustomerErase?(tx: Tx, input: { dealIds: string[] }): Promise<void>;
+  onCustomerErase?(tx: Tx, input: CustomerErase): Promise<void>;
   onDealRestore?(
     tx: Tx,
     change: { dealId?: string; customerId?: string; actor: string; userId: string },

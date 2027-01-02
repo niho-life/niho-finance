@@ -1,8 +1,16 @@
+import {
+  placeCustomerFolders,
+  customerEraseCounts,
+  eraseCustomerLibrary,
+} from "../library-customer-folders";
 import { fromDbDateOrNull, todayInJapan } from "../dates";
 import { pendingLibraryConfirmations } from "../library-confirmation";
 import type { Feature } from "./types";
 export const library: Feature = {
   keys: ["library"],
+  onCustomerChange: placeCustomerFolders,
+  customerEraseCounts,
+  onCustomerErase: eraseCustomerLibrary,
   async *actions(db, today, options) {
     const id = options.expenseApprovalActorId;
     if (!id) return;

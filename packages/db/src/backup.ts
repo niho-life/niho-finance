@@ -198,6 +198,7 @@ export const BACKUP_TABLES = [
   { table: "workflow_step", model: "WorkflowStep" },
   { table: "workflow_attachment", model: "WorkflowAttachment" },
   { table: "library_item", model: "LibraryItem" },
+  { table: "library_link", model: "LibraryLink" },
   { table: "library_version", model: "LibraryVersion" },
   { table: "library_body", model: "LibraryBody" },
   { table: "library_image", model: "LibraryImage" },

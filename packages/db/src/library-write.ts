@@ -16,6 +16,7 @@ import {
   LIBRARY_MAX_DEPTH,
   resolveAccess,
   type AccessSetting,
+  type SelectableAccess,
   type LibraryKind,
 } from "./library-rules";
 import { Prisma, type LibraryVersion } from "./prisma";
@@ -23,7 +24,6 @@ import { lockSettings, runInTransaction } from "./transaction";
 
 import {
   accessData,
-  audit,
   checkParent,
   consume,
   create,
@@ -33,11 +33,13 @@ import {
   missing,
   saveMembers,
   targets,
+  update,
   write,
   LibraryAccessWidens,
   LibraryVersionMoved,
   type LibraryActor,
   type LibraryFileInput,
+  type LibraryMutation,
   type Metadata,
 } from "./library-write-common";
 import { finishConfirmation } from "./library-confirmation";
@@ -49,7 +51,7 @@ export {
   type LibraryFileInput,
 } from "./library-write-common";
 
-type Change = { parentId: string | null } | { access: AccessSetting | null };
+type Change = { parentId: string | null } | { access: SelectableAccess | null };
 type Target = { ids: string[]; confirmed?: boolean };
 
 export function createLibraryFolder(
@@ -95,20 +97,6 @@ export function copyLibraryItem(db: Db, actor: LibraryActor, id: string) {
       : undefined;
     return create(ctx, item.kind as LibraryKind, item, file && asFile(file), own(item));
   });
-}
-
-async function update(
-  ctx: LibraryContext,
-  item: Item,
-  data: Prisma.LibraryItemUncheckedUpdateInput,
-  action: string,
-  after: unknown = {},
-) {
-  await ctx.tx.libraryItem.update({
-    where: { id: item.id },
-    data: { ...data, revision: { increment: 1 }, updatedById: ctx.actor.id },
-  });
-  await audit(ctx, item.id, action, after);
 }
 
 export function renameLibraryItem(
@@ -212,6 +200,7 @@ function validateSetting(ctx: LibraryContext, setting: AccessSetting | null) {
   const { read, edit, members } = setting;
   const ids = new Set(members.map((m) => m.userId));
   if (
+    !["all", "office", "people"].includes(read) ||
     ids.size !== members.length ||
     members.some((m) => !ctx.people.some((p) => p.id === m.userId)) ||
     (read !== "people" && edit !== "people" && members.length > 0)
@@ -291,7 +280,7 @@ export function moveLibraryItems(
 export function setLibraryAccess(
   db: Db,
   actor: LibraryActor,
-  { ids, access, confirmed }: Target & { access: AccessSetting | null },
+  { ids, access, confirmed }: Target & { access: SelectableAccess | null },
 ) {
   return write(db, actor, async (ctx) => {
     const { items, added } = await preview(ctx, ids, { access });
@@ -420,54 +409,67 @@ export function purgeLibraryItems(db: Db, actor: LibraryActor, ids: string[]) {
   return write(db, actor, async (ctx) => {
     if (ctx.actor.role !== "owner") missing();
     const { items } = await subtree(ctx, ids, true);
-    const itemId = { in: items.map((i) => i.id) };
-    const files = await ctx.tx.libraryVersion.findMany({
-      where: { itemId, storageKey: { not: null } },
-      select: { storageKey: true },
-      distinct: ["storageKey"],
-    });
-    const images = await ctx.tx.libraryImage.findMany({
-      where: { itemId },
-      select: { storageKey: true },
-    });
-    const purgedAt = new Date();
-    const requests = await ctx.tx.libraryConfirmationRequest.findMany({
-      where: { itemId, endedAt: null },
-      select: { id: true, itemId: true },
-    });
-    for (const request of requests) await finishConfirmation(ctx, request, [], purgedAt);
-    for (const item of items) {
-      await saveMembers(ctx, item.id, null);
-      await update(
-        ctx,
-        item,
-        {
-          name: "",
-          searchText: "",
-          note: null,
-          url: null,
-          parentId: null,
-          currentVersionId: null,
-          ...accessData(null),
-          trashSetting: Prisma.DbNull,
-          purgedAt,
-          purgedById: ctx.actor.id,
-        },
-        "purge",
-      );
-    }
-    await ctx.tx.libraryBody.deleteMany({ where: { itemId } });
-    await ctx.tx.libraryImage.deleteMany({ where: { itemId } });
-    await ctx.tx.libraryVersion.updateMany({
-      where: { itemId, storageKey: { not: null } },
-      data: { storageKey: "", originalName: "" },
-    });
-    await ctx.tx.libraryVersion.updateMany({
-      where: { itemId, body: { not: Prisma.DbNull } },
-      data: { body: Prisma.DbNull },
-    });
-    return { keys: await queueUnusedKeys(ctx.tx, [...files, ...images]) };
+    return purgeItems(ctx, items);
   });
+}
+
+export async function purgeItems(
+  ctx: LibraryMutation,
+  items: Pick<Item, "id" | "deletedAt" | "deletedById" | "trashRootId">[],
+) {
+  const itemId = { in: items.map((i) => i.id) };
+  await ctx.tx.libraryLink.deleteMany({ where: { itemId } });
+  const files = await ctx.tx.libraryVersion.findMany({
+    where: { itemId, storageKey: { not: null } },
+    select: { storageKey: true },
+    distinct: ["storageKey"],
+  });
+  const images = await ctx.tx.libraryImage.findMany({
+    where: { itemId },
+    select: { storageKey: true },
+  });
+  const purgedAt = new Date();
+  const requests = await ctx.tx.libraryConfirmationRequest.findMany({
+    where: { itemId, endedAt: null },
+    select: { id: true, itemId: true },
+  });
+  for (const request of requests) await finishConfirmation(ctx, request, [], purgedAt);
+  for (const item of items) {
+    await saveMembers(ctx, item.id, null);
+    await update(
+      ctx,
+      item,
+      {
+        name: "",
+        searchText: "",
+        note: null,
+        url: null,
+        parentId: null,
+        currentVersionId: null,
+        ...accessData(null),
+        trashSetting: Prisma.DbNull,
+        customerId: null,
+        dealId: null,
+        deletedAt: item.deletedAt ?? purgedAt,
+        deletedById: item.deletedById ?? ctx.actor.id,
+        trashRootId: item.trashRootId ?? item.id,
+        purgedAt,
+        purgedById: ctx.actor.id,
+      },
+      "purge",
+    );
+  }
+  await ctx.tx.libraryBody.deleteMany({ where: { itemId } });
+  await ctx.tx.libraryImage.deleteMany({ where: { itemId } });
+  await ctx.tx.libraryVersion.updateMany({
+    where: { itemId, storageKey: { not: null } },
+    data: { storageKey: "", originalName: "" },
+  });
+  await ctx.tx.libraryVersion.updateMany({
+    where: { itemId, body: { not: Prisma.DbNull } },
+    data: { body: Prisma.DbNull },
+  });
+  return { keys: await queueUnusedKeys(ctx.tx, [...files, ...images]) };
 }
 
 async function queueUnusedKeys(

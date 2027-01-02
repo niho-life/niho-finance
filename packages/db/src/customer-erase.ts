@@ -1,6 +1,7 @@
 // Requires features: customers
 import type { ActorOptions } from "./actor-types";
 import { appendAuditLog, type Db } from "./audit";
+import { customerFamily } from "./customer-merge";
 import { customerActor, checkRevision, lockCustomer, deletion, active } from "./customers";
 import { toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
@@ -9,7 +10,7 @@ import { newId } from "./ids";
 import { Prisma } from "./prisma";
 import { runInTransaction, type Tx } from "./transaction";
 
-async function scope(tx: Tx, id: string) {
+async function scope(tx: Tx, id: string, actor: string, userId: string) {
   const customer = await tx.customer.findUnique({
     where: { id },
     include: {
@@ -19,11 +20,7 @@ async function scope(tx: Tx, id: string) {
   });
   if (!customer || customer.erasedAt || customer.mergedIntoId)
     throw new SettingsError("顧客が見つかりません");
-  const rows = await tx.$queryRaw<{ id: string }[]>`
- WITH RECURSIVE family AS (SELECT id FROM customer WHERE id=${id}
- UNION SELECT c.id FROM customer c JOIN family f ON c.merged_into_id=f.id)
- SELECT id FROM family`;
-  const ids = rows.map((r) => r.id);
+  const ids = await customerFamily(tx, id);
   const where = { customerId: { in: ids } };
   const merges = { OR: [{ fromId: { in: ids } }, { intoId: { in: ids } }] };
   const [deals, contacts, records, versions, tasks, merged, fills] = await Promise.all([
@@ -39,9 +36,12 @@ async function scope(tx: Tx, id: string) {
     tx.customerImportFill.count({ where }),
   ]);
   const dealIds = deals.map((d) => d.id);
-  const extra = { orders: 0, items: 0, hours: 0, documents: 0, entries: 0 };
+  const extra = { files: 0, links: 0, orders: 0, items: 0, hours: 0, documents: 0, entries: 0 };
   for (const feature of features)
-    Object.assign(extra, await feature.customerEraseCounts?.(tx, { dealIds }));
+    Object.assign(
+      extra,
+      await feature.customerEraseCounts?.(tx, { customerIds: ids, dealIds, actor, userId }),
+    );
   const counts = {
     customers: ids.length,
     contacts,
@@ -57,8 +57,8 @@ async function scope(tx: Tx, id: string) {
 }
 export async function previewCustomerErase(db: Db, id: string, options: ActorOptions) {
   return runInTransaction(db, async (tx) => {
-    await customerActor(tx, options, true);
-    const { customer, counts } = await scope(tx, id);
+    const user = await customerActor(tx, options, true);
+    const { customer, counts } = await scope(tx, id, options.actor, user.id);
     const email = customer.email ?? customer.contacts.find((c) => c.email)?.email ?? null;
     const company = await tx.company.findFirstOrThrow({
       orderBy: { createdAt: "asc" },
@@ -86,7 +86,12 @@ export function eraseCustomer(
     const row = await lockCustomer(tx, id, null);
     checkRevision(row, input.expectedRevision);
     if (row.name !== input.name) throw new SettingsError("顧客の名前が一致しません");
-    const { ids, where, merges, deals, dealIds, counts } = await scope(tx, id);
+    const { ids, where, merges, deals, dealIds, counts } = await scope(
+      tx,
+      id,
+      options.actor,
+      user.id,
+    );
     const now = new Date();
     const revision = { increment: 1 };
     const content = "（消去済み）";
@@ -143,7 +148,13 @@ export function eraseCustomer(
       where: { entityId: { in: [...ids, ...dealIds] } },
       data: { response: Prisma.DbNull },
     });
-    for (const feature of features) await feature.onCustomerErase?.(tx, { dealIds });
+    for (const feature of features)
+      await feature.onCustomerErase?.(tx, {
+        customerIds: ids,
+        dealIds,
+        actor: options.actor,
+        userId: user.id,
+      });
     await appendAuditLog(tx, {
       entity: "customer",
       entityId: id,

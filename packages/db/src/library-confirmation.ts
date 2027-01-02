@@ -22,6 +22,7 @@ import {
   missing,
   write,
   type LibraryActor,
+  type LibraryMutation,
 } from "./library-write-common";
 import { queueNotification } from "./notifications";
 import type { Prisma } from "./prisma";
@@ -51,10 +52,10 @@ const kind = "library_confirmation";
 function candidates(ctx: Scope, item: Item, creatorId: string) {
   const setting = effective(ctx.folders, item);
   return ctx.people.filter(
-    ({ id, role }) =>
-      id !== creatorId &&
-      role !== "viewer" &&
-      resolveAccess(setting, { id, role, active: true, payslipOnly: false }) !== "none",
+    (p) =>
+      p.id !== creatorId &&
+      p.role !== "viewer" &&
+      resolveAccess(setting, { ...p, active: true, payslipOnly: false }) !== "none",
   );
 }
 
@@ -114,7 +115,7 @@ async function currentVersion(ctx: LibraryContext, item: Item, now: Date, viewed
 }
 
 export async function finishConfirmation(
-  ctx: LibraryContext,
+  ctx: LibraryMutation,
   request: Pick<Request, "id" | "itemId">,
   remaining: string[],
   now: Date,

@@ -1,24 +1,22 @@
 "use client";
 
+import {
+  LIBRARY_READ_LABELS as READ,
+  type AccessSetting as InheritedAccess,
+  type EditScope,
+  type SelectableAccess as AccessSetting,
+} from "@niho-finance/db/library-rules";
 import { useId } from "react";
 import { Checkbox, FormField, Select } from "@/components/ui/form";
 
-export type ReadScope = "all" | "office" | "people";
-export type EditScope = "readers" | "office" | "people";
-export interface AccessSetting {
-  read: ReadScope;
-  edit: EditScope;
-  members: { userId: string; canEdit: boolean }[];
-}
+export type { AccessSetting };
 export interface AccessOptions {
   own: AccessSetting | null;
-  inherited: { folder: string | null; setting: AccessSetting };
+  inherited: { folder: string | null; setting: InheritedAccess };
   /** Without the owners: they always edit everything. */
   people: readonly { id: string; name: string }[];
   me: string;
 }
-
-const READ = { all: "全員", office: "管理者と経理", people: "選んだ人" } as const;
 
 /** The nearest setting wins, so the choice is one of: follow the folder, or replace it. */
 export function AccessFields({
@@ -44,7 +42,7 @@ export function AccessFields({
     ? [{ userId: options.me, canEdit: true }]
     : [];
 
-  function choose(read: ReadScope | "") {
+  function choose(read: AccessSetting["read"] | "") {
     if (!read) return onChange(null);
     const edit = read === "office" ? "office" : read === "people" ? "people" : "readers";
     const members = value?.members.length ? value.members : own;

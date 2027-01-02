@@ -792,6 +792,11 @@ model PartnerBankAccount {
 }
 
 model LibraryItem {
+  customerId String? @unique @map("customer_id")
+  dealId String? @unique @map("deal_id")
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  deal Deal? @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  links LibraryLink[]
   id               String           @id
   kind             String
   parentId         String?          @map("parent_id")
@@ -828,6 +833,25 @@ model LibraryItem {
   @@index([parentId, deletedAt])
   @@index([trashRootId])
   @@map("library_item")
+}
+
+model LibraryLink {
+  id String @id
+  itemId String @map("item_id")
+  customerId String? @map("customer_id")
+  dealId String? @map("deal_id")
+  createdById String @map("created_by_id")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  deal Deal? @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  creator User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([itemId, customerId])
+  @@unique([itemId, dealId])
+  @@index([customerId])
+  @@index([dealId])
+  @@map("library_link")
 }
 
 model LibraryVersion {
@@ -2745,6 +2769,7 @@ model User {
 
   workflowRequests    WorkflowRequest[]
   workflowSteps       WorkflowStep[]
+  createdLibraryLinks LibraryLink[]
   createdLibraryItems LibraryItem[]        @relation("LibraryCreator")
   updatedLibraryItems LibraryItem[]        @relation("LibraryUpdater")
   deletedLibraryItems LibraryItem[]        @relation("LibraryDeleter")
@@ -4762,6 +4787,8 @@ model CustomerDistinct {
 }
 
 model Customer {
+  libraryFolder LibraryItem?
+  libraryLinks LibraryLink[]
   mergedCustomers Customer[] @relation("CustomerMergedInto")
   erasedAt        DateTime?  @map("erased_at") @db.Timestamptz(6)
   mergedIntoId    String?    @map("merged_into_id")
@@ -4913,6 +4940,8 @@ model CustomerTask {
 }
 
 model Deal {
+  libraryFolder LibraryItem?
+  libraryLinks LibraryLink[]
   workHours      WorkHour[]
   dealHours      DealHours?
   dealFee        DealFee?

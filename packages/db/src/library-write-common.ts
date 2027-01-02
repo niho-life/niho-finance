@@ -3,6 +3,7 @@ import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
   ancestors,
+  fixedFolder,
   libraryContext,
   libraryInclude,
   LIBRARY_MISSING,
@@ -19,6 +20,7 @@ import {
 import type { Prisma, LibraryVersion } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
 
+export type LibraryMutation = { tx: LibraryContext["tx"]; actor: { id: string } };
 export type LibraryActor = LibraryIdentity & { email?: string };
 export type LibraryFileInput = RequiredFile<
   LibraryVersion,
@@ -57,7 +59,7 @@ export async function write<T>(
   });
 }
 
-export async function audit(ctx: LibraryContext, id: string, action: string, after: unknown = {}) {
+export async function audit(ctx: LibraryMutation, id: string, action: string, after: unknown = {}) {
   const actor = await ctx.tx.user.findUniqueOrThrow({
     where: { id: ctx.actor.id },
     select: { email: true },
@@ -71,12 +73,30 @@ export async function audit(ctx: LibraryContext, id: string, action: string, aft
   });
 }
 
+export async function update(
+  ctx: LibraryMutation,
+  item: Pick<Item, "id">,
+  data: Prisma.LibraryItemUncheckedUpdateInput,
+  action: string,
+  after: unknown = {},
+) {
+  await ctx.tx.libraryItem.update({
+    where: { id: item.id },
+    data: { ...data, revision: { increment: 1 }, updatedById: ctx.actor.id },
+  });
+  await audit(ctx, item.id, action, after);
+}
+
 export async function targets(ctx: LibraryContext, ids: string[], trash = false) {
   const items = await ctx.tx.libraryItem.findMany({
     where: { id: { in: ids }, deletedAt: trash ? { not: null } : null, purgedAt: null },
     include: libraryInclude,
   });
-  if (!items.length || items.length !== ids.length || items.some((i) => ctx.level(i) !== "edit"))
+  if (
+    !items.length ||
+    items.length !== ids.length ||
+    items.some((i) => fixedFolder(i) || ctx.level(i) !== "edit")
+  )
     missing();
   return items;
 }
@@ -113,7 +133,11 @@ export function accessData(setting: AccessSetting | null) {
   return { readScope: setting?.read ?? null, editScope: setting?.edit ?? null };
 }
 
-export async function saveMembers(ctx: LibraryContext, id: string, setting: AccessSetting | null) {
+export async function saveMembers(
+  ctx: Pick<LibraryContext, "tx">,
+  id: string,
+  setting: AccessSetting | null,
+) {
   await ctx.tx.libraryMember.deleteMany({ where: { itemId: id } });
   if (setting?.members.length)
     await ctx.tx.libraryMember.createMany({
