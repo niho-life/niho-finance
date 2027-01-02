@@ -99,9 +99,11 @@ const invoiceTextLineSchema = z.object({
 
 /** A document line, including print-only text. Existing callers without `kind` remain amount rows. */
 export type InvoiceDocumentLineFormInput =
-  (InvoiceLineFormInput & { kind?: "amount" }) | z.input<typeof invoiceTextLineSchema>;
+  | (InvoiceLineFormInput & { kind?: "amount"; orderLineId?: string })
+  | z.input<typeof invoiceTextLineSchema>;
 export type ParsedInvoiceDocumentLine =
-  (ParsedInvoiceLine & { kind: "amount" }) | z.output<typeof invoiceTextLineSchema>;
+  | (ParsedInvoiceLine & { kind: "amount"; orderLineId?: string })
+  | z.output<typeof invoiceTextLineSchema>;
 export const invoiceDocumentLineSchema: z.ZodType<
   ParsedInvoiceDocumentLine,
   InvoiceDocumentLineFormInput
@@ -111,7 +113,10 @@ export const invoiceDocumentLineSchema: z.ZodType<
       ? { ...value, kind: "amount" }
       : value,
   z.discriminatedUnion("kind", [
-    invoiceLineSchema.extend({ kind: z.literal("amount") }),
+    invoiceLineSchema.extend({
+      kind: z.literal("amount"),
+      orderLineId: z.string().min(1).optional(),
+    }),
     invoiceTextLineSchema,
   ]),
 );
@@ -132,6 +137,18 @@ export const invoicePaymentMethodsSchema = z
 
 /** The body of a draft, shared by the new and the edit forms (18 §8). */
 const invoiceDraftFields = {
+  advance: z.boolean().optional(),
+  advances: z
+    .array(
+      z.object({
+        invoiceId: idField("前受金"),
+        amount: positiveYen("充当額"),
+        number: z.string().optional(),
+        name: z.string().optional(),
+      }),
+    )
+    .max(100)
+    .optional(),
   paymentMethods: invoicePaymentMethodsSchema.optional(),
   partnerId: idField("取引先"),
   recipientContactName: recipientContactNameField,
@@ -175,6 +192,7 @@ export const invoiceDraftSchema = z
     docType: enumField("種別", INVOICE_DOC_TYPES),
     ...invoiceDraftFields,
     sourceInvoiceId: optionalIdField("変換元"),
+    dealOrderId: optionalIdField("受注").optional(),
   })
   .superRefine((value, ctx) => {
     if (value.docType !== "invoice" && value.revenueDate) {
@@ -219,6 +237,17 @@ export type InvoiceVoidInput = z.input<typeof invoiceVoidSchema>;
  * 入金の登録 (18 §5.2, §9.4). With a statement line (`walletTransactionId`) the date, the wallet and
  * the amount are the line's. `fee` is the transfer fee the customer deducted (empty or 0 → 0).
  */
+export const advanceApplicationSchema = z.object({
+  advanceInvoiceId: idField("前受金"),
+  paidOn: requiredDate("充当日"),
+  amount: positiveYen("充当額"),
+});
+export const advanceRefundSchema = z.object({
+  paidOn: requiredDate("返金日"),
+  amount: positiveYen("返金額"),
+  walletId: idField("口座"),
+  memo: optionalText("メモ", 200).optional(),
+});
 export const invoicePaymentSchema = z.object({
   paidOn: requiredDate("入金日"),
   walletId: idField("口座"),

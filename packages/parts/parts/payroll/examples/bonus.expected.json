@@ -1,6 +1,6 @@
 {
   "part": "payroll",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "operation": "bonus",
   "result": {
     "bonus": 450000,
@@ -27,7 +27,29 @@
       "pension": 41175,
       "total": 64012
     },
-    "employmentInsurance": 2250
+    "employmentInsurance": 2250,
+    "deductionLines": [
+      {
+        "key": "health",
+        "name": "健康保険（介護・支援金を含む）",
+        "amount": 22837
+      },
+      {
+        "key": "pension",
+        "name": "厚生年金",
+        "amount": 41175
+      },
+      {
+        "key": "employmentInsurance",
+        "name": "雇用保険",
+        "amount": 2250
+      },
+      {
+        "key": "incomeTax",
+        "name": "所得税",
+        "amount": 15671
+      }
+    ]
   },
   "basis": [
     {

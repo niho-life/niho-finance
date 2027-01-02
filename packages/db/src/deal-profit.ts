@@ -8,6 +8,7 @@ import {
   DEAL_PROFIT_EXCLUDED_CODES,
 } from "@niho-finance/ledger";
 import { z } from "zod";
+import { orderRecords, orderedQuotes } from "./order-documents";
 import { features } from "./features";
 import type { DealLabour } from "./features/types";
 import { optionalDate, optionalText } from "./schema-fields";
@@ -71,6 +72,7 @@ const entrySelect = {
 } as const;
 type Entry = Prisma.JournalEntryGetPayload<{ select: typeof entrySelect }>;
 const invoiceSelect = {
+  advance: true,
   id: true,
   docType: true,
   title: true,
@@ -82,6 +84,7 @@ const invoiceSelect = {
   status: true,
   partner: party,
   sourceInvoiceId: true,
+  dealOrder: { select: { id: true, title: true, dealId: true } },
   recurringInvoiceId: true,
   journalEntryId: true,
   issueApproval: { select: { status: true } },
@@ -259,7 +262,10 @@ export async function readProfitSources(
       where: { deletedAt: null, deal: active },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
-    db.invoice.findMany({ select: invoiceSelect, orderBy: { issueDate: "desc" } }),
+    db.invoice.findMany({
+      select: invoiceSelect,
+      orderBy: { issueDate: "desc" },
+    }),
     db.recurringInvoice.findMany({ select: recurringSelect, orderBy: { startDate: "desc" } }),
     db.fiscalYear.findMany({
       select: { startDate: true, endDate: true, consumptionTax: true, accountingMethod: true },
@@ -343,14 +349,16 @@ export async function readProfitSources(
       title,
       date: fromDbDate(i.issueDate),
       status: i.issueApproval?.status === "pending" ? "承認待ち" : statusLabels[i.status],
-      label: docLabels[i.docType],
+      label: i.advance ? "請求書（前受金）" : docLabels[i.docType],
       basis: i.exempt ? i.total : i.net,
       exempt: i.exempt,
       entries: related,
       split: splits.get(i.id)!,
       marks: marks.get(i.id) ?? [],
       candidate: i.status !== "void" && i.docType !== "delivery",
-      listed: purchase ? i.status === "sent" : i.status !== "void" && i.docType !== "delivery",
+      listed:
+        !i.advance &&
+        (purchase ? i.status === "sent" : i.status !== "void" && i.docType !== "delivery"),
       quote: i.docType === "quote" && (i.status === "issued" || i.status === "sent"),
       tax: i.total - i.net,
       number,
@@ -780,8 +788,16 @@ export function getDealProfit(db: Db, id: string) {
     const others = data.deals
       .filter((d) => d.id !== id && !d.customer.erasedAt)
       .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
+    const records = await orderRecords(
+      tx,
+      deal.dealOrders.map((o) => o.id),
+    );
+    const orders = result.quotes.length
+      ? await orderedQuotes(tx, false)
+      : new Map<string, string>();
     return {
       ...result,
+      quotes: result.quotes.filter((q) => !orders.has(q.id)),
       rows: result.rows.map((row) => {
         const invoice = data.byInvoice.get(row.id);
         const sources = invoice
@@ -813,6 +829,7 @@ export function getDealProfit(db: Db, id: string) {
       nextTask: nextTask && { ...nextTask, dueOn: fromDbDate(nextTask.dueOn) },
       orders: deal.dealOrders.map((o) => ({
         ...o,
+        progress: records.find((r) => r.order.id === o.id)?.progress,
         quote: o.quoteId ? data.byInvoice.get(o.quoteId)?.number : null,
         revised: !!o.quoteId && data.byInvoice.get(o.quoteId)?.status === "void",
       })),
@@ -824,7 +841,7 @@ export function getDealProfit(db: Db, id: string) {
 export type DealProfitDetail = NonNullable<Awaited<ReturnType<typeof getDealProfit>>>;
 export type DealProfitList = Awaited<ReturnType<typeof listDealProfit>>;
 
-/** 外注費・業務委託費: 標準の科目では販売費だが、案件に最も関わる（31 §2.4）。 */
+/** 外注費・業務委託費: 標準の科目では販売費だが、案件に最も関わる（31 §2.5）。 */
 const OUTSOURCING_CODES = ["5100", "5110"];
 const searchSchema = z.object({
   side: z.enum(["sales", "cost"]),

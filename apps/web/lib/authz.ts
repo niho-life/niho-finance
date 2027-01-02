@@ -367,7 +367,7 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       : { kind: "forbidden_page", reason: "hours", status: 403 };
   }
   if (/^\/me\/hours(?:\/|$)/.test(request.pathname) && canWriteHours(user)) return { kind: "next" };
-  if (/^\/customers\/(?:profit(?:\/|$)|deals\/[^/]+)/.test(request.pathname)) {
+  if (/^\/customers\/(?:orders(?:\/|$)|profit(?:\/|$)|deals\/[^/]+)/.test(request.pathname)) {
     if (canHandleDealProfit(user)) return { kind: "next" };
     return wantsNoPage(request)
       ? { kind: "refuse", status: 403, message: FORBIDDEN_MESSAGES.dealProfit }

@@ -404,7 +404,9 @@ export function CancelPaymentButton({
   paymentId,
   entryNoValue,
   balanceAfter,
+  kind,
 }: {
+  kind?: "advance" | "refund";
   invoiceId: string;
   paymentId: string;
   /** The payment's entry (仕訳 No.). */
@@ -416,6 +418,7 @@ export function CancelPaymentButton({
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
+  const label = kind === "refund" ? "返金" : kind === "advance" ? "充当" : "入金";
   const [reason, setReason] = useState("");
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
@@ -444,7 +447,7 @@ export function CancelPaymentButton({
       setOpen(false);
       setReason("");
       setError(null);
-      toast("入金を取り消しました");
+      toast(label + "を取り消しました");
       router.refresh();
     });
   }
@@ -461,7 +464,7 @@ export function CancelPaymentButton({
       </Button>
       <ConfirmDialog
         open={open}
-        title="入金を取り消します"
+        title={label + "を取り消します"}
         confirmLabel="取消"
         variant="danger"
         pending={pending}
@@ -471,7 +474,8 @@ export function CancelPaymentButton({
       >
         <p>
           {entryNoValue !== null ? `仕訳 ${entryNo(entryNoValue)} を反対仕訳で取り消し、` : ""}
-          残高を <span className="num font-bold">{balanceAfter}</span> 円に戻します。
+          {kind === "refund" ? "前受金の残り" : "残高"}を{" "}
+          <span className="num font-bold">{balanceAfter}</span> 円に戻します。
         </p>
         <div className="mt-3">
           <FormField

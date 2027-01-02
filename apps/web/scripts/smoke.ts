@@ -74,6 +74,9 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/customers/hours": "/customers/hours?month=2026-01&by=person&unit=day",
     "/customers/hours/[userId]": `/customers/hours/${data.staff}`,
     "/customers/hours/deals/[dealId]": `/customers/hours/deals/${data.deal}`,
+    "/customers/orders/[id]": `/customers/orders/${data.dealOrder}`,
+    "/customers/orders/[id]/edit": `/customers/orders/${data.dealOrder}/edit`,
+    "/customers/deals/[id]/orders/new": `/customers/deals/${data.deal}/orders/new`,
     "/customers/deals/[id]": `/customers/deals/${data.deal}`,
     "/customers/[id]": `/customers/${data.prospect}?task=${data.task}`,
     "/attendance/[employeeId]": `/attendance/${employee}`,
@@ -152,6 +155,8 @@ function shouldRefuse(role: Role, pattern: string) {
   if (pattern.startsWith("/settings/request-forms")) return role !== "owner";
   if (pattern.startsWith("/customers/hours")) return role === "viewer" || role === "employee";
   if (
+    pattern.startsWith("/customers/orders") ||
+    pattern.endsWith("/orders/new") ||
     pattern === "/customers/profit" ||
     pattern === "/customers/profit/unassigned" ||
     pattern === "/customers/deals/[id]"

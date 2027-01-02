@@ -28,10 +28,10 @@ const limits: Record<string, number> = {
   // 実測に 2% を加えて切り上げる。
   workflow: 36184,
   contracts: 59238,
-  customers: 55143,
+  customers: 57908,
   attendance: 41486,
   expenses: 108497,
-  invoicing: 113033,
+  invoicing: 113774,
   payroll: 123466,
 };
 const roots = registries.map((file) => resolve(root, file));
