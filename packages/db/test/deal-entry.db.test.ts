@@ -1,6 +1,6 @@
 // Requires features: customers deal-profit books invoicing expenses
 import { randomBytes } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   addStandardAccounts,
   attachDealTargets,
@@ -31,11 +31,12 @@ import {
   saveWithDeal,
   searchDealTargets,
   setCompanyFeature,
+  submitExpenseClaim,
   transitionExpenseReport,
   type Tx,
   type InvoiceDraftInput,
 } from "../src";
-import { toDbDate } from "../src/dates";
+import { fromDbDate, toDbDate } from "../src/dates";
 import { postJournalEntriesInTransaction } from "../src/journal";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -358,6 +359,84 @@ describe.skipIf(!hasTestDatabase)("入力と案件", () => {
         expenseReportLines((await getExpenseReport(tx, next, actor))!.lines)[0]?.dealId,
       ).toBeUndefined();
     }));
+  it("申請の承認と案件付きの登録が重なっても、どちらも登録できる", async () => {
+    const db = testPrisma();
+    const company = await db.company.findFirstOrThrow();
+    const user = await db.user.findUniqueOrThrow({ where: { email: owner.actor } });
+    const actor = { id: user.id, email: user.email, role: "owner" as const };
+    for (const key of ["customers", "dealProfit", "expenseRequests"] as const)
+      await setCompanyFeature(db, key, true, owner);
+    const customer = await createCustomer(db, { kind: "company", name: "架空の同時登録" }, owner);
+    const deal = await createDeal(db, customer.id, { title: "試作" }, owner);
+    await saveDealOrder(db, deal.id, { title: "受注", orderedOn: day, amount: "100" }, owner);
+    const { startDate } = await db.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
+    const spentOn = fromDbDate(startDate);
+    const item = (await listExpenseItems(db)).find((row) => row.transportDefault)!;
+    const line = {
+      dealId: deal.id,
+      itemId: item.id,
+      spentOn,
+      description: "交通費",
+      amount: "500",
+    };
+    const reportId = await saveExpenseReport(db, { title: "同時登録", lines: [line] }, actor);
+    const claim = {
+      ...line,
+      accountId: item.accountId,
+      taxCategoryCode: "purchase_10",
+      claimantId: user.id,
+      segmentId: (await seededRefs(db)).segment("corporate"),
+    };
+    try {
+      let approving: Promise<unknown> = Promise.resolve();
+      const saving = db.$transaction(async (tx) => {
+        await saveWithDeal(
+          tx,
+          async (t) => {
+            approving = db.$transaction(async (other) => {
+              // ほかのテストが残した利用者を承認者にせず、申請と同時に承認する。
+              const others = { id: { not: user.id } };
+              await other.user.updateMany({ where: others, data: { isActive: false } });
+              const result = await transitionExpenseReport(other, reportId, "submit", "", actor);
+              expect(result.status).toBe("payable");
+              throw rollback;
+            });
+            approving.catch(() => {});
+            await vi.waitFor(
+              async () => {
+                const [row] = await db.$queryRaw<[{ blocked: bigint }]>`
+                  SELECT count(*) AS blocked FROM pg_stat_activity
+                  WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+                expect(row.blocked).toBeGreaterThan(0n);
+              },
+              { timeout: 4000 },
+            );
+            return (await submitExpenseClaim(t, claim, owner)).entry;
+          },
+          { kind: "journal", dealId: deal.id },
+          owner,
+        );
+        throw rollback;
+      });
+      await expect(saving).rejects.toBe(rollback);
+      await expect(approving).rejects.toBe(rollback);
+    } finally {
+      // 申請と案件の履歴は消せないので、取り消しと論理削除で片付ける。
+      const deleted = { deletedAt: new Date(), deletedById: user.id };
+      await transitionExpenseReport(db, reportId, "void", "", actor);
+      await db.dealOrder.deleteMany({ where: { dealId: deal.id } });
+      await db.deal.update({ where: { id: deal.id }, data: deleted });
+      await db.customer.update({ where: { id: customer.id }, data: deleted });
+      await db.company.update({
+        where: { id: company.id },
+        data: {
+          customersEnabled: company.customersEnabled,
+          dealProfitEnabled: company.dealProfitEnabled,
+          expenseRequestsEnabled: company.expenseRequestsEnabled,
+        },
+      });
+    }
+  });
   it("原価は売上原価と外注費を出し、ほかの費用は選んだときだけ出す", () =>
     scenario(async ({ tx, deal, simple }) => {
       const cost = await simple(tx);
