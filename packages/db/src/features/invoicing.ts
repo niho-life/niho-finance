@@ -2,6 +2,7 @@ import { features } from "./index";
 import { deliveryActions } from "./delivery-actions";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
+import { invoicePageSetting } from "../invoice-pages";
 import { CARD_LINK_ERROR } from "../invoice-card-links";
 import {
   listActionInvoices,
@@ -224,7 +225,7 @@ export const invoicing: Feature = {
         href: "/sales/invoices/recurring/due",
       });
     }
-    if (process.env.NIHO_FINANCE_PAGE_URL) {
+    if (await invoicePageSetting(db)) {
       const failed = await db.invoicePageReceiptRequest.findMany({
         where: {
           state: "failed",

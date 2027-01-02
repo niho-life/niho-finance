@@ -253,6 +253,7 @@ describe.skipIf(!hasTestDatabase)("invoice page, restricted login", () => {
     await expect(ensureInvoicePageUrl(db, id, options)).rejects.toThrow();
     await updateInvoicePageEnabled(db, true, options);
     await save("invoice", id);
+    expect((await getInvoiceDetail(db, id, { today }))?.invoicePage?.created).toBe(false);
     const url = await ensureInvoicePageUrl(db, id, options);
     expect(token(url)).toMatch(/^[\w-]{43}$/);
     expect(await ensureInvoicePageUrl(db, id, options)).toBe(url);
@@ -290,6 +291,11 @@ describe.skipIf(!hasTestDatabase)("invoice page, restricted login", () => {
     const opened = await db.invoicePage.findUniqueOrThrow({ where: { invoiceId: id } });
     expect(opened.firstOpenedAt).toBeInstanceOf(Date);
     expect(opened.lastOpenedAt).toBeInstanceOf(Date);
+    expect((await getInvoiceDetail(db, id, { today }))?.invoicePage).toEqual({
+      created: true,
+      stopped: false,
+      lastOpenedAt: opened.lastOpenedAt,
+    });
     const wrong = url.slice(0, -1) + (url.endsWith("A") ? "B" : "A");
     expect(await open(wrong)).toBeUndefined();
     expect(await file(wrong, "invoice")).toBeUndefined();
@@ -299,8 +305,10 @@ describe.skipIf(!hasTestDatabase)("invoice page, restricted login", () => {
     await updateInvoicePageEnabled(db, false, options);
     expect(await open(next)).toBeUndefined();
     expect(await file(next, "invoice")).toBeUndefined();
+    expect((await getInvoiceDetail(db, id, { today }))?.invoicePage).toBeNull();
     await updateInvoicePageEnabled(db, true, options);
     await db.invoicePage.update({ where: { invoiceId: id }, data: { expiresAt: new Date(0) } });
+    expect((await getInvoiceDetail(db, id, { today }))?.invoicePage?.stopped).toBe(true);
     expect(await open(next)).toBeUndefined();
     await sync();
     expect(
@@ -308,6 +316,7 @@ describe.skipIf(!hasTestDatabase)("invoice page, restricted login", () => {
     ).toBeNull();
     const last = await renewInvoicePageUrl(db, id, options);
     await stopInvoicePage(db, id, options);
+    expect((await getInvoiceDetail(db, id, { today }))?.invoicePage?.stopped).toBe(true);
     expect(await open(last)).toBeUndefined();
     await sync();
     expect(
@@ -413,10 +422,16 @@ describe.skipIf(!hasTestDatabase)("invoice page, restricted login", () => {
     expect((await open(url))!.request_state).toBe("failed");
     expect(await db.receipt.count({ where: { invoiceId: next } })).toBe(1);
     await pay(id);
-    expect(
+    const hasRequest = async () =>
       (await loadActionCenter(db, today)).items.some(
-        (item) => item.status === "領収書の依頼を確認",
-      ),
-    ).toBe(true);
+        (item) => item.key === `invoice-page-receipt:${id}` && item.status === "領収書の依頼を確認",
+      );
+    expect(await hasRequest()).toBe(true);
+    await updateInvoicePageEnabled(db, false, options);
+    expect(await hasRequest()).toBe(false);
+    await updateInvoicePageEnabled(db, true, options);
+    vi.stubEnv("NIHO_FINANCE_PAGE_URL", "");
+    expect(await hasRequest()).toBe(false);
+    expect((await getInvoiceDetail(db, id, { today }))?.invoicePage).toBeNull();
   });
 });

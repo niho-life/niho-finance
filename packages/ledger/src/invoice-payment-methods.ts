@@ -1,3 +1,4 @@
+export const INVOICE_PAGE_URL_TOKEN = "{{受取ページのURL}}";
 export const CARD_URL_TOKEN = "{{カード決済のURL}}";
 export const CARD_URL_PREVIEW = "発行すると支払いページの URL が入ります";
 export const CARD_PAYMENT_NOTE = "合計の全額を、1 回でお支払いください";

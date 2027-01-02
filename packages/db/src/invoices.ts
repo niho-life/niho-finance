@@ -1314,6 +1314,7 @@ export interface InvoiceDetail {
   paymentMethods?: string[];
   cardPaymentUrl?: string | null;
   cardPaymentActive?: boolean;
+  invoicePage?: { created: boolean; stopped: boolean; lastOpenedAt: Date | null } | null;
   cardPaymentPaid?: boolean;
   cardPaymentProblem?: string | null;
   cardAmountProblem?: string | null;
@@ -1795,6 +1796,10 @@ export async function getInvoiceDetail(
       : row.paymentMethods,
     cardPaymentUrl: row.cardLink?.url ?? null,
     cardPaymentActive: row.cardLink?.active ?? false,
+    invoicePage:
+      row.docType === "invoice" && row.status !== "void" && process.env.NIHO_FINANCE_PAGE_URL
+        ? await (await import("./invoice-pages")).invoicePageState(db, id)
+        : null,
     cardPaymentPaid: !!row.cardLink?.paidAt,
     cardPaymentProblem,
     cardAmountProblem: amountProblem,

@@ -28,6 +28,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
     "restoreDealAction",
     "stageSettingsAction",
   ],
+  "(app)/invoices/actions.ts": ["saveInvoicePageAction"],
   "(app)/settings/company/branding-actions.ts": "all",
   "(app)/settings/company/labor-insurance-action.ts": ["saveLaborInsuranceAction"],
   "(app)/settings/fiscal-years/carried-trades/actions.ts": "all",

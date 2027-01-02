@@ -37,6 +37,11 @@ import {
   documentPresetTypes,
   updateInvoiceSettings,
   updateInvoicePaymentMethods,
+  updateInvoicePageEnabled,
+  invoicePageSetting,
+  ensureInvoicePageUrl,
+  renewInvoicePageUrl,
+  stopInvoicePage,
   skipInvoiceCardLink,
   updateBillingSettings,
   voidInvoice,
@@ -62,6 +67,7 @@ import { authorizeAction } from "@/lib/authz";
 import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
 import {
   prepareIssuedInvoice,
+  readFile,
   keepInvoicePdfAsDocument,
   keepReceiptPdfAsDocument,
 } from "./_lib/evidence";
@@ -555,6 +561,44 @@ export async function saveBillingSettingsAction(formData: FormData): Promise<Act
   return write(
     async () => updateBillingSettings(prisma(), formInput(formData), await by()),
     () => null,
+  );
+}
+
+export async function saveInvoicePageAction(enabled: boolean): Promise<ActionResult> {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write(
+    async () => updateInvoicePageEnabled(prisma(), z.boolean().parse(enabled), await by()),
+    () => null,
+  );
+}
+
+export async function manageInvoicePageAction(
+  id: string,
+  operation: "copy" | "renew" | "stop",
+): Promise<ActionResult<string | null>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const invoiceId = parseId(id);
+      const db = prisma();
+      const options = await by();
+      switch (z.enum(["copy", "renew", "stop"]).parse(operation)) {
+        case "copy":
+          return ensureInvoicePageUrl(db, invoiceId, { ...options, readFile });
+        case "renew":
+          await renewInvoicePageUrl(db, invoiceId, { ...options, readFile });
+          break;
+        case "stop":
+          if (!(await invoicePageSetting(db)))
+            throw new SettingsError("画面を読み込み直してください");
+          await stopInvoicePage(db, invoiceId, options);
+          break;
+      }
+      return null;
+    },
+    (url) => url,
   );
 }
 

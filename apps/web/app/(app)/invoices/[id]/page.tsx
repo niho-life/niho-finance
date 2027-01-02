@@ -1,6 +1,8 @@
 import { DocumentDealPanel } from "@/lib/document-deals";
 import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
+import { currentUser } from "@/lib/authz";
+import { InvoicePageControls } from "../_components/invoice-page-controls";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
@@ -313,6 +315,13 @@ export default async function InvoiceDetailPage({
   const today = todayInJapan();
   const detail = await getInvoiceDetail(prisma, id, { today });
   if (!detail) notFound();
+  const user = detail.invoicePage ? await currentUser() : null;
+  const canManagePage =
+    user &&
+    user.state !== "unregistered" &&
+    !user.payrollOnly &&
+    (user.role === "owner" || user.role === "accountant") &&
+    detail.status !== "draft";
   const supplier = isSupplierDocument(detail.docType);
   const listQuery =
     requestedList ||
@@ -590,6 +599,9 @@ export default async function InvoiceDetailPage({
                 <ScheduleControls id={id} schedule={null} href={scheduleHref} />
               ) : null}
               <InvoiceMarkSentOperation model={operations} />
+              {canManagePage && detail.invoicePage ? (
+                <InvoicePageControls id={id} page={detail.invoicePage} />
+              ) : null}
               {detail.sentAt && !detail.sentTo && !detail.mailAttemptStatus && !scheduled ? (
                 <UndoManualSendingButton id={id} />
               ) : null}
@@ -703,6 +715,23 @@ export default async function InvoiceDetailPage({
                   ? `送付済み ${formatDateTime(detail.sentAt)} · ${detail.sentTo || "記録なし"}`
                   : "未送付"}
           </dd>
+          {detail.invoicePage?.created ? (
+            <>
+              <dt className="mt-2 font-bold text-muted">
+                受取ページ
+                <InfoButton label="受取ページが開かれた日時">
+                  メールの安全確認の仕組みが開いた日時も入ります
+                </InfoButton>
+              </dt>
+              <dd className="break-words">
+                {detail.invoicePage.stopped
+                  ? "停止中"
+                  : detail.invoicePage.lastOpenedAt
+                    ? `最後に開かれた日時 ${formatDateTime(detail.invoicePage.lastOpenedAt)}`
+                    : "未開封"}
+              </dd>
+            </>
+          ) : null}
         </div>
       </dl>
       <Bands books={books} detail={detail} blockedEdit={query.blocked === "edit"} />
@@ -723,7 +752,15 @@ export default async function InvoiceDetailPage({
         </p>
       ) : null}
       {canSchedule && schedule ? (
-        <ScheduleControls id={id} schedule={schedule} href={scheduleHref} />
+        <>
+          <ScheduleControls id={id} schedule={schedule} href={scheduleHref} />
+          {schedule.pageFailure && detail.invoicePage ? (
+            <p role="alert" className="mb-3 break-words text-sm text-danger">
+              受取ページの URL を用意できませんでした。URL
+              を作り直すか、送付内容を確認して送り直してください
+            </p>
+          ) : null}
+        </>
       ) : null}
       {!missingCardLink ? (
         <MailAttachments

@@ -135,6 +135,6 @@ export async function keepReceiptPdfAsDocument(
   }
 }
 
-function readFile(key: string) {
+export function readFile(key: string) {
   return getDocumentStorage().read(key);
 }

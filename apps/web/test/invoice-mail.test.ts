@@ -48,6 +48,60 @@ function source(overrides: Partial<InvoiceMailSource> = {}): InvoiceMailSource {
 }
 
 describe("the default mail of a document", () => {
+  it("keeps the exact default letters when the page is off, stopped or expired", () => {
+    const invoice = source({ invoicePage: null });
+    const reminder = { ...invoice, balance: 138622n };
+    const sending = `架空デザイン合同会社 ご担当者様
+
+いつもお世話になっております。架空商会株式会社です。
+請求書（INV-2026-0001）をお送りします。添付の PDF をご確認ください。
+
+ご請求金額：¥ 138,622（税込）
+支払期限：2027年1月31日
+お振込先：架空銀行 見本支店 普通 0000000
+口座名義：カ）カクウショウカイ
+
+ご不明な点がありましたら、このメールにご返信ください。
+よろしくお願いいたします。
+
+架空商会株式会社
+`;
+    const reminding = `架空デザイン合同会社 ご担当者様
+
+いつもお世話になっております。架空商会株式会社です。
+請求書（INV-2026-0001）のお支払いについてご連絡いたしました。
+お支払期限：2027年1月31日
+未入金額：¥ 138,622
+お振込先：架空銀行 見本支店 普通 0000000
+口座名義：カ）カクウショウカイ
+
+お手数ですが、お支払いの状況をご確認いただけますでしょうか。
+行き違いでお支払い済みの場合はご容赦ください。
+よろしくお願いいたします。
+
+架空商会株式会社
+`;
+    for (const invoicePage of [null, { created: true, stopped: true, lastOpenedAt: null }]) {
+      expect(buildInvoiceMailDraft({ ...invoice, invoicePage }).text).toBe(sending);
+      expect(buildInvoiceReminderDraft({ ...reminder, invoicePage }).text).toBe(reminding);
+    }
+    const invoicePage = { created: false, stopped: false, lastOpenedAt: null };
+    const line = "お支払いの状況と領収書：{{受取ページのURL}}";
+    expect(buildInvoiceMailDraft({ ...invoice, invoicePage }).text).toBe(
+      sending.replace("カ）カクウショウカイ", "カ）カクウショウカイ\n" + line),
+    );
+    expect(buildInvoiceReminderDraft({ ...reminder, invoicePage }).text).toBe(
+      reminding.replace("カ）カクウショウカイ", "カ）カクウショウカイ\n" + line),
+    );
+    expect(
+      buildInvoiceMailDraft({ ...invoice, invoicePage }, { subject: null, text: "独自の本文" })
+        .text,
+    ).toBe("独自の本文");
+    expect(buildInvoiceMailDraft({ ...invoice, invoicePage, docType: "quote" }).text).not.toContain(
+      line,
+    );
+  });
+
   it("keeps legacy bank instructions and orders the chosen methods", () => {
     expect(buildInvoiceMailDraft(source({ paymentMethods: [] }))).toEqual(
       buildInvoiceMailDraft(source()),

@@ -33,6 +33,34 @@ export function invoicePageOrigin() {
   throw new SettingsError(unavailable);
 }
 
+/** null = no public host, false = available but switched off. */
+export async function invoicePageSetting(db: Db) {
+  try {
+    if (!invoicePageOrigin()) return null;
+  } catch (error) {
+    if (error instanceof SettingsError) return null;
+    throw error;
+  }
+  const company = await db.company.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { invoicePageEnabled: true, invoicingEnabled: true },
+  });
+  return !!company?.invoicingEnabled && company.invoicePageEnabled;
+}
+
+export async function invoicePageState(db: Db, invoiceId: string) {
+  if (!(await invoicePageSetting(db))) return null;
+  const page = await db.invoicePage.findUnique({
+    where: { invoiceId },
+    select: { stoppedAt: true, expiresAt: true, lastOpenedAt: true },
+  });
+  return {
+    created: !!page,
+    stopped: !!page && (page.stoppedAt !== null || page.expiresAt <= new Date()),
+    lastOpenedAt: page?.lastOpenedAt ?? null,
+  };
+}
+
 export async function updateInvoicePageEnabled(
   db: Db,
   enabled: boolean,
