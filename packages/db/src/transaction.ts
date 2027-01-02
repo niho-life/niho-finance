@@ -1,4 +1,4 @@
-import type { Prisma } from "./prisma";
+import type { Prisma, PrismaClient } from "./prisma";
 import type { Db } from "./audit";
 
 export type Tx = Prisma.TransactionClient;
@@ -12,6 +12,14 @@ export const TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 30_000 } as const
 export async function runInTransaction<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {
   if ("$transaction" in db) return db.$transaction(fn, TRANSACTION_OPTIONS);
   return fn(db);
+}
+
+/**
+ * True outside any transaction: what was written before is committed, so a call to another service
+ * may follow. `$transaction` does not tell, since Prisma's transaction client has it too (nested).
+ */
+export function isCommitted(db: Db): db is PrismaClient {
+  return "$connect" in db;
 }
 
 /** Advisory lock keys (transaction-scoped) for writes that must not race. */

@@ -110,6 +110,7 @@ import { postJournalEntryInTransaction, type ActorOptions } from "./journal";
 import {
   cancelInvoicePaymentSchema,
   invoiceDraftSchema,
+  invoicePaymentMethodsSchema,
   invoiceDraftUpdateSchema,
   invoicePaymentSchema,
   invoiceSendSchema,
@@ -130,6 +131,20 @@ import {
 } from "./schemas/invoicing";
 export { updateInvoiceBuildingName } from "./invoice-building";
 import { billingSettingsSchema, type BillingSettingsInput } from "./schemas/payables";
+import {
+  afterInvoiceChange,
+  cardInvoiceId,
+  initializeInvoiceCardLink,
+  markCardPaid,
+  needsInvoiceCardLink,
+  CARD_LINK_ERROR,
+} from "./invoice-card-links";
+import {
+  cardAmountProblem,
+  invoicePaymentSettings,
+  formPaymentMethods,
+  resolveInvoicePaymentMethods,
+} from "./invoice-payment-settings";
 import { requireCompanyRow } from "./settings-read";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
@@ -794,7 +809,16 @@ export function invoicesWhere(filters: InvoiceListFilters): Prisma.InvoiceWhereI
   if (type !== "all") and.push({ docType: type });
   const statuses = STATUS_FILTERS[filters.status ?? "open"];
   if (statuses) and.push({ status: { in: [...statuses] } });
-  if (filters.status === "unsent") and.push({ sentAt: null });
+  if (filters.status === "unsent") {
+    and.push({
+      sentAt: null,
+      OR: [
+        { NOT: { paymentMethods: { has: "card" } } },
+        { cardLink: { is: { url: { not: null } } } },
+        { cardLink: { is: { skippedAt: { not: null } } } },
+      ],
+    });
+  }
   if (filters.status === "sent") and.push({ sentAt: { not: null } });
   if (filters.partner) and.push({ partnerId: filters.partner });
   if (filters.q) {
@@ -817,6 +841,7 @@ const receiptInForce = {
 } as const;
 
 const listInclude = {
+  cardLink: { select: { url: true, skippedAt: true } },
   partner: { select: { name: true } },
   convertedTo: {
     where: { ...RELATED_IN_FORCE, docType: { not: "quote" } },
@@ -867,6 +892,7 @@ function toListRow(row: ListInvoiceRow, today: CalendarDate): InvoiceListRow {
     balance: balanceOf(row),
     status: row.status,
     sentAt: row.sentAt,
+    missingCardLink: needsInvoiceCardLink(row, row.cardLink),
     sentTo: row.sentTo,
     ...overdueOf(row, today),
     convertedTo: row.convertedTo[0] ?? null,
@@ -1045,7 +1071,7 @@ export async function listActionInvoices(db: Db, today: CalendarDate): Promise<I
     where: {
       OR: [
         receivableInvoiceWhere(today, "open"),
-        invoicesWhere({ type: "all", status: "unsent" }),
+        { status: "issued", sentAt: null },
         { status: "draft", docType: { in: [...CUSTOMER_DOCUMENT_TYPES] } },
       ],
     },
@@ -1285,6 +1311,14 @@ export interface InvoiceDetail {
   deliveryDate: CalendarDate | null;
   deliveryDeadline: CalendarDate | null;
   deliveryPlace: string | null;
+  paymentMethods?: string[];
+  cardPaymentUrl?: string | null;
+  cardPaymentActive?: boolean;
+  cardPaymentPaid?: boolean;
+  cardPaymentProblem?: string | null;
+  cardAmountProblem?: string | null;
+  cardPaymentFailure?: string | null;
+  cardPaymentSkipped?: boolean;
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | null;
   issuerContactName: string | null;
   /** Internal only; must never be included in InvoicePdfData or mail payloads. */
@@ -1380,6 +1414,7 @@ function draftReviewToken(
 }
 
 const detailInclude = {
+  cardLink: true,
   partner: {
     select: {
       id: true,
@@ -1669,6 +1704,8 @@ export async function getInvoiceDetail(
   const balance = balanceOf(row);
 
   let checklist: InvoiceChecklist | null = null;
+  let cardPaymentProblem: string | null = null;
+  let amountProblem: string | null = null;
   let plannedNumber: string | null = null;
   let issueProblem: string | null = null;
   if (draft) {
@@ -1701,6 +1738,11 @@ export async function getInvoiceDetail(
           .filter((item) => item.state === "error")
           .map((item) => item.detail)
           .join(" / ");
+    if (row.paymentMethods.includes("card")) {
+      cardPaymentProblem = (await invoicePaymentSettings(db)).reason;
+      amountProblem = cardAmountProblem(totals.total);
+      issueProblem = amountProblem ?? cardPaymentProblem ?? issueProblem;
+    }
     if (revisionSource && !canReviseQuote(revisionSource)) issueProblem = QUOTE_REVISION_BLOCKED;
   }
 
@@ -1747,6 +1789,16 @@ export async function getInvoiceDetail(
         : fromDbDateOrNull(row.deliveryDate),
     deliveryDeadline: fromDbDateOrNull(row.deliveryDeadline),
     deliveryPlace: row.deliveryPlace,
+    paymentMethods: row.cardLink?.skippedAt
+      ? row.paymentMethods.filter((method) => method !== "card")
+      : row.paymentMethods,
+    cardPaymentUrl: row.cardLink?.url ?? null,
+    cardPaymentActive: row.cardLink?.active ?? false,
+    cardPaymentPaid: !!row.cardLink?.paidAt,
+    cardPaymentProblem,
+    cardAmountProblem: amountProblem,
+    cardPaymentFailure: row.cardLink?.failure ?? null,
+    cardPaymentSkipped: !!row.cardLink?.skippedAt,
     paymentMethod: invoicePaymentMethod(row.paymentMethod),
     issuerContactName: row.issuerContactName,
     internalMemo: row.internalMemo,
@@ -1821,6 +1873,8 @@ export interface InvoiceIssuerInfo {
 }
 
 export interface InvoiceFormOptions {
+  cardPaymentAvailable?: boolean;
+  paymentMethods?: ParsedInvoiceDraft["paymentMethods"];
   billing?: BillingSettings;
   /** 顧客・両方・その他 (vendors left out unless named in `includeIds`). */
   partners: {
@@ -1968,6 +2022,7 @@ export async function loadInvoiceFormOptions(
     revenueAccounts,
     await db.segment.findMany({ select: { id: true, code: true, isActive: true } }),
   );
+  const paymentSettings = await invoicePaymentSettings(db);
   return {
     billing: await loadBillingSettings(db),
     partners: partners.map(({ isIndividual, ...partner }) => ({
@@ -2015,6 +2070,8 @@ export async function loadInvoiceFormOptions(
         }
       : null,
     bankAccount: issuer?.bankAccount ?? null,
+    cardPaymentAvailable: !paymentSettings.reason,
+    paymentMethods: paymentSettings.methods,
     defaults: {
       revenueAccountId: defaultAccount?.id ?? null,
       segmentId: defaultSegment?.id ?? null,
@@ -2050,6 +2107,7 @@ export interface InvoiceDraftFormValues {
   deliveryDate?: string;
   deliveryDeadline?: string;
   deliveryPlace?: string;
+  paymentMethods?: ParsedInvoiceDraft["paymentMethods"];
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
   issuerContactName: string;
   internalMemo: string;
@@ -2078,6 +2136,7 @@ export async function loadInvoiceDraftInput(
   const row = await db.invoice.findUnique({
     where: { id },
     include: {
+      cardLink: { select: { skippedAt: true } },
       sourceInvoice: { select: refSelect },
       convertedTo: { where: QUOTE_REVISION_DRAFT, take: 1, select: { id: true } },
     },
@@ -2117,6 +2176,7 @@ export async function loadInvoiceDraftInput(
         (supplier?.kind === "order" ? (supplier.deliveryDeadline ?? "") : ""),
       deliveryPlace:
         row.deliveryPlace ?? (supplier?.kind === "order" ? (supplier.deliveryPlace ?? "") : ""),
+      paymentMethods: row.docType === "invoice" ? formPaymentMethods(row) : undefined,
       paymentMethod: invoicePaymentMethod(row.paymentMethod) ?? "",
       issuerContactName:
         (row.issuedAt
@@ -2459,6 +2519,7 @@ interface DraftFields {
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
   note: string | null;
+  paymentMethods?: string[];
   paymentMethod?: "bank_transfer" | "direct_debit" | "card" | "cash" | null;
   issuerContactName?: string | null;
   internalMemo?: string | null;
@@ -2672,6 +2733,7 @@ async function draftBody(
   docType: InvoiceDocType,
   data: DraftFields,
   preservedSegmentId?: string | null,
+  api = false,
 ) {
   const partner = await requireInvoicePartner(tx, data.partnerId);
   if (isSupplierDocument(docType) && partner.kind !== "vendor" && partner.kind !== "both") {
@@ -2761,6 +2823,8 @@ async function draftBody(
     deliveryDate: data.deliveryDate ? toDbDate(data.deliveryDate) : null,
     deliveryDeadline: data.deliveryDeadline ? toDbDate(data.deliveryDeadline) : null,
     deliveryPlace: data.deliveryPlace ?? null,
+    paymentMethods:
+      docType === "invoice" ? await resolveInvoicePaymentMethods(tx, data.paymentMethods, api) : [],
     paymentMethod: data.paymentMethod ?? null,
     issuerContactName: data.issuerContactName ?? null,
     internalMemo: data.internalMemo ?? null,
@@ -2777,7 +2841,7 @@ async function draftBody(
 export async function createInvoiceDraft(
   db: Db,
   input: InvoiceDraftInput,
-  options: ActorOptions,
+  options: ActorOptions & { api?: boolean },
 ): Promise<InvoiceRecord> {
   const data = invoiceDraftSchema.parse(input);
   if (data.docType === "payment_notice")
@@ -2828,16 +2892,25 @@ export async function createQuoteRevisionDraft(
 export async function insertInvoiceDraft(
   tx: Tx,
   data: ParsedInvoiceDraft,
-  options: ActorOptions & { fillMissingDueDate?: boolean },
+  options: ActorOptions & { fillMissingDueDate?: boolean; api?: boolean },
   recurring: { recurringInvoiceId: string; recurringMonth: RecurringMonth } | null = null,
   supplierNotice?: Extract<SupplierDetails, { kind: "notice" }>,
 ): Promise<InvoiceRecord> {
   let revenueDate = data.revenueDate;
   let dueDate = data.dueDate;
   if (data.docType === "invoice") {
-    if (data.sourceInvoiceId && revenueDate === undefined) {
+    if (data.sourceInvoiceId) {
       const source = await tx.invoice.findUnique({ where: { id: data.sourceInvoiceId } });
-      if (source?.docType === "delivery")
+      if (source && !data.paymentMethods) {
+        const inherited = source.paymentMethods.length
+          ? source.paymentMethods
+          : source.docType === "quote" && source.paymentMethod
+            ? [source.paymentMethod]
+            : undefined;
+        if (inherited)
+          data = { ...data, paymentMethods: invoicePaymentMethodsSchema.parse(inherited) };
+      }
+      if (source?.docType === "delivery" && revenueDate === undefined)
         revenueDate = fromDbDate(source.deliveryDate ?? source.issueDate);
     }
     if (dueDate === null && options.fillMissingDueDate) {
@@ -2849,7 +2922,13 @@ export async function insertInvoiceDraft(
       );
     }
   }
-  const body = await draftBody(tx, data.docType, { ...data, revenueDate, dueDate });
+  const body = await draftBody(
+    tx,
+    data.docType,
+    { ...data, revenueDate, dueDate },
+    undefined,
+    options.api,
+  );
   if (data.docType === "invoice" && data.sourceInvoiceId) {
     const [source] = await lockInvoiceSources(tx, [data.sourceInvoiceId]);
     if (source)
@@ -2898,6 +2977,7 @@ const BODY_KEYS = [
   "pricesIncludeTax",
   "note",
   "paymentMethod",
+  "paymentMethods",
   "issuerContactName",
   "internalMemo",
   "revenueAccountId",
@@ -2916,7 +2996,7 @@ export async function updateInvoiceDraft(
   db: Db,
   id: string,
   input: InvoiceDraftUpdateInput,
-  options: ActorOptions,
+  options: ActorOptions & { api?: boolean },
 ): Promise<InvoiceRecord> {
   const data = invoiceDraftUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
@@ -2964,6 +3044,9 @@ export async function updateInvoiceDraft(
           (current.recipientHonorific === "individual" || current.recipientHonorific === "none"
             ? current.recipientHonorific
             : "company"),
+        paymentMethods:
+          data.paymentMethods ??
+          (current.paymentMethods.length ? current.paymentMethods : undefined),
         paymentMethod:
           data.paymentMethod === undefined
             ? invoicePaymentMethod(current.paymentMethod)
@@ -2973,6 +3056,7 @@ export async function updateInvoiceDraft(
         internalMemo: data.internalMemo === undefined ? current.internalMemo : data.internalMemo,
       },
       current.segmentId,
+      options.api,
     );
     await verifyDraftBilling(tx, current, body);
     const keys = "supplierDetails" in body ? [...BODY_KEYS, "supplierDetails"] : BODY_KEYS;
@@ -3055,7 +3139,7 @@ function issueField(
 export async function issueInvoice(
   db: Db,
   id: string,
-  options: ActorOptions & { reviewToken?: string; approvalId?: string },
+  options: ActorOptions & { api?: boolean; reviewToken?: string; approvalId?: string },
 ): Promise<InvoiceRecord> {
   return runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
@@ -3165,6 +3249,14 @@ export async function issueInvoice(
       );
     }
 
+    let stripeAccountLinkId: string | null = null;
+    if (docType === "invoice" && current.paymentMethods.includes("card")) {
+      await lockSettings(tx, "company");
+      const settings = await invoicePaymentSettings(tx, options.api);
+      const problem = cardAmountProblem(totals.total) ?? settings.reason;
+      if (problem) throw new SettingsError(problem, { field: "paymentMethods" });
+      stripeAccountLinkId = settings.stripeAccountLinkId;
+    }
     const qualified = checklist.qualified;
     const issuerSnapshot: InvoiceIssuerSnapshot = {
       name: company.name,
@@ -3266,6 +3358,7 @@ export async function issueInvoice(
       }
       throw error;
     }
+    if (stripeAccountLinkId) await initializeInvoiceCardLink(tx, row, stripeAccountLinkId);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "invoice.issue",
@@ -3274,6 +3367,7 @@ export async function issueInvoice(
       before: {
         status: current.status,
         docType,
+        paymentMethods: current.paymentMethods,
         partnerId: current.partnerId,
         issueDate,
         revenueDate,
@@ -3445,7 +3539,7 @@ export async function voidInvoice(
   options: ActorOptions,
 ): Promise<InvoiceRecord> {
   const data = invoiceVoidSchema.parse(input);
-  return runInTransaction(db, async (tx) => {
+  const change = runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
     if (current.status === "draft") {
       throw new SettingsError("下書きは無効にできません。破棄してください");
@@ -3497,6 +3591,7 @@ export async function voidInvoice(
     });
     return toRecord(row);
   });
+  return afterInvoiceChange(db, id, options, change);
 }
 
 // ---------------------------------------------------------------------------
@@ -3528,7 +3623,7 @@ export async function recordInvoicePayment(
   options: ActorOptions,
 ): Promise<InvoiceRecord> {
   const data = invoicePaymentSchema.parse(input);
-  return runInTransaction(db, async (tx) => {
+  const change = runInTransaction(db, async (tx) => {
     // The payer name is saved after posting; take its lock first, in the order carried trades use.
     if (data.walletTransactionId) await lockSettings(tx, "partners");
     const current = await lockInvoice(tx, id);
@@ -3598,6 +3693,7 @@ export async function recordInvoicePayment(
     }
     return result.invoice;
   });
+  return afterInvoiceChange(db, id, options, change);
 }
 
 export async function assertInvoicePayable(tx: Tx, current: Invoice): Promise<void> {
@@ -3729,6 +3825,13 @@ export async function postInvoicePaymentInTransaction(
     cancelReason: null,
     reversalEntryId: null,
   };
+  if (statementLineId && current.paymentMethods.includes("card")) {
+    const line = await tx.walletTransaction.findUniqueOrThrow({
+      where: { id: statementLineId },
+      select: { raw: true },
+    });
+    if (cardInvoiceId(line.raw)) await markCardPaid(tx, id, options.actor);
+  }
   await queueChatEvent(tx, "deposit", payment.id);
   const next = [...payments, payment];
   const remaining = invoiceBalance(current.total, next.map(paymentAmounts));
@@ -3759,7 +3862,7 @@ export async function cancelInvoicePayment(
   options: ActorOptions,
 ): Promise<InvoiceRecord> {
   const data = cancelInvoicePaymentSchema.parse(input);
-  return runInTransaction(db, async (tx) => {
+  const change = runInTransaction(db, async (tx) => {
     const current = await lockInvoice(tx, id);
     const payments = readPayments(current.payments);
     const index = payments.findIndex((payment) => payment.id === data.paymentId);
@@ -3851,6 +3954,7 @@ export async function cancelInvoicePayment(
     });
     return toRecord(row);
   });
+  return afterInvoiceChange(db, id, options, change);
 }
 
 // ---------------------------------------------------------------------------
@@ -3881,6 +3985,14 @@ export async function attachInvoicePdf(
       case "paid":
         break;
     }
+    if (
+      current.paymentMethods.includes("card") &&
+      needsInvoiceCardLink(
+        current,
+        await tx.invoiceCardLink.findUnique({ where: { invoiceId: id } }),
+      )
+    )
+      throw new SettingsError(CARD_LINK_ERROR);
     if (current.pdfDocumentId === input.documentId) return toRecord(current);
     if (current.pdfDocumentId !== null) {
       throw new SettingsError("この書類の PDF はすでに証憑に保存しています");

@@ -1,6 +1,9 @@
 import type { InvoiceBankAccount, InvoiceRateRow } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
+  CARD_PAYMENT_NOTE,
+  CARD_URL_PREVIEW,
+  invoicePaymentInstructions,
   formatYen,
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
@@ -74,7 +77,7 @@ function RateLine({
   );
 }
 
-function BankAccount({ account }: { account: InvoiceBankAccount }) {
+function BankAccount({ account, legacy }: { account: InvoiceBankAccount; legacy: boolean }) {
   const first = [
     account.bankName,
     account.branchName,
@@ -83,7 +86,7 @@ function BankAccount({ account }: { account: InvoiceBankAccount }) {
   ].filter(Boolean);
   return (
     <section aria-label="振込先" className="text-[13px]">
-      <h3 className="mb-1 text-[12px] font-bold text-muted">振込先</h3>
+      <h3 className="mb-1 text-[12px] font-bold text-muted">{legacy ? "振込先" : "お振込先"}</h3>
       {first.length > 0 ? <p className="num">{first.join(" ")}</p> : null}
       {account.accountHolder ? <p>口座名義 {account.accountHolder}</p> : null}
       {account.note ? <p className="text-muted">{account.note}</p> : null}
@@ -114,6 +117,7 @@ export function InvoiceDocument({
     ? "md:grid-cols-[76px_minmax(0,1fr)_64px_52px_96px_76px_104px]"
     : "md:grid-cols-[minmax(0,1fr)_64px_52px_96px_76px_104px]";
   const { issuer, recipient } = detail;
+  const methods = invoicePaymentInstructions(detail);
   const addressee = recipientAddressee(
     recipient.name,
     recipient.contactName,
@@ -328,12 +332,26 @@ export function InvoiceDocument({
         </div>
       </div>
 
-      {detail.docType === "invoice" && issuer.bankAccount ? (
+      {methods.bank && issuer.bankAccount ? (
         <div className="mt-6">
-          <BankAccount account={issuer.bankAccount} />
+          <BankAccount account={issuer.bankAccount} legacy={methods.legacy} />
         </div>
       ) : null}
-      {detail.paymentMethod ? (
+      {methods.card ? (
+        <section className="mt-6 text-[13px] [overflow-wrap:anywhere]">
+          <h3>カードでのお支払い</h3>
+          {detail.cardPaymentUrl ? (
+            <a className="inline-block min-h-11 max-w-full" href={detail.cardPaymentUrl}>
+              {detail.cardPaymentUrl}
+            </a>
+          ) : detail.status === "draft" ? (
+            CARD_URL_PREVIEW
+          ) : null}
+          <p>{CARD_PAYMENT_NOTE}</p>
+        </section>
+      ) : null}
+      {methods.directDebit ? <p className="mt-4 text-[13px]">お支払方法: 口座振替</p> : null}
+      {methods.legacy && detail.paymentMethod ? (
         <p className="mt-4 text-[13px]">
           お支払方法: {PAYMENT_METHOD_LABELS[detail.paymentMethod]}
         </p>

@@ -97,7 +97,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | `calendar-notify` | 毎日 09:00 JST | 会計期間から `CalendarItem` を生成（冪等）し、7 日前・当日・超過の期限を 1 通のメールで知らせる |
 | `evidence-staging` | 5 分ごと | 仮置きの写真の保管と削除、設定時のタイムスタンプの依頼（[13 §4.3](13-documents.md)） |
 | `document-mail` / `evidence-mail` | 5 分ごと | 書類送付、設定時の証憑メール取込 |
-| `invoice-pdfs` | 5 分ごと | 発行済みの書類のうち PDF の控えが未保存のものを証憑に保管する（[27 §4](27-platform.md)） |
+| `invoice-pdfs` | 5 分ごと | 発行済みの書類のうち PDF の控えが未保存のものを証憑に保管する（[27 §4](27-platform.md)）。請求書の状態と違うカードの支払いページを、止める・戻す（[18 §22.4](18-invoicing.md)） |
 | `integration-responses` | 毎日 04:00 JST | 外部連携の書き込みに返した応答のうち、30 日を過ぎた物の本文を消す（[27 §5.3](27-platform.md)） |
 | `webhooks` | 5 分ごと | 変化の配信（[27 §6](27-platform.md)） |
 | `niho-app-sync` | 毎日 06:00 JST | 直営拠点の会計記録と証憑を同期 |
