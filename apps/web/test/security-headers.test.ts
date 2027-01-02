@@ -37,7 +37,7 @@ describe("security headers", () => {
     });
   });
   it("専用の枠は単独で開いても同じ制限を使う", () => {
-    expect(frameHeaders("/own-view/id", ["https://example.test"], page)).toEqual({
+    expect(frameHeaders("/own-view/id", [], page)).toEqual({
       "Content-Security-Policy":
         "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'nonce-test'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
       "X-Frame-Options": "SAMEORIGIN",
@@ -46,6 +46,11 @@ describe("security headers", () => {
       "Referrer-Policy": "no-referrer",
       "Cross-Origin-Resource-Policy": "same-origin",
     });
+    const embedded = frameHeaders("/own-view/id", ["https://example.test"], page);
+    expect(embedded["Content-Security-Policy"]).toContain(
+      "frame-ancestors 'self' https://example.test",
+    );
+    expect(embedded["X-Frame-Options"]).toBeUndefined();
   });
   it("画面の読み込み先と送信先を限定する", () => {
     for (const methods of [

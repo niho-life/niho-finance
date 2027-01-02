@@ -199,7 +199,7 @@ tables: {
 専用の画面とカードは、権限を切り離した枠の中で描く。枠の中からは、本体の画面・クッキー・保存した値・本体の API に届かない。
 
 - 親の iframe と、**枠の文書の応答そのものの両方に** `sandbox allow-scripts allow-forms` を付ける。文書を単独で開かれても、本体と同じサイトとして動かない。
-- 文書は、プログラムと見た目を中に含む 1 つの応答にする。CSP は `default-src 'none'; script-src 'nonce-…'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`。
+- 文書は、プログラムと見た目を中に含む 1 つの応答にする。CSP は `default-src 'none'; script-src 'nonce-…'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'` とし、祖先には本体と設定済みの埋め込み元を許可する。埋め込み元を設定したときは `X-Frame-Options` を付けない。
 - 親は、枠ごとの `MessageChannel` を 1 本渡し、送り主・版・形を確かめる。受けるのは、宣言した専用の API を呼ぶ・本体の画面を開く・高さを伝える、の 3 つだけ。開く先は URL ではなく、画面の種類と ID（取引先・請求書・支払予定・取引・専用の画面）で受け、親が組み立てる。
 - `#finance/web` の部品と `ownApi` の形は変えず、本体の画面を開く `openPage` を足す。
 - 枠に名前（`title`）を付け、高さは親が上限と下限を決める。日付の入力・必須の検査・Tab の移動・拡大・スマートフォンのキーボード・読み上げを見本で確かめる。ログインの期限が切れたら、枠ではなく親が「ログインし直してください」を出す。**期限切れ・通信の失敗・版の入れ替わりでは枠を閉じず、入力した内容を残す。** 枠を閉じるのは、決まりに反する知らせを受けたときと、画面の描画が止まったときだけ。

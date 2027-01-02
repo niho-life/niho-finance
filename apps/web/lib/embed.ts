@@ -102,8 +102,8 @@ export function frameHeaders(
   }
   if (decoded.startsWith("/own-view/") && typeof policy === "object" && "nonce" in policy) {
     return {
-      "Content-Security-Policy": `sandbox allow-scripts allow-forms; default-src 'none'; script-src 'nonce-${policy.nonce}'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
-      "X-Frame-Options": "SAMEORIGIN",
+      "Content-Security-Policy": `sandbox allow-scripts allow-forms; default-src 'none'; script-src 'nonce-${policy.nonce}'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'${origins.map((origin) => " " + origin).join("")}`,
+      ...(!origins.length && { "X-Frame-Options": "SAMEORIGIN" }),
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
