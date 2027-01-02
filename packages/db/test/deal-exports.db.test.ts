@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   calculatePayroll,
   calculateBonus,
+  parsePayrollRunItems,
   payrollInputOf,
   serializePayrollRunItems,
   serializeBonusRunItems,
@@ -54,7 +55,8 @@ async function fixture(
 const insurance = { kenpoPrefecture: "14", employmentInsuranceBusiness: "general" } as const;
 const coverage = { health: true, care: false, pension: true, employment: false };
 const taxColumn = { column: "kou", dependents: 0 } as const;
-async function payroll(tx: Tx) {
+type Month = "2026-12" | "2027-01" | "2027-02";
+async function payroll(tx: Tx, bonusMonth: Month, payMonths: readonly Month[]) {
   const { employee } = await createEmployee(
     tx,
     {
@@ -85,7 +87,7 @@ async function payroll(tx: Tx) {
   };
   const common = { withholdingSpecialDue: false, tableIds: {}, confirmedBy: owner.actor };
   let cost = 0n;
-  for (const payMonth of ["2027-01", "2027-02"] as const) {
+  for (const payMonth of payMonths) {
     const paymentDate = `${payMonth}-25` as const;
     const result = calculatePayroll(
       payrollInputOf({ paymentDate, premiumMonth: payMonth }, { kind: "employee", input }),
@@ -120,7 +122,7 @@ async function payroll(tx: Tx) {
       data: {
         employeeId: employee.id,
         payMonth,
-        workedMinutes: payMonth === "2027-01" ? 6000 : 6001,
+        workedMinutes: payMonth === payMonths[0] ? 6000 : 6001,
         scheduledDays: 20,
         attendedDays: 20,
         absentDays: 0,
@@ -140,7 +142,7 @@ async function payroll(tx: Tx) {
     previousMonth: { pay: 300000n, incomeTax: 6000n },
     priorHealthStandardBonus: 0n,
   };
-  const settings = { paymentDate: "2026-12-10", calcPeriodOver6Months: false } as const;
+  const settings = { paymentDate: `${bonusMonth}-10`, calcPeriodOver6Months: false } as const;
   const result = calculateBonus({ ...bonus, ...settings, worker: "employee" }, insurance);
   const item = {
     employeeId: employee.id,
@@ -153,7 +155,7 @@ async function payroll(tx: Tx) {
     data: {
       ...common,
       id: newId(),
-      payMonth: "2026-12",
+      payMonth: bonusMonth,
       paymentDate: new Date(settings.paymentDate),
       calcPeriodOver6Months: false,
       payEntryId: newId(),
@@ -171,18 +173,27 @@ async function payroll(tx: Tx) {
   );
 }
 describe.skipIf(!hasTestDatabase)("案件と工数の書き出し", () => {
-  it("複数月と賞与を集計し、勤務のない人を除く", () =>
+  it.each([
+    ["給与より前", "2026-12", ["2027-01", "2027-02"]],
+    ["最後の給与より後", "2027-02", ["2026-12", "2027-01"]],
+  ] as const)("複数月と%sの賞与を集計し、勤務のない人を除く", (_, bonusMonth, payMonths) =>
     fixture(async ({ tx }) => {
-      const rate = await payroll(tx);
+      // 他のテストが残した給与と勤怠に左右されないようにする。
+      await tx.attendanceSummary.updateMany({ data: { workedMinutes: 0 } });
+      const before = (await tx.payrollRun.findMany({ select: { items: true } })).flatMap((run) =>
+        parsePayrollRunItems(run.items).map((item) => item.employeeId),
+      );
+      const rate = await payroll(tx, bonusMonth, payMonths);
       expect(await estimateHourRate(tx, owner)).toEqual({
         rate,
         months: 2,
         people: 1,
-        excluded: 1,
+        excluded: 1 + new Set(before).size,
       });
       await setCompanyFeature(tx, "payroll", false, owner);
       expect(await estimateHourRate(tx, owner)).toBeNull();
-    }));
+    }),
+  );
   it("勤務のある給与が無ければ空、給与を扱えなければ拒否", () =>
     fixture(async ({ tx }) => {
       await tx.attendanceSummary.updateMany({ data: { workedMinutes: 0 } });

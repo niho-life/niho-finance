@@ -12,15 +12,16 @@ import { getCompanyFeatures } from "./company-features";
 
 export async function payAverage(db: Db) {
   if (!(await getCompanyFeatures(db)).payroll) return null;
-  const latest = await db.payrollRun.findFirst({
-    orderBy: { payMonth: "desc" },
-    select: { payMonth: true },
-  });
+  // A bonus is often confirmed before the pay of the same month.
+  const last = { orderBy: { payMonth: "desc" }, select: { payMonth: true } } as const;
+  const latest = (
+    await Promise.all([db.payrollRun.findFirst(last), db.payrollBonusRun.findFirst(last)])
+  )
+    .flatMap((run) => run?.payMonth ?? [])
+    .sort()
+    .at(-1);
   if (!latest) return null;
-  const payMonth = {
-    gte: shiftYearMonth(parseYearMonth(latest.payMonth), -11),
-    lte: latest.payMonth,
-  };
+  const payMonth = { gte: shiftYearMonth(parseYearMonth(latest), -11), lte: latest };
   const [runs, bonuses, attendance] = await Promise.all([
     db.payrollRun.findMany({ where: { payMonth }, select: { items: true, payMonth: true } }),
     db.payrollBonusRun.findMany({ where: { payMonth }, select: { items: true } }),
