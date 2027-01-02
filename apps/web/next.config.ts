@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { frameHeaders } from "./lib/embed";
 import type { NextConfig } from "next";
@@ -25,6 +26,23 @@ const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=31536000" },
 ];
 
+const offline = readFileSync(path.join(repoRoot, "apps/web/public/offline.html"), "utf8");
+function offlineHash(tag: "script" | "style") {
+  const content = offline.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1];
+  if (!content) throw new Error(`offline.html: ${tag}`);
+  return "sha256-" + createHash("sha256").update(content.replace(/\r\n?/g, "\n")).digest("base64");
+}
+
+function staticHeaders(source: string, policy: Parameters<typeof frameHeaders>[2]) {
+  return {
+    source,
+    headers: Object.entries(frameHeaders("/api", [], policy)).map(([key, value]) => ({
+      key,
+      value,
+    })),
+  };
+}
+
 const { version } = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
   version: string;
 };
@@ -35,11 +53,14 @@ const nextConfig: NextConfig = {
   headers: () =>
     Promise.resolve([
       { source: "/:path*", headers: securityHeaders },
-      {
-        source:
-          "/((?:_next/.*|api/health.*|api/jobs/.*|favicon\\.ico.*|sw\\.js|app\\.webmanifest|offline\\.html|icons/.*|branding/logo))",
-        headers: Object.entries(frameHeaders("/api", [])).map(([key, value]) => ({ key, value })),
-      },
+      staticHeaders(
+        "/((?:_next/.*|api/health.*|api/jobs/.*|favicon\\.ico.*|app\\.webmanifest|icons/.*|branding/logo))",
+        "file",
+      ),
+      staticHeaders("/sw.js", "worker"),
+      staticHeaders("/offline.html", {
+        offline: { script: offlineHash("script"), style: offlineHash("style") },
+      }),
     ]),
   // Workspace packages ship TypeScript source.
   transpilePackages: [

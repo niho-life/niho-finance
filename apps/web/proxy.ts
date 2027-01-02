@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { booksPath } from "@/lib/books-paths";
 import {
   booksEnabled,
@@ -32,16 +33,42 @@ function textResponse(message: string, status: number): NextResponse {
 }
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
-  const response = await authenticate(request);
-  const headers = frameHeaders(
-    request.nextUrl.pathname,
-    embedOrigins({ NIHO_FINANCE_EMBED_ORIGINS: process.env.NIHO_FINANCE_EMBED_ORIGINS }),
-  );
-  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value);
+  const path = request.nextUrl.pathname;
+  const headers = new Headers(request.headers);
+  for (const key of ["content-security-policy", "content-security-policy-report-only", "x-nonce"])
+    headers.delete(key);
+  const nonce = randomBytes(16).toString("base64");
+  let origins: string[] = [];
+  let policy: Record<string, string>;
+  let response: NextResponse;
+  try {
+    const env = appEnv();
+    origins = embedOrigins(env);
+    const methods = signInMethods(env);
+    const screen = { nonce, methods, env: process.env };
+    policy = frameHeaders(path, origins, screen);
+    const render = (rewrite = false) => {
+      if (rewrite) policy = frameHeaders(path, origins, screen, true);
+      headers.set("Content-Security-Policy", policy["Content-Security-Policy"]!);
+      return { headers };
+    };
+    response = await authenticate(request, methods, render);
+  } catch {
+    policy = frameHeaders(path, origins, "file");
+    response = textResponse("ログインの設定を確認してください", 500);
+  }
+  // 証憑は応答の MIME を見て PDF と他のファイルを分ける。
+  if (response.headers.has("x-middleware-next") && /^\/api\/documents\/[^/]+\/file\/?$/u.test(path))
+    policy = frameHeaders(path, origins, "route");
+  for (const [key, value] of Object.entries(policy)) response.headers.set(key, value);
   return response;
 }
 
-async function authenticate(request: NextRequest) {
+async function authenticate(
+  request: NextRequest,
+  methods: ReturnType<typeof signInMethods>,
+  render: (rewrite?: boolean) => { headers: Headers },
+) {
   const path = request.nextUrl.pathname;
   const isEntry = [
     "/sign-in",
@@ -50,21 +77,15 @@ async function authenticate(request: NextRequest) {
     "/sign-in/handoff",
     "/sign-out",
   ].includes(path);
-  let methods;
-  try {
-    methods = signInMethods(appEnv());
-  } catch {
-    return textResponse("ログインの設定を確認してください", 500);
-  }
   if (
     (isEntry && methods.kind === "session") ||
     (path === "/sign-out" && request.method === "POST" && methods.kind === "access")
   ) {
-    return NextResponse.next({ headers: { "cache-control": "no-store" } });
+    return NextResponse.next({ request: render(), headers: { "cache-control": "no-store" } });
   }
   // The first requests after a start log how long authentication and the user lookup took (#82).
   const timing = firstRequestTiming(request.nextUrl.pathname);
-  const response = await decide(request, timing, methods);
+  const response = await decide(request, timing, methods, render);
   timing?.log();
   return response;
 }
@@ -73,6 +94,7 @@ async function decide(
   request: NextRequest,
   timing: RequestTiming | null,
   methods: ReturnType<typeof signInMethods>,
+  render: (rewrite?: boolean) => { headers: Headers },
 ): Promise<NextResponse> {
   const origin = canSignOut(methods) ? methods.origin : undefined;
   const { legacyTarget, internalTarget } = resolveNavigation(new URL(request.url), request.method);
@@ -157,8 +179,8 @@ async function decide(
         }
         return NextResponse.redirect(legacyTarget);
       }
-      if (internalTarget) return NextResponse.rewrite(internalTarget);
-      return NextResponse.next();
+      if (internalTarget) return NextResponse.rewrite(internalTarget, { request: render(true) });
+      return NextResponse.next({ request: render() });
     }
     case "redirect":
       return NextResponse.redirect(new URL(decision.location, origin ?? request.url));
@@ -174,6 +196,7 @@ async function decide(
       // Behind a proxy the public origin can differ from the request's: rewriting to it would fetch
       // the page through the entrance again.
       return NextResponse.rewrite(new URL(target.pathname + target.search, request.url), {
+        request: render(true),
         status: decision.status,
       });
     }

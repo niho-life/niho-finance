@@ -1,6 +1,7 @@
 import { brandColors } from "@niho-finance/db";
 import { loadBranding } from "@/lib/branding";
 import type { Metadata, Viewport } from "next";
+import { connection } from "next/server";
 import type { CSSProperties, ReactNode } from "react";
 import { PwaLifecycle } from "@/components/pwa/pwa-lifecycle";
 import { ToastProvider } from "@/components/ui/toast";
@@ -35,6 +36,7 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  await connection();
   const { color } = await loadBranding();
   return (
     <html lang="ja" style={brandColors(color) as CSSProperties | undefined}>

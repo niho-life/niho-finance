@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { createSignInSession, getPrismaClient } from "@niho-finance/db";
 import { booksPath } from "../lib/books-paths";
 import {
   entranceUrls,
@@ -14,6 +15,7 @@ import {
   retainedLink,
 } from "./feature-entrances";
 import { actors, prepareSmokeFixtures, turnFeaturesOff } from "./smoke-fixtures";
+import { checkBrowser } from "./smoke-browser";
 
 const next = createRequire(import.meta.url).resolve("next/dist/bin/next");
 const database = new URL(process.env.DATABASE_URL ?? "");
@@ -180,10 +182,33 @@ function shouldRefuse(role: Role, pattern: string) {
   );
 }
 
-async function request(origin: URL, route: string) {
+function checkScripts(html: string, policy: string | null) {
+  const nonce = policy?.match(/(?:^|;\s*)script-src [^;]*'nonce-([^']+)'/u)?.[1];
+  if (!nonce) throw new Error("画面の CSP に nonce がありません");
+  for (const tag of html.matchAll(/<script\b([^>]*)>[\s\S]*?<\/script>/giu)) {
+    if (tag[1]?.match(/\snonce="([^"]+)"/u)?.[1] !== nonce)
+      throw new Error("script の nonce が応答の CSP と一致しません");
+  }
+}
+
+async function checkStaticPages() {
+  const root = ".next/server";
+  for (const file of await readdir(root, { recursive: true })) {
+    if (!/^(?:app|pages)\/.*\.html$/u.test(file)) continue;
+    const html = await readFile(join(root, file), "utf8");
+    if (/<script\b/iu.test(html)) throw new Error(`${file} に要求ごとの nonce を付けられません`);
+    if (file.endsWith("500.html") || file.endsWith("_global-error.html")) {
+      if (!html.includes("画面を表示できませんでした") || !html.includes('href="/"'))
+        throw new Error(`${file} に障害時の案内がありません`);
+    }
+  }
+}
+
+async function request(origin: URL, route: string, cookie?: string) {
   let target = new URL(route, origin);
   for (let redirects = 0; redirects < 6; redirects++) {
     const response = await fetch(target, {
+      headers: cookie ? { cookie } : {},
       redirect: "manual",
       signal: AbortSignal.timeout(20_000),
     });
@@ -194,7 +219,10 @@ async function request(origin: URL, route: string) {
       if (target.origin !== origin.origin)
         throw new Error("ローカルの外にリダイレクトされました。");
     } else {
-      return { status: response.status, html: await response.text(), path: target.pathname };
+      const html = await response.text();
+      if (response.headers.get("content-type")?.startsWith("text/html"))
+        checkScripts(html, response.headers.get("content-security-policy"));
+      return { status: response.status, html, path: target.pathname };
     }
   }
   throw new Error("リダイレクトが6回続きました。");
@@ -213,6 +241,43 @@ async function waitUntilReady(child: ChildProcess, origin: URL) {
     }
   }
   throw new Error("Next.js が応答しませんでした。");
+}
+
+async function checkExpiredSession() {
+  const origin = new URL("http://127.0.0.1:3319");
+  const db = getPrismaClient();
+  const session = await createSignInSession(
+    db,
+    { method: "oidc", email: actors.owner },
+    new Date(Date.now() - 8 * 86400_000),
+  );
+  if (!session) throw new Error("期限切れのログインを準備できません");
+  const child = spawn(
+    process.execPath,
+    [next, "start", "--hostname", origin.hostname, "--port", origin.port],
+    {
+      env: {
+        ...process.env,
+        NIHO_FINANCE_ENV: "local",
+        NIHO_FINANCE_APP_URL: "http://localhost:3319",
+        NIHO_FINANCE_OIDC_ISSUER: "https://issuer.example.test",
+        NIHO_FINANCE_OIDC_CLIENT_ID: "test",
+        NIHO_FINANCE_OIDC_CLIENT_SECRET: "test",
+      },
+      stdio: "ignore",
+    },
+  );
+  const stopped = once(child, "close");
+  try {
+    await waitUntilReady(child, origin);
+    const result = await request(origin, "/settings", "niho_session=" + session.token);
+    if (result.path !== "/sign-in" || result.status !== 200)
+      throw new Error("期限切れのログインから戻れません");
+  } finally {
+    child.kill();
+    await stopped;
+    await db.$disconnect();
+  }
 }
 
 async function verifyRole(
@@ -358,6 +423,11 @@ async function verifyRole(
     for (let i = 0; i < routes.length; i += 4) {
       await Promise.all(routes.slice(i, i + 4).map(checkRoute));
     }
+    if (role === "owner" && !featuresOff) {
+      const missing = await request(origin, "/smoke-missing-page");
+      if (missing.status !== 404) throw new Error("404 の画面を確認できません");
+      await checkBrowser(origin, routes);
+    }
   } finally {
     child.kill();
     await stopped;
@@ -381,12 +451,14 @@ async function verifyRole(
 }
 
 async function smoke() {
+  await checkStaticPages();
   const storage = await mkdtemp(join(tmpdir(), "niho-smoke-"));
   try {
     const patterns = [...new Set(await routePatterns())].sort();
     if (!patterns.includes("/") || !patterns.includes("/me"))
       throw new Error("画面の起点が見つかりませんでした。");
     const fixtures = await prepareSmokeFixtures(storage, booksOff);
+    if (!booksOff) await checkExpiredSession();
     const queries: Record<string, string> = {
       "/customers/merge": `?a=${fixtures.prospect}&b=${fixtures.duplicate}`,
       "/customers": "?assigneeId=",

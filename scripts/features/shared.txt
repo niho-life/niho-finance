@@ -235,4 +235,5 @@ packages/reader/src/recorded.ts
 packages/reader/src/tax-estimate.ts
 packages/reader/src/validate.ts
 packages/reports/src/csv.ts
+packages/storage/src/config.ts
 packages/storage/src/mime.ts

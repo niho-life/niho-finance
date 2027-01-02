@@ -15,7 +15,7 @@
     "pretest:unit": "npm --prefix ../.. run own:link",
     "dev": "node --import tsx scripts/own/dev.mjs",
     "build": "next build",
-    "postbuild": "node scripts/own/bundle.mjs",
+    "postbuild": "node scripts/own/bundle.mjs && node scripts/static-errors.mjs",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit -p tsconfig.json",
     "test:unit": "vitest run",

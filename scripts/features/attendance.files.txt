@@ -311,6 +311,7 @@ apps/web/scripts/own/dev.mjs
 apps/web/scripts/own/link.mjs
 apps/web/scripts/own/link.test.mjs
 apps/web/scripts/own/test-box.mjs
+apps/web/scripts/static-errors.mjs
 apps/web/test/action-center-view.test.ts
 apps/web/test/actions-page-undo.test.tsx
 apps/web/test/actor.test.ts
@@ -341,6 +342,7 @@ apps/web/test/settings-form.test.tsx
 apps/web/test/sign-in-navigation.test.tsx
 apps/web/test/sign-in-oidc.test.ts
 apps/web/test/startup.test.ts
+apps/web/test/storage-config.test.ts
 apps/web/test/support/attendance-export-mocks.ts
 apps/web/test/webhooks-job.test.ts
 apps/web/tsconfig.json
@@ -778,6 +780,9 @@ packages/reports/test/golden/yayoi.csv
 packages/reports/test/golden/yayoi.sjis.csv
 packages/reports/tsconfig.json
 packages/reports/vitest.config.ts
+packages/storage/package.json
+packages/storage/src/config.ts
+packages/storage/tsconfig.json
 scripts/db/grants.sql
 scripts/db/migrate.sh
 scripts/features/graph.ts
