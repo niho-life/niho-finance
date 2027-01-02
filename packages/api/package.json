@@ -5,7 +5,8 @@
   "description": "The operations promised to other systems (27-platform §4): permissions, HTTP and the OpenAPI document.",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./access": "./src/access.ts"
   },
   "scripts": {
     "openapi": "node --import tsx scripts/write-openapi.ts",
@@ -16,6 +17,7 @@
     "@niho-finance/db": "*",
     "@niho-finance/ledger": "*",
     "@niho-finance/storage": "*",
+    "jose": "^6.2.13",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -10,11 +10,13 @@ COPY --exclude=db/prisma/migrations packages/ ./packages/
 COPY scripts/ ./scripts/
 COPY ops/ ./ops/
 RUN npm ci --no-audit --no-fund
-RUN npm -C apps/web run build && npm -C apps/api run build && npm -C packages/offsite run build
+RUN NIHO_FINANCE_READ_ONLY=1 npm -C apps/web run build && npm -C apps/api run build && npm -C packages/offsite run build
 RUN mkdir -p /own-data && if [ -d apps/web/own ]; then cp -R apps/web/own/. /own-data/; fi
 COPY jobs.mjs backup.sh apps/web/.next/standalone/
 RUN cp -R apps/web/.next/static apps/web/.next/standalone/apps/web/.next/ \
   && cp -R apps/web/public apps/web/.next/standalone/apps/web/ \
+  && ln -sT /tmp/next-cache apps/web/.next/standalone/apps/web/.next/cache \
+  && ln -sT /tmp/next-preferences apps/web/.next/standalone/apps/web/cache \
   && mkdir -p apps/web/.next/standalone/apps/api apps/web/.next/standalone/ops \
   && cp packages/offsite/dist/offsite.mjs apps/web/.next/standalone/ \
   && cp apps/api/dist/server.mjs apps/web/.next/standalone/apps/api/ \

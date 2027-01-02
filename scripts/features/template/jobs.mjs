@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readlinkSync, realpathSync } from "node:fs";
+import { mkdirSync, readlinkSync, realpathSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const url = "http://127.0.0.1:8080";
@@ -25,6 +25,11 @@ export async function tick(token, request = fetch) {
 async function serve() {
   const current = () => readlinkSync("/releases/current");
   const release = current();
+  if (!api) {
+    // Next opens both paths at startup, even with telemetry disabled.
+    mkdirSync("/tmp/next-cache", { recursive: true });
+    mkdirSync("/tmp/next-preferences", { recursive: true });
+  }
   const child = spawn(process.execPath, [api ? "apps/api/server.mjs" : "apps/web/server.js"], {
     cwd: "/releases/" + release,
     stdio: "inherit",

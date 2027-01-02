@@ -19,6 +19,7 @@ const db = createPrismaClient({ databaseUrl: env.databaseUrl });
 const server = createApiServer(
   createRequestHandler({
     db,
+    access: env.access,
     onAnswer: (record) => log(record.status >= 500 ? "ERROR" : "INFO", { event: "api", ...record }),
   }),
   env.onCloudRun ? forwardedAddress : socketAddress,
