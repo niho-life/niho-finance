@@ -21,7 +21,7 @@ export function ReportSwitch({
             key={choice.href}
             href={choice.href}
             aria-current={choice.current ? "page" : undefined}
-            className="rounded-[7px] px-2.5 py-1 text-[13px] whitespace-nowrap text-muted hover:text-text aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-text aria-[current=page]:shadow-sm"
+            className="flex min-h-11 items-center rounded-[7px] px-2.5 py-1 text-[13px] whitespace-nowrap text-muted hover:text-text aria-[current=page]:bg-surface aria-[current=page]:font-semibold aria-[current=page]:text-text aria-[current=page]:shadow-sm"
           >
             {choice.label}
           </Link>

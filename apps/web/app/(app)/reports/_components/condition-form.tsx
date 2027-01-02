@@ -15,7 +15,7 @@ import { SEGMENT_TABS, type ReportTab } from "../_lib/tabs";
 import { AutoSubmitSelect } from "./auto-submit-select";
 import { ReportSelect } from "./report-select";
 
-export const COMPACT_CONTROL = "w-auto min-h-8 py-1 text-[13px]";
+export const COMPACT_CONTROL = "w-auto min-h-11 max-w-full py-1 text-[13px]";
 
 /**
  * The period selector keeps the current report conditions; the GET form applies the segment
@@ -79,7 +79,7 @@ export function ConditionForm({
       method="get"
       action={`/reports/${tab}`}
       aria-label="表示の条件"
-      className="flex flex-wrap items-center gap-2"
+      className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
     >
       <input type="hidden" name="fy" value={period.fiscalYear.no} />
       <input type="hidden" name="period" value={period.preset} />
@@ -110,7 +110,7 @@ export function ConditionForm({
       </noscript>
 
       {custom ? (
-        <span className="flex flex-wrap items-center gap-1.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Input
             type="date"
             name="from"
@@ -164,7 +164,7 @@ export function ConditionForm({
       ))}
 
       {custom ? (
-        <Button type="submit" size="sm">
+        <Button type="submit" size="sm" className="min-h-11">
           表示
         </Button>
       ) : (
