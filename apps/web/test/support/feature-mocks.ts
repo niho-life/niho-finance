@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
     preapproval: false,
     workflow: false,
     contracts: false,
+    calendar: false,
     chatNotifications: true,
     externalApi: true,
   },

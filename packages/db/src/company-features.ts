@@ -102,6 +102,13 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: false,
   },
   {
+    key: "calendar",
+    column: "calendarEnabled",
+    label: "カレンダー連携",
+    contents: "予定・休暇・期限をカレンダーで購読",
+    initial: false,
+  },
+  {
     key: "paidLeave",
     column: "paidLeaveEnabled",
     label: "有給休暇",
@@ -197,6 +204,7 @@ export function startingFeatures(): Partial<Record<Feature["column"], boolean>> 
       .filter(
         (feature) =>
           !("foundation" in feature) &&
+          feature.key !== "calendar" &&
           (!requiredFeature(feature) || feature.key === "hours" || feature.key === "dealProfit"),
       )
       .map(({ column }) => [column, true]),

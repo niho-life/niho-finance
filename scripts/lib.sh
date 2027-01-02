@@ -107,6 +107,7 @@ service_env_vars() {
   done
   if [[ "$service" == web ]]; then
     vars+=("NIHO_FINANCE_IAP_AUDIENCE=$(iap_audience)")
+    [[ -z "$API_SERVICE" ]] || vars+=("NIHO_FINANCE_API_ORIGIN=$(service_url "$API_SERVICE")")
     [[ -z "${EVIDENCE_MAIL_ADDRESS:-}" ]] || vars+=("NIHO_FINANCE_EVIDENCE_MAIL_ADDRESS=$EVIDENCE_MAIL_ADDRESS")
     # 受け渡しパッケージ (14-reports §16.4): a large package is a Cloud Tasks task to the jobs
     # service, with the scheduler's OIDC identity (audience = the jobs service's URL).

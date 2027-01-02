@@ -1,10 +1,15 @@
 import { request as httpRequest, type IncomingMessage, type Server } from "node:http";
 import { Duplex, PassThrough } from "node:stream";
 import { createRequestHandler, type RequestRecord } from "@niho-finance/api";
-import type { Db } from "@niho-finance/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readCalendarFeed, type Db } from "@niho-finance/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readEnv } from "../src/env";
 import { createApiServer, forwardedAddress, socketAddress } from "../src/server";
+
+vi.mock("@niho-finance/db", async (original) => ({
+  ...(await original<object>()),
+  readCalendarFeed: vi.fn(),
+}));
 
 /** Nothing here may reach the database. */
 const noDatabase = new Proxy({} as Db, {
@@ -53,6 +58,35 @@ describe("API のサーバー", () => {
       },
     );
   }
+
+  it("購読 URL の本文・HEAD・304・制限を HTTP で返す", async () => {
+    const key = "A".repeat(43);
+    const path = "/calendar/" + key + ".ics";
+    const body = "BEGIN:VCALENDAR\\r\\nEND:VCALENDAR\\r\\n";
+    vi.mocked(readCalendarFeed).mockResolvedValue({ body, etag: '"example"' });
+    expect(await send("GET", path)).toEqual({
+      status: 200,
+      text: body,
+      type: "text/calendar; charset=utf-8",
+    });
+    expect(await send("HEAD", path)).toMatchObject({ status: 200, text: "" });
+    expect(await send("GET", path, { "If-None-Match": '"example"' })).toMatchObject({
+      status: 304,
+      text: "",
+    });
+    for (let i = 0; i < 57; i++) expect((await send("HEAD", path)).status).toBe(200);
+    expect((await send("GET", path)).status).toBe(429);
+    expect(JSON.stringify(records)).not.toContain(key);
+  });
+
+  it("未知の鍵と不正な形は同じ 404", async () => {
+    vi.mocked(readCalendarFeed).mockResolvedValue(null);
+    const key = "B".repeat(43);
+    const response = await send("GET", "/calendar/" + key + ".ics");
+    expect(response).toEqual({ status: 404, text: "", type: undefined });
+    expect(await send("GET", "/calendar/bad.ics")).toEqual(response);
+    expect(JSON.stringify(records)).not.toContain(key);
+  });
 
   it("/api/health は DB を使わずに答える", async () => {
     expect(await send("GET", "/api/health")).toMatchObject({ status: 200, text: '{"ok":true}' });

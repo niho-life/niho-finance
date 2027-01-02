@@ -196,6 +196,7 @@ export const BACKUP_TABLES = [
   { table: "workflow_request", model: "WorkflowRequest" },
   { table: "workflow_step", model: "WorkflowStep" },
   { table: "workflow_attachment", model: "WorkflowAttachment" },
+  { table: "calendar_feed", model: "CalendarFeed" },
   { table: "contract", model: "Contract" },
   { table: "contract_document", model: "ContractDocument" },
   { table: "document_issue_approval", model: "DocumentIssueApproval" },

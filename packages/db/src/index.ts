@@ -1697,5 +1697,7 @@ export type { OpeningPreview, OpeningPreviewEntry, OpeningPreviewLine } from "./
 export * from "./workflow-rules";
 export * from "./workflow-forms";
 export * from "./workflow-requests";
+export * from "./calendar-rules";
+export * from "./calendar-feed";
 export * from "./contract-rules";
 export * from "./contracts";

@@ -270,6 +270,11 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
     "discardExpenseReceiptAction",
     "expenseReportAction",
   ],
+  "me/profile/calendar-actions.ts": [
+    "issueCalendarFeedAction",
+    "updateCalendarFeedAction",
+    "revokeCalendarFeedAction",
+  ],
   "me/profile/actions.ts": [
     "requestProfileChangeAction",
     "searchProfileBankAction",

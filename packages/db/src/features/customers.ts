@@ -1,7 +1,7 @@
 // Requires features: customers
 import { appendAuditLogs, type Db } from "../audit";
 import { INITIAL_DEAL_STAGES } from "../customer-schemas";
-import { active, openDeal, pending } from "../customers";
+import { active, openDeal, pending, visibleCustomer } from "../customers";
 import { fromDbDate, toDbDate } from "../dates";
 import { newId } from "../ids";
 import { canHandleCustomers } from "../users";
@@ -39,6 +39,29 @@ async function enabled(db: Db) {
 
 export const customers: Feature = {
   keys: ["customers"],
+  calendarSources(_db, user, enabled) {
+    return enabled.customers && canHandleCustomers(user) ? ["tasks"] : [];
+  },
+  async calendar(db, { user, from, to }) {
+    const tasks = await db.customerTask.findMany({
+      where: {
+        ...pending,
+        assigneeId: user.id,
+        customer: visibleCustomer,
+        dueOn: { gte: toDbDate(from), lte: toDbDate(to) },
+      },
+      select: { id: true, customerId: true, dueOn: true, customer: { select: { name: true } } },
+    });
+    return tasks.map((task) => ({
+      uid: "customer-task-" + task.id,
+      source: "tasks",
+      title: "次の予定",
+      name: task.customer.name,
+      startsOn: fromDbDate(task.dueOn),
+      endsOn: fromDbDate(task.dueOn),
+      path: `/customers/${task.customerId}?task=${task.id}`,
+    }));
+  },
   async onCompanyCreated(tx, actor) {
     if (await enabled(tx)) await initializeStages(tx, actor);
   },

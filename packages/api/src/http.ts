@@ -1,4 +1,10 @@
-import { findIntegrationByKey, type Db, type IntegrationCaller } from "@niho-finance/db";
+import { createHash } from "node:crypto";
+import {
+  readCalendarFeed,
+  findIntegrationByKey,
+  type Db,
+  type IntegrationCaller,
+} from "@niho-finance/db";
 import { ApiError, safeFieldName, toApiError } from "./errors";
 import { openApiDocument } from "./openapi";
 import type { Operation } from "./operation";
@@ -47,6 +53,8 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
   const { db, onAnswer, now = () => new Date() } = options;
   const calls = new RateLimit(CALLS_PER_MINUTE);
   const wrongKeys = new RateLimit(WRONG_KEYS_PER_MINUTE);
+  const subscriptions = new RateLimit(60, 3_600_000);
+  const unknownSubscriptions = new RateLimit(WRONG_KEYS_PER_MINUTE);
 
   function assertBelow(limit: RateLimit, key: string): void {
     const seconds = limit.retryAfter(key, now());
@@ -81,19 +89,58 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     const url = new URL(request.url);
     const startedAt = performance.now();
     const record: RequestRecord = { operation: null, status: 0, ms: 0, integrationId: null };
-    const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+    const answer = (
+      status: number,
+      body: unknown,
+      headers: Record<string, string> = {},
+      calendar = false,
+    ) => {
       record.status = status;
       record.ms = Math.round(performance.now() - startedAt);
       onAnswer?.(record);
-      return new Response(body === null ? null : JSON.stringify(body), {
-        status,
-        headers: {
-          "Cache-Control": "no-store",
-          ...(body !== null && { "Content-Type": "application/json" }),
-          ...headers,
+      return new Response(
+        body === null ? null : calendar && typeof body === "string" ? body : JSON.stringify(body),
+        {
+          status,
+          headers: {
+            "Cache-Control": "no-store",
+            ...(body !== null && { "Content-Type": "application/json" }),
+            ...headers,
+          },
         },
-      });
+      );
     };
+
+    if (
+      url.pathname.startsWith("/calendar/") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      record.operation = "calendar.read";
+      const token = /^\/calendar\/([A-Za-z0-9_-]{43})\.ics$/.exec(url.pathname)?.[1];
+      const time = now();
+      try {
+        const key = token && createHash("sha256").update(token).digest("hex");
+        const feed = token && key ? await readCalendarFeed(db, token, time) : null;
+        if (!feed || !key) {
+          const retry = unknownSubscriptions.retryAfter(source, time);
+          if (retry !== null) return answer(429, null, { "Retry-After": String(retry) });
+          unknownSubscriptions.add(source);
+          return answer(404, null);
+        }
+        const limit = subscriptions.retryAfter(key, time);
+        if (limit !== null) return answer(429, null, { "Retry-After": String(limit) });
+        subscriptions.add(key);
+        const headers = { "Content-Type": "text/calendar; charset=utf-8", ETag: feed.etag };
+        const tags = request.headers
+          .get("if-none-match")
+          ?.split(",")
+          .map((tag) => tag.trim().replace(/^W\//, ""));
+        if (tags?.includes(feed.etag) || tags?.includes("*")) return answer(304, null, headers);
+        return answer(200, request.method === "HEAD" ? null : feed.body, headers, true);
+      } catch {
+        return answer(500, null);
+      }
+    }
 
     if (url.pathname === `${API_BASE_PATH}/openapi.json` && request.method === "GET") {
       record.operation = "openapi";

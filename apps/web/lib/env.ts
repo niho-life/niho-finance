@@ -55,6 +55,16 @@ const environmentSchema = z.object({
   NIHO_FINANCE_BACKUP_STATUS_DIR: optionalText,
   /** The screens' URL, put in mails. */
   NIHO_FINANCE_APP_URL: optionalText,
+  NIHO_FINANCE_API_ORIGIN: z.preprocess(
+    unsetIfBlank,
+    z
+      .url({ protocol: /^https$/ })
+      .refine((value) => {
+        const url = new URL(value);
+        return url.origin === value || url.origin + "/" === value;
+      })
+      .optional(),
+  ),
   NIHO_FINANCE_EMBED_ORIGINS: optionalText,
   /** The deployed commit (backup manifest, health check). */
   NIHO_FINANCE_GIT_SHA: optionalText,

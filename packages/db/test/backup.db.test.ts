@@ -274,6 +274,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       "workflow_request",
       "workflow_step",
       "workflow_attachment",
+      "calendar_feed",
       "contract",
       "contract_document",
     ])

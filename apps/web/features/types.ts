@@ -105,6 +105,7 @@ export interface Feature {
     company: Awaited<ReturnType<typeof getCompany>>,
   ) => Promise<{ localTax: ReactNode; filing: ReactNode; guide: ReactNode }>;
   CompanySettings?: ComponentType;
+  CalendarSettings?: ComponentType;
   Profile?: ComponentType<{ Header: typeof SelfServiceHeader }>;
   EmployeeBankSettings?: ComponentType<{ employeeId: string }>;
   ExportSettings?: ComponentType<PageProps<"/settings/export">>;

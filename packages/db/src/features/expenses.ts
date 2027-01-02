@@ -1,3 +1,4 @@
+import { calendarDeadlines } from "./deadline-actions";
 import { features } from "./index";
 import { listOpenPayables } from "../payables";
 import { loadClaims, payableActions, claimActions } from "./payment-actions";
@@ -23,6 +24,7 @@ import { listServiceContractActions } from "../service-contracts";
 import { serviceContractCalendarHref, NOTICE_CALENDAR_PREFIX } from "../contract-calendar";
 import { DEADLINE_WINDOW_DAYS } from "../deadline-window";
 export const expenses: Feature = {
+  ...calendarDeadlines,
   payableNotices,
   transferSources: [payableTransfers, expenseTransfers],
   keys: ["payables", "expenseRequests", "preapproval"],

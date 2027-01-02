@@ -1,11 +1,42 @@
 // Requires features: contracts
-import { countContractReviews, contractReviews } from "../contracts";
+import {
+  countContractReviews,
+  contractReviews,
+  hasAssignedContracts,
+  listContracts,
+} from "../contracts";
 import { eligibleUser } from "../users";
 import { todayInJapan } from "../dates";
 import type { Feature } from "./types";
 
 export const contracts: Feature = {
   keys: ["contracts"],
+  async calendarSources(db, user, enabled) {
+    if (!enabled.contracts) return [];
+    const sources: ("deadlines" | "contracts")[] = [];
+    if (user.role === "owner" || user.role === "accountant") sources.push("deadlines");
+    if (await hasAssignedContracts(db, user.id)) sources.push("contracts");
+    return sources;
+  },
+  async calendar(db, { user, sources, today }) {
+    const all = sources.includes("deadlines");
+    const rows = await listContracts(db, user, all ? {} : { assigneeId: user.id }, today);
+    return rows.flatMap((row) =>
+      row.external || !row.deadline
+        ? []
+        : [
+            {
+              uid: "contract-" + row.id,
+              source: all ? ("deadlines" as const) : ("contracts" as const),
+              title: "契約の期限",
+              name: row.title,
+              startsOn: row.deadline,
+              endsOn: row.deadline,
+              path: row.href,
+            },
+          ],
+    );
+  },
   async openWork(db) {
     return { contracts: await countContractReviews(db, todayInJapan()) };
   },

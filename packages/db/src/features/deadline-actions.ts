@@ -16,13 +16,86 @@ import {
   visibleDeadline,
   laborNoticeCalendarHref,
 } from "../calendar";
+import { canHandlePayroll } from "../users";
+import type { CalendarEntry } from "../calendar-rules";
+import type { Feature } from "./types";
+import { enabledFeatures, featureColumns } from "../company-features";
 import { isPayrollCalendarItem } from "../payroll-privacy";
 
 import { fromDbDate, toDbDate } from "../dates";
 
-import { calendarVisible, deadlinePath } from "../calendar-visibility";
+import { calendarVisible, deadlinePath, PAYROLL_FILING_KEYS } from "../calendar-visibility";
 
 import type { ActionItem, ActionOptions } from "../action-center";
+
+export const calendarDeadlines: Pick<Feature, "calendar" | "calendarSources"> = {
+  calendarSources(_db, user, enabled) {
+    return (user.role === "owner" || user.role === "accountant") &&
+      (enabled.books || enabled.payroll || enabled.payables)
+      ? ["deadlines"]
+      : [];
+  },
+  async calendar(db, { user, from, to }) {
+    const enabled = enabledFeatures(
+      await db.company.findFirst({ orderBy: { createdAt: "asc" }, select: featureColumns }),
+    );
+    const payrollDetail = enabled.payroll && canHandlePayroll(user);
+    const rows = await db.calendarItem.findMany({
+      where: {
+        completedAt: null,
+        dueDate: { gte: toDbDate(from), lte: toDbDate(to) },
+        kind: { in: ["filing", "payment", "notification"] },
+        AND: [await calendarVisible(db)],
+      },
+      select: {
+        id: true,
+        kind: true,
+        title: true,
+        dueDate: true,
+        fiscalYearId: true,
+        ruleKey: true,
+        note: true,
+      },
+    });
+    const visible = rows.filter((row) => {
+      if (serviceContractCalendarHref(row.ruleKey)) return enabled.payables;
+      if (
+        row.ruleKey &&
+        (PAYROLL_FILING_KEYS.includes(row.ruleKey) ||
+          row.ruleKey.startsWith("payroll.") ||
+          row.ruleKey.startsWith(LABOR_INSURANCE_FILING_PREFIX))
+      )
+        return payrollDetail;
+      return enabled.books && visibleDeadline(row, payrollDetail);
+    });
+    const items = await deadlineActions(
+      db,
+      visible,
+      { books: enabled.books, payrollDetail },
+      new Map(),
+      new Set(),
+      new Set(),
+    );
+    const byId = new Map(visible.map((row) => ["deadline:" + row.id, row]));
+    return items.flatMap((item): CalendarEntry[] => {
+      const row = byId.get(item.key);
+      if (!row || !item.href) return [];
+      const contract = serviceContractCalendarHref(row.ruleKey);
+      const date = fromDbDate(row.dueDate);
+      return [
+        {
+          uid: item.key,
+          source: "deadlines",
+          title: contract ? "契約の期限" : row.kind === "payment" ? "納付期限" : "届出期限",
+          name: row.title,
+          startsOn: date,
+          endsOn: date,
+          path: item.href,
+        },
+      ];
+    });
+  },
+};
 
 export async function loadDeadlines(db: Db, today: CalendarDate) {
   return db.calendarItem.findMany({
