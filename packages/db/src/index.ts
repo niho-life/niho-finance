@@ -1095,6 +1095,7 @@ export {
   loadDocumentsForArchive,
   loadReportSource,
   loadWalletStatus,
+  loadReceiptPending,
   type ExportLogRow,
 } from "./reports-query";
 export {

@@ -66,8 +66,8 @@ async function setup(db: Db) {
       time(),
     );
   const history = async () => (await libraryConfirmations(db, owner, itemId))!.requests!;
-  const confirm = (id: string | null = versionId, now = time(11)) =>
-    confirmLibraryItem(db, staff, { itemId, versionId: id }, now);
+  const confirm = (id: string | null = versionId, now = time(11), seq?: number) =>
+    confirmLibraryItem(db, staff, { itemId, versionId: id, seq }, now);
   const notices = () => visibleLibraryConfirmationNotices(db, staff.id, kind, [itemId]);
   const edit = async () => {
     await startLibraryEdit(db, owner, itemId, { key: "tab" }, time());
@@ -156,7 +156,7 @@ describe.skipIf(!hasTestDatabase)("資料の確認", () => {
     fixture(async ({ db, owner, staff, other, itemId, ask, history, confirm, detail, edit }) => {
       const first = await ask([staff.id, other.id]);
       await edit();
-      await expect(confirm(null, time(10, 2))).rejects.toThrow(
+      await expect(confirm(null, time(10, 2), 1)).rejects.toThrow(
         "編集が終わってから確認してください",
       );
       await endLibraryEdit(db, owner, itemId, { key: "tab" }, time(10, 2));
@@ -182,6 +182,30 @@ describe.skipIf(!hasTestDatabase)("資料の確認", () => {
       expect((await history())[0]!.endedAt).toBeInstanceOf(Date);
     }));
 
+  it("未確定の内容を見た後に保存が進んだら確認を受け付けない", () =>
+    fixture(async ({ db, owner, staff, itemId, ask, confirm, edit }) => {
+      await ask([staff.id]);
+      await edit();
+      const viewed = await db.libraryBody.findUniqueOrThrow({ where: { itemId } });
+      await saveLibraryBody(
+        db,
+        owner,
+        itemId,
+        {
+          key: "tab",
+          seq: viewed.seq,
+          body: {
+            type: "doc",
+            content: [{ type: "paragraph", content: [{ type: "text", text: "さらに追記" }] }],
+          },
+        },
+        time(10, 2),
+      );
+      const latest = await db.libraryBody.findUniqueOrThrow({ where: { itemId } });
+      await expect(confirm(null, time(11), viewed.seq)).rejects.toBeInstanceOf(LibraryVersionMoved);
+      expect(await confirm(null, time(11), latest.seq)).toMatchObject({ versionNo: 2 });
+    }));
+
   it("編集中は依頼を止め、期限切れの編集内容を版にする", () =>
     fixture(async ({ db, owner, itemId, ask, staff, edit, history }) => {
       await edit();
@@ -200,7 +224,7 @@ describe.skipIf(!hasTestDatabase)("資料の確認", () => {
     fixture(async ({ ask, staff, edit, confirm, history }) => {
       await ask([staff.id]);
       await edit();
-      expect(await confirm(null)).toMatchObject({ versionNo: 2 });
+      expect(await confirm(null, time(11), 1)).toMatchObject({ versionNo: 2 });
       expect((await history())[0]).toMatchObject({ outdated: true, confirmed: [{ versionNo: 2 }] });
     }));
 

@@ -26,6 +26,7 @@ type Confirmations = NonNullable<Awaited<ReturnType<typeof libraryConfirmations>
 function confirmView(
   { mine, requests }: Confirmations,
   current: { id: string; no: number } | null,
+  seq: number | null,
 ): ConfirmView {
   const today = todayInJapan();
   const due = (dueOn: string | null) => ({
@@ -41,6 +42,7 @@ function confirmView(
       done: mine.confirmed && record(mine.confirmed),
     },
     versionId: current?.id ?? null,
+    seq: current ? null : seq,
     latest: current ? `${current.no} 版` : "最新の内容",
     today,
     requests:
@@ -92,7 +94,7 @@ export default async function LibraryItemPage({
       canCopy: item.canCopy,
       canSetAccess: item.canSetAccess,
       restricted: accessLabel(item.access),
-      confirm: confirmations && confirmView(confirmations, current),
+      confirm: confirmations && confirmView(confirmations, current, body?.seq ?? null),
     } satisfies FrameItem,
     folderId: item.path.at(-1)?.id ?? null,
     versions: item.versions.map((row): FrameVersion => ({

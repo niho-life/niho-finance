@@ -77,7 +77,7 @@ const restoreSchema = z.object({ ids, confirmed });
 const purgeSchema = z.object({ ids });
 const loadAccessSchema = z.object({ ids });
 const itemSchema = z.object({ id });
-const confirmSchema = z.object({ id, versionId: id.nullable() });
+const confirmSchema = z.object({ id, versionId: id.nullable(), seq: revision.nullable() });
 const targetSchema = z.union([z.strictObject({ customerId: id }), z.strictObject({ dealId: id })]);
 const linkSchema = z.object({ itemId: id, target: targetSchema });
 const unlinkSchema = z.object({ linkId: id });
@@ -303,7 +303,11 @@ export async function confirmAction(body: z.input<typeof confirmSchema>) {
   return run(async (db, user) => {
     const input = confirmSchema.parse(body);
     try {
-      await confirmLibraryItem(db, user, { itemId: input.id, versionId: input.versionId });
+      await confirmLibraryItem(db, user, {
+        itemId: input.id,
+        versionId: input.versionId,
+        seq: input.seq,
+      });
     } catch (error) {
       if (!(error instanceof LibraryVersionMoved)) throw error;
       throw new SettingsError("内容が新しくなりました。読んでから、もう一度押してください");
