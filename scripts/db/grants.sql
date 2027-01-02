@@ -15,6 +15,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE niho_finance_migrate IN SCHEMA public
   GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO niho_finance_app;
 
 -- Append-only and immutable tables: the app never rewrites history.
+REVOKE DELETE, TRUNCATE ON workflow_form, workflow_request, workflow_step, workflow_attachment FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON work_category, work_hour, work_hour_day, hour_rate, deal_hours FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON deal_order, deal_link, deal_item, deal_plan, deal_fee, deal_fee_result FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON customer_mail_delivery FROM niho_finance_app;
