@@ -76,6 +76,7 @@ jobs:
         with:
           name: pins-${{ matrix.arch }}
           path: pins.json
+          overwrite: true
           if-no-files-found: error
 
   build:
@@ -126,6 +127,7 @@ jobs:
           path: |
             bundle/build.json
             bundle/config.tar
+          overwrite: true
           if-no-files-found: error
 
   sign:

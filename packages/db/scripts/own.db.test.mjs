@@ -51,7 +51,7 @@ import {
 } from "../src/index.ts";
 import { runUserOperation } from "../../api/src/run.ts";
 import { migrate, restoreOwnTables } from "./own-migrate.mjs";
-import { install } from "./own-publish.mjs";
+import { install, keep } from "./own-publish.mjs";
 import { link } from "../../../apps/web/scripts/own/link.mjs";
 import { ownSql } from "../src/own.ts";
 import { restoreBackupSnapshot } from "../src/backup.ts";
@@ -881,6 +881,16 @@ test("own: 配る版の入れ替えと、断ったときの前の版", async (t)
   assert.equal(readFileSync(join(root, "current/box.mjs"), "utf8"), "box 2");
 
   await link(source, false, dist, true);
+  writeFileSync(box, "box 3");
+  await keep(root, box);
+  assert.equal(readFileSync(join(root, "current/box.mjs"), "utf8"), "box 3");
+  assert.equal(readlinkSync(join(root, "current")).split("-")[0], first.active);
+  assert.equal(
+    (await db.ownRelease.findFirstOrThrow({ where: { active: true } })).hash,
+    first.active,
+  );
+  assert.equal(readFileSync(join(root, "problem"), "utf8"), next.problem);
+  await assert.rejects(keep(root, path("missing")));
   const second = await run();
   assert.notEqual(second.active, first.active);
   assert.equal(second.problem, undefined);
@@ -896,4 +906,6 @@ test("own: 配る版の入れ替えと、断ったときの前の版", async (t)
   const failed = await run();
   assert.equal(failed.active, undefined);
   assert.match(readFileSync(join(root, "current/error"), "utf8"), /ハッシュ/);
+  await keep(root, path("missing"));
+  assert.equal(readlinkSync(join(root, "current")), failed.current);
 });

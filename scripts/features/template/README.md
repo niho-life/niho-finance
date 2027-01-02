@@ -74,11 +74,9 @@ Linux のサーバーでは、署名を確かめた版だけを動かせます�
 3. `sudo bash install.sh <会社のフォルダ> <機能> root.pem <Node のハッシュ>` を実行し、文書にある指紋を入力します。
 4. 上の 8 から 10 の項目を入力します。終わると画面が起動します。
 
+会社のフォルダは管理者だけが書ける所に置き、専用の部分を作る人には `apps/web/own` と `own-dist` だけを渡します。
 この文書の `docker compose` は `sudo niho-office compose` に読み替えます。設定一式とイメージは署名した物だけを使います。
 今のフォルダから移るときは、先に「別のサーバーへ移す」の 1 から 3 を行い、導入の後に控えを復元します。
-
-更新は `sudo niho-office update --check` で確かめ、`sudo niho-office update` で当てます。
-途中で止まったときは、もう一度 `sudo niho-office update` を実行します。前の版に戻ります。
 
 ## ログインをつなぐ
 
@@ -241,6 +239,22 @@ PC で個別に開くときは `age -d -i offsite-key.txt` に続けて暗号化
 戻し終わる前に `docker compose up -d` を実行すると、空の画面が公開されます。
 
 ## 新しい版にする
+
+### 署名した版
+
+毎晩、日本時間の 2 時から 3 時台に、同じ X.Y の安全の直しのうち、移行がなく、つなぎ口の番号が合う最新版を自動で当てます。停止中に逃した分は起動後に 1 回確認します。手動の構成変更・控え・復元・更新が進行中なら鍵ごとに 30 分まで待ちます。
+
+自動更新は既定で入です。切は `sudo systemctl disable --now niho-office-update.timer`、入は `sudo systemctl enable --now niho-office-update.timer` を実行します。
+
+「設定 › 会社情報」で版と最終確認日・最終更新日を確認します。管理者の「要対応」に出た操作を端末で実行します。
+
+- `sudo niho-office update --check` で確認し、`sudo niho-office update` で更新元・機能・つなぎ口が合う最新版を当てます。版を指定するときは末尾に `X.Y.Z` を付けます。
+- 構成が違うときは `sudo niho-office compose up -d` を実行してから更新します。
+- 前の版に戻したときは、原因を確認して手動で当てるか、次の安全の直しを待ちます。
+- 途中で止まったときは `sudo niho-office update` を実行します。移行を含み控えの名前が記録済みなら、表示された控えから DB と証憑を戻すか選びます。復元の途中で止まったら同じ操作で復元をやり直します。
+- 更新は使用中の専用の部分を引き継ぎます。新しい専用の部分は `sudo niho-office compose up -d` で切り替えます。最新の移行前の控えは 14 日を過ぎても残します。
+
+### 配布物を上書きする場合
 
 1. 今のフォルダに新しい版を上書きします。
 2. `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。

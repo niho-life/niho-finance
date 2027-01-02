@@ -131,6 +131,7 @@ services:
       - ./apps/web/own:/source/own:ro
       - ./own-dist:/own-dist
     tmpfs:
+      - /tmp:size=64m,mode=1777
       - /var/lib/postgresql/data:ro,size=1m
     healthcheck:
       test: ["CMD", "node", "--check", "apps/web/scripts/own/link.mjs"]

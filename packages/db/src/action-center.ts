@@ -96,6 +96,7 @@ export interface ActionOptions {
   payrollDetail?: boolean;
   commentRole?: UserRole;
   notificationFailures?: number;
+  update?: Pick<ActionItem, "title" | "status" | "label"> | undefined;
   offsiteLastAt?: string;
   offsiteUnconfirmedSince?: string;
   customerActorId?: string | undefined;
@@ -190,6 +191,15 @@ export async function collectActions(
     });
   }
   const failures = options.notificationFailures ?? 0;
+  if (options.commentRole === "owner" && options.update)
+    items.unshift({
+      key: "security-update",
+      category: "record",
+      kind: "problem",
+      date: today,
+      tone: "warn",
+      ...options.update,
+    });
   if (failures > 0)
     items.unshift({
       key: "notification-failures",

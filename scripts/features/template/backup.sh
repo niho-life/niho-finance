@@ -28,6 +28,7 @@ dump() {
   tar -C /storage -cf "$name.files.tmp" documents
   mv "$name.files.tmp" "$name.files"
   mv "$name.tmp" "$name"
+  sync "$name" "$name.files" .
   mkdir -p /storage/status
   printf '{"lastAt":"%s","lastName":"%s"}\n' "$(date -u +%FT%TZ)" "$name" > /storage/status/local.json.tmp
   mv /storage/status/local.json.tmp /storage/status/local.json
@@ -44,7 +45,11 @@ daily() {
     if ! compgen -G "$today-*-daily-*.dump" >/dev/null; then
       dump daily
     fi
-    find . -maxdepth 1 -name '*.dump*' -type f -mtime +13 -delete
+    local latest=''
+    for file in ????????-??????-before-*.dump; do
+      if [[ -f $file && ( -z $latest || $file -nt $latest ) ]]; then latest=$file; fi
+    done
+    find . -maxdepth 1 -name '*.dump*' -type f -mtime +13 ! -name "$latest" ! -name "$latest.files" -delete
     touch /tmp/backup-ok
     flock -u 9
     now=$(date +%s)
@@ -102,7 +107,9 @@ migrate() {
   fi
   reason="会社専用の部分の切り替え"
   cd /app
-  node --import tsx /app/packages/db/scripts/own-publish.mjs
+  local -a publish=()
+  if [[ ${NIHO_UPDATE_LOCK:-} == held ]]; then publish=(keep); fi
+  node --import tsx /app/packages/db/scripts/own-publish.mjs "${publish[@]}"
   reason="実行ファイルの切り替え"
   release=$(sha256sum /runtime.tar /app/packages/db/prisma/migrations/*/migration.sql | sha256sum | cut -d' ' -f1)
   cd /releases
@@ -124,12 +131,14 @@ migrate() {
 
 restore() {
   local file=$1
-  [[ "$file" =~ ^[0-9]{8}-[0-9]{6}-(daily|before)-[0-9]+\.dump$ && -f "$file" ]] || {
+  [[ "$file" =~ ^[0-9]{8}-[0-9]{6}-(daily|before)-[0-9]+\.dump$ && -f "$file" && -f "$file.files" ]] || {
     echo "backups にある控えの名前を確認してください" >&2
     exit 1
   }
   lock
   export PGDATABASE=postgres
+  dropdb --if-exists --force niho_finance_restore
+  dropdb --if-exists --force niho_finance_old
   createdb niho_finance_restore
   trap 'dropdb --if-exists niho_finance_restore' EXIT
   pg_restore --exit-on-error -d niho_finance_restore "$file"

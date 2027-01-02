@@ -3,12 +3,14 @@ import { readFileSync, statSync } from "node:fs";
 import {
   catalog,
   checkTar,
+  compare,
   encode,
   files,
   limits,
   registry,
   requireThat,
   select,
+  selectAuto,
   verifyKeys,
   version,
 } from "./format.mjs";
@@ -70,6 +72,31 @@ export function unpack(bytes, entry, set) {
   );
   return parts;
 }
+export function plan(list, state, arg) {
+  const { current, set, arch } = state;
+  const auto = arg === "--auto";
+  requireThat(!arg || version(arg) || (auto && current), "version");
+  const same = list.releases.find((r) => r.version === current?.version);
+  if (same) select(list, set, arch, current, same.version);
+  const { target, blocked } = current ? selectAuto(list, state) : {};
+  const entry = auto ? target : select(list, set, arch, current, arg || undefined);
+  const notice =
+    !auto && target && (!blocked || compare(target.version, blocked.version) > 0)
+      ? { version: target.version, reason: "manual" }
+      : blocked;
+  return [
+    entry
+      ? [
+          entry.version,
+          entry.bundle.sha256,
+          entry.migration ? "yes" : "no",
+          JSON.stringify(entry),
+        ].join(" ")
+      : "-",
+    [notice?.version ?? "-", notice?.reason ?? "-"].join(" "),
+  ].join("\n");
+}
+
 function main() {
   const [action, arg] = process.argv.slice(2);
   const state = load("/state");
@@ -100,9 +127,7 @@ function main() {
       process.stdout.write(encode(result.seen));
       return;
     }
-    requireThat(!arg || version(arg), "version");
-    const entry = select(result.list, state.set, state.arch, state.current, arg);
-    console.log(entry.version, entry.bundle.sha256, JSON.stringify(entry));
+    console.log(plan(result.list, state, arg));
     return;
   }
   requireThat(action === "staged" || action === "active");

@@ -21,6 +21,8 @@ export const compare = (a, b) => {
     right = b.split(".").map(Number);
   return left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
 };
+export const sameSeries = (a, b) =>
+  a.slice(0, a.lastIndexOf(".")) === b.slice(0, b.lastIndexOf("."));
 export function requireThat(ok, code = "format") {
   if (!ok) throw Object.assign(new Error(code), { reason: code });
 }
@@ -159,9 +161,18 @@ export function catalog(root, input, now, state) {
   };
 }
 export function select(list, set, arch, current, requested) {
-  const entry = requested
-    ? list.releases.find((r) => r.version === requested)
-    : list.releases.reduce((a, b) => (compare(a.version, b.version) > 0 ? a : b));
+  let entry;
+  if (requested) entry = list.releases.find((r) => r.version === requested);
+  else {
+    const sorted = [...list.releases].sort((a, b) => compare(b.version, a.version));
+    entry =
+      sorted.find(
+        (r) =>
+          r.sets[set]?.[arch] &&
+          r.interface === contract &&
+          (!current || Object.hasOwn(r.from, current.version)),
+      ) ?? sorted[0];
+  }
   requireThat(entry, "version");
   const bundle = entry.sets[set]?.[arch];
   requireThat(bundle, "feature");
@@ -174,6 +185,25 @@ export function select(list, set, arch, current, requested) {
     migration = entry.from[current.version];
   }
   return { version: entry.version, bundle, migration };
+}
+export function selectAuto(list, { set, arch, current, failed }) {
+  const releases = list.releases
+    .filter((r) => r.security && compare(r.version, current.version) > 0)
+    .sort((a, b) => compare(b.version, a.version));
+  let blocked = null;
+  for (const r of releases) {
+    const from = r.from[current.version];
+    let reason;
+    if (!sameSeries(r.version, current.version)) reason = "series";
+    else if (failed && compare(r.version, failed) <= 0) reason = "rollback";
+    else if (r.interface !== contract) reason = "interface";
+    else if (!r.sets[set]?.[arch]) reason = "feature";
+    else if (from === undefined) reason = "source";
+    else if (from !== false) reason = "migration";
+    else return { target: select(list, set, arch, current, r.version), blocked };
+    blocked ??= { version: r.version, reason };
+  }
+  return { target: null, blocked };
 }
 export function checkTar(bytes, bundle) {
   requireThat(bytes.length === bundle.size && sha(bytes) === bundle.sha256, "hash");

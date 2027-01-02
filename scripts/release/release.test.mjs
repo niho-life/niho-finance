@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -16,13 +16,14 @@ import {
   publicKey,
   repo,
   select,
+  selectAuto,
   sha,
   signature,
   verifyKeys,
 } from "../features/template/update/format.mjs";
 import { initial, load, save } from "../features/template/update/state.mjs";
 import { destination, redirect } from "../features/template/update/fetch.mjs";
-import { artifact, credentials, resume, signed } from "./publish.mjs";
+import { artifact, clearDraft, credentials, previous, resume, signed, upload } from "./publish.mjs";
 import { checkJobs, releaseInfo, sources } from "./check.mjs";
 import { offline } from "./keys.mjs";
 import { managedCompose, sets } from "./package.mjs";
@@ -139,9 +140,68 @@ test("機能・更新元・つなぎ口・移行・設定一式を照らす", ()
   rejects("version", () => pick({ ...entry, from: { "1.2.1": false } }));
   rejects("equivocation", () => pick({ ...entry, version: "1.2.2", from: {}, sets: other }));
   assert.equal(pick(entry).migration, false);
+  const list = {
+    releases: [
+      { ...entry, version: "1.2.6", sets: {} },
+      { ...entry, version: "1.2.5", interface: 1 },
+      { ...entry, version: "1.2.4", from: {} },
+      entry,
+      { ...entry, version: "1.2.10", from: { "1.2.2": true } },
+    ],
+  };
+  const choose = (arg) => select(list, "attendance", "amd64", current, arg);
+  assert.deepEqual(choose(), { version: "1.2.10", bundle, migration: true });
+  rejects("feature", () => choose("1.2.6"));
+  rejects("interface", () => choose("1.2.5"));
+  rejects("version", () => choose("1.2.4"));
+  list.releases.pop();
+  assert.equal(choose().version, entry.version);
+  list.releases.pop();
+  rejects("feature", () => choose());
   assert.equal(pick({ ...entry, from: { "1.2.2": true } }).migration, true);
   rejects("hash", () => checkTar(Buffer.from("changed"), bundle));
   rejects("hash", () => checkTar(Buffer.from("archive"), { ...bundle, size: 6 }));
+});
+
+test("自動更新は安全・同じ系統・移行なし・同じつなぎ口がそろったときだけ選ぶ", () => {
+  const current = { version: "1.2.2", bundle, migration: false };
+  const state = { ...initial("attendance", "amd64"), current };
+  for (const security of [false, true])
+    for (const version of ["1.2.3", "1.3.0", "2.2.3"])
+      for (const migration of [false, true, undefined])
+        for (const number of [contract, contract + 1]) {
+          const from = migration === undefined ? {} : { [current.version]: migration };
+          const row = { ...entry, security, version, from, interface: number };
+          const { target, blocked } = selectAuto({ releases: [row] }, state);
+          const eligible =
+            security && version === "1.2.3" && migration === false && number === contract;
+          assert.equal(target?.version, eligible ? version : undefined);
+          assert.equal(blocked?.version, security && !eligible ? version : undefined);
+        }
+  const choose = (row) => selectAuto({ releases: [{ ...entry, ...row }] }, state);
+  for (const [change, reason] of [
+    [{ version: "1.3.0" }, "series"],
+    [{ from: {} }, "source"],
+    [{ from: { "1.2.2": true } }, "migration"],
+    [{ interface: 1 }, "interface"],
+    [{ sets: { expenses: entry.sets.attendance } }, "feature"],
+  ])
+    assert.equal(choose(change).blocked.reason, reason);
+  for (const version of ["1.2.1", "1.2.2"])
+    assert.deepEqual(choose({ version }), { target: null, blocked: null });
+  const list = {
+    releases: [
+      { ...entry, version: "1.2.9" },
+      { ...entry, version: "1.2.11", security: false },
+      { ...entry, version: "1.2.12", from: {} },
+      { ...entry, version: "1.2.10" },
+    ],
+  };
+  assert.deepEqual(selectAuto(list, state), {
+    target: { version: "1.2.10", bundle, migration: false },
+    blocked: { version: "1.2.12", reason: "source" },
+  });
+  assert.equal(selectAuto(list, { ...state, failed: "1.2.10" }).target, null);
 });
 
 test("記録の破損や消失で初期化しない", (t) => {
@@ -209,6 +269,68 @@ test("公開の許可と鍵を検査し、再発行では版の中身を変え�
       releasesSig: signature("keys", yearly.releases, creds.key),
     }),
   );
+});
+
+test("一覧の上書きで止まっても、最大の通し番号の一式から出し直す", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "catalog-"));
+  const cwd = process.cwd();
+  t.after(() => {
+    process.chdir(cwd);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  process.chdir(dir);
+  mkdirSync("assets");
+  mkdirSync("previous");
+  const tag = "v" + entry.version;
+  const creds = { ...input(), root: root.publicKey, key: release.privateKey };
+  const old = read(input());
+  const files = signed(old, releases.releases, creds, now + day);
+  const calls = [];
+  assert.throws(() =>
+    upload(tag, files, (...args) => {
+      calls.push(args);
+      if (calls.length === 2) throw new Error("upload");
+    }),
+  );
+  assert.deepEqual(calls, [
+    ["release", "upload", tag, "assets/catalog-10.json", "--clobber"],
+    ["release", "upload", tag, ...Object.keys(files).map((name) => "assets/" + name), "--clobber"],
+  ]);
+  const assets = ["catalog-9.json", "catalog-10.json", "keys.json", "releases.sig"].map((name) => ({
+    name,
+    state: "uploaded",
+  }));
+  const next = previous(
+    root.publicKey,
+    [{ tag_name: tag }],
+    () => ({ tag_name: tag, assets }),
+    (...args) => {
+      assert.deepEqual(args, [
+        "release",
+        "download",
+        tag,
+        "--pattern",
+        "catalog-10.json",
+        "--dir",
+        "previous",
+      ]);
+      writeFileSync("previous/catalog-10.json", readFileSync("assets/catalog-10.json"));
+    },
+  );
+  assert.equal(next.list.serial, 10);
+  assert.equal(
+    JSON.parse(signed(next, next.list.releases, creds, now + 2 * day)["releases.json"]).serial,
+    11,
+  );
+});
+
+test("同じ札の下書きだけを消す", () => {
+  const draft = { tag_name: "v1.2.3", draft: true, id: 1 };
+  const calls = [];
+  const remove = (...args) => calls.push(args);
+  clearDraft(draft.tag_name, [draft, { ...draft, tag_name: "v1.2.4", id: 2 }], remove);
+  rejects("duplicate", () => clearDraft(draft.tag_name, [{ ...draft, draft: false }], remove));
+  assert.deepEqual(calls, [["api", "--method", "DELETE", "repos/" + repo + "/releases/1"]]);
 });
 
 test("更新元は、当てた移行がそのまま残る版だけにする", () => {
@@ -286,6 +408,7 @@ test("公開用の構成は会社の設定と署名したファイルだけを�
   );
   const config = managedCompose(source, "attendance", bundle.image, pins);
   const { services } = yaml(config);
+  assert.equal(services.app.environment.NIHO_FINANCE_MANAGED_UPDATE, "1");
   const dir = mkdtempSync(join(tmpdir(), "package-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "compose.yaml"), config);
@@ -331,6 +454,8 @@ test("workflow の構文・公開前の停止・署名の隔離・必須の検�
     assert.equal(workflow.jobs.sign.environment, "release");
     assert.doesNotMatch(JSON.stringify(workflow.jobs.sign), /npm|uses|buildx/);
     if (file === "release") {
+      for (const job of ["base", "build"])
+        assert.equal(workflow.jobs[job].steps.at(-1).with.overwrite, true);
       const upload = workflow.jobs.build.steps.at(-1).with.name;
       assert.equal(upload, artifact("$" + "{{ matrix.set }}", "$" + "{{ matrix.arch }}"));
       assert.deepEqual(workflow.on, { push: { tags: ["v*.*.*"] } });
