@@ -157,6 +157,7 @@ export interface ReportEvidence {
 }
 
 export interface ReportSource {
+  hasFixedAssets?: boolean;
   company: ReportCompany;
   /** In order of `no`. */
   fiscalYears: readonly ReportFiscalYear[];

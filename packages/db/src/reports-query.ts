@@ -97,6 +97,7 @@ function toReportEntry(
 export async function loadReportSource(
   db: Db,
   options: PayrollVisibility & {
+    includeAssetPresence?: boolean;
     evidence?: boolean;
     evidenceCandidates?: boolean;
     entryIds?: string[];
@@ -104,7 +105,13 @@ export async function loadReportSource(
 ): Promise<ReportSource> {
   const company = await requireCompanyRow(db);
   const fiscalYears = await db.fiscalYear.findMany({ orderBy: { no: "asc" } });
-  const accounts = await db.account.findMany({ orderBy: { code: "asc" } });
+  const accountsWithAssets = options.includeAssetPresence
+    ? await db.account.findMany({
+        orderBy: { code: "asc" },
+        include: { _count: { select: { fixedAssets: { where: { voidedAt: null } } } } },
+      })
+    : null;
+  const accounts = accountsWithAssets ?? (await db.account.findMany({ orderBy: { code: "asc" } }));
   const subAccounts = await db.subAccount.findMany({
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
   });
@@ -155,6 +162,9 @@ export async function loadReportSource(
     : [];
   return {
     company: { name: company.name, foundedOn: fromDbDate(company.foundedOn) },
+    ...(accountsWithAssets
+      ? { hasFixedAssets: accountsWithAssets.some((account) => account._count.fixedAssets > 0) }
+      : {}),
     fiscalYears: fiscalYears.map((year) => ({
       id: year.id,
       no: year.no,

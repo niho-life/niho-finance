@@ -6,6 +6,7 @@ import { compareAccounts, type ReportSource } from "./source";
 import { percentageText } from "./trial-balance";
 
 export interface FrozenBudgetLine {
+  layer?: CashPlanMovement["layer"];
   month: string;
   accountId: string;
   segmentId: string | null;
@@ -26,8 +27,9 @@ export function freezeBudgetAmounts(
       continue;
     const account = accounts.get(move.accountId);
     if (!account || (account.kind !== "expense" && account.kind !== "revenue")) continue;
-    const key = JSON.stringify([move.profitMonth, account.id, move.segmentId]);
+    const key = JSON.stringify([move.profitMonth, account.id, move.segmentId, move.layer]);
     const row = amounts.get(key) ?? {
+      ...(move.layer ? { layer: move.layer } : {}),
       month: move.profitMonth,
       accountId: account.id,
       segmentId: move.segmentId,
@@ -40,7 +42,8 @@ export function freezeBudgetAmounts(
     (a, b) =>
       a.month.localeCompare(b.month) ||
       a.accountId.localeCompare(b.accountId) ||
-      (a.segmentId ?? "").localeCompare(b.segmentId ?? ""),
+      (a.segmentId ?? "").localeCompare(b.segmentId ?? "") ||
+      (a.layer ?? "").localeCompare(b.layer ?? ""),
   );
 }
 

@@ -17,6 +17,7 @@ export * from "./receipts";
 export * from "./cashflow-forecast";
 export * from "./cashflow-monthly";
 export * from "./cash-plan";
+export * from "./fiscal-landing";
 export * from "./sales-outlook";
 export * from "./budget";
 export * from "./journal";

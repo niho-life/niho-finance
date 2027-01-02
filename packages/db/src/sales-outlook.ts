@@ -35,7 +35,12 @@ import { loadTaxRules } from "./tax-rules";
 type Sources = Awaited<ReturnType<typeof readProfitSources>>;
 type Rules = Awaited<ReturnType<typeof loadTaxRules>>;
 type Billing = Awaited<ReturnType<typeof loadBillingSettings>>;
-type Period = { today: CalendarDate; from: CalendarDate; through: CalendarDate };
+type Period = {
+  today: CalendarDate;
+  from: CalendarDate;
+  through: CalendarDate;
+  tableThrough?: CalendarDate;
+};
 
 const partnerFields = {
   id: true,
@@ -231,8 +236,12 @@ async function readRounds(
     templates.map((row) => row.id),
   );
   const rounds: OutlookRound[] = [];
-  const recurringInvoiceMonths = new Map<string, Set<string>>();
-  const recurringInvoiceOverlap: string[] = [];
+  const matches = () => ({
+    recurringInvoiceMonths: new Map<string, Set<string>>(),
+    recurringInvoiceOverlap: [] as string[],
+  });
+  const extended = matches();
+  const table = period.tableThrough ? matches() : extended;
   for (const row of templates) {
     const schedule = recurringInvoiceScheduleOf(row);
     const partner = row.partner.mergedInto ?? row.partner;
@@ -244,7 +253,6 @@ async function readRounds(
       after: addDays(`${period.today.slice(0, 7)}-01` as CalendarDate, -1),
       through: period.through,
     });
-    const months = new Set<string>();
     const terms = {
       partnerId: partner.id,
       accountId: row.revenueAccountId,
@@ -315,34 +323,40 @@ async function readRounds(
     const inForce = (month: string) =>
       month >= schedule.startDate.slice(0, 7) &&
       (!schedule.endDate || month <= schedule.endDate.slice(0, 7));
-    const match = recurring.find(
-      (item) =>
-        item.isActive &&
-        item.frequency === "monthly" &&
-        !item.countSeparately &&
-        item.partnerId === partner.id &&
-        item.amount > 0n &&
-        !recurringInvoiceMonths.has(item.id) &&
-        recurringOccurrences(item, { after: period.today, through: period.through }).some(
-          (date) => {
+    function matchRecurring(
+      through: CalendarDate,
+      { recurringInvoiceMonths, recurringInvoiceOverlap }: ReturnType<typeof matches>,
+    ) {
+      const match = recurring.find(
+        (item) =>
+          item.isActive &&
+          item.frequency === "monthly" &&
+          !item.countSeparately &&
+          item.partnerId === partner.id &&
+          item.amount > 0n &&
+          !recurringInvoiceMonths.has(item.id) &&
+          recurringOccurrences(item, { after: period.today, through }).some((date) => {
             const month = date.slice(0, 7);
             if (!inForce(month)) return false;
             return totalsOn(row, date, rules, rounding)?.total === item.amount;
-          },
-        ),
-    );
-    if (!match) continue;
-    for (const date of recurringOccurrences(match, {
-      after: period.today,
-      through: period.through,
-    })) {
-      const month = date.slice(0, 7);
-      if (inForce(month)) months.add(month);
+          }),
+      );
+      if (!match) return;
+      const months = new Set<string>();
+      for (const date of recurringOccurrences(match, {
+        after: period.today,
+        through,
+      })) {
+        const month = date.slice(0, 7);
+        if (inForce(month)) months.add(month);
+      }
+      recurringInvoiceMonths.set(match.id, months);
+      recurringInvoiceOverlap.push(match.name);
     }
-    recurringInvoiceMonths.set(match.id, months);
-    recurringInvoiceOverlap.push(match.name);
+    matchRecurring(period.through, extended);
+    if (period.tableThrough) matchRecurring(period.tableThrough, table);
   }
-  return { rounds, recurringInvoiceMonths, recurringInvoiceOverlap };
+  return { rounds, table, extended };
 }
 
 export async function loadSalesOutlook(
@@ -380,17 +394,20 @@ async function readOutlook(
     ? await readDeals(db, data, rules, billing, partners)
     : new Map<string, OutlookDeal>();
   const prospects = features.customers ? await readProspects(db, data, billing, partners) : [];
-  const { rounds, recurringInvoiceMonths, recurringInvoiceOverlap } = features.invoicing
+  const { rounds, table, extended } = features.invoicing
     ? await readRounds(db, period, rules, billing, data, deals, recurring)
     : {
         rounds: [],
-        recurringInvoiceMonths: new Map<string, Set<string>>(),
-        recurringInvoiceOverlap: [],
+        table: {
+          recurringInvoiceMonths: new Map<string, Set<string>>(),
+          recurringInvoiceOverlap: [],
+        },
+        extended: { recurringInvoiceMonths: new Map<string, Set<string>>() },
       };
   const account = (role: string) =>
     source.accounts.find((row) => row.isActive && row.planningRole === role)?.id ?? null;
   const canonicalPartners = new Map(partners.map((row) => [row.id, row.mergedIntoId ?? row.id]));
-  const outlook = buildSalesOutlook({
+  const input = {
     ...period,
     deals: [...deals.values()],
     prospects,
@@ -399,12 +416,42 @@ async function readOutlook(
     fiscalYears: source.fiscalYears,
     salesAccountId: account("sales"),
     costAccountId: account("other_expense"),
-  });
+  };
+  const outlook = buildSalesOutlook(input);
+  const tableThrough = period.tableThrough;
+  // Only newly visible linked rounds change the cost allocation and the undated cost.
+  // All other movements can use the full calculation, clipping the two dates independently.
+  let displayed = outlook;
+  if (tableThrough) {
+    const cutoff = tableThrough.slice(0, 7);
+    const extraRounds = rounds.filter((round) => !round.draft && round.date > tableThrough);
+    if (extraRounds.some((round) => round.allocations.length > 0)) {
+      displayed = buildSalesOutlook({
+        ...input,
+        through: tableThrough,
+        rounds: rounds.filter((round) => round.draft || round.date <= tableThrough),
+      });
+    } else {
+      displayed = {
+        ...outlook,
+        sales: outlook.sales.filter((sale) => sale.month <= cutoff),
+        costs: outlook.costs.filter((cost) => cost.month <= cutoff),
+        movements: outlook.movements.flatMap((move) => {
+          const profitMonth =
+            move.profitMonth && move.profitMonth <= cutoff ? move.profitMonth : null;
+          const cashMonth = move.cashMonth && move.cashMonth <= cutoff ? move.cashMonth : null;
+          return profitMonth || cashMonth ? [{ ...move, profitMonth, cashMonth }] : [];
+        }),
+      };
+    }
+  }
   return {
-    ...outlook,
+    ...displayed,
+    ...table,
+    extended: period.tableThrough
+      ? { ...outlook, recurringInvoiceMonths: extended.recurringInvoiceMonths }
+      : null,
     canonicalPartners,
     hasProspects: prospects.length > 0,
-    recurringInvoiceMonths,
-    recurringInvoiceOverlap,
   };
 }

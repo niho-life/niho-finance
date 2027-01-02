@@ -31,6 +31,7 @@ import {
   type AccountValue,
   type BalanceSheetTotals,
   type IncomeSubtotals,
+  type GroupTotals,
   type StatementRow,
   type VectorOps,
 } from "./statements";
@@ -91,6 +92,7 @@ export interface TrialBalanceReport {
   };
   incomeStatement: {
     rows: StatementRow<TrialBalanceCell>[];
+    groupTotals: GroupTotals<TrialBalanceCell>;
     subtotals: IncomeSubtotals<TrialBalanceCell>;
     /** Revenue − expenses within `from`..`to` (the selected segment, if any). */
     netIncome: Money;
@@ -362,6 +364,7 @@ export function buildTrialBalance(
     },
     incomeStatement: {
       rows: incomeStatement.rows,
+      groupTotals: incomeStatement.groupTotals,
       subtotals: incomeStatement.subtotals,
       netIncome: incomeStatement.subtotals.netIncome.period,
       netIncomeToDate: incomeStatement.subtotals.netIncome.balance,

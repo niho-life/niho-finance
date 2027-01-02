@@ -61,6 +61,7 @@ const notices = {
   recurringInvoiceOverlap: ["架空の定期取引"],
 };
 const plan = (prospects: boolean): Plan => ({
+  landing: null,
   view: view(prospects ? [order, prospect] : [order]),
   certainView: view([order]),
   prospectView: view([order, prospect]),

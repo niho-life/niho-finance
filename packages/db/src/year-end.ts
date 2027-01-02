@@ -318,62 +318,78 @@ export interface YearEndDepreciationRow {
   state: FixedAssetScheduleRow["state"];
 }
 
-export async function loadDepreciationRows(db: Db, year: FiscalYear) {
+export async function loadDepreciationRows(db: Db, year: Pick<FiscalYear, "id" | "endDate">) {
+  const read = await loadDepreciationSchedule(db, year.endDate);
+  return read(year.id);
+}
+
+/** Share the asset register, schedules and postings across the years of a cash plan. */
+export async function loadDepreciationSchedule(db: Db, through: Date) {
   const assets = await db.fixedAsset.findMany({
-    where: { voidedAt: null, acquisitionDate: { lte: year.endDate } },
+    where: { voidedAt: null, acquisitionDate: { lte: through } },
     include: {
       account: { select: { code: true, name: true } },
       disposalEntry: { select: { status: true } },
     },
     orderBy: [{ acquisitionDate: "asc" }, { id: "asc" }],
   });
-  if (assets.length === 0) return [];
-  const years = await loadScheduleYears(db);
-  const postings = await loadDepreciationPostings(
-    db,
-    assets.map((asset) => asset.id),
-  );
-  const rows: (YearEndDepreciationRow & {
-    period: FixedAssetScheduleRow;
-    inServiceDate: CalendarDate;
-    disposedOn: CalendarDate | null;
-  })[] = [];
-  for (const asset of assets) {
+  if (assets.length === 0) return () => [];
+  const [years, postings] = await Promise.all([
+    loadScheduleYears(db),
+    loadDepreciationPostings(
+      db,
+      assets.map((asset) => asset.id),
+    ),
+  ]);
+  const schedules = assets.map((asset) => {
     const disposedOn =
       asset.disposedAt && (!asset.disposalEntry || asset.disposalEntry.status === "posted")
         ? fromDbDate(asset.disposedAt)
         : null;
-    const schedule = assetSchedule(schedulable(asset, disposedOn), years, postings);
-    const row = schedule.find((candidate) => candidate.fiscalYearId === year.id);
-    if (!row || (row.amount === 0n && row.entries.length === 0)) continue;
-    const indirect = usesAccumulatedAccount(asset, asset.account.code);
-    rows.push({
-      accumulatedBefore: asset.cost - row.opening,
-      assetId: asset.id,
-      name: asset.name,
-      accountId: asset.accountId,
-      accountCode: asset.account.code,
-      accountName: asset.account.name,
-      method: asset.method,
-      amount: row.amount,
-      period: row,
-      inServiceDate: fromDbDate(asset.inServiceDate ?? asset.acquisitionDate),
+    return {
+      asset,
       disposedOn,
-      disposalReason:
-        disposedOn && disposedOn > row.endDate
-          ? `${asset.name} の除却・売却を先に取り消してください`
-          : null,
-      monthlyPosted: row.entries.reduce(
-        (sum, entry) => (entry.entryDate === row.endDate ? sum : sum + (entry.amount ?? 0n)),
-        0n,
-      ),
-      remaining: row.remaining,
-      entries: row.entries.filter((entry) => entry.entryDate === row.endDate),
-      creditAccountCode: indirect ? ACCUMULATED_DEPRECIATION_CODE : asset.account.code,
-      state: row.state,
-    });
-  }
-  return rows;
+      schedule: assetSchedule(schedulable(asset, disposedOn), years, postings),
+    };
+  });
+  return (yearId: string) => {
+    const rows: (YearEndDepreciationRow & {
+      period: FixedAssetScheduleRow;
+      inServiceDate: CalendarDate;
+      disposedOn: CalendarDate | null;
+    })[] = [];
+    for (const { asset, disposedOn, schedule } of schedules) {
+      const row = schedule.find((candidate) => candidate.fiscalYearId === yearId);
+      if (!row || (row.amount === 0n && row.entries.length === 0)) continue;
+      const indirect = usesAccumulatedAccount(asset, asset.account.code);
+      rows.push({
+        accumulatedBefore: asset.cost - row.opening,
+        assetId: asset.id,
+        name: asset.name,
+        accountId: asset.accountId,
+        accountCode: asset.account.code,
+        accountName: asset.account.name,
+        method: asset.method,
+        amount: row.amount,
+        period: row,
+        inServiceDate: fromDbDate(asset.inServiceDate ?? asset.acquisitionDate),
+        disposedOn,
+        disposalReason:
+          disposedOn && disposedOn > row.endDate
+            ? `${asset.name} の除却・売却を先に取り消してください`
+            : null,
+        monthlyPosted: row.entries.reduce(
+          (sum, entry) => (entry.entryDate === row.endDate ? sum : sum + (entry.amount ?? 0n)),
+          0n,
+        ),
+        remaining: row.remaining,
+        entries: row.entries.filter((entry) => entry.entryDate === row.endDate),
+        creditAccountCode: indirect ? ACCUMULATED_DEPRECIATION_CODE : asset.account.code,
+        state: row.state,
+      });
+    }
+    return rows;
+  };
 }
 
 export interface YearEndDeferredRow {

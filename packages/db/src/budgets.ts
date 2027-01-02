@@ -1,28 +1,17 @@
 import { createHash } from "node:crypto";
 import { INSURANCE_SETTINGS_REQUIRED } from "@niho-finance/payroll";
-import { freezeBudgetAmounts, type FrozenBudgetLine } from "@niho-finance/reports";
-import { z } from "zod";
+import { freezeBudgetAmounts } from "@niho-finance/reports";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { loadCashPlan } from "./cash-plans";
 import { SettingsError } from "./errors";
+import { frozenLines } from "./frozen-budget";
 import { newId } from "./ids";
-import { requireCompanyRow } from "./settings-read";
 import { type WriteOptions } from "./settings";
 import { lockSettings, runInTransaction } from "./transaction";
 
-const frozenLines = z.array(
-  z.object({
-    month: z.string(),
-    accountId: z.string(),
-    segmentId: z.string().nullable(),
-    amount: z
-      .string()
-      .regex(/^-?\d+$/)
-      .transform(BigInt),
-  }),
-);
+export { loadFrozenBudget } from "./frozen-budget";
 
-async function budgetContents(db: Db, yearNo: number) {
+async function budgetContents(db: Db, yearNo: number, prospects: boolean) {
   const plan = await loadCashPlan(db, undefined, undefined, 12, { payrollDetail: true });
   if (plan.insuranceSettingsMissing)
     throw new SettingsError(`給与の設定で${INSURANCE_SETTINGS_REQUIRED}`);
@@ -39,7 +28,7 @@ async function budgetContents(db: Db, yearNo: number) {
       preset: "year",
       segmentId: null,
     },
-    plan.certainView.movements,
+    (prospects ? plan.prospectView : plan.certainView).movements,
   );
   if (!rows.length) throw new SettingsError(`第 ${yearNo} 期に固める損益計画がありません`);
   const saleIds = new Set(
@@ -66,15 +55,21 @@ async function budgetContents(db: Db, yearNo: number) {
     fiscalYearId: fiscalYear.id,
     planId: plan.planId,
     rows: snapshot,
-    signature: createHash("sha256").update(JSON.stringify({ fiscalYear, snapshot })).digest("hex"),
+    signature: createHash("sha256")
+      .update(JSON.stringify({ fiscalYear, snapshot, prospects }))
+      .digest("hex"),
     sales: sales.toString(),
     expense: expense.toString(),
     profit: (revenue - expense).toString(),
   };
 }
 
-export async function previewBudget(db: Db, yearNo: number) {
-  const { signature, sales, expense, profit } = await budgetContents(db, yearNo);
+export async function previewBudget(db: Db, yearNo: number, options: { prospects?: boolean } = {}) {
+  const { signature, sales, expense, profit } = await budgetContents(
+    db,
+    yearNo,
+    options.prospects ?? false,
+  );
   return { signature, sales, expense, profit };
 }
 
@@ -82,11 +77,11 @@ export async function freezeBudget(
   db: Db,
   yearNo: number,
   expected: string,
-  options: WriteOptions,
+  options: WriteOptions & { prospects?: boolean },
 ) {
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "cashPlan");
-    const budget = await budgetContents(tx, yearNo);
+    const budget = await budgetContents(tx, yearNo, options.prospects ?? false);
     if (budget.signature !== expected)
       throw new SettingsError("計画が更新されました。予算にする内容を確認し直してください");
     const current = await tx.cashPlanVersion.findFirst({
@@ -116,13 +111,4 @@ export async function freezeBudget(
       after: saved,
     });
   });
-}
-
-export async function loadFrozenBudget(db: Db, fiscalYearId: string): Promise<FrozenBudgetLine[]> {
-  const company = await requireCompanyRow(db);
-  const saved = await db.cashPlanVersion.findFirst({
-    where: { plan: { companyId: company.id }, kind: "budget", key: fiscalYearId },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-  });
-  return saved ? frozenLines.parse(saved.values) : [];
 }

@@ -4,6 +4,9 @@ import type { YearMonth } from "@niho-finance/payroll";
 import {
   buildCashflowForecast,
   buildCashPlan,
+  buildFiscalLanding,
+  monthsBetween,
+  type CashflowForecast,
   remainingAssumptionMovements,
   recurringOccurrences,
   buildMonthlyCashflow,
@@ -26,6 +29,8 @@ import { cashPlanPayroll, estimateCashPlanHiringCost } from "./cash-plan-payroll
 import { fromDbDate, todayInJapan, toDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
+import { loadFrozenBudget } from "./frozen-budget";
+import { cashPlanDepreciation } from "./cash-plan-depreciation";
 import { loadSalesOutlook } from "./sales-outlook";
 import { loadCashflowInputs } from "./recurring";
 import { loadReportSource } from "./reports-query";
@@ -89,13 +94,14 @@ function readLines(
 
 async function planRecord(db: Db) {
   const company = await requireCompanyRow(db);
-  return db.cashPlan.findUnique({
+  const plan = await db.cashPlan.findUnique({
     where: { companyId: company.id },
     include: {
       lines: { where: { deletedAt: null }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       versions: { where: { kind: "month_start" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     },
   });
+  return { plan, monthly: company.monthlyAdjustmentsEnabled };
 }
 
 async function normalizedLine(
@@ -309,91 +315,119 @@ async function readCashPlan(
   monthCount: number,
   options: { payrollDetail?: boolean; prospects?: boolean; customerDetail?: boolean },
 ) {
-  const [settings, source, plan] = await Promise.all([
+  const [settings, source, { plan, monthly }] = await Promise.all([
     getPayrollSettings(db),
-    existingSource ?? loadReportSource(db, options),
+    existingSource ?? loadReportSource(db, { ...options, includeAssetPresence: true }),
     planRecord(db),
   ]);
   const savedStart = plan ? fromDbDate(plan.startedOn) : today;
   const start = today > cashPlanEnd(savedStart) ? today : savedStart;
   const end = cashPlanEnd(start, monthCount);
+  const fiscalYear = source.fiscalYears.find(
+    (year) => year.startDate <= today && today <= year.endDate,
+  );
+  const previous =
+    fiscalYear && source.fiscalYears.filter((year) => year.endDate < fiscalYear.startDate).at(-1);
+  const count = fiscalYear
+    ? Math.max(monthCount, monthsBetween(start, fiscalYear.endDate).length)
+    : monthCount;
+  const through = cashPlanEnd(start, count);
   const insurance =
     settings.kenpoPrefecture && settings.employmentInsuranceBusiness
       ? requireInsuranceSettings(settings)
       : null;
-  const [inputs, payroll] = await Promise.all([
-    loadCashflowInputs(db, { start: today, days: Math.max(0, daysBetween(today, end)) }),
-    insurance ? cashPlanPayroll(db, source, start, today, settings, monthCount) : [],
+  const [inputs, payroll, depreciation, budget] = await Promise.all([
+    loadCashflowInputs(db, { start: today, days: Math.max(0, daysBetween(today, through)) }),
+    insurance ? cashPlanPayroll(db, source, start, today, settings, count) : [],
+    cashPlanDepreciation(db, source, start, through, today, monthly),
+    fiscalYear && plan ? loadFrozenBudget(db, fiscalYear.id, plan.id) : [],
   ]);
   const outlook = await loadSalesOutlook(
     db,
-    { today, from: start, through: end },
+    { today, from: start, through, tableThrough: through > end ? end : undefined },
     source,
     inputs.recurring,
   );
-  const forecast = buildCashflowForecast(
-    source,
-    { ...inputs, recurringInvoiceMonths: outlook.recurringInvoiceMonths },
-    {
-      start: today,
-      days: Math.max(0, daysBetween(today, end)),
-    },
-  );
-  const actual = buildMonthlyCashflow(source, forecast, { actualFrom: start });
+  function forecastThrough(
+    last: CalendarDate,
+    recurringInvoiceMonths: ReadonlyMap<string, ReadonlySet<string>>,
+  ) {
+    return buildCashflowForecast(
+      source,
+      {
+        ...inputs,
+        contractPayments: inputs.contractPayments?.filter((payment) => payment.plannedOn <= last),
+        recurringInvoiceMonths,
+      },
+      { start: today, days: Math.max(0, daysBetween(today, last)) },
+    );
+  }
+  const forecast = forecastThrough(through, (outlook.extended ?? outlook).recurringInvoiceMonths);
+  // A later invoice can change which recurring item is suppressed. A contract
+  // outside the table may also have a payment date inside it.
+  const tableForecast =
+    outlook.extended &&
+    (inputs.recurring.some((item) => item.isActive) ||
+      inputs.contractPayments?.some((payment) => payment.plannedOn > end))
+      ? forecastThrough(end, outlook.recurringInvoiceMonths)
+      : forecast;
+  const actual = buildMonthlyCashflow(source, tableForecast, { actualFrom: start });
   const accounts = new Map(source.accounts.map((account) => [account.id, account]));
   const payrollEntries = new Set(
     source.entries.filter((entry) => entry.sourceKind === "payroll").map((entry) => entry.id),
   );
-  const suppressed = forecast.notes.find((note) => note.kind === "recurringCoveredByPayroll");
-  const overlappingContracts = forecast.notes.find(
+  const suppressed = tableForecast.notes.find((note) => note.kind === "recurringCoveredByPayroll");
+  const overlappingContracts = tableForecast.notes.find(
     (note) => note.kind === "recurringCoveredByContract",
   );
-  const automatic = forecast.events.flatMap((event): CashPlanMovement[] => {
-    if (event.amount === null) return [];
-    if (event.contractId) {
+  const events = (report: CashflowForecast) =>
+    report.events.flatMap((event): CashPlanMovement[] => {
+      if (event.amount === null) return [];
+      if (event.contractId) {
+        return [
+          {
+            key: `contract:${event.contractId}`,
+            name: event.label,
+            cashMonth: event.date.slice(0, 7),
+            profitMonth: null,
+            amount: event.amount,
+            profit: 0n,
+            accountId: event.accountId ?? null,
+            segmentId: null,
+            assumptionId: null,
+            sourceHref: `/payables/contracts/${event.contractId}`,
+          },
+        ];
+      }
+      const account = event.accountId ? accounts.get(event.accountId) : undefined;
+      const profit =
+        event.kind === "recurring" && (account?.kind === "expense" || account?.kind === "revenue");
+      const payrollEntry = event.entryId && payrollEntries.has(event.entryId);
       return [
         {
-          key: `contract:${event.contractId}`,
-          name: event.label,
+          key: payrollEntry ? "payroll:posted" : `${event.kind}:${event.label}`,
+          name: payrollEntry ? "給与・給与関連の支払" : event.label,
           cashMonth: event.date.slice(0, 7),
-          profitMonth: null,
+          profitMonth: profit ? event.date.slice(0, 7) : null,
           amount: event.amount,
-          profit: 0n,
-          accountId: event.accountId ?? null,
+          profit: profit ? event.amount : 0n,
+          accountId: account?.id ?? null,
           segmentId: null,
           assumptionId: null,
-          sourceHref: `/payables/contracts/${event.contractId}`,
+          sourceHref:
+            event.kind === "recurring"
+              ? "/settings/recurring"
+              : event.kind === "deadline"
+                ? "/calendar"
+                : event.kind === "receivable"
+                  ? "/receivables"
+                  : event.kind === "payable"
+                    ? "/payables"
+                    : undefined,
         },
       ];
-    }
-    const account = event.accountId ? accounts.get(event.accountId) : undefined;
-    const profit =
-      event.kind === "recurring" && (account?.kind === "expense" || account?.kind === "revenue");
-    const payrollEntry = event.entryId && payrollEntries.has(event.entryId);
-    return [
-      {
-        key: payrollEntry ? "payroll:posted" : `${event.kind}:${event.label}`,
-        name: payrollEntry ? "給与・給与関連の支払" : event.label,
-        cashMonth: event.date.slice(0, 7),
-        profitMonth: profit ? event.date.slice(0, 7) : null,
-        amount: event.amount,
-        profit: profit ? event.amount : 0n,
-        accountId: account?.id ?? null,
-        segmentId: null,
-        assumptionId: null,
-        sourceHref:
-          event.kind === "recurring"
-            ? "/settings/recurring"
-            : event.kind === "deadline"
-              ? "/calendar"
-              : event.kind === "receivable"
-                ? "/receivables"
-                : event.kind === "payable"
-                  ? "/payables"
-                  : undefined,
-      },
-    ];
-  });
+    });
+  const automatic: CashPlanMovement[] = [...depreciation];
   for (const installment of inputs.contractPayments ?? []) {
     if (
       installment.posted ||
@@ -417,7 +451,7 @@ async function readCashPlan(
   for (const entry of source.entries) {
     if (
       entry.entryDate.slice(0, 7) < start.slice(0, 7) ||
-      entry.entryDate > end ||
+      entry.entryDate > through ||
       entry.kind === "closing"
     )
       continue;
@@ -464,7 +498,7 @@ async function readCashPlan(
   }
   const planned = cashPlanAssumptionMovements(
     lines,
-    { from: start.slice(0, 7), to: end.slice(0, 7) },
+    { from: start.slice(0, 7), to: through.slice(0, 7) },
     (line, salary) =>
       insurance
         ? estimateCashPlanHiringCost(line.startMonth as YearMonth, salary, line.insured, insurance)
@@ -486,7 +520,11 @@ async function readCashPlan(
     months.add(month);
     overlaps.set(key, months);
   }
+  const depreciationMonths = new Set(depreciation.map((move) => move.profitMonth));
   for (const move of planned) {
+    if (!move.profitMonth || move.profitMonth > end.slice(0, 7)) continue;
+    if (move.accountId === depreciation[0]?.accountId && depreciationMonths.has(move.profitMonth))
+      overlap(move.key, move.profitMonth);
     const line = byId.get(move.assumptionId ?? "");
     if (
       line?.kind === "sale" &&
@@ -495,10 +533,11 @@ async function readCashPlan(
         (sale) => sale.partnerId === line.partnerId && sale.month === move.profitMonth,
       )
     )
-      overlap(move.key, move.profitMonth!);
+      overlap(move.key, move.profitMonth);
   }
   for (const payment of inputs.contractPayments ?? []) {
     if (
+      payment.plannedOn <= end &&
       !payment.posted &&
       outlook.costs.some(
         (cost) => cost.partnerId === payment.partnerId && cost.month === payment.dueOn.slice(0, 7),
@@ -516,7 +555,7 @@ async function readCashPlan(
     }
   }
   const excludedReceipts = { count: 0, amount: 0n };
-  for (const note of forecast.notes) {
+  for (const note of tableForecast.notes) {
     if (note.kind === "receivablesOverdue" || note.kind === "receivablesWithoutDate") {
       excludedReceipts.count += note.count;
       excludedReceipts.amount += note.amount;
@@ -524,27 +563,69 @@ async function readCashPlan(
   }
   const hires = new Set(lines.filter((line) => line.kind === "hire").map((line) => line.id));
   const base = [...automatic, ...payroll, ...manual];
-  const visible = options.payrollDetail ? base : summarizePersonnel(base, hires);
+  const fullEvents = events(forecast);
+  const tableEvents =
+    tableForecast === forecast
+      ? fullEvents.filter((move) => !move.cashMonth || move.cashMonth <= end.slice(0, 7))
+      : events(tableForecast);
+  function views(movements: CashPlanMovement[], sales: CashPlanMovement[], length: number) {
+    const certain = [...movements, ...sales.filter((move) => move.layer !== "prospect")];
+    const withProspects = [...certain, ...sales.filter((move) => move.layer === "prospect")];
+    return {
+      certainView: buildCashPlan(start, today, forecast.opening.total, certain, closed, length),
+      prospectView: buildCashPlan(
+        start,
+        today,
+        forecast.opening.total,
+        withProspects,
+        closed,
+        length,
+      ),
+    };
+  }
   const sales = options.customerDetail ? outlook.movements : summarizeOutlook(outlook.movements);
-  const certain = [...visible, ...sales.filter((move) => move.layer !== "prospect")];
-  const certainView = buildCashPlan(
-    start,
-    today,
-    forecast.opening.total,
-    certain,
-    closed,
-    monthCount,
-  );
-  const prospectView = buildCashPlan(
-    start,
-    today,
-    forecast.opening.total,
-    [...certain, ...sales.filter((move) => move.layer === "prospect")],
-    closed,
-    monthCount,
-  );
+  const displayed = [
+    ...tableEvents,
+    ...base.filter((move) => !move.profitMonth || move.profitMonth <= end.slice(0, 7)),
+  ];
+  const visible = options.payrollDetail ? displayed : summarizePersonnel(displayed, hires);
+  const { certainView, prospectView } = views(visible, sales, monthCount);
+  const landingViews = outlook.extended
+    ? views([...fullEvents, ...base], outlook.extended.movements, count)
+    : { certainView, prospectView };
+  function scenario(view: ReturnType<typeof buildCashPlan>, prospects: boolean) {
+    const closing = view.columns.find(
+      (column) => column.key === fiscalYear?.endDate.slice(0, 7),
+    )?.closing;
+    if (closing === null || closing === undefined) return null;
+    // Keep the original account ids for the landing even when the table groups personnel.
+    const movements =
+      outlook.extended || options.payrollDetail
+        ? view.movements
+        : [
+            ...displayed,
+            ...outlook.movements.filter((move) => prospects || move.layer !== "prospect"),
+          ];
+    return { movements, closing };
+  }
+  const certain = scenario(landingViews.certainView, false);
+  const withProspects = scenario(landingViews.prospectView, true);
+  const landing =
+    fiscalYear && certain && withProspects
+      ? buildFiscalLanding({
+          source,
+          fiscalYear,
+          today,
+          previous,
+          budget,
+          payrollDetail: options.payrollDetail,
+          certain,
+          withProspects,
+        })
+      : null;
   return {
     source,
+    landing,
     lines: options.payrollDetail ? lines : lines.filter((line) => line.kind !== "hire"),
     view: options.prospects ? prospectView : certainView,
     certainView,
@@ -580,7 +661,7 @@ export async function captureCashPlanMonthStart(db: Db, now: Date = new Date()) 
   const key = tomorrow.slice(0, 7);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "cashPlan");
-    const plan = await planRecord(tx);
+    const { plan } = await planRecord(tx);
     if (!plan || plan.versions.some((version) => version.key === key)) return false;
     // Include the next month when it is just beyond the saved plan's 12-month window.
     const forecast = await loadCashPlan(tx, today, undefined, 13, { payrollDetail: true });
@@ -763,7 +844,7 @@ export async function previewCashPlanImport(
   text: string,
   options: { actor?: string } & PayrollVisibility = {},
 ) {
-  const plan = await planRecord(db);
+  const { plan } = await planRecord(db);
   const changes = await planImportChanges(db, text, plan, options);
   return {
     add: changes.filter(({ before }) => !before).length,
