@@ -1,6 +1,6 @@
 {
   "part": "payroll",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "operation": "monthly",
   "result": {
     "grossPay": 312000,
@@ -15,6 +15,12 @@
     "socialInsuranceEmployeeTotal": 45520,
     "totalDeductions": 65870,
     "netPay": 246130,
+    "coverage": {
+      "health": true,
+      "care": false,
+      "pension": true,
+      "employment": true
+    },
     "socialInsurance": {
       "health": 16240,
       "pension": 29280,

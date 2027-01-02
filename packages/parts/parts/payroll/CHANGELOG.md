@@ -1,5 +1,12 @@
 # 変更の一覧
 
+## 1.2.0（2027-01-03）
+
+- `monthly`・`bonus`・`office-insurance` に、省ける入力 `birthDate` を足した。渡すと、介護保険・厚生年金・健康保険の対象を年齢で決める。
+- `monthly` に、省ける入力 `commuting` を足した。渡すと、通勤手当を非課税と課税に分ける。
+- `monthly` と `bonus` の結果に、計算に使った保険の対象 `coverage` を足した。
+- 足した入力を省けば、金額は 1.1.0 と同じ。
+
 ## 1.1.0（2027-01-02）
 
 - `monthly` と `bonus` の結果に、控除の行 `deductionLines`（`key`・`name`・`amount`）を足した。ほかの項目と金額は 1.0.0 と同じ。
