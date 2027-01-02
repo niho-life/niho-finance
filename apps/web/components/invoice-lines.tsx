@@ -10,6 +10,7 @@ import {
   type InvoiceTotals,
   type InvoiceRounding,
   type OrderQuantity,
+  type SalesTaxCategoryCode,
 } from "@niho-finance/ledger";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -88,7 +89,7 @@ export function InvoiceLinesEditor({
   /** The amount input of each line (`draftLineTotals`). */
   parsed: readonly (InvoiceLineAmountInput | null)[];
   rounding?: InvoiceRounding;
-  taxCategories: InvoiceFormOptions["taxCategories"];
+  taxCategories: { code: SalesTaxCategoryCode; name: string; isActive: boolean }[];
   /** The date whose tax rules apply: 1% is a choice from 2027-04-01 (02 §3). */
   taxDate: string;
   pricesIncludeTax: boolean;

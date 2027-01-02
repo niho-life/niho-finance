@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { createPickerPartnerAction } from "./actions";
 import { Input } from "@/components/ui/form";
-type Recipient = { id: string; name: string; isActive: boolean };
+type Recipient = { id: string; name: string; isActive: boolean; linkedCustomer?: string };
 type CreatedPartner = Extract<
   Awaited<ReturnType<typeof createPickerPartnerAction>>,
   { ok: true }
@@ -46,7 +46,7 @@ export function PartnerPicker({
   const normalizedQuery = query.trim().normalize("NFKC").toLocaleLowerCase("ja");
   const matches = partners.filter(
     (partner) =>
-      (partner.isActive || partner.id === selectedId) &&
+      (partner.isActive || partner.id === selectedId || partner.linkedCustomer) &&
       (!normalizedQuery ||
         partner.name.normalize("NFKC").toLocaleLowerCase("ja").includes(normalizedQuery)),
   );
@@ -145,12 +145,14 @@ export function PartnerPicker({
                 role="option"
                 aria-selected={partner.id === selectedId}
                 aria-disabled={!partner.isActive}
-                className={`rounded-md px-2.5 py-2 text-[14px] ${partner.isActive ? "cursor-pointer hover:bg-surface-2" : "text-muted"} ${index === activeIndex ? "bg-surface-2" : ""}`}
+                className={`max-md:min-h-11 [overflow-wrap:anywhere] rounded-md px-2.5 py-2 text-[14px] ${partner.isActive ? "cursor-pointer hover:bg-surface-2" : "text-muted"} ${index === activeIndex ? "bg-surface-2" : ""}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(partner)}
               >
                 {partner.name}
-                {!partner.isActive ? <span className="ml-2 text-[12px]">無効</span> : null}
+                {!partner.isActive ? (
+                  <span className="ml-2 text-[12px]">{partner.linkedCustomer ?? "無効"}</span>
+                ) : null}
               </li>
             ))}
             {canCreate ? (
@@ -159,7 +161,7 @@ export function PartnerPicker({
                 role="option"
                 aria-selected={false}
                 aria-disabled={creating}
-                className={`cursor-pointer rounded-md px-2.5 py-2 text-[14px] font-bold hover:bg-surface-2 ${activeIndex === matches.length ? "bg-surface-2" : ""}`}
+                className={`cursor-pointer max-md:min-h-11 [overflow-wrap:anywhere] rounded-md px-2.5 py-2 text-[14px] font-bold hover:bg-surface-2 ${activeIndex === matches.length ? "bg-surface-2" : ""}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void create()}
               >

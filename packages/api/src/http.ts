@@ -1,4 +1,5 @@
 import { findIntegrationByKey, type Db, type IntegrationCaller } from "@niho-finance/db";
+import { verifyAccessService, type AccessConfig } from "./access";
 import { ApiError, safeFieldName, toApiError } from "./errors";
 import { openApiDocument } from "./openapi";
 import type { Operation } from "./operation";
@@ -22,6 +23,7 @@ export interface RequestRecord {
 
 export interface RequestHandlerOptions {
   db: Db;
+  access?: AccessConfig | false | undefined;
   onAnswer?: (record: RequestRecord) => void;
   now?: () => Date;
 }
@@ -44,7 +46,7 @@ const ROUTES: readonly Route[] = OPERATION_GROUPS.flatMap((group) => group.opera
 );
 
 export function createRequestHandler(options: RequestHandlerOptions): RequestHandler {
-  const { db, onAnswer, now = () => new Date() } = options;
+  const { db, access, onAnswer, now = () => new Date() } = options;
   const calls = new RateLimit(CALLS_PER_MINUTE);
   const wrongKeys = new RateLimit(WRONG_KEYS_PER_MINUTE);
 
@@ -59,18 +61,22 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     );
   }
 
+  function invalidKey() {
+    return new ApiError(
+      "invalid_key",
+      "キーが正しくないか、使えなくなっています。設定 › 外部連携 で確かめてください",
+      {},
+      { "WWW-Authenticate": "Bearer" },
+    );
+  }
+
   async function authenticate(request: Request, source: string): Promise<IntegrationCaller> {
     assertBelow(wrongKeys, source);
     const key = /^Bearer +(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     const caller = key ? await findIntegrationByKey(db, key) : null;
     if (!caller) {
       wrongKeys.add(source);
-      throw new ApiError(
-        "invalid_key",
-        "キーが正しくないか、使えなくなっています。設定 › 外部連携 で確かめてください",
-        {},
-        { "WWW-Authenticate": "Bearer" },
-      );
+      throw invalidKey();
     }
     assertBelow(calls, caller.integrationId);
     calls.add(caller.integrationId);
@@ -94,6 +100,19 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
         },
       });
     };
+
+    if (access === false) return answer(404, null);
+    if (access) {
+      try {
+        await verifyAccessService(request.headers, access);
+      } catch {
+        const error = invalidKey();
+        return answer(error.status, error.toProblem(), {
+          "Content-Type": "application/problem+json",
+          ...error.headers,
+        });
+      }
+    }
 
     if (url.pathname === `${API_BASE_PATH}/openapi.json` && request.method === "GET") {
       record.operation = "openapi";

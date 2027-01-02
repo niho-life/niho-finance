@@ -8,7 +8,8 @@ import { AttachDeal } from "./attach-deal";
 
 export async function DealPanel(ref: DealTarget) {
   const target = await getTargetDeals(await db(), ref);
-  if (!target || (!target.candidate && !target.deals.length && !target.via)) return null;
+  if (!target || (!target.recipient && !target.candidate && !target.deals.length && !target.via))
+    return null;
   const { deals, via, quoteDealId } = target;
   const rest = target.basis - deals.reduce((sum, d) => sum + d.amount, 0n);
   return (
@@ -37,6 +38,17 @@ export async function DealPanel(ref: DealTarget) {
           </ButtonLink>
         )}
       </div>
+      {target.recipient && (
+        <p className="flex flex-wrap items-center gap-x-3 [overflow-wrap:anywhere]">
+          <span className="text-sm text-muted">宛先の顧客</span>
+          <Link
+            className="inline-flex min-h-11 items-center text-primary-ink"
+            href={"/customers/" + target.recipient.id}
+          >
+            {target.recipient.name}
+          </Link>
+        </p>
+      )}
       {target.needsReview && <p className="text-danger">金額が変わりました。分け直してください</p>}
       {!deals.length && <p className="text-muted">なし</p>}
       {deals.map((d) => (

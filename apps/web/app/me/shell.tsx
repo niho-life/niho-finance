@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { CompanyShell } from "@/components/app-shell/company-shell";
 import { BrandMark } from "@/components/app-shell/brand-mark";
 import { appEnv } from "@/lib/env";
-import { signInMethods } from "@/lib/sign-in/config";
+import { canSignOut, signInMethods } from "@/lib/sign-in/config";
 
 import type { selfServiceIdentity } from "@/lib/authz";
 import { loadSelfServiceAccess } from "@/lib/self-service";
@@ -36,7 +36,7 @@ export async function SelfServiceShell({
         </div>
       </header>
       <SelfServiceNav
-        signOut={signInMethods(appEnv()).kind === "session"}
+        signOut={canSignOut(signInMethods(appEnv()))}
         items={[
           ...selfServiceItems(
             await loadSelfServiceAccess(user.employeeId, user.payrollOnly === true),

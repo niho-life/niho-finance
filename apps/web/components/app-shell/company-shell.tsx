@@ -6,7 +6,7 @@ import {
 } from "@niho-finance/db";
 import type { ReactNode } from "react";
 import { appEnv } from "@/lib/env";
-import { signInMethods } from "@/lib/sign-in/config";
+import { canSignOut, signInMethods } from "@/lib/sign-in/config";
 import type { CurrentUser } from "@/lib/authz";
 import { loadBranding } from "@/lib/branding";
 import { loadActions } from "@/lib/actions";
@@ -66,9 +66,7 @@ export async function CompanyShell({
       viewer={viewer}
       own={ownNav(user)}
       account={companyAccount(user)}
-      signOut={
-        !!user && user.state !== "unregistered" && signInMethods(appEnv()).kind === "session"
-      }
+      signOut={!!user && user.state !== "unregistered" && canSignOut(signInMethods(appEnv()))}
     >
       {children}
     </AppShell>
