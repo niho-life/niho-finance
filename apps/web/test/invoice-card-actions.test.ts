@@ -58,7 +58,7 @@ const allocate = () =>
 const cancel = () => voidInvoiceAction(id, { reason: "訂正" });
 const mail = () =>
   sendInvoiceMailAction(id, {
-    key: "e826f707-dae9-4bbc-be8d-83204529c149",
+    key: "00000000-0000-4000-8000-000000000001",
     pdfDocumentId: null,
     attachmentIds: [],
     sentAt: detail.sentAt.toISOString(),
