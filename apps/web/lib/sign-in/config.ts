@@ -1,3 +1,4 @@
+import { validAccessAudience, validAccessTeam } from "@niho-finance/api/access";
 import type { AppEnv } from "../env";
 
 type Environment = Partial<
@@ -9,6 +10,9 @@ type Environment = Partial<
       | `NIHO_FINANCE_HANDOFF_${string}`
       | "NIHO_FINANCE_ENV"
       | "NIHO_FINANCE_IAP_AUDIENCE"
+      | "NIHO_FINANCE_ACCESS_TEAM"
+      | "NIHO_FINANCE_ACCESS_AUDIENCE"
+      | "NIHO_FINANCE_EMBED_ORIGINS"
       | "NIHO_FINANCE_FIRST_OWNER"
       | "NIHO_FINANCE_APP_URL"
     >
@@ -36,6 +40,8 @@ function webUrl(value: string | undefined) {
 export function signInMethods(env: Environment) {
   const {
     NIHO_FINANCE_IAP_AUDIENCE: audience,
+    NIHO_FINANCE_ACCESS_TEAM: team,
+    NIHO_FINANCE_ACCESS_AUDIENCE: accessAudience,
     NIHO_FINANCE_OIDC_ISSUER: issuer,
     NIHO_FINANCE_OIDC_CLIENT_ID: clientId,
     NIHO_FINANCE_OIDC_CLIENT_SECRET: clientSecret,
@@ -46,6 +52,33 @@ export function signInMethods(env: Environment) {
     NIHO_FINANCE_FIRST_OWNER: firstOwner,
   } = env;
   const hasOidc = issuer || clientId || clientSecret || name || claim;
+  if (team || accessAudience) {
+    const app = webUrl(env.NIHO_FINANCE_APP_URL);
+    if (
+      !validAccessTeam(team) ||
+      !validAccessAudience(accessAudience) ||
+      !firstOwner?.trim() ||
+      audience ||
+      hasOidc ||
+      secret ||
+      systemUrl ||
+      env.NIHO_FINANCE_EMBED_ORIGINS?.trim() ||
+      app.protocol !== "https:" ||
+      app.pathname !== "/" ||
+      app.search ||
+      app.hash ||
+      !/^https:\/\/[^/\\?#\s]+\/?$/i.test(env.NIHO_FINANCE_APP_URL ?? "")
+    )
+      invalid();
+    return {
+      kind: "access",
+      team,
+      audience: accessAudience,
+      origin: app.origin,
+      secure: true,
+      firstOwner: firstOwner.trim().toLowerCase(),
+    } as const;
+  }
   if (audience && (hasOidc || secret || systemUrl || firstOwner)) invalid();
   if (audience) return { kind: "iap" } as const;
   if (!hasOidc && !secret) {
@@ -101,6 +134,18 @@ export function signInMethods(env: Environment) {
     handoff,
     firstOwner: firstOwner?.trim().toLowerCase(),
   } as const;
+}
+
+type Methods = ReturnType<typeof signInMethods>;
+
+export function canSignOut(methods: Methods) {
+  return methods.kind === "session" || methods.kind === "access";
+}
+
+export type Entrance = "iap" | "access" | undefined;
+
+export function entrance(methods: Methods): Entrance {
+  return methods.kind === "iap" || methods.kind === "access" ? methods.kind : undefined;
 }
 
 export type SessionConfig = Extract<ReturnType<typeof signInMethods>, { kind: "session" }>;

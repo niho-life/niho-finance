@@ -26,7 +26,7 @@ import { toActionError } from "./action-result";
 import type { ActionError } from "./action-types";
 import { actor, ActorError } from "./actor";
 import { appEnv } from "./env";
-import { signInMethods } from "./sign-in/config";
+import { canSignOut, signInMethods } from "./sign-in/config";
 import { safeNext } from "./sign-in/next";
 import { logEvent } from "./log";
 
@@ -118,7 +118,7 @@ export function toCurrentUser(email: string, access: UserAccess): CurrentUser {
       };
     case "first_owner": {
       const methods = signInMethods(appEnv());
-      if (methods.kind === "session" && methods.firstOwner !== email.trim().toLowerCase()) {
+      if (canSignOut(methods) && methods.firstOwner !== email.trim().toLowerCase()) {
         return { email, state: "unregistered" };
       }
       return { email, role: "owner", name: null, state: "first_owner" };
@@ -173,7 +173,11 @@ export async function authorize(
   }
   if (user.state === "first_owner" && options.registerFirstOwner !== false) {
     try {
-      await registerFirstOwner(getPrismaClient(), user.email, { actor: user.email });
+      const methods = signInMethods(appEnv());
+      await registerFirstOwner(getPrismaClient(), user.email, {
+        actor: user.email,
+        ...(canSignOut(methods) && { firstOwner: methods.firstOwner ?? "" }),
+      });
     } catch (error) {
       // Someone else became the first user meanwhile, and this email is not one of the users.
       if (error instanceof SettingsError) deny(minimum, null, "unregistered");

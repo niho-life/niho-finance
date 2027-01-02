@@ -11,6 +11,21 @@
 
 OpenID Connect の開始時は、別のアカウントを選べるよう発行元にアカウント選択を求める。ログアウトで終了するのはこの画面のログイン。
 
+## Cloudflare Access
+
+1. 画面のドメイン全体を守る Access アプリケーションを作り、社員のメールを許可して 2 段階認証を必須にする。
+2. `NIHO_FINANCE_ACCESS_TEAM=example-team`、`NIHO_FINANCE_ACCESS_AUDIENCE` に画面の AUD（英数字 64 文字）を設定する。
+3. `NIHO_FINANCE_APP_URL=https://example.com` と `NIHO_FINANCE_FIRST_OWNER=owner@example.com` を設定する。
+4. IAP・OpenID Connect・引き継ぎ・`NIHO_FINANCE_EMBED_ORIGINS` は空にする。
+
+画面は要求ごとに `Cf-Access-Jwt-Assertion` の署名を検証し、署名されたメールで利用者を引く。
+初代管理者は設定したメールだけが登録できる。
+ログアウトは Access のログアウト先に移る。
+
+401 ならチーム名・AUD・時計・公開鍵の取得とトンネルの「Protect with Access」を確認する。
+未登録なら Access の方針と画面の利用者登録の両方を確認する。
+API を使う場合は `/api/v1` に Service Auth のアプリケーションを作り、別の AUD を API の `NIHO_FINANCE_ACCESS_API_AUDIENCE` に設定する。
+
 ## Google
 
 1. Google Cloud で OAuth 同意画面を設定し、利用するアカウントを許可する。ウェブアプリケーションの OAuth クライアントを作り、承認済みのリダイレクト URI に `https://example.co.jp/sign-in/callback` を登録する。
@@ -49,7 +64,7 @@ OpenID Connect の開始時は、別のアカウントを選べるよう発行�
 - 使用済みなら、自社システムから新しい札を発行する。ログアウト後も同じ番号は使えない。
 - 確認できないときは、戻り先・発行元・クライアントの設定とブラウザのクッキーを確認する。引き継ぎなら署名方式、秘密、宛先、本文の大きさを照合する。
 - 未登録なら、管理者にメールと有効状態を確認してもらう。利用者が 0 人なら最初の管理者の設定を確認する。
-- `/api/health` の `iap: "not-configured"` は自社運用での正常な表示。画面のログインは `/sign-in` で確認する。
+- `/api/health` の `iap: "not-configured"` は自社運用での正常な表示。Access は画面の URL を直接開く。OpenID Connect と引き継ぎは `/sign-in` で確認する。
 
 ## 埋め込み
 

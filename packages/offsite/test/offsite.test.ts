@@ -339,7 +339,11 @@ it("encrypts the newest complete set, restores both sizes and skips existing set
   expect(read(dirs.backups + "/" + name)).toBe("private data");
   expect(env()).toBe(previous);
   expect(statSync(dirs.project + "/.env").mode & 0o777).toBe(0o600);
-  expect(log).toContain("docker compose up -d\ndocker compose run --rm restore " + name);
+  expect(log).toContain(
+    "docker compose run --rm migrate\ndocker compose run --rm restore " +
+      name +
+      "\ndocker compose up -d",
+  );
   expect(log).not.toContain(identity.trim());
   expect(log).not.toContain(read(root + "/secret"));
   await expect(run("fetch", [...fetchArgs, name])).rejects.toThrow("同じ名前");

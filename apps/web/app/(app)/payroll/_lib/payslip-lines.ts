@@ -2,6 +2,7 @@ import { attendanceLines } from "../_components/attendance-summary";
 import type { BonusPayslip, Payslip } from "@niho-finance/db";
 import { displayDate, formatYen, type Money } from "@niho-finance/ledger";
 import {
+  DEDUCTION_LABELS,
   leaveAmount,
   BONUS_WITHHOLDING_METHOD_LABELS,
   yearMonthLabel,
@@ -93,13 +94,11 @@ export function payslipData(payslip: Payslip): PayslipData {
           ]
         : []),
       {
-        label: reference.socialInsuranceExempt
-          ? "健康保険（免除）"
-          : "健康保険（介護・支援金を含む）",
+        label: reference.socialInsuranceExempt ? "健康保険（免除）" : DEDUCTION_LABELS.health,
         amount: formatYen(deductions.health),
       },
       {
-        label: reference.socialInsuranceExempt ? "厚生年金（免除）" : "厚生年金",
+        label: reference.socialInsuranceExempt ? "厚生年金（免除）" : DEDUCTION_LABELS.pension,
         amount: formatYen(deductions.pension),
       },
       ...(deductions.extraPremium
@@ -114,9 +113,12 @@ export function payslipData(payslip: Payslip): PayslipData {
             },
           ]
         : []),
-      { label: "雇用保険", amount: formatYen(deductions.employmentInsurance) },
-      { label: "所得税", amount: formatYen(deductions.incomeTax) },
-      { label: "住民税", amount: formatYen(deductions.residentTax) },
+      {
+        label: DEDUCTION_LABELS.employmentInsurance,
+        amount: formatYen(deductions.employmentInsurance),
+      },
+      { label: DEDUCTION_LABELS.incomeTax, amount: formatYen(deductions.incomeTax) },
+      { label: DEDUCTION_LABELS.residentTax, amount: formatYen(deductions.residentTax) },
       ...(breakdown?.allowances
         .filter(({ amount, kind, taxable }) => amount !== 0n && kind === "deduction" && !taxable)
         .map(({ name, amount }) => ({
@@ -204,17 +206,18 @@ export function bonusPayslipData(payslip: BonusPayslip): PayslipData {
           ]
         : []),
       {
-        label: reference.socialInsuranceExempt
-          ? "健康保険（免除）"
-          : "健康保険（介護・支援金を含む）",
+        label: reference.socialInsuranceExempt ? "健康保険（免除）" : DEDUCTION_LABELS.health,
         amount: formatYen(deductions.health),
       },
       {
-        label: reference.socialInsuranceExempt ? "厚生年金（免除）" : "厚生年金",
+        label: reference.socialInsuranceExempt ? "厚生年金（免除）" : DEDUCTION_LABELS.pension,
         amount: formatYen(deductions.pension),
       },
-      { label: "雇用保険", amount: formatYen(deductions.employmentInsurance) },
-      { label: "所得税", amount: formatYen(deductions.incomeTax) },
+      {
+        label: DEDUCTION_LABELS.employmentInsurance,
+        amount: formatYen(deductions.employmentInsurance),
+      },
+      { label: DEDUCTION_LABELS.incomeTax, amount: formatYen(deductions.incomeTax) },
     ],
     totalDeductions: formatYen(deductions.total + (payslip.yearEndDelta ?? 0n)),
     netPay: formatYen(payslip.netPay),

@@ -10,7 +10,7 @@ import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
 import { embedOrigins, frameHeaders } from "@/lib/embed";
 import { appEnv } from "@/lib/env";
-import { signInMethods } from "@/lib/sign-in/config";
+import { canSignOut, signInMethods } from "@/lib/sign-in/config";
 import { logEvent } from "@/lib/log";
 import { firstRequestTiming, type RequestTiming } from "@/lib/startup";
 import { resolveNavigation } from "@/lib/navigation-routes";
@@ -56,16 +56,15 @@ async function authenticate(request: NextRequest) {
   } catch {
     return textResponse("ログインの設定を確認してください", 500);
   }
-  if (isEntry && methods.kind === "session") {
+  if (
+    (isEntry && methods.kind === "session") ||
+    (path === "/sign-out" && request.method === "POST" && methods.kind === "access")
+  ) {
     return NextResponse.next({ headers: { "cache-control": "no-store" } });
   }
   // The first requests after a start log how long authentication and the user lookup took (#82).
   const timing = firstRequestTiming(request.nextUrl.pathname);
-  const response = await decide(
-    request,
-    timing,
-    methods.kind === "session" ? methods.origin : undefined,
-  );
+  const response = await decide(request, timing, methods);
   timing?.log();
   return response;
 }
@@ -73,8 +72,9 @@ async function authenticate(request: NextRequest) {
 async function decide(
   request: NextRequest,
   timing: RequestTiming | null,
-  origin?: string,
+  methods: ReturnType<typeof signInMethods>,
 ): Promise<NextResponse> {
+  const origin = canSignOut(methods) ? methods.origin : undefined;
   const { legacyTarget, internalTarget } = resolveNavigation(new URL(request.url), request.method);
   let user: CurrentUser | null;
   try {
@@ -105,6 +105,7 @@ async function decide(
     }
   } catch (error) {
     if (!(error instanceof ActorError)) throw error;
+    if (methods.kind === "access") return textResponse(error.message, 401);
     user = null;
   }
 
@@ -135,7 +136,7 @@ async function decide(
           : (legacyTarget?.pathname ?? request.nextUrl.pathname),
       searchParams: legacyTarget?.searchParams ?? request.nextUrl.searchParams,
       signInNext:
-        origin && request.method === "GET"
+        methods.kind === "session" && request.method === "GET"
           ? request.nextUrl.pathname + request.nextUrl.search
           : undefined,
       serverAction: request.method === "POST" && request.headers.has("next-action"),
@@ -143,12 +144,19 @@ async function decide(
     user,
   );
   if (decision.kind === "redirect" && decision.location === "/books?tab=reports" && booksOff)
-    return NextResponse.redirect(new URL("/actions", request.url));
+    return NextResponse.redirect(new URL("/actions", origin ?? request.url));
   if (decision.kind === "next" && ((restricted && booksOff) || (!booksOff && externalExport)))
     return textResponse("この画面は開けません", 404);
   switch (decision.kind) {
     case "next": {
-      if (legacyTarget) return NextResponse.redirect(legacyTarget);
+      if (legacyTarget) {
+        if (methods.kind === "access") {
+          return NextResponse.redirect(
+            new URL(legacyTarget.pathname + legacyTarget.search, methods.origin),
+          );
+        }
+        return NextResponse.redirect(legacyTarget);
+      }
       if (internalTarget) return NextResponse.rewrite(internalTarget);
       return NextResponse.next();
     }
@@ -163,7 +171,11 @@ async function decide(
       if (origin && decision.reason === "unregistered" && request.method === "GET") {
         return NextResponse.redirect(target);
       }
-      return NextResponse.rewrite(target, { status: decision.status });
+      // Behind a proxy the public origin can differ from the request's: rewriting to it would fetch
+      // the page through the entrance again.
+      return NextResponse.rewrite(new URL(target.pathname + target.search, request.url), {
+        status: decision.status,
+      });
     }
     case "refuse":
       if (path.startsWith("/api/own/")) {
