@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # NIHO Office on Cloud Run. Built by Cloud Build (cloudbuild.yaml) into two images from this file:
 #   runtime  — the web app and the jobs service (`node apps/web/server.js`, Next.js standalone), and
-#              the API (`node apps/api/server.mjs`, one file) for a company that deploys it
+#              the optional API and invoice page services (one file each)
 #   migrate  — `prisma migrate deploy` + scripts/db/grants.sql (Cloud Run job, run before each deploy)
 # Local check (arm64 Mac): docker build --target runtime -t niho-finance:dev .
 
@@ -19,6 +19,7 @@ WORKDIR /app
 FROM base AS deps
 COPY package.json package-lock.json ./
 COPY apps/api/package.json apps/api/
+COPY apps/page/package.json apps/page/
 COPY apps/web/package.json apps/web/
 COPY packages/api/package.json packages/api/
 COPY packages/storage/package.json packages/storage/
@@ -48,7 +49,7 @@ RUN mkdir -p /app/own-data && dir="${OWN_DIR:-apps/web/own}" \
     if [ -d "$dir/migrations" ]; then cp -R "$dir/migrations" /app/own-data/; fi; fi
 # Cloud Build has 8 GB, for which Node allows itself 2 GB. The type check of the screens needs more.
 RUN export NODE_OPTIONS=--max-old-space-size=4096 \
-  && npm -C apps/web run build && npm -C apps/api run build
+  && npm -C apps/web run build && npm -C apps/api run build && npm -C apps/page run build
 
 # ---------------------------------------------------------------------------
 # runtime: web + jobs, and the API
@@ -65,6 +66,7 @@ COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/
 # and offline page (10 §1.1).
 COPY --from=build --chown=node:node /app/apps/web/public ./apps/web/public
 COPY --from=build --chown=node:node /app/apps/api/dist/server.mjs ./apps/api/server.mjs
+COPY --from=build --chown=node:node /app/apps/page/dist/server.mjs ./apps/page/server.mjs
 USER node
 EXPOSE 8080
 CMD ["node", "apps/web/server.js"]

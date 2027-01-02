@@ -14,6 +14,7 @@ import {
   saveNihoAppSalesPayout,
   registerNihoAppSalesStatement,
   registerWalletTransaction,
+  offsetCardStatements,
   reopenWalletTransaction,
   setNihoAppBankMatch,
   transferWalletTransaction,
@@ -78,6 +79,16 @@ const settled = (result: StatementSettleResult): SettledStatement => ({
   entry: { id: result.entry.id, no: result.entry.no },
   transactionIds: result.transactionIds,
 });
+
+export async function offsetCardStatementsAction(id: string) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  await requireBooks();
+  return write(
+    async () => offsetCardStatements(prisma(), parseId(id), await by()),
+    (result) => result,
+  );
+}
 
 /** 登録 (one line, or several for 分割). */
 export async function registerStatementAction(

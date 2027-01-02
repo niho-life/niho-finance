@@ -13,6 +13,7 @@ import { scheduleSaleMailAction, sendSaleMailAction } from "./actions";
 export interface SaleMailReviewRow {
   id: string;
   receipt?: boolean;
+  retryId?: string;
   pdfHref?: string;
   schedule?: { id: string; at: string };
   label: string;
@@ -55,10 +56,12 @@ function resultLabel(result: Result): string {
 
 export function SendReview({
   rows,
+  replyTo,
   back,
   startScheduled = false,
 }: {
   rows: SaleMailReviewRow[];
+  replyTo?: string | null;
   back: string;
   startScheduled?: boolean;
 }) {
@@ -90,6 +93,7 @@ export function SendReview({
             {
               id: row.id,
               receipt: row.receipt,
+              retryId: row.retryId,
               key: crypto.randomUUID(),
               scheduleId: row.schedule?.id,
               pdfDocumentId: row.mail.pdfDocumentId,
@@ -137,7 +141,7 @@ export function SendReview({
 
   return (
     <form onSubmit={send} noValidate>
-      {rows.some((row) => row.mail) ? (
+      {rows.some((row) => row.mail && !row.retryId) ? (
         <fieldset
           className="mb-4 flex flex-wrap items-end gap-4 rounded-card border border-border p-3"
           disabled={pending}
@@ -217,6 +221,9 @@ export function SendReview({
                   disabled={pending || !editable}
                   className="grid grid-cols-1 gap-3 sm:grid-cols-2"
                 >
+                  {replyTo ? (
+                    <p className="break-words text-sm sm:col-span-2">返信先 {replyTo}</p>
+                  ) : null}
                   <FormField
                     label="宛先"
                     htmlFor={`${row.id}-to`}
@@ -224,6 +231,8 @@ export function SendReview({
                     error={errors["mail.to"]}
                   >
                     <Input
+                      autoFocus={Boolean(row.retryId)}
+                      className="min-h-11"
                       name={`${row.id}-to`}
                       id={`${row.id}-to`}
                       defaultValue={row.mail.to}

@@ -231,6 +231,10 @@ export async function afterInvoiceChange<T>(
   if (isCommitted(db)) {
     // The ledger is already committed. A later sync retries an interrupted update.
     await syncInvoiceCardLink(db, id, options).catch(() => false);
+    if (process.env.NIHO_FINANCE_PAGE_URL) {
+      const { syncInvoicePage } = await import("./invoice-pages");
+      await syncInvoicePage(db, id).catch(() => undefined);
+    }
   }
   return result;
 }

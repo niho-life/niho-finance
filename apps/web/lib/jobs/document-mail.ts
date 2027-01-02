@@ -45,7 +45,9 @@ export async function scheduledDocumentMailJob({ prisma, startedAt }: JobContext
         failure =
           result.status === "retryable" && result.message === CARD_LINK_ERROR
             ? "card_link"
-            : result.status;
+            : result.status === "retryable" && result.pageFailure
+              ? "invoice_page"
+              : result.status;
     } catch {
       failure = "check_delivery";
     }

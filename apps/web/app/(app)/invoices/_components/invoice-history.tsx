@@ -15,6 +15,12 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "invoice.approval.approve": "発行を承認",
   "invoice.approval.return": "発行申請の差戻し",
   "invoice.send": "送付",
+  "invoice.page_create": "受取ページの作成",
+  "invoice.page_renew": "受取ページの URL の再作成",
+  "invoice.page_stop": "受取ページの停止",
+  "invoice.page_receipt_request": "受取ページからの領収書の依頼",
+  "customer_mail.failed": "メールが届きませんでした",
+  "customer_mail.resolve": "メール不達の解消",
   "invoice.mail_attempt": "メール送付の確認",
   "invoice.pay": "入金",
   "invoice.apply_advance": "前受金の充当",
@@ -137,50 +143,52 @@ export function InvoiceHistory({ rows }: { rows: readonly InvoiceHistoryRow[] })
             <span>実行者</span>
             <span>詳細</span>
           </li>
-          {rows.map((row) => {
-            const sent = sending(row);
-            const mail = mailAttemptLabel(row);
-            const mailHistory =
-              sent &&
-              row.after &&
-              typeof row.after === "object" &&
-              !Array.isArray(row.after) &&
-              row.after.attemptStatus === "succeeded";
-            return (
-              <li key={row.id} className="border-b border-border last:border-b-0">
-                <details>
-                  <summary
-                    className={`${GRID} cursor-pointer list-none px-3.5 py-2.5 text-[14px] hover:bg-black/[0.02] [&::-webkit-details-marker]:hidden`}
-                  >
-                    <span className="num text-[13px] text-muted">{formatDateTime(row.at)}</span>
-                    <span className="text-right font-bold md:text-left">
-                      {sent?.operation ?? OPERATIONS[row.action] ?? "その他"}
-                    </span>
-                    <span className="truncate text-[13px] text-muted">
-                      {displayActor(row.actor)}
-                    </span>
-                    <span className="text-[13px] break-all">
-                      {sent?.recipient ?? mail ?? automationResult(row) ?? row.reason ?? "—"}
-                    </span>
-                  </summary>
-                  <div className="px-3.5 pb-3">
-                    {mail ? (
-                      <p className="text-sm text-muted">{mail}</p>
-                    ) : mailHistory ? (
-                      <>
-                        <p className="text-sm text-muted">{sent.subject ?? sent.recipient}</p>
-                        {sent.attachments.length ? (
-                          <p className="text-sm text-muted">添付 {sent.attachments.join("、")}</p>
-                        ) : null}
-                      </>
-                    ) : (
-                      <JsonPair before={row.before} after={row.after} />
-                    )}
-                  </div>
-                </details>
-              </li>
-            );
-          })}
+          {rows
+            .filter((row) => !["customer_mail.prepare", "customer_mail.sent"].includes(row.action))
+            .map((row) => {
+              const sent = sending(row);
+              const mail = mailAttemptLabel(row);
+              const mailHistory =
+                sent &&
+                row.after &&
+                typeof row.after === "object" &&
+                !Array.isArray(row.after) &&
+                row.after.attemptStatus === "succeeded";
+              return (
+                <li key={row.id} className="border-b border-border last:border-b-0">
+                  <details>
+                    <summary
+                      className={`${GRID} cursor-pointer list-none px-3.5 py-2.5 text-[14px] hover:bg-black/[0.02] [&::-webkit-details-marker]:hidden`}
+                    >
+                      <span className="num text-[13px] text-muted">{formatDateTime(row.at)}</span>
+                      <span className="text-right font-bold md:text-left">
+                        {sent?.operation ?? OPERATIONS[row.action] ?? "その他"}
+                      </span>
+                      <span className="truncate text-[13px] text-muted">
+                        {displayActor(row.actor)}
+                      </span>
+                      <span className="text-[13px] break-all">
+                        {sent?.recipient ?? mail ?? automationResult(row) ?? row.reason ?? "—"}
+                      </span>
+                    </summary>
+                    <div className="px-3.5 pb-3">
+                      {mail ? (
+                        <p className="text-sm text-muted">{mail}</p>
+                      ) : mailHistory ? (
+                        <>
+                          <p className="text-sm text-muted">{sent.subject ?? sent.recipient}</p>
+                          {sent.attachments.length ? (
+                            <p className="text-sm text-muted">添付 {sent.attachments.join("、")}</p>
+                          ) : null}
+                        </>
+                      ) : (
+                        <JsonPair before={row.before} after={row.after} />
+                      )}
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
         </ul>
       )}
     </section>

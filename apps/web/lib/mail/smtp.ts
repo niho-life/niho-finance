@@ -12,6 +12,8 @@ export interface SmtpMessage {
   from: string;
   to: string[];
   cc?: string[];
+  replyTo?: string;
+  headers?: Record<string, string>;
   subject: string;
   text: string;
   attachments: MailAttachment[];
@@ -43,6 +45,8 @@ export async function sendSmtp(
       from: message.from,
       to: message.to,
       cc: message.cc,
+      replyTo: message.replyTo,
+      headers: message.headers,
       subject: message.subject,
       text: message.text,
       attachments: message.attachments.map((attachment) => ({

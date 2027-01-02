@@ -10,6 +10,10 @@ import {
   markCustomersDistinct,
   listDuplicateCustomers,
   eraseCustomer,
+  createInvoiceDraft,
+  startCustomerDelivery,
+  finishCustomerDelivery,
+  recordDeliveryReport,
   previewCustomerErase,
   queueCustomerTasksDue,
   setCustomerMail,
@@ -1003,6 +1007,55 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       expect(
         await tx.customerContact.count({ where: { importId: batch.id, deletedAt: null } }),
       ).toBe(2);
+    }));
+  it("顧客を消去すると送付記録の宛先・CC・不達先も消える", () =>
+    withCustomers(async (tx) => {
+      const email = "erase@example.test";
+      const person = await createCustomer(
+        tx,
+        { kind: "person", name: "架空消去対象", email },
+        owner,
+      );
+      const partner = await tx.partner.findFirstOrThrow({ where: { kind: "customer" } });
+      const year = await tx.fiscalYear.findFirstOrThrow({ where: { no: 1 } });
+      const draft = await createInvoiceDraft(
+        tx,
+        {
+          docType: "quote",
+          partnerId: partner.id,
+          issueDate: year.startDate.toISOString().slice(0, 10),
+          pricesIncludeTax: false,
+          dueDate: "",
+          lines: [
+            { name: "架空作業", quantity: "1", unitPrice: "1000", taxCategoryCode: "sales_10" },
+          ],
+        },
+        owner,
+      );
+      const target = { invoiceId: draft.id };
+      const id = await startCustomerDelivery(
+        tx,
+        target,
+        { to: [email], cc: [email, "other@example.test"] },
+        owner,
+      );
+      await finishCustomerDelivery(tx, target, id, null, owner);
+      await recordDeliveryReport(
+        tx,
+        {
+          deliveryId: id,
+          messageId: null,
+          recipients: [{ address: email, action: "failed", status: "5.1.1" }],
+        },
+        owner,
+      );
+      await eraseCustomer(tx, await previewCustomerErase(tx, person.id, owner), owner);
+      expect(await tx.customerMailDelivery.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        to: [],
+        cc: ["other@example.test"],
+        failedTo: [],
+        reasons: [],
+      });
     }));
   it("統合後に全表から個人情報を消去し、金額と工数を保つ", () =>
     withCustomers(async (tx, userId) => {

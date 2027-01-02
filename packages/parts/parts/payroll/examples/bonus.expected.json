@@ -1,6 +1,6 @@
 {
   "part": "payroll",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "operation": "bonus",
   "result": {
     "bonus": 450000,
@@ -13,6 +13,12 @@
     "incomeTax": 15671,
     "totalDeductions": 81933,
     "netPay": 368067,
+    "coverage": {
+      "health": true,
+      "care": false,
+      "pension": true,
+      "employment": true
+    },
     "withholding": {
       "method": "rate",
       "ratePercent": "4.084",

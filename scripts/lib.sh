@@ -40,6 +40,17 @@ load_deploy_env() {
     fi
     API_SA_EMAIL="$API_SA@$GCP_PROJECT.iam.gserviceaccount.com"
   fi
+  PAGE_SERVICE="${PAGE_SERVICE:-}"
+  if [[ -n "$PAGE_SERVICE" ]]; then
+    [[ "$PAGE_SERVICE" =~ ^[a-z][a-z0-9-]*$ && "$PAGE_SERVICE" != "$WEB_SERVICE" && "$PAGE_SERVICE" != "$JOBS_SERVICE" && "$PAGE_SERVICE" != "$API_SERVICE" ]] \
+      || die "PAGE_SERVICE must be a service of its own in $DEPLOY_ENV"
+    [[ -n "${PAGE_SA:-}" && "$PAGE_SA" != "$RUNNER_SA" && "$PAGE_SA" != "$SCHEDULER_SA" && "$PAGE_SA" != "${API_SA:-}" ]] \
+      || die "PAGE_SA must be a service account of its own in $DEPLOY_ENV"
+    PAGE_SA_EMAIL="$PAGE_SA@$GCP_PROJECT.iam.gserviceaccount.com"
+    SECRET_PAGE_DATABASE_URL=niho-finance-page-database-url
+    PAGE_EXCLUSION=niho-finance-page-requests
+    PAGE_LOG_FILTER="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$PAGE_SERVICE\" AND resource.labels.location=\"$GCP_REGION\" AND log_id(\"run.googleapis.com/requests\")"
+  fi
   TASKS_QUEUE="${TASKS_QUEUE:-niho-finance-manual}"
   # Every resource that takes labels carries this one: Cloud Billing reports filter on it.
   COST_LABEL="app=niho-finance"
@@ -99,6 +110,7 @@ service_env_vars() {
     [[ -z "${!timestamp_setting:-}" ]] \
       || vars+=("NIHO_FINANCE_$timestamp_setting=${!timestamp_setting}")
   done
+  [[ -z "$PAGE_SERVICE" ]] || vars+=("NIHO_FINANCE_PAGE_URL=$(service_url "$PAGE_SERVICE")")
   local niho_app_setting
   for niho_app_setting in NIHO_FINANCE_NIHO_APP_API_ORIGIN NIHO_FINANCE_NIHO_APP_AUDIENCE; do
     if [[ -n "${!niho_app_setting:-}" ]]; then

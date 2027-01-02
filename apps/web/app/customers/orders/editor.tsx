@@ -128,6 +128,8 @@ export function OrderEditor(props: Props) {
               onLinesChange={setLines}
               parsed={parsed}
               taxDate={date}
+              items={props.options.items}
+              taxRules={props.options.taxRules}
               pricesIncludeTax={include}
               rounding={props.options.rounding}
               taxCategories={props.options.taxCategories}

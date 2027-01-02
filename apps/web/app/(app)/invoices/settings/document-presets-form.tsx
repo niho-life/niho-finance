@@ -1,7 +1,7 @@
 "use client";
 
 import type { listDocumentPresets } from "@niho-finance/db";
-import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
+import { INVOICE_DOC_TYPE_LABELS, INVOICE_PAGE_URL_TOKEN } from "@niho-finance/ledger";
 import { useRef, useState } from "react";
 import { useSettingsForm } from "@/components/settings/settings-form";
 import { Button } from "@/components/ui/button";
@@ -19,13 +19,16 @@ const types = [
   "payment_notice",
 ] as const;
 const tokens = ["取引先名", "担当者名", "書類番号", "件名", "金額", "期日"];
+const pageToken = INVOICE_PAGE_URL_TOKEN.slice(2, -2);
 
 export function DocumentPresetsForm({
   presets,
   area,
+  pageUrl = false,
 }: {
   presets: Presets;
   area: "note" | "mail";
+  pageUrl?: boolean;
 }) {
   const [type, setType] = useState<keyof Presets>("invoice");
   return (
@@ -38,6 +41,7 @@ export function DocumentPresetsForm({
           area={area}
           current={type}
           change={setType}
+          tokens={pageUrl && value === "invoice" ? [...tokens, pageToken] : tokens}
         />
       ))}
     </>
@@ -50,12 +54,14 @@ function Preset({
   area,
   current,
   change,
+  tokens,
 }: {
   type: keyof Presets;
   preset: Presets[keyof Presets];
   area: "note" | "mail";
   current: keyof Presets;
   change: (value: keyof Presets) => void;
+  tokens: readonly string[];
 }) {
   const toast = useToast();
   const body = useRef<HTMLTextAreaElement>(null);
@@ -67,7 +73,8 @@ function Preset({
   const title = area === "note" ? "既定の備考" : "メールの雛形";
 
   function insert(token: string) {
-    const input = activeField.current === "text" ? body.current : subject.current;
+    const inBody = activeField.current === "text" || token === pageToken;
+    const input = inBody ? body.current : subject.current;
     if (!input) return;
     const from = input.selectionStart ?? input.value.length;
     const to = input.selectionEnd ?? from;

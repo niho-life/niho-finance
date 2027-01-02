@@ -50,6 +50,9 @@ export interface ActionItem {
   label: string;
   href?: string;
   statementId?: string;
+  stripe?: { account: string; id: string; kind: "payment" | "dispute" };
+  offsetId?: string;
+  cardReview?: boolean;
   documentId?: string;
   waitId?: string;
   calendarId?: string;
@@ -78,6 +81,8 @@ export function summarizeActionItems(items: readonly ActionItem[]) {
 }
 
 function compareActionItems(a: ActionItem, b: ActionItem) {
+  const dispute = Number(b.stripe?.kind === "dispute") - Number(a.stripe?.kind === "dispute");
+  if (dispute) return dispute;
   if (a.dueDate !== b.dueDate) {
     if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
     if (a.dueDate || b.dueDate) return a.dueDate ? -1 : 1;
