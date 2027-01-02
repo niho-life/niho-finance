@@ -50,8 +50,12 @@ daily() {
     while (( $(date +%s) < next )); do
       sleep 60 &
       wait $!
-      # The container restarts and runs the script of the new version.
-      if [[ $(readlink /releases/current) != "$release" ]]; then exit 0; fi
+      # The container restarts and runs the script of the new version. Leaving ends every
+      # process in it, so a backup that someone is taking by hand finishes first.
+      if [[ $(readlink /releases/current) != "$release" ]]; then
+        flock 9
+        exit 0
+      fi
     done
   done
 }
