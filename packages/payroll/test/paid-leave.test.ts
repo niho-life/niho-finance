@@ -11,7 +11,7 @@ import {
   leaveAttendance,
   paidDays,
   type PaidGrant,
-} from "../src";
+} from "@niho-finance/payroll/attendance";
 import type { CalendarDate } from "@niho-finance/ledger";
 
 const grant = (baseOn: CalendarDate, days = 10, extra: Partial<PaidGrant> = {}): PaidGrant => ({

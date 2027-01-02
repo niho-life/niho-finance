@@ -1,0 +1,31 @@
+{
+  "part": "attendance",
+  "version": "1.0.0",
+  "operation": "pay",
+  "result": {
+    "basePay": 300000,
+    "premiumBase": 320000,
+    "rates": {
+      "overtime": 125,
+      "over60": 150,
+      "holiday": 135,
+      "night": 25
+    },
+    "payLines": [
+      {
+        "key": "overtime",
+        "name": "時間外（固定残業代を超えた分）",
+        "amount": 1500
+      }
+    ],
+    "payLinesTotal": 1500
+  },
+  "basis": [
+    {
+      "id": "japan-attendance-minimum-2023-04",
+      "title": "時間外・休日・深夜の割増賃金率",
+      "from": "2023-04",
+      "to": null
+    }
+  ]
+}

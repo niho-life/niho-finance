@@ -8,7 +8,7 @@ import {
   type AttendanceMonthDay,
   type AttendanceMonthInput,
   type Workday,
-} from "../src";
+} from "@niho-finance/payroll/attendance";
 
 const monday = "2026-06-01";
 const empty: Workday = { start: null, end: null, breaks: [] };

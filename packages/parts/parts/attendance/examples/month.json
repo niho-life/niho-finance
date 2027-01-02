@@ -1,0 +1,43 @@
+{
+  "period": {
+    "start": "2026-06-01",
+    "end": "2026-06-03"
+  },
+  "weekStart": 1,
+  "scheduledMinutes": 480,
+  "averageWorkMinutes": 9600,
+  "days": [
+    {
+      "date": "2026-06-01",
+      "type": "workday",
+      "start": "09:00",
+      "end": "19:00",
+      "breaks": [
+        {
+          "start": "12:00",
+          "end": "13:00"
+        }
+      ]
+    },
+    {
+      "date": "2026-06-02",
+      "type": "workday",
+      "start": "09:00",
+      "end": "13:00",
+      "leave": "half_paid_leave"
+    },
+    {
+      "date": "2026-06-03",
+      "type": "workday",
+      "start": "09:00",
+      "end": "17:00",
+      "leaveMinutes": 60,
+      "breaks": [
+        {
+          "start": "12:00",
+          "end": "13:00"
+        }
+      ]
+    }
+  ]
+}

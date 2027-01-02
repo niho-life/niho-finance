@@ -1,0 +1,63 @@
+{
+  "part": "attendance",
+  "version": "1.0.0",
+  "operation": "month",
+  "result": {
+    "summary": {
+      "workedDays": "3",
+      "workedMinutes": 1200,
+      "scheduledDays": "3",
+      "attendedDays": "2.5",
+      "absentDays": "0",
+      "paidLeaveDays": "0.5",
+      "paidLeaveMinutes": 60,
+      "workedLeaveMinutes": 60,
+      "withinMinutes": 0,
+      "latenessMinutes": 0,
+      "overtimeMinutes": 60,
+      "holidayMinutes": 0,
+      "nightMinutes": 0,
+      "scheduledOvertimeMinutes": 0,
+      "over60Minutes": 0,
+      "averageWorkMinutes": 9600
+    },
+    "days": [
+      {
+        "date": "2026-06-01",
+        "type": "workday",
+        "scheduledMinutes": 480,
+        "workedMinutes": 540,
+        "withinMinutes": 0,
+        "overtimeMinutes": 60,
+        "holidayMinutes": 0,
+        "nightMinutes": 0,
+        "latenessMinutes": 0
+      },
+      {
+        "date": "2026-06-02",
+        "type": "workday",
+        "scheduledMinutes": 240,
+        "workedMinutes": 240,
+        "withinMinutes": 0,
+        "overtimeMinutes": 0,
+        "holidayMinutes": 0,
+        "nightMinutes": 0,
+        "latenessMinutes": 0
+      },
+      {
+        "date": "2026-06-03",
+        "type": "workday",
+        "scheduledMinutes": 420,
+        "workedMinutes": 420,
+        "withinMinutes": 0,
+        "overtimeMinutes": 0,
+        "holidayMinutes": 0,
+        "nightMinutes": 0,
+        "latenessMinutes": 0
+      }
+    ],
+    "problems": [],
+    "warnings": []
+  },
+  "basis": []
+}

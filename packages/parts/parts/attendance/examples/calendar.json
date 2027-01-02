@@ -1,0 +1,8 @@
+{
+  "start": "2026-04-01",
+  "weekdays": [1, 2, 3, 4, 5],
+  "legalHoliday": 0,
+  "publicHolidaysOff": true,
+  "companyHolidays": ["2026-12-30", "2026-12-31"],
+  "scheduledMinutes": 480
+}

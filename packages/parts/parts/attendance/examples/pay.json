@@ -1,0 +1,35 @@
+{
+  "month": "2026-06",
+  "summary": {
+    "workedDays": "3",
+    "workedMinutes": 1200,
+    "scheduledDays": "3",
+    "attendedDays": "2.5",
+    "absentDays": "0",
+    "paidLeaveDays": "0.5",
+    "paidLeaveMinutes": 60,
+    "workedLeaveMinutes": 60,
+    "withinMinutes": 0,
+    "latenessMinutes": 0,
+    "overtimeMinutes": 60,
+    "holidayMinutes": 0,
+    "nightMinutes": 0,
+    "scheduledOvertimeMinutes": 0,
+    "over60Minutes": 0,
+    "averageWorkMinutes": 9600
+  },
+  "wage": {
+    "type": "monthly",
+    "basePay": 300000
+  },
+  "allowances": [
+    {
+      "amount": 20000
+    },
+    {
+      "amount": 5000,
+      "excludedAs": "commuting"
+    }
+  ],
+  "fixedOvertimePay": 1000
+}

@@ -1,0 +1,23 @@
+{
+  "asOf": "2026-06-30",
+  "hiredOn": "2025-01-01",
+  "weekdays": 5,
+  "weeklyMinutes": 2400,
+  "dayMinutes": 480,
+  "grants": [
+    {
+      "baseOn": "2025-07-01",
+      "days": "10"
+    }
+  ],
+  "uses": [
+    {
+      "date": "2026-06-02",
+      "leave": "half_paid_leave"
+    },
+    {
+      "date": "2026-06-03",
+      "minutes": 60
+    }
+  ]
+}

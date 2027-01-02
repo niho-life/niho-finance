@@ -1,3 +1,4 @@
+import { attendancePart } from "../src/attendance/part";
 import { ledgerPart } from "../src/ledger/part";
 import { payrollPart } from "../src/payroll/part";
 import type { Part } from "../src/operation";
@@ -22,6 +23,22 @@ export const PARTS: readonly PartExport[] = [
     part: payrollPart,
     tests: [{ dir: "payroll/test" }, own("payroll")],
     assets: ["payroll/data"],
+  },
+  {
+    part: attendancePart,
+    tests: [
+      {
+        dir: "payroll/test",
+        only: [
+          "workday.test.ts",
+          "attendance-month.test.ts",
+          "overtime-limit.test.ts",
+          "paid-leave.test.ts",
+        ],
+      },
+      own("attendance"),
+    ],
+    assets: [],
   },
   { part: ledgerPart, tests: [{ dir: "ledger/test" }, own("ledger")], assets: [] },
   {
