@@ -14,6 +14,7 @@ ghN api repos/niho-life/niho-finance/rulesets --method POST --input .github/main
 
 - main は push ごとに別のグループで動かす。PR の同じ番号の古い実行は取り消す。
 - migration 検査は PR の base と合成後のコミットを比較する。適用済みファイルの変更と削除を拒否する。時刻の重複は新規追加が関わる組だけを落とす。空のDBへの適用後、`db:check-schema` を実行する。
+- 依存ライブラリは `npm audit` で調べる。Next.js は、共通の脆弱性データベースへの登録を待たずに気づけるよう、提供元のリポジトリの告知と `package-lock.json` の版も照らす（`scripts/ci/check-next-advisories.mjs`）。修正版が出ているのに古いときだけ落ちるので、その版へ更新する。
 - 土台のPRが閉じたときは、子PRの base を main に変更し、CIを実行する。main 以外を base とするPRでは、CI開始時にGitHub APIで土台の状態を照合する。土台が閉じると、完了済みの成功を残さないよう、子PRの `pr-base` を再実行する。再実行の完了前や古いPRに対しては、マージ前に土台の状態を確認する。
 - 煙テストは `niho_finance_ci_smoke` という名前のローカルDBにだけ架空データを登録する。 `npm run db:migrate`、`npm run db:seed`、`npm -C apps/web run build` をこのDBに対して実行してから、`npm -C apps/web run test:smoke` を実行する。動的ページを追加したときは、対応する架空データを煙テストに足す。
 - 公開データの許可リストは、値とファイルの組のハッシュを記録する。Gitleaks の検出は、確認済みの架空テスト入力の行全体とパスの組だけを許す。許可リストの追加は、値の出所と架空であることをレビューする。
