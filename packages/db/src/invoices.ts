@@ -1908,6 +1908,8 @@ export interface InvoiceFormOptions {
   };
 }
 
+export const defaultInvoiceTaxCategory = "sales_10";
+
 /**
  * The choices of the new and edit forms (18 §8): active rows, plus the rows named in `includeIds`
  * even when inactive (a draft keeps its values; `isActive` tells).
@@ -2041,7 +2043,7 @@ export async function loadInvoiceFormOptions(
     defaults: {
       revenueAccountId: defaultAccount?.id ?? null,
       segmentId: defaultSegment?.id ?? null,
-      taxCategoryCode: "sales_10",
+      taxCategoryCode: defaultInvoiceTaxCategory,
     },
   };
 }

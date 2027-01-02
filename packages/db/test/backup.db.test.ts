@@ -370,6 +370,18 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
             data: { id: newId(), createdById, fromMonth: date, amount: 2500n },
           });
           await tx.dealHours.create({ data: { ...common, isOpen: true, plannedMinutes: 480 } });
+          await tx.dealFee.create({
+            data: { ...common, rateBp: 325, baseName: "手数料", startOn: date },
+          });
+          await tx.dealFeeResult.create({
+            data: {
+              ...common,
+              id: newId(),
+              occurredOn: date,
+              externalId: "case-1",
+              baseAmount: 1234n,
+            },
+          });
           await tx.dealPlan.create({ data: { ...common, plannedCost: 2000n } });
           await tx.dealLink.create({
             data: {
@@ -388,6 +400,8 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
             "deal_order",
             "deal_item",
             "deal_plan",
+            "deal_fee",
+            "deal_fee_result",
             "deal_hours",
             "work_hour",
             "work_hour_day",
@@ -412,6 +426,8 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           workHours: true,
           dealHours: true,
           dealPlan: true,
+          dealFee: true,
+          dealFeeResults: true,
           dealItems: true,
           dealOrders: true,
           dealLinks: true,
@@ -421,6 +437,8 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       workHours: [{ minutes: 90 }],
       dealHours: { isOpen: true, plannedMinutes: 480 },
       dealPlan: { plannedCost: 2000n },
+      dealFee: { rateBp: 325 },
+      dealFeeResults: [{ baseAmount: 1234n }],
       dealOrders: [{ amount: 12000n }],
       dealItems: [{ amount: 1000n }],
       dealLinks: [{ amount: 500n, basisAmount: 1000n }],
