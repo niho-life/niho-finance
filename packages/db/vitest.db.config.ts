@@ -29,6 +29,7 @@ const project = (name: string, include: string[], isolate: boolean, groupOrder: 
     name,
     include,
     isolate,
+    setupFiles: ["test/support/fresh-database.ts"],
     sequence: { groupOrder },
     fileParallelism: false,
     testTimeout: 30_000,
