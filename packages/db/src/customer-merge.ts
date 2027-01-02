@@ -1,4 +1,5 @@
 // Requires features: customers
+import { features } from "./features";
 import type { ActorOptions } from "./actor-types";
 import { appendAuditLogs, type Db } from "./audit";
 import { keys } from "./customer-import";
@@ -119,15 +120,6 @@ export function markCustomersDistinct(
     ]);
   });
 }
-export async function mergedCustomerId(db: Db, id: string) {
-  const [row] = await db.$queryRaw<{ id: string }[]>`
- WITH RECURSIVE chain AS (
- SELECT id,merged_into_id FROM customer WHERE id=${id} AND merged_into_id IS NOT NULL
- UNION SELECT c.id,c.merged_into_id FROM customer c JOIN chain ON c.id=chain.merged_into_id
- ) SELECT id FROM chain WHERE merged_into_id IS NULL`;
-  return row?.id ?? null;
-}
-
 const labels = {
   name: "名前",
   kind: "区分",
@@ -380,6 +372,13 @@ export function mergeCustomers(db: Db, input: MergeInput, options: ActorOptions)
         createdAt: new Date(),
       },
     });
+    for (const feature of features)
+      await feature.onCustomerChange?.(tx, {
+        customerIds: [into.id, from.id],
+        dealIds: moved.deals,
+        actor: options.actor,
+        userId: user.id,
+      });
     await audit(tx, options.actor, into.id, from.id, moved);
     return { id, intoId: into.id };
   });
@@ -434,6 +433,13 @@ export function undoCustomerMerge(db: Db, id: string, options: ActorOptions) {
       where: { id },
       data: { undoneAt: new Date(), undoneById: user.id },
     });
+    for (const feature of features)
+      await feature.onCustomerChange?.(tx, {
+        customerIds: [into.id, from.id],
+        dealIds: moved.deals,
+        actor: options.actor,
+        userId: user.id,
+      });
     await audit(tx, options.actor, into.id, from.id, moved, true);
     return { intoId: into.id, fromId: from.id };
   });

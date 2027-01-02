@@ -20,6 +20,17 @@ export function newDocumentKey(mime: string, now: Date = new Date()): string {
   return `documents/${year}/${month}/${newId()}.${extension}`;
 }
 
+export function newLibraryKey(now = new Date()) {
+  const parts = JAPAN_YEAR_MONTH.formatToParts(now);
+  const year = parts.find((p) => p.type === "year")?.value;
+  const month = parts.find((p) => p.type === "month")?.value;
+  return `library/${year}/${month}/${newId()}`;
+}
+
+export function isSafeLibraryKey(key: string) {
+  return /^library\/\d{4}\/(0[1-9]|1[0-2])\/[0-9A-HJKMNP-TV-Z]{26}$/u.test(key);
+}
+
 const KEY_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**

@@ -102,6 +102,13 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: false,
   },
   {
+    key: "library",
+    column: "libraryEnabled",
+    label: "資料",
+    contents: "文書・ファイルの置き場と、閲覧権限の設定",
+    initial: false,
+  },
+  {
     key: "calendar",
     column: "calendarEnabled",
     label: "カレンダー連携",

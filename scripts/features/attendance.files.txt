@@ -540,6 +540,11 @@ packages/db/prisma/migrations/20270102210000_635_advance_invoices/migration.sql
 packages/db/prisma/migrations/20270102230000_643_workflow/migration.sql
 packages/db/prisma/migrations/20270103090000_645_contracts/migration.sql
 packages/db/prisma/migrations/20270103100000_646_calendar/migration.sql
+packages/db/prisma/migrations/20270104090000_668_library/migration.sql
+packages/db/prisma/migrations/20270104120000_669_library_body/migration.sql
+packages/db/prisma/migrations/20270105090000_672_library_confirmation/migration.sql
+packages/db/prisma/migrations/20270106090000_673_library_customers/migration.sql
+packages/db/prisma/migrations/20270107090000_674_library_comments/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts

@@ -42,6 +42,7 @@ export default async function DealProfitPage({
             : [],
         }
       : undefined;
+  const Library = features.find((f) => f.CustomerLibrary)?.CustomerLibrary;
   const detail = (
     <ProfitDetail
       context={context}
@@ -52,7 +53,9 @@ export default async function DealProfitPage({
       fee={fee}
       today={context.today}
       documents={documents}
-    />
+    >
+      {Library ? <Library target={{ dealId: id }} /> : null}
+    </ProfitDetail>
   );
   // 個人情報を消去した顧客の案件は、金額を見るだけにする（30 §11）。
   return result.deal.customer.erased ? (

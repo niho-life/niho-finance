@@ -3,6 +3,12 @@ import { EXTERNAL_ID_PATTERN } from "@niho-finance/db";
 import { z } from "zod";
 import { ApiError } from "./errors";
 
+export const base64Content = z
+  .base64()
+  .refine(
+    (value) => Buffer.from(value, "base64").toString("base64") === value,
+    "base64 の形式を確かめてください",
+  );
 export const externalIdField = z
   .string()
   .regex(EXTERNAL_ID_PATTERN, "先方の番号は半角の英数字と . _ : - で 100 文字以内にしてください")

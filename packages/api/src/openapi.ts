@@ -72,7 +72,11 @@ function build(): Json {
           scopesOf(operation)
             .map((scope) => "`" + scope + "`")
             .join(" または ") +
-          (operation.feature === "books" ? "。帳簿がオフのときは feature_disabled" : "")
+          (operation.feature === "library"
+            ? "。資料がオフのときは feature_disabled"
+            : operation.feature === "books"
+              ? "。帳簿がオフのときは feature_disabled"
+              : "")
         : "読み取り権限が一つ以上必要です。変化ごとに対象の読み取り権限が必要です。給与の取引・支払予定には payroll:read も必要です。",
       security: operation.scope
         ? scopesOf(operation).map((scope) => ({ key: [scope] }))

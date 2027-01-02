@@ -11,6 +11,7 @@ export interface OperationContext {
   now: Date;
   /** Whose 先方の番号 (`externalId`) the input and the output mean. */
   integrationId: string;
+  keyId?: string;
 }
 
 interface Declaration<Input extends z.ZodObject, Output extends z.ZodType> {

@@ -26,8 +26,9 @@ const declared = registries.flatMap((file) =>
 );
 const limits: Record<string, number> = {
   // 実測に 2% を加えて切り上げる。
-  workflow: 34500,
+  workflow: 35195,
   contracts: 57475,
+  library: 49444,
   customers: 57908,
   attendance: 39990,
   expenses: 106837,

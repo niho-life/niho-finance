@@ -14,8 +14,17 @@ const input = {
 };
 
 describe("証憑の登録", () => {
-  it("本文の上限は証憑の登録だけ。取引前の準備は証憑の保管とカードの入金確認", () => {
-    expect(operations.filter((op) => op.method !== "GET" && op.bodyLimitMB)).toEqual([upload]);
+  it("証憑と資料のファイル登録は本文の上限を広げる。取引前の準備は証憑の保管とカードの入金確認", () => {
+    expect(
+      operations
+        .filter((op) => op.method !== "GET" && op.bodyLimitMB)
+        .map((op) => [op.name, op.method === "GET" ? null : op.bodyLimitMB]),
+    ).toEqual([
+      [upload.name, 14],
+      ...["library.addFile", "library.addVersion"]
+        .filter((name) => operations.some((op) => op.name === name))
+        .map((name) => [name, 14]),
+    ]);
     const invoicing = ["invoices.record_payment", "invoices.void"].filter((name) =>
       operations.some((op) => op.name === name),
     );

@@ -19,6 +19,7 @@ const componentsDir = path.join(webDir, "components");
 /** The 管理者-only operations of 23 §1 (締め・会社情報・会計期間・証憑の規程・銀行 API の接続・利用者・初期設定). */
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "customers/hours/actions.ts": ["categoryAction"],
+  "library/actions.ts": ["purgeAction"],
   "contracts/actions.ts": ["removeContractAction", "restoreContractAction"],
   "customers/actions.ts": [
     "deleteCustomerAction",
@@ -135,6 +136,16 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "me/payslips/terms/[id]/route.ts": '"employee", { allowPayrollOnly: true }',
   "me/requests/[id]/pdf/route.ts": '"employee"',
   "me/requests/attachments/[id]/route.ts": '"employee"',
+  "library/files/prepare/route.ts": '"library", { json: true }',
+  "library/files/upload/route.ts": '"library", { json: true }',
+  "library/files/complete/route.ts": '"library", { json: true }',
+  "library/download/route.ts": '"library", { json: true }',
+  "library/[id]/download/route.ts": '"library", { json: true }',
+  "library/[id]/file/route.ts": '"library", { json: true }',
+  "library/[id]/confirmations/route.ts": '"library"',
+  "library/[id]/content/route.ts": '"library", { json: true }',
+  "library/[id]/end/route.ts": '"library", { json: true }',
+  "library/[id]/image/[image]/route.ts": '"library", { json: true }',
   "contracts/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "contracts/[id]/files/[documentId]/route.ts": '"employee", { registerFirstOwner: false }',
   "me/requests/export/route.ts": '"accountant", { registerFirstOwner: false }',
@@ -321,21 +332,25 @@ describe("Server Actions authorize first (23 §3.1)", () => {
           const expected =
             owners === "all" || owners?.includes(label)
               ? '"owner"'
-              : name === "customers/hours/actions.ts"
-                ? label === "rateAction" || label === "previewAction" || label === "estimateAction"
-                  ? '"hourRate"'
-                  : '"hours"'
-                : name === "customers/profit/actions.ts"
-                  ? '"dealProfit"'
-                  : name === "customers/actions.ts" || name === "customers/import/actions.ts"
-                    ? '"customers"'
-                    : EMPLOYEE_ACTIONS[name]?.includes(label)
-                      ? '"employee"'
-                      : VIEWER_ACTIONS[name]?.includes(label)
-                        ? '"viewer"'
-                        : name.startsWith("(app)/payroll/")
-                          ? '"payroll"'
-                          : '"accountant"';
+              : name === "library/actions.ts"
+                ? '"library"'
+                : name === "customers/hours/actions.ts"
+                  ? label === "rateAction" ||
+                    label === "previewAction" ||
+                    label === "estimateAction"
+                    ? '"hourRate"'
+                    : '"hours"'
+                  : name === "customers/profit/actions.ts"
+                    ? '"dealProfit"'
+                    : name === "customers/actions.ts" || name === "customers/import/actions.ts"
+                      ? '"customers"'
+                      : EMPLOYEE_ACTIONS[name]?.includes(label)
+                        ? '"employee"'
+                        : VIEWER_ACTIONS[name]?.includes(label)
+                          ? '"viewer"'
+                          : name.startsWith("(app)/payroll/")
+                            ? '"payroll"'
+                            : '"accountant"';
           expect(guardArguments(fn, source, "authorizeAction"), label).toBe(expected);
         }
       });

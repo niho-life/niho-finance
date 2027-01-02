@@ -17,6 +17,9 @@ import {
   createInvoiceDraft,
   createRecurringInvoice,
   createServiceContract,
+  createLibraryFolder,
+  createLibraryDoc,
+  createLibrarySheet,
   getPrismaClient,
   issueIntegrationKey,
   issueInvoice,
@@ -495,6 +498,14 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       startsOn: "2026-12-08",
       workOn: "2026-12-13",
     });
+    await setCompanyFeature(db, "library", true, options);
+    const library = await createLibraryFolder(db, owner, { parentId: null, name: "架空の資料" });
+    await createLibraryDoc(db, owner, {
+      parentId: library.id,
+      name: "架空の議事録",
+      template: "minutes",
+    });
+    await createLibrarySheet(db, owner, { parentId: library.id, name: "架空の表" });
     await setCompanyFeature(db, "contracts", true, options);
     const agreement = await saveContract(
       db,
@@ -595,6 +606,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       personal,
       workflow: workflow.id,
       agreement: agreement.id,
+      library: library.id,
       form: form.id,
       preapproval: preapproval.id,
       receipt: receipt.id,

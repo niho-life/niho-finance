@@ -3,7 +3,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { EraseButton } from "../erase";
 import { MergeSearch } from "./merge";
 import { ProfitLink } from "../profit-link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -64,6 +64,7 @@ export function Detail({
   history,
   kind,
   removed,
+  children,
 }: {
   context: Context;
   customer: Customer;
@@ -74,6 +75,8 @@ export function Detail({
   history: HistoryData;
   kind: HistoryKind;
   removed: { id: string; title: string; revision: number }[];
+  /** What other features show of the customer, under the deals. */
+  children?: ReactNode;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<Customer["tasks"][number] | "new" | null>(null);
@@ -251,6 +254,7 @@ export function Detail({
               </>
             )}
           </section>
+          {children}
         </div>
         <History
           key={(only?.id ?? "") + kind + saved + history.rows[0]?.id}

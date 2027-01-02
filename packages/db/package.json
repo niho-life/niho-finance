@@ -8,6 +8,9 @@
     ".": "./src/index.ts",
     "./workflow-rules": "./src/workflow-rules.ts",
     "./calendar-rules": "./src/calendar-rules.ts",
+    "./library-body": "./src/library-body.ts",
+    "./library-comment-rules": "./src/library-comment-rules.ts",
+    "./library-rules": "./src/library-rules.ts",
     "./contract-rules": "./src/contract-rules.ts",
     "./hours-math": "./src/hours-math.ts",
     "./own": "./src/own.ts"

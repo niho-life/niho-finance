@@ -131,6 +131,7 @@ export const SELF_SERVICE_ITEMS: readonly {
 export interface SelfServiceAccess {
   workflow?: boolean;
   contracts?: boolean;
+  library?: boolean;
   hours?: boolean;
   customers?: boolean;
   payrollOnly: boolean;
@@ -149,6 +150,7 @@ export function selfServiceItems({
   customers,
   workflow,
   contracts,
+  library,
   hours,
   payrollOnly,
   hasEmployee,
@@ -164,6 +166,7 @@ export function selfServiceItems({
       (href !== navigation.customers.tasks || customers) &&
       (payrollOnly ? href === "/me/payslips" : hasEmployee || !requiresEmployee) &&
       (!requiresYearEndRequest || hasYearEndRequest) &&
+      (href !== "/library" || library) &&
       (href !== "/contracts" || contracts) &&
       (href !== "/me/requests" || (workflow && !expenseRequests)) &&
       (href !== "/me/hours" || hours) &&

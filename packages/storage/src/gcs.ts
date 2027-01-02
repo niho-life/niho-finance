@@ -1,6 +1,6 @@
 import type { Bucket, File } from "@google-cloud/storage";
 import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
-import { contentDisposition, isSafeDocumentKey } from "./keys";
+import { contentDisposition, isSafeDocumentKey, isSafeLibraryKey } from "./keys";
 import {
   FILE_RESPONSE_HEADERS,
   StoredFileExistsError,
@@ -24,6 +24,8 @@ const UPLOAD_URL_SECONDS = 15 * 60;
 const READ_URL_SECONDS = 10 * 60;
 
 export interface GcsDocumentStorageOptions {
+  library?: boolean;
+  maxBytes?: number;
   /** `NIHO_FINANCE_DOCUMENTS_BUCKET` */
   bucket: string;
   now?: () => Date;
@@ -48,7 +50,8 @@ type FileOf = (key: string) => Promise<File>;
 function bucketFiles(options: GcsDocumentStorageOptions): FileOf {
   let bucket: Promise<Bucket> | undefined;
   return async (key) => {
-    if (!isSafeDocumentKey(key)) throw new RangeError(`unsafe document key "${key}"`);
+    if (!(options.library ? isSafeLibraryKey : isSafeDocumentKey)(key))
+      throw new RangeError(`unsafe document key "${key}"`);
     bucket ??= options.bucketClient
       ? Promise.resolve(options.bucketClient())
       : import("@google-cloud/storage").then(({ Storage }) => new Storage().bucket(options.bucket));
@@ -108,7 +111,8 @@ export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): Do
     async read(key): Promise<Uint8Array<ArrayBuffer>> {
       const info = await stat(key);
       if (!info) throw new StoredFileNotFoundError(key);
-      if (info.byteSize > DOCUMENT_MAX_BYTES) throw new StoredFileTooLargeError(key);
+      if (info.byteSize > (options.maxBytes ?? DOCUMENT_MAX_BYTES))
+        throw new StoredFileTooLargeError(key);
       try {
         const [contents] = await (await fileOf(key)).download();
         return new Uint8Array(contents);
@@ -119,7 +123,8 @@ export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): Do
       }
     },
     async write(key, bytes, mime): Promise<void> {
-      if (bytes.byteLength > DOCUMENT_MAX_BYTES) throw new StoredFileTooLargeError(key);
+      if (bytes.byteLength > (options.maxBytes ?? DOCUMENT_MAX_BYTES))
+        throw new StoredFileTooLargeError(key);
       try {
         // Generation 0 = "only if there is no object yet": a stored file is never replaced.
         await (
@@ -134,7 +139,7 @@ export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): Do
         throw error;
       }
     },
-    async fileResponse(key, { mime, filename }): Promise<Response> {
+    async fileResponse(key, { mime, filename, inline }): Promise<Response> {
       const [url] = await (
         await fileOf(key)
       ).getSignedUrl({
@@ -142,7 +147,7 @@ export function createGcsDocumentStorage(options: GcsDocumentStorageOptions): Do
         action: "read",
         expires: clock().getTime() + READ_URL_SECONDS * 1000,
         responseDisposition: contentDisposition(
-          mime === "message/rfc822" ? "attachment" : "inline",
+          inline === false || mime === "message/rfc822" ? "attachment" : "inline",
           filename,
         ),
         responseType: mime,

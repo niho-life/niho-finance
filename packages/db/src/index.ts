@@ -776,6 +776,7 @@ export * from "./customer-import-read";
 export * from "./customer-import";
 export * from "./customer-export";
 export * from "./customer-merge";
+export { mergedCustomerId } from "./customer-family";
 export * from "./customer-erase";
 export * from "./customer-mail";
 export { customerImportName } from "./audit-labels";
@@ -1716,3 +1717,37 @@ export * from "./calendar-rules";
 export * from "./calendar-feed";
 export * from "./contract-rules";
 export * from "./contracts";
+export * from "./library-rules";
+export * from "./library";
+export * from "./library-export";
+export {
+  openCustomerFolder,
+  customerLibrary,
+  libraryChoices,
+  linkLibraryItem,
+  unlinkLibraryItem,
+} from "./library-customers";
+export * from "./library-write";
+export * from "./library-comments";
+export {
+  libraryConfirmationAudience,
+  requestLibraryConfirmation,
+  confirmLibraryItem,
+  remindLibraryConfirmation,
+  endLibraryConfirmation,
+  libraryConfirmations,
+  listMyLibraryConfirmations,
+  libraryConfirmationCsvRows,
+  queueLibraryConfirmations,
+  visibleLibraryConfirmationNotices,
+} from "./library-confirmation";
+export {
+  createLibraryDoc,
+  createLibrarySheet,
+  readLibraryBody,
+  startLibraryEdit,
+  saveLibraryBody,
+  touchLibraryEdit,
+  endLibraryEdit,
+  addLibraryImage,
+} from "./library-body-write";

@@ -4,8 +4,19 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { buttonClass, type ButtonVariant } from "./button";
 import { useModalDialog } from "./modal-dialog";
 
-export function MoreMenu({ children }: { children: ReactNode }) {
-  return <ActionMenu label="その他">{children}</ActionMenu>;
+export function MoreMenu({
+  children,
+  closeOnSelect = false,
+}: {
+  children: ReactNode;
+  /** For a menu that opens a dialog drawn outside it. */
+  closeOnSelect?: boolean;
+}) {
+  return (
+    <ActionMenu label="その他" closeOnSelect={closeOnSelect}>
+      {children}
+    </ActionMenu>
+  );
 }
 
 export function ActionMenu({

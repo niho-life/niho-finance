@@ -365,6 +365,7 @@ model Company {
   planningEnabled               Boolean            @default(true) @map("planning_enabled")
   workflowEnabled               Boolean            @default(false) @map("workflow_enabled")
   contractsEnabled              Boolean            @default(false) @map("contracts_enabled")
+  libraryEnabled                Boolean            @default(false) @map("library_enabled")
   calendarEnabled               Boolean            @default(false) @map("calendar_enabled")
   preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?            @map("preapproval_threshold")
@@ -788,6 +789,228 @@ model PartnerBankAccount {
   partner Partner @relation(fields: [partnerId], references: [id])
 
   @@map("partner_bank_account")
+}
+
+model LibraryItem {
+  id                   String                       @id
+  kind                 String
+  parentId             String?                      @map("parent_id")
+  name                 String
+  note                 String?
+  url                  String?
+  currentVersionId     String?                      @map("current_version_id")
+  readScope            String?                      @map("read_scope")
+  editScope            String?                      @map("edit_scope")
+  customerRoot         Boolean                      @default(false) @map("customer_root")
+  searchText           String                       @map("search_text")
+  revision             Int                          @default(0)
+  createdById          String                       @map("created_by_id")
+  createdAt            DateTime                     @default(now()) @map("created_at") @db.Timestamptz
+  updatedById          String                       @map("updated_by_id")
+  updatedAt            DateTime                     @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt            DateTime?                    @map("deleted_at") @db.Timestamptz
+  deletedById          String?                      @map("deleted_by_id")
+  trashRootId          String?                      @map("trash_root_id")
+  trashSetting         Json?                        @map("trash_setting")
+  purgedAt             DateTime?                    @map("purged_at") @db.Timestamptz
+  purgedById           String?                      @map("purged_by_id")
+  parent               LibraryItem?                 @relation("LibraryParent", fields: [parentId], references: [id], onDelete: Restrict)
+  children             LibraryItem[]                @relation("LibraryParent")
+  creator              User                         @relation("LibraryCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  updater              User                         @relation("LibraryUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  deleter              User?                        @relation("LibraryDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
+  purger               User?                        @relation("LibraryPurger", fields: [purgedById], references: [id], onDelete: Restrict)
+  body                 LibraryBody?
+  images               LibraryImage[]
+  versions             LibraryVersion[]
+  members              LibraryMember[]
+  customerId           String?                      @unique @map("customer_id")
+  dealId               String?                      @unique @map("deal_id")
+  customer             Customer?                    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  deal                 Deal?                        @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  links                LibraryLink[]
+  comments             LibraryComment[]
+  confirmationRequests LibraryConfirmationRequest[]
+
+  @@index([parentId, deletedAt])
+  @@index([trashRootId])
+  @@map("library_item")
+}
+
+model LibraryLink {
+  id          String      @id
+  itemId      String      @map("item_id")
+  customerId  String?     @map("customer_id")
+  dealId      String?     @map("deal_id")
+  createdById String      @map("created_by_id")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  item        LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  customer    Customer?   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  deal        Deal?       @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  creator     User        @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([itemId, customerId])
+  @@unique([itemId, dealId])
+  @@index([customerId])
+  @@index([dealId])
+  @@map("library_link")
+}
+
+model LibraryVersion {
+  id             String           @id
+  itemId         String           @map("item_id")
+  no             Int
+  storageKey     String?          @map("storage_key")
+  sha256         String?
+  mime           String?
+  byteSize       Int?             @map("byte_size")
+  originalName   String?          @map("original_name")
+  body           Json?
+  createdById    String           @map("created_by_id")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  restoredFromId String?          @map("restored_from_id")
+  item           LibraryItem      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  creator        User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  restoredFrom   LibraryVersion?  @relation("LibraryRestoredFrom", fields: [restoredFromId], references: [id], onDelete: Restrict)
+  restored       LibraryVersion[] @relation("LibraryRestoredFrom")
+
+  confirmationRequests LibraryConfirmationRequest[]
+  confirmations        LibraryConfirmation[]
+
+  @@unique([itemId, id])
+  @@unique([itemId, no])
+  @@index([storageKey])
+  @@map("library_version")
+}
+
+model LibraryComment {
+  id           String           @id
+  itemId       String           @map("item_id")
+  threadId     String?          @map("thread_id")
+  authorId     String           @map("author_id")
+  body         String           @db.VarChar(2000)
+  mentions     String[]         @default([])
+  quote        String?          @db.VarChar(1000)
+  before       String?          @db.VarChar(40)
+  after        String?          @db.VarChar(40)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  editedAt     DateTime?        @map("edited_at") @db.Timestamptz
+  resolvedAt   DateTime?        @map("resolved_at") @db.Timestamptz
+  resolvedById String?          @map("resolved_by_id")
+  deletedAt    DateTime?        @map("deleted_at") @db.Timestamptz
+  deletedById  String?          @map("deleted_by_id")
+  item         LibraryItem      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  thread       LibraryComment?  @relation("LibraryThread", fields: [threadId], references: [id], onDelete: Restrict)
+  replies      LibraryComment[] @relation("LibraryThread")
+  author       User             @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  resolvedBy   User?            @relation("CommentResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+  deletedBy    User?            @relation("CommentDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
+
+  @@index([itemId, createdAt])
+  @@index([threadId])
+  @@map("library_comment")
+}
+
+model LibraryConfirmationRequest {
+  id            String                      @id
+  itemId        String                      @map("item_id")
+  versionId     String                      @map("version_id")
+  audience      String
+  dueOn         DateTime?                   @map("due_on") @db.Date
+  createdById   String                      @map("created_by_id")
+  createdAt     DateTime                    @default(now()) @map("created_at") @db.Timestamptz
+  endedAt       DateTime?                   @map("ended_at") @db.Timestamptz
+  endedById     String?                     @map("ended_by_id")
+  remaining     Json?
+  remindedOn    DateTime?                   @map("reminded_on") @db.Date
+  item          LibraryItem                 @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  version       LibraryVersion              @relation(fields: [itemId, versionId], references: [itemId, id], onDelete: Restrict)
+  creator       User                        @relation("ConfirmationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  ender         User?                       @relation("ConfirmationEnder", fields: [endedById], references: [id], onDelete: Restrict)
+  targets       LibraryConfirmationTarget[]
+  confirmations LibraryConfirmation[]
+
+  @@index([itemId, createdAt])
+  @@map("library_confirmation_request")
+}
+
+model LibraryConfirmationTarget {
+  requestId String                     @map("request_id")
+  userId    String                     @map("user_id")
+  request   LibraryConfirmationRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  user      User                       @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([requestId, userId])
+  @@map("library_confirmation_target")
+}
+
+model LibraryConfirmation {
+  requestId   String                     @map("request_id")
+  userId      String                     @map("user_id")
+  versionId   String                     @map("version_id")
+  confirmedAt DateTime                   @default(now()) @map("confirmed_at") @db.Timestamptz
+  request     LibraryConfirmationRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  user        User                       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  version     LibraryVersion             @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@id([requestId, userId])
+  @@map("library_confirmation")
+}
+
+model LibraryBody {
+  itemId       String      @id @map("item_id")
+  body         Json
+  text         String      @default("")
+  seq          Int         @default(0)
+  versionSeq   Int         @default(0) @map("version_seq")
+  updatedAt    DateTime    @map("updated_at") @db.Timestamptz
+  updatedById  String      @map("updated_by_id")
+  editorId     String?     @map("editor_id")
+  editorKey    String?     @map("editor_key")
+  editingUntil DateTime?   @map("editing_until") @db.Timestamptz
+  editingSince DateTime?   @map("editing_since") @db.Timestamptz
+  item         LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  updater      User        @relation("LibraryBodyUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  editor       User?       @relation("LibraryBodyEditor", fields: [editorId], references: [id], onDelete: Restrict)
+
+  @@map("library_body")
+}
+
+model LibraryImage {
+  id          String      @id
+  itemId      String      @map("item_id")
+  storageKey  String      @map("storage_key")
+  mime        String
+  byteSize    Int         @map("byte_size")
+  sha256      String
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  createdById String      @map("created_by_id")
+  item        LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  creator     User        @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([itemId])
+  @@index([storageKey])
+  @@index([createdAt])
+  @@map("library_image")
+}
+
+model LibraryMember {
+  itemId  String      @map("item_id")
+  userId  String      @map("user_id")
+  canEdit Boolean     @map("can_edit")
+  item    LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@id([itemId, userId])
+  @@map("library_member")
+}
+
+model LibraryPending {
+  storageKey String   @id @map("storage_key")
+  uploaderId String?  @map("uploader_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("library_pending")
 }
 
 model Contract {
@@ -2579,13 +2802,30 @@ model User {
   paymentRequests  PaymentRequest[] @relation("PaymentRequestClaimant")
   paymentApprovals PaymentRequest[] @relation("PaymentRequestApprover")
 
-  workflowRequests    WorkflowRequest[]
-  workflowSteps       WorkflowStep[]
-  assignedContracts   Contract[]           @relation("ContractAssignee")
-  createdContracts    Contract[]           @relation("ContractCreator")
-  deletedContracts    Contract[]           @relation("ContractDeleter")
-  preapprovalRequests PreapprovalRequest[] @relation("PreapprovalClaimant")
-  preapprovalReviews  PreapprovalRequest[] @relation("PreapprovalApprover")
+  workflowRequests            WorkflowRequest[]
+  workflowSteps               WorkflowStep[]
+  createdLibraryItems         LibraryItem[]                @relation("LibraryCreator")
+  updatedLibraryItems         LibraryItem[]                @relation("LibraryUpdater")
+  deletedLibraryItems         LibraryItem[]                @relation("LibraryDeleter")
+  purgedLibraryItems          LibraryItem[]                @relation("LibraryPurger")
+  libraryVersions             LibraryVersion[]
+  updatedLibraryBodies        LibraryBody[]                @relation("LibraryBodyUpdater")
+  editingLibraryBodies        LibraryBody[]                @relation("LibraryBodyEditor")
+  libraryImages               LibraryImage[]
+  libraryMemberships          LibraryMember[]
+  createdLibraryLinks         LibraryLink[]
+  createdConfirmationRequests LibraryConfirmationRequest[] @relation("ConfirmationCreator")
+  endedConfirmationRequests   LibraryConfirmationRequest[] @relation("ConfirmationEnder")
+  confirmationTargets         LibraryConfirmationTarget[]
+  confirmations               LibraryConfirmation[]
+  authoredComments            LibraryComment[]             @relation("CommentAuthor")
+  resolvedComments            LibraryComment[]             @relation("CommentResolver")
+  deletedComments             LibraryComment[]             @relation("CommentDeleter")
+  assignedContracts           Contract[]                   @relation("ContractAssignee")
+  createdContracts            Contract[]                   @relation("ContractCreator")
+  deletedContracts            Contract[]                   @relation("ContractDeleter")
+  preapprovalRequests         PreapprovalRequest[]         @relation("PreapprovalClaimant")
+  preapprovalReviews          PreapprovalRequest[]         @relation("PreapprovalApprover")
 
   documentIssueRequests         DocumentIssueApproval[] @relation("RequestedDocumentIssue")
   documentIssueReviews          DocumentIssueApproval[] @relation("AssignedDocumentIssue")
@@ -3678,6 +3918,8 @@ enum NotificationKind {
   workflow_returned
   workflow_rejected
   contract_deadline
+  library_confirmation
+  library_comment
   preapproval_requested
   preapproval_approved
   preapproval_returned
@@ -4584,12 +4826,14 @@ model CustomerDistinct {
 }
 
 model Customer {
-  mergedCustomers Customer[] @relation("CustomerMergedInto")
-  erasedAt        DateTime?  @map("erased_at") @db.Timestamptz(6)
-  mergedIntoId    String?    @map("merged_into_id")
-  mergedInto      Customer?  @relation("CustomerMergedInto", fields: [mergedIntoId], references: [id], onDelete: Restrict)
-  erasedById      String?    @map("erased_by_id")
-  erasedBy        User?      @relation("CustomerErasedBy", fields: [erasedById], references: [id], onDelete: Restrict)
+  libraryFolder   LibraryItem?
+  libraryLinks    LibraryLink[]
+  mergedCustomers Customer[]    @relation("CustomerMergedInto")
+  erasedAt        DateTime?     @map("erased_at") @db.Timestamptz(6)
+  mergedIntoId    String?       @map("merged_into_id")
+  mergedInto      Customer?     @relation("CustomerMergedInto", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  erasedById      String?       @map("erased_by_id")
+  erasedBy        User?         @relation("CustomerErasedBy", fields: [erasedById], references: [id], onDelete: Restrict)
 
   distinctSecond CustomerDistinct[] @relation("CustomerDistinctSecond")
   distinctFirst  CustomerDistinct[] @relation("CustomerDistinctFirst")
@@ -4735,6 +4979,8 @@ model CustomerTask {
 }
 
 model Deal {
+  libraryFolder  LibraryItem?
+  libraryLinks   LibraryLink[]
   workHours      WorkHour[]
   dealHours      DealHours?
   dealFee        DealFee?

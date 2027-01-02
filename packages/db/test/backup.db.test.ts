@@ -6,6 +6,16 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Wallet } from "../src/prisma";
 import {
   BACKUP_TABLES,
+  addLibraryImage,
+  createLibraryDoc,
+  requestLibraryConfirmation,
+  confirmLibraryItem,
+  endLibraryConfirmation,
+  endLibraryEdit,
+  reserveLibraryUpload,
+  saveLibraryBody,
+  setCompanyFeature,
+  startLibraryEdit,
   newId,
   saveBranding,
   getBranding,
@@ -274,6 +284,17 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       "workflow_request",
       "workflow_step",
       "workflow_attachment",
+      "library_item",
+      "library_link",
+      "library_version",
+      "library_body",
+      "library_image",
+      "library_confirmation_request",
+      "library_confirmation_target",
+      "library_confirmation",
+      "library_comment",
+      "library_member",
+      "library_pending",
       "calendar_feed",
       "contract",
       "contract_document",
@@ -331,11 +352,49 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     // The only migrated, empty restore database is shared inside this file.
     // Export the profit rows from a rolled-back fixture so the seeded book stays clean.
     const dealId = newId();
+    const storageKey = "library/2027/01/" + newId();
+    const staffId = newId();
     const rollback = new Error("rollback profit fixture");
     await expect(
       source.$transaction(
         async (tx) => {
           const user = await tx.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });
+          await setCompanyFeature(tx, "library", true, { actor: user.email });
+          const { id: itemId } = await createLibraryDoc(tx, user, {
+            parentId: null,
+            name: "架空の資料",
+            template: "blank",
+          });
+          await reserveLibraryUpload(tx, user, storageKey, { imageFor: itemId });
+          const image = await addLibraryImage(tx, user, {
+            imageFor: itemId,
+            file: { storageKey, mime: "image/png", byteSize: 100, sha256: "a".repeat(64) },
+          });
+          const body = {
+            type: "doc",
+            content: [{ type: "image", attrs: { id: image.id, alt: "写真" } }],
+          };
+          await startLibraryEdit(tx, user, itemId, { key: "tab" });
+          await saveLibraryBody(tx, user, itemId, { key: "tab", seq: 0, body });
+          await endLibraryEdit(tx, user, itemId, { key: "tab" });
+          const staff = await tx.user.create({
+            data: {
+              id: staffId,
+              role: "employee",
+              email: staffId + "@example.invalid",
+              acceptedAt: new Date(),
+            },
+          });
+          const item = await tx.libraryItem.findUniqueOrThrow({ where: { id: itemId } });
+          await requestLibraryConfirmation(tx, user, {
+            itemId,
+            revision: item.revision,
+            audience: "selected",
+            userIds: [staffId],
+            dueOn: null,
+          });
+          await confirmLibraryItem(tx, staff, { itemId, versionId: item.currentVersionId });
+          await endLibraryConfirmation(tx, user, { itemId });
           const customerId = newId();
           const stageId = newId();
           const createdById = user.id;
@@ -353,6 +412,9 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           });
           await tx.deal.create({
             data: { id: dealId, customerId, stageId, title: "架空の制作", createdById },
+          });
+          await tx.libraryLink.create({
+            data: { id: newId(), itemId, dealId, createdById },
           });
           const entry = await tx.journalEntry.findFirstOrThrow();
           const date = new Date("2026-12-01");
@@ -404,6 +466,15 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           });
           const fixture = roundTrip(await exportBackupSnapshot(tx));
           for (const name of [
+            "library_item",
+            "library_link",
+            "library_body",
+            "library_version",
+            "library_image",
+            "library_confirmation_request",
+            "library_confirmation_target",
+            "library_confirmation",
+            "app_user",
             "customer",
             "deal_stage",
             "deal",
@@ -429,6 +500,33 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     ).rejects.toBe(rollback);
     const previous = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
     const result = await restoreBackupSnapshot(target, legacy);
+    const image = await target.libraryImage.findFirstOrThrow({ where: { storageKey } });
+    expect(await target.libraryLink.findFirstOrThrow({ where: { dealId } })).toMatchObject({
+      itemId: image.itemId,
+    });
+    const request = await target.libraryConfirmationRequest.findFirstOrThrow({
+      where: { itemId: image.itemId },
+      include: { targets: true, confirmations: true },
+    });
+    expect(request).toMatchObject({
+      remaining: [],
+      targets: [{ userId: staffId }],
+      confirmations: [{ userId: staffId, versionId: request.versionId }],
+    });
+    const body = await target.libraryBody.findUniqueOrThrow({ where: { itemId: image.itemId } });
+    expect(body.body).toEqual({
+      type: "doc",
+      content: [{ type: "image", attrs: { id: image.id, alt: "写真" } }],
+    });
+    expect(
+      await target.libraryVersion.findMany({
+        where: { itemId: image.itemId },
+        orderBy: { no: "asc" },
+      }),
+    ).toMatchObject([
+      { no: 1, body: { type: "doc", content: [{ type: "paragraph", content: [] }] } },
+      { no: 2, body: body.body },
+    ]);
     expect(
       await target.deal.findUniqueOrThrow({
         where: { id: dealId },

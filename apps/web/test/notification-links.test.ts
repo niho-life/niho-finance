@@ -83,8 +83,39 @@ it("朝のメールは件数を件名にだけ入れる", () => {
       (features.some((f) => f.routes?.includes("customers")) ? "/customers" : "/me"),
   );
 });
+it("資料のコメント通知は1件ならコメント、同じ資料の複数件なら資料を開く", () => {
+  const base = "https://fictional.example";
+  const library = features.some((feature) => feature.noticeKind?.("library_comment"));
+  const message = (ids: string[]) =>
+    notificationMessage(
+      "library_comment",
+      ids,
+      base,
+      false,
+      ids.map(() => "架空の資料"),
+      {
+        commentId: "first",
+      },
+    );
+  expect(message(["one"])).toEqual({
+    subject: "資料へのコメントが 1 件あります",
+    text: "1 件\n架空の資料\n\n" + base + (library ? "/library/one?comment=first" : "/me") + "\n",
+  });
+  expect(message(["one", "one"]).text).toContain(library ? "/library/one\n" : "/me\n");
+  expect(message(["one", "two"]).text).toContain(library ? "/library\n" : "/me\n");
+});
+
 it("稟議・届出の通知は1件なら詳細、複数なら一覧を開く", () => {
   const base = "https://fictional.example";
+  const library = features.some((feature) => feature.noticeKind?.("library_confirmation"));
+  const detail = "架空の資料　期限 2027-01-20";
+  expect(notificationMessage("library_confirmation", ["one"], base, false, [detail])).toEqual({
+    subject: "確認を求められた資料が 1 件あります",
+    text: "1 件\n" + detail + "\n\n" + base + (library ? "/library/one" : "/me") + "\n",
+  });
+  expect(
+    notificationMessage("library_confirmation", ["one", "two"], base, false, [detail, "規程"]).text,
+  ).toBe("2 件\n" + detail + "\n規程\n\n" + base + (library ? "/library" : "/me") + "\n");
   const contracts = features.some((feature) => feature.noticeKind?.("contract_deadline"));
   expect(notificationMessage("contract_deadline", ["one"], base).text).toContain(
     contracts ? "/contracts/one" : "/me",

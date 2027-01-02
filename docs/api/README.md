@@ -321,6 +321,20 @@ with open("trial-balance.csv", "w", encoding="utf-8-sig", newline="") as file:
         writer.writerow([row[key] for key in ("accountCode", "name", "opening", "debit", "credit", "closing")])
 ```
 
+### 帳票を資料に置く
+
+`library:write` を付けたキーで、集計表を指定のフォルダに保存します。ファイルは 10 MB までです。送り直すときは同じ `Idempotency-Key` を使います。
+
+```sh
+curl -sS -X POST "$FINANCE_URL/api/v1/library/files" \
+  -H "Authorization: Bearer $FINANCE_KEY" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: monthly-report-2027-01' \
+  -d '{"folderId":"REPORTS","name":"月次集計.csv","content":"YSxiDQoxLDINCg=="}'
+```
+
+顧客や案件の自動フォルダに置くときは、`folderId` の代わりに `customerId` または `dealId` を指定します。案件の権限も必要です。取得には `library:read` を使います。
+
 ## 5. 変わった物だけを取りに来る
 
 取引先・取引・請求書の登録や取消、入金があったときに、その種類と ID だけを順に受け取れます。毎回の全件の読み直しが要りません。
@@ -433,7 +447,7 @@ def verify(id, ts, signatures, raw, key):
 | 409 | `duplicate_external_id` | 同じ番号の物がある。`existingId` がその ID |
 | 409 | `period_closed`、`conflict` | 締めた期間の日付、すでにある内容を確かめる |
 | 410 | `cursor_expired` | §5 の 1 からやり直す |
-| 413、415 | `payload_too_large`、`unsupported_media_type` | 本文を 1 MB までの JSON にする（証憑の登録は 14 MB まで） |
+| 413、415 | `payload_too_large`、`unsupported_media_type` | 本文を 1 MB までの JSON にする（証憑と資料のファイル・版の登録は 14 MB まで） |
 | 422 | `rejected` | `detail` のとおりに直す |
 | 429 | `rate_limited` | `Retry-After` の秒数を待ち、同じキーで送る |
 | 500 | `internal_error` | 時間をおいて、同じキーで送る |

@@ -53,6 +53,7 @@ export default async function MorePage() {
     {
       customers,
       contracts,
+      library,
       invoicing,
       payroll,
       attendance,
@@ -67,6 +68,7 @@ export default async function MorePage() {
   const account = companyAccount(user);
   const inUse = {
     customers: customers && user.state !== "unregistered" && canHandleCustomers(user),
+    library: library && user?.state === "registered" && !user.payrollOnly,
     contracts: contracts && !!account,
     invoicing,
     payables,

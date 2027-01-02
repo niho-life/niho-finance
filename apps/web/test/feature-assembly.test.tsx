@@ -38,6 +38,7 @@ vi.mock("@/lib/data", () => ({
     preapproval: true,
     workflow: true,
     contracts: true,
+    library: true,
   }),
 }));
 vi.mock("@/lib/authz", async (importOriginal) => ({
@@ -84,6 +85,7 @@ describe("本体の画面", () => {
       const features = {
         books,
         contracts: true,
+        library: true,
         attendance: true,
         paidLeave: true,
         payroll: true,

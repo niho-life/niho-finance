@@ -10,6 +10,7 @@ import {
   listDealStages,
   listDeletedDeals,
 } from "@niho-finance/db";
+import { features } from "@/features";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../data";
 import { selectDeal, type Query } from "../view";
@@ -73,6 +74,8 @@ export default async function CustomerPage({
   const kind = query.kind === "record" || query.kind === "change" ? query.kind : "all";
   const only = customer.deals.find((d) => d.id === query.deal);
   const history = await listCustomerHistory(prisma, id, { kind, dealId: only?.id });
+  const Library = features.find((f) => f.CustomerLibrary)?.CustomerLibrary;
+  const Contracts = features.find((f) => f.PartnerContracts)?.PartnerContracts;
   return (
     <Detail
       key={id}
@@ -85,6 +88,9 @@ export default async function CustomerPage({
       history={history}
       kind={kind}
       removed={removed}
-    />
+    >
+      {Library ? <Library target={only ? { dealId: only.id } : { customerId: id }} /> : null}
+      {Contracts && customer.partnerId ? <Contracts partnerId={customer.partnerId} /> : null}
+    </Detail>
   );
 }

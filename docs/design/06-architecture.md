@@ -128,6 +128,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | --- | --- |
 | バックアップ | Cloud SQL 自動バックアップ（7 日）＋ PITR。加えて日次エクスポート（`backup-export`）を GCS（バージョニング・保持 10 年）に保存 |
 | 復元訓練 | 年 1 回、local にエクスポートを読み込んで試算表が一致することを確認する（`npm run db:restore`。手順と記録は `docs/ops/restore.md`） |
+| 資料 | 専用の GCS バケット。版管理・保持期間なし、soft delete 7 日。ローカルは `storage/library`。未登録のファイルを 1 日後に整理する（[40](40-library.md)） |
 | 証憑 | GCS のバージョニング ON、削除保護（保持ポリシーは「ロックしない」で 7 年）。アプリからの削除は論理削除のみ。登録前の写真は仮置きにあり、取り消すと消える（[13 §4.2](13-documents.md)） |
 | 改ざん検知 | 証憑は SHA-256、仕訳は監査ログ（追記のみ）。日次エクスポートの差分を非公開 git に積む |
 | 秘密 | Secret Manager。Stripe は読み取り専用の制限付きキー（Balance transactions / Payouts / Charges / Invoices の read） |

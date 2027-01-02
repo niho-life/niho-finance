@@ -27,6 +27,8 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   attendance_correction_requested: "承認待ちの勤怠修正",
   attendance_correction_approved: "承認された勤怠修正",
   attendance_correction_returned: "差し戻された勤怠修正",
+  library_confirmation: "確認を求められた資料",
+  library_comment: "資料へのコメント",
   contract_deadline: "期限の近い契約",
   workflow_requested: "承認待ちの稟議・届出",
   workflow_approved: "承認された稟議・届出",
@@ -62,6 +64,8 @@ function notificationTarget(
   if (kind === "onboarding_requested" || kind === "onboarding_returned") return payroll.onboarding;
   if (kind === "customer_tasks_due") return notifications.customers.tasks;
   if (kind === "user_invited") return common.home;
+  if (kind === "library_comment" || kind === "library_confirmation")
+    return single ? notifications.library.detail : notifications.library.list;
   if (kind === "contract_deadline")
     return single ? notifications.contracts.detail : notifications.contracts.list;
   if (kind.startsWith("workflow_"))
@@ -84,18 +88,28 @@ export function notificationMessage(
   appUrl: string,
   paymentRequest = false,
   details: readonly string[] = [],
-  options: { onboardingDueDates?: readonly string[] } = {},
+  options: { onboardingDueDates?: readonly string[]; commentId?: string } = {},
 ) {
   const count = resources.length;
   const onboarding = kind === "onboarding_requested" || kind === "onboarding_returned";
-  const single = count === 1 ? resources[0] : null;
-  const target = notificationTarget(kind, single, paymentRequest);
+  const single =
+    count === 1 || (kind === "library_comment" && new Set(resources).size === 1)
+      ? resources[0]
+      : null;
+  const target =
+    kind === "library_comment" && single && count === 1 && options.commentId
+      ? notifications.library.comment
+      : notificationTarget(kind, single, paymentRequest);
   const { common } = notifications;
   const enabled =
     Object.values(common).some((path) => path === target) ||
     features.some((feature) => feature.notificationPaths?.includes(target));
   const url = new URL(
-    enabled ? target.replace("[id]", encodeURIComponent(single ?? "")) : common.home,
+    enabled
+      ? target
+          .replace("[id]", encodeURIComponent(single ?? ""))
+          .replace("[comment]", encodeURIComponent(options.commentId ?? ""))
+      : common.home,
     appUrl,
   );
   if (kind === "customer_tasks_due")
@@ -130,7 +144,10 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
     let outcome: keyof typeof counts = "skipped";
     const payroll = features.find((feature) => feature.payrollNotices)?.payrollNotices;
     const restricted =
-      delivery.kind.startsWith("workflow_") || delivery.kind === "contract_deadline";
+      delivery.kind.startsWith("workflow_") ||
+      delivery.kind === "contract_deadline" ||
+      delivery.kind === "library_confirmation" ||
+      delivery.kind === "library_comment";
     const notices = restricted
       ? await features
           .find((f) => f.noticeKind?.(delivery.kind))
@@ -175,7 +192,7 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
                 return `${year}年${Number(month)}月${Number(day)}日`;
               }),
             }
-          : undefined,
+          : { commentId: notices?.[0]?.commentId },
       );
       const result = await sendMail({ ...message, to: [recipient.email], trackDelivery: true });
       outcome = result.ok

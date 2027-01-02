@@ -121,6 +121,7 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/me/expenses/[id]": `/me/expenses/${expense}`,
     "/me/issue-requests/[id]": `/me/issue-requests/${issueRequest}`,
     "/me/payment-requests/[id]": `/me/payment-requests/${request}`,
+    "/library/[id]": "/library/" + data.library,
     "/contracts/[id]": "/contracts/" + data.agreement,
     "/me/requests/[id]": "/me/requests/" + data.workflow,
     "/me/requests/new": "/me/requests/new?form=" + data.form,
@@ -151,6 +152,7 @@ function viewerMayRead(pattern: string) {
 }
 
 function shouldRefuse(role: Role, pattern: string) {
+  if (pattern.startsWith("/library")) return false;
   if (pattern.startsWith("/contracts") && role === "employee") return pattern === "/contracts/new";
   if (pattern.startsWith("/settings/request-forms")) return role !== "owner";
   if (pattern.startsWith("/customers/hours")) return role === "viewer" || role === "employee";
@@ -284,6 +286,10 @@ async function verifyRole(
       if (pattern === "/sign-in" && status === 404) return;
       // 会社専用の部分を置いていない配備では、その画面を出さない。
       if (["/own/[...path]", "/settings/own"].includes(pattern) && status === 404) return;
+      if (role === "viewer" && pattern === "/library/[id]") {
+        if (status !== 404) throw new Error("閲覧の役割に全員向けの資料が表示されました");
+        return;
+      }
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
         throw new Error(`描画エラー (HTTP ${status})`);
       }
@@ -373,12 +379,12 @@ async function verifyRole(
   if (!featuresOff) {
     for (const { href, row } of entrances) {
       if (
-        row === featureEntrances.contracts &&
+        (row === featureEntrances.contracts || row === featureEntrances.library) &&
         href === row.personal &&
         role === "owner" &&
         !seen.has(href)
       )
-        failures.push("契約書の入口が見つかりません");
+        failures.push(href + " の入口が見つかりません");
       if (row === featureEntrances.workflow && href === row.personal) continue;
       if (row.menus?.includes(href) || row === featureEntrances.books) continue;
       // 代理申請は管理者、本人の申請・勤怠・休暇は従業員で確認する。

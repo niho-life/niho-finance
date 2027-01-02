@@ -1,5 +1,9 @@
 # CI と main の保護
 
+## 検査の実行時間
+
+`check` は各構成の書き出し検証も実行する。複数の PR が同時に動くと検証の終盤で 20 分を超えることがあるため、上限を 45 分とする。
+
 ## main の保護
 
 [main 用のルールセット](../../.github/main-ci-ruleset.json)で、次を守る。名前は `niho-finance main CI`。

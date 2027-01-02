@@ -100,6 +100,9 @@ export interface Feature {
     prefix: string;
     DealList: (props: { query: Record<string, string | undefined> }) => Promise<ReactNode>;
   };
+  libraryStorageReady?: () => boolean;
+  CustomerLibrary?: ComponentType<{ target: { customerId: string } | { dealId: string } }>;
+  PartnerContracts?: ComponentType<{ partnerId: string }>;
   routes?: readonly string[];
   actionCategories?: readonly ActionFilter[];
   companyBookSettings?: (
@@ -216,7 +219,7 @@ export interface Feature {
     kind: string,
     ids: readonly (string | null)[],
     deliveryId: string,
-  ) => Promise<{ id: string; detail: string }[]>;
+  ) => Promise<{ id: string; detail: string; commentId?: string }[]>;
   notify?: (db: PrismaClient, startedAt: Date) => Promise<void>;
   payrollNotices?: {
     activePayrollNoticeIds: (

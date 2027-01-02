@@ -19,7 +19,7 @@ load_deploy_env
 cd "$REPO_ROOT" || exit 1
 
 phase="${1:-all}"
-case "$phase" in resources|access|scheduler|staging|api|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|api|all]" ;; esac
+case "$phase" in resources|access|scheduler|staging|library|api|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|library|api|all]" ;; esac
 
 PROJECT_NUMBER="$(project_number)"
 CONNECTION="$(cloudsql_connection_name)"
@@ -190,6 +190,20 @@ scheduler() {
   ensure_scheduler_jobs
 }
 
+library() {
+  [[ -n "$LIBRARY_BUCKET" ]] || die "Set LIBRARY_BUCKET in $DEPLOY_ENV"
+  local name="$LIBRARY_BUCKET"
+  if ! gcp storage buckets describe "gs://$name" > /dev/null 2>&1; then
+    gcp storage buckets create "gs://$name" --location "$GCP_REGION" \
+      --uniform-bucket-level-access --public-access-prevention --soft-delete-duration 7d
+  fi
+  gcp storage buckets update "gs://$name" --no-versioning --clear-retention-period \
+    --soft-delete-duration 7d --update-labels "$COST_LABEL" > /dev/null
+  gcp storage buckets add-iam-policy-binding "gs://$name" \
+    --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/storage.objectUser > /dev/null
+  allow_uploads "$name" '"Content-Type", "x-goog-if-generation-match"'
+}
+
 staging() {
   [[ -n "$EVIDENCE_STAGING_BUCKET" ]] || die "EVIDENCE_STAGING_BUCKET is not set in $DEPLOY_ENV"
   log "staging bucket: permissions and CORS"
@@ -198,14 +212,17 @@ staging() {
   log "staging: done. Next: scripts/deploy.sh"
 }
 
-# The account of the API service: the database and its secret, nothing else.
+# The account of the API service: the database, its secret and the files it takes and gives.
 api() {
   [[ -n "$API_SERVICE" ]] || die "API_SERVICE is not set in $DEPLOY_ENV"
   log "API: service account of $API_SERVICE"
   ensure_service_account "$API_SA_EMAIL" "NIHO Office API (Cloud Run)"
-  for role in roles/storage.objectCreator roles/storage.objectViewer; do
-    gcp storage buckets add-iam-policy-binding "gs://$DOCUMENTS_BUCKET" \
-      --member "serviceAccount:$API_SA_EMAIL" --role "$role" > /dev/null
+  local bucket role
+  for bucket in "$DOCUMENTS_BUCKET" ${LIBRARY_BUCKET:+"$LIBRARY_BUCKET"}; do
+    for role in roles/storage.objectCreator roles/storage.objectViewer; do
+      gcp storage buckets add-iam-policy-binding "gs://$bucket" \
+        --member "serviceAccount:$API_SA_EMAIL" --role "$role" > /dev/null
+    done
   done
   gcp projects add-iam-policy-binding "$GCP_PROJECT" --condition=None \
     --member "serviceAccount:$API_SA_EMAIL" --role roles/cloudsql.client > /dev/null
@@ -288,6 +305,7 @@ case "$phase" in
   access) access ;;
   scheduler) scheduler ;;
   staging) staging ;;
+  library) library ;;
   api) api ;;
   all) resources; access ;;
 esac

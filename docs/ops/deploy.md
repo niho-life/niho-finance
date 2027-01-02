@@ -14,6 +14,7 @@ NIHO Office を GCP に配備し、毎月使える状態に保つ手順です。
 | Cloud Run ジョブ | `niho-finance-migrate` | `prisma migrate deploy` と権限の付与（`scripts/db/grants.sql`）。配備のたびに新しいイメージで 1 回実行する |
 | Cloud SQL | 既存インスタンス（PostgreSQL 15）に データベース `niho_finance` | 専用ロール 2 つ: `niho_finance_migrate`（テーブルの所有者。migration だけが使う）と `niho_finance_app`（アプリ。`audit_log` と `journal_line` の UPDATE / DELETE / TRUNCATE を持たない） |
 | GCS | 証憑バケット | オブジェクトのバージョニング ON、保持ポリシー 7 年（ロックしない）、公開アクセス禁止、均一なバケットレベルのアクセス。アプリのサービスアカウントは作成と閲覧だけ（削除・上書き不可）。CORS は画面の origin（`run.app` と `APP_URL`）からの `PUT`（ブラウザが署名付き URL へ直接送る。13 §6） |
+| GCS | 資料 | 専用バケット。公開アクセス禁止、版管理・保持期間なし、soft delete 7 日。実行用サービスアカウントに `roles/storage.objectUser` を付与し、署名付き PUT の CORS を設定する |
 | GCS | 仮置きバケット | 登録前の写真だけ（[13 §4.2](../design/13-documents.md)）。保持ポリシー・バージョニング・ソフトデリートなし、公開アクセス禁止。アプリのサービスアカウントは作成・閲覧・削除。CORS は証憑バケットと同じ origin からの `PUT`（ヘッダー `x-goog-if-generation-match` を足す） |
 | GCS | バックアップバケット | 日次エクスポート。保持ポリシー 10 年（ロックしない）、公開アクセス禁止 |
 | Secret Manager | `niho-finance-database-url`、`niho-finance-migrate-database-url`、`niho-finance-mail-password` | 鍵の発行と更新は [secrets.md](secrets.md) |
@@ -73,6 +74,7 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 | `NIHO_FINANCE_SMTP_PASSWORD` | Secret | Secret | アプリパスワード |
 | `NIHO_FINANCE_BACKUP_BUCKET` | ○ | ○ | 日次エクスポートと受け渡しパッケージ（`packages/`）の書き先（ローカルは `NIHO_FINANCE_BACKUP_DIR`）。画面は受け渡しパッケージの署名付き URL を作るのに読む |
 | `NIHO_FINANCE_DOCUMENTS_BUCKET` | ○ | ○ | 証憑（S6 #7 が使う） |
+| `NIHO_FINANCE_LIBRARY_BUCKET` | ○ | ○ | 資料の保管先（`deploy.env` の `LIBRARY_BUCKET`）。空の場合は資料を有効にできない |
 | `NIHO_FINANCE_EVIDENCE_STAGING_BUCKET` | ○ | ○ | 登録前の写真の仮置き（`deploy.env` の `EVIDENCE_STAGING_BUCKET`）。空なら仮置きを使わない |
 | `NIHO_FINANCE_APP_URL` | ○ | ○ | メールに載せる画面の URL |
 | `NIHO_FINANCE_TIMESTAMP_ADDRESS` / `_FROM` / `_MONTHLY_LIMIT` | ○ | ○ | タイムスタンプの送信先、対象にする写真の開始日、月の件数の上限（既定 5）。最初の 2 つがそろうとオン（13 §4.3。[設定の手順](documents-operations.md)） |
@@ -102,6 +104,10 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 7. IAP: IAP のサービスエージェントに `run.invoker`、画面サービスで IAP を有効化、許可するアカウントに `roles/iap.httpsResourceAccessor`
 8. Cloud Scheduler の定期ジョブ（ジョブ用サービスの URL が決まってから）
 9. 監視: 通知チャネル（メール）とアラート 2 つ
+
+### 資料の保管先
+
+`deploy.env` に専用の `LIBRARY_BUCKET` を設定し、`scripts/gcp-bootstrap.sh library` を実行する。`scripts/deploy.sh` で画面・ジョブ・API に設定を渡し、使う機能で資料を有効にする。API から資料を使う会社は、続けて `scripts/gcp-bootstrap.sh api` を実行し、API のサービスアカウントにこの保管先の作成と読み取りを許可する。定期処理が 1 日を過ぎた未登録の送信と削除待ちのファイルを整理する。自社運用では `storage/library` を証憑と同じ外部控えに含める。
 
 ### 3.1 仮置きバケットを後から足す
 
@@ -278,7 +284,7 @@ Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケ
 自社の基幹システムなどから `/api/v1` を呼ぶ会社や、カレンダー連携を使う会社が作ります（設計は [27 §5](../design/27-platform.md)、呼び方は [docs/api](../api/README.md)）。`API_SERVICE` を書かなければ、サービスは増えず、配備の動きも変わりません。
 
 1. `scripts/deploy.env` に `API_SERVICE`（例 `niho-finance-api`）と `API_SA`（専用のサービスアカウントの名前）を書く。
-2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアント、DB の接続の Secret の読み取り、証憑バケットの作成と読み取り（roles/storage.objectCreator・roles/storage.objectViewer。削除・上書き・仮置きの権限なし））を作る。
+2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアント、DB の接続の Secret の読み取り、証憑バケットと、あれば資料のバケットの作成と読み取り（roles/storage.objectCreator・roles/storage.objectViewer。削除・上書き・仮置きの権限なし））を作る。
 3. `scripts/deploy.sh` で配備する。終わりに API の URL が出る。
 4. 画面の 設定 › 使う機能 で「外部連携」を入にし、設定 › 外部連携 で連携先とキーを作る。
 5. `scripts/check-network.sh` で、専用のサービスアカウントで動き、渡した Secret が DB の接続だけであることを確かめる。

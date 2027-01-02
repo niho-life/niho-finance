@@ -25,7 +25,10 @@ export interface DocumentStorage {
   /** Stores a file from the server (imported CSV, generated PDF). Throws `StoredFileExistsError`. */
   write(key: string, bytes: Uint8Array, mime: string): Promise<void>;
   /** The file for the browser: a redirect to a signed URL (GCS) or the bytes (local, 仮置き). */
-  fileResponse(key: string, options: { mime: string; filename: string }): Promise<Response>;
+  fileResponse(
+    key: string,
+    options: { mime: string; filename: string; inline?: boolean },
+  ): Promise<Response>;
 }
 
 /** 仮置き (13 §4.2): photos not used yet. The only storage a file can be removed from. */
