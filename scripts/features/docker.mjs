@@ -496,6 +496,8 @@ function certificate(host, name) {
 }
 
 function startStorage() {
+  // The offsite profile is still disabled on the first installation.
+  compose("create", "--no-build", "offsite-setup");
   mkdirSync(bucket + "/backups", { recursive: true });
   certificate("store.example.test", "store");
   command([
@@ -504,7 +506,7 @@ function startStorage() {
     "--name",
     storage,
     "--network",
-    project + "_default",
+    project + "_outside",
     "--network-alias",
     "store.example.test",
     "--user",
@@ -614,7 +616,7 @@ async function fetchOffsite(snapshot) {
   assert.ok(!existsSync("offsite-key.txt"));
   await waitOffsite((state) => state.keyConfirmed && !state.keyOnServer);
   recovered("create", "--no-build", "offsite-fetch");
-  command(["network", "connect", "--alias", "store.example.test", recovery + "_default", storage]);
+  command(["network", "connect", "--alias", "store.example.test", recovery + "_outside", storage]);
   const output = recovered(
     "run",
     "--rm",
@@ -720,7 +722,7 @@ async function checkAccess() {
     "--name",
     server,
     "--network",
-    recovery + "_default",
+    recovery + "_front",
     "--network-alias",
     host,
     "-v",
@@ -791,6 +793,75 @@ async function checkAccess() {
 }
 
 const release = () => compose("exec", "-T", "app", "readlink", "/releases/current");
+
+function checkIsolation() {
+  for (const service of ["db", "backup"]) {
+    compose(
+      "exec",
+      "-T",
+      service,
+      "bash",
+      "-ec",
+      `
+      pg_isready -h db
+      if timeout 3 bash -c 'exec 3<>/dev/tcp/1.1.1.1/443'; then exit 1; fi
+      `,
+    );
+  }
+  // Check the address as well as the name, so a missing DNS entry alone cannot pass.
+  const db = command([
+    "inspect",
+    "--format",
+    "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+    compose("ps", "-q", "db"),
+  ]);
+  assert.match(db, /^\d+\.\d+\.\d+\.\d+$/);
+  compose(
+    "exec",
+    "-T",
+    "proxy",
+    "sh",
+    "-ec",
+    `
+    command -v nc
+    for host in db ${db}; do
+      if nc -w 2 "$host" 5432 </dev/null; then exit 1; fi
+    done
+    `,
+  );
+  for (const service of ["app", "api"]) {
+    compose(
+      "exec",
+      "-T",
+      service,
+      "node",
+      "-e",
+      `
+      const fs = require("node:fs");
+      const assert = require("node:assert/strict");
+      fs.accessSync("/storage", fs.constants.W_OK);
+      if (process.env.SERVICE !== "api") {
+        for (const dir of [".next/cache", "cache"]) {
+          const path = "/releases/current/apps/web/" + dir;
+          assert.ok(fs.realpathSync(path).startsWith("/tmp/"));
+          fs.accessSync(path, fs.constants.W_OK);
+        }
+      }
+      for (const file of ["/releases/.probe", "/.probe"]) {
+        assert.throws(() => fs.writeFileSync(file, "", { flag: "wx" }), { code: "EROFS" });
+      }
+      `,
+    );
+  }
+}
+
+function checkAppLogs(run = compose) {
+  assert.doesNotMatch(
+    run("logs", "--no-color", "app"),
+    /EROFS|EACCES|EPERM|ENOSPC|read-only file system|failed to (?:write|update).*cache/i,
+  );
+}
+
 async function rejectMissingSettings(id) {
   await startLoaded(id, { service: "prepare", reason: /先に setup を動かす/ });
   assert.equal(compose("ps", "-q"), "");
@@ -935,14 +1006,7 @@ async function verify() {
   mkdirSync(".fixture", { mode: 0o700 });
   const migrations = "packages/db/prisma/migrations";
   await startLoaded(first);
-  compose(
-    "exec",
-    "-T",
-    "app",
-    "node",
-    "-e",
-    'for (const dir of ["/storage", "/releases"]) require("node:fs").accessSync(dir, require("node:fs").constants.W_OK);',
-  );
+  checkIsolation();
   sample();
   assert.equal((await http("/api/jobs/tick", {}, "")).status, 404);
   compose(
@@ -1048,10 +1112,12 @@ async function verify() {
   assert.equal(release(), current);
   assert.match(compose("logs", "--no-log-prefix", "migrate"), /移行失敗 控え .*\.dump 理由/);
   assert.match(await page("/attendance", await login(owner)), /架空 花子/);
+  checkAppLogs();
   sample();
   report(loadedSamples);
   await checkRecovery(snapshot, key);
   await checkAccess();
+  checkAppLogs(recovered);
 }
 
 try {

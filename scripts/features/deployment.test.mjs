@@ -269,29 +269,168 @@ test("setup check は公開先・偽の見出し・直接の接続・公開の�
     assert.equal(await check({ ...env(), ...change }, options), 1);
 });
 
+const postgres = "PGHOST PGUSER PGDATABASE PGPASSWORD";
+const unusedData = "/var/lib/postgresql/data:ro,size=1m";
+const runtimeVolumes = "releases:/releases:ro documents:/storage ./certs:/certs:ro";
+const words = (value) => value.trim().split(/\s+/).filter(Boolean).sort();
+
+test("compose limits each service to its declared networks, environment, mounts and capabilities", () => {
+  const config = load(read("compose.yaml"));
+  assert.equal(config["x-app-env"], undefined);
+  assert.deepEqual(config.networks, { front: {}, db: { internal: true }, outside: {} });
+  const limits = {
+    // Network, environment names, mounts (including :ro), tmpfs, added capability.
+    setup: ["front", "", ".:/project", "", ""],
+    prepare: [
+      "none",
+      "FINANCE_UID FINANCE_GID MODE LOGIN APP_ENV REQUIRED OWNER ACCESS BIND_ADDRESS CADDY_SITE DOMAIN OIDC HANDOFF",
+      "releases:/releases documents:/storage",
+      "",
+      "CHOWN",
+    ],
+    db: [
+      "db",
+      "POSTGRES_USER POSTGRES_DB POSTGRES_PASSWORD",
+      "postgres:/var/lib/postgresql/data",
+      "/var/run/postgresql:size=1m,mode=1777",
+      "",
+    ],
+    migrate: [
+      "db",
+      postgres +
+        " HOME NIHO_FINANCE_DATABASE_NAME DATABASE_URL NIHO_FINANCE_APP_DATABASE_URL OWN_DATABASE_URL",
+      "./backups:/backups ./apps/web:/source:ro releases:/releases documents:/storage",
+      "/tmp:size=64m,mode=1777 " + unusedData,
+      "",
+    ],
+    app: [
+      "front db",
+      `NODE_ENV NEXT_TELEMETRY_DISABLED CHECKPOINT_DISABLE NODE_EXTRA_CA_CERTS
+       NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS NIHO_FINANCE_DATABASE_NAME HOSTNAME PORT DATABASE_URL
+       NIHO_FINANCE_ENV NIHO_FINANCE_PERSONAL_DATA_KEYS NIHO_FINANCE_STORAGE NIHO_FINANCE_STORAGE_DIR
+       NIHO_FINANCE_UPLOAD_SECRET NODE_OPTIONS NIHO_FINANCE_SELF_HOSTED_TICK NIHO_FINANCE_JOB_TOKEN
+       NIHO_FINANCE_BACKUP_DIR NIHO_FINANCE_BACKUP_STATUS_DIR OWN_DATABASE_URL
+       NIHO_FINANCE_APP_URL NIHO_FINANCE_FIRST_OWNER NIHO_FINANCE_ACCESS_TEAM NIHO_FINANCE_ACCESS_AUDIENCE
+       NIHO_FINANCE_OIDC_ISSUER NIHO_FINANCE_OIDC_CLIENT_ID NIHO_FINANCE_OIDC_CLIENT_SECRET
+       NIHO_FINANCE_OIDC_EMAIL_CLAIM NIHO_FINANCE_OIDC_NAME
+       NIHO_FINANCE_HANDOFF_SECRET NIHO_FINANCE_HANDOFF_SYSTEM_URL`,
+      runtimeVolumes,
+      "/tmp:size=64m,mode=1777",
+      "",
+    ],
+    api: [
+      "front db",
+      `NODE_ENV NODE_EXTRA_CA_CERTS NIHO_FINANCE_DATABASE_NAME DATABASE_URL NIHO_FINANCE_ENV
+       NIHO_FINANCE_STORAGE NIHO_FINANCE_STORAGE_DIR SERVICE NIHO_FINANCE_ACCESS_TEAM
+       NIHO_FINANCE_ACCESS_API_AUDIENCE NODE_OPTIONS`,
+      runtimeVolumes,
+      "",
+      "",
+    ],
+    backup: [
+      "db",
+      postgres,
+      "./backups:/backups documents:/storage releases:/releases:ro",
+      "/tmp:size=1m,mode=1777 " + unusedData,
+      "",
+    ],
+    offsite: [
+      "outside",
+      "NODE_OPTIONS NODE_EXTRA_CA_CERTS",
+      "./backups:/backups:ro documents:/storage .:/project:ro releases:/releases:ro ./certs:/certs:ro",
+      "/tmp:size=1m,mode=1777",
+      "",
+    ],
+    "offsite-fetch": [
+      "outside",
+      "NODE_EXTRA_CA_CERTS",
+      ".:/project ./backups:/backups ./certs:/certs:ro",
+      unusedData,
+      "",
+    ],
+    "offsite-setup": [
+      "outside",
+      "NODE_EXTRA_CA_CERTS",
+      ".:/project documents:/storage ./certs:/certs:ro",
+      unusedData,
+      "",
+    ],
+    restore: [
+      "db",
+      postgres,
+      "./backups:/backups documents:/storage ./backup.sh:/backup.sh:ro",
+      unusedData,
+      "",
+    ],
+    cloudflared: ["front", "TUNNEL_TOKEN", "", "", ""],
+    proxy: [
+      "front",
+      "SITE DOMAIN COMPOSE_PROFILES XDG_DATA_HOME XDG_CONFIG_HOME",
+      "./Caddyfile:/etc/caddy/Caddyfile:ro ./.caddy:/state",
+      "/data:ro,size=1m /config:ro,size=1m",
+      "NET_BIND_SERVICE",
+    ],
+  };
+  const { services } = config;
+  assert.deepEqual(Object.keys(services).sort(), Object.keys(limits).sort());
+  for (const [name, service] of Object.entries(services)) {
+    const [networks, environment, volumes, tmpfs, capabilities] = limits[name];
+    assert.deepEqual(service.networks ?? [service.network_mode], networks.split(" "), name);
+    assert.deepEqual(Object.keys(service.environment ?? {}).sort(), words(environment), name);
+    assert.deepEqual([...(service.volumes ?? [])].sort(), words(volumes), name);
+    assert.deepEqual([...(service.tmpfs ?? [])].sort(), words(tmpfs), name);
+    assert.deepEqual(service.cap_add ?? [], words(capabilities), name);
+    assert.deepEqual(service.cap_drop, ["ALL"], name);
+    assert.deepEqual(service.security_opt, ["no-new-privileges:true"], name);
+    assert.equal(service.read_only, true, name);
+    assert.equal(service.privileged ?? false, false, name);
+    assert.equal(service.env_file, undefined, name);
+    assert.equal(service.devices, undefined, name);
+    assert.equal(service.volumes_from, undefined, name);
+    assert.equal(service.secrets, undefined, name);
+  }
+  assert.equal(services.app.pids_limit, 256);
+  assert.equal(services.api.pids_limit, 128);
+});
+
+test("only the intended services receive each secret via Compose environment values", () => {
+  const { services } = load(read("compose.yaml"));
+  const recipients = {
+    DB_PASSWORD: ["backup", "db", "migrate", "restore"],
+    APP_PASSWORD: ["api", "app", "migrate"],
+    OWN_PASSWORD: ["app", "migrate"],
+    NIHO_FINANCE_PERSONAL_DATA_KEYS: ["app"],
+    NIHO_FINANCE_JOB_TOKEN: ["app"],
+    NIHO_FINANCE_UPLOAD_SECRET: ["app"],
+    NIHO_FINANCE_OIDC_CLIENT_SECRET: ["app"],
+    NIHO_FINANCE_HANDOFF_SECRET: ["app"],
+    TUNNEL_TOKEN: ["cloudflared"],
+  };
+  const actual = {};
+  for (const [name, service] of Object.entries(services)) {
+    for (const [key, value] of Object.entries(service.environment ?? {})) {
+      const inputs = [...value.matchAll(/\$\{(\w+)([^}]*)\}|\$(\w+)/g)];
+      if (/PASSWORD|KEY|TOKEN|SECRET/.test(key)) assert.equal(inputs.length, 1, key);
+      for (const [, braced, expansion, bare] of inputs) {
+        const variable = braced ?? bare;
+        if (!/PASSWORD|KEY|TOKEN|SECRET/.test(variable)) continue;
+        // prepare receives a presence bit, never the value. Offsite reads /project/.env.
+        if (name === "prepare" && expansion === ":+1") continue;
+        actual[variable] ??= [];
+        if (!actual[variable].includes(name)) actual[variable].push(name);
+      }
+    }
+  }
+  for (const names of Object.values(actual)) names.sort();
+  assert.deepEqual(actual, recipients);
+});
+
 test("compose publishes only Caddy and waits for successful migration", () => {
   const { services } = load(read("compose.yaml"));
-  assert.deepEqual(Object.keys(services).sort(), [
-    "api",
-    "app",
-    "backup",
-    "cloudflared",
-    "db",
-    "migrate",
-    "offsite",
-    "offsite-fetch",
-    "offsite-setup",
-    "prepare",
-    "proxy",
-    "restore",
-    "setup",
-  ]);
   for (const [name, service] of Object.entries(services)) {
     assert.equal(Boolean(service.ports), name === "proxy");
     if (name === "prepare") {
       assert.equal(service.network_mode, "none");
-      assert.deepEqual(service.cap_add, ["CHOWN"]);
-      assert.deepEqual(service.volumes, ["releases:/releases", "documents:/storage"]);
       assert.equal(service.restart, "no");
       continue;
     }
@@ -327,10 +466,7 @@ test("compose publishes only Caddy and waits for successful migration", () => {
     "127.0.0.1:2000",
     "ready",
   ]);
-  assert.equal(cloudflared.read_only, true);
   assert.equal(cloudflared.mem_limit, "128m");
-  assert.deepEqual(cloudflared.cap_drop, ["ALL"]);
-  assert.deepEqual(cloudflared.security_opt, ["no-new-privileges:true"]);
   assert.deepEqual(cloudflared.environment, { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" });
   assert.match(prepare.environment.ACCESS, /\$\{TUNNEL_TOKEN:\+1\}/);
   for (const [name, service] of Object.entries(services)) {
