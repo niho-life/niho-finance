@@ -10,6 +10,7 @@ import {
   createTaxRateRule,
   getJournalEntryDetail,
   listJournalEntries,
+  loadReportSource,
   loadEntryFormOptions,
   loadEntryHistory,
   loadStoredEntry,
@@ -1548,5 +1549,207 @@ describe.skipIf(!hasTestDatabase)("journal list (仕訳帳)", () => {
     const beyond = await listJournalEntries(prisma, all, 99, { pageSize: 3 });
     expect(beyond.page).toBe(2);
     expect(beyond.rows.map((row) => row.id)).toEqual(second.rows.map((row) => row.id));
+  });
+  it("uses inclusive debit totals for page boundaries and all-page sums", async () => {
+    const all = await listJournalEntries(prisma, range);
+    for (const [minimum, maximum] of [
+      [1100n, 5500n],
+      [5500n, undefined],
+      [undefined, 5500n],
+      [5501n, 5500n],
+    ] as const) {
+      const expected = all.rows.filter(
+        (row) =>
+          (minimum === undefined || row.amount >= minimum) &&
+          (maximum === undefined || row.amount <= maximum),
+      );
+      const rows = [];
+      for (let page = 1; page <= Math.max(1, expected.length); page++) {
+        const result = await listJournalEntries(prisma, { ...range, minimum, maximum }, page, {
+          pageSize: 1,
+          includeTotals: true,
+        });
+        expect(result.total).toBe(expected.length);
+        expect(result.pageCount).toBe(Math.max(1, expected.length));
+        if (expected.length) {
+          const expense = expected.reduce((sum, row) => sum + row.amount, 0n);
+          expect(result.totals).toEqual({ revenue: 0n, expense, difference: -expense });
+        }
+        rows.push(...result.rows);
+      }
+      expect(rows).toEqual(expected);
+    }
+  });
+
+  it("sums only the relevant lines, including one segment of a split entry", async () => {
+    const sale = await postSimpleEntry(
+      prisma,
+      {
+        type: "income",
+        entryDate: "2044-07-01",
+        description: "売上",
+        counterpart: `account:${refs.account("1200")}`,
+        accountId: refs.account("4040"),
+        amount: "200000",
+        taxCategoryCode: "sales_10",
+        segmentId: refs.segment("contract"),
+        partnerId,
+        memoTagIds: [],
+      },
+      { actor },
+    );
+    await postJournalEntry(
+      prisma,
+      {
+        entryDate: "2045-03-31",
+        kind: "closing",
+        sourceKind: "year_end",
+        description: "決算振替",
+        lines: [
+          {
+            side: "debit",
+            accountId: refs.account("4040"),
+            segmentId: refs.segment("contract"),
+            amount: 200000n,
+            taxCategoryCode: "na",
+            taxAmount: 0n,
+          },
+          {
+            side: "credit",
+            accountId: refs.account("3200"),
+            amount: 200000n,
+            taxCategoryCode: "na",
+            taxAmount: 0n,
+          },
+        ],
+      },
+      { actor },
+    );
+    const totals = async (filters: Parameters<typeof listJournalEntries>[1]) => {
+      const result = await listJournalEntries(prisma, { ...range, ...filters }, 1, {
+        includeTotals: true,
+        pageSize: 1,
+      });
+      return result.totals;
+    };
+    for (const amount of [{}, { minimum: 0n }]) {
+      expect(await totals(amount)).toEqual({
+        revenue: 200000n,
+        expense: 116600n,
+        difference: 83400n,
+      });
+      expect(await totals({ ...amount, account: refs.account("4040") })).toEqual({
+        debit: 0n,
+        credit: 200000n,
+        difference: 200000n,
+      });
+      expect(await totals({ ...amount, account: refs.account("1200") })).toEqual({
+        debit: 200000n,
+        credit: 0n,
+        difference: 200000n,
+      });
+      expect(await totals({ ...amount, segment: refs.segment("kamakura") })).toEqual({
+        revenue: 0n,
+        expense: 115000n,
+        difference: -115000n,
+      });
+      expect(await totals({ ...amount, tag: tagId })).toEqual({
+        revenue: 0n,
+        expense: 1100n,
+        difference: -1100n,
+      });
+      expect(await totals({ ...amount, partner: partnerId })).toEqual({
+        revenue: 200000n,
+        expense: 110000n,
+        difference: 90000n,
+      });
+    }
+    for (const status of ["voided", "all"] as const)
+      expect(await totals({ status })).toBeUndefined();
+    expect(sale.lines[1]?.amount).toBe(200000n);
+  });
+
+  it("matches the report evidence set and requires evidence only for eligible entries", async () => {
+    const asset = await spend("2044-08-01", { accountId: refs.account("1510"), amount: "150000" });
+    const expense = await spend("2044-08-02");
+    const posted = await spend("2044-08-03");
+    const payroll = await postJournalEntry(
+      prisma,
+      {
+        entryDate: "2044-08-04",
+        kind: "normal",
+        sourceKind: "payroll",
+        description: "給与",
+        lines: posted.lines.map((line) => ({ ...line })),
+      },
+      { actor },
+    );
+    const transfer = await postSimpleEntry(
+      prisma,
+      {
+        type: "transfer",
+        entryDate: "2044-08-05",
+        description: "振替",
+        fromWalletId: (await prisma.wallet.findFirstOrThrow({ where: { name: "架空銀行 普通" } }))
+          .id,
+        toWalletId: (await prisma.wallet.findFirstOrThrow({ where: { name: "現金" } })).id,
+        amount: "30000",
+        fee: "",
+      },
+      { actor },
+    );
+    const document = await prisma.document.create({
+      data: {
+        id: "evidence-44",
+        kind: "other",
+        storageKey: "evidence-44",
+        sha256: "a".repeat(64),
+        uploadedBy: actor,
+        mime: "application/pdf",
+        byteSize: 1,
+        source: "upload",
+      },
+    });
+    await prisma.documentLink.create({
+      data: { id: "link-44", documentId: document.id, journalEntryId: posted.id, createdBy: actor },
+    });
+    const source = await loadReportSource(prisma, { evidence: true });
+    const present = await listJournalEntries(prisma, { status: "all", evidence: "present" }, 1, {
+      pageSize: 1000,
+    });
+    expect(present.rows.map((row) => row.id).sort()).toEqual(
+      source.entries
+        .filter((entry) => entry.evidenceIds?.length)
+        .map((entry) => entry.id)
+        .sort(),
+    );
+    expect(present.rows.map((row) => row.id)).toContain(posted.id);
+    const missing = await listJournalEntries(prisma, {
+      ...range,
+      status: "all",
+      evidence: "missing",
+    });
+    const ids = missing.rows.map((row) => row.id);
+    expect(ids).toEqual(expect.arrayContaining([asset.id, expense.id]));
+    for (const id of [payroll.id, transfer.id, posted.id]) expect(ids).not.toContain(id);
+    expect(missing.rows.every((row) => row.kind === "normal" && row.status === "posted")).toBe(
+      true,
+    );
+    const detail = await getJournalEntryDetail(prisma, payroll.id, { payrollDetail: false });
+    const result = await listJournalEntries(
+      prisma,
+      {
+        from: "2044-08-04",
+        to: "2044-08-04",
+        minimum: detail!.debitTotal,
+        maximum: detail!.debitTotal,
+      },
+      1,
+      { payrollDetail: false, includeTotals: true },
+    );
+    expect(result.rows.map((row) => row.id)).toEqual([payroll.id]);
+    expect(result.totals).toMatchObject({
+      expense: detail!.lines.find((line) => line.accountKind === "expense")!.amount,
+    });
   });
 });
