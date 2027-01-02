@@ -1,3 +1,4 @@
+import { payAverage } from "../pay-average";
 import { features } from "./index";
 import { deadlineActions, loadDeadlines } from "./deadline-actions";
 import { payrollTransfers } from "../payroll-transfers";
@@ -94,6 +95,7 @@ async function openWork(db: Db) {
 }
 
 export const payroll: Feature = {
+  payAverage,
   transferSources: [payrollTransfers],
   keys: ["payroll"],
   setup: accountingSetup,

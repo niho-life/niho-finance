@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatAmountDisplay as yen, formatMonth } from "@/lib/format";
 import { CustomerSheet } from "../../fields";
-import { categoryAction, previewAction, rateAction } from "../actions";
+import { categoryAction, previewAction, rateAction, estimateAction } from "../actions";
 
 type Data = Awaited<ReturnType<typeof loadHoursSettings>>;
 type Category = Data["categories"][number];
@@ -60,7 +60,34 @@ function CategoryEditor({ row, position }: { row?: Category; position: number })
     </>
   );
 }
-function RateEditor({ row, closed }: { row?: Rate; closed: string | null }) {
+function RateEditor({
+  row,
+  closed,
+  canEstimate,
+}: {
+  row?: Rate;
+  closed: string | null;
+  canEstimate: boolean;
+}) {
+  const [amount, setAmount] = useState(row?.amount.toString() ?? "");
+  const [estimate, setEstimate] = useState<{
+    months: number;
+    people: number;
+    excluded: number;
+  } | null>(null);
+  function calculate() {
+    setError("");
+    setEstimate(null);
+    start(async () => {
+      const result = await estimateAction();
+      if (!result.ok) setError(result.error);
+      else if (!result.data) setError("勤務時間のある確定済みの給与がありません");
+      else {
+        setAmount(String(result.data.rate));
+        setEstimate(result.data);
+      }
+    });
+  }
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
@@ -86,7 +113,16 @@ function RateEditor({ row, closed }: { row?: Rate; closed: string | null }) {
   }
   return (
     <>
-      <Button className="min-h-11" disabled={pending} onClick={() => setOpen(!open)}>
+      <Button
+        className="min-h-11"
+        disabled={pending}
+        onClick={() => {
+          setEstimate(null);
+          setError("");
+          setAmount(row?.amount.toString() ?? "");
+          setOpen(!open);
+        }}
+      >
         {row ? "変更" : title}
       </Button>
       {row && (
@@ -121,15 +157,38 @@ function RateEditor({ row, closed }: { row?: Rate; closed: string | null }) {
             時間単価（円）
             <Input
               className="min-h-11"
+              value={amount}
+              onChange={(event) => {
+                setAmount(event.target.value);
+                setEstimate(null);
+              }}
               name="amount"
               inputMode="numeric"
               required
-              defaultValue={row?.amount.toString()}
             />
           </label>
+          {canEstimate && (
+            <Button onClick={calculate} disabled={pending}>
+              給与から計算
+            </Button>
+          )}
           <Button type="submit" className="min-h-11" disabled={pending}>
             差額を確認
           </Button>
+          {estimate && (
+            <div className="w-full text-sm" role="status">
+              <p>
+                直近 {estimate.months} か月・{estimate.people}{" "}
+                人の給与・賞与と会社負担を、勤務時間で割った平均です
+              </p>
+              {estimate.excluded > 0 && (
+                <p>勤務時間の記録が無い {estimate.excluded} 人は含みません</p>
+              )}
+              {estimate.people <= 2 && (
+                <p>この額から給与が推測できます。見られる人を確かめてください</p>
+              )}
+            </div>
+          )}
         </form>
       )}
       {error && !preview && <p role="alert">{error}</p>}
@@ -200,11 +259,13 @@ export function Settings({ data }: { data: Data }) {
           <span className="tabular-nums">{yen(r.amount)} 円</span>
           {data.closed && r.month <= data.closed.slice(0, 7)
             ? "確定済み"
-            : data.canSet && <RateEditor row={r} closed={data.closed} />}
+            : data.canSet && (
+                <RateEditor canEstimate={data.canEstimate} row={r} closed={data.closed} />
+              )}
         </div>
       ))}
       {!data.rates.length && <p>時間単価がありません</p>}
-      {data.canSet && <RateEditor closed={data.closed} />}
+      {data.canSet && <RateEditor canEstimate={data.canEstimate} closed={data.closed} />}
     </div>
   );
 }

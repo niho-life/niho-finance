@@ -9,7 +9,11 @@ const read = (file: string) => readFileSync(file, "utf8");
 export function registry(source: string, features: readonly string[]) {
   const imports = [...source.matchAll(/^import \{ (\w+) \} from "\.\/(.+)";$/gm)];
   const retained = imports.filter((match) => features.includes(match[2]!));
-  const names = retained.map((match) => match[1]);
+  // The order is the order on the screen (the tabs of 顧客・案件).
+  const order = source.match(/export const features[^=]*= \[([^\]]*)\]/)![1]!.split(/[\s,]+/);
+  const names = retained
+    .map((match) => match[1]!)
+    .sort((a, b) => order.indexOf(a) - order.indexOf(b));
   return source
     .replace(/^import \{ \w+ \} from "\.\/.+";\n/gm, "")
     .replace(/(export const features[^=]*= )\[[^\]]*\]/, "$1[" + names.join(", ") + "]")

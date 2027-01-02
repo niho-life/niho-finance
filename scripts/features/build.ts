@@ -34,7 +34,7 @@ function deployment(features: readonly string[], image: string) {
   const template = join(import.meta.dirname, "template");
   const read = (file: string) => readFileSync(join(template, file), "utf8");
   const start = features
-    .filter((name) => name !== "journal-export")
+    .filter((name) => !["journal-export", "hours", "deal-profit"].includes(name))
     .map((name) => read("start/" + name + ".md").trim())
     .join("\n\n");
   const files = new Map(

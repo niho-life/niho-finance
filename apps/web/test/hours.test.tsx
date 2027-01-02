@@ -75,6 +75,7 @@ it("全員の工数に表とカードを出す", () => {
   const data: HoursMonth = {
     month: "2026-01",
     today: "2026-01-10",
+    attendance: true,
     closed: null,
     people: [],
     unregistered: [{ id: "a", name: "架空", worked: 60, missing: [date] }],

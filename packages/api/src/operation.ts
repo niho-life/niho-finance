@@ -21,7 +21,7 @@ interface Declaration<Input extends z.ZodObject, Output extends z.ZodType> {
   path: string;
 
   /** The least role that may call it as a user (27 §3.2), or `payroll`. */
-  access: UserRole | "payroll";
+  access: UserRole | "payroll" | "dealProfit";
   /** Refused while the company has this feature off. */
   feature: CompanyFeatureKey | null;
   /** A `z.strictObject`, at every depth: a misspelled key must not be dropped silently. */

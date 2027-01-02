@@ -1,5 +1,6 @@
 "use server";
 import {
+  estimateHourRate,
   saveWorkCategory,
   closingWarnings,
   runInTransaction,
@@ -66,6 +67,13 @@ export async function closeAction(input: {
   const denied = await authorizeAction("hours");
   if (denied) return denied;
   return write((db, options) => setHoursClosedThrough(db, input, options));
+}
+export async function estimateAction() {
+  const denied = await authorizeAction("hourRate");
+  if (denied) return denied;
+  return attempt(async () =>
+    estimateHourRate(await db(), { actor: (await selfServiceIdentity()).email }),
+  );
 }
 export async function previewAction(input: unknown) {
   const denied = await authorizeAction("hourRate");

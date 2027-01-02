@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { DealProfitList } from "@niho-finance/db";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button, buttonClass, ButtonLink } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { Pagination } from "@/components/ui/pagination";
 import { Table, TableRow, TableHead } from "@/components/ui/table";
@@ -29,10 +29,12 @@ function totals(rows: Row[]) {
 }
 export function ProfitList({
   context,
+  canAttach = true,
   result,
   filter,
   page,
 }: {
+  canAttach?: boolean;
   context: Context;
   result: DealProfitList;
   filter: Record<"status" | "assigneeId" | "q" | "from" | "to", string>;
@@ -125,7 +127,16 @@ export function ProfitList({
       <CustomerHeader
         current="profit"
         context={context}
-        actions={<ButtonLink href="/customers/profit/unassigned">案件なしの記録</ButtonLink>}
+        actions={
+          <>
+            {canAttach && (
+              <ButtonLink href="/customers/profit/unassigned">案件なしの記録</ButtonLink>
+            )}
+            <a className={buttonClass()} href={customerUrl("/customers/profit/export", filter)}>
+              CSV を書き出す
+            </a>
+          </>
+        }
       />
       <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
         <FormField label="状況" htmlFor="status">

@@ -310,6 +310,20 @@ async function verifyRole(
 
   try {
     await waitUntilReady(child, origin);
+    if (role === "owner" && !featuresOff) {
+      const deal = routes.find(([pattern]) => pattern === "/customers/deals/[id]")?.[1];
+      if (deal)
+        for (const url of [
+          "/customers/profit/export",
+          deal + "/export",
+          "/customers/hours/export?month=2026-01",
+        ]) {
+          const response = await fetch(new URL(url, origin));
+          if (!response.ok || !response.headers.get("content-type")?.startsWith("text/csv"))
+            failures.push(url + " のCSVを書き出せません");
+          await response.body?.cancel();
+        }
+    }
     for (let i = 0; i < routes.length; i += 4) {
       await Promise.all(routes.slice(i, i + 4).map(checkRoute));
     }

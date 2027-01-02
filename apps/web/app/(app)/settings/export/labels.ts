@@ -1,5 +1,7 @@
+import { DEAL_EXPORT_LABELS } from "@niho-finance/db";
 /** Owner-facing names of the exports in 「最近の書き出し」 (no internal identifiers on screen). */
 export const EXPORT_KIND_LABELS: Readonly<Record<string, string>> = {
+  ...DEAL_EXPORT_LABELS,
   "trial-balance": "試算表",
   monthly: "月次推移",
   segments: "セグメント損益",

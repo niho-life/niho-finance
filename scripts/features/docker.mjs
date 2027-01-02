@@ -22,6 +22,7 @@ const { start, title } =
     expenses: { start: "/expenses", title: "経費・支払" },
     invoicing: { start: "/sales", title: "売上・請求" },
     payroll: { start: "/payroll", title: "給与" },
+    customers: { start: "/customers/list", title: "顧客" },
   }[feature] ?? {};
 assert.ok(start, "Unknown feature");
 const project = feature + process.pid;
@@ -724,14 +725,24 @@ async function verify() {
     await rebuild();
     await ready();
     sample();
-    const invoiceId = fixture(`
-      await db.registerFirstOwner(book, options.actor, options);
-      const company = await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
+    const books = `
       const today = db.todayInJapan();
       await db.createFirstFiscalYear(book, { ...db.proposeExternalFiscalYear(company, today), consumptionTax: "exempt", accountingMethod: "tax_inclusive" }, options);
       await book.$transaction(tx => db.ensureFiscalYears(tx, today));
       await db.bootstrapStandardData(book, options);
       await db.skipSetupStep(book, "wallets", options);
+    `;
+    // 受注・粗利と工数は、設定を変えなくても使える。
+    const customers = `
+      const customer = await db.createCustomer(book, { name: "架空商店", kind: "company" }, options);
+      const deal = await db.createDeal(book, customer.id, { title: "架空の制作" }, options);
+      await db.saveDealOrder(book, deal.id, { title: "受注", orderedOn: db.todayInJapan(), amount: "12345" }, options);
+      console.log(deal.id);
+    `;
+    const id = fixture(`
+      await db.registerFirstOwner(book, options.actor, options);
+      const company = await db.createCompany(book, { name: "架空株式会社", foundedOn: "2020-01-01", fiscalYearEndMonth: 12 }, options);
+      ${feature === "customers" ? customers : books}
       ${
         feature === "invoicing"
           ? `
@@ -751,10 +762,14 @@ async function verify() {
     if (feature === "expenses") {
       await checkEvidence(cookie);
     } else if (feature === "invoicing") {
-      const result = await http(`/invoices/${invoiceId}/pdf`, { cookie });
+      const result = await http(`/invoices/${id}/pdf`, { cookie });
       assert.equal(result.status, 200, "invoice PDF");
       assert.match(result.headers["content-type"], /^application\/pdf/);
       assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
+    } else if (feature === "customers") {
+      assert.match(await page("/customers/deals/" + id, cookie), /12,345/);
+      assert.match(await page("/customers/profit/export", cookie), /架空商店,架空の制作/);
+      assert.match(await page("/customers/hours", cookie), /<title>工数/);
     } else {
       assert.match(await page("/payroll/employees", cookie), /<title>従業員/);
     }

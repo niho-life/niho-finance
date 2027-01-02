@@ -56,6 +56,10 @@ export interface ClaimDeals {
 export interface Feature {
   claimDeals?: ClaimDeals;
   attendanceDays?(this: void, db: Db, range: AttendanceRange): Promise<AttendanceDays>;
+  payAverage?(
+    this: void,
+    db: Db,
+  ): Promise<{ rate: bigint; months: number; people: number; excluded: number } | null>;
   dealLabour?(this: void, db: Db): Promise<DealLabour | null>;
   saveDealHours?(
     this: void,

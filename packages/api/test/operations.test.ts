@@ -1,4 +1,4 @@
-// Requires features: books invoicing expenses attendance payroll
+// Requires features: books invoicing expenses attendance payroll deal-profit hours
 /** What every operation must keep, whoever adds the next one. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -53,6 +53,8 @@ describe("操作の一覧", () => {
       "employees",
       "expenses",
       "payroll",
+      "deals",
+      "hours",
       "changes",
     ]);
   });
@@ -96,6 +98,8 @@ describe("操作の一覧", () => {
       ["employees:read", "employees:write"],
       ["expenses:read", null],
       ["payroll:read", null],
+      ["deals:read", "deals:write"],
+      ["hours:read", "hours:write"],
     ]);
     for (const scope of ["payroll:write", "settings:write", "partners", "", "__proto__"]) {
       expect(isScope(scope), scope).toBe(false);

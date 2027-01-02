@@ -1,4 +1,9 @@
-import { DuplicateExternalIdError, isUniqueViolation, SettingsError } from "@niho-finance/db";
+import {
+  DuplicateExternalIdError,
+  isUniqueViolation,
+  RevisionConflict,
+  SettingsError,
+} from "@niho-finance/db";
 import { LedgerValidationError, type LedgerErrorCode } from "@niho-finance/ledger";
 import { z } from "zod";
 
@@ -154,6 +159,7 @@ export function toApiError(error: unknown): ApiError | null {
   if (error instanceof DuplicateExternalIdError) {
     return new ApiError("duplicate_external_id", error.message, { existingId: error.entityId });
   }
+  if (error instanceof RevisionConflict) return new ApiError("conflict", error.message);
   if (error instanceof SettingsError) {
     const errors = error.field
       ? [{ field: apiField(error.field), message: error.message }]

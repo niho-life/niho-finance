@@ -255,7 +255,7 @@ export {
   requireDatabaseUrl,
   type DatabaseLocation,
 } from "./env";
-export { isUniqueViolation, SettingsError } from "./errors";
+export { isUniqueViolation, SettingsError, RevisionConflict } from "./errors";
 export {
   cancelExpensePayment,
   EXPENSE_CLAIM_STATUS_LABELS,
@@ -777,6 +777,7 @@ export {
   type DealProfitDetail,
 } from "./deal-profit";
 export {
+  estimateHourRate,
   saveWorkHours,
   saveWorkCategory,
   saveDealHoursForm,
@@ -789,6 +790,7 @@ export {
 } from "./hours";
 export {
   loadHoursWeek,
+  readWorkHours,
   loadHoursMonth,
   closingWarnings,
   loadDealHours,
@@ -1051,7 +1053,12 @@ export {
   type UserRole,
 } from "./users";
 export type { Prisma, PrismaClient } from "./prisma";
-export { EXPORT_AUDIT_ACTION, recordExport, type ExportLogInput } from "./export-log";
+export {
+  DEAL_EXPORT_LABELS,
+  EXPORT_AUDIT_ACTION,
+  recordExport,
+  type ExportLogInput,
+} from "./export-log";
 export {
   listRecentExports,
   loadBackupSource,

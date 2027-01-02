@@ -1,3 +1,4 @@
+import { DEAL_EXPORT_LABELS } from "@niho-finance/db";
 import type { AuditLogRow } from "@niho-finance/db";
 import {
   ACCOUNTING_METHOD_LABELS,
@@ -158,6 +159,7 @@ function displayValue(
   if (key === "id" || (key.endsWith("Id") && !TEXT_FIELDS.has(key)))
     return value === row.entityId && row.target ? row.target : "参照先";
   return (
+    (key === "kind" && row.action === "export.download" ? DEAL_EXPORT_LABELS[value] : undefined) ??
     getTaxCategory(value)?.name ??
     (Object.hasOwn(VALUES, value) ? VALUES[value] : undefined) ??
     (/^-?\d+(?:[.\-/:T]\d+)*Z?$/.test(value) ||

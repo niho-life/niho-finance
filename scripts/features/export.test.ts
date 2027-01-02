@@ -21,6 +21,11 @@ void test("registry order follows the application, not the command line", () => 
     assert.match(content, /payroll/);
     assert.equal(content.indexOf("attendance, payroll") >= 0, !file.includes("/db/"));
   }
+  const web = readFileSync(join(root, "apps/web/features/index.ts"), "utf8");
+  assert.match(
+    registry(web, ["customers", "deal-profit", "hours"]),
+    /= \[customers, dealProfit, hours\];/,
+  );
 });
 
 void test("web entries include shared routes once and only selected pages", () => {
@@ -43,6 +48,18 @@ void test("web entries include shared routes once and only selected pages", () =
   }
   assert.ok(!files.some((file) => file.includes("/expenses/")));
   assert.throws(() => selectedFeatures(["../attendance"]));
+  assert.deepEqual(selectedFeatures(["customers"]), ["customers", "deal-profit", "hours"]);
+  assert.deepEqual(selectedFeatures(["attendance", "customers"]), [
+    "attendance",
+    "customers",
+    "deal-profit",
+    "hours",
+  ]);
+  assert.ok(
+    entries(selectedFeatures(["customers"])).some((file) =>
+      file.endsWith("customers/profit/export/route.ts"),
+    ),
+  );
   const customers = entries(["customers"]);
   assert.ok(customers.some((file) => file.endsWith("customers/deals/page.tsx")));
   assert.ok(
@@ -131,6 +148,8 @@ void test("attendance operations and shared employees", () => {
       "employees",
       "expenses",
       "payroll",
+      "deals",
+      "hours",
       "changes",
     ],
   );

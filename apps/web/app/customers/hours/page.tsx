@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requirePageRole, selfServiceIdentity } from "@/lib/authz";
 import { loadCompanyFeatures } from "@/lib/data";
 import { customerData } from "../data";
+import { buttonClass } from "@/components/ui/button";
 import { CustomerHeader } from "../header";
 import type { Query } from "../view";
 import { HoursList } from "./list";
@@ -21,7 +22,15 @@ export default async function HoursPage({ searchParams }: Query) {
   );
   return (
     <>
-      <CustomerHeader current="hours" context={context} />
+      <CustomerHeader
+        current="hours"
+        context={context}
+        actions={
+          <a className={buttonClass()} href={"/customers/hours/export?month=" + data.month}>
+            CSV を書き出す
+          </a>
+        }
+      />
       <HoursList data={data} view={view === "deal" ? "deal" : "person"} all={all === "1"} />
     </>
   );

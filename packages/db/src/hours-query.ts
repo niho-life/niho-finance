@@ -3,6 +3,7 @@ import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import { type Db } from "./audit";
 import type { ActorOptions } from "./actor-types";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
+import { getCompanyFeatures } from "./company-features";
 import { features } from "./features";
 import type { AttendanceDays, AttendanceRange } from "./features/types";
 import { hoursAccess, hourDeals, hourRates, dealLabour, monthRange, workKey } from "./hours";
@@ -186,7 +187,18 @@ export async function loadHoursSettings(db: Db, options: ActorOptions) {
     db.workCategory.findMany({ orderBy: [{ position: "asc" }, { name: "asc" }] }),
     hourRates(db),
   ]);
-  return { categories, rates, closed, owner: user.role === "owner", canSet: canSetHourRate(user) };
+  const canEstimate =
+    canSetHourRate(user) &&
+    !!features.find((f) => f.payAverage) &&
+    (await getCompanyFeatures(db)).payroll;
+  return {
+    categories,
+    rates,
+    closed,
+    canEstimate,
+    owner: user.role === "owner",
+    canSet: canSetHourRate(user),
+  };
 }
 export async function closingWarnings(db: Db, month: string, options: ActorOptions) {
   const { closed } = await hoursAccess(db, options, true);
@@ -236,6 +248,36 @@ export async function closingWarnings(db: Db, month: string, options: ActorOptio
     }
   }
   return [...counts.values()];
+}
+export function readWorkHours(
+  db: Db,
+  range: {
+    from: string;
+    to: string;
+    userId?: string | undefined;
+    after?: string | undefined;
+    limit?: number;
+  },
+) {
+  return db.workHour.findMany({
+    where: {
+      deletedAt: null,
+      workDate: { gte: new Date(range.from), lte: new Date(range.to) },
+      ...(range.userId && { userId: range.userId }),
+      ...(range.after && { id: { gt: range.after } }),
+    },
+    select: {
+      id: true,
+      workDate: true,
+      minutes: true,
+      note: true,
+      user: { select: { id: true, name: true, email: true } },
+      deal: { select: { id: true, title: true, customer: { select: { name: true } } } },
+      category: { select: { id: true, name: true } },
+    },
+    orderBy: range.limit ? { id: "asc" } : [{ workDate: "asc" }, { id: "asc" }],
+    ...(range.limit && { take: range.limit + 1 }),
+  });
 }
 export async function loadHoursMonth(db: Db, month: string, options: ActorOptions) {
   const { user, closed } = await hoursAccess(db, options, true);
@@ -324,6 +366,7 @@ export async function loadHoursMonth(db: Db, month: string, options: ActorOption
     today,
     people,
     unregistered,
+    attendance: (await getCompanyFeatures(db)).attendance,
     deals: deals.map((d) => {
       const record = labour?.months.find((r) => r.dealId === d.id && r.month === month);
       return { ...d, minutes: record?.minutes ?? 0, cost: record?.cost ?? null };

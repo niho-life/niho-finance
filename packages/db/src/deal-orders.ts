@@ -4,7 +4,8 @@ import { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, changedFields, type Db } from "./audit";
 import type { ActorOptions } from "./actor-types";
-import { SettingsError } from "./errors";
+import { isIntegrationActor } from "./integrations";
+import { RevisionConflict, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { toDbDate, todayInJapan } from "./dates";
 import {
@@ -39,15 +40,20 @@ export async function lockProfitWrite(
   const [company] = await tx.$queryRaw<
     { enabled: boolean }[]
   >`SELECT customers_enabled AND deal_profit_enabled AS enabled FROM company ORDER BY created_at LIMIT 1 FOR SHARE`;
-  await tx.$queryRaw`SELECT id FROM app_user WHERE email = ${options.actor.trim().toLowerCase()} FOR SHARE`;
-  if (carry && !company?.enabled) return null;
-  const access = await resolveUserAccess(tx, options.actor);
-  if (
-    access.state !== "registered" ||
-    (carry === "copy" && !roleAtLeast(access.user.role, "accountant")) ||
-    (!carry && !canHandleDealProfit({ ...access.user, payrollOnly: access.payrollOnly }))
-  )
-    throw new SettingsError(DEAL_PROFIT_ACCESS_MESSAGE);
+  if (!company?.enabled && carry) return null;
+  let userId: string | null = null;
+  if (carry || !isIntegrationActor(options.actor)) {
+    await tx.$queryRaw`SELECT id FROM app_user WHERE email = ${options.actor.trim().toLowerCase()} FOR SHARE`;
+
+    const access = await resolveUserAccess(tx, options.actor);
+    if (
+      access.state !== "registered" ||
+      (carry === "copy" && !roleAtLeast(access.user.role, "accountant")) ||
+      (!carry && !canHandleDealProfit({ ...access.user, payrollOnly: access.payrollOnly }))
+    )
+      throw new SettingsError(DEAL_PROFIT_ACCESS_MESSAGE);
+    userId = access.user.id;
+  }
   if (!company?.enabled) throw new SettingsError("受注・粗利をオンにしてください");
   if (dealId.length) {
     const deals = await tx.$queryRaw<
@@ -57,19 +63,19 @@ export async function lockProfitWrite(
     if (!deals.length) throw new SettingsError("案件が見つかりません");
   }
   await lockSettings(tx, "dealProfit");
-  return access.user.id;
+  return userId;
 }
 
 export function profitWrite<T>(
   db: Db,
   dealId: string,
   options: ActorOptions,
-  run: (tx: Tx, userId: string) => Promise<T>,
+  run: (tx: Tx, userId: string | null) => Promise<T>,
 ) {
   return runInTransaction(db, async (tx) => {
     if (!dealId) throw new SettingsError("案件が見つかりません");
     const userId = await lockProfitWrite(tx, dealId, options);
-    return run(tx, userId!);
+    return run(tx, userId);
   });
 }
 
@@ -131,7 +137,7 @@ const planSchema = z.object({
   completedOn: optionalDate("完了日"),
 });
 function checkVersion(row: { revision: number } | null, expected: number) {
-  if ((row?.revision ?? 0) !== expected) throw new SettingsError("画面を読み込み直してください");
+  if ((row?.revision ?? 0) !== expected) throw new RevisionConflict("画面を読み込み直してください");
 }
 export function saveDealOrder(db: Db, dealId: string, input: unknown, options: ActorOptions) {
   return profitWrite(db, dealId, options, async (tx, createdById) => {

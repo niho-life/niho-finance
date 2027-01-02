@@ -647,6 +647,9 @@ export function calculateProfit(
       assignee: d.assignee ? userDisplayName(d.assignee) : "—",
       ordered,
       completed,
+      completedOn: plan?.completedOn ? fromDbDate(plan.completedOn) : null,
+      plannedCost: plan?.plannedCost ?? null,
+      planRevision: plan?.revision ?? 0,
       due: plan?.dueOn ? fromDbDate(plan.dueOn) : null,
       closedOn: d.closedOn ? fromDbDate(d.closedOn) : null,
       ...numbers,
@@ -727,17 +730,38 @@ export function getDealProfit(db: Db, id: string) {
   return snapshot(db, async (data, tx) => {
     const deal = data.deals.find((d) => d.id === id);
     if (!deal) return null;
-    const result = calculateProfit(
-      data,
-      {},
-      id,
-      await features.find((f) => f.dealLabour)?.dealLabour?.(tx),
-    );
+    const labour = await features.find((f) => f.dealLabour)?.dealLabour?.(tx);
+    const result = calculateProfit(data, {}, id, labour);
     const others = data.deals
       .filter((d) => d.id !== id)
       .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
     return {
       ...result,
+      rows: result.rows.map((row) => {
+        const invoice = data.byInvoice.get(row.id);
+        const sources = invoice
+          ? [
+              invoice.sourceInvoiceId,
+              ...invoice.consolidationSources.map((source) => source.sourceId),
+              invoice.recurringInvoiceId,
+            ]
+          : [data.via.get(row.id)];
+        return {
+          ...row,
+          allocated:
+            allocate(row.basis, data.targets.get(row.id)!.split.shares).find((s) => s.dealId === id)
+              ?.amount ?? row.basis,
+          inheritedFrom:
+            row.linkId && (row.amount === null || row.amount === row.basis)
+              ? []
+              : sources.filter(
+                  (source): source is string =>
+                    !!source &&
+                    data.targets.get(source)?.split.shares.some((s) => s.dealId === id) === true,
+                ),
+        };
+      }),
+      labourMonths: labour?.months.filter((m) => m.dealId === id) ?? [],
       others,
       partnerId: customerPartnerId(deal.customer),
       deal: result.deals[0]!,

@@ -70,7 +70,7 @@ export async function addDealLink(
   dealId: string,
   input: Target,
   actor: string,
-  createdById: string,
+  createdById: string | null,
   divided = false,
 ) {
   checkAllocation(target, dealId, input.amount, target.marks);
@@ -130,7 +130,12 @@ export function attachDealTargets(db: Db, dealId: string, input: unknown, option
     return rows;
   });
 }
-export async function removeDealLink(tx: Tx, link: DealLink, actor: string, deletedById: string) {
+export async function removeDealLink(
+  tx: Tx,
+  link: DealLink,
+  actor: string,
+  deletedById: string | null,
+) {
   const row = await tx.dealLink.update({
     where: { id: link.id },
     data: { deletedAt: new Date(), deletedById },
