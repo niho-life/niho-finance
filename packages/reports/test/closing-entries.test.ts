@@ -3,6 +3,7 @@ import {
   buildGeneralLedger,
   buildJournal,
   buildMonthlyTrend,
+  buildMonthlyBalanceSheet,
   buildSegmentReport,
   buildTrialBalance,
   closingEntryIdsOf,
@@ -92,4 +93,39 @@ describe("決算振替 in the reports", () => {
     expect(sales.rows.some((row) => row.entryId === FY1_CLOSING.id)).toBe(true);
     expect(sales.closing).toBe(0n);
   });
+});
+
+it("matches the ledger for every monthly account, including the closed year and its successor", () => {
+  const differences: string[] = [];
+  for (const fiscalYear of [FY1, FY2]) {
+    for (const segment of [null, "seg:kamakura"]) {
+      const period = year(fiscalYear, segment);
+      for (const build of [buildMonthlyTrend, buildMonthlyBalanceSheet]) {
+        const report = build(CLOSED_BOOK, period);
+        const balance = build === buildMonthlyBalanceSheet;
+        expect(report.period.segmentId).toBe(balance ? null : segment);
+        for (const row of report.rows) {
+          if (row.kind !== "account" || !row.accountId) continue;
+          for (const [index, column] of report.columns.entries()) {
+            const ledger = buildGeneralLedger(
+              CLOSED_BOOK,
+              {
+                ...report.period,
+                preset: "custom",
+                from: column.from,
+                to: column.to,
+              },
+              { accountId: row.accountId, adjustments: "include" },
+            );
+            const actual = balance ? ledger.closing : ledger.closing - ledger.opening;
+            if (actual !== row.value[index])
+              differences.push(
+                `${segment} ${column.label} ${row.label} ${row.value[index]} / ${actual}`,
+              );
+          }
+        }
+      }
+    }
+  }
+  expect(differences).toEqual([]);
 });
