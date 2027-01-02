@@ -9,5 +9,6 @@ export async function integrationResponsesJob({
   return {
     erased: await eraseIntegrationResponses(prisma, startedAt),
     changes: await eraseChanges(prisma, startedAt),
+    aiTokens: (await prisma.aiToken.deleteMany({ where: { expiresAt: { lte: startedAt } } })).count,
   };
 }

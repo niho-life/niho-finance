@@ -115,6 +115,7 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
   },
   library: { nav: "/library", more: ["/library"], personal: "/library" },
   calendar: {},
+  ai: {},
   preapproval: { settings: "/settings/requests", personalActions: ["/me/preapprovals/new"] },
   paidLeave: {
     nav: "/leave",

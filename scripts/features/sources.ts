@@ -72,6 +72,7 @@ export function sources(features: readonly string[]) {
     ...samples.flatMap((dir) => [dir + "/server.ts", dir + "/server.test.ts", dir + "/web.tsx"]),
     ...entries(features),
     ...(features.includes("calendar") ? ["apps/web/app/me/profile/calendar-actions.ts"] : []),
+    ...(features.includes("ai") ? ["apps/web/app/me/ai-actions.ts"] : []),
     ...registries,
     ...(features.includes("attendance") && features.length === 1
       ? []

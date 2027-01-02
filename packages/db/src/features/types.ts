@@ -1,5 +1,6 @@
 import type { AccountGroup, JournalEntryInput, Money } from "@niho-finance/ledger";
 import type { ActorOptions } from "../actor-types";
+import type { AiTool, AiContext } from "../ai-tools";
 import type { StoredJournalEntry, PostedSimpleEntry } from "../journal-types";
 import type { FiscalYear } from "../prisma";
 import type { ExpenseClaimSubmitInput } from "../schemas/expenses";
@@ -110,6 +111,9 @@ export type CalendarContext = {
 };
 
 export interface Feature {
+  aiTools?: readonly AiTool[];
+  aiOverview?(db: Db, ctx: AiContext): Promise<{ receivable?: number; payable?: number }>;
+  aiRequests?(db: Db, ctx: AiContext): Promise<{ items: object[]; count: number }>;
   calendarSources?(
     db: Db,
     user: CalendarUser,

@@ -360,6 +360,7 @@ packages/api/src/operations/changes.ts
 packages/api/src/operations/employees.ts
 packages/api/src/operations/index.ts
 packages/api/src/rate-limit.ts
+packages/api/src/read-bytes.ts
 packages/api/src/resources.ts
 packages/api/src/run.ts
 packages/api/src/scopes.ts
@@ -545,6 +546,7 @@ packages/db/prisma/migrations/20270104120000_669_library_body/migration.sql
 packages/db/prisma/migrations/20270105090000_672_library_confirmation/migration.sql
 packages/db/prisma/migrations/20270106090000_673_library_customers/migration.sql
 packages/db/prisma/migrations/20270107090000_674_library_comments/migration.sql
+packages/db/prisma/migrations/20270108090000_648_ai/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts
@@ -552,6 +554,7 @@ packages/db/scripts/own-migrate.mjs
 packages/db/scripts/restore-snapshot.ts
 packages/db/src/action-center.ts
 packages/db/src/actor-types.ts
+packages/db/src/ai-tools.ts
 packages/db/src/attendance-closing.ts
 packages/db/src/attendance-review.ts
 packages/db/src/audit-filter.ts
@@ -588,6 +591,7 @@ packages/db/src/expense-approver.ts
 packages/db/src/expense-report-history.ts
 packages/db/src/export-log.ts
 packages/db/src/external-references.ts
+packages/db/src/features/ai-attendance.ts
 packages/db/src/features/attendance.ts
 packages/db/src/features/external-api.ts
 packages/db/src/features/index.ts

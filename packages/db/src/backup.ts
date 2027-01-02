@@ -300,6 +300,9 @@ export function backupTableSpecs(): BackupTableSpec[] {
   models.delete("ChangeCursor");
   models.delete("WebhookEndpoint");
   models.delete("WebhookDelivery");
+  // 45 §5: 復元後は接続し直す。番号とトークンの照合値を控えに残さない。
+  models.delete("AiConnection");
+  models.delete("AiToken");
   const listed = new Set<string>(BACKUP_TABLES.map((entry) => entry.model));
   const unlisted = [...models.keys()].filter((name) => !listed.has(name));
   if (unlisted.length > 0) {

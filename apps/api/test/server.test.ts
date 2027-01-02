@@ -99,7 +99,8 @@ describe("API のサーバー", () => {
     const feed = "/calendar/" + "A".repeat(43) + ".ics";
     for (const path of ["/", "/api/v1/openapi.json", "/api/v1/changes/latest", feed])
       expect((await send("GET", path)).status).toBe(404);
-    expect((await send("POST", "/api/v1/changes/latest")).status).toBe(404);
+    for (const path of ["/api/v1/changes/latest", "/mcp", "/oauth/token"])
+      expect((await send("POST", path)).status).toBe(404);
   });
 
   it("署名を先に確かめ、キーの誤りと同じ応答を返す", async () => {
@@ -128,6 +129,7 @@ describe("API のサーバー", () => {
     const denied = await send("GET", "/api/v1/changes/latest", valid);
     expect(denied.status).toBe(401);
     expect(await send("GET", "/calendar/" + "A".repeat(43) + ".ics")).toEqual(denied);
+    expect(await send("POST", "/mcp")).toEqual(denied);
     expect(JSON.parse(denied.text)).toMatchObject({ code: "invalid_key" });
     for (const headers of [
       {},

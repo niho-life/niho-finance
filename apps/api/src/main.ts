@@ -19,6 +19,8 @@ const db = createPrismaClient({ databaseUrl: env.databaseUrl });
 const server = createApiServer(
   createRequestHandler({
     db,
+    apiOrigin: env.apiOrigin,
+    appUrl: env.appUrl,
     access: env.access,
     onAnswer: (record) => log(record.status >= 500 ? "ERROR" : "INFO", { event: "api", ...record }),
   }),

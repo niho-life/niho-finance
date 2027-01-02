@@ -223,7 +223,9 @@ export async function attendanceDays(
   return result;
 }
 
+import { aiAttendance } from "./ai-attendance";
 export const attendance: Feature = {
+  aiRequests: aiAttendance,
   attendanceDays,
   keys: ["paidLeave", "attendance"],
   calendarSources(_db, user, enabled, today) {

@@ -8,7 +8,7 @@ export type CalendarSettingsProps = Awaited<ReturnType<typeof getCalendarFeed>>;
 
 export const calendar: Feature = {
   routes: [],
-  async CalendarSettings() {
+  async ProfileSection() {
     if (!(await loadCompanyFeatures()).calendar) return null;
     const user = await selfServiceIdentity();
     const settings = await getCalendarFeed(await db(), user);

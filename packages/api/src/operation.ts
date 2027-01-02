@@ -1,5 +1,6 @@
 import type { CompanyFeatureKey, Db, Tx, UserRole } from "@niho-finance/db";
 import type { z } from "zod";
+import type { RateLimit } from "./rate-limit";
 
 /** What an 連携先 may be allowed to do: `<resource>:read` or `<resource>:write`. */
 export type Scope = `${string}:${"read" | "write"}`;
@@ -125,11 +126,15 @@ export interface PublicRoute {
   /** For the log; the path may hold a key. */
   name: string;
   path: string;
+  /** Exact paths with explicit methods. The calendar uses a prefix and GET/HEAD. */
+  methods?: readonly string[];
   open(
     db: Db,
+    config: { apiOrigin?: string; appUrl?: string; wrongAiTokens: RateLimit },
   ): (
     request: Request,
     source: string,
     now: Date,
+    onError: (error: unknown) => void,
   ) => Promise<{ status: number; headers?: Record<string, string>; body?: string | null }>;
 }

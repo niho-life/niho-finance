@@ -6,7 +6,9 @@ import {
 import { fromDbDateOrNull, todayInJapan } from "../dates";
 import { pendingLibraryConfirmations } from "../library-confirmation";
 import type { Feature } from "./types";
+import { aiLibrary } from "./ai-library";
 export const library: Feature = {
+  aiTools: aiLibrary,
   keys: ["library"],
   onCustomerChange: placeCustomerFolders,
   customerEraseCounts,

@@ -109,23 +109,28 @@ deploy_service() {
 # Web: people through IAP. The IAP flag is kept on by `gcp-bootstrap.sh access` (beta in gcloud 550),
 # a plain deploy does not turn it off.
 if [[ -n "$API_SERVICE" ]]; then
-  exclusion="niho-calendar-$API_SERVICE"
-  filter="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$API_SERVICE\" AND log_id(\"run.googleapis.com/requests\") AND httpRequest.requestUrl:\"/calendar/\""
-  exclusions="$(gcp logging sinks describe _Default --format=json)"
-  if python3 -I -c 'import json, sys
+  # The address of a calendar is its key, and the one of a consent carries the request of an AI.
+  exclude_requests() {
+    local exclusion="$1" service="$2" path="$3" filter exclusions
+    filter="resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"$service\" AND log_id(\"run.googleapis.com/requests\") AND httpRequest.requestUrl:\"$path\""
+    exclusions="$(gcp logging sinks describe _Default --format=json)"
+    if python3 -I -c 'import json, sys
 rows = json.load(sys.stdin).get("exclusions", [])
 for row in rows:
     if row["name"] == sys.argv[1]:
         if row.get("disabled") or row["filter"] != sys.argv[2]:
-            sys.exit("Check the calendar exclusion on _Default")
+            sys.exit("Check the request exclusion on _Default")
         break
 else:
     sys.exit(3)' "$exclusion" "$filter" <<< "$exclusions"; then
-    log "calendar request logs excluded"
-  else
-    [[ $? == 3 ]] || die "Cannot verify the calendar log exclusion"
-    gcp logging sinks update _Default --add-exclusion="name=$exclusion,filter=$filter"
-  fi
+      log "$path request logs excluded"
+    else
+      [[ $? == 3 ]] || die "Cannot verify the log exclusion of $path"
+      gcp logging sinks update _Default --add-exclusion="name=$exclusion,filter=$filter"
+    fi
+  }
+  exclude_requests "niho-calendar-$API_SERVICE" "$API_SERVICE" /calendar/
+  exclude_requests "niho-ai-$WEB_SERVICE" "$WEB_SERVICE" /connect/ai
 fi
 
 # A ZIP of the library is sent while it is made: 1 GB takes some minutes on a slow line.
@@ -151,7 +156,7 @@ if [[ -n "$API_SERVICE" ]]; then
     --cpu 1 --memory 512Mi --cpu-boost \
     --add-cloudsql-instances "$CONNECTION" \
     --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
-    --set-env-vars "NIHO_FINANCE_DOCUMENTS_BUCKET=$DOCUMENTS_BUCKET,NIHO_FINANCE_LIBRARY_BUCKET=$LIBRARY_BUCKET,NIHO_FINANCE_APP_URL=${APP_URL:-$WEB_URL}" \
+    --set-env-vars "NIHO_FINANCE_DOCUMENTS_BUCKET=$DOCUMENTS_BUCKET,NIHO_FINANCE_LIBRARY_BUCKET=$LIBRARY_BUCKET,NIHO_FINANCE_APP_URL=${APP_URL:-$WEB_URL},NIHO_FINANCE_API_ORIGIN=$(service_url "$API_SERVICE")" \
     --set-secrets "DATABASE_URL=$SECRET_DATABASE_URL:latest" \
     --labels "$COST_LABEL"
   log "api: $(service_url "$API_SERVICE")/api/v1"

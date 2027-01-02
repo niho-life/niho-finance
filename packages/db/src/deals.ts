@@ -21,6 +21,7 @@ import {
   lockCustomer,
   pending,
   userName,
+  visibleCustomer,
 } from "./customers";
 import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
@@ -268,6 +269,7 @@ export async function listDeals(
     assigneeId?: string;
     closedMonth?: string;
     limit?: number;
+    visibleOnly?: boolean;
   } = {},
 ) {
   const { kind = "open", assigneeId, closedMonth, limit = 50 } = filters;
@@ -277,7 +279,7 @@ export async function listDeals(
       : null;
   const where = {
     ...active,
-    customer: active,
+    customer: filters.visibleOnly ? visibleCustomer : active,
     ...(assigneeId && { assigneeId }),
     ...(start && {
       closedOn: { gte: toDbDate(start), lt: toDbDate(addMonthsClamped(start, 1)) },
@@ -309,7 +311,7 @@ export async function listDeals(
     }),
     db.deal.groupBy({
       by: ["stageId"],
-      where: { ...where, stage: { kind } },
+      where: { ...where, stage: { kind, ...(filters.visibleOnly && { isActive: true }) } },
       _count: { _all: true, amount: true },
       _sum: { amount: true },
     }),

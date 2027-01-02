@@ -31,7 +31,7 @@ const { version } = JSON.parse(readFileSync(path.join(repoRoot, "package.json"),
 
 const nextConfig: NextConfig = {
   env: { NIHO_FINANCE_VERSION: version },
-  logging: { incomingRequests: { ignore: [/^\/sign-in(?:\/|\?|$)/u] } },
+  logging: { incomingRequests: { ignore: [/^\/(?:sign-in|connect\/ai)(?:\/|\?|$)/u] } },
   headers: () =>
     Promise.resolve([
       { source: "/:path*", headers: securityHeaders },
