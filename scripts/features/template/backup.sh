@@ -42,7 +42,7 @@ daily() {
       dump daily
     fi
     find . -maxdepth 1 -name '*.dump*' -type f -mtime +13 -delete
-    touch /tmp/backup-ok
+    echo "$release" > /tmp/backup-ok
     flock -u 9
     now=$(date +%s)
     next=$(date -d 'today 03:00' +%s)
@@ -50,8 +50,12 @@ daily() {
     while (( $(date +%s) < next )); do
       sleep 60 &
       wait $!
-      # The container restarts and runs the script of the new version.
-      if [[ $(readlink /releases/current) != "$release" ]]; then exit 0; fi
+      # The container restarts and runs the script of the new version. Leaving ends every
+      # process in it, so a backup that someone is taking by hand finishes first.
+      if [[ $(readlink /releases/current) != "$release" ]]; then
+        flock 9
+        exit 0
+      fi
     done
   done
 }
