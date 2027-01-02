@@ -79,6 +79,9 @@ export default async function SettingsPage() {
           },
         ]
       : []),
+    ...(visible.ai
+      ? [{ label: "AI との連携", href: visible.ai, summary: "閲覧範囲・利用者・接続" }]
+      : []),
     {
       label: "会社情報",
       href: "/settings/company",
@@ -130,7 +133,7 @@ export default async function SettingsPage() {
     {
       label: "記録と連携",
       sections: [
-        ...base("チャットへの通知", "外部連携", "監査ログ"),
+        ...base("チャットへの通知", "外部連携", "AI との連携", "監査ログ"),
         ...(installed.some((feature) => feature.key === "books") ? [] : base("会社専用の部分")),
         ...rows("records"),
         ...base("書き出しとバックアップ"),

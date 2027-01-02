@@ -6,6 +6,7 @@ import { payroll } from "./payroll";
 import { dealProfit } from "./deal-profit";
 import { workflow } from "./workflow";
 import { calendar } from "./calendar";
+import { ai } from "./ai";
 import { contracts } from "./contracts";
 import { library } from "./library";
 import { hours } from "./hours";
@@ -21,4 +22,5 @@ export const features = [
   contracts,
   library,
   calendar,
+  ai,
 ] as const;

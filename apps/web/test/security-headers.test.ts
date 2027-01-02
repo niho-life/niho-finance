@@ -69,6 +69,13 @@ describe("埋め込み", () => {
     ])
       expect(frameHeaders(path, origins)).toEqual(frameHeaders(path, []));
   });
+  it("AI の許可の画面は、どの枠にも出さない", () => {
+    for (const path of ["/connect/ai", "/connect/ai/", "/connect/%61i"])
+      expect(frameHeaders(path, origins)).toEqual({
+        "Content-Security-Policy": "base-uri 'self'; frame-ancestors 'none'",
+        "X-Frame-Options": "DENY",
+      });
+  });
   it("proxy の対象外にも制限がある", async () => {
     const rules = await nextConfig.headers?.();
     const pattern = tryToParsePath(rules![1]!.source).regexStr;

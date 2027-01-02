@@ -37,7 +37,9 @@ async function enabled(db: Db) {
   )?.customersEnabled;
 }
 
+import { aiCustomers } from "./ai-customers";
 export const customers: Feature = {
+  aiTools: aiCustomers,
   keys: ["customers"],
   calendarSources(_db, user, enabled) {
     return enabled.customers && canHandleCustomers(user) ? ["tasks"] : [];

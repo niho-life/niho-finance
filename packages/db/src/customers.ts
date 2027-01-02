@@ -306,6 +306,7 @@ export async function listCustomers(
     kind?: CustomerKind;
     page?: number;
     importId?: string;
+    nameOnly?: boolean;
   } = {},
 ) {
   const q = normalizeCustomerText(filters.q ?? "");
@@ -324,14 +325,16 @@ export async function listCustomers(
     ${filters.kind ? Prisma.sql`AND c.kind = ${filters.kind}::customer_kind` : Prisma.empty}
     ${!q && filters.assigneeId ? Prisma.sql`AND c.assignee_id = ${filters.assigneeId}` : Prisma.empty}
     ${
-      q
-        ? Prisma.sql`AND (strpos(c.search_text, ${q}) > 0
+      q && filters.nameOnly
+        ? Prisma.sql`AND strpos(lower(normalize(c.name,NFKC)),lower(normalize(${filters.q ?? ""},NFKC)))>0`
+        : q
+          ? Prisma.sql`AND (strpos(c.search_text, ${q}) > 0
       OR EXISTS (
         SELECT 1 FROM customer_record s
         WHERE s.customer_id = c.id AND s.deleted_at IS NULL AND strpos(s.search_text, ${q}) > 0
       )
       ${phone ? Prisma.sql`OR strpos(c.search_text, ${phone}) > 0` : Prisma.empty})`
-        : Prisma.empty
+          : Prisma.empty
     }`;
   const selected = await db.$queryRaw<
     {
@@ -447,9 +450,9 @@ export async function listDealCustomers(db: Db, search = "") {
   return { rows: rows.slice(0, 50), more: rows.length > 50 };
 }
 
-export function getCustomer(db: Db, id: string) {
+export function getCustomer(db: Db, id: string, visibleOnly = false) {
   return db.customer.findFirst({
-    where: { id, ...active },
+    where: { id, ...(visibleOnly ? visibleCustomer : active) },
     include: {
       assignee: userName,
       contacts: { where: active, orderBy: { id: "asc" } },

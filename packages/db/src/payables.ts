@@ -1054,9 +1054,16 @@ export async function listRecordedPayables(
 }
 
 /** Open payables across all periods for the action center. */
-export async function listOpenPayables(db: Db, today: CalendarDate): Promise<PayableListRow[]> {
+export async function listOpenPayables(
+  db: Db,
+  today: CalendarDate,
+  options: { excludePayroll?: boolean } = {},
+): Promise<PayableListRow[]> {
   const rows = await loadPayables(db, IN_FORCE, today);
-  return rows.filter((row) => isOpenPayableState(row.state)).map(toListRow);
+  return rows
+    .filter((row) => !options.excludePayroll || !isPayrollPayable(row))
+    .filter((row) => isOpenPayableState(row.state))
+    .map(toListRow);
 }
 
 /** 7 日以内に支払う請求 (the home's やること): open payables due by `today + days`, overdue ones included. */

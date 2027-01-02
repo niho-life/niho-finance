@@ -326,6 +326,7 @@ export async function listCustomerHistory(
   filters: {
     dealId?: string;
     kind?: "all" | "record" | "change";
+    manualOnly?: boolean;
     cursor?: Cursor;
   } = {},
 ) {
@@ -339,7 +340,12 @@ export async function listCustomerHistory(
     kind === "change"
       ? []
       : db.customerRecord.findMany({
-          where: { ...where, ...active, ...older("occurredAt") },
+          where: {
+            ...where,
+            ...active,
+            ...older("occurredAt"),
+            ...(filters.manualOnly && { importId: null }),
+          },
           orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
           take: 51,
           include: {

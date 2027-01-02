@@ -2,6 +2,8 @@ import { assertNihoFinanceDatabase } from "@niho-finance/db";
 
 export interface ApiEnv {
   databaseUrl: string;
+  apiOrigin?: string;
+  appUrl?: string;
   host: string;
   port: number;
   /** Requests come through the Cloud Run frontend (it sets K_SERVICE). */
@@ -17,6 +19,8 @@ export function readEnv(env: NodeJS.ProcessEnv): ApiEnv {
   if (!/^\d{1,5}$/.test(port) || Number(port) > 65_535) throw new Error("PORT must be 0-65535");
   return {
     databaseUrl,
+    apiOrigin: env.NIHO_FINANCE_API_ORIGIN,
+    appUrl: env.NIHO_FINANCE_APP_URL,
     // A development server is for this machine only.
     host: env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1",
     port: Number(port),

@@ -285,6 +285,46 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "receipt.attach_pdf": "領収書の PDF の保存",
   "receipt.link": "領収書と取引の紐づけ",
   "receipt.void": "領収書の無効",
+  // 契約書 (37-contracts)
+  "contract.create": "契約書の登録",
+  "contract.update": "契約書の変更",
+  "contract.continue": "続けることの確認",
+  "contract.extend": "契約期間の延長",
+  "contract.end": "契約の終了日の登録",
+  "contract.reopen": "契約の終了の取消",
+  "contract.remove": "契約書の削除",
+  "contract.restore": "契約書の復元",
+  // カレンダー (39-calendar)
+  "calendar_feed.issue": "カレンダーの URL の発行",
+  "calendar_feed.update": "カレンダーの予定の変更",
+  "calendar_feed.revoke": "カレンダーの URL の停止",
+  // 資料 (40-library)
+  "library.create": "資料の追加",
+  "library.version": "資料の版の追加",
+  "library.restoreVersion": "資料の版の復元",
+  "library.rename": "資料の名前の変更",
+  "library.move": "資料の移動",
+  "library.access": "資料の権限の変更",
+  "library.trash": "資料の削除",
+  "library.restore": "資料の復元",
+  "library.takeover": "資料の編集の引き継ぎ",
+  "library.linked": "資料の紐付け",
+  "library.unlinked": "資料の紐付けの解除",
+  "library.export": "資料の書き出し",
+  "library.comment.add": "資料へのコメント",
+  "library.comment.edit": "コメントの変更",
+  "library.comment.delete": "コメントの削除",
+  "library.comment.resolve": "コメントの解決",
+  "library.comment.reopen": "コメントの解決の取消",
+  "library.confirmation_requested": "資料の確認の依頼",
+  "library.confirmation_reminded": "資料の確認の催促",
+  "library.confirmation_ended": "資料の確認の終了",
+  "library.confirmed": "資料の確認",
+  // AI との連携 (45-ai)
+  "ai.settings": "AI との連携の変更",
+  "ai.connect": "AI の接続",
+  "ai.revoke": "AI の切断",
+  "ai.read": "AI による閲覧",
   // 支払 (25-payables §1)
   ...PAYABLE_AUDIT_ACTION_LABELS,
   "manual_open_trade.create": "後日入出金の登録",
@@ -498,7 +538,7 @@ export function auditOperationOf(action: string): AuditOperation {
     /^(?:company|account|sub_account|tax_rate_rule|wallet|partner|segment|memo_tag|rule|entry_template|user|integration|setup|standard_data|records_policy|fiscal_year)\./.test(
       action,
     ) ||
-    /^(?:document\.retention\.update|review_check\.(?:hide|show))$/.test(action)
+    /^(?:document\.retention\.update|review_check\.(?:hide|show)|ai\.settings)$/.test(action)
   )
     return "settings";
   return "record";
@@ -584,6 +624,12 @@ export const AUDIT_ENTITIES = [
   "payroll_bonus_run",
   "payroll_year_end_declaration",
   "payroll_year_end",
+  "contract",
+  "calendar_feed",
+  "library",
+  "workflow_request",
+  "workflow_form",
+  "ai_connection",
 ] as const;
 export type AuditEntity = (typeof AUDIT_ENTITIES)[number];
 
@@ -655,6 +701,12 @@ export const AUDIT_ENTITY_LABELS: Readonly<Record<AuditEntity, string>> = {
   payroll_bonus_run: "賞与",
   payroll_year_end_declaration: "年末調整の申告",
   payroll_year_end: "年末調整",
+  contract: "契約書",
+  calendar_feed: "カレンダーの URL",
+  library: "資料",
+  workflow_request: "稟議・届出",
+  workflow_form: "申請の様式",
+  ai_connection: "AI との接続",
 };
 
 export function isAuditEntity(value: unknown): value is AuditEntity {

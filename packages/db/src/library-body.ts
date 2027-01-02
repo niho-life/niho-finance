@@ -258,10 +258,11 @@ function searchText(text: string) {
   return [...text].slice(0, 100000).join("");
 }
 
-export function docText(doc: LibraryDoc) {
+export function docText(doc: LibraryDoc, plain = false) {
   function text(node: LibraryDocNode): string {
     if (node.type === "hardBreak") return "\n";
-    if (node.type === "image") return String(node.attrs?.alt ?? "");
+    if (plain && ["embed", "iframe", "video", "audio"].includes(node.type)) return "";
+    if (node.type === "image") return plain ? "" : String(node.attrs?.alt ?? "");
     if (node.type === "text") return node.text ?? "";
     const separator =
       node.type === "paragraph" || node.type === "heading"
@@ -271,14 +272,14 @@ export function docText(doc: LibraryDoc) {
           : "\n";
     return (node.content ?? []).map(text).join(separator);
   }
-  return searchText(text(doc));
+  return plain ? text(doc) : searchText(text(doc));
 }
 
-export function sheetText(sheet: LibrarySheet) {
+export function sheetText(sheet: LibrarySheet, plain = false) {
   const lines = [sheet.columns.map((c) => c.name).join(" ")];
   for (const row of sheet.rows)
     lines.push(sheet.columns.map((c) => row.cells[c.id] ?? "").join(" "));
-  return searchText(lines.join("\n"));
+  return plain ? lines.join("\n") : searchText(lines.join("\n"));
 }
 
 export function docImages(doc: LibraryDoc) {

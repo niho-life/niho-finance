@@ -175,6 +175,13 @@ export const COMPANY_FEATURES = defineFeatures([
     contents: "自社のシステムからの読み取り・登録（API）",
     initial: false,
   },
+  {
+    key: "ai",
+    column: "aiEnabled",
+    label: "AI との連携",
+    contents: "ChatGPT・Claude から会社が選んだ記録を閲覧",
+    initial: false,
+  },
 ]);
 type Feature = (typeof COMPANY_FEATURES)[number];
 export type CompanyFeatureKey = Feature["key"];
@@ -212,6 +219,7 @@ export function startingFeatures(): Partial<Record<Feature["column"], boolean>> 
         (feature) =>
           !("foundation" in feature) &&
           feature.key !== "calendar" &&
+          feature.key !== "ai" &&
           (!requiredFeature(feature) || feature.key === "hours" || feature.key === "dealProfit"),
       )
       .map(({ column }) => [column, true]),

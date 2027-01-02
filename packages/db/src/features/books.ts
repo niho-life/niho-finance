@@ -1083,7 +1083,9 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
   return enabled ? waiting : [];
 }
 
+import { aiOverview } from "./ai-books";
 export const books: Feature = {
+  aiTools: [aiOverview],
   ...calendarDeadlines,
   bookExpenses,
   accountEtaxCode,

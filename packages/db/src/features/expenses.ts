@@ -23,7 +23,11 @@ import { listManualOpenTrades } from "../manual-trades";
 import { listServiceContractActions } from "../service-contracts";
 import { serviceContractCalendarHref, NOTICE_CALENDAR_PREFIX } from "../contract-calendar";
 import { DEADLINE_WINDOW_DAYS } from "../deadline-window";
+import { aiPayables, aiPayableTotal, aiExpenses } from "./ai-payables";
 export const expenses: Feature = {
+  aiTools: [aiPayables],
+  aiOverview: aiPayableTotal,
+  aiRequests: aiExpenses,
   ...calendarDeadlines,
   payableNotices,
   transferSources: [payableTransfers, expenseTransfers],

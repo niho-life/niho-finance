@@ -1691,7 +1691,12 @@ export {
   saveExportNames,
   pendingJournalExport,
 } from "./journal-export";
-export { availableCompanyFeatures, booksEnabled } from "./company-features";
+export {
+  availableCompanyFeatures,
+  booksEnabled,
+  enabledFeatures,
+  featureColumns,
+} from "./company-features";
 export { latestChange, readChanges, eraseChanges } from "./changes";
 
 export { isDocumentDiscarded } from "./document-discarded";
@@ -1715,6 +1720,7 @@ export * from "./workflow-forms";
 export * from "./workflow-requests";
 export * from "./calendar-rules";
 export * from "./calendar-feed";
+export * from "./ai";
 export * from "./contract-rules";
 export * from "./contracts";
 export * from "./library-rules";

@@ -289,11 +289,12 @@ Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケ
 4. 画面の 設定 › 使う機能 で「外部連携」を入にし、設定 › 外部連携 で連携先とキーを作る。
 5. `scripts/check-network.sh` で、専用のサービスアカウントで動き、渡した Secret が DB の接続だけであることを確かめる。
 
-- 起動の命令は `node apps/api/server.mjs`。`/api/health`・`/api/v1/*`・`/calendar/<鍵>.ics` のほかは 404。最小 0・最大 1 台で、固定費は増えない。呼び出しの上限はプロセスの中で数えるので、最大の台数を増やすと上限もその分だけ緩む。
+- 起動の命令は `node apps/api/server.mjs`。`/api/health`・`/api/v1/*`・`/calendar/<鍵>.ics` と下記の AI の道を受け付けます。最小 0・最大 1 台で、固定費は増えない。1 分ごとの上限はプロセスの中で数えるので、最大の台数を増やすと上限もその分だけ緩む。AI の日ごとの上限は DB で数えます。
 - `run.app` に直接届く配備では `X-Forwarded-For` の末尾を送信元に使うので、前に負荷分散を置くときは送信元の取り方を見直す。
 - 渡す環境変数は `DATABASE_URL` と証憑の保管先の名前 `NIHO_FINANCE_DOCUMENTS_BUCKET`。秘密は DB の接続だけ。`PORT` は Cloud Run が入れる。
-- `scripts/deploy.sh` は画面に `NIHO_FINANCE_API_ORIGIN`、API に画面の URL を渡します。
+- `scripts/deploy.sh` は画面と API に `NIHO_FINANCE_API_ORIGIN` を渡し、API にも `NIHO_FINANCE_APP_URL` を渡します。AI との連携では `/mcp`・`/oauth/token`・`/.well-known/oauth-protected-resource/mcp`・`/.well-known/oauth-authorization-server` を使います。配布の Compose では公開の API の URL を `NIHO_FINANCE_API_ORIGIN` に設定します。Cloudflare Access の構成では利用できません。
 - 配備前に `_Default` の除外 `niho-calendar-<API_SERVICE>` を確認し、無ければ API の `/calendar/` のアクセスログを除外します。配備後に設定 › 使う機能 でカレンダー連携をオンにします。
+- 画面の `/connect/ai` も `niho-ai-<WEB_SERVICE>` でアクセスログから除外します。復元後は AI を接続し直します。
 - ログは 1 行の JSON（`jsonPayload.event="api"`）で、操作の名前・状態・時間・連携先の ID だけを残す。500 のときは、エラーの種類と場所（文は除く）を足す。
 - 画面を使わず API だけで使う場合も、**API・ジョブ用サービス・DB** の 3 つが要る。PDF の保管・バックアップ・古い応答の消去は、ジョブが行う。
 - 止めるときは 設定 › 使う機能 で「外部連携」を切にする（すべてのキーが断られる）。サービスも消すときは、`API_SERVICE` を空にしてから `gcloud run services delete` を使う。

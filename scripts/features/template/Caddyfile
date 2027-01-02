@@ -8,7 +8,7 @@
 
 {$SITE} {
 	@jobs path /api/jobs /api/jobs/*
-	@api path /api/v1 /api/v1/*
+	@api path /api/v1 /api/v1/* /mcp /oauth/token /.well-known/oauth-protected-resource/mcp /.well-known/oauth-authorization-server
 	handle @jobs {
 		respond 404
 	}

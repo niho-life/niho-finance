@@ -46,6 +46,12 @@ export function frameHeaders(path: string, origins: readonly string[]) {
   } catch {
     decoded = "/api";
   }
+  // The consent of an AI is never shown in a frame: one click there opens the records.
+  if (decoded === "/connect/ai")
+    return {
+      "Content-Security-Policy": "base-uri 'self'; frame-ancestors 'none'",
+      "X-Frame-Options": "DENY",
+    };
   const parents = filePath.test(decoded) ? [] : origins;
   return {
     "Content-Security-Policy":

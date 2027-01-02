@@ -41,6 +41,8 @@ export const forwardedAddress: SourceOf = (req) =>
 /** `null` for what `Request` does not take (a broken URL, TRACE, …). */
 function toRequest(req: IncomingMessage): Request | null {
   const method = req.method ?? "GET";
+  const path = req.url?.split("?")[0] ?? "/";
+  if (path.includes("\\") || /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(path)) return null;
   const hasBody = method !== "GET" && method !== "HEAD";
   try {
     return new Request(new URL(`http://localhost${req.url ?? "/"}`), {

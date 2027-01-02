@@ -4,6 +4,8 @@ api.gmo-aozora.com 銀行連携 本番の認証と明細取得
 api.powerplatform.com Teams 指定したサブドメインへ通知を送信
 api.sunabar.gmo-aozora.com 銀行連携 試験用の明細取得
 calendar.google.com カレンダー連携 利用者が押すと追加の画面を開く
+claude.ai AI連携 許可したときの戻り先
+chatgpt.com AI連携 許可したときの戻り先
 chat.googleapis.com Google Chat 通知を送信
 cloud.google.com IAP 発行元を照合
 cloudtasks.googleapis.com Cloud Tasks 処理を予約

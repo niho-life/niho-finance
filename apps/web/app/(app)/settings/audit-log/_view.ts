@@ -149,7 +149,9 @@ export async function presentAuditRows(
       action,
       row.action === "export.download" && typeof data.kind === "string"
         ? (DEAL_EXPORT_LABELS[data.kind] ?? target)
-        : target,
+        : row.entity === "ai_connection" && typeof data.client === "string"
+          ? data.client
+          : target,
       row.reason ?? (row.before === null && row.after === null ? "—" : "変更内容を開く"),
     ];
   });

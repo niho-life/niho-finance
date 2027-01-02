@@ -35,6 +35,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/fiscal-years/carried-trades/actions.ts": "all",
   "(app)/settings/chat/actions.ts": "all",
   "(app)/settings/features/actions.ts": "all",
+  "(app)/settings/ai/actions.ts": "all",
   "(app)/settings/integrations/actions.ts": "all",
   "(app)/settings/integrations/[id]/webhook-actions.ts": "all",
   "(app)/settings/request-forms/actions.ts": "all",
@@ -332,25 +333,27 @@ describe("Server Actions authorize first (23 §3.1)", () => {
           const expected =
             owners === "all" || owners?.includes(label)
               ? '"owner"'
-              : name === "library/actions.ts"
-                ? '"library"'
-                : name === "customers/hours/actions.ts"
-                  ? label === "rateAction" ||
-                    label === "previewAction" ||
-                    label === "estimateAction"
-                    ? '"hourRate"'
-                    : '"hours"'
-                  : name === "customers/profit/actions.ts"
-                    ? '"dealProfit"'
-                    : name === "customers/actions.ts" || name === "customers/import/actions.ts"
-                      ? '"customers"'
-                      : EMPLOYEE_ACTIONS[name]?.includes(label)
-                        ? '"employee"'
-                        : VIEWER_ACTIONS[name]?.includes(label)
-                          ? '"viewer"'
-                          : name.startsWith("(app)/payroll/")
-                            ? '"payroll"'
-                            : '"accountant"';
+              : name === "me/ai-actions.ts" || name === "connect/ai/actions.ts"
+                ? '"ai"'
+                : name === "library/actions.ts"
+                  ? '"library"'
+                  : name === "customers/hours/actions.ts"
+                    ? label === "rateAction" ||
+                      label === "previewAction" ||
+                      label === "estimateAction"
+                      ? '"hourRate"'
+                      : '"hours"'
+                    : name === "customers/profit/actions.ts"
+                      ? '"dealProfit"'
+                      : name === "customers/actions.ts" || name === "customers/import/actions.ts"
+                        ? '"customers"'
+                        : EMPLOYEE_ACTIONS[name]?.includes(label)
+                          ? '"employee"'
+                          : VIEWER_ACTIONS[name]?.includes(label)
+                            ? '"viewer"'
+                            : name.startsWith("(app)/payroll/")
+                              ? '"payroll"'
+                              : '"accountant"';
           expect(guardArguments(fn, source, "authorizeAction"), label).toBe(expected);
         }
       });

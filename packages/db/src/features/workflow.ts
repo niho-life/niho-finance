@@ -4,7 +4,9 @@ import { eligibleUser } from "../workflow-forms";
 import { workflowVisibility } from "../workflow-requests";
 import type { Feature } from "./types";
 
+import { aiWorkflow } from "./ai-requests";
 export const workflow: Feature = {
+  aiRequests: aiWorkflow,
   keys: ["workflow"],
   async openWork(db) {
     return {

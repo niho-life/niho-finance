@@ -30,7 +30,9 @@ async function enabled(db: Db) {
   const c = await hoursCompany(db);
   return c?.customersEnabled && c.hoursEnabled;
 }
+import { aiHours } from "./ai-hours";
 export const hours: Feature = {
+  aiTools: [aiHours],
   keys: ["hours"],
   async customerEraseCounts(db, { dealIds }) {
     return { hours: await db.workHour.count({ where: { dealId: { in: dealIds } } }) };

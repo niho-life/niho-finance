@@ -1053,7 +1053,7 @@ export async function listInvoices(
   db: Db,
   filters: InvoiceListFilters,
   page: number,
-  options: { today: CalendarDate; pageSize?: number },
+  options: { today: CalendarDate; pageSize?: number; allRows?: boolean },
 ): Promise<InvoicePage> {
   const pageSize = options.pageSize ?? INVOICE_PAGE_SIZE;
   const bySent = filters.status === "sent";
@@ -1062,11 +1062,13 @@ export async function listInvoices(
     orderBy: bySent
       ? [{ sentAt: "desc" }, { id: "desc" }]
       : [{ issueDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    take: INVOICE_LIST_LIMIT + 1,
+    take: options.allRows ? undefined : INVOICE_LIST_LIMIT + 1,
     include: listInclude,
   });
-  const truncated = rows.length > INVOICE_LIST_LIMIT;
-  const listed = rows.slice(0, INVOICE_LIST_LIMIT).map((row) => toListRow(row, options.today));
+  const truncated = !options.allRows && rows.length > INVOICE_LIST_LIMIT;
+  const listed = (truncated ? rows.slice(0, INVOICE_LIST_LIMIT) : rows).map((row) =>
+    toListRow(row, options.today),
+  );
   const overdue = listed
     .filter((row) => row.overdue)
     .sort((a, b) => ((a.dueDate ?? "") < (b.dueDate ?? "") ? -1 : a.dueDate === b.dueDate ? 0 : 1));

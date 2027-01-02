@@ -20,7 +20,10 @@ import { fromDbDate } from "../dates";
 import type { ActionItem } from "../action-center";
 import type { Feature } from "./types";
 import { accountingSetup } from "./accounting-setup";
+import { aiInvoices, aiReceivable } from "./ai-sales";
 export const invoicing: Feature = {
+  aiTools: [aiInvoices],
+  aiOverview: aiReceivable,
   keys: ["invoicing"],
   async draftInvoice(tx, input, options) {
     const partner = await requireInvoicePartner(tx, input.partnerId);

@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import { BACKUP_TABLES, backupTableSpecs, WITHHELD_COLUMNS } from "../src/backup";
 import { backupModels } from "../src/generated/backup/models";
 
-const liveOnly = new Set(["ChangeEvent", "ChangeCursor", "WebhookEndpoint", "WebhookDelivery"]);
+const liveOnly = new Set([
+  "ChangeEvent",
+  "ChangeCursor",
+  "WebhookEndpoint",
+  "WebhookDelivery",
+  // 45 §5: 復元後は接続し直す。認可番号とトークンの照合値も控えに入れない。
+  "AiConnection",
+  "AiToken",
+]);
 
 describe("BACKUP_TABLES", () => {
   it("lists every Prisma model except live feed and delivery state once, under its table name", () => {

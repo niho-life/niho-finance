@@ -3,12 +3,14 @@ import { selfServiceIdentity } from "@/lib/authz";
 import { SelfServiceHeader } from "@/app/me/header";
 export default async function SelfServiceProfile() {
   const Profile = features.find((feature) => feature.Profile)?.Profile;
-  const CalendarSettings = features.find((feature) => feature.CalendarSettings)?.CalendarSettings;
+  const sections = features.flatMap(({ ProfileSection }, index) =>
+    ProfileSection ? [<ProfileSection key={index} />] : [],
+  );
   if (Profile)
     return (
       <>
         <Profile Header={SelfServiceHeader} />
-        {CalendarSettings && <CalendarSettings />}
+        {sections}
       </>
     );
   const user = await selfServiceIdentity();
@@ -21,7 +23,7 @@ export default async function SelfServiceProfile() {
           <dd className="break-words">{user.name ?? "未設定"}</dd>
         </div>
       </dl>
-      {CalendarSettings && <CalendarSettings />}
+      {sections}
     </>
   );
 }

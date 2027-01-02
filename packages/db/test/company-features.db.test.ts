@@ -1,5 +1,5 @@
 // Requires features: books invoicing expenses attendance payroll
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   COMPANY_FEATURES,
   countOpenFeatureWork,
@@ -23,6 +23,10 @@ import { seededRefs } from "./support/refs";
 const actor = "owner@example.com";
 
 describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("3 人と 10 人の会社で表示を切り替え、過去の仕訳を保持する", async () => {
     const db = testPrisma();
     const refs = await seededRefs(db);
@@ -49,6 +53,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           contracts: false,
           library: false,
           calendar: false,
+          ai: false,
           preapproval: false,
           attendance: false,
           paidLeave: false,
@@ -100,6 +105,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           contracts: false,
           library: false,
           calendar: false,
+          ai: false,
           preapproval: false,
           attendance: false,
           paidLeave: false,
@@ -261,6 +267,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           contracts: false,
           library: false,
           calendar: false,
+          ai: false,
           preapproval: true,
           attendance: false,
           paidLeave: false,
@@ -282,6 +289,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
 
   it("機能ごとに切り替え、変えたときだけ監査ログに残す", async () => {
     const db = testPrisma();
+    vi.stubEnv("NIHO_FINANCE_API_ORIGIN", "https://api.example.invalid");
     const rollback = new Error("rollback test data");
     await expect(
       db.$transaction(async (tx) => {
@@ -315,6 +323,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           contracts: true,
           library: true,
           calendar: true,
+          ai: true,
           dealProfit: false,
           hours: false,
           invoicing: true,

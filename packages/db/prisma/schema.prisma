@@ -367,6 +367,9 @@ model Company {
   contractsEnabled              Boolean            @default(false) @map("contracts_enabled")
   libraryEnabled                Boolean            @default(false) @map("library_enabled")
   calendarEnabled               Boolean            @default(false) @map("calendar_enabled")
+  aiEnabled Boolean @default(false) @map("ai_enabled")
+  aiAreas String[] @default([]) @map("ai_areas")
+  aiCustomersConfirmedAt DateTime? @map("ai_customers_confirmed_at") @db.Timestamptz(6)
   preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?            @map("preapproval_threshold")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
@@ -2730,6 +2733,42 @@ model ScheduledJobSlot {
   @@map("scheduled_job_slot")
 }
 
+model AiConnection {
+  id String @id
+  userId String @map("user_id")
+  client String
+  resource String
+  areas String[]
+  connectedAt DateTime? @map("connected_at") @db.Timestamptz(6)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(6)
+  usageDay DateTime? @map("usage_day") @db.Date
+  dailyCount Int @default(0) @map("daily_count")
+  pairUsed Boolean @default(false) @map("pair_used")
+  previousRefreshHash String? @map("previous_refresh_hash")
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedById String? @map("revoked_by_id")
+  reason String?
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  revokedBy User? @relation("AiRevoker",fields: [revokedById], references: [id],onDelete: Restrict)
+  tokens AiToken[]
+  @@index([userId, client])
+  @@map("ai_connection")
+}
+
+model AiToken {
+  hash String @id
+  kind String
+  connectionId String @map("connection_id")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  usedAt DateTime? @map("used_at") @db.Timestamptz(6)
+  challenge String?
+  redirectUri String? @map("redirect_uri")
+  connection AiConnection @relation(fields: [connectionId], references: [id],onDelete: Restrict)
+  @@index([connectionId, kind])
+  @@index([expiresAt])
+  @@map("ai_token")
+}
+
 model CalendarFeed {
   userId     String    @id @map("user_id")
   tokenHash  String    @unique @map("token_hash")
@@ -2786,6 +2825,9 @@ model User {
   managerId        String? @map("manager_id")
 
   calendarFeed       CalendarFeed?
+  aiAccess Boolean @default(false) @map("ai_access")
+  aiConnections AiConnection[]
+  aiRevocations AiConnection[] @relation("AiRevoker")
   employee           Employee?           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   defaultSegment     Segment?            @relation(fields: [defaultSegmentId], references: [id], onDelete: Restrict)
   manager            User?               @relation("UserManager", fields: [managerId], references: [id], onDelete: Restrict)

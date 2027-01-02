@@ -132,24 +132,30 @@ function allowedView(actor: ExpenseReportActor): Prisma.ExpenseReportWhereInput 
       };
 }
 
-export async function listExpenseReports(db: Db, actor: ExpenseReportActor) {
+export async function listExpenseReports(
+  db: Db,
+  actor: ExpenseReportActor,
+  options: { claimantOnly?: boolean } = {},
+) {
   const [own, approvals] = await Promise.all([
     db.expenseReport.findMany({
       where: {
-        ...(accounting(actor)
+        ...(!options.claimantOnly && accounting(actor)
           ? { OR: [{ claimantId: actor.id }, { createdBy: actor.email }] }
           : { claimantId: actor.id }),
         NOT: { history: { array_contains: [{ action: "下書きを削除" }] } },
       },
       orderBy: { updatedAt: "desc" },
-      take: 100,
+      take: options.claimantOnly ? undefined : 100,
     }),
-    db.expenseReport.findMany({
-      where: { approverId: actor.id, status: "pending" },
-      orderBy: { updatedAt: "desc" },
-      include: { claimant: { select: { name: true } } },
-      take: 100,
-    }),
+    options.claimantOnly
+      ? []
+      : db.expenseReport.findMany({
+          where: { approverId: actor.id, status: "pending" },
+          orderBy: { updatedAt: "desc" },
+          include: { claimant: { select: { name: true } } },
+          take: 100,
+        }),
   ]);
   return { own, approvals };
 }

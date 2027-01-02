@@ -5,6 +5,7 @@ import { openApiDocument } from "./openapi";
 import type { Operation, OperationGroup, PublicRoute } from "./operation";
 import { OPERATION_GROUPS } from "./operations";
 import { RateLimit } from "./rate-limit";
+import { readBytes } from "./read-bytes";
 import { assertText, runOperation } from "./run";
 
 export const API_BASE_PATH = "/api/v1";
@@ -23,6 +24,8 @@ export interface RequestRecord {
 
 export interface RequestHandlerOptions {
   db: Db;
+  apiOrigin?: string;
+  appUrl?: string;
   onAnswer?: (record: RequestRecord) => void;
   now?: () => Date;
 }
@@ -51,7 +54,8 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
   const { db, onAnswer, now = () => new Date() } = options;
   const calls = new RateLimit(CALLS_PER_MINUTE);
   const wrongKeys = new RateLimit(WRONG_KEYS_PER_MINUTE);
-  const publicRoutes = PUBLIC_ROUTES.map((route) => ({ ...route, read: route.open(db) }));
+  const config = { ...options, wrongAiTokens: new RateLimit(WRONG_KEYS_PER_MINUTE) };
+  const publicRoutes = PUBLIC_ROUTES.map((route) => ({ ...route, read: route.open(db, config) }));
 
   function assertBelow(limit: RateLimit, key: string): void {
     const seconds = limit.retryAfter(key, now());
@@ -97,11 +101,19 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
         ? send(status, null, headers)
         : send(status, JSON.stringify(body), { "Content-Type": "application/json", ...headers });
 
-    const open = publicRoutes.find(({ path }) => url.pathname.startsWith(path));
-    if (open && (request.method === "GET" || request.method === "HEAD")) {
+    const open = publicRoutes.find(({ path, methods }) =>
+      methods ? url.pathname === path : url.pathname.startsWith(path),
+    );
+    if (open && (open.methods || request.method === "GET" || request.method === "HEAD")) {
       record.operation = open.name;
       try {
-        const { status, body = null, headers = {} } = await open.read(request, source, now());
+        const {
+          status,
+          body = null,
+          headers = {},
+        } = await open.read(request, source, now(), (error) => {
+          record.error = describeError(error);
+        });
         return send(status, body, headers);
       } catch (thrown) {
         record.error = describeError(thrown);
@@ -249,21 +261,6 @@ export async function readJsonObject(request: Request, limitMB: number): Promise
     throw new ApiError("invalid_request", "本文は JSON のオブジェクトにしてください");
   }
   return body;
-}
-
-async function readBytes(request: Request, limitMB: number): Promise<Uint8Array> {
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  if (request.body) {
-    for await (const chunk of request.body as AsyncIterable<Uint8Array>) {
-      length += chunk.byteLength;
-      if (length > limitMB * 1024 * 1024) {
-        throw new ApiError("payload_too_large", `本文は ${limitMB} MB までにしてください`);
-      }
-      chunks.push(chunk);
-    }
-  }
-  return Buffer.concat(chunks);
 }
 
 function describeError(thrown: unknown): NonNullable<RequestRecord["error"]> {
