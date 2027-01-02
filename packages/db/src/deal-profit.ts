@@ -8,6 +8,7 @@ import {
   DEAL_PROFIT_EXCLUDED_CODES,
 } from "@niho-finance/ledger";
 import { z } from "zod";
+import { orderRecords, orderedQuotes } from "./order-documents";
 import { features } from "./features";
 import type { DealLabour } from "./features/types";
 import { optionalDate, optionalText } from "./schema-fields";
@@ -36,6 +37,7 @@ const customerSelect = {
   select: {
     id: true,
     name: true,
+    erasedAt: true,
     partner: {
       select: { id: true, isActive: true, mergedInto: { select: { id: true, isActive: true } } },
     },
@@ -81,6 +83,7 @@ const invoiceSelect = {
   status: true,
   partner: party,
   sourceInvoiceId: true,
+  dealOrder: { select: { id: true, title: true, dealId: true } },
   recurringInvoiceId: true,
   journalEntryId: true,
   issueApproval: { select: { status: true } },
@@ -649,7 +652,7 @@ export function calculateProfit(
     return {
       id: d.id,
       title: d.title,
-      customer: { id: d.customer.id, name: d.customer.name },
+      customer: { id: d.customer.id, name: d.customer.name, erased: !!d.customer.erasedAt },
       stage: d.stage.name,
       stageId: d.stageId,
       stageKind: d.stage.kind,
@@ -777,10 +780,18 @@ export function getDealProfit(db: Db, id: string) {
       select: { dueOn: true, content: true },
     });
     const others = data.deals
-      .filter((d) => d.id !== id)
+      .filter((d) => d.id !== id && !d.customer.erasedAt)
       .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
+    const records = await orderRecords(
+      tx,
+      deal.dealOrders.map((o) => o.id),
+    );
+    const orders = result.quotes.length
+      ? await orderedQuotes(tx, false)
+      : new Map<string, string>();
     return {
       ...result,
+      quotes: result.quotes.filter((q) => !orders.has(q.id)),
       rows: result.rows.map((row) => {
         const invoice = data.byInvoice.get(row.id);
         const sources = invoice
@@ -812,6 +823,7 @@ export function getDealProfit(db: Db, id: string) {
       nextTask: nextTask && { ...nextTask, dueOn: fromDbDate(nextTask.dueOn) },
       orders: deal.dealOrders.map((o) => ({
         ...o,
+        progress: records.find((r) => r.order.id === o.id)?.progress,
         quote: o.quoteId ? data.byInvoice.get(o.quoteId)?.number : null,
         revised: !!o.quoteId && data.byInvoice.get(o.quoteId)?.status === "void",
       })),
@@ -823,7 +835,7 @@ export function getDealProfit(db: Db, id: string) {
 export type DealProfitDetail = NonNullable<Awaited<ReturnType<typeof getDealProfit>>>;
 export type DealProfitList = Awaited<ReturnType<typeof listDealProfit>>;
 
-/** 外注費・業務委託費: 標準の科目では販売費だが、案件に最も関わる（31 §2.4）。 */
+/** 外注費・業務委託費: 標準の科目では販売費だが、案件に最も関わる（31 §2.5）。 */
 const OUTSOURCING_CODES = ["5100", "5110"];
 const searchSchema = z.object({
   side: z.enum(["sales", "cost"]),

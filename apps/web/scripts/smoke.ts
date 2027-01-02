@@ -74,6 +74,9 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/customers/hours": "/customers/hours?month=2026-01&by=person&unit=day",
     "/customers/hours/[userId]": `/customers/hours/${data.staff}`,
     "/customers/hours/deals/[dealId]": `/customers/hours/deals/${data.deal}`,
+    "/customers/orders/[id]": `/customers/orders/${data.dealOrder}`,
+    "/customers/orders/[id]/edit": `/customers/orders/${data.dealOrder}/edit`,
+    "/customers/deals/[id]/orders/new": `/customers/deals/${data.deal}/orders/new`,
     "/customers/deals/[id]": `/customers/deals/${data.deal}`,
     "/customers/[id]": `/customers/${data.prospect}?task=${data.task}`,
     "/attendance/[employeeId]": `/attendance/${employee}`,
@@ -146,6 +149,8 @@ function viewerMayRead(pattern: string) {
 function shouldRefuse(role: Role, pattern: string) {
   if (pattern.startsWith("/customers/hours")) return role === "viewer" || role === "employee";
   if (
+    pattern.startsWith("/customers/orders") ||
+    pattern.endsWith("/orders/new") ||
     pattern === "/customers/profit" ||
     pattern === "/customers/profit/unassigned" ||
     pattern === "/customers/deals/[id]"
@@ -216,6 +221,7 @@ async function verifyRole(
   port: number,
   routes: readonly [string, string][],
   storage: string,
+  erasedPath: string,
   featuresOff = false,
 ) {
   const origin = new URL(`http://127.0.0.1:${port}`);
@@ -297,6 +303,15 @@ async function verifyRole(
         throw new Error("案件の粗利が表示されません");
       if (/^\/customers\/hours\/.*\[/.test(pattern) && !html.includes("架空の案件"))
         throw new Error("工数が表示されません");
+      if (pattern === "/customers/[id]") {
+        const { html: erased } = await request(origin, erasedPath);
+        if (!erased.includes("消去済みの顧客") || erased.includes("対応を記録"))
+          throw new Error("消去済みの顧客の表示が違います");
+      }
+      if (pattern === "/customers/merge" && !html.includes("顧客を統合する"))
+        throw new Error("統合の操作がありません");
+      if (pattern === "/customers/duplicates" && !html.includes("別の顧客として残す"))
+        throw new Error("重複の候補がありません");
       if (pattern === "/customers/import" && !html.includes("Excel の表を貼り付け"))
         failures.push("顧客の取り込みの欄がありません");
       if (pattern === "/customers/deals/[id]" && !html.includes("架空の受注"))
@@ -368,6 +383,7 @@ async function smoke() {
       throw new Error("画面の起点が見つかりませんでした。");
     const fixtures = await prepareSmokeFixtures(storage, booksOff);
     const queries: Record<string, string> = {
+      "/customers/merge": `?a=${fixtures.prospect}&b=${fixtures.duplicate}`,
       "/customers": "?assigneeId=",
       "/invoices/new": `?deal=${fixtures.deal}`,
       "/invoices/apply": `?statement=${fixtures.deposit}`,
@@ -396,14 +412,27 @@ async function smoke() {
       ? []
       : await Promise.allSettled(
           (Object.keys(actors) as Role[]).map(async (role, index) =>
-            verifyRole(role, 3310 + index, routesOf(role), storage),
+            verifyRole(
+              role,
+              3310 + index,
+              routesOf(role),
+              storage,
+              "/customers/" + fixtures.erased,
+            ),
           ),
         );
     await turnFeaturesOff(booksOff);
     results.push(
       ...(await Promise.allSettled(
         (["owner", "employee"] as const).map(async (role, index) =>
-          verifyRole(role, 3320 + index, routesOf(role), storage, true),
+          verifyRole(
+            role,
+            3320 + index,
+            routesOf(role),
+            storage,
+            "/customers/" + fixtures.erased,
+            true,
+          ),
         ),
       )),
     );

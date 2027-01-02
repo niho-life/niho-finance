@@ -32,6 +32,16 @@ async function enabled(db: Db) {
 }
 export const hours: Feature = {
   keys: ["hours"],
+  async customerEraseCounts(db, { dealIds }) {
+    return { hours: await db.workHour.count({ where: { dealId: { in: dealIds } } }) };
+  },
+  async onCustomerErase(tx, { dealIds }) {
+    await tx.$executeRaw`UPDATE work_hour_day d SET revision = d.revision + 1
+      FROM (SELECT DISTINCT user_id, work_date FROM work_hour
+        WHERE deal_id = ANY(${dealIds}::text[]) AND note IS NOT NULL) w
+      WHERE w.user_id = d.user_id AND w.work_date = d.work_date`;
+    await tx.workHour.updateMany({ where: { dealId: { in: dealIds } }, data: { note: null } });
+  },
   dealLabour,
   saveDealHours: saveDealHoursForm,
   async onCompanyCreated(tx, actor) {

@@ -64,3 +64,20 @@ it("closes when the backdrop is clicked", () => {
   act(() => dialog.click());
   expect(dialog.open).toBe(false);
 });
+
+it("stays while a dialog opened from it is shown, and closes with it", () => {
+  act(() =>
+    root.render(
+      <MoreMenu>
+        <dialog data-child>確認</dialog>
+      </MoreMenu>,
+    ),
+  );
+  const menu = host.querySelector("dialog")!;
+  const child = host.querySelector<HTMLDialogElement>("[data-child]")!;
+  act(() => host.querySelector("button")!.click());
+  act(() => child.showModal());
+  expect(menu.open).toBe(true);
+  act(() => child.close());
+  expect(menu.open).toBe(false);
+});

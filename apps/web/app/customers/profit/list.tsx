@@ -40,6 +40,33 @@ function totals(rows: Row[]) {
       forecast === null ? null : rows.reduce((n, d) => n + (d.forecastSales ?? 0n), 0n),
   };
 }
+export function StatusLinks({
+  shows,
+  show,
+  counts,
+  href,
+}: {
+  shows: Record<string, string>;
+  show: string;
+  counts: Record<string, number>;
+  href: (show: string) => string;
+}) {
+  return (
+    <nav aria-label="状況" className="flex flex-wrap gap-1 self-start min-[1280px]:grid">
+      {Object.entries(shows).map(([key, label]) => (
+        <Link
+          key={key}
+          aria-current={key === show ? "page" : undefined}
+          className="flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm font-bold aria-[current=page]:bg-primary-soft aria-[current=page]:text-primary-ink"
+          href={href(key)}
+        >
+          {label}
+          <span className="num">{counts[key]}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
 const shows = {
   active: "進行中",
   before: "受注前",
@@ -197,24 +224,20 @@ export function ProfitList({
         <ViewSwitch view="list" assigneeId={filter.assigneeId} />
       </div>
       <div className="grid min-w-0 gap-4 min-[1280px]:grid-cols-[9rem_minmax(0,1fr)]">
-        <nav aria-label="状況" className="flex flex-wrap gap-1 self-start min-[1280px]:grid">
-          {Object.entries(shows).map(([show, label]) => (
-            <Link
-              key={show}
-              aria-current={show === filter.show ? "page" : undefined}
-              className="flex min-h-11 items-center justify-between gap-2 rounded-lg px-2 text-sm font-bold aria-[current=page]:bg-primary-soft aria-[current=page]:text-primary-ink"
-              href={customerUrl("/customers/deals", {
-                ...filter,
-                view: "list",
-                show,
-                assigneeId: show === "mine" ? "" : filter.assigneeId,
-              })}
-            >
-              {label}
-              <span className="num">{result.counts[show as keyof typeof shows]}</span>
-            </Link>
-          ))}
-        </nav>
+        <StatusLinks
+          shows={shows}
+          show={filter.show}
+          counts={result.counts}
+          href={(show) =>
+            customerUrl("/customers/deals", {
+              ...filter,
+              view: "list",
+              show,
+              assigneeId: show === "mine" ? "" : filter.assigneeId,
+            })
+          }
+        />
+
         <div className="min-w-0">
           <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
             <input type="hidden" name="view" value="list" />

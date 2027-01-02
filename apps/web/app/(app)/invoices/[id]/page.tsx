@@ -1,4 +1,4 @@
-import { DocumentDealPanel } from "@/lib/document-deals";
+import { documentDeal, DocumentDealPanel } from "@/lib/document-deals";
 import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -544,6 +544,9 @@ export default async function InvoiceDetailPage({
                 仕入税額控除の根拠には相手の請求書を使います。
               </InfoButton>
             ) : null}
+            {detail.orderId && detail.docType === "quote" && (await documentDeal(prisma, {})) && (
+              <ButtonLink href={"/customers/orders/" + detail.orderId}>受注を開く</ButtonLink>
+            )}
             {primary}
             <MoreMenu>
               {paymentModel && !payPrimary ? (

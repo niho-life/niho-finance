@@ -2,6 +2,7 @@
 import type { ActorOptions } from "./actor-types";
 import { appendAuditLog, type Db } from "./audit";
 import { addDealLink, lockTargets, removeDealLink, targetOf } from "./deal-links";
+import { orderedQuotes } from "./order-documents";
 import { lockProfitWrite, profitWrite } from "./deal-orders";
 import { customerPartnerId, readProfitSources, snapshot, type ProfitTarget } from "./deal-profit";
 import { allocate, entryAmounts, type Split } from "./deal-profit-math";
@@ -149,10 +150,16 @@ export function loadDocumentDeal(db: Db, input: DocumentDealInput): Promise<Docu
             ? options.filter((d) => marks.some((m) => m.dealId === d.id))
             : null;
       const source = from ? target : !copy && !value && target ? sourceOf(data, target) : undefined;
+      const order = data.byInvoice.get(id)?.dealOrder;
       const inherited =
-        source && titles(data, source.split).length
-          ? { source: name(source), deals: titles(data, source.split) }
-          : null;
+        order && !copy && !value
+          ? {
+              source: "受注 " + order.title,
+              deals: options.filter((d) => d.id === order.dealId).map((d) => d.title),
+            }
+          : source && titles(data, source.split).length
+            ? { source: name(source), deals: titles(data, source.split) }
+            : null;
       return {
         options,
         ...("orders" in input && input.orders && { orders: availableOrders(data) }),
@@ -230,7 +237,7 @@ export function saveWithDeal<T extends { id: string }>(
 export function getTargetDeals(db: Db, ref: DealTarget) {
   return snapshot(
     db,
-    (data) => {
+    async (data, tx) => {
       const id = ref.kind === "journal" ? data.root(ref.id) : ref.id;
       const viaId = ref.kind === "journal" ? data.via.get(id) : undefined;
       const target = data.targets.get(viaId ?? id);
@@ -242,6 +249,7 @@ export function getTargetDeals(db: Db, ref: DealTarget) {
         if (!hasSales && !hasCost) return null;
       }
       const source = sourceOf(data, target);
+      const order = data.byInvoice.get(target.id)?.dealOrder;
       const combined =
         data.byInvoice
           .get(target.id)
@@ -262,12 +270,14 @@ export function getTargetDeals(db: Db, ref: DealTarget) {
             markedAmount: mark?.amount,
             source: mark
               ? null
-              : source
-                ? name(source)
-                : combined
-                    .filter((t) => t.split.shares.some((s) => s.dealId === dealId))
-                    .map(name)
-                    .join("、") || null,
+              : order
+                ? "受注 " + order.title
+                : source
+                  ? name(source)
+                  : combined
+                      .filter((t) => t.split.shares.some((s) => s.dealId === dealId))
+                      .map(name)
+                      .join("、") || null,
           },
         ];
       });
@@ -276,7 +286,7 @@ export function getTargetDeals(db: Db, ref: DealTarget) {
           ? availableOrders(data).filter((o) => o.partnerId === (target.party?.id ?? null))
           : [];
       const quoteDealId =
-        target.quote && !data.deals.some((d) => d.dealOrders.some((o) => o.quoteId === target.id))
+        target.quote && !(await orderedQuotes(tx, false)).has(target.id)
           ? fullDeal(target.split)
           : "";
       return {

@@ -6,6 +6,7 @@ import {
   confirmBonusRun,
   confirmPayrollRun,
   createCustomer,
+  eraseCustomer,
   createCustomerTask,
   createDeal,
   saveDealOrder,
@@ -146,13 +147,24 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       },
       options,
     );
+    const duplicate = await createCustomer(
+      db,
+      { kind: "company", name: "架空商事", phone: "03-1111-2222" },
+      options,
+    );
+    const erased = await createCustomer(db, { kind: "person", name: "架空の利用者" }, options);
+    await eraseCustomer(
+      db,
+      { id: erased.id, expectedRevision: erased.revision, name: erased.name },
+      options,
+    );
     const deal = await createDeal(
       db,
       prospect.id,
       { title: "架空の案件", assigneeId: staff.id },
       options,
     );
-    await saveDealOrder(
+    const dealOrder = await saveDealOrder(
       db,
       deal.id,
       { title: "架空の受注", orderedOn: todayInJapan(), amount: "50000" },
@@ -543,6 +555,9 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       order: order.id,
       prospect: prospect.id,
       deal: deal.id,
+      dealOrder: dealOrder.id,
+      duplicate: duplicate.id,
+      erased: erased.id,
       task: task.id,
       partner: customer.id,
       payable: payable?.openTradeId ?? newId(),

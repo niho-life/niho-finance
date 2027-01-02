@@ -1,3 +1,4 @@
+import { EraseButton } from "../erase";
 import Link from "next/link";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { CustomerEditor } from "../customer-editor";
@@ -14,10 +15,18 @@ import { customerData } from "../data";
 import { CustomerHeader } from "../header";
 import { HandlerField, Options, Restore } from "../fields";
 import { restoreCustomerAction } from "../actions";
-import { customerUrl, day, dueColor, handlerName, pageNumber, totals, type Query } from "../view";
+import {
+  customerUrl,
+  day,
+  dueColor,
+  handlerName,
+  MENU_ITEM,
+  pageNumber,
+  totals,
+  type Query,
+} from "../view";
 
 export const metadata = { title: "顧客" };
-const MENU_ITEM = "flex min-h-11 items-center text-sm font-bold hover:text-primary-ink";
 export default async function CustomersPage({ searchParams }: Query) {
   await requirePageRole("customers");
   const { prisma, context } = await customerData();
@@ -58,6 +67,9 @@ export default async function CustomersPage({ searchParams }: Query) {
             <MoreMenu>
               <Link href="/customers/import" className={MENU_ITEM}>
                 顧客を取り込む
+              </Link>
+              <Link href="/customers/duplicates" className={MENU_ITEM}>
+                重複の候補
               </Link>
               {context.owner &&
                 [
@@ -183,6 +195,7 @@ export default async function CustomersPage({ searchParams }: Query) {
               className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2"
             >
               {row.name}
+              <EraseButton id={row.id} />
               <Restore row={row} restore={restoreCustomerAction} />
             </div>
           ))}

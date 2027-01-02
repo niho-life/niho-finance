@@ -39,7 +39,19 @@ async function write(
 export async function orderAction(form: FormData) {
   const denied = await authorizeAction("dealProfit");
   if (denied) return denied;
-  return write(form, saveDealOrder);
+  const result = await attempt(async () => {
+    const user = await selfServiceIdentity();
+    const fields = formValues(form);
+    const row = await saveDealOrder(
+      await db(),
+      parseId(fields.dealId),
+      { ...fields, ...(fields.lines && { lines: JSON.parse(fields.lines) as unknown }) },
+      { actor: user.email },
+    );
+    return row.id;
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
 }
 export async function itemAction(form: FormData) {
   const denied = await authorizeAction("dealProfit");
