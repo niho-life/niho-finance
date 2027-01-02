@@ -155,7 +155,7 @@ const optional = [
   ],
   ["lib/own/handler.ts", "/api/own", "会社専用 API の接頭辞を取り除く"],
   ["lib/jobs/enqueue.ts", "/api/jobs/", "定期処理の接頭辞を確認"],
-  ["setup.mjs", "/api/v1/openapi.json /api/", "Access の外部確認と API の応答判定"],
+  ["setup.mjs", "/api/v1/openapi.json", "Access の外部確認"],
   ["packages/api/src/http.ts", "/api/v1", "別の API サーバの共通接頭辞"],
   ["packages/api/src/openapi.ts", "/api/v1", "別の API サーバの仕様書"],
 ] as const;
