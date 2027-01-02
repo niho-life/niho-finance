@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./workflow-rules": "./src/workflow-rules.ts",
     "./hours-math": "./src/hours-math.ts",
     "./own": "./src/own.ts"
   },

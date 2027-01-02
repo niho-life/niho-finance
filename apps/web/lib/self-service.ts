@@ -45,6 +45,7 @@ export const loadSelfServiceAccess = cache(
           select: { id: true },
         })) !== null);
     return {
+      workflow: features.workflow && !payrollOnly,
       hours: features.hours && !payrollOnly,
       customers:
         features.customers &&

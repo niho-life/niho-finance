@@ -8,6 +8,7 @@ export const notifications = {
     leave: "/me/leave",
     leaveDetail: "/me/leave/[id]",
   },
+  workflow: { list: "/me/requests", detail: "/me/requests/[id]" },
   expenses: {
     expenses: "/me/expenses",
     expense: "/me/expenses/[id]",
