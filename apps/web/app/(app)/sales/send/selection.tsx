@@ -22,7 +22,10 @@ export function SendSelection({
   documents: readonly { id: string; title: string; amount: string }[];
   unsent: boolean;
   receipt: boolean;
-  combine?: Record<string, { partnerId?: string; pricesIncludeTax: boolean; eligible: boolean }>;
+  combine?: Record<
+    string,
+    { partnerId?: string; pricesIncludeTax: boolean; eligible: boolean; orderedQuote?: boolean }
+  >;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -39,17 +42,19 @@ export function SendSelection({
   const inputs = combine ? selected.map((id) => combine[id]) : [];
   const combineReason = !combine
     ? null
-    : count < 2
-      ? "書類を 2 通以上選んでください"
-      : count > SALE_SEND_LIMIT
-        ? "書類は 50 通まで選べます"
-        : inputs.some((row) => !row?.eligible)
-          ? "請求書のない発行済み書類を選んでください"
-          : new Set(inputs.map((row) => row?.partnerId)).size !== 1
-            ? "同じ取引先の書類を選んでください"
-            : new Set(inputs.map((row) => row?.pricesIncludeTax)).size !== 1
-              ? "税込・税抜の扱いをそろえてください"
-              : null;
+    : inputs.some((row) => row?.orderedQuote)
+      ? "この見積書は受注になっています。受注から作ってください"
+      : count < 2
+        ? "書類を 2 通以上選んでください"
+        : count > SALE_SEND_LIMIT
+          ? "書類は 50 通まで選べます"
+          : inputs.some((row) => !row?.eligible)
+            ? "請求書のない発行済み書類を選んでください"
+            : new Set(inputs.map((row) => row?.partnerId)).size !== 1
+              ? "同じ取引先の書類を選んでください"
+              : new Set(inputs.map((row) => row?.pricesIncludeTax)).size !== 1
+                ? "税込・税抜の扱いをそろえてください"
+                : null;
   const selection = new URLSearchParams(selected.map((id) => ["id", id]));
   if (receipt) selection.set("type", "receipt");
   const download = `/sales/pdf?${selection}`;

@@ -17,11 +17,10 @@ import {
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
 
-const now = new Date();
-
-const today = todayInJapan(now);
-
+// Keep the ten-minute read interval within one Japan calendar day.
+const today = todayInJapan();
 const day = toDbDate(today);
+const now = new Date(day.getTime() + 3 * 60 * 60 * 1000);
 
 async function fixture(db: Db) {
   const owner = await db.user.findUniqueOrThrow({ where: { email: "owner@example.com" } });

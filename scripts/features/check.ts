@@ -29,10 +29,10 @@ const limits: Record<string, number> = {
   workflow: 34500,
   contracts: 57475,
   library: 49444,
-  customers: 53685,
+  customers: 57908,
   attendance: 39990,
   expenses: 106837,
-  invoicing: 111588,
+  invoicing: 113774,
   payroll: 121805,
 };
 const roots = registries.map((file) => resolve(root, file));

@@ -32,7 +32,7 @@ export async function DealPanel(ref: DealTarget) {
           )
         )}
         {quoteDealId && (
-          <ButtonLink href={"/customers/deals/" + quoteDealId + "?quote=" + ref.id}>
+          <ButtonLink href={"/customers/deals/" + quoteDealId + "/orders/new?quote=" + ref.id}>
             受注にする
           </ButtonLink>
         )}
@@ -44,7 +44,7 @@ export async function DealPanel(ref: DealTarget) {
           <Link href={"/customers/deals/" + d.id} className="text-primary-ink underline">
             {d.customer} {d.title}
           </Link>
-          {d.source && <span className="text-muted">{d.source} から引き継ぎ</span>}
+          {d.source && <span className="text-muted">（{d.source} から引き継ぐ）</span>}
           <span className="num ml-auto">
             {ref.kind === "recurring" ? "毎回の請求書の全額" : yen(d.amount) + " 円"}
           </span>

@@ -60,6 +60,8 @@ describe("顧客・案件", () => {
       role !== "viewer" && !payrollOnly,
     );
     for (const path of [
+      "/customers/orders",
+      "/customers/orders/sample/edit",
       "/customers/profit",
       "/customers/profit/unassigned",
       "/customers/profit/export",

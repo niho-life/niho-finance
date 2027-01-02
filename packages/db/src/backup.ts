@@ -44,7 +44,7 @@ export interface BackupTrialBalance {
 }
 
 /**
- * Every model, in foreign-key order: a table only references tables above it (or itself).
+ * Every model in foreign-key order, except the deferred Invoice.dealOrder reference.
  * Restore inserts in this order. A model missing here fails the export (see `backupTableSpecs`).
  */
 export const BACKUP_TABLES = [
@@ -664,6 +664,8 @@ export async function restoreBackupSnapshot(
       where: { id: 1 },
       data: { generation: newId(), expiredThrough: 0n },
     });
+    // 見積書 → 受注 → 書類の参照を、本文を書き換えずに復元する。
+    await tx.$executeRaw`SET CONSTRAINTS invoice_deal_order_id_fkey DEFERRED`;
     const tables: Record<string, number> = {};
     for (const spec of specs) {
       const tableRows = rows.get(spec.table) ?? [];

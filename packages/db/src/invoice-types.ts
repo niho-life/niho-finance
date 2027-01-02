@@ -15,6 +15,7 @@ export interface InvoiceRef {
 }
 
 export interface InvoiceListRow {
+  advance?: boolean;
   revenueDate?: CalendarDate;
   id: string;
   docType: InvoiceDocType;
@@ -67,6 +68,7 @@ export type SalesQueue =
   | "draft"
   | "unsent"
   | "receivable"
+  | "remaining"
   | "overdue"
   | "paid"
   | "awaiting-reply"
