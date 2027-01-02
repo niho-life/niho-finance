@@ -61,6 +61,16 @@ it("publishes only the allowed invoice fields, even when the source contains oth
     status: "partial",
     cardUrl: null,
   });
+  // 前受金 taken off when it was issued: the rest is still unpaid, and the card page is open.
+  const advances = [{ invoiceId: "a", number: "INV-0", name: "着手金", amount: "5000" }];
+  expect(invoicePageContent({ ...invoice, advances, balance: 7000n }, false)).toMatchObject({
+    status: "unpaid",
+    balance: "7000",
+    cardUrl: source.cardPaymentUrl,
+  });
+  expect(invoicePageContent({ ...invoice, advances, balance: 6000n }, false).status).toBe(
+    "partial",
+  );
   expect(invoicePageContent({ ...invoice, cardPaymentActive: false }, false).cardUrl).toBeNull();
   expect(invoicePageContent({ ...invoice, paymentMethods: ["bank_transfer"] }, false).bank).toBe(
     "架空銀行 本店 普通 0000000\n口座名義 カクウ",

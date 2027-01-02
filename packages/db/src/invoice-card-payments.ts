@@ -5,7 +5,12 @@ import { requireStatements } from "./book-statements";
 import type { StripeSyncOptions } from "./stripe-links";
 import { fromDbDate } from "./dates";
 import { SettingsError } from "./errors";
-import { cardInvoiceId, markCardPaid, syncInvoiceCardLink } from "./invoice-card-links";
+import {
+  cardAmountOf,
+  cardInvoiceId,
+  markCardPaid,
+  syncInvoiceCardLink,
+} from "./invoice-card-links";
 import {
   balanceOf,
   fiscalYearOn,
@@ -68,7 +73,7 @@ async function problem(db: Db, line: Line, invoice: Invoice, matches: boolean) {
   return cardPaymentProblem({
     status: invoice.status,
     amount: line.amount,
-    total: invoice.total,
+    total: cardAmountOf(invoice) ?? 0n,
     balance: balanceOf(invoice),
     matches,
     cancelled: !!previous,
@@ -90,7 +95,7 @@ function eligible(line: Line, link: NonNullable<Awaited<ReturnType<typeof match>
     link.stripeAccountLink.walletId === line.walletId &&
     !!link.paymentLinkId &&
     !link.skippedAt &&
-    link.amount === link.invoice.total &&
+    link.amount === cardAmountOf(link.invoice) &&
     (line.category === "charge" || line.category === "payment")
   );
 }

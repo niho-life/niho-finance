@@ -346,7 +346,11 @@ export async function importDocumentCsv(
 
 export async function exportInvoiceCsv(db: Db, scope: { fiscalYearId: string }) {
   const documents = await db.invoice.findMany({
-    where: { docType: "invoice", journalEntry: { fiscalYearId: scope.fiscalYearId } },
+    where: {
+      docType: "invoice",
+      advance: false,
+      journalEntry: { fiscalYearId: scope.fiscalYearId },
+    },
     include: {
       partner: { select: { name: true } },
       journalEntry: { select: { entryDate: true, no: true } },

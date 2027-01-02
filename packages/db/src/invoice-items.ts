@@ -41,6 +41,8 @@ export async function previousInvoiceItems(db: Db, now = new Date()) {
       where: {
         ...issuedInvoiceItems,
         docType: { in: [...CUSTOMER_DOCUMENT_TYPES] },
+        // A 前受金 is an amount without a quantity or a price (18 §20).
+        advance: false,
         issuedAt: { gte: since, lte: now },
       },
       orderBy: [{ issuedAt: "desc" }, { id: "desc" }],

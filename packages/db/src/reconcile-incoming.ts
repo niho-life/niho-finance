@@ -301,7 +301,9 @@ export async function cancelIncomingDeposit(
     });
     const payment =
       invoice &&
-      readPayments(invoice.payments).find((row) => row.journalEntryId === journalEntryId);
+      readPayments(invoice.payments).find(
+        (row) => !row.kind && row.journalEntryId === journalEntryId,
+      );
     if (!payment) throw new SettingsError("元の入金記録が見つかりません");
     await cancelInvoicePayment(db, source, { paymentId: payment.id, reason }, options);
     return;

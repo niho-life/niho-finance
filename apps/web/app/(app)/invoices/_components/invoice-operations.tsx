@@ -45,6 +45,7 @@ export interface InvoiceOperationsModel {
   remind: boolean;
   mailAttempt: { key: string; canResolve: boolean } | null;
   /** 合計, formatted (`138,622`). */
+  advance?: boolean;
   totalText: string;
   issueDate: CalendarDate;
   revenueDate?: CalendarDate;
@@ -177,10 +178,12 @@ export function InvoiceIssueButton({ model }: { model: InvoiceOperationsModel })
                 ? `${model.plannedNumber}（予定。発行の時点で確定します）`
                 : "発行の時点で付きます",
             ],
-            ["様式", model.qualified ? "適格請求書" : "区分記載請求書"],
+            ["様式", model.advance ? "前受金" : model.qualified ? "適格請求書" : "区分記載請求書"],
           ]}
         />
-        {model.docType === "invoice" ? (
+        {model.advance ? (
+          <p>発行では売上を計上しません。入金したときに前受金に計上します</p>
+        ) : model.docType === "invoice" ? (
           <p className="mt-3">
             <span className="num font-bold">
               {displayDate(model.revenueDate ?? model.issueDate)}

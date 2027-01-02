@@ -67,6 +67,7 @@ const summary = z.object({
   id,
   externalId: externalIdField.nullable(),
   docType,
+  advance: z.literal(true).optional(),
   status,
   number: text,
   partnerId: text,
@@ -150,7 +151,8 @@ const detail = summary.extend({
     z.object({
       id,
       paidOn: date,
-      walletId: id,
+      walletId: id.optional(),
+      kind: z.enum(["advance", "refund"]).optional(),
       amount: yen,
       fee: yen,
       cancelled: z.boolean(),
@@ -203,6 +205,7 @@ function invoiceSummary(
     InvoiceListRow,
     | "id"
     | "docType"
+    | "advance"
     | "status"
     | "number"
     | "partnerId"
@@ -216,6 +219,7 @@ function invoiceSummary(
   return {
     id: row.id,
     docType: row.docType,
+    ...(row.advance ? { advance: true as const } : {}),
     status: row.status,
     number: row.status === "draft" ? null : row.number,
     partnerId: row.partnerId,
@@ -331,7 +335,8 @@ const get = defineOperation({
         payments: row.payments.map((p) => ({
           id: p.id,
           paidOn: p.paidOn,
-          walletId: p.walletId,
+          ...(p.walletId ? { walletId: p.walletId } : {}),
+          ...(p.kind ? { kind: p.kind } : {}),
           amount: safeYen(p.amount),
           fee: safeYen(p.fee),
           cancelled: p.cancelled,

@@ -14,6 +14,10 @@ import {
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
   invoiceChecklist,
+  advanceLimit,
+  invoiceDueNow,
+  formatYen,
+  parseYenInput,
   isCalendarDate,
   RECIPIENT_CONTACT_NAME_MAX,
   type CalendarDate,
@@ -25,6 +29,8 @@ import { DeliveryFields } from "@/components/documents/delivery-fields";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { describedBy, FormField, Input, Select, Textarea } from "@/components/ui/form";
+import { MoneyInput } from "@/components/ui/money-input";
+import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { formatDate, formatYenDisplay } from "@/lib/format";
@@ -56,6 +62,11 @@ import {
   RevenueFieldset,
   type EditorLine,
 } from "./invoice-lines";
+
+const ADVANCE_COLUMNS = {
+  columns: "minmax(0,1fr) 94px 110px 132px",
+  mobileColumns: "minmax(0,1fr) 112px",
+};
 
 export type InvoiceFormMode =
   { kind: "new" } | { kind: "edit"; id: string } | { kind: "revision"; sourceId: string };
@@ -164,7 +175,11 @@ export function InvoiceForm({
   const [reviewOpen, setReviewOpen] = useState(false);
   const [persistedId, setPersistedId] = useState(mode.kind === "edit" ? mode.id : null);
   const navigation = useDraftNavigation(dirty);
-  const isInvoice = docType === "invoice";
+  const advance = initial.advance;
+  const isInvoice = docType === "invoice" && !advance;
+  const [advances, setAdvances] = useState(() =>
+    (initial.advances ?? []).map((a) => ({ ...a, amount: formatYen(BigInt(a.amount)) })),
+  );
   const revisionUnavailable = revisionSource?.status === "void";
   const editorNote = revisionSource
     ? revisionUnavailable
@@ -203,7 +218,7 @@ export function InvoiceForm({
       issueDate: initial.issueDate,
       revenueDate: initial.revenueDate ?? "",
       dueDate:
-        isInvoice && mode.kind !== "edit"
+        docType === "invoice" && mode.kind !== "edit"
           ? dueDateFor(initial.partnerId, initial.issueDate, initial.revenueDate ?? "")
           : initial.dueDate,
       pricesIncludeTax: initial.pricesIncludeTax,
@@ -244,6 +259,7 @@ export function InvoiceForm({
   }
 
   function changePartner(partnerId: string) {
+    if (partnerId !== draft.partnerId) setAdvances([]);
     const selected = partners.get(partnerId);
     const revenueAccountId = draft.edited.revenueAccountId
       ? draft.revenueAccountId
@@ -315,6 +331,7 @@ export function InvoiceForm({
   );
   const checklist = issueDate
     ? invoiceChecklist({
+        advance,
         issuer: options.issuer,
         issueDate,
         recipientName: partner?.legalName ?? partner?.name ?? null,
@@ -348,7 +365,28 @@ export function InvoiceForm({
       revenueDateHelp = `${formatDate(fiscalYear.lockedThrough)} までは締めています。設定 › 会計期間 で締めを戻してください`;
   }
 
+  const available = isInvoice
+    ? (options.advances ?? []).filter((a) => a.partnerId === draft.partnerId)
+    : [];
+  const missing = advances.filter(
+    (a) => !available.some((source) => source.invoiceId === a.invoiceId),
+  );
+  const due = invoiceDueNow(
+    totals?.total ?? 0n,
+    advances.map((a) => ({ amount: parseYenInput(a.amount) ?? 0n })),
+  );
+  function chooseAdvance(
+    { invoiceId, number, name }: Omit<(typeof advances)[number], "amount">,
+    amount: string | null,
+  ) {
+    setDirty(true);
+    setError(null);
+    const others = advances.filter((a) => a.invoiceId !== invoiceId);
+    setAdvances(amount === null ? others : [...others, { invoiceId, number, name, amount }]);
+  }
   const values: InvoiceDraftFormValues = {
+    advance,
+    advances,
     docType,
     partnerId: draft.partnerId,
     recipientContactName: draft.recipientContactName,
@@ -360,7 +398,7 @@ export function InvoiceForm({
     pricesIncludeTax: draft.pricesIncludeTax,
     note: draft.note,
     paymentMethods: isInvoice ? draft.paymentMethods : undefined,
-    paymentMethod: draft.paymentMethod,
+    paymentMethod: advance ? "" : draft.paymentMethod,
     deliveryDate: draft.deliveryDate,
     deliveryDeadline: draft.deliveryDeadline,
     deliveryPlace: draft.deliveryPlace,
@@ -377,6 +415,10 @@ export function InvoiceForm({
       ? draftDocument(
           {
             ...values,
+            advances: advances.map((a) => ({
+              ...a,
+              amount: String(parseYenInput(a.amount) ?? 0n),
+            })),
             supplierDetails,
             title: values.title.trim() || null,
             note: values.note.trim() || null,
@@ -425,6 +467,21 @@ export function InvoiceForm({
     if (errors.quantity) reviewErrors[`${key}.quantity`] = errors.quantity;
     if (errors.unitPrice) reviewErrors[`${key}.unitPrice`] = errors.unitPrice;
   });
+  if (advance && !(parseYenInput(draft.lines[0]!.unitPrice) ?? 0n))
+    reviewErrors["lines.0.unitPrice"] = "税込金額を入力してください";
+  if (
+    missing.length ||
+    due < 0n ||
+    advances.some((a) => {
+      const amount = parseYenInput(a.amount) ?? 0n;
+      return (
+        amount <= 0n ||
+        amount >
+          BigInt(available.find((source) => source.invoiceId === a.invoiceId)?.remaining ?? "0")
+      );
+    })
+  )
+    reviewErrors.advances = "前受金の充当額を確認してください";
   if (isInvoice && !draft.lines.some((line) => line.kind === "amount")) {
     reviewErrors.lines = "請求書の発行には金額のある行を 1 行以上入れてください";
   }
@@ -507,11 +564,12 @@ export function InvoiceForm({
     );
   };
   const shows = (field: string) => {
+    if (field === "advances") return true;
     if (HEADER_FIELDS.has(field)) {
       if (field === "revenueDate") return isInvoice;
       if (field === "dueDate") return dueLabel !== null;
       if (field === "paymentMethods") return isInvoice;
-      if (field === "paymentMethod") return docType !== "delivery";
+      if (field === "paymentMethod") return !advance && docType !== "delivery";
       if (field === "revenueAccountId" || field === "segmentId") return isInvoice;
       return true;
     }
@@ -724,12 +782,14 @@ export function InvoiceForm({
                 error={fieldError("paymentMethods")}
               />
             ) : null}
-            <DeliveryFields
-              type={docType}
-              values={draft}
-              change={(patch) => change(patch as Partial<FormDraft>)}
-              error={fieldError}
-            />
+            {!advance && (
+              <DeliveryFields
+                type={docType}
+                values={draft}
+                change={(patch) => change(patch as Partial<FormDraft>)}
+                error={fieldError}
+              />
+            )}
             <FormField
               label="自社担当（任意）"
               htmlFor={field("issuer-contact-name")}
@@ -749,51 +809,160 @@ export function InvoiceForm({
               {issueDateHelp}
             </p>
           ) : null}
-          <InvoiceLinesEditor
-            orderQuantities={initial.orderQuantities}
-            idPrefix={id}
-            lines={draft.lines}
-            onLinesChange={changeLines}
-            parsed={parsed}
-            rounding={rounding}
-            taxCategories={options.taxCategories}
-            taxDate={date}
-            pricesIncludeTax={draft.pricesIncludeTax}
-            withDate
-            compact
-            allowTextLines
-            itemSuggestions={options.itemSuggestions}
-            items={options.items}
-            taxRules={options.taxRules}
-            supplier={docType === "purchase_order" || docType === "payment_notice"}
-            controls={
-              <>
-                {priceControls}
-                {initial.orderLines && (
-                  <div className="flex items-end gap-1.5">
-                    <label className="grid gap-1.5 text-[12px] font-bold text-muted">
-                      受注に対する割合（%）
-                      <Input
-                        className="w-20 num max-lg:min-h-11"
-                        inputMode="numeric"
-                        value={percentage}
-                        onChange={(e) => setPercentage(e.target.value)}
-                      />
-                    </label>
-                    <Button
-                      className="max-lg:min-h-11"
-                      disabled={!/^(?:[1-9][0-9]?|100)$/.test(percentage)}
-                      onClick={applyPercentage}
-                    >
-                      数量に反映
-                    </Button>
-                  </div>
-                )}
-              </>
-            }
-            fieldError={fieldError}
-            ruleProblems={ruleProblems}
-          />
+          {advance ? (
+            <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+              <FormField
+                label="内容"
+                htmlFor={field("content")}
+                required
+                error={fieldError("lines.0.name")}
+              >
+                <Input
+                  id={field("content")}
+                  value={draft.lines[0]!.name}
+                  onChange={(e) =>
+                    change({ lines: [{ ...draft.lines[0]!, name: e.target.value }] })
+                  }
+                />
+              </FormField>
+              <FormField
+                label="金額（税込・円）"
+                htmlFor={field("amount")}
+                required
+                error={fieldError("lines.0.unitPrice")}
+              >
+                <MoneyInput
+                  id={field("amount")}
+                  value={draft.lines[0]!.unitPrice}
+                  onValueChange={(unitPrice) =>
+                    change({ lines: [{ ...draft.lines[0]!, unitPrice }] })
+                  }
+                />
+              </FormField>
+            </div>
+          ) : (
+            <InvoiceLinesEditor
+              orderQuantities={initial.orderQuantities}
+              idPrefix={id}
+              lines={draft.lines}
+              onLinesChange={changeLines}
+              parsed={parsed}
+              rounding={rounding}
+              taxCategories={options.taxCategories}
+              taxDate={date}
+              pricesIncludeTax={draft.pricesIncludeTax}
+              withDate
+              compact
+              allowTextLines
+              itemSuggestions={options.itemSuggestions}
+              items={options.items}
+              taxRules={options.taxRules}
+              supplier={docType === "purchase_order" || docType === "payment_notice"}
+              controls={
+                <>
+                  {priceControls}
+                  {initial.orderLines && (
+                    <div className="flex items-end gap-1.5">
+                      <label className="grid gap-1.5 text-[12px] font-bold text-muted">
+                        受注に対する割合（%）
+                        <Input
+                          className="w-20 num max-lg:min-h-11"
+                          inputMode="numeric"
+                          value={percentage}
+                          onChange={(e) => setPercentage(e.target.value)}
+                        />
+                      </label>
+                      <Button
+                        className="max-lg:min-h-11"
+                        disabled={!/^(?:[1-9][0-9]?|100)$/.test(percentage)}
+                        onClick={applyPercentage}
+                      >
+                        数量に反映
+                      </Button>
+                    </div>
+                  )}
+                </>
+              }
+              fieldError={fieldError}
+              ruleProblems={ruleProblems}
+            />
+          )}
+          {available.length + missing.length > 0 ? (
+            <section aria-labelledby={field("advances")}>
+              <h2 id={field("advances")} className="mb-2 text-[14px] font-bold">
+                前受金
+              </h2>
+              <Table label="前受金">
+                <TableHead {...ADVANCE_COLUMNS}>
+                  <Th>番号・内容</Th>
+                  <Th sm="hide">入金日</Th>
+                  <Th sm="hide" align="right">
+                    残り（円）
+                  </Th>
+                  <Th align="right">充当額（円）</Th>
+                </TableHead>
+                {[...missing, ...available].map((source) => {
+                  const selected = advances.find((a) => a.invoiceId === source.invoiceId);
+                  const open = "remaining" in source ? source : null;
+                  const limit = open ? advanceLimit(BigInt(open.remaining), due) : 0n;
+                  return (
+                    <TableRow {...ADVANCE_COLUMNS} key={source.invoiceId}>
+                      <Td className="min-w-0">
+                        <label className="flex min-h-11 items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            className="size-4 shrink-0 accent-primary"
+                            checked={!!selected}
+                            disabled={!selected && limit <= 0n}
+                            onChange={(event) =>
+                              chooseAdvance(source, event.target.checked ? formatYen(limit) : null)
+                            }
+                          />
+                          <span className="min-w-0">
+                            <span className="num block font-bold whitespace-nowrap">
+                              {source.number}
+                            </span>
+                            <span className="block text-xs break-words text-muted">
+                              {source.name}
+                              {open ? (
+                                <span className="num md:hidden">
+                                  {" "}
+                                  · 残り {formatYenDisplay(BigInt(open.remaining))} 円
+                                </span>
+                              ) : null}
+                            </span>
+                          </span>
+                        </label>
+                      </Td>
+                      <Td sm="hide" className="num">
+                        {open ? formatDate(open.lastPaid) : "—"}
+                      </Td>
+                      <Td sm="hide" align="right">
+                        {open ? formatYenDisplay(BigInt(open.remaining)) : "0"}
+                      </Td>
+                      <Td align="right">
+                        {selected ? (
+                          <MoneyInput
+                            aria-label={`${source.number} の充当額（円）`}
+                            className="w-full"
+                            value={selected.amount}
+                            onValueChange={(amount) => chooseAdvance(source, amount)}
+                          />
+                        ) : (
+                          "—"
+                        )}
+                      </Td>
+                    </TableRow>
+                  );
+                })}
+              </Table>
+            </section>
+          ) : null}
+          {fieldError("advances") ? (
+            <p role="alert" className="text-[13px] font-bold text-danger">
+              {fieldError("advances")}
+            </p>
+          ) : null}
           {fieldError("lines") ? (
             <p role="alert" className="text-[13px] font-bold text-danger">
               {fieldError("lines")}
@@ -885,13 +1054,25 @@ export function InvoiceForm({
           <span className="num text-[14px] font-bold">
             合計（税込）{totals ? `${formatYenDisplay(totals.total)} 円` : "—"}
           </span>
-          <InvoiceTotalsSummary
-            totals={totals}
-            pricesIncludeTax={draft.pricesIncludeTax}
-            hasDate={issueDate !== null}
-            noDateText="発行日を入れると集計します"
-            compact
-          />
+          {advances.length > 0 && (
+            <>
+              <span className="num text-[13px] whitespace-nowrap text-muted">
+                前受金 −{formatYenDisplay((totals?.total ?? 0n) - due)} 円
+              </span>
+              <span className="num text-[14px] font-bold whitespace-nowrap">
+                今回の請求額 {formatYenDisplay(due)} 円
+              </span>
+            </>
+          )}
+          {!advance && (
+            <InvoiceTotalsSummary
+              totals={totals}
+              pricesIncludeTax={draft.pricesIncludeTax}
+              hasDate={issueDate !== null}
+              noDateText="発行日を入れると集計します"
+              compact
+            />
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -915,7 +1096,11 @@ export function InvoiceForm({
       <ConfirmDialog
         open={reviewOpen}
         title={
-          revisionSource ? "修正版の発行内容" : `${INVOICE_DOC_TYPE_LABELS[docType]}の発行内容`
+          advance
+            ? "前受金の請求書の発行内容"
+            : revisionSource
+              ? "修正版の発行内容"
+              : `${INVOICE_DOC_TYPE_LABELS[docType]}の発行内容`
         }
         confirmLabel={revisionSource ? "修正版を発行" : "発行"}
         pending={pending}
@@ -935,6 +1120,10 @@ export function InvoiceForm({
           <dt className="text-muted">番号</dt>
           <dd>発行時に確定します</dd>
         </dl>
+        {advance && (
+          <p className="mt-3">発行では売上を計上しません。入金したときに前受金に計上します</p>
+        )}
+        {advances.length > 0 && <p className="num mt-3">今回の請求額 {formatYenDisplay(due)} 円</p>}
         {isInvoice && totals && revenueDate ? (
           <p className="mt-3">
             {formatDate(revenueDate)} 付で売掛金 {formatYenDisplay(totals.total)}{" "}

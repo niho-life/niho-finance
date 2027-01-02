@@ -1,9 +1,10 @@
 import type { InvoiceDetail } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
-  CARD_PAYMENT_NOTE,
+  cardPaymentNote,
   CARD_URL_TOKEN,
   INVOICE_PAGE_URL_TOKEN,
+  invoiceCardAmount,
   invoicePaymentInstructions,
   dateParts,
   formatYen,
@@ -41,7 +42,7 @@ export type InvoiceMailSource = Pick<
   | "sentTo"
   | "lastPartnerSentTo"
 > &
-  Partial<Pick<InvoiceDetail, "title">>;
+  Partial<Pick<InvoiceDetail, "title" | "advances">>;
 
 const AMOUNT_LABELS: Readonly<Record<InvoiceDocType, string>> = {
   invoice: "ご請求金額",
@@ -117,7 +118,11 @@ function paymentInstructions(invoice: InvoiceMailSource, includeCard: boolean) {
     if (bank.note) facts.push(bank.note);
   }
   if (methods.card && includeCard && !invoice.cardPaymentSkipped)
-    facts.push("カードでのお支払い", invoice.cardPaymentUrl ?? CARD_URL_TOKEN, CARD_PAYMENT_NOTE);
+    facts.push(
+      "カードでのお支払い",
+      invoice.cardPaymentUrl ?? CARD_URL_TOKEN,
+      cardPaymentNote(invoice.advances),
+    );
   if (methods.directDebit) facts.push("お支払方法: 口座振替");
   if (invoice.docType === "invoice" && invoice.invoicePage && !invoice.invoicePage.stopped)
     facts.push(`お支払いの状況と領収書：${INVOICE_PAGE_URL_TOKEN}`);
@@ -134,7 +139,9 @@ export function buildInvoiceMailDraft(
     : `${typeLabel}（${invoiceNumberLabel(invoice.number)}）`;
   const issuer = invoice.issuer.name ?? "";
   const dueLabel = INVOICE_DUE_DATE_LABELS[invoice.docType];
-  const facts = [`${AMOUNT_LABELS[invoice.docType]}：¥ ${formatYen(invoice.total)}（税込）`];
+  const amount =
+    invoice.total - (invoice.advances ?? []).reduce((sum, a) => sum + BigInt(a.amount), 0n);
+  const facts = [`${AMOUNT_LABELS[invoice.docType]}：¥ ${formatYen(amount)}（税込）`];
   if (dueLabel && invoice.dueDate) facts.push(`${dueLabel}：${japaneseDate(invoice.dueDate)}`);
   facts.push(
     ...paymentInstructions(invoice, !invoice.cardPaymentUrl || invoice.cardPaymentActive !== false),
@@ -170,7 +177,7 @@ export function buildInvoiceMailDraft(
       number: isDraftInvoiceNumber(invoice.number)
         ? "{{書類番号}}"
         : invoiceNumberLabel(invoice.number),
-      amount: invoice.total,
+      amount,
       dueDate: invoice.dueDate,
     },
   );
@@ -205,7 +212,7 @@ export function buildInvoiceReminderDraft(
       `未入金額：¥ ${formatYen(invoice.balance ?? 0n)}`,
       ...paymentInstructions(
         invoice,
-        invoice.balance === invoice.total &&
+        invoice.balance === invoiceCardAmount(invoice.total, invoice.advances) &&
           !!invoice.cardPaymentUrl &&
           !!invoice.cardPaymentActive &&
           !invoice.cardPaymentPaid,

@@ -5,6 +5,7 @@ import {
   type PaymentLinkClient,
   type PaymentLinkFailure,
 } from "@niho-finance/importers";
+import { invoiceCardAmount } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
 import { SettingsError } from "./errors";
 import type { Invoice, InvoiceCardLink } from "./prisma";
@@ -23,6 +24,11 @@ export function needsInvoiceCardLink(
     !link?.skippedAt &&
     !link?.url
   );
+}
+
+/** What the page asks for: the 前受金 printed on the invoice are already taken off (18 §22.4). */
+export function cardAmountOf(invoice: Pick<Invoice, "total" | "advances">) {
+  return invoiceCardAmount(invoice.total, invoice.advances as { amount: string }[] | null);
 }
 
 export function wantsCardLinkActive(
@@ -47,13 +53,14 @@ export async function initializeInvoiceCardLink(
   tx: Tx,
   invoice: Invoice,
   stripeAccountLinkId: string,
+  amount: bigint,
 ) {
   await tx.invoiceCardLink.create({
     data: {
       invoiceId: invoice.id,
       stripeAccountLinkId,
       metadataId: randomUUID(),
-      amount: invoice.total,
+      amount,
     },
   });
 }
@@ -76,7 +83,11 @@ function desired(link: LinkState) {
     Array.isArray(payments) &&
     payments.some(
       (payment) =>
-        payment && typeof payment === "object" && !Array.isArray(payment) && !payment.cancelledAt,
+        payment &&
+        typeof payment === "object" &&
+        !Array.isArray(payment) &&
+        !payment.cancelledAt &&
+        !payment.printed,
     );
   return wantsCardLinkActive(link.invoice.status, hasPayment, !!link.paidAt, !!link.skippedAt);
 }

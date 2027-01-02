@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
+  invoiceCardAmount,
   invoicePaymentInstructions,
   type CalendarDate,
 } from "@niho-finance/ledger";
@@ -94,6 +95,7 @@ type PublicSource = Pick<
   | "paidOn"
   | "total"
   | "balance"
+  | "advances"
   | "paymentMethods"
   | "cardPaymentSkipped"
   | "cardPaymentActive"
@@ -109,12 +111,14 @@ type PublicSource = Pick<
 
 export function invoicePageContent(invoice: PublicSource, hasReceipt: boolean): InvoicePageContent {
   const { issuer, recipient, balance } = invoice;
+  // 前受金 printed on the invoice are not a payment of it (18 §20.4, §22.4).
+  const billed = invoiceCardAmount(invoice.total, invoice.advances) ?? 0n;
   const status =
     invoice.status === "void"
       ? "void"
       : invoice.status === "paid"
         ? "paid"
-        : balance !== null && balance < invoice.total
+        : balance !== null && balance < billed
           ? "partial"
           : "unpaid";
   const methods = invoicePaymentInstructions(invoice);

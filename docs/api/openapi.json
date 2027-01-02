@@ -2227,6 +2227,10 @@
                               "receipt"
                             ]
                           },
+                          "advance": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -2731,6 +2735,10 @@
                         "receipt"
                       ]
                     },
+                    "advance": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -3014,6 +3022,13 @@
                           "walletId": {
                             "type": "string"
                           },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "advance",
+                              "refund"
+                            ]
+                          },
                           "amount": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -3037,7 +3052,6 @@
                         "required": [
                           "id",
                           "paidOn",
-                          "walletId",
                           "amount",
                           "fee",
                           "cancelled",

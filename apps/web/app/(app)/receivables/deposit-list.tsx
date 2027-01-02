@@ -25,6 +25,7 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
           where: { id: target },
           select: {
             title: true,
+            advance: true,
             issueDate: true,
             journalEntry: { select: { entryDate: true } },
             partner: { select: { name: true, nameKana: true, id: true } },
@@ -33,28 +34,29 @@ export async function DepositList({ prisma, query }: { prisma: Db; query: SalesQ
         getManualOpenTrade(prisma, target),
       ])
     : [null, null];
-  const item = invoice?.journalEntry
-    ? {
-        partnerId: invoice.partner.id,
-        name: invoice.partner.name,
-        kana: invoice.partner.nameKana,
-        date: invoicePaymentStart(
-          fromDbDate(invoice.issueDate),
-          fromDbDate(invoice.journalEntry.entryDate),
-        ),
-        title: invoice.title,
-      }
-    : trade && tradeOrigin(trade).active
+  const item =
+    invoice && (invoice.advance || invoice.journalEntry)
       ? {
-          partnerId: trade.partnerId,
-          name: trade.partner.name,
-          kana: trade.partner.nameKana,
-          date: trade.journalEntryId
-            ? tradeOrigin(trade).date
-            : addDays((await carriedTradeCutoff(prisma)).date, 1),
-          title: tradeOrigin(trade).title,
+          partnerId: invoice.partner.id,
+          name: invoice.partner.name,
+          kana: invoice.partner.nameKana,
+          date: invoicePaymentStart(
+            fromDbDate(invoice.issueDate),
+            fromDbDate(invoice.journalEntry?.entryDate ?? invoice.issueDate),
+          ),
+          title: invoice.title,
         }
-      : null;
+      : trade && tradeOrigin(trade).active
+        ? {
+            partnerId: trade.partnerId,
+            name: trade.partner.name,
+            kana: trade.partner.nameKana,
+            date: trade.journalEntryId
+              ? tradeOrigin(trade).date
+              : addDays((await carriedTradeCutoff(prisma)).date, 1),
+            title: tradeOrigin(trade).title,
+          }
+        : null;
   const partner = item
     ? await prisma.partner.findUnique({
         where: { id: item.partnerId },

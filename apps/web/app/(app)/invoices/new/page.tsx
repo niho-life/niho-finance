@@ -83,6 +83,22 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
 
   let docType: InvoiceDocType = typeParam ?? "invoice";
   let initial = blankValues(docType, today);
+  if (param(query.type) === "advance") {
+    if (orderId || fromId) notFound();
+    initial.advance = true;
+    initial.pricesIncludeTax = true;
+    initial.lines = [
+      {
+        kind: "amount",
+        date: "",
+        name: "着手金",
+        quantity: "1",
+        unit: "",
+        unitPrice: "",
+        taxCategoryCode: "sales_out",
+      },
+    ];
+  }
   let sourceNote: string | null = null;
   let billingLimit: bigint | null = null;
   let billingError: string | null = null;
@@ -210,6 +226,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     const source = await loadInvoiceDraftInput(prisma, copyId);
     if (!source) notFound();
     docType = source.docType;
+    source.values.advances = [];
     const reissue = source.status === "void" && !isDraftInvoiceNumber(source.number);
     const note = reissue
       ? [`${source.number} の再発行`, source.values.note].filter(Boolean).join("\n")
@@ -287,10 +304,14 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   return (
     <>
       <PageHeader
-        title={`${INVOICE_DOC_TYPE_LABELS[docType]}の作成`}
+        title={
+          initial.advance ? "前受金の請求書の作成" : `${INVOICE_DOC_TYPE_LABELS[docType]}の作成`
+        }
         back={fromDeal ? back : (origin?.back ?? back)}
       />
-      {plain ? <DocTypeSwitch current={docType} list={listQuery} /> : null}
+      {plain ? (
+        <DocTypeSwitch current={initial.advance ? "advance" : docType} list={listQuery} />
+      ) : null}
       {billingLimit !== null && fromId ? (
         <form
           action="/invoices/new"
@@ -331,7 +352,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       ) : null}
       {!billingError ? (
         <InvoiceForm
-          key={`${fromDeal ? deal?.value : ""}-${docType}-${fromId ?? ""}-${copyId ?? ""}-${param(query.mode)}-${param(query.billing)}`}
+          key={`${initial.advance}-${fromDeal ? deal?.value : ""}-${docType}-${fromId ?? ""}-${copyId ?? ""}-${param(query.mode)}-${param(query.billing)}`}
           deal={deal}
           copiedFrom={
             docType !== "payment_notice" && (docType !== "delivery" || !!initial.dealOrderId)

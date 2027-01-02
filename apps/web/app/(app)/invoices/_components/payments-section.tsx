@@ -2,6 +2,7 @@ import { BooksLink } from "@/components/app-shell/books-context";
 import type { InvoiceDetail } from "@niho-finance/db";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { entryNo, formatDate, formatYenDisplay } from "@/lib/format";
+import { AdvanceControl, type AdvanceControlModel } from "./advance-control";
 import { CancelPaymentButton } from "./payment-controls";
 
 const COLUMNS = {
@@ -18,15 +19,22 @@ export function PaymentsSection({
   detail,
   books,
   candidates,
+  settlement,
 }: {
   detail: InvoiceDetail;
   books: boolean;
   candidates?: number;
+  /** 前受金の充当 or 返金, when one can be made (18 §20.4, §20.5). */
+  settlement?: AdvanceControlModel | null;
 }) {
   const columns = books ? COLUMNS : { ...COLUMNS, columns: COLUMNS.columns.replace("84px ", "") };
   const balance = detail.balance ?? 0n;
   const cancellable = detail.status !== "void" && detail.actions.canCancelPayment;
-  const inForce = detail.payments.some((payment) => !payment.cancelled);
+  // A 充当 printed on the invoice goes with the invoice; a 返金 never holds a receipt (18 §20.4, §20.5).
+  const canCancel = (payment: InvoiceDetail["payments"][number]) =>
+    !payment.printed && (cancellable || (payment.kind === "refund" && detail.status !== "void"));
+  const inForce = detail.payments.some((payment) => !payment.cancelled && !payment.printed);
+  const withAdvance = detail.payments.some((payment) => payment.kind === "advance");
   const cancelBlocked =
     detail.status !== "void" && inForce ? detail.actions.blocked.cancelPayment : null;
   return (
@@ -45,6 +53,20 @@ export function PaymentsSection({
           </span>{" "}
           円
         </p>
+        {detail.advance ? (
+          <p className="text-[13px] text-muted">
+            前受金の残り{" "}
+            <span className="num text-[16px] font-extrabold whitespace-nowrap text-text">
+              {formatYenDisplay(detail.advanceRemaining ?? 0n)}
+            </span>{" "}
+            円
+          </p>
+        ) : null}
+        {settlement ? (
+          <div className="ml-auto self-center">
+            <AdvanceControl model={settlement} />
+          </div>
+        ) : null}
       </div>
       {cancelBlocked ? (
         <p className="mb-2 rounded-lg bg-surface-2 px-3.5 py-2.5 text-[13px]">{cancelBlocked}</p>
@@ -55,7 +77,7 @@ export function PaymentsSection({
         <Table label="入金" minWidth={books ? 720 : 636}>
           <TableHead {...columns}>
             <Th>日付</Th>
-            <Th>口座</Th>
+            <Th>{withAdvance ? "口座・前受金" : "口座"}</Th>
             <Th align="right">入金額（円）</Th>
             <Th align="right">手数料（円）</Th>
             <Th align="right">充当額（円）</Th>
@@ -68,19 +90,28 @@ export function PaymentsSection({
                 <span className="num">{formatDate(payment.paidOn)}</span>
                 <span className="ml-2 md:hidden">{payment.walletName}</span>
                 <span className="ml-2 text-[12px] text-muted">
-                  {payment.walletTransactionId ? "明細から" : "手入力"}
+                  {payment.kind === "advance"
+                    ? "充当"
+                    : payment.kind === "refund"
+                      ? "返金"
+                      : payment.walletTransactionId
+                        ? "明細から"
+                        : "手入力"}
                 </span>
+                {payment.memo ? (
+                  <span className="block text-[12px] break-words text-muted">{payment.memo}</span>
+                ) : null}
                 {payment.applicationDate ? (
                   <span className="block text-[12px] text-muted">
                     前受金 · {formatDate(payment.applicationDate)} に売掛金へ充当
                   </span>
                 ) : null}
               </Td>
-              <Td sm="hide" className="truncate">
+              <Td sm="hide" className={payment.kind === "advance" ? "break-words" : "truncate"}>
                 {payment.walletName}
               </Td>
               <Td sm="hide" align="right">
-                {formatYenDisplay(payment.amount)}
+                {payment.kind ? "—" : formatYenDisplay(payment.amount)}
               </Td>
               <Td sm="hide" align="right">
                 {payment.fee === 0n ? "—" : formatYenDisplay(payment.fee)}
@@ -106,6 +137,7 @@ export function PaymentsSection({
                 </span>
               )}
               <Td align="right" className="font-bold">
+                {payment.kind === "refund" ? "−" : ""}
                 {formatYenDisplay(payment.applied)}
               </Td>
               {books && (
@@ -124,16 +156,20 @@ export function PaymentsSection({
               )}
               <Td
                 sm="full"
-                className={`text-[13px] ${payment.cancelled || !cancellable ? "hidden md:block" : ""}`}
+                className={`text-[13px] ${payment.cancelled || !canCancel(payment) ? "hidden md:block" : ""}`}
               >
                 {payment.cancelled ? (
                   <>取消済み（{payment.cancelReason ?? "—"}）</>
-                ) : cancellable ? (
+                ) : canCancel(payment) ? (
                   <CancelPaymentButton
                     invoiceId={detail.id}
                     paymentId={payment.id}
                     entryNoValue={books ? (payment.journalEntry?.no ?? null) : null}
-                    balanceAfter={formatYenDisplay(balance + payment.applied)}
+                    kind={payment.kind}
+                    balanceAfter={formatYenDisplay(
+                      (payment.kind === "refund" ? (detail.advanceRemaining ?? 0n) : balance) +
+                        payment.applied,
+                    )}
                   />
                 ) : null}
               </Td>

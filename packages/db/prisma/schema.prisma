@@ -1856,16 +1856,18 @@ model InvoiceItem {
 /// deletion is logical (`void`).
 model Invoice {
   page                 InvoicePage?
-  paymentMethods       String[]                  @default([]) @map("payment_methods")
-  cardLink             InvoiceCardLink?
   dealOrderId          String?                   @map("deal_order_id")
   dealOrder            DealOrder?                @relation("OrderDocuments", fields: [dealOrderId], references: [id], onDelete: Restrict)
+  paymentMethods       String[]                  @default([]) @map("payment_methods")
+  cardLink             InvoiceCardLink?
   dealFeeResults       DealFeeResult[]
   disputes             StripeDispute[]
   dealOrders           DealOrder[]
   dealLinks            DealLink[]                @relation("DealInvoice")
   purchaseLinks        DealLink[]                @relation("DealPurchase")
   id                   String                    @id
+  advance              Boolean                   @default(false)
+  advances             Json?
   docType              InvoiceDocType            @map("doc_type")
   /// Per type and fiscal year (e.g. INV-2026-0001). Never changes on reissue
   number               String

@@ -46,6 +46,89 @@ function statusLabel(row: SalesRow, today: CalendarDate): string {
   return INVOICE_STATUS_LABELS[row.status];
 }
 
+const ADVANCE_COLUMNS = {
+  columns: "minmax(0,1fr) 92px 92px 96px 92px",
+  mobileColumns: "minmax(0,1fr) auto",
+};
+
+/** 種類「前受金」 (18 §20.7): what was received, used and is left of each 前受金の請求書. */
+function AdvanceRows({
+  rows,
+  list,
+  today,
+}: {
+  rows: SalesRow[];
+  list: string;
+  today: CalendarDate;
+}) {
+  return (
+    <Table label="前受金の一覧">
+      <TableHead {...ADVANCE_COLUMNS}>
+        <Th>取引先</Th>
+        <Th sm="hide" align="right">
+          請求額（円）
+        </Th>
+        <Th sm="hide" align="right">
+          入金（円）
+        </Th>
+        <Th sm="hide" align="right">
+          充当・返金（円）
+        </Th>
+        <Th align="right">残り（円）</Th>
+      </TableHead>
+      {rows.map((row) => {
+        const number = row.number ?? "—";
+        const state = row.advanceState ?? { received: 0n, used: 0n, remaining: 0n };
+        const settled = row.queue === "paid";
+        return (
+          <TableRow
+            {...ADVANCE_COLUMNS}
+            key={row.id}
+            className="relative hover:bg-surface-2"
+            muted={row.status === "void"}
+          >
+            <Td className="min-w-0">
+              <Link
+                href={documentHref(row, list)}
+                className="block break-words font-bold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
+              >
+                <span className="relative">{row.partnerName}</span>
+                <span className="relative block break-words text-xs font-normal text-muted">
+                  <span className="num whitespace-nowrap">{number}</span> ·{" "}
+                  <span className="num whitespace-nowrap">{formatDate(row.issueDate)}</span>
+                  {row.title ? ` · ${row.title}` : null}
+                </span>
+                {settled ? null : (
+                  <span
+                    className={`relative block text-xs ${row.queue === "overdue" ? "font-bold text-warn" : "font-normal text-muted"}`}
+                  >
+                    {statusLabel(row, today)}
+                  </span>
+                )}
+              </Link>
+            </Td>
+            <Td sm="hide" align="right">
+              {formatYenDisplay(row.total ?? row.amount)}
+            </Td>
+            <Td sm="hide" align="right">
+              {formatYenDisplay(state.received)}
+            </Td>
+            <Td sm="hide" align="right">
+              {formatYenDisplay(state.used)}
+            </Td>
+            <Td align="right" className="font-bold">
+              {formatYenDisplay(state.remaining)}
+              <span className="block text-xs font-normal text-muted md:hidden">
+                請求額 {formatYenDisplay(row.total ?? row.amount)}
+              </span>
+            </Td>
+          </TableRow>
+        );
+      })}
+    </Table>
+  );
+}
+
 export function SalesRows({
   rows,
   query,
@@ -61,6 +144,7 @@ export function SalesRows({
   list: string;
   today: CalendarDate;
 }) {
+  if (query.type === "advance") return <AdvanceRows rows={rows} list={list} today={today} />;
   const order = query.type === "purchase_order";
   const supplier = order || query.type === "payment_notice";
   const deadline = query.type === "invoice" || query.type === "quote" || supplier;
@@ -162,6 +246,11 @@ export function SalesRows({
                   className="block break-words font-bold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-primary"
                 >
                   <span className="relative">{row.partnerName}</span>
+                  {"advance" in row && row.advance ? (
+                    <span className="relative ml-2 rounded bg-track px-1.5 py-0.5 text-[11px] whitespace-nowrap text-muted">
+                      前受金
+                    </span>
+                  ) : null}
                   {row.title ? (
                     <span className="relative block break-words text-xs font-normal text-muted">
                       {row.title}

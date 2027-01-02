@@ -12,12 +12,19 @@ import {
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { orderHook, balanceOf, invoicesWhere, readRecipientSnapshot, readLines } from "./invoices";
+import {
+  advanceStates,
+  orderHook,
+  balanceOf,
+  invoicesWhere,
+  readRecipientSnapshot,
+  readLines,
+} from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
 import type { InvoiceStatusFilter } from "./schemas/invoicing";
 
-export type SalesType = InvoiceDocType | "receipt" | "all";
+export type SalesType = "advance" | InvoiceDocType | "receipt" | "all";
 
 interface SalesFilters {
   books?: boolean;
@@ -33,6 +40,8 @@ interface SalesFilters {
 }
 
 interface SalesRowFields {
+  advance?: boolean;
+  advanceState?: { received: bigint; used: bigint; remaining: bigint };
   id: string;
   number: string | null;
   partnerName: string;
@@ -70,10 +79,11 @@ export type SalesRow = SalesRowFields &
   );
 
 const saleSelect = {
-  paymentMethods: true,
-  cardLink: { select: { url: true, skippedAt: true } },
+  advance: true,
   dealOrderId: true,
   lines: true,
+  paymentMethods: true,
+  cardLink: { select: { url: true, skippedAt: true } },
   sourceInvoiceId: true,
   id: true,
   docType: true,
@@ -132,7 +142,7 @@ function invoiceQueue(
   if (row.docType === "quote") return "awaiting-reply";
   if (row.docType === "delivery") return "awaiting-invoice";
   if (isSupplierDocument(row.docType)) return row.sentAt ? "sent" : null;
-  if (row.journalEntry?.status !== "posted") return null;
+  if (!row.advance && row.journalEntry?.status !== "posted") return null;
   if (row.status === "paid" && balance === 0n) return "paid";
   if ((row.status !== "issued" && row.status !== "sent") || balance === null || balance <= 0n)
     return null;
@@ -152,10 +162,11 @@ export async function listSales(db: Db, filters: SalesFilters) {
       : db.invoice.findMany({
           where: {
             ...invoicesWhere({
-              type,
+              type: type === "advance" ? "invoice" : type,
               status: legacyStatus ?? (type === "all" ? "all" : "active"),
               partner,
             }),
+            ...(type === "advance" ? { advance: true } : {}),
             issueDate,
           },
           select: saleSelect,
@@ -238,6 +249,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
   const available = new Set(quantities?.filter((q) => q.remaining !== "0").map((q) => q.id));
   const rows: SalesRow[] = [];
   let outstanding = 0n;
+  const advances = type === "advance" ? await advanceStates(db, invoices) : null;
   for (const invoice of invoices) {
     const partnerName =
       readRecipientSnapshot(invoice.recipientSnapshot)?.name ?? invoice.partner.name;
@@ -266,6 +278,8 @@ export async function listSales(db: Db, filters: SalesFilters) {
     rows.push({
       id: invoice.id,
       type: invoice.docType,
+      advance: invoice.advance,
+      advanceState: advances?.get(invoice.id),
       number,
       title: invoice.title,
       partnerName,
@@ -357,6 +371,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
     draft: 0,
     unsent: 0,
     receivable: 0,
+    remaining: 0,
     overdue: 0,
     paid: 0,
     all: rows.length,
@@ -368,6 +383,13 @@ export async function listSales(db: Db, filters: SalesFilters) {
   };
   function queues(row: SalesRow): SalesQueue[] {
     const states: SalesQueue[] = row.queue ? [row.queue] : [];
+    if (type === "advance") {
+      if (row.queue === "overdue") states.push("receivable");
+      if (row.advanceState && row.advanceState.remaining > 0n) states.push("remaining");
+
+      if (row.queue === "paid" && row.advanceState && row.advanceState.remaining > 0n)
+        states.shift();
+    }
     // An issued quote or delivery is actionable immediately, even before it is sent.
     if (
       (row.queue === "ordered" || row.queue === "billed" || row.type === "invoice") &&
@@ -413,6 +435,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
   return {
     rows: selected.slice((page - 1) * pageSize, page * pageSize),
     counts,
+    advanceRemaining: rows.reduce((sum, row) => sum + (row.advanceState?.remaining ?? 0n), 0n),
     outstanding,
     queueAmount,
     unpaidAmount,

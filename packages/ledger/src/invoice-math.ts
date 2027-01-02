@@ -377,6 +377,7 @@ export interface InvoiceChecklistItem {
 }
 
 export interface InvoiceChecklistInput {
+  advance?: boolean;
   issuer: InvoiceIssuer | null;
   issueDate: CalendarDate;
   /** The partner's name (宛名); `null` when no partner is chosen. */
@@ -409,7 +410,7 @@ function ratesText(
  * with its state. The screens show it; the repository refuses to issue while an item is an error.
  */
 export function invoiceChecklist(input: InvoiceChecklistInput): InvoiceChecklist {
-  const qualified = isQualifiedInvoice(input.issuer, input.issueDate);
+  const qualified = !input.advance && isQualifiedInvoice(input.issuer, input.issueDate);
   const items: InvoiceChecklistItem[] = [];
   const issuerName = input.issuer?.name?.trim() ?? "";
   items.push({
@@ -482,6 +483,10 @@ export function invoiceChecklist(input: InvoiceChecklistInput): InvoiceChecklist
           : `${input.lines.length} 行${reducedLines > 0 ? `。軽減税率の ${reducedLines} 行に ※ を付けます` : ""}`,
   });
 
+  if (input.advance) {
+    const checks = items.filter((item) => item.key !== "registration");
+    return { qualified, items: checks, ready: checks.every((item) => item.state !== "error") };
+  }
   const totals = input.totals;
   if (!totals) {
     items.push({
@@ -851,11 +856,7 @@ export function buildInvoicePaymentEntry(
   );
 }
 
-export function buildAdvanceInvoicePayment(
-  input: InvoicePaymentEntryInput,
-  revenueDate: CalendarDate,
-  context: SimpleEntryContext,
-) {
+function advanceAccount(context: SimpleEntryContext) {
   const advance = [...context.accounts.values()].find(
     (account) => account.code === DEFERRED_REVENUE_CODE,
   );
@@ -868,6 +869,83 @@ export function buildAdvanceInvoicePayment(
       },
     ]);
   }
+  return advance;
+}
+
+export function buildAdvanceReceipt(input: InvoicePaymentEntryInput, context: SimpleEntryContext) {
+  return buildReceivablePaymentEntry(
+    {
+      ...input,
+      description: `入金 ${input.number} ${input.partnerName}`,
+      sourceKind: "invoice",
+      sourceId: input.invoiceId,
+    },
+    context,
+    advanceAccount(context),
+  );
+}
+
+export function buildAdvanceSettlement(
+  input: {
+    invoiceId: string;
+    number: string;
+    partnerId: string;
+    amount: Money;
+    paidOn: CalendarDate;
+    walletId?: string;
+    memo?: string | null;
+  },
+  context: SimpleEntryContext,
+): JournalEntryInput {
+  const errors: LedgerError[] = [];
+  const advance = advanceAccount(context);
+  const wallet = input.walletId ? context.wallets.get(input.walletId) : null;
+  if (
+    input.walletId &&
+    (!wallet?.isActive || context.accounts.get(wallet.accountId)?.kind !== "asset")
+  )
+    throw new LedgerValidationError([
+      { code: "UNKNOWN_WALLET", field: "walletId", message: "有効な口座を選んでください" },
+    ]);
+  const account = wallet ? null : standardAccount(RECEIVABLE_ACCOUNT_CODE, context, errors);
+  if (errors.length) throw new LedgerValidationError(errors);
+  const common = {
+    amount: input.amount,
+    taxCategoryCode: "na",
+    taxAmount: 0n,
+    description: null,
+    subAccountId: null,
+    segmentId: null,
+    partnerId: input.partnerId,
+  };
+  return {
+    entryDate: input.paidOn,
+    kind: "normal",
+    sourceKind: "invoice",
+    sourceId: input.invoiceId,
+    description: `前受金の${wallet ? "返金" : "充当"} ${input.number}${input.memo ? " " + input.memo : ""}`,
+    lines: [
+      { ...common, side: "debit", accountId: advance.id },
+      wallet
+        ? {
+            ...common,
+            side: "credit",
+            accountId: wallet.accountId,
+            subAccountId: wallet.subAccountId,
+            segmentId: wallet.defaultSegmentId,
+            partnerId: null,
+          }
+        : { ...common, side: "credit", accountId: account!.id },
+    ],
+  };
+}
+
+export function buildAdvanceInvoicePayment(
+  input: InvoicePaymentEntryInput,
+  revenueDate: CalendarDate,
+  context: SimpleEntryContext,
+) {
+  const advance = advanceAccount(context);
   const entry = buildInvoicePaymentEntry(input, context);
   const receivable = entry.lines.at(-1)!;
   const credit = { ...receivable, accountId: advance.id };
@@ -886,6 +964,7 @@ export function buildReceivablePaymentEntry(
   input: Omit<InvoicePaymentEntryInput, "invoiceId" | "number" | "partnerName"> &
     Pick<JournalEntryInput, "description" | "sourceKind" | "sourceId"> & { accountId?: string },
   context: SimpleEntryContext,
+  advance?: EntryAccount,
 ): JournalEntryInput {
   const errors: LedgerError[] = [];
   if (input.amount <= 0n) {
@@ -913,9 +992,11 @@ export function buildReceivablePaymentEntry(
       field: "walletId",
     });
   }
-  const receivable = input.accountId
-    ? context.accounts.get(input.accountId)
-    : standardAccount(RECEIVABLE_ACCOUNT_CODE, context, errors);
+  const receivable =
+    advance ??
+    (input.accountId
+      ? context.accounts.get(input.accountId)
+      : standardAccount(RECEIVABLE_ACCOUNT_CODE, context, errors));
   if (input.accountId && receivable?.kind !== "asset")
     errors.push({
       code: "UNKNOWN_ACCOUNT",

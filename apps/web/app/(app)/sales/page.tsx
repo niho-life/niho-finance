@@ -5,6 +5,7 @@ import {
   documentCsvExample,
   listRecurringInvoices,
   listSales,
+  receiptAmount,
   listSaleReceiptCandidates,
   tradeOrigin,
   loadCurrentFiscalYear,
@@ -129,10 +130,17 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
               docType: "invoice",
               status: "paid",
               total: { gt: 0n },
-              journalEntry: { is: { status: "posted" } },
+              OR: [{ advance: true }, { journalEntry: { is: { status: "posted" } } }],
               receipts: { none: { voidedAt: null } },
             },
-            select: { id: true, number: true, title: true, partner: { select: { name: true } } },
+            select: {
+              id: true,
+              number: true,
+              title: true,
+              total: true,
+              payments: true,
+              partner: { select: { name: true } },
+            },
             orderBy: [{ issueDate: "desc" }, { id: "desc" }],
           })
         : [],
@@ -184,7 +192,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
         actions={
           <>
             <MoreMenu>
-              {type !== "recurring" && type !== "receipt" ? (
+              {type !== "recurring" && type !== "receipt" && type !== "advance" ? (
                 <DocumentCsvImport type={type} template={documentCsvExample} />
               ) : null}
               {type !== "recurring" ? (
@@ -203,12 +211,14 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             {type === "receipt" ? (
               <>
                 <ReceiptPicker
-                  invoices={receiptCandidates.map(({ id, number, title, partner }) => ({
-                    href: `${detailHref(id, list)}${list ? "&" : "?"}receipt=create#invoice-receipt`,
-                    number,
-                    title,
-                    partner: partner.name,
-                  }))}
+                  invoices={receiptCandidates
+                    .filter((row) => receiptAmount(row) > 0n)
+                    .map(({ id, number, title, partner }) => ({
+                      href: `${detailHref(id, list)}${list ? "&" : "?"}receipt=create#invoice-receipt`,
+                      number,
+                      title,
+                      partner: partner.name,
+                    }))}
                   sales={saleReceiptCandidates.map((sale) => ({
                     href: newSaleReceiptHref(sale.id, list),
                     number: entryNo(sale.no),
@@ -231,7 +241,7 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
                 variant="primary"
                 size="sm"
               >
-                {label}を作る
+                {type === "advance" ? "前受金の請求書" : label}を作る
               </ButtonLink>
             )}
           </>
@@ -283,6 +293,14 @@ export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
             ))}
           </nav>
           <SalesFilters query={query} />
+          {type === "advance" && (
+            <p className="mb-3">
+              残りの合計{" "}
+              <strong className="num whitespace-nowrap">
+                {formatYenDisplay(documents?.advanceRemaining ?? 0n)} 円
+              </strong>
+            </p>
+          )}
           {type === "invoice" && (queue === "receivable" || queue === "overdue") ? (
             <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               <span>

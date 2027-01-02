@@ -72,6 +72,7 @@ const entrySelect = {
 } as const;
 type Entry = Prisma.JournalEntryGetPayload<{ select: typeof entrySelect }>;
 const invoiceSelect = {
+  advance: true,
   id: true,
   docType: true,
   title: true,
@@ -261,7 +262,10 @@ export async function readProfitSources(
       where: { deletedAt: null, deal: active },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
-    db.invoice.findMany({ select: invoiceSelect, orderBy: { issueDate: "desc" } }),
+    db.invoice.findMany({
+      select: invoiceSelect,
+      orderBy: { issueDate: "desc" },
+    }),
     db.recurringInvoice.findMany({ select: recurringSelect, orderBy: { startDate: "desc" } }),
     db.fiscalYear.findMany({
       select: { startDate: true, endDate: true, consumptionTax: true, accountingMethod: true },
@@ -345,14 +349,16 @@ export async function readProfitSources(
       title,
       date: fromDbDate(i.issueDate),
       status: i.issueApproval?.status === "pending" ? "承認待ち" : statusLabels[i.status],
-      label: docLabels[i.docType],
+      label: i.advance ? "請求書（前受金）" : docLabels[i.docType],
       basis: i.exempt ? i.total : i.net,
       exempt: i.exempt,
       entries: related,
       split: splits.get(i.id)!,
       marks: marks.get(i.id) ?? [],
       candidate: i.status !== "void" && i.docType !== "delivery",
-      listed: purchase ? i.status === "sent" : i.status !== "void" && i.docType !== "delivery",
+      listed:
+        !i.advance &&
+        (purchase ? i.status === "sent" : i.status !== "void" && i.docType !== "delivery"),
       quote: i.docType === "quote" && (i.status === "issued" || i.status === "sent"),
       tax: i.total - i.net,
       number,
