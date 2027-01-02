@@ -83,6 +83,7 @@ export async function LibraryFolderPage({
           canCopy: row.canCopy,
           canSetAccess: row.canSetAccess,
           revision: row.revision,
+          excerpt: row.excerpt ?? "",
           place: q ? row.path.map(({ name }) => name).join(" › ") : "",
         }))}
         pages={
@@ -106,8 +107,8 @@ export async function LibraryFolderPage({
           <Input
             name="q"
             type="search"
-            aria-label="名前・説明で検索"
-            placeholder="名前・説明で検索"
+            aria-label="名前・説明・本文で検索"
+            placeholder="名前・説明・本文で検索"
             defaultValue={q}
             maxLength={100}
             className="min-w-0 flex-1 md:w-72 md:flex-none"

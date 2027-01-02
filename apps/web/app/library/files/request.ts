@@ -1,6 +1,8 @@
 import {
   LIBRARY_MISSING,
   LIBRARY_MAX_BYTES,
+  LIBRARY_IMAGE_MAX_BYTES,
+  LIBRARY_IMAGE_MIMES,
   libraryFormat,
   libraryNameProblem,
   SettingsError,
@@ -23,7 +25,16 @@ const metadata = z.object({
 const create = z.object({ parentId: id.nullable() });
 const replace = z.object({ itemId: id, revision: z.number().int().nonnegative() });
 
+const image = metadata.extend({
+  imageFor: id,
+  byteSize: z.number().int().min(1).max(LIBRARY_IMAGE_MAX_BYTES, "画像は10 MB以内にしてください"),
+  mime: z
+    .string()
+    .refine((mime) => LIBRARY_IMAGE_MIMES.includes(mime), "JPEG・PNG・WebPの画像を選んでください"),
+});
+
 export const prepareSchema = z.union([
+  image.strict(),
   metadata.extend(create.shape).strict(),
   metadata.extend(replace.shape).strict(),
 ]);
@@ -31,14 +42,21 @@ export const prepareSchema = z.union([
 const key = z.string().refine(isSafeLibraryKey);
 
 export const completeSchema = z.union([
+  image.extend({ key }).strict(),
   metadata.extend({ ...create.shape, key }).strict(),
   metadata.extend({ ...replace.shape, key }).strict(),
 ]);
 
-export function checkFormat({ originalName, mime }: z.infer<typeof metadata>) {
+export function checkFormat(input: z.infer<typeof prepareSchema>) {
+  const { originalName, mime } = input;
+  if ("imageFor" in input && !libraryFormat(originalName)) {
+    // Pasted images can arrive without a filename. Verify the bytes against the declared format.
+    return "image." + mime.slice("image/".length);
+  }
   const format = libraryFormat(originalName);
   if (!format) throw new ApiError(400, UNSUPPORTED_LIBRARY_FILE);
   if (format.mime !== mime) throw new ApiError(400, "ファイルの中身が形式と合いません");
+  return originalName;
 }
 
 export function libraryRequest(

@@ -1,9 +1,17 @@
 import type { UserRole } from "./users";
 
+export const LIBRARY_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export const LIBRARY_IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp"];
 export const LIBRARY_MAX_BYTES = 50 * 1024 * 1024;
 export const LIBRARY_MAX_DEPTH = 8;
 export const LIBRARY_PAGE_SIZE = 50;
-export const LIBRARY_KINDS = { folder: "フォルダ", file: "ファイル", link: "リンク" } as const;
+export const LIBRARY_KINDS = {
+  folder: "フォルダ",
+  file: "ファイル",
+  link: "リンク",
+  doc: "文書",
+  sheet: "表",
+} as const;
 export const LIBRARY_READ_LABELS = {
   all: "全員",
   office: "管理者と経理",

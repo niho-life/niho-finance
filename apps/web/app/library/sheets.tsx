@@ -1,5 +1,6 @@
 "use client";
 
+import type { LibraryTemplate } from "@niho-finance/db/library-body";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -10,8 +11,10 @@ import { useToast } from "@/components/ui/toast";
 import { AccessFields, type AccessOptions, type AccessSetting } from "./access-fields";
 import {
   accessAction,
+  createDocAction,
   createFolderAction,
   createLinkAction,
+  createSheetAction,
   loadAccessAction,
   loadFoldersAction,
   moveAction,
@@ -25,13 +28,15 @@ export type SheetTarget = Pick<
   LibraryRowView,
   "id" | "kind" | "name" | "note" | "url" | "revision"
 >;
-export type LibrarySheet =
-  | { type: "folder" | "link" }
+export type LibraryPanel =
+  | { type: "folder" | "link" | "doc" | "sheet" }
   | { type: "edit"; item: SheetTarget }
   | { type: "move" | "access" | "trash"; items: readonly SheetTarget[] }
   | null;
 
 const TITLES = {
+  doc: "文書を書く",
+  sheet: "表を作る",
   folder: "フォルダを作る",
   link: "リンクを置く",
   edit: "名前と説明",
@@ -39,12 +44,21 @@ const TITLES = {
   access: "閲覧権限",
 } as const;
 const SUBMITS = {
+  doc: "書き始める",
+  sheet: "作る",
   folder: "作る",
   link: "置く",
   edit: "保存する",
   move: "移動する",
   access: "保存する",
 } as const;
+
+const TEMPLATES: readonly [LibraryTemplate, string][] = [
+  ["blank", "白紙"],
+  ["minutes", "議事録"],
+  ["manual", "手順書"],
+  ["rule", "規程"],
+];
 
 interface FolderChoice {
   id: string;
@@ -59,11 +73,11 @@ export function LibrarySheets({
   onClose,
   onDone,
 }: {
-  sheet: LibrarySheet;
+  sheet: LibraryPanel;
   /** Where a new folder or link goes, and where the moved ones are now. */
   folderId: string | null;
   onClose: () => void;
-  onDone?: (type: NonNullable<LibrarySheet>["type"]) => void;
+  onDone?: (type: NonNullable<LibraryPanel>["type"]) => void;
 }) {
   const id = useId();
   const router = useRouter();
@@ -128,6 +142,15 @@ export function LibrarySheets({
     attempt(false);
   }
 
+  /** A document or a sheet opens at once, ready to be written. */
+  function write(action: () => Promise<LibraryResult<{ id: string }>>) {
+    startTransition(async () => {
+      const result = await action();
+      if (!result.ok) return setError(result.error);
+      router.push(libraryUrl(result.data.id, { edit: "1" }));
+    });
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!sheet || pending) return;
@@ -141,6 +164,12 @@ export function LibrarySheets({
     switch (sheet.type) {
       case "folder":
         return run(() => createFolderAction({ parentId: folderId, name }), "フォルダを作りました");
+      case "doc": {
+        const template = text("template") as LibraryTemplate;
+        return write(() => createDocAction({ parentId: folderId, name, template }));
+      }
+      case "sheet":
+        return write(() => createSheetAction({ parentId: folderId, name }));
       case "link":
         return run(
           () => createLinkAction({ parentId: folderId, name, url: text("url") }),
@@ -267,7 +296,7 @@ function Body({
   access,
 }: {
   id: string;
-  sheet: NonNullable<LibrarySheet>;
+  sheet: NonNullable<LibraryPanel>;
   folderId: string | null;
   folders: readonly FolderChoice[] | null;
   access: ReactNode;
@@ -325,6 +354,28 @@ function Body({
       <FormField label="名前" htmlFor={`${id}-name`} required>
         <Input id={`${id}-name`} name="name" maxLength={200} defaultValue={item?.name ?? ""} />
       </FormField>
+      {sheet.type === "doc" ? (
+        <fieldset>
+          <legend className="mb-1 text-[12px] font-bold text-muted">見本</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {TEMPLATES.map(([value, label]) => (
+              <label
+                key={value}
+                className="flex min-h-11 cursor-pointer items-center gap-2 rounded-control border border-border-2 px-3 text-[14px] has-checked:border-primary has-checked:bg-primary-soft"
+              >
+                <input
+                  type="radio"
+                  name="template"
+                  value={value}
+                  defaultChecked={value === "blank"}
+                  className="size-4 accent-[var(--primary)]"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
       {item ? (
         <FormField label="説明" htmlFor={`${id}-note`}>
           <Textarea id={`${id}-note`} name="note" maxLength={2000} defaultValue={item.note} />

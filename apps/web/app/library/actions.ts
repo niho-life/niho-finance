@@ -1,6 +1,12 @@
 "use server";
 
 import {
+  createLibraryDoc,
+  createLibrarySheet,
+  startLibraryEdit,
+  saveLibraryBody,
+  touchLibraryEdit,
+  endLibraryEdit,
   createLibraryFolder,
   createLibraryLink,
   renameLibraryItem,
@@ -43,6 +49,12 @@ const access = z
   .nullable();
 
 const createFolderSchema = z.object({ parentId, name });
+const createDocSchema = createFolderSchema.extend({
+  template: z.enum(["blank", "minutes", "manual", "rule"]),
+});
+const editSchema = z.object({ id, key: z.string().min(1).max(256) });
+const startSchema = editSchema.extend({ takeOver: z.boolean().optional() });
+const saveSchema = editSchema.extend({ seq: revision, body: z.unknown() });
 const createLinkSchema = z.object({ parentId, name, url });
 const renameSchema = z.object({ id, name, note, url: url.nullable(), revision });
 const copySchema = z.object({ id });
@@ -59,12 +71,13 @@ async function run<T>(
     db: Awaited<ReturnType<typeof database>>,
     user: Awaited<ReturnType<typeof selfServiceIdentity>>,
   ) => Promise<T>,
+  refresh = true,
 ): Promise<LibraryResult<T>> {
   try {
     if (!(await loadCompanyFeatures()).library) throw new SettingsError(LIBRARY_MISSING);
     const data = await fn(await database(), await selfServiceIdentity("library"));
 
-    revalidatePath("/library", "layout");
+    if (refresh) revalidatePath("/library", "layout");
     return { ok: true, data };
   } catch (error) {
     if (error instanceof LibraryAccessWidens)
@@ -188,5 +201,54 @@ export async function loadAccessAction(body: z.input<typeof loadAccessSchema>) {
     const data = await libraryAccessOf(db, user, input.ids);
     if (!data) throw new SettingsError(LIBRARY_MISSING);
     return data;
+  });
+}
+
+export async function createDocAction(body: z.input<typeof createDocSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => createLibraryDoc(db, user, createDocSchema.parse(body)));
+}
+
+export async function createSheetAction(body: z.input<typeof createFolderSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => createLibrarySheet(db, user, createFolderSchema.parse(body)));
+}
+
+export async function startEditAction(body: z.input<typeof startSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => {
+    const input = startSchema.parse(body);
+    return startLibraryEdit(db, user, input.id, input);
+  }, false);
+}
+
+export async function saveBodyAction(body: z.input<typeof saveSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => {
+    const input = saveSchema.parse(body);
+    return saveLibraryBody(db, user, input.id, input);
+  }, false);
+}
+
+export async function touchEditAction(body: z.input<typeof editSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => {
+    const input = editSchema.parse(body);
+    return touchLibraryEdit(db, user, input.id, input);
+  }, false);
+}
+
+export async function endEditAction(body: z.input<typeof editSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = editSchema.parse(body);
+    await endLibraryEdit(db, user, input.id, input);
+    return null;
   });
 }

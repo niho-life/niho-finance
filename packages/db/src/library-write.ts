@@ -1,13 +1,11 @@
-import { appendAuditLog, type Db } from "./audit";
+import { type Db } from "./audit";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
   ancestors,
   effective,
   inherited,
-  libraryContext,
   libraryInclude,
-  LIBRARY_MISSING,
   own,
   type Item,
   type LibraryContext,
@@ -16,7 +14,6 @@ import {
 } from "./library";
 import {
   LIBRARY_MAX_DEPTH,
-  libraryNameProblem,
   resolveAccess,
   type AccessSetting,
   type LibraryKind,
@@ -24,174 +21,33 @@ import {
 import { Prisma, type LibraryVersion } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
 
-export type LibraryActor = LibraryIdentity & { email?: string };
-export type LibraryFileInput = Pick<
-  LibraryVersion,
-  "mime" | "byteSize" | "originalName" | "sha256" | "storageKey"
->;
+import {
+  accessData,
+  audit,
+  checkParent,
+  consume,
+  create,
+  editable,
+  fileData,
+  metadata,
+  missing,
+  saveMembers,
+  targets,
+  write,
+  LibraryAccessWidens,
+  type LibraryActor,
+  type LibraryFileInput,
+  type Metadata,
+} from "./library-write-common";
+import { copyBody, restoreBody, collectUnusedImages } from "./library-body-write";
+export {
+  LibraryAccessWidens,
+  type LibraryActor,
+  type LibraryFileInput,
+} from "./library-write-common";
 
 type Change = { parentId: string | null } | { access: AccessSetting | null };
 type Target = { ids: string[]; confirmed?: boolean };
-type Metadata = { name: string; note?: string | null; url?: string | null };
-
-export class LibraryAccessWidens extends SettingsError {
-  constructor(readonly added: { id: string; name: string }[]) {
-    super("新しく閲覧できる人がいます。確認してください");
-  }
-}
-
-function missing(): never {
-  throw new SettingsError(LIBRARY_MISSING);
-}
-
-async function write<T>(db: Db, user: LibraryActor, fn: (ctx: LibraryContext) => Promise<T>) {
-  return runInTransaction(db, async (tx) => {
-    await lockSettings(tx, "library");
-    const ctx = await libraryContext(tx, user);
-    if (!ctx) missing();
-    return fn(ctx);
-  });
-}
-
-async function audit(ctx: LibraryContext, id: string, action: string, after: unknown = {}) {
-  const actor = await ctx.tx.user.findUniqueOrThrow({
-    where: { id: ctx.actor.id },
-    select: { email: true },
-  });
-  await appendAuditLog(ctx.tx, {
-    actor: actor.email,
-    entity: "library",
-    entityId: id,
-    action: "library." + action,
-    after,
-  });
-}
-
-async function targets(ctx: LibraryContext, ids: string[], trash = false) {
-  const items = await ctx.tx.libraryItem.findMany({
-    where: { id: { in: ids }, deletedAt: trash ? { not: null } : null, purgedAt: null },
-    include: libraryInclude,
-  });
-  if (!items.length || items.length !== ids.length || items.some((i) => ctx.level(i) !== "edit"))
-    missing();
-  return items;
-}
-
-async function editable(ctx: LibraryContext, id: string, revision?: number) {
-  const [item] = await targets(ctx, [id]);
-  if (!item) missing();
-  if (revision !== undefined && item.revision !== revision)
-    throw new SettingsError("資料が変更されています。画面を読み込み直してください");
-  return item;
-}
-
-function metadata(kind: LibraryKind, input: Metadata) {
-  const name = input.name.trim();
-  const problem = libraryNameProblem(name);
-  if (problem) throw new SettingsError(problem);
-  const note = input.note?.trim() || null;
-  if (note && ([...note].length > 2000 || note.includes("\0")))
-    throw new SettingsError("説明は2,000字以内で入力してください");
-  let url: string | null = null;
-  if (kind === "link") {
-    try {
-      const link = new URL(input.url ?? "");
-      if (link.protocol === "https:" && !link.username && !link.password) url = link.href;
-    } catch {
-      /* Invalid URLs are reported below. */
-    }
-    if (!url) throw new SettingsError("https で始まるリンクを入力してください");
-  }
-  return { name, note, url, searchText: [name, note].join("\n") };
-}
-
-function accessData(setting: AccessSetting | null) {
-  return { readScope: setting?.read ?? null, editScope: setting?.edit ?? null };
-}
-
-async function saveMembers(ctx: LibraryContext, id: string, setting: AccessSetting | null) {
-  await ctx.tx.libraryMember.deleteMany({ where: { itemId: id } });
-  if (setting?.members.length)
-    await ctx.tx.libraryMember.createMany({
-      data: setting.members.map((m) => ({ ...m, itemId: id })),
-    });
-}
-
-async function checkParent(
-  ctx: LibraryContext,
-  parentId: string | null,
-  items: Item[],
-  newFolder = false,
-) {
-  if (!ctx.canAdd(parentId)) missing();
-  const path = ancestors(ctx.folders, parentId);
-  for (const folder of path) {
-    await ctx.tx.$queryRaw`SELECT id FROM library_item WHERE id=${folder.id} FOR UPDATE`;
-  }
-  const moving = new Set(items.map((i) => i.id));
-  if (path.some((f) => moving.has(f.id))) throw new SettingsError("フォルダを自分の中に移せません");
-  let height = newFolder ? 1 : 0;
-  for (const folder of ctx.folders.values()) {
-    const chain = [folder, ...ancestors(ctx.folders, folder.parentId)];
-    const root = chain.findIndex((f) => moving.has(f.id));
-    if (root >= 0) height = Math.max(height, root + 1);
-  }
-  if (path.length + height > LIBRARY_MAX_DEPTH) throw new SettingsError("フォルダは8階層までです");
-}
-
-async function consume(ctx: LibraryContext, file: LibraryFileInput) {
-  const reservation = await ctx.tx.libraryPending.findUnique({
-    where: { storageKey: file.storageKey },
-  });
-  if (reservation) {
-    if (reservation.uploaderId !== ctx.actor.id) missing();
-    await ctx.tx.libraryPending.delete({ where: { storageKey: file.storageKey } });
-  }
-  if (
-    await ctx.tx.libraryVersion.findFirst({
-      where: { storageKey: file.storageKey },
-      select: { id: true },
-    })
-  )
-    missing();
-}
-
-function fileData(file: LibraryFileInput) {
-  const { storageKey, sha256, mime, byteSize, originalName } = file;
-  return { storageKey, sha256, mime, byteSize, originalName };
-}
-
-async function create(
-  ctx: LibraryContext,
-  kind: LibraryKind,
-  input: Metadata & { parentId: string | null },
-  file?: LibraryFileInput,
-  setting: AccessSetting | null = null,
-) {
-  await checkParent(ctx, input.parentId, [], kind === "folder");
-  const id = newId();
-  const currentVersionId = file ? newId() : null;
-  const createdById = ctx.actor.id;
-  await ctx.tx.libraryItem.create({
-    data: {
-      id,
-      kind,
-      parentId: input.parentId,
-      ...metadata(kind, input),
-      ...accessData(setting),
-      currentVersionId,
-      createdById,
-      updatedById: createdById,
-    },
-  });
-  if (setting) await saveMembers(ctx, id, setting);
-  if (file && currentVersionId)
-    await ctx.tx.libraryVersion.create({
-      data: { ...fileData(file), id: currentVersionId, itemId: id, no: 1, createdById },
-    });
-  await audit(ctx, id, "create", { kind, parentId: input.parentId });
-  return { id };
-}
 
 export function createLibraryFolder(
   db: Db,
@@ -224,12 +80,13 @@ export function copyLibraryItem(db: Db, actor: LibraryActor, id: string) {
   return write(db, actor, async (ctx) => {
     const item = await editable(ctx, id);
     if (item.kind === "folder") throw new SettingsError("フォルダは複製できません");
+    if (item.kind === "doc" || item.kind === "sheet") return copyBody(ctx, item);
     const file = item.currentVersionId
       ? await ctx.tx.libraryVersion.findFirstOrThrow({
           where: { id: item.currentVersionId, itemId: id },
         })
       : undefined;
-    return create(ctx, item.kind as LibraryKind, item, file, own(item));
+    return create(ctx, item.kind as LibraryKind, item, file && asFile(file), own(item));
   });
 }
 
@@ -258,13 +115,19 @@ export function renameLibraryItem(
   });
 }
 
+function asFile(version: LibraryVersion): LibraryFileInput {
+  const { storageKey, originalName, mime, byteSize, sha256 } = version;
+  if (!storageKey || !originalName || !mime || !byteSize || !sha256) missing();
+  return { storageKey, originalName, mime, byteSize, sha256 };
+}
+
 async function addVersion(
   ctx: LibraryContext,
   item: Item,
   file: LibraryFileInput,
   restoredFromId?: string,
 ) {
-  if (!item.currentVersionId) missing();
+  if (item.kind !== "file" || !item.currentVersionId) missing();
   const current = await ctx.tx.libraryVersion.findFirstOrThrow({
     where: { id: item.currentVersionId, itemId: item.id },
   });
@@ -297,12 +160,14 @@ export function restoreLibraryVersion(
   id: string,
   versionId: string,
   revision: number,
+  now = new Date(),
 ) {
   return write(db, actor, async (ctx) => {
     const item = await editable(ctx, id, revision);
     const old = await ctx.tx.libraryVersion.findFirst({ where: { id: versionId, itemId: id } });
     if (!old) missing();
-    return addVersion(ctx, item, old, old.id);
+    if (item.kind === "doc" || item.kind === "sheet") return restoreBody(ctx, item, old, now);
+    return addVersion(ctx, item, asFile(old), old.id);
   });
 }
 
@@ -521,9 +386,13 @@ export function purgeLibraryItems(db: Db, actor: LibraryActor, ids: string[]) {
     const { items } = await subtree(ctx, ids, true);
     const itemId = { in: items.map((i) => i.id) };
     const files = await ctx.tx.libraryVersion.findMany({
-      where: { itemId },
+      where: { itemId, storageKey: { not: null } },
       select: { storageKey: true },
       distinct: ["storageKey"],
+    });
+    const images = await ctx.tx.libraryImage.findMany({
+      where: { itemId },
+      select: { storageKey: true },
     });
     const purgedAt = new Date();
     for (const item of items) {
@@ -546,29 +415,49 @@ export function purgeLibraryItems(db: Db, actor: LibraryActor, ids: string[]) {
         "purge",
       );
     }
+    await ctx.tx.libraryBody.deleteMany({ where: { itemId } });
+    await ctx.tx.libraryImage.deleteMany({ where: { itemId } });
     await ctx.tx.libraryVersion.updateMany({
-      where: { itemId },
+      where: { itemId, storageKey: { not: null } },
       data: { storageKey: "", originalName: "" },
     });
-    const keys: string[] = [];
-    for (const { storageKey } of files) {
-      if (await ctx.tx.libraryVersion.findFirst({ where: { storageKey }, select: { id: true } }))
-        continue;
-      await ctx.tx.libraryPending.create({ data: { storageKey } });
-      keys.push(storageKey);
-    }
-    return { keys };
+    await ctx.tx.libraryVersion.updateMany({
+      where: { itemId, body: { not: Prisma.DbNull } },
+      data: { body: Prisma.DbNull },
+    });
+    return { keys: await queueUnusedKeys(ctx.tx, [...files, ...images]) };
   });
+}
+
+async function queueUnusedKeys(
+  tx: Prisma.TransactionClient,
+  files: { storageKey: string | null }[],
+) {
+  const keys: string[] = [];
+  for (const storageKey of new Set(files.map((f) => f.storageKey))) {
+    if (!storageKey) continue;
+    if (
+      (await tx.libraryVersion.findFirst({ where: { storageKey }, select: { id: true } })) ||
+      (await tx.libraryImage.findFirst({ where: { storageKey }, select: { id: true } }))
+    )
+      continue;
+    await tx.libraryPending.create({ data: { storageKey } });
+    keys.push(storageKey);
+  }
+  return keys;
 }
 
 export function reserveLibraryUpload(
   db: Db,
   actor: LibraryActor,
   storageKey: string,
-  target: { parentId: string | null } | { itemId: string; revision: number },
+  target: { parentId: string | null } | { itemId: string; revision: number } | { imageFor: string },
 ) {
   return write(db, actor, async (ctx) => {
-    if ("itemId" in target) {
+    if ("imageFor" in target) {
+      const item = await editable(ctx, target.imageFor);
+      if (item.kind !== "doc") missing();
+    } else if ("itemId" in target) {
       const item = await editable(ctx, target.itemId, target.revision);
       if (item.kind !== "file") missing();
     } else if (!ctx.canAdd(target.parentId)) missing();
@@ -580,8 +469,15 @@ export async function removeLibraryFiles(
   db: Db,
   remove: (key: string) => Promise<void>,
   keys?: string[],
+  now = new Date(),
 ) {
-  const expired = new Date(Date.now() - 86400000);
+  const expired = new Date(now.getTime() - 86400000);
+  if (!keys)
+    await runInTransaction(db, async (tx) => {
+      await lockSettings(tx, "library");
+      const unused = await collectUnusedImages(tx, expired);
+      await queueUnusedKeys(tx, unused);
+    });
   const pending = await db.libraryPending.findMany({
     where: keys
       ? { storageKey: { in: keys }, uploaderId: null }

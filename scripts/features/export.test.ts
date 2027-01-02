@@ -80,7 +80,14 @@ void test("web entries include shared routes once and only selected pages", () =
   );
   assert.ok(!customers.some((file) => file.includes("/hours/")));
   const library = entries(selectedFeatures(["library"]));
-  for (const path of ["[id]/file", "files/prepare", "files/upload", "files/complete"])
+  for (const path of [
+    "[id]/file",
+    "[id]/end",
+    "[id]/image/[image]",
+    "files/prepare",
+    "files/upload",
+    "files/complete",
+  ])
     assert.ok(library.some((file) => file.endsWith("library/" + path + "/route.ts")));
   assert.ok(!entries(selectedFeatures(["attendance"])).some((file) => file.includes("/library/")));
   const contracts = entries(selectedFeatures(["contracts"]));

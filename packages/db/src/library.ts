@@ -126,7 +126,11 @@ export async function libraryContext(tx: Tx, user: LibraryIdentity) {
 
 export type LibraryContext = NonNullable<Awaited<ReturnType<typeof libraryContext>>>;
 
-async function read<T>(db: Db, user: LibraryIdentity, fn: (ctx: LibraryContext) => Promise<T> | T) {
+export async function read<T>(
+  db: Db,
+  user: LibraryIdentity,
+  fn: (ctx: LibraryContext) => Promise<T> | T,
+) {
   return runInTransaction(db, async (tx) => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(7301241::bigint)::text`;
     const ctx = await libraryContext(tx, user);
@@ -134,7 +138,7 @@ async function read<T>(db: Db, user: LibraryIdentity, fn: (ctx: LibraryContext) 
   });
 }
 
-async function visible(ctx: LibraryContext, id: string) {
+export async function visible(ctx: LibraryContext, id: string) {
   const item =
     ctx.folders.get(id) ??
     (await ctx.tx.libraryItem.findFirst({
@@ -161,12 +165,13 @@ export type LibraryRow = {
   canSetAccess: boolean;
   revision: number;
   path: { id: string; name: string }[];
+  excerpt?: string;
 };
 
 function row(
   ctx: LibraryContext,
   item: Item,
-  version?: { mime: string; byteSize: number },
+  version?: { mime: string | null; byteSize: number | null },
 ): LibraryRow {
   const setting = effective(ctx.folders, item);
   const path = ancestors(ctx.folders, item.parentId)
@@ -270,8 +275,12 @@ export async function listLibrary(
     const folder = folderId ? ctx.folders.get(folderId) : null;
     if (folderId && (!folder || ctx.level(folder) === "none")) return null;
     const query = q?.trim();
+    const pattern = query
+      ? "%" + query.normalize("NFKC").replace(/[\\%_]/gu, (c) => "\\" + c) + "%"
+      : "";
     const search = query
-      ? Prisma.sql`lower(normalize(i.search_text,NFKC)) LIKE lower(normalize(${"%" + query.replace(/[\\%_]/gu, (c) => "\\" + c) + "%"},NFKC))`
+      ? Prisma.sql`(lower(normalize(i.search_text,NFKC)) LIKE lower(normalize(${pattern},NFKC))
+           OR i.id IN (SELECT item_id FROM library_body WHERE lower(normalize(text,NFKC)) LIKE lower(normalize(${pattern},NFKC))))`
       : Prisma.sql`TRUE`;
     const where = Prisma.sql`FROM library_item i WHERE i.deleted_at IS NULL AND ${visibleSql(ctx)} AND ${location(ctx, folderId, !!query, !!within)} AND ${search}`;
     const order =
@@ -291,17 +300,33 @@ export async function listLibrary(
       include: libraryInclude,
     });
     const files = await versions(ctx.tx, items);
+    const excerpts = new Map<string, string>();
+    if (query && ids.length) {
+      const hits = await ctx.tx.$queryRaw<{ itemId: string; excerpt: string }[]>`
+        SELECT item_id AS "itemId", substring(content FROM greatest(1,pos-40)
+          FOR length(term)+40+least(40,pos-1)) AS excerpt
+        FROM (
+          SELECT item_id, normalize(text,NFKC) AS content, normalize(${query},NFKC) AS term,
+            strpos(lower(normalize(text,NFKC)), lower(normalize(${query},NFKC))) AS pos
+          FROM library_body WHERE item_id IN (${Prisma.join(ids.map((i) => i.id))})
+        ) hits WHERE pos > 0`;
+      for (const hit of hits) excerpts.set(hit.itemId, hit.excerpt);
+    }
     const byId = new Map(items.map((item) => [item.id, row(ctx, item, files.get(item.id))]));
     return {
       folder: folder ? row(ctx, folder) : null,
-      rows: ids.map(({ id }) => byId.get(id)!),
+      rows: ids.map(({ id }) => {
+        const result = byId.get(id)!;
+        const excerpt = excerpts.get(id);
+        return excerpt ? { ...result, excerpt } : result;
+      }),
       total,
       canAdd: ctx.canAdd(folderId),
     };
   });
 }
 
-function view(mime: string) {
+function view(mime: string | null) {
   return LIBRARY_FORMATS.find((f) => f.mime === mime)?.view ?? null;
 }
 
@@ -309,10 +334,19 @@ export async function getLibraryItem(db: Db, user: LibraryIdentity, id: string) 
   return read(db, user, async (ctx) => {
     const item = await visible(ctx, id);
     if (!item) return null;
+    const body = await ctx.tx.libraryBody.findUnique({
+      where: { itemId: id },
+      select: { seq: true, versionSeq: true },
+    });
     const history = await ctx.tx.libraryVersion.findMany({
       where: { itemId: id },
       orderBy: { no: "desc" },
-      include: {
+      select: {
+        id: true,
+        no: true,
+        mime: true,
+        byteSize: true,
+        createdAt: true,
         creator: { select: { name: true, email: true } },
         restoredFrom: { select: { no: true } },
       },
@@ -326,7 +360,7 @@ export async function getLibraryItem(db: Db, user: LibraryIdentity, id: string) 
       versions: history.map((v) => ({
         id: v.id,
         no: v.no,
-        current: v.id === item.currentVersionId,
+        current: v.id === item.currentVersionId && (!body || body.seq === body.versionSeq),
         mime: v.mime,
         byteSize: v.byteSize,
         view: view(v.mime),
@@ -348,17 +382,28 @@ export async function libraryFile(
 ) {
   return read(db, user, async (ctx) => {
     const item = await visible(ctx, itemId);
-    if (!item?.currentVersionId) return null;
+    if (item?.kind !== "file" || !item.currentVersionId) return null;
     const file = await ctx.tx.libraryVersion.findFirst({
       where: { itemId, id: versionId ?? item.currentVersionId },
     });
-    if (!file) return null;
+    if (!file?.storageKey || !file.mime || !file.originalName) return null;
     return {
       storageKey: file.storageKey,
       mime: file.mime,
       name: file.originalName,
       inline: view(file.mime) !== null,
     };
+  });
+}
+
+export async function libraryImage(db: Db, user: LibraryIdentity, itemId: string, imageId: string) {
+  return read(db, user, async (ctx) => {
+    const item = await visible(ctx, itemId);
+    if (item?.kind !== "doc") return null;
+    return ctx.tx.libraryImage.findFirst({
+      where: { itemId, id: imageId },
+      select: { storageKey: true, mime: true },
+    });
   });
 }
 

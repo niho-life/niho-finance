@@ -818,6 +818,8 @@ model LibraryItem {
   updater          User             @relation("LibraryUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
   deleter          User?            @relation("LibraryDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
   purger           User?            @relation("LibraryPurger", fields: [purgedById], references: [id], onDelete: Restrict)
+  body             LibraryBody?
+  images           LibraryImage[]
   versions         LibraryVersion[]
   members          LibraryMember[]
 
@@ -830,11 +832,12 @@ model LibraryVersion {
   id             String           @id
   itemId         String           @map("item_id")
   no             Int
-  storageKey     String           @map("storage_key")
-  sha256         String
-  mime           String
-  byteSize       Int              @map("byte_size")
-  originalName   String           @map("original_name")
+  storageKey     String?           @map("storage_key")
+  sha256         String?
+  mime           String?
+  byteSize       Int?              @map("byte_size")
+  originalName   String?           @map("original_name")
+  body Json?
   createdById    String           @map("created_by_id")
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
   restoredFromId String?          @map("restored_from_id")
@@ -846,6 +849,43 @@ model LibraryVersion {
   @@unique([itemId, no])
   @@index([storageKey])
   @@map("library_version")
+}
+
+model LibraryBody {
+  itemId String @id @map("item_id")
+  body Json
+  text String @default("")
+  seq Int @default(0)
+  versionSeq Int @default(0) @map("version_seq")
+  updatedAt DateTime @map("updated_at") @db.Timestamptz
+  updatedById String @map("updated_by_id")
+  editorId String? @map("editor_id")
+  editorKey String? @map("editor_key")
+  editingUntil DateTime? @map("editing_until") @db.Timestamptz
+  editingSince DateTime? @map("editing_since") @db.Timestamptz
+  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  updater User @relation("LibraryBodyUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
+  editor User? @relation("LibraryBodyEditor", fields: [editorId], references: [id], onDelete: Restrict)
+
+  @@map("library_body")
+}
+
+model LibraryImage {
+  id String @id
+  itemId String @map("item_id")
+  storageKey String @map("storage_key")
+  mime String
+  byteSize Int @map("byte_size")
+  sha256 String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  createdById String @map("created_by_id")
+  item LibraryItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  creator User @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([itemId])
+  @@index([storageKey])
+  @@index([createdAt])
+  @@map("library_image")
 }
 
 model LibraryMember {
@@ -2631,6 +2671,9 @@ model User {
   deletedLibraryItems LibraryItem[]        @relation("LibraryDeleter")
   purgedLibraryItems  LibraryItem[]        @relation("LibraryPurger")
   libraryVersions     LibraryVersion[]
+  updatedLibraryBodies LibraryBody[] @relation("LibraryBodyUpdater")
+  editingLibraryBodies LibraryBody[] @relation("LibraryBodyEditor")
+  libraryImages LibraryImage[]
   libraryMemberships  LibraryMember[]
   assignedContracts   Contract[]           @relation("ContractAssignee")
   createdContracts    Contract[]           @relation("ContractCreator")

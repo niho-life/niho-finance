@@ -75,7 +75,14 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
 
 describe("使う機能の入口", () => {
   it("契約書のファイルとCSVは同じ機能に属する", () => {
-    for (const path of ["files/prepare", "files/upload", "files/complete", "[id]/file"])
+    for (const path of [
+      "files/prepare",
+      "files/upload",
+      "files/complete",
+      "[id]/file",
+      "[id]/end",
+      "[id]/image/[image]",
+    ])
       expect(routeOwner("library/" + path + "/route.ts", registry)).toBe(
         routeOwner("library/page.tsx", registry),
       );

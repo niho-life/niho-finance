@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type LibraryKind = "folder" | "file" | "link";
+export type LibraryKind = "folder" | "file" | "link" | "doc" | "sheet";
 
 /** A row of the list as the browser gets it: the dates and sizes are already text. */
 export interface LibraryRowView {
@@ -20,6 +20,8 @@ export interface LibraryRowView {
   revision: number;
   /** The visible folders above it, for a search result. */
   place: string;
+  /** Where a document holds the searched words. */
+  excerpt: string;
 }
 
 export function libraryUrl(id: string | null, query: Record<string, string> = {}) {
@@ -62,6 +64,7 @@ const SHAPES = {
 } satisfies Record<string, ReactNode>;
 
 function shapeOf(kind: LibraryKind, mime: string | null): keyof typeof SHAPES {
+  if (kind === "doc") return "text";
   if (kind !== "file" || !mime) return kind;
   if (mime.startsWith("image/")) return "image";
   if (/spreadsheet|ms-excel|csv/.test(mime)) return "sheet";
@@ -82,6 +85,8 @@ const FORMATS: readonly [RegExp, string][] = [
 ];
 
 export function kindLabel(kind: LibraryKind, mime: string | null) {
+  if (kind === "doc") return "文書";
+  if (kind === "sheet") return "表";
   if (kind === "folder") return "フォルダ";
   if (kind === "link") return "リンク";
   return FORMATS.find(([pattern]) => mime && pattern.test(mime))?.[1] ?? "ファイル";

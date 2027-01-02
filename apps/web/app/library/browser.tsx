@@ -13,7 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import type { UploadState } from "@/lib/documents/upload-transport";
 import { uploadLibraryFile } from "@/lib/library/upload-client";
 import { copyAction } from "./actions";
-import { LibrarySheets, parentUrl, type LibrarySheet, type SheetTarget } from "./sheets";
+import { LibrarySheets, parentUrl, type LibraryPanel, type SheetTarget } from "./sheets";
 import { hostOf, libraryUrl, LibraryIcon, Restricted, type LibraryRowView } from "./view";
 
 const COLUMNS = {
@@ -66,7 +66,7 @@ export function LibraryBrowser({
   const files = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
   const [selected, setSelected] = useState<readonly string[]>([]);
-  const [sheet, setSheet] = useState<LibrarySheet>(null);
+  const [sheet, setSheet] = useState<LibraryPanel>(null);
   const [sending, setSending] = useState<readonly Sending[]>([]);
   const [dragging, setDragging] = useState(false);
   const folderId = folder?.id ?? null;
@@ -144,6 +144,8 @@ export function LibraryBrowser({
           <>
             {canAdd ? (
               <ActionMenu label="追加" variant="primary" closeOnSelect>
+                <Button onClick={() => setSheet({ type: "doc" })}>文書を書く</Button>
+                <Button onClick={() => setSheet({ type: "sheet" })}>表を作る</Button>
                 <Button onClick={() => files.current?.click()}>ファイルを置く</Button>
                 <Button className="md:hidden" onClick={() => camera.current?.click()}>
                   撮影する
@@ -352,6 +354,9 @@ function NameLink({ row }: { row: LibraryRowView }) {
           <span className="block truncate text-[12px] font-normal text-muted">
             {[row.url ? hostOf(row.url) : "", row.place].filter(Boolean).join(" · ")}
           </span>
+        ) : null}
+        {row.excerpt ? (
+          <span className="line-clamp-2 text-[12px] font-normal text-muted">{row.excerpt}</span>
         ) : null}
       </span>
     </>

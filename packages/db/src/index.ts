@@ -1704,3 +1704,13 @@ export * from "./contracts";
 export * from "./library-rules";
 export * from "./library";
 export * from "./library-write";
+export {
+  createLibraryDoc,
+  createLibrarySheet,
+  readLibraryBody,
+  startLibraryEdit,
+  saveLibraryBody,
+  touchLibraryEdit,
+  endLibraryEdit,
+  addLibraryImage,
+} from "./library-body-write";

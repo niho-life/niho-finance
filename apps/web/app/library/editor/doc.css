@@ -1,0 +1,150 @@
+/* A document while it is read and while it is written: the same look (40-library §9.5). */
+.library-doc {
+  font-size: 16px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.library-doc:focus {
+  outline: none;
+}
+.library-doc > * + * {
+  margin-top: 0.7em;
+}
+.library-doc h1,
+.library-doc h2,
+.library-doc h3 {
+  font-weight: 800;
+  line-height: 1.4;
+  scroll-margin-top: 72px;
+}
+.library-doc h1 {
+  font-size: 24px;
+}
+.library-doc h2 {
+  font-size: 19px;
+}
+.library-doc h3 {
+  font-size: 16px;
+}
+.library-doc > * + h1 {
+  margin-top: 1.6em;
+}
+.library-doc > * + h2 {
+  margin-top: 1.5em;
+}
+.library-doc > * + h3 {
+  margin-top: 1.3em;
+}
+.library-doc ul,
+.library-doc ol {
+  padding-left: 1.5em;
+}
+.library-doc ul {
+  list-style: disc;
+}
+.library-doc ol {
+  list-style: decimal;
+}
+.library-doc li > * + *,
+.library-doc li + li {
+  margin-top: 0.25em;
+}
+.library-doc ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.library-doc ul[data-type="taskList"] ul[data-type="taskList"] {
+  padding-left: 1.5em;
+}
+.library-doc ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+.library-doc ul[data-type="taskList"] > li > label {
+  display: flex;
+  height: 1.8em;
+  flex: none;
+  align-items: center;
+}
+.library-doc ul[data-type="taskList"] > li > div {
+  min-width: 0;
+  flex: 1;
+}
+.library-doc input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--primary);
+}
+.library-doc blockquote {
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 0.7em 1em;
+}
+.library-doc hr {
+  margin-block: 1.6em;
+  border: 0;
+  border-top: 1px solid var(--border-2);
+}
+.library-doc a {
+  color: var(--primary-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.library-doc img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+.library-doc .tableWrapper {
+  overflow-x: auto;
+}
+.library-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.library-doc th,
+.library-doc td {
+  position: relative;
+  min-width: 5em;
+  border: 1px solid var(--border-2);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.library-doc th {
+  background: var(--surface-2);
+  font-weight: 700;
+}
+
+/* Only while it is written. */
+.library-doc .is-empty::before {
+  float: left;
+  height: 0;
+  color: var(--muted);
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+.library-doc .selectedCell {
+  background: var(--primary-soft);
+}
+.library-doc img.ProseMirror-selectednode,
+.library-doc hr.ProseMirror-selectednode {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.library-doc .column-resize-handle {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  bottom: 0;
+  width: 4px;
+  background: var(--primary);
+  pointer-events: none;
+}
+.library-doc.resize-cursor {
+  cursor: col-resize;
+}

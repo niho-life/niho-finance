@@ -32,7 +32,6 @@
     "@niho-finance/reports": "*",
     "@niho-finance/storage": "*",
     "@react-pdf/renderer": "^4.9.0",
-    "@tiptap/extension-image": "^3.35.4",
     "@tiptap/extension-list": "^3.35.4",
     "@tiptap/extension-table": "^3.35.4",
     "@tiptap/extensions": "^3.35.4",
