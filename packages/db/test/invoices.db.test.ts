@@ -274,6 +274,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     const row = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
     return row.payments as {
       id: string;
+      kind?: string;
       journalEntryId: string;
       applicationEntryId?: string;
       cancelledAt: string | null;
