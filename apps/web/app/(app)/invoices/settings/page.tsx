@@ -2,6 +2,7 @@ import {
   getDefaultExpenseApprover,
   getDocumentApprovalTypes,
   getInvoiceSettings,
+  invoicePaymentSettings,
   loadBillingSettings,
   listDocumentPresets,
 } from "@niho-finance/db";
@@ -10,7 +11,9 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { SettingsNavigation } from "@/components/settings/settings-form";
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
+import { StripeSettingsLink } from "../_components/stripe-settings-link";
+import { PaymentMethodsForm } from "./payment-methods-form";
 import { formatDate } from "@/lib/format";
 import { BillingSettingsForm } from "./billing-settings-form";
 import { BankAccountForm } from "../_components/bank-account-form";
@@ -41,6 +44,10 @@ export default async function InvoiceSettingsPage() {
     getDocumentApprovalTypes(prisma),
     getDefaultExpenseApprover(prisma),
     loadBillingSettings(prisma),
+  ]);
+  const [payment, { books }] = await Promise.all([
+    invoicePaymentSettings(prisma),
+    loadCompanyFeatures(),
   ]);
   const issuer = settings.issuer;
   return (
@@ -103,6 +110,18 @@ export default async function InvoiceSettingsPage() {
               振込先
             </h2>
             <BankAccountForm initial={settings.bankAccount} />
+          </section>
+          <section className="min-w-0 p-4" aria-labelledby="payment-methods">
+            <h2 id="payment-methods" className="mb-3 font-bold">
+              お支払い方法
+            </h2>
+            <PaymentMethodsForm
+              methods={payment.methods}
+              cardAvailable={!payment.reason}
+              books={books}
+            />
+            {books && !payment.reason ? <p className="text-sm">カード決済 · 使えます</p> : null}
+            {books && payment.reason ? <StripeSettingsLink /> : null}
           </section>
           <DocumentPresetsForm area="note" presets={presets} />
           <DocumentPresetsForm area="mail" presets={presets} />

@@ -142,6 +142,7 @@ import {
 import {
   cardAmountProblem,
   invoicePaymentSettings,
+  formPaymentMethods,
   resolveInvoicePaymentMethods,
 } from "./invoice-payment-settings";
 import { requireCompanyRow } from "./settings-read";
@@ -808,7 +809,16 @@ export function invoicesWhere(filters: InvoiceListFilters): Prisma.InvoiceWhereI
   if (type !== "all") and.push({ docType: type });
   const statuses = STATUS_FILTERS[filters.status ?? "open"];
   if (statuses) and.push({ status: { in: [...statuses] } });
-  if (filters.status === "unsent") and.push({ sentAt: null });
+  if (filters.status === "unsent") {
+    and.push({
+      sentAt: null,
+      OR: [
+        { NOT: { paymentMethods: { has: "card" } } },
+        { cardLink: { is: { url: { not: null } } } },
+        { cardLink: { is: { skippedAt: { not: null } } } },
+      ],
+    });
+  }
   if (filters.status === "sent") and.push({ sentAt: { not: null } });
   if (filters.partner) and.push({ partnerId: filters.partner });
   if (filters.q) {
@@ -831,6 +841,7 @@ const receiptInForce = {
 } as const;
 
 const listInclude = {
+  cardLink: { select: { url: true, skippedAt: true } },
   partner: { select: { name: true } },
   convertedTo: {
     where: { ...RELATED_IN_FORCE, docType: { not: "quote" } },
@@ -881,6 +892,7 @@ function toListRow(row: ListInvoiceRow, today: CalendarDate): InvoiceListRow {
     balance: balanceOf(row),
     status: row.status,
     sentAt: row.sentAt,
+    missingCardLink: needsInvoiceCardLink(row, row.cardLink),
     sentTo: row.sentTo,
     ...overdueOf(row, today),
     convertedTo: row.convertedTo[0] ?? null,
@@ -1059,7 +1071,7 @@ export async function listActionInvoices(db: Db, today: CalendarDate): Promise<I
     where: {
       OR: [
         receivableInvoiceWhere(today, "open"),
-        invoicesWhere({ type: "all", status: "unsent" }),
+        { status: "issued", sentAt: null },
         { status: "draft", docType: { in: [...CUSTOMER_DOCUMENT_TYPES] } },
       ],
     },
@@ -1302,6 +1314,9 @@ export interface InvoiceDetail {
   paymentMethods?: string[];
   cardPaymentUrl?: string | null;
   cardPaymentActive?: boolean;
+  cardPaymentPaid?: boolean;
+  cardPaymentProblem?: string | null;
+  cardAmountProblem?: string | null;
   cardPaymentFailure?: string | null;
   cardPaymentSkipped?: boolean;
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | null;
@@ -1689,6 +1704,8 @@ export async function getInvoiceDetail(
   const balance = balanceOf(row);
 
   let checklist: InvoiceChecklist | null = null;
+  let cardPaymentProblem: string | null = null;
+  let amountProblem: string | null = null;
   let plannedNumber: string | null = null;
   let issueProblem: string | null = null;
   if (draft) {
@@ -1721,11 +1738,11 @@ export async function getInvoiceDetail(
           .filter((item) => item.state === "error")
           .map((item) => item.detail)
           .join(" / ");
-    if (row.paymentMethods.includes("card"))
-      issueProblem =
-        cardAmountProblem(totals.total) ??
-        (await invoicePaymentSettings(db)).reason ??
-        issueProblem;
+    if (row.paymentMethods.includes("card")) {
+      cardPaymentProblem = (await invoicePaymentSettings(db)).reason;
+      amountProblem = cardAmountProblem(totals.total);
+      issueProblem = amountProblem ?? cardPaymentProblem ?? issueProblem;
+    }
     if (revisionSource && !canReviseQuote(revisionSource)) issueProblem = QUOTE_REVISION_BLOCKED;
   }
 
@@ -1777,6 +1794,9 @@ export async function getInvoiceDetail(
       : row.paymentMethods,
     cardPaymentUrl: row.cardLink?.url ?? null,
     cardPaymentActive: row.cardLink?.active ?? false,
+    cardPaymentPaid: !!row.cardLink?.paidAt,
+    cardPaymentProblem,
+    cardAmountProblem: amountProblem,
     cardPaymentFailure: row.cardLink?.failure ?? null,
     cardPaymentSkipped: !!row.cardLink?.skippedAt,
     paymentMethod: invoicePaymentMethod(row.paymentMethod),
@@ -1853,6 +1873,7 @@ export interface InvoiceIssuerInfo {
 }
 
 export interface InvoiceFormOptions {
+  cardPaymentAvailable?: boolean;
   paymentMethods?: ParsedInvoiceDraft["paymentMethods"];
   billing?: BillingSettings;
   /** 顧客・両方・その他 (vendors left out unless named in `includeIds`). */
@@ -1999,6 +2020,7 @@ export async function loadInvoiceFormOptions(
     revenueAccounts,
     await db.segment.findMany({ select: { id: true, code: true, isActive: true } }),
   );
+  const paymentSettings = await invoicePaymentSettings(db);
   return {
     billing: await loadBillingSettings(db),
     partners: partners.map(({ isIndividual, ...partner }) => ({
@@ -2046,7 +2068,8 @@ export async function loadInvoiceFormOptions(
         }
       : null,
     bankAccount: issuer?.bankAccount ?? null,
-    paymentMethods: invoicePaymentMethodsSchema.parse((await invoicePaymentSettings(db)).methods),
+    cardPaymentAvailable: !paymentSettings.reason,
+    paymentMethods: paymentSettings.methods,
     defaults: {
       revenueAccountId: defaultAccount?.id ?? null,
       segmentId: defaultSegment?.id ?? null,
@@ -2111,6 +2134,7 @@ export async function loadInvoiceDraftInput(
   const row = await db.invoice.findUnique({
     where: { id },
     include: {
+      cardLink: { select: { skippedAt: true } },
       sourceInvoice: { select: refSelect },
       convertedTo: { where: QUOTE_REVISION_DRAFT, take: 1, select: { id: true } },
     },
@@ -2150,9 +2174,7 @@ export async function loadInvoiceDraftInput(
         (supplier?.kind === "order" ? (supplier.deliveryDeadline ?? "") : ""),
       deliveryPlace:
         row.deliveryPlace ?? (supplier?.kind === "order" ? (supplier.deliveryPlace ?? "") : ""),
-      paymentMethods: row.paymentMethods.length
-        ? invoicePaymentMethodsSchema.parse(row.paymentMethods)
-        : undefined,
+      paymentMethods: row.docType === "invoice" ? formPaymentMethods(row) : undefined,
       paymentMethod: invoicePaymentMethod(row.paymentMethod) ?? "",
       issuerContactName:
         (row.issuedAt

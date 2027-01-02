@@ -66,6 +66,13 @@ describe("the default mail of a document", () => {
     expect(skipped).toContain("お振込先");
     expect(skipped).not.toContain("カードでのお支払い");
   });
+  it("uses the issued URL in the send review and the token before issue", () => {
+    const card = source({ paymentMethods: ["card"] });
+    expect(buildInvoiceMailDraft(card).text).toContain("{{カード決済のURL}}");
+    const url = "https://pay.example.invalid/link";
+    expect(buildInvoiceMailDraft({ ...card, cardPaymentUrl: url }).text).toContain(url);
+  });
+
   it("prefers the invoice address, then the previous destination and finally the partner history", () => {
     const invoice = source({
       sentTo: "previous@example.com",

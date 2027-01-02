@@ -50,7 +50,7 @@ import type { Prisma, RecurringInvoice, RecurringInvoiceRun, InvoiceAutomation }
 import { ZodError } from "zod";
 import { appendAuditLog, type Db } from "./audit";
 import { CARD_LINK_ERROR } from "./invoice-card-links";
-import { resolveInvoicePaymentMethods } from "./invoice-payment-settings";
+import { formPaymentMethods, resolveInvoicePaymentMethods } from "./invoice-payment-settings";
 import { enabledFeatures, featureColumns } from "./company-features";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./entries";
@@ -802,7 +802,7 @@ export async function loadRecurringInvoiceFormOptions(
   } else if (options.from) {
     const invoice = await db.invoice.findUnique({
       where: { id: options.from },
-      include: { partner: { select: { name: true } } },
+      include: { partner: { select: { name: true } }, cardLink: { select: { skippedAt: true } } },
     });
     if (!invoice) {
       sourceProblem = "雛形にする請求書が見つかりません。画面を読み込み直してください";
@@ -832,9 +832,7 @@ export async function loadRecurringInvoiceFormOptions(
           .slice(0, 60),
         partnerId: invoice.partnerId,
         title: invoice.title ?? "",
-        paymentMethods: invoice.paymentMethods.length
-          ? invoicePaymentMethodsSchema.parse(invoice.paymentMethods)
-          : undefined,
+        paymentMethods: formPaymentMethods(invoice),
         pricesIncludeTax: invoice.pricesIncludeTax,
         note: invoice.note ?? "",
         revenueAccountId: invoice.revenueAccountId ?? "",

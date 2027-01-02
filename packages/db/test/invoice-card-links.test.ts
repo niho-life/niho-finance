@@ -4,6 +4,8 @@ import {
   cardPaymentProblem,
   wantsCardLinkActive,
   needsInvoiceCardLink,
+  listSales,
+  type Db,
 } from "../src";
 import { invoicePaymentInstructions } from "@niho-finance/ledger";
 import { invoicePaymentMethodsSchema } from "../src/schemas/invoicing";
@@ -23,6 +25,50 @@ it("checks payment methods and the inclusive limits in yen", () => {
   expect(
     invoicePaymentInstructions({ ...invoice, paymentMethods: [], cardPaymentSkipped: true }),
   ).toMatchObject({ legacy: false, bank: true, card: false });
+});
+
+it("excludes missing payment pages from bulk delivery while keeping receivables", async () => {
+  const invoice = {
+    docType: "invoice",
+    status: "issued",
+    number: "INV-2027-0001",
+    partner: { name: "架空商会" },
+    issueDate: new Date("2027-01-01"),
+    dueDate: null,
+    sentAt: null,
+    total: 100n,
+    payments: [],
+    journalEntry: { status: "posted" },
+    mailSchedules: [],
+    convertedTo: [],
+    consolidatedInto: [],
+    paymentMethods: ["card"],
+  };
+  const db = {
+    invoice: {
+      findMany: () =>
+        Promise.resolve([
+          { ...invoice, id: "failed", cardLink: { url: null, skippedAt: null } },
+          {
+            ...invoice,
+            id: "ready",
+            cardLink: { url: "https://pay.example.invalid/link", skippedAt: null },
+          },
+          { ...invoice, id: "skipped", cardLink: { url: null, skippedAt: new Date() } },
+          { ...invoice, id: "legacy", paymentMethods: [], cardLink: null },
+        ]),
+    },
+  } as unknown as Db;
+  const sales = await listSales(db, {
+    type: "invoice",
+    queue: "unsent",
+    today: "2027-01-01",
+    page: 1,
+    books: false,
+  });
+  expect(sales.counts.unsent).toBe(3);
+  expect(sales.counts.receivable).toBe(4);
+  expect(sales.rows.map((row) => row.id).sort()).toEqual(["legacy", "ready", "skipped"]);
 });
 
 it("only accepts an unpaid invoice and never reopens a consumed card session", () => {

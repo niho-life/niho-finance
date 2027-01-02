@@ -287,7 +287,7 @@ export function RateRows({
   );
 }
 
-function BankAccount({ account }: { account: InvoiceBankAccount }) {
+function BankAccount({ account, legacy }: { account: InvoiceBankAccount; legacy: boolean }) {
   const first = [
     account.bankName,
     account.branchName,
@@ -296,7 +296,7 @@ function BankAccount({ account }: { account: InvoiceBankAccount }) {
   ].filter(Boolean);
   return (
     <View wrap={false} style={{ marginTop: 10 }}>
-      <Text style={pdfStyles.heading}>振込先</Text>
+      <Text style={pdfStyles.heading}>{legacy ? "振込先" : "お振込先"}</Text>
       {first.length > 0 ? <Text>{first.join(" ")}</Text> : null}
       {account.accountHolder ? <Text>口座名義 {account.accountHolder}</Text> : null}
       {account.note ? <Small muted>{account.note}</Small> : null}
@@ -487,7 +487,9 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
           </View>
         </View>
 
-        {methods.bank && issuer.bankAccount ? <BankAccount account={issuer.bankAccount} /> : null}
+        {methods.bank && issuer.bankAccount ? (
+          <BankAccount account={issuer.bankAccount} legacy={methods.legacy} />
+        ) : null}
         {invoice.docType === "delivery" && invoice.deliveryDate ? (
           <Small>納品日 {japaneseDate(invoice.deliveryDate)}</Small>
         ) : null}
@@ -522,10 +524,12 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
           <View wrap={false} style={{ marginTop: 10 }}>
             <Text style={pdfStyles.heading}>カードでのお支払い</Text>
             {invoice.cardPaymentUrl ? (
-              <Link src={invoice.cardPaymentUrl}>{invoice.cardPaymentUrl}</Link>
-            ) : (
+              <Link src={invoice.cardPaymentUrl}>
+                {invoice.cardPaymentUrl.replace(/(.{48})(?=.)/gu, "$1\n")}
+              </Link>
+            ) : invoice.status === "draft" ? (
               <Text>{CARD_URL_PREVIEW}</Text>
-            )}
+            ) : null}
             <Text>{CARD_PAYMENT_NOTE}</Text>
           </View>
         ) : null}

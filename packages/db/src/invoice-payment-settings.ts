@@ -21,9 +21,10 @@ export async function invoicePaymentSettings(db: Db, api = false) {
   const configured = company?.invoicePaymentMethods.length
     ? company.invoicePaymentMethods
     : ["bank_transfer"];
-  const methods = features.books ? configured : configured.filter((method) => method !== "card");
+  const visible = features.books ? configured : configured.filter((method) => method !== "card");
+  const methods = invoicePaymentMethodsSchema.parse(visible.length ? visible : ["bank_transfer"]);
   const unavailable = (reason: string) => ({
-    methods: methods.length ? methods : ["bank_transfer"],
+    methods,
     reason,
     stripeAccountLinkId: null,
   });
@@ -46,6 +47,22 @@ export async function invoicePaymentSettings(db: Db, api = false) {
   if (!api && !resolveStripeApiKey(link.paymentSecretName))
     return unavailable("カード決済の鍵を環境に設定してください");
   return { methods, reason: null, stripeAccountLinkId: link.id };
+}
+
+export function formPaymentMethods(invoice: {
+  paymentMethods: string[];
+  paymentMethod: string | null;
+  cardLink: { skippedAt: Date | null } | null;
+}) {
+  const methods = invoice.cardLink?.skippedAt
+    ? invoice.paymentMethods.filter((method) => method !== "card")
+    : invoice.paymentMethods;
+  if (methods.length) return invoicePaymentMethodsSchema.parse(methods);
+  return invoicePaymentMethodsSchema.parse([
+    !invoice.cardLink?.skippedAt && invoice.paymentMethod === "direct_debit"
+      ? "direct_debit"
+      : "bank_transfer",
+  ]);
 }
 
 export async function resolveInvoicePaymentMethods(db: Db, selected?: string[], api = false) {

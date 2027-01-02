@@ -30,6 +30,8 @@ import {
   removeDocumentMailAttachment,
   documentPresetTypes,
   updateInvoiceSettings,
+  updateInvoicePaymentMethods,
+  skipInvoiceCardLink,
   updateBillingSettings,
   voidInvoice,
   voidReceipt,
@@ -541,6 +543,32 @@ export async function saveBillingSettingsAction(formData: FormData): Promise<Act
   if (denied) return denied;
   return write(
     async () => updateBillingSettings(prisma(), formInput(formData), await by()),
+    () => null,
+  );
+}
+
+export async function savePaymentMethodsAction(methods: string[]): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => updateInvoicePaymentMethods(prisma(), methods, await by()),
+    () => null,
+  );
+}
+
+export async function recoverCardPaymentAction(id: string, skip: boolean): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const invoiceId = parseId(id);
+      const options = await by();
+      const db = prisma();
+      if (skip) await skipInvoiceCardLink(db, invoiceId, options);
+      const result = await prepareIssuedInvoice(db, invoiceId, options);
+      if (result.error) throw new SettingsError(result.error);
+      if (!result.pdfDocumentId) throw new SettingsError(PDF_NOT_SAVED);
+    },
     () => null,
   );
 }

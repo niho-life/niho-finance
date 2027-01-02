@@ -28,6 +28,7 @@ export type InvoiceMailSource = Pick<
   | "docType"
   | "paymentMethods"
   | "cardPaymentSkipped"
+  | "cardPaymentUrl"
   | "number"
   | "dueDate"
   | "total"
@@ -121,7 +122,8 @@ export function buildInvoiceMailDraft(
     if (bank.accountHolder) facts.push(`口座名義：${bank.accountHolder}`);
     if (bank.note) facts.push(bank.note);
   }
-  if (methods.card) facts.push("カードでのお支払い", CARD_URL_TOKEN, CARD_PAYMENT_NOTE);
+  if (methods.card)
+    facts.push("カードでのお支払い", invoice.cardPaymentUrl ?? CARD_URL_TOKEN, CARD_PAYMENT_NOTE);
   if (methods.directDebit) facts.push("お支払方法: 口座振替");
   const lines = [
     `${invoice.recipient.name} ご担当者様`,

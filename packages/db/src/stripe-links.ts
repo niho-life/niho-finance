@@ -154,15 +154,22 @@ export async function saveStripeAccountLink(
         : data.paymentSecretName;
     if (paymentSecretName) {
       const key = resolveStripeApiKey(paymentSecretName);
-      if (!key) throw new SettingsError("カード決済の鍵を環境に設定してください");
+      if (!key)
+        throw new SettingsError("カード決済の鍵を環境に設定してください", {
+          field: "paymentSecretName",
+        });
       if (paymentSecretName === data.secretName || key === resolveStripeApiKey(data.secretName))
-        throw new SettingsError("明細を読む鍵とは別の鍵を設定してください");
+        throw new SettingsError("明細を読む鍵とは別の鍵を設定してください", {
+          field: "paymentSecretName",
+        });
       if (
         await tx.stripeAccountLink.findFirst({
           where: { paymentSecretName: { not: null }, walletId: { not: wallet.id } },
         })
       )
-        throw new SettingsError("カード決済の鍵を設定できるのは 1 口座だけです");
+        throw new SettingsError("カード決済の鍵を設定できるのは 1 口座だけです", {
+          field: "paymentSecretName",
+        });
     }
     if (
       current &&
