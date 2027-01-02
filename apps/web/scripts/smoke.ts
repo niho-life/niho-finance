@@ -281,15 +281,15 @@ async function verifyRole(
       if (pattern === "/sign-in" && status === 404) return;
       // 会社専用の部分を置いていない配備では、その画面を出さない。
       if (["/own/[...path]", "/settings/own"].includes(pattern) && status === 404) return;
+      if (role === "viewer" && pattern === "/library/[id]") {
+        if (status !== 404) throw new Error("閲覧の役割に全員向けの資料が表示されました");
+        return;
+      }
       if (status >= 500 || /__next_error__|NEXT_HTTP_ERROR_FALLBACK;500/.test(html)) {
         throw new Error(`描画エラー (HTTP ${status})`);
       }
       if (status === 200 && !denied) checkLinks(path, html);
       if (featuresOff) return;
-      if (role === "viewer" && pattern === "/library/[id]") {
-        if (status !== 404) throw new Error("閲覧の役割に全員向けの資料が表示されました");
-        return;
-      }
       if (shouldRefuse(role, pattern)) {
         if (!denied) throw new Error(`権限で拒否されませんでした (HTTP ${status}, ${path})`);
         return;
