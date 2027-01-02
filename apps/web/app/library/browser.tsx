@@ -43,6 +43,7 @@ export function LibraryBrowser({
   canAdd,
   found,
   sorts,
+  notice,
   children,
   pages,
 }: {
@@ -56,6 +57,8 @@ export function LibraryBrowser({
   /** Showing the result of a search. */
   found: boolean;
   sorts: { name: string; updated: string; current: "name" | "updated" };
+  /** Above everything: what waits for the one on the screen. */
+  notice: ReactNode;
   /** The search form. */
   children: ReactNode;
   pages: ReactNode;
@@ -154,7 +157,7 @@ export function LibraryBrowser({
                 <Button onClick={() => setSheet({ type: "link" })}>リンクを置く</Button>
               </ActionMenu>
             ) : null}
-            <MoreMenu>
+            <MoreMenu closeOnSelect>
               {folder?.canEdit ? (
                 <>
                   <Button onClick={() => setSheet({ type: "edit", item: folder })}>
@@ -205,6 +208,7 @@ export function LibraryBrowser({
           void add(list);
         }}
       />
+      {notice}
       {rows.length || found ? children : null}
       {sending.length ? (
         <ul

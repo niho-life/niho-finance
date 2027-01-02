@@ -1,11 +1,20 @@
-import { removeLibraryFiles } from "@niho-finance/db";
+import {
+  queueLibraryConfirmations,
+  removeLibraryFiles,
+  visibleLibraryConfirmationNotices,
+} from "@niho-finance/db";
 import { getLibraryStorage } from "@niho-finance/storage";
+import { notifications } from "./destinations";
 import type { Feature } from "./types";
 
 const link = { href: "/library", label: "資料" };
 
 export const library: Feature = {
   routes: ["library"],
+  notificationPaths: Object.values(notifications.library),
+  notify: queueLibraryConfirmations,
+  noticeKind: (kind) => kind === "library_confirmation",
+  visibleNotices: visibleLibraryConfirmationNotices,
   libraryStorageReady: () => !!getLibraryStorage(),
   nav: {
     main: [{ ...link, key: "library", feature: "library" }],

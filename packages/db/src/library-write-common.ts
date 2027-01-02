@@ -28,6 +28,12 @@ export type LibraryFileInput = RequiredFile<
 type RequiredFile<T, K extends keyof T> = { [P in K]: NonNullable<T[P]> };
 export type Metadata = { name: string; note?: string | null; url?: string | null };
 
+export class LibraryVersionMoved extends SettingsError {
+  constructor() {
+    super("ほかの人が先に保存しました");
+  }
+}
+
 export class LibraryAccessWidens extends SettingsError {
   constructor(readonly added: { id: string; name: string }[]) {
     super("新しく閲覧できる人がいます。確認してください");

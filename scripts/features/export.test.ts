@@ -81,6 +81,7 @@ void test("web entries include shared routes once and only selected pages", () =
   assert.ok(!customers.some((file) => file.includes("/hours/")));
   const library = entries(selectedFeatures(["library"]));
   for (const path of [
+    "[id]/confirmations",
     "[id]/file",
     "[id]/end",
     "[id]/image/[image]",

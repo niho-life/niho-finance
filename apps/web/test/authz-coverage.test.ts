@@ -140,6 +140,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "library/files/upload/route.ts": '"library", { json: true }',
   "library/files/complete/route.ts": '"library", { json: true }',
   "library/[id]/file/route.ts": '"library", { json: true }',
+  "library/[id]/confirmations/route.ts": '"library"',
   "library/[id]/content/route.ts": '"library", { json: true }',
   "library/[id]/end/route.ts": '"library", { json: true }',
   "library/[id]/image/[image]/route.ts": '"library", { json: true }',

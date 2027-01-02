@@ -1,13 +1,16 @@
 // Requires features: library
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Db from "@niho-finance/db";
+import { GET } from "@/app/library/[id]/confirmations/route";
 import { POST } from "@/app/library/[id]/end/route";
 import { prepareSchema, completeSchema, checkFormat } from "@/app/library/files/request";
 
+const csv = vi.hoisted(() => vi.fn());
 const end = vi.hoisted(() => vi.fn());
 vi.mock("@niho-finance/db", async (original) => ({
   ...(await original<typeof Db>()),
   endLibraryEdit: end,
+  libraryConfirmationCsvRows: csv,
 }));
 vi.mock("@/lib/authz", () => ({
   authorizeRoute: () => null,
@@ -28,6 +31,44 @@ function beacon(headers: HeadersInit, body = JSON.stringify(input)) {
     { params: Promise.resolve({ id: "item" }) },
   );
 }
+
+describe("確認のCSV", () => {
+  const download = () =>
+    GET(new Request(origin + "/library/item/confirmations?request=req"), {
+      params: Promise.resolve({ id: "item" }),
+    });
+  it("権限がない場合は404を返す", async () => {
+    csv.mockResolvedValueOnce(null);
+    expect((await download()).status).toBe(404);
+  });
+  it("BOMと式の無効化を含め、確認日時を日本時間で出す", async () => {
+    csv.mockResolvedValueOnce({
+      itemName: "規程",
+      versionNo: 1,
+      rows: [
+        {
+          name: "=1+1",
+          status: "確認済み",
+          versionNo: 2,
+          confirmedAt: new Date("2027-01-20T05:05:00Z"),
+        },
+        { name: "架空", status: "未確認", versionNo: null, confirmedAt: null },
+      ],
+    });
+    const response = await download();
+    expect(csv).toHaveBeenCalledWith(
+      {},
+      { id: "viewer", role: "employee" },
+      { itemId: "item", requestId: "req" },
+    );
+    expect(response.headers.get("content-disposition")).toContain("attachment");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([239, 187, 191]);
+    expect(new TextDecoder().decode(bytes)).toBe(
+      '名前,状態,版,確認した日時\r\n"\'=1+1",確認済み,2,2027/01/20 14:05\r\n架空,未確認,,\r\n',
+    );
+  });
+});
 
 describe("編集終了のビーコン", () => {
   beforeEach(() => {

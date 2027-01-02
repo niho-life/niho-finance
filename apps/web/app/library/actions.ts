@@ -19,11 +19,18 @@ import {
   purgeLibraryItems,
   libraryFolders,
   libraryAccessOf,
+  requestLibraryConfirmation,
+  confirmLibraryItem,
+  remindLibraryConfirmation,
+  endLibraryConfirmation,
+  libraryConfirmationAudience,
   LibraryAccessWidens,
+  LibraryVersionMoved,
   LIBRARY_MISSING,
   SettingsError,
   removeLibraryFiles,
 } from "@niho-finance/db";
+import type { CalendarDate } from "@niho-finance/ledger";
 import { getLibraryStorage } from "@niho-finance/storage";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -65,6 +72,18 @@ const trashSchema = z.object({ ids });
 const restoreSchema = z.object({ ids, confirmed });
 const purgeSchema = z.object({ ids });
 const loadAccessSchema = z.object({ ids });
+const itemSchema = z.object({ id });
+const confirmSchema = z.object({ id, versionId: id.nullable() });
+const askSchema = z.object({
+  itemId: id,
+  revision,
+  audience: z.enum(["readers", "selected"]),
+  userIds: z.array(id),
+  dueOn: z.iso
+    .date()
+    .transform((value) => value as CalendarDate)
+    .nullable(),
+});
 
 async function run<T>(
   fn: (
@@ -249,6 +268,57 @@ export async function endEditAction(body: z.input<typeof editSchema>) {
   return run(async (db, user) => {
     const input = editSchema.parse(body);
     await endLibraryEdit(db, user, input.id, input);
+    return null;
+  });
+}
+
+export async function loadAudienceAction(body: z.input<typeof itemSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = itemSchema.parse(body);
+    const data = await libraryConfirmationAudience(db, user, input.id);
+    if (!data) throw new SettingsError(LIBRARY_MISSING);
+    return data.people;
+  }, false);
+}
+
+export async function askConfirmationAction(body: z.input<typeof askSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => requestLibraryConfirmation(db, user, askSchema.parse(body)));
+}
+
+export async function confirmAction(body: z.input<typeof confirmSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = confirmSchema.parse(body);
+    try {
+      await confirmLibraryItem(db, user, { itemId: input.id, versionId: input.versionId });
+    } catch (error) {
+      if (!(error instanceof LibraryVersionMoved)) throw error;
+      throw new SettingsError("内容が新しくなりました。読んでから、もう一度押してください");
+    }
+    return null;
+  });
+}
+
+export async function remindConfirmationAction(body: z.input<typeof itemSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => {
+    const input = itemSchema.parse(body);
+    return remindLibraryConfirmation(db, user, { itemId: input.id });
+  });
+}
+
+export async function endConfirmationAction(body: z.input<typeof itemSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const input = itemSchema.parse(body);
+    await endLibraryConfirmation(db, user, { itemId: input.id });
     return null;
   });
 }

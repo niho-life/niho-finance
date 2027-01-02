@@ -1705,6 +1705,18 @@ export * from "./library-rules";
 export * from "./library";
 export * from "./library-write";
 export {
+  libraryConfirmationAudience,
+  requestLibraryConfirmation,
+  confirmLibraryItem,
+  remindLibraryConfirmation,
+  endLibraryConfirmation,
+  libraryConfirmations,
+  listMyLibraryConfirmations,
+  libraryConfirmationCsvRows,
+  queueLibraryConfirmations,
+  visibleLibraryConfirmationNotices,
+} from "./library-confirmation";
+export {
   createLibraryDoc,
   createLibrarySheet,
   readLibraryBody,

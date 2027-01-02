@@ -52,7 +52,8 @@ export function LibraryBody({
   const edit = useLibraryEdit(item.id);
   const { session, save, holder } = edit;
   const page = useRef<HTMLDivElement>(null);
-  const [written, setWritten] = useState<DocHeading[]>([]);
+  /** null until the first change: the headings are those of the saved text. */
+  const [written, setWritten] = useState<DocHeading[] | null>(null);
   const onHeadings = useCallback((next: DocHeading[]) => setWritten(next), []);
 
   const started = useRef(false);
@@ -64,7 +65,8 @@ export function LibraryBody({
     start();
   });
 
-  const headings = session ? written : content.kind === "doc" ? docHeadings(content.body) : [];
+  const saved = content.kind === "doc" ? docHeadings(content.body) : [];
+  const headings = session ? (written ?? saved) : saved;
   const outline =
     headings.length >= 3 ? (
       <DocOutline
@@ -78,7 +80,7 @@ export function LibraryBody({
 
   return (
     <ItemFrame
-      item={item}
+      item={session ? { ...item, confirm: null } : item}
       folderId={folderId}
       shown={shown}
       versions={session ? [] : versions}
@@ -119,7 +121,11 @@ export function LibraryBody({
       }
       aside={
         outline ? (
-          <nav aria-label="目次" className="max-lg:hidden lg:sticky lg:top-4">
+          // The lists under it pass behind it.
+          <nav
+            aria-label="目次"
+            className="bg-surface pb-2 max-lg:hidden lg:sticky lg:top-0 lg:z-10 lg:-mt-4 lg:pt-4"
+          >
             <h2 className="mb-1 text-[15px] font-bold">目次</h2>
             {outline}
           </nav>

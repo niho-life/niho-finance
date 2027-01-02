@@ -1,19 +1,63 @@
-import { getLibraryItem, readLibraryBody } from "@niho-finance/db";
+import {
+  getLibraryItem,
+  libraryConfirmations,
+  readLibraryBody,
+  todayInJapan,
+} from "@niho-finance/db";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { LibraryFolderPage } from "../folder-page";
 import { LibraryTrail } from "../trail";
 import { accessLabel, fileSize } from "../view";
 import { LibraryBody } from "./body";
+import type { ConfirmView } from "./confirm";
 import type { FrameItem, FrameVersion } from "./frame";
 import { LibraryItem } from "./item";
 import { LibraryOffice } from "./office";
 import type { VersionView } from "./preview";
 
 export const metadata: Metadata = { title: "資料" };
+
+type Confirmations = NonNullable<Awaited<ReturnType<typeof libraryConfirmations>>>;
+
+function confirmView(
+  { mine, requests }: Confirmations,
+  current: { id: string; no: number } | null,
+): ConfirmView {
+  const today = todayInJapan();
+  const due = (dueOn: string | null) => ({
+    due: dueOn && formatDate(dueOn),
+    overdue: dueOn !== null && dueOn < today,
+  });
+  const record = ({ versionNo, at }: { versionNo: number; at: Date }) =>
+    `${versionNo} 版 · ${formatDateTime(at)}`;
+  return {
+    mine: mine && {
+      ...due(mine.dueOn),
+      by: mine.requestedBy,
+      done: mine.confirmed && record(mine.confirmed),
+    },
+    versionId: current?.id ?? null,
+    latest: current ? `${current.no} 版` : "最新の内容",
+    today,
+    requests:
+      requests?.map((request) => ({
+        ...due(request.dueOn),
+        id: request.id,
+        version: `${request.versionNo} 版`,
+        audience: request.audience,
+        userIds: request.userIds,
+        ended: request.endedAt !== null,
+        outdated: request.outdated,
+        remindedToday: request.remindedToday,
+        confirmed: request.confirmed.map((row) => ({ name: row.name, detail: record(row) })),
+        pending: request.pending.map((row) => row.name),
+      })) ?? null,
+  };
+}
 
 export default async function LibraryItemPage({
   params,
@@ -29,6 +73,13 @@ export default async function LibraryItemPage({
   if (item.kind === "folder")
     return <LibraryFolderPage folderId={item.id} searchParams={searchParams} />;
   const wanted = typeof query.version === "string" ? query.version : null;
+  const written = item.kind === "doc" || item.kind === "sheet";
+  const [body, confirmations] = await Promise.all([
+    written ? readLibraryBody(await db(), user, id, wanted ?? undefined) : null,
+    libraryConfirmations(await db(), user, id),
+  ]);
+  if (written && !body) notFound();
+  const current = item.versions.find((row) => row.current) ?? null;
   const common = {
     item: {
       id: item.id,
@@ -41,6 +92,7 @@ export default async function LibraryItemPage({
       canCopy: item.canCopy,
       canSetAccess: item.canSetAccess,
       restricted: accessLabel(item.access),
+      confirm: confirmations && confirmView(confirmations, current),
     } satisfies FrameItem,
     folderId: item.path.at(-1)?.id ?? null,
     versions: item.versions.map((row): FrameVersion => ({
@@ -53,9 +105,7 @@ export default async function LibraryItemPage({
     })),
   };
 
-  if (item.kind === "doc" || item.kind === "sheet") {
-    const body = await readLibraryBody(await db(), user, id, wanted ?? undefined);
-    if (!body) notFound();
+  if (body) {
     const shown = item.versions.find((row) => row.id === wanted);
     return (
       <>

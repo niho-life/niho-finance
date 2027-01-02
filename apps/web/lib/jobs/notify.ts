@@ -27,6 +27,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   attendance_correction_requested: "承認待ちの勤怠修正",
   attendance_correction_approved: "承認された勤怠修正",
   attendance_correction_returned: "差し戻された勤怠修正",
+  library_confirmation: "確認を求められた資料",
   contract_deadline: "期限の近い契約",
   workflow_requested: "承認待ちの稟議・届出",
   workflow_approved: "承認された稟議・届出",
@@ -62,6 +63,8 @@ function notificationTarget(
   if (kind === "onboarding_requested" || kind === "onboarding_returned") return payroll.onboarding;
   if (kind === "customer_tasks_due") return notifications.customers.tasks;
   if (kind === "user_invited") return common.home;
+  if (kind === "library_confirmation")
+    return single ? notifications.library.detail : notifications.library.list;
   if (kind === "contract_deadline")
     return single ? notifications.contracts.detail : notifications.contracts.list;
   if (kind.startsWith("workflow_"))
@@ -130,7 +133,9 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
     let outcome: keyof typeof counts = "skipped";
     const payroll = features.find((feature) => feature.payrollNotices)?.payrollNotices;
     const restricted =
-      delivery.kind.startsWith("workflow_") || delivery.kind === "contract_deadline";
+      delivery.kind.startsWith("workflow_") ||
+      delivery.kind === "contract_deadline" ||
+      delivery.kind === "library_confirmation";
     const notices = restricted
       ? await features
           .find((f) => f.noticeKind?.(delivery.kind))

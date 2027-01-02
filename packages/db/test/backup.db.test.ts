@@ -8,6 +8,9 @@ import {
   BACKUP_TABLES,
   addLibraryImage,
   createLibraryDoc,
+  requestLibraryConfirmation,
+  confirmLibraryItem,
+  endLibraryConfirmation,
   endLibraryEdit,
   reserveLibraryUpload,
   saveLibraryBody,
@@ -285,6 +288,9 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       "library_version",
       "library_body",
       "library_image",
+      "library_confirmation_request",
+      "library_confirmation_target",
+      "library_confirmation",
       "library_member",
       "library_pending",
       "calendar_feed",
@@ -345,6 +351,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     // Export the profit rows from a rolled-back fixture so the seeded book stays clean.
     const dealId = newId();
     const storageKey = "library/2027/01/" + newId();
+    const staffId = newId();
     const rollback = new Error("rollback profit fixture");
     await expect(
       source.$transaction(
@@ -368,6 +375,24 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
           await startLibraryEdit(tx, user, itemId, { key: "tab" });
           await saveLibraryBody(tx, user, itemId, { key: "tab", seq: 0, body });
           await endLibraryEdit(tx, user, itemId, { key: "tab" });
+          const staff = await tx.user.create({
+            data: {
+              id: staffId,
+              role: "employee",
+              email: staffId + "@example.invalid",
+              acceptedAt: new Date(),
+            },
+          });
+          const item = await tx.libraryItem.findUniqueOrThrow({ where: { id: itemId } });
+          await requestLibraryConfirmation(tx, user, {
+            itemId,
+            revision: item.revision,
+            audience: "selected",
+            userIds: [staffId],
+            dueOn: null,
+          });
+          await confirmLibraryItem(tx, staff, { itemId, versionId: item.currentVersionId });
+          await endLibraryConfirmation(tx, user, { itemId });
           const customerId = newId();
           const stageId = newId();
           const createdById = user.id;
@@ -440,6 +465,10 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
             "library_body",
             "library_version",
             "library_image",
+            "library_confirmation_request",
+            "library_confirmation_target",
+            "library_confirmation",
+            "app_user",
             "customer",
             "deal_stage",
             "deal",
@@ -466,6 +495,15 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     const previous = await target.changeCursor.findUniqueOrThrow({ where: { id: 1 } });
     const result = await restoreBackupSnapshot(target, legacy);
     const image = await target.libraryImage.findFirstOrThrow({ where: { storageKey } });
+    const request = await target.libraryConfirmationRequest.findFirstOrThrow({
+      where: { itemId: image.itemId },
+      include: { targets: true, confirmations: true },
+    });
+    expect(request).toMatchObject({
+      remaining: [],
+      targets: [{ userId: staffId }],
+      confirmations: [{ userId: staffId, versionId: request.versionId }],
+    });
     const body = await target.libraryBody.findUniqueOrThrow({ where: { itemId: image.itemId } });
     expect(body.body).toEqual({
       type: "doc",

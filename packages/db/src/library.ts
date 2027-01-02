@@ -20,7 +20,7 @@ export type LibraryIdentity =
 export const LIBRARY_MISSING = "資料が見つかりません。画面を読み込み直してください";
 export const LIBRARY_DEFAULT: AccessSetting = { read: "all", edit: "readers", members: [] };
 
-export async function libraryPeople(db: Db) {
+export async function libraryPeople(db: Db, today = todayInJapan()) {
   const people = await db.user.findMany({
     where: {
       isActive: true,
@@ -29,7 +29,7 @@ export async function libraryPeople(db: Db) {
         {
           employee: {
             isActive: true,
-            OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(todayInJapan()) } }],
+            OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(today) } }],
           },
         },
       ],
@@ -91,21 +91,13 @@ export function effective(folders: Map<string, Item>, item: Item) {
   );
 }
 
-export async function libraryContext(tx: Tx, user: LibraryIdentity) {
-  if (
-    ("active" in user && (!user.active || user.payslipOnly)) ||
-    ("payrollOnly" in user && user.payrollOnly)
-  )
-    return null;
+export async function libraryScope(tx: Tx, today = todayInJapan()) {
   const company = await tx.company.findFirst({
     select: featureColumns,
     orderBy: { createdAt: "asc" },
   });
   if (!enabledFeatures(company).library) return null;
-  const people = await libraryPeople(tx);
-  const person = people.find((p) => p.id === user.id && p.role === user.role);
-  if (!person) return null;
-  const actor: LibraryUser = { id: person.id, role: person.role, active: true, payslipOnly: false };
+  const people = await libraryPeople(tx, today);
   const folders = new Map(
     (
       await tx.libraryItem.findMany({
@@ -114,6 +106,21 @@ export async function libraryContext(tx: Tx, user: LibraryIdentity) {
       })
     ).map((item) => [item.id, item]),
   );
+  return { tx, people, folders };
+}
+
+export async function libraryContext(tx: Tx, user: LibraryIdentity, today = todayInJapan()) {
+  if (
+    ("active" in user && (!user.active || user.payslipOnly)) ||
+    ("payrollOnly" in user && user.payrollOnly)
+  )
+    return null;
+  const scope = await libraryScope(tx, today);
+  if (!scope) return null;
+  const { people, folders } = scope;
+  const person = people.find((p) => p.id === user.id && p.role === user.role);
+  if (!person) return null;
+  const actor: LibraryUser = { id: person.id, role: person.role, active: true, payslipOnly: false };
   const level = (item: Item) => resolveAccess(effective(folders, item), actor);
   const canAdd = (id: string | null) =>
     id === null
@@ -131,10 +138,11 @@ export async function read<T>(
   db: Db,
   user: LibraryIdentity,
   fn: (ctx: LibraryContext) => Promise<T> | T,
+  today = todayInJapan(),
 ) {
   return runInTransaction(db, async (tx) => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(7301241::bigint)::text`;
-    const ctx = await libraryContext(tx, user);
+    const ctx = await libraryContext(tx, user, today);
     return ctx ? fn(ctx) : null;
   });
 }

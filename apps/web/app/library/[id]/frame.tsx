@@ -10,12 +10,22 @@ import { useToast } from "@/components/ui/toast";
 import { copyAction, restoreVersionAction } from "../actions";
 import { LibrarySheets, type LibraryPanel, type SheetTarget } from "../sheets";
 import { libraryUrl, Restricted } from "../view";
+import {
+  ConfirmBar,
+  ConfirmHistory,
+  ConfirmSheet,
+  openRequest,
+  type ConfirmPanel,
+  type ConfirmView,
+} from "./confirm";
 
 export type FrameItem = SheetTarget & {
   canEdit: boolean;
   canCopy: boolean;
   canSetAccess: boolean;
   restricted: string | null;
+  /** null for a link, and while it is written. */
+  confirm: ConfirmView | null;
 };
 
 export interface FrameVersion {
@@ -65,9 +75,13 @@ export function ItemFrame({
   const router = useRouter();
   const toast = useToast();
   const [sheet, setSheet] = useState<LibraryPanel>(null);
+  const [confirming, setConfirming] = useState<ConfirmPanel>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const error = problem ?? failed;
+  const { confirm } = item;
+  const latest = !shown || shown.current;
+  const done = latest ? confirm?.mine?.done : null;
 
   function copy() {
     startTransition(async () => {
@@ -99,9 +113,10 @@ export function ItemFrame({
       <PageHeader
         title={item.name}
         meta={
-          item.restricted || status ? (
+          item.restricted || status || done ? (
             <span className="inline-flex flex-wrap items-center gap-x-3">
               {item.restricted ? <Restricted label={item.restricted} /> : null}
+              {done ? <span className="num">確認済み · {done}</span> : null}
               {status}
             </span>
           ) : null
@@ -110,8 +125,11 @@ export function ItemFrame({
           <>
             {actions}
             {item.canEdit ? (
-              <MoreMenu>
+              <MoreMenu closeOnSelect>
                 {menu}
+                {confirm?.requests && !openRequest(confirm) ? (
+                  <Button onClick={() => setConfirming("ask")}>確認を求める</Button>
+                ) : null}
                 <Button onClick={() => setSheet({ type: "edit", item })}>名前と説明</Button>
                 {item.canSetAccess ? (
                   <Button onClick={() => setSheet({ type: "access", items: [item] })}>
@@ -159,11 +177,18 @@ export function ItemFrame({
         <div className={`flex flex-col gap-6 text-sm ${wide ? "max-w-md" : ""}`}>
           {item.note ? <p className="whitespace-pre-wrap break-words">{item.note}</p> : null}
           {aside}
+          {confirm?.requests?.length ? (
+            <ConfirmHistory requests={confirm.requests} onOpen={setConfirming} />
+          ) : null}
           {versions.length ? (
             <Versions id={item.id} shown={shown} versions={versions} unsaved={unsaved} />
           ) : null}
         </div>
       </div>
+      {confirm && latest ? <ConfirmBar itemId={item.id} confirm={confirm} /> : null}
+      {confirm ? (
+        <ConfirmSheet item={item} confirm={confirm} panel={confirming} onPanel={setConfirming} />
+      ) : null}
       <LibrarySheets
         sheet={sheet}
         folderId={folderId}

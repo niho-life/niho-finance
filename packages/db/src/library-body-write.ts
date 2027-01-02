@@ -126,7 +126,7 @@ async function editorName(ctx: LibraryContext, editorId: string) {
   );
 }
 
-async function snapshot(
+export async function snapshot(
   ctx: LibraryContext,
   current: LibraryBody,
   now: Date,
@@ -160,6 +160,7 @@ async function snapshot(
   });
   await ctx.tx.libraryBody.update({ where: { itemId }, data: { versionSeq: current.seq } });
   await audit(ctx, itemId, "version", { no, restoredFromId, createdById });
+  return { id, no };
 }
 
 export function startLibraryEdit(

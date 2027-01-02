@@ -1,13 +1,14 @@
-import { listLibrary } from "@niho-finance/db";
+import { listLibrary, listMyLibraryConfirmations, todayInJapan } from "@niho-finance/db";
 import { notFound } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/form";
 import { Pagination } from "@/components/ui/pagination";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { LibraryBrowser } from "./browser";
 import { LibraryTrail } from "./trail";
+import { LibraryWaiting } from "./waiting";
 import { accessLabel, fileSize, libraryUrl } from "./view";
 
 const PAGE_SIZE = 50;
@@ -34,6 +35,9 @@ export async function LibraryFolderPage({
   });
   if (!list) notFound();
   const { folder } = list;
+  const today = todayInJapan();
+  const waiting =
+    folderId || q || page > 1 ? [] : await listMyLibraryConfirmations(await db(), user, today);
   const url = (values: Record<string, string>) =>
     libraryUrl(folderId, {
       q,
@@ -63,6 +67,19 @@ export async function LibraryFolderPage({
         }
         path={folder?.path ?? []}
         canAdd={list.canAdd}
+        notice={
+          waiting.length ? (
+            <LibraryWaiting
+              rows={waiting.map((row) => ({
+                id: row.itemId,
+                kind: row.kind,
+                name: row.name,
+                due: row.dueOn && formatDate(row.dueOn),
+                overdue: row.dueOn !== null && row.dueOn < today,
+              }))}
+            />
+          ) : null
+        }
         found={Boolean(q)}
         sorts={{
           name: url({ sort: "" }),

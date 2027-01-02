@@ -150,7 +150,7 @@ export function LibraryOffice({
   return (
     <ItemFrame
       // Nothing else is done to the file while it is written.
-      item={editing ? { ...item, canEdit: false } : item}
+      item={editing ? { ...item, canEdit: false, confirm: null } : item}
       folderId={folderId}
       shown={version}
       versions={editing ? [] : versions}

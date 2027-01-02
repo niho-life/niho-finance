@@ -85,6 +85,15 @@ it("朝のメールは件数を件名にだけ入れる", () => {
 });
 it("稟議・届出の通知は1件なら詳細、複数なら一覧を開く", () => {
   const base = "https://fictional.example";
+  const library = features.some((feature) => feature.noticeKind?.("library_confirmation"));
+  const detail = "架空の資料　期限 2027-01-20";
+  expect(notificationMessage("library_confirmation", ["one"], base, false, [detail])).toEqual({
+    subject: "確認を求められた資料が 1 件あります",
+    text: "1 件\n" + detail + "\n\n" + base + (library ? "/library/one" : "/me") + "\n",
+  });
+  expect(
+    notificationMessage("library_confirmation", ["one", "two"], base, false, [detail, "規程"]).text,
+  ).toBe("2 件\n" + detail + "\n規程\n\n" + base + (library ? "/library" : "/me") + "\n");
   const contracts = features.some((feature) => feature.noticeKind?.("contract_deadline"));
   expect(notificationMessage("contract_deadline", ["one"], base).text).toContain(
     contracts ? "/contracts/one" : "/me",

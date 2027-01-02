@@ -118,6 +118,17 @@ export function LibraryIcon({
   );
 }
 
+export function Due({ due, overdue }: { due: string | null; overdue: boolean }) {
+  if (!due) return null;
+  return (
+    <span
+      className={`num whitespace-nowrap text-[12px] ${overdue ? "font-bold text-danger" : "text-muted"}`}
+    >
+      期限 {due}
+    </span>
+  );
+}
+
 export function Restricted({ label }: { label: string }) {
   return (
     <span className="inline-flex items-center gap-1 whitespace-nowrap text-[12px] text-muted">

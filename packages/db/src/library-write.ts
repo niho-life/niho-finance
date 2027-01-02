@@ -35,13 +35,16 @@ import {
   targets,
   write,
   LibraryAccessWidens,
+  LibraryVersionMoved,
   type LibraryActor,
   type LibraryFileInput,
   type Metadata,
 } from "./library-write-common";
+import { finishConfirmation } from "./library-confirmation";
 import { copyBody, restoreBody, collectUnusedImages } from "./library-body-write";
 export {
   LibraryAccessWidens,
+  LibraryVersionMoved,
   type LibraryActor,
   type LibraryFileInput,
 } from "./library-write-common";
@@ -158,12 +161,6 @@ export function replaceLibraryFile(
     await addVersion(ctx, item, file);
     return { id: item.id };
   });
-}
-
-export class LibraryVersionMoved extends SettingsError {
-  constructor() {
-    super("ほかの人が先に保存しました");
-  }
 }
 
 async function editableVersion(ctx: LibraryContext, id: string, versionId: string) {
@@ -430,6 +427,11 @@ export function purgeLibraryItems(db: Db, actor: LibraryActor, ids: string[]) {
       select: { storageKey: true },
     });
     const purgedAt = new Date();
+    const requests = await ctx.tx.libraryConfirmationRequest.findMany({
+      where: { itemId, endedAt: null },
+      select: { id: true, itemId: true },
+    });
+    for (const request of requests) await finishConfirmation(ctx, request, [], purgedAt);
     for (const item of items) {
       await saveMembers(ctx, item.id, null);
       await update(

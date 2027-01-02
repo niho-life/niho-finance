@@ -47,6 +47,18 @@ const ROWS: ActionItem[] = [
 ];
 
 describe("要対応", () => {
+  it("資料の確認を期限で絞り込み、資料の詳細を開く", () => {
+    const row: ActionItem = {
+      ...ROWS[0]!,
+      key: "library:item",
+      title: "資料の確認: 規程",
+      href: "/library/item",
+      label: "資料を開く",
+    };
+    const query = actionQuery({ category: "deadline", q: "規程" });
+    expect(filterActionItems([...ROWS, row], query)).toEqual([row]);
+    expect(actionWorkHref(row.href!, query)).toBe("/library/item");
+  });
   it("preserves old source filters and the search text in URLs", () => {
     expect(actionHref(actionQuery({ tab: "record", source: "documents", q: "3300" }))).toBe(
       "/actions?category=record&source=document&q=3300",
