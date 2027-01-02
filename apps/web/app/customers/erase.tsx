@@ -112,6 +112,7 @@ export function EraseDialog({
     ["工数のメモ", c.hours],
     ["統合の前の値", c.merges],
     ["取り込みで補った値", c.fills],
+    ["顧客のフォルダの資料", c.files],
   ];
   const keep = [
     ["顧客の区分・担当", c.customers],
@@ -120,6 +121,7 @@ export function EraseDialog({
     ["案件のフェーズ・金額・日付", c.deals],
     ["工数の時間", c.hours],
     ["書類", c.documents],
+    ["ほかの場所の資料", c.links],
     ["取引", c.entries],
     ["取引先の台帳", preview.partner ? 1 : 0],
   ];

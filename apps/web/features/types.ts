@@ -99,6 +99,8 @@ export interface Feature {
     DealList: (props: { query: Record<string, string | undefined> }) => Promise<ReactNode>;
   };
   libraryStorageReady?: () => boolean;
+  CustomerLibrary?: ComponentType<{ target: { customerId: string } | { dealId: string } }>;
+  PartnerContracts?: ComponentType<{ partnerId: string }>;
   routes?: readonly string[];
   actionCategories?: readonly ActionFilter[];
   companyBookSettings?: (

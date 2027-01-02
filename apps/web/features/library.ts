@@ -4,6 +4,7 @@ import {
   visibleLibraryConfirmationNotices,
 } from "@niho-finance/db";
 import { getLibraryStorage } from "@niho-finance/storage";
+import { CustomerLibrary } from "@/app/library/customer-library";
 import { notifications } from "./destinations";
 import type { Feature } from "./types";
 
@@ -15,6 +16,7 @@ export const library: Feature = {
   notify: queueLibraryConfirmations,
   noticeKind: (kind) => kind === "library_confirmation",
   visibleNotices: visibleLibraryConfirmationNotices,
+  CustomerLibrary,
   libraryStorageReady: () => !!getLibraryStorage(),
   nav: {
     main: [{ ...link, key: "library", feature: "library" }],

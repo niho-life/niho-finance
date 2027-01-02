@@ -24,6 +24,10 @@ import {
   remindLibraryConfirmation,
   endLibraryConfirmation,
   libraryConfirmationAudience,
+  libraryChoices,
+  linkLibraryItem,
+  openCustomerFolder,
+  unlinkLibraryItem,
   LibraryAccessWidens,
   LibraryVersionMoved,
   LIBRARY_MISSING,
@@ -74,6 +78,10 @@ const purgeSchema = z.object({ ids });
 const loadAccessSchema = z.object({ ids });
 const itemSchema = z.object({ id });
 const confirmSchema = z.object({ id, versionId: id.nullable() });
+const targetSchema = z.union([z.strictObject({ customerId: id }), z.strictObject({ dealId: id })]);
+const linkSchema = z.object({ itemId: id, target: targetSchema });
+const unlinkSchema = z.object({ linkId: id });
+const choicesSchema = z.object({ q: z.string().max(100) });
 const askSchema = z.object({
   itemId: id,
   revision,
@@ -319,6 +327,46 @@ export async function endConfirmationAction(body: z.input<typeof itemSchema>) {
   return run(async (db, user) => {
     const input = itemSchema.parse(body);
     await endLibraryConfirmation(db, user, { itemId: input.id });
+    return null;
+  });
+}
+
+export async function openFolderAction(body: z.input<typeof targetSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => openCustomerFolder(db, user, targetSchema.parse(body)));
+}
+
+export async function loadChoicesAction(body: z.input<typeof choicesSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const rows = await libraryChoices(db, user, choicesSchema.parse(body).q);
+    if (!rows) throw new SettingsError(LIBRARY_MISSING);
+    return rows.map(({ id, kind, name, mime, path }) => ({
+      id,
+      kind,
+      name,
+      mime,
+      place: path.map((folder) => folder.name).join(" › "),
+    }));
+  }, false);
+}
+
+export async function linkAction(body: z.input<typeof linkSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    await linkLibraryItem(db, user, linkSchema.parse(body));
+    return null;
+  });
+}
+
+export async function unlinkAction(body: z.input<typeof unlinkSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    await unlinkLibraryItem(db, user, unlinkSchema.parse(body));
     return null;
   });
 }

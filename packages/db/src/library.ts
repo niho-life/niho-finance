@@ -240,7 +240,7 @@ function scopeSql(actor: LibraryUser, trash: boolean) {
  OR i.trash_setting->'members' @> ${JSON.stringify([{ userId: actor.id, canEdit: true }])}::jsonb)))`;
 }
 
-function visibleSql(ctx: LibraryContext) {
+export function visibleSql(ctx: LibraryContext) {
   const { actor, folders, level } = ctx;
   if (actor.role === "owner") return Prisma.sql`TRUE`;
   const parents = [...folders.values()].filter((f) => level(f) !== "none").map((f) => f.id);
@@ -266,6 +266,14 @@ function location(ctx: LibraryContext, folderId: string | null, search: boolean,
   return hidden.length
     ? Prisma.sql`(i.parent_id IS NULL OR i.parent_id IN (${Prisma.join(hidden)}))`
     : Prisma.sql`i.parent_id IS NULL`;
+}
+
+export function searchSql(q = "") {
+  const query = q.trim();
+  if (!query) return Prisma.sql`TRUE`;
+  const pattern = "%" + query.normalize("NFKC").replace(/[\\%_]/gu, (c) => "\\" + c) + "%";
+  return Prisma.sql`(lower(normalize(i.search_text,NFKC)) LIKE lower(normalize(${pattern},NFKC))
+    OR i.id IN (SELECT item_id FROM library_body WHERE lower(normalize(text,NFKC)) LIKE lower(normalize(${pattern},NFKC))))`;
 }
 
 export async function versions(tx: Tx, items: LibraryItem[]) {
@@ -297,14 +305,7 @@ export async function listLibrary(
     const folder = folderId ? ctx.folders.get(folderId) : null;
     if (folderId && (!folder || ctx.level(folder) === "none")) return null;
     const query = q?.trim();
-    const pattern = query
-      ? "%" + query.normalize("NFKC").replace(/[\\%_]/gu, (c) => "\\" + c) + "%"
-      : "";
-    const search = query
-      ? Prisma.sql`(lower(normalize(i.search_text,NFKC)) LIKE lower(normalize(${pattern},NFKC))
-           OR i.id IN (SELECT item_id FROM library_body WHERE lower(normalize(text,NFKC)) LIKE lower(normalize(${pattern},NFKC))))`
-      : Prisma.sql`TRUE`;
-    const where = Prisma.sql`FROM library_item i WHERE i.deleted_at IS NULL AND ${visibleSql(ctx)} AND ${location(ctx, folderId, !!query, !!within)} AND ${search}`;
+    const where = Prisma.sql`FROM library_item i WHERE i.deleted_at IS NULL AND ${visibleSql(ctx)} AND ${location(ctx, folderId, !!query, !!within)} AND ${searchSql(query)}`;
     const order =
       sort === "updated"
         ? Prisma.sql`i.updated_at DESC`

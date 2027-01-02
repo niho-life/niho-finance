@@ -1,7 +1,7 @@
 // Requires features: customers
 import type { ActorOptions } from "./actor-types";
 import { appendAuditLog, type Db } from "./audit";
-import { customerFamily } from "./customer-merge";
+import { customerFamily } from "./customer-family";
 import { customerActor, checkRevision, lockCustomer, deletion, active } from "./customers";
 import { toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";

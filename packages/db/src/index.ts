@@ -774,6 +774,7 @@ export * from "./customer-import-read";
 export * from "./customer-import";
 export * from "./customer-export";
 export * from "./customer-merge";
+export { mergedCustomerId } from "./customer-family";
 export * from "./customer-erase";
 export * from "./customer-mail";
 export { customerImportName } from "./audit-labels";
@@ -1710,6 +1711,7 @@ export * from "./library";
 export {
   openCustomerFolder,
   customerLibrary,
+  libraryChoices,
   linkLibraryItem,
   unlinkLibraryItem,
 } from "./library-customers";

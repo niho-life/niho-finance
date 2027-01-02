@@ -1,4 +1,5 @@
 import { LIBRARY_READ_LABELS, type ReadScope } from "@niho-finance/db/library-rules";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 export type LibraryKind = "folder" | "file" | "link" | "doc" | "sheet";
@@ -146,5 +147,42 @@ export function Restricted({ label }: { label: string }) {
       <span className="sr-only">閲覧権限: </span>
       {label}
     </span>
+  );
+}
+
+export function NameLink({
+  row,
+  detail,
+  excerpt,
+}: {
+  row: Pick<LibraryRowView, "id" | "kind" | "name" | "mime" | "url">;
+  /** Under the name: where it is, or when it changed. */
+  detail?: string;
+  excerpt?: string;
+}) {
+  const under = [row.url ? hostOf(row.url) : "", detail].filter(Boolean).join(" · ");
+  const body = (
+    <>
+      <LibraryIcon kind={row.kind} mime={row.mime} />
+      <span className="min-w-0">
+        <span className="block break-words font-bold">{row.name}</span>
+        {under ? (
+          <span className="block truncate text-[12px] font-normal text-muted">{under}</span>
+        ) : null}
+        {excerpt ? (
+          <span className="line-clamp-2 text-[12px] font-normal text-muted">{excerpt}</span>
+        ) : null}
+      </span>
+    </>
+  );
+  const className = "flex min-h-10 items-center gap-3 hover:text-primary-ink max-md:min-h-11";
+  return row.url ? (
+    <a href={row.url} target="_blank" rel="noreferrer" className={className}>
+      {body}
+    </a>
+  ) : (
+    <Link href={libraryUrl(row.id)} className={className}>
+      {body}
+    </Link>
   );
 }

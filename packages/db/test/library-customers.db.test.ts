@@ -8,6 +8,7 @@ import {
   customerLibrary,
   eraseCustomer,
   getLibraryItem,
+  libraryChoices,
   libraryConfirmationAudience,
   listMyLibraryConfirmations,
   requestLibraryConfirmation,
@@ -146,6 +147,7 @@ describe.skipIf(!hasTestDatabase)("顧客・案件の資料", () => {
         ).toBeNull();
         expect(await getLibraryItem(db, user, id)).toBeNull();
         expect(await customerLibrary(db, user, target)).toBeNull();
+        expect(await libraryChoices(db, user, "架空資料")).toBeNull();
         await expect(openCustomerFolder(db, user, project)).rejects.toThrow();
       }
       await setCompanyFeature(db, "customers", false, options);
@@ -245,6 +247,9 @@ describe.skipIf(!hasTestDatabase)("顧客・案件の資料", () => {
         url: "https://example.invalid",
       });
       const input = { itemId, target: project };
+      const choices = (q: string) => libraryChoices(db, staff, q);
+      expect((await choices("架空参照"))!.map((r) => r.id)).toEqual([itemId]);
+      expect((await choices(""))!.every((r) => r.kind !== "folder")).toBe(true);
       await linkLibraryItem(db, staff, input);
       await linkLibraryItem(db, staff, input);
       expect(await db.libraryLink.count({ where: { itemId } })).toBe(1);

@@ -1,7 +1,7 @@
 "use client";
 import { formatHours } from "@niho-finance/ledger";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { DealProfitDetail } from "@niho-finance/db";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
@@ -39,6 +39,8 @@ type Props = {
   quoteId?: string;
   documents?: DocumentOptions;
   fee?: Fee | null;
+  /** What other features show of the deal, under its records. */
+  children?: ReactNode;
 };
 
 function OrderEditor({
@@ -629,6 +631,7 @@ export function ProfitDetail(props: Props) {
             />
           </Section>
         )}
+        {props.children}
       </div>
     </>
   );

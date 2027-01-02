@@ -1,14 +1,16 @@
 // Requires features: customers
 import type { Db } from "./audit";
-import { customerFamily, mergedCustomerId } from "./customer-merge";
+import { customerFamily, mergedCustomerId } from "./customer-family";
 import { newId } from "./ids";
 import {
   fixedFolder,
   libraryInclude,
   read,
   row,
+  searchSql,
   versions,
   visible,
+  visibleSql,
   type LibraryContext,
   type LibraryIdentity,
   type LibraryRow,
@@ -100,7 +102,7 @@ export function unlinkLibraryItem(db: Db, actor: LibraryActor, { linkId }: { lin
   });
 }
 
-export function customerLibrary(db: Db, user: LibraryIdentity, target: Target, limit = 5) {
+export function customerLibrary(db: Db, user: LibraryIdentity, target: Target, limit = 100) {
   return read(db, user, async (ctx) => {
     if (!ctx.actor.customers) return null;
     const current = await currentTarget(ctx.tx, target);
@@ -165,5 +167,23 @@ export function customerLibrary(db: Db, user: LibraryIdentity, target: Target, l
       rows,
       total: allowed.length,
     };
+  });
+}
+
+/** What can be attached: everything but folders, the newest first. */
+export function libraryChoices(db: Db, user: LibraryIdentity, q: string) {
+  return read(db, user, async (ctx) => {
+    if (!ctx.actor.customers) return null;
+    const ids = await ctx.tx.$queryRaw<{ id: string }[]>`
+      SELECT i.id FROM library_item i
+      WHERE i.deleted_at IS NULL AND i.kind<>'folder' AND ${visibleSql(ctx)} AND ${searchSql(q)}
+      ORDER BY i.updated_at DESC,i.id LIMIT 20`;
+    const items = await ctx.tx.libraryItem.findMany({
+      where: { id: { in: ids.map((i) => i.id) } },
+      include: libraryInclude,
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+    });
+    const files = await versions(ctx.tx, items);
+    return items.map((item) => row(ctx, item, files.get(item.id)));
   });
 }

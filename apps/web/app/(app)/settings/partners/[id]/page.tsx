@@ -59,6 +59,7 @@ export default async function PartnerDetailPage({
     features.segments && partner.defaultSegmentId ? prisma.segment.findMany() : [],
   ]);
   const { books } = features;
+  const Contracts = declarations.find((feature) => feature.PartnerContracts)?.PartnerContracts;
   return (
     <>
       <PageHeader
@@ -103,6 +104,11 @@ export default async function PartnerDetailPage({
         </p>
       </section>
 
+      {Contracts ? (
+        <div className="mb-6">
+          <Contracts partnerId={id} />
+        </div>
+      ) : null}
       {details?.after}
       <OwnDetail on="partner" id={id} />
     </>

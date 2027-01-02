@@ -22,6 +22,7 @@ import {
   trashAction,
 } from "./actions";
 import type { LibraryResult } from "./types";
+import type { Place } from "./uploads";
 import { libraryUrl, type LibraryRowView } from "./view";
 
 export type SheetTarget = Pick<
@@ -70,12 +71,15 @@ interface FolderChoice {
 export function LibrarySheets({
   sheet,
   folderId,
+  place,
   onClose,
   onDone,
 }: {
   sheet: LibraryPanel;
   /** Where a new folder or link goes, and where the moved ones are now. */
   folderId: string | null;
+  /** Instead of `folderId`, a folder made only when something is put in it. */
+  place?: Place;
   onClose: () => void;
   onDone?: (type: NonNullable<LibraryPanel>["type"]) => void;
 }) {
@@ -142,6 +146,12 @@ export function LibrarySheets({
     attempt(false);
   }
 
+  async function create<T>(action: (parentId: string | null) => Promise<LibraryResult<T>>) {
+    if (!place) return action(folderId);
+    const folder = await place();
+    return folder.ok ? action(folder.data.id) : folder;
+  }
+
   /** A document or a sheet opens at once, ready to be written. */
   function write(action: () => Promise<LibraryResult<{ id: string }>>) {
     startTransition(async () => {
@@ -163,16 +173,19 @@ export function LibrarySheets({
     const name = text("name");
     switch (sheet.type) {
       case "folder":
-        return run(() => createFolderAction({ parentId: folderId, name }), "フォルダを作りました");
+        return run(
+          () => create((parentId) => createFolderAction({ parentId, name })),
+          "フォルダを作りました",
+        );
       case "doc": {
         const template = text("template") as LibraryTemplate;
-        return write(() => createDocAction({ parentId: folderId, name, template }));
+        return write(() => create((parentId) => createDocAction({ parentId, name, template })));
       }
       case "sheet":
-        return write(() => createSheetAction({ parentId: folderId, name }));
+        return write(() => create((parentId) => createSheetAction({ parentId, name })));
       case "link":
         return run(
-          () => createLinkAction({ parentId: folderId, name, url: text("url") }),
+          () => create((parentId) => createLinkAction({ parentId, name, url: text("url") })),
           "リンクを置きました",
         );
       case "edit": {

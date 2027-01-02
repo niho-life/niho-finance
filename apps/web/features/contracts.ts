@@ -3,6 +3,7 @@ import {
   queueContractDeadlines,
   visibleContractNotices,
 } from "@niho-finance/db";
+import { PartnerContracts } from "@/app/contracts/partner-contracts";
 import { db } from "@/lib/data";
 import { notifications } from "./destinations";
 import type { Feature } from "./types";
@@ -11,6 +12,7 @@ const link = { href: "/contracts", label: "契約書" };
 
 export const contracts: Feature = {
   routes: ["contracts"],
+  PartnerContracts,
   nav: {
     main: [{ ...link, key: "contracts", feature: "contracts" }],
     more: {
