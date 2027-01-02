@@ -69,22 +69,6 @@ export interface ClaimDeals {
     input: { dealId: string; entryId: string; actor: string; userId: string },
   ): Promise<void>;
 }
-
-export type CalendarUser = Pick<
-  User,
-  "id" | "email" | "role" | "employeeId" | "customerAccess" | "payrollAccess"
-> & {
-  employee: { kind: string; hiredOn: Date | null } | null;
-};
-
-export type CalendarContext = {
-  user: CalendarUser;
-  sources: CalendarSource[];
-  from: CalendarDate;
-  to: CalendarDate;
-  today: CalendarDate;
-};
-
 export type OrderConnection = {
   orderId: string | null;
   sourceIds: string[];
@@ -109,6 +93,22 @@ export interface OrderDocuments {
     excludeId?: string,
   ): Promise<OrderQuantity[]>;
 }
+
+export type CalendarUser = Pick<
+  User,
+  "id" | "email" | "role" | "employeeId" | "customerAccess" | "payrollAccess"
+> & {
+  employee: { kind: string; hiredOn: Date | null } | null;
+};
+
+export type CalendarContext = {
+  user: CalendarUser;
+  sources: CalendarSource[];
+  from: CalendarDate;
+  to: CalendarDate;
+  today: CalendarDate;
+};
+
 export interface Feature {
   calendarSources?(
     db: Db,
