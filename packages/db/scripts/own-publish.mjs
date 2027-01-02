@@ -55,7 +55,9 @@ async function publish(root, hash, files, manifestHash) {
         throw new Refused("会社専用の部分の保存済みの版を確認してください");
     } else {
       // The box has a different UID and reads this directory through a read-only mount.
+      // backup.sh runs this with a private umask, which also applies to the mode of a new file.
       chmodSync(temporary, 0o755);
+      for (const name of Object.keys(files)) chmodSync(join(temporary, name), 0o444);
       renameSync(temporary, dest);
     }
     if (manifestHash) await migrate(dest);
