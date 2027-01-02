@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { useToast } from "@/components/ui/toast";
-import type { ActionResult } from "@/lib/action-types";
+import { formLevelErrors, type ActionResult, type FieldErrors } from "@/lib/action-types";
 import type { Context, Handler, Stage } from "./data";
 import { day, handlerName, MENU_ITEM } from "./view";
 
@@ -129,11 +129,13 @@ export function CustomerSheet<T>({
   onSuccess,
   wide = false,
   onChange,
+  errorFields,
 }: {
   title: string;
   close: () => void;
   save: (form: FormData) => Promise<ActionResult<T>>;
-  children: ReactNode;
+  children: ReactNode | ((errors: FieldErrors) => ReactNode);
+  errorFields?: string[];
   label?: string;
   onSuccess?: (data: T) => boolean | void;
   wide?: boolean;
@@ -170,13 +172,17 @@ export function CustomerSheet<T>({
         className="grid min-w-0 gap-3 [overflow-wrap:anywhere] [&_input]:min-w-0 [&_input]:max-w-full [&_select]:max-w-full [&_select]:min-w-0 [&_input:not([type=checkbox])]:min-h-11 [&_select]:min-h-11 max-md:[&_button]:min-h-11"
       >
         <fieldset disabled={pending} className="grid min-w-0 gap-3">
-          {children}
+          {typeof children === "function" ? children(error?.fieldErrors ?? {}) : children}
         </fieldset>
-        {error && (
-          <p role="alert" className="text-danger">
-            {error.error}
-          </p>
-        )}
+        {error &&
+          (errorFields
+            ? formLevelErrors(error, (name) => errorFields.includes(name))
+            : [error.error]
+          ).map((message) => (
+            <p key={message} role="alert" className="text-danger">
+              {message}
+            </p>
+          ))}
       </form>
     </Sheet>
   );

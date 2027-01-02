@@ -72,6 +72,16 @@ function literal(node: ts.Node): string | undefined {
 // Keep exceptions specific to both source and target. A new use in another file is checked.
 const optional = [
   ["app/customers/profit/create-document.tsx", "/invoices/new", "請求書か発注書を使う場合だけ表示"],
+  [
+    "app/customers/profit/create-document.tsx",
+    "/invoices/[id]/edit",
+    "請求が入のときの成果報酬の下書き",
+  ],
+  [
+    "app/customers/profit/fee.tsx",
+    "/invoices/[id] /invoices/[id]/edit",
+    "請求が入のときの成果報酬の請求書",
+  ],
   ["app/customers/profit/panel.tsx", "/invoices/[id]", "請求書の画面に差し込む案件欄"],
   ["app/(app)/actions/page.tsx", "/books /expenses/waiting /actions/statements", "帳簿の要対応"],
   ["app/(app)/_home/next-deadlines.ts", "/calendar", "帳簿の期限"],
