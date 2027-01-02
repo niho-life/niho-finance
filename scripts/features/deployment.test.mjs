@@ -521,6 +521,7 @@ test("compose publishes only Caddy and waits for successful migration", () => {
   assert.deepEqual(services.migrate.build, { context: "." });
   assert.equal(services.migrate.image, "@IMAGE@");
   assert.doesNotMatch(read("Dockerfile"), /READY|FINANCE_UID|FINANCE_GID/);
+  assert.match(read("Dockerfile"), /chmod a\+rx \/app\/apps\/web\/\.own\/dist/);
   assert.match(read("Caddyfile"), /respond 404/);
   assert.match(read(".dockerignore"), /^\.env$/m);
   assert.match(read(".dockerignore"), /^offsite-key\.txt$/m);
