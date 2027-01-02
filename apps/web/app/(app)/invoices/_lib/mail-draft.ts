@@ -3,6 +3,7 @@ import {
   BANK_ACCOUNT_TYPE_LABELS,
   CARD_PAYMENT_NOTE,
   CARD_URL_TOKEN,
+  INVOICE_PAGE_URL_TOKEN,
   invoicePaymentInstructions,
   dateParts,
   formatYen,
@@ -30,6 +31,7 @@ export type InvoiceMailSource = Pick<
   | "cardPaymentSkipped"
   | "cardPaymentUrl"
   | "cardPaymentActive"
+  | "invoicePage"
   | "cardPaymentPaid"
   | "number"
   | "dueDate"
@@ -117,6 +119,8 @@ function paymentInstructions(invoice: InvoiceMailSource, includeCard: boolean) {
   if (methods.card && includeCard && !invoice.cardPaymentSkipped)
     facts.push("カードでのお支払い", invoice.cardPaymentUrl ?? CARD_URL_TOKEN, CARD_PAYMENT_NOTE);
   if (methods.directDebit) facts.push("お支払方法: 口座振替");
+  if (invoice.docType === "invoice" && invoice.invoicePage && !invoice.invoicePage.stopped)
+    facts.push(`お支払いの状況と領収書：${INVOICE_PAGE_URL_TOKEN}`);
   return facts;
 }
 

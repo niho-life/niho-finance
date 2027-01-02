@@ -2,6 +2,9 @@ import {
   getDefaultExpenseApprover,
   getDocumentApprovalTypes,
   getInvoiceSettings,
+  invoicePageSetting,
+  customerReplyTo,
+  lastCustomerMailReturn,
   invoicePaymentSettings,
   loadBillingSettings,
   listDocumentPresets,
@@ -13,8 +16,11 @@ import { SettingsNavigation } from "@/components/settings/settings-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { StripeSettingsLink } from "../_components/stripe-settings-link";
+import { currentUser } from "@/lib/authz";
+import { InvoicePageForm } from "./invoice-page-form";
 import { PaymentMethodsForm } from "./payment-methods-form";
-import { formatDate } from "@/lib/format";
+import { ReplyToForm } from "./reply-to-form";
+import { formatDateTime, formatDate } from "@/lib/format";
 import { BillingSettingsForm } from "./billing-settings-form";
 import { BankAccountForm } from "../_components/bank-account-form";
 import { InvoiceSealForm } from "../_components/invoice-seal-form";
@@ -45,9 +51,15 @@ export default async function InvoiceSettingsPage() {
     getDefaultExpenseApprover(prisma),
     loadBillingSettings(prisma),
   ]);
-  const [payment, { books }] = await Promise.all([
+  const [payment, { books }, pageEnabled, user] = await Promise.all([
     invoicePaymentSettings(prisma),
     loadCompanyFeatures(),
+    invoicePageSetting(prisma),
+    currentUser(),
+  ]);
+  const [replyTo, lastReturn] = await Promise.all([
+    customerReplyTo(prisma),
+    lastCustomerMailReturn(prisma),
   ]);
   const issuer = settings.issuer;
   return (
@@ -126,8 +138,24 @@ export default async function InvoiceSettingsPage() {
             {books && !payment.reason ? <p className="text-sm">カード決済 · 使えます</p> : null}
             {books && payment.reason ? <StripeSettingsLink /> : null}
           </section>
+          {pageEnabled !== null ? (
+            <InvoicePageForm
+              enabled={pageEnabled}
+              canEdit={user.state !== "unregistered" && user.role === "owner"}
+            />
+          ) : null}
           <DocumentPresetsForm area="note" presets={presets} />
-          <DocumentPresetsForm area="mail" presets={presets} />
+          <section className="min-w-0 space-y-3 rounded-card border border-border bg-surface p-4">
+            <h2 className="font-bold">メール</h2>
+            <ReplyToForm initial={replyTo} />
+            <dl className="space-y-2 text-sm">
+              <dt className="font-bold">自動転送の条件</dt>
+              <dd className="select-all break-words">from:(mailer-daemon OR postmaster)</dd>
+              <dt className="font-bold">最後に受けた日時</dt>
+              <dd>{lastReturn ? formatDateTime(lastReturn) : "—"}</dd>
+            </dl>
+          </section>
+          <DocumentPresetsForm area="mail" presets={presets} pageUrl={pageEnabled === true} />
           <DocumentApprovalSettings
             selected={approvalTypes}
             approver={defaultApprover?.name ?? null}

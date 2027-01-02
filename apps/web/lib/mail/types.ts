@@ -10,6 +10,8 @@ export interface MailMessage {
   /** Defaults to `NIHO_FINANCE_MAIL_TO`. */
   to?: string[];
   cc?: string[];
+  replyTo?: string;
+  headers?: Record<string, string>;
   /** The display name in brackets is put in front, unless `prefixSubject` is `false`. */
   subject: string;
   /**

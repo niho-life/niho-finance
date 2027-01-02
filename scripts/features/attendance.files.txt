@@ -536,6 +536,8 @@ packages/db/prisma/migrations/20270102180000_633_success_fee/migration.sql
 packages/db/prisma/migrations/20270102190000_636_invoice_payment_methods/migration.sql
 packages/db/prisma/migrations/20270102230000_643_workflow/migration.sql
 packages/db/prisma/migrations/20270103070000_652_stripe_dispute/migration.sql
+packages/db/prisma/migrations/20270103080000_654_customer_mail_delivery/migration.sql
+packages/db/prisma/migrations/20270103110000_658_invoice_page/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts
@@ -763,6 +765,7 @@ packages/reports/tsconfig.json
 packages/reports/vitest.config.ts
 scripts/db/grants.sql
 scripts/db/migrate.sh
+scripts/db/page-grants.sql
 scripts/features/graph.ts
 scripts/features/tsconfig.json
 setup.mjs

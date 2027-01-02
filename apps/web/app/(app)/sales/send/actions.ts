@@ -25,6 +25,7 @@ import { deliverReceiptMail } from "../../invoices/_lib/receipt-mail";
 const request = z.object({
   scheduleId: z.uuid().optional(),
   receipt: z.boolean().optional(),
+  retryId: z.uuid().optional(),
   id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
   key: z.uuid(),
   pdfDocumentId: z.string().max(64).nullable(),
@@ -39,14 +40,14 @@ export async function sendSaleMailAction(
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   return attempt(async () => {
-    const { id, key, pdfDocumentId, attachmentIds, mail, receipt } = request.parse(value);
+    const { id, key, pdfDocumentId, attachmentIds, mail, receipt, retryId } = request.parse(value);
     const by = await actor();
     try {
       if (receipt)
         return await deliverReceiptMail(
           getPrismaClient(),
           id,
-          { key, pdfDocumentId, attachmentIds },
+          { key, pdfDocumentId, attachmentIds, retryId },
           mail,
           by,
         );

@@ -2,6 +2,7 @@ import { features } from "./index";
 import { deliveryActions } from "./delivery-actions";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
+import { invoicePageSetting } from "../invoice-pages";
 import { CARD_LINK_ERROR } from "../invoice-card-links";
 import {
   listActionInvoices,
@@ -42,6 +43,57 @@ export const invoicing: Feature = {
     });
     if (!parsed.success) throw new SettingsError(parsed.error.issues[0]!.message);
     return insertInvoiceDraft(tx, parsed.data, options);
+  },
+  async onCustomerErase(tx, { dealIds, partnerIds, emails }) {
+    const linked = { some: { dealId: { in: dealIds } } };
+    const invoice = {
+      OR: [
+        { partnerId: { in: partnerIds } },
+        { dealLinks: linked },
+        { purchaseLinks: linked },
+        { recurringInvoice: { dealLinks: linked } },
+      ],
+    };
+    const addresses = new Set(emails.map((email) => email.toLowerCase()));
+    const related = await tx.customerMailDelivery.findMany({
+      where: {
+        OR: [
+          { invoice },
+          {
+            receipt: {
+              OR: [
+                { recipientPartnerId: { in: partnerIds } },
+                { invoice },
+                { journalEntry: { dealLinks: linked } },
+              ],
+            },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    const linkedIds = new Set(related.map((row) => row.id));
+    const rows = await tx.$queryRaw<
+      { id: string; to: string[]; cc: string[]; failedTo: string[]; reasons: string[] }[]
+    >`
+      SELECT id, "to", cc, failed_to AS "failedTo", reasons FROM customer_mail_delivery
+      WHERE id = ANY(${[...linkedIds]}::uuid[])
+        OR EXISTS (SELECT 1 FROM unnest("to" || cc) AS email WHERE lower(email) = ANY(${[...addresses]}::text[]))
+      FOR UPDATE`;
+    for (const row of rows) {
+      const keep = (email: string) => !linkedIds.has(row.id) && !addresses.has(email.toLowerCase());
+      const failedTo = row.failedTo.filter(keep);
+      await tx.customerMailDelivery.update({
+        where: { id: row.id },
+        data: {
+          to: row.to.filter(keep),
+          cc: row.cc.filter(keep),
+          failedTo,
+          reasons: row.reasons.filter((_, index) => keep(row.failedTo[index]!)),
+          ...(failedTo.length ? {} : { resolvedAt: new Date() }),
+        },
+      });
+    }
   },
   partnerInvoices: (db, partnerId) => db.invoice.count({ where: { partnerId } }),
   invoices: listActionInvoices,
@@ -172,6 +224,30 @@ export const invoicing: Feature = {
         label: "下書きを作成",
         href: "/sales/invoices/recurring/due",
       });
+    }
+    if (await invoicePageSetting(db)) {
+      const failed = await db.invoicePageReceiptRequest.findMany({
+        where: {
+          state: "failed",
+          page: { invoice: { status: "paid", receipts: { none: { voidedAt: null } } } },
+        },
+        select: {
+          requestedAt: true,
+          invoiceId: true,
+          page: { select: { invoice: { select: { number: true } } } },
+        },
+      });
+      for (const row of failed)
+        items.push({
+          key: `invoice-page-receipt:${row.invoiceId}`,
+          category: "sales",
+          kind: "invoice",
+          date: fromDbDate(row.requestedAt),
+          title: row.page.invoice.number,
+          status: "領収書の依頼を確認",
+          label: "請求書を開く",
+          href: `/invoices/${row.invoiceId}`,
+        });
     }
     if (options.expenseApprovalActorId) {
       const pendingIssues = await db.documentIssueApproval.findMany({

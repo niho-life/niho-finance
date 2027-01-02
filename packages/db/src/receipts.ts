@@ -75,7 +75,7 @@ import {
   type ReceiptIssueInput,
   type ReceiptVoidInput,
 } from "./schemas/invoicing";
-import { runInTransaction, type Tx } from "./transaction";
+import { isCommitted, runInTransaction, type Tx } from "./transaction";
 
 /** The advisory lock of the receipts' numbering, next to the documents' (7_316_00x). */
 const RECEIPT_NUMBER_LOCK_KEY = 7_316_004;
@@ -1096,11 +1096,11 @@ export async function issueReceipt(
   db: Db,
   invoiceId: string,
   input: ReceiptIssueInput,
-  options: ActorOptions & { today?: CalendarDate; approvalId?: string },
+  options: ActorOptions & { today?: CalendarDate; approvalId?: string; fromInvoicePage?: boolean },
 ): Promise<ReceiptView> {
   const data = receiptIssueSchema.parse(input);
   const today = options.today ?? todayInJapan();
-  return runInTransaction(db, async (tx) => {
+  const result = await runInTransaction(db, async (tx) => {
     const invoice = await lockInvoice(tx, invoiceId);
     await assertReceiptApprovalForIssue(tx, { sourceInvoiceId: invoiceId }, options.approvalId);
     if (invoice.docType !== "invoice" || invoice.status !== "paid") {
@@ -1150,6 +1150,9 @@ export async function issueReceipt(
     if (!fiscalYear) {
       throw new SettingsError(noFiscalYearMessage(data.issueDate), { field: "issueDate" });
     }
+    if (options.fromInvoicePage && fiscalYear.status === "closed") {
+      throw new SettingsError("領収書の発行日が決算済みの期に入っています");
+    }
     assertApprovalIssuePeriod(fiscalYear, toDbDate(data.issueDate), options.approvalId);
     const number = await nextReceiptNumber(tx, fiscalYear);
     let row: Receipt;
@@ -1190,10 +1193,21 @@ export async function issueReceipt(
       action: "receipt.issue",
       entity: "receipt",
       entityId: row.id,
-      after: { ...row, issuerSnapshot: issuerAuditSnapshot(issuer) },
+      after: options.fromInvoicePage
+        ? { invoiceId, number, amount: row.amount, source: "受取ページ" }
+        : { ...row, issuerSnapshot: issuerAuditSnapshot(issuer) },
     });
     return toView(row);
   });
+  return afterReceiptChange(db, result);
+}
+
+async function afterReceiptChange(db: Db, receipt: ReceiptView) {
+  if (receipt.invoiceId && isCommitted(db) && process.env.NIHO_FINANCE_PAGE_URL) {
+    const { syncInvoicePage } = await import("./invoice-pages");
+    await syncInvoicePage(db, receipt.invoiceId).catch(() => undefined);
+  }
+  return receipt;
 }
 
 /** The sale that voiding this receipt also reverses: one recorded as it was issued, with 帳簿 off. */
@@ -1243,7 +1257,7 @@ export async function voidReceipt(
   options: ActorOptions,
 ): Promise<ReceiptView> {
   const data = receiptVoidSchema.parse(input);
-  return runInTransaction(db, async (tx) => {
+  const result = await runInTransaction(db, async (tx) => {
     const { row: current } = await lockReceipt(tx, receiptId);
     await assertNoDocumentMailSchedule(tx, { receiptId });
     const delivery = await tx.receiptDelivery.findUnique({ where: { receiptId } });
@@ -1269,6 +1283,7 @@ export async function voidReceipt(
     await reverseIssuedSale(tx, row, data.reason, options);
     return toView(row);
   });
+  return afterReceiptChange(db, result);
 }
 
 /**

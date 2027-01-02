@@ -260,9 +260,9 @@ export async function reconcileIncomingDeposit(
     return { groupId, remaining: deposit.remaining - bankAmount, remembered };
   });
   if (isCommitted(db)) {
-    const { syncInvoiceCardLink } = await import("./invoice-card-links");
+    const { afterInvoiceChange } = await import("./invoice-card-links");
     for (const row of data.allocations) {
-      if (row.kind === "invoice") await syncInvoiceCardLink(db, row.id, options).catch(() => false);
+      if (row.kind === "invoice") await afterInvoiceChange(db, row.id, options, Promise.resolve());
     }
   }
   return result;

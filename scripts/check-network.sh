@@ -66,6 +66,12 @@ collect jobs-status status_of "$jobs_url/api/health"
 if [[ -n "$API_SERVICE" ]]; then
   collect api.json gcp run services describe "$API_SERVICE" --region "$GCP_REGION" --format=json
 fi
+if [[ -n "$PAGE_SERVICE" ]]; then
+  collect page.json gcp run services describe "$PAGE_SERVICE" --region "$GCP_REGION" --format=json
+  collect page-status status_of "$(service_url "$PAGE_SERVICE")/api/health"
+  collect page-logs.json gcp logging sinks describe _Default --format=json
+  collect page-secret.json gcp secrets get-iam-policy "$SECRET_PAGE_DATABASE_URL" --format=json
+fi
 collect db-5432 tcp_state "$db_ip" 5432
 collect db-3307 tcp_state "$db_ip" 3307
 collect local-db tcp_state lan 5433
@@ -73,11 +79,11 @@ for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || die "could not read ${names[$i]}; nothing was checked"
 done
 
-python3 -I - "$work" "$GCP_PROJECT" "$number" "$SCHEDULER_SA_EMAIL" "$VPC_NETWORK" "${API_SA_EMAIL:-}" "$SECRET_DATABASE_URL" "$DOCUMENTS_BUCKET" <<'PY' \
+python3 -I - "$work" "$GCP_PROJECT" "$number" "$SCHEDULER_SA_EMAIL" "$VPC_NETWORK" "${API_SA_EMAIL:-}" "$SECRET_DATABASE_URL" "$DOCUMENTS_BUCKET" "${PAGE_SA_EMAIL:-}" "${SECRET_PAGE_DATABASE_URL:-}" "${PAGE_LOG_FILTER:-}" <<'PY' \
   || die "the boundary differs from docs/design/06-architecture.md §3.4 (see the NG lines)"
 import json, re, sys
 
-work, project, number, scheduler, network, api_account, database_secret, documents_bucket = sys.argv[1:]
+work, project, number, scheduler, network, api_account, database_secret, documents_bucket, page_account, page_secret, page_filter = sys.argv[1:]
 text = lambda name: open(f"{work}/{name}").read().strip()
 data = lambda name: json.loads(text(name))
 failed = False
@@ -123,6 +129,20 @@ if api_account:
     check("api: only DATABASE_URL from the database secret",
           len(env) == 1 and env[0].get("name") == "DATABASE_URL" and "value" not in env[0]
           and env[0].get("valueFrom", {}).get("secretKeyRef", {}).get("name") == database_secret)
+
+if page_account:
+    template = data("page.json")["spec"]["template"]
+    spec = template["spec"]
+    env = spec["containers"][0].get("env", [])
+    check("page: health", text("page-status") == "200")
+    check("page: service account", spec.get("serviceAccountName") == page_account)
+    check("page: one instance", template["metadata"]["annotations"].get("autoscaling.knative.dev/maxScale") == "1")
+    check("page: only its database secret",
+          len(env) == 1 and env[0].get("name") == "DATABASE_URL" and "value" not in env[0]
+          and env[0].get("valueFrom", {}).get("secretKeyRef", {}).get("name") == page_secret)
+    check("page: secret access", ("roles/secretmanager.secretAccessor", f"serviceAccount:{page_account}") in bindings("page-secret.json"))
+    check("page: request logs excluded",
+          any(e.get("filter") == page_filter and not e.get("disabled") for e in data("page-logs.json").get("exclusions", [])))
 
 settings = data("sql.json")["settings"]
 ip = settings["ipConfiguration"]
