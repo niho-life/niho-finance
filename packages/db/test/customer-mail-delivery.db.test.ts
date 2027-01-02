@@ -8,6 +8,7 @@ import {
   finishInvoiceMail,
   finishReceiptMail,
   reserveReceiptMail,
+  resolveReceiptMail,
   issueInvoice,
   issueReceipt,
   loadActionCenter,
@@ -245,5 +246,28 @@ describe.skipIf(!hasTestDatabase)("customer mail delivery", () => {
       );
       expect(await customerMailReturns(db, target)).toEqual([]);
       expect(await reserveReceiptMail(db, receipt.id, randomUUID(), retry)).toBe("changed");
+      await recordDeliveryReport(
+        db,
+        { deliveryId: next, messageId: null, recipients: [failure] },
+        options,
+      );
+      const confirmedKey = randomUUID();
+      expect(
+        await reserveReceiptMail(db, receipt.id, confirmedKey, { ...review, retryId: next }),
+      ).toBe("reserved");
+      await startCustomerDelivery(db, target, mail, options, confirmedKey);
+      await finishReceiptMail(db, receipt.id, confirmedKey, { status: "uncertain" }, options);
+      await resolveReceiptMail(db, receipt.id, confirmedKey, true, options);
+      const confirmed = await db.customerMailDelivery.findUniqueOrThrow({
+        where: { id: confirmedKey },
+      });
+      expect(confirmed.sentAt).not.toBeNull();
+      expect(await customerMailReturns(db, target)).toEqual([]);
+      await recordDeliveryReport(
+        db,
+        { deliveryId: confirmedKey, messageId: null, recipients: [failure] },
+        options,
+      );
+      expect(await customerMailReturns(db, target)).toMatchObject([{ id: confirmedKey }]);
     }));
 });

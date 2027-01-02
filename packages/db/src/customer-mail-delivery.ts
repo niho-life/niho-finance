@@ -53,8 +53,8 @@ export async function startCustomerDelivery(
   target: DocumentMailTarget,
   mail: { to: string[]; cc?: string[] },
   { actor }: ActorOptions,
+  id: string = randomUUID(),
 ) {
-  const id = randomUUID();
   await runInTransaction(db, async (tx) => {
     await tx.customerMailDelivery.create({
       data: { id, ...target, to: mail.to, cc: mail.cc ?? [], failedTo: [], reasons: [] },
@@ -96,14 +96,20 @@ export async function finishCustomerDelivery(
   messageId: string | null,
   { actor }: ActorOptions,
 ) {
-  await runInTransaction(db, async (tx) => {
+  return runInTransaction(db, async (tx) => {
     const sentAt = new Date();
     if (id) {
       const updated = await tx.customerMailDelivery.updateMany({
         where: { ...target, id, sentAt: null },
         data: { sentAt, messageId: messageId?.trim().replace(/^<|>$/g, "") || null },
       });
-      if (!updated.count) return;
+      if (!updated.count) {
+        const existing = await tx.customerMailDelivery.findFirst({
+          where: { ...target, id, sentAt: { not: null } },
+          select: { id: true },
+        });
+        return !!existing;
+      }
       await appendAuditLog(tx, {
         ...document(target),
         actor,
@@ -113,6 +119,7 @@ export async function finishCustomerDelivery(
     }
     // A late report for the previous message must not reopen the notice.
     await resolvePrevious(tx, target, sentAt, actor, id ?? undefined);
+    return true;
   });
 }
 

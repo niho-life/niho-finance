@@ -113,16 +113,18 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
             ? {
                 ...applyDocumentMailPreset(
                   {
-                    cc: (
-                      row?.invoice?.partner.invoiceCc ??
-                      detail.sale?.partner?.invoiceCc ??
-                      []
-                    ).join(", "),
+                    cc:
+                      retry?.cc ??
+                      (
+                        row?.invoice?.partner.invoiceCc ??
+                        detail.sale?.partner?.invoiceCc ??
+                        []
+                      ).join(", "),
                     to:
+                      retry?.to ??
                       detail.receipt.recipientEmail ??
                       row?.invoice?.partner.email ??
                       (detail.sale?.partner?.isActive ? detail.sale.partner.email : null) ??
-                      retry?.to ??
                       "",
                     subject: `領収書 ${detail.receipt.number}`,
                     text: `${detail.recipient.name}${detail.recipient.honorific === "none" ? "" : " 様"}

@@ -16,6 +16,7 @@ export async function sendCustomerMail(
   target: DocumentMailTarget,
   mail: MailMessage & { to: string[] },
   actor: string,
+  deliveryId?: string,
 ) {
   if (!isCommitted(db))
     return {
@@ -26,7 +27,7 @@ export async function sendCustomerMail(
   const smtp = appEnv().NIHO_FINANCE_MAIL === "smtp";
   const replyTo = await customerReplyTo(db).catch(() => null);
   const id = smtp
-    ? await startCustomerDelivery(db, target, mail, { actor }).catch(() => {
+    ? await startCustomerDelivery(db, target, mail, { actor }, deliveryId).catch(() => {
         logEvent("ERROR", "customer_mail.prepare_failed", { count: 1 });
         return null;
       })

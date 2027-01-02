@@ -9,6 +9,7 @@ import { SettingsError } from "./errors";
 import type { ActorOptions } from "./journal";
 import type { ReceiptDelivery } from "./prisma";
 import { lockReceipt } from "./receipts";
+import { finishCustomerDelivery, recordOtherDelivery } from "./customer-mail-delivery";
 import { runInTransaction } from "./transaction";
 
 const RESULT_CHECK_AFTER_MS = 10 * 60_000;
@@ -159,6 +160,12 @@ export async function resolveReceiptMail(
     const data = delivered
       ? { status: "succeeded" as const, sentAt: new Date() }
       : { status: row?.sentAt ? ("succeeded" as const) : ("failed" as const) };
+    if (delivered) {
+      const tracked = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(key)
+        ? await finishCustomerDelivery(tx, { receiptId }, key, null, { actor })
+        : false;
+      if (!tracked) await recordOtherDelivery(tx, { receiptId }, { actor });
+    }
     await tx.receiptDelivery.update({ where: { receiptId }, data });
     await appendAuditLog(tx, {
       actor,
