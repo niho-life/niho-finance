@@ -16,6 +16,8 @@ import {
   newId,
   saveDealPlan,
   deleteDeal,
+  eraseCustomer,
+  previewCustomerErase,
   restoreDeal,
   type Tx,
 } from "../src";
@@ -204,23 +206,23 @@ describe.skipIf(!hasTestDatabase)("成果報酬", () => {
       });
       const actions = async (
         customerActorId: string,
-        today: "2026-01-31" | "2026-02-01" | "2026-02-04",
+        today: "2026-02-07" | "2026-02-08" | "2026-02-11",
       ) =>
         (await collectActions([dealProfit], tx, today, { customerActorId })).items
           .filter((i) => i.href === "/customers/deals/" + id + "#成果報酬")
           .map((i) => i.status);
-      expect(await actions(other.id, "2026-02-01")).toEqual([]);
-      expect(await actions(user.id, "2026-01-31")).toHaveLength(2);
-      expect(await actions(user.id, "2026-02-01")).toEqual(
+      expect(await actions(other.id, "2026-02-08")).toEqual([]);
+      expect(await actions(user.id, "2026-02-07")).toHaveLength(2);
+      expect(await actions(user.id, "2026-02-08")).toEqual(
         expect.arrayContaining([
           "成果報酬の請求待ち",
           "成果報酬の確認",
           "成果の連携が止まっています",
         ]),
       );
-      expect(await actions(user.id, "2026-02-04")).toHaveLength(2);
+      expect(await actions(user.id, "2026-02-11")).toHaveLength(2);
       await saveDealPlan(tx, id, { completedOn: "2026-01-30" }, owner);
-      expect(await actions(user.id, "2026-02-01")).toHaveLength(2);
+      expect(await actions(user.id, "2026-02-08")).toHaveLength(2);
     }));
 
   it("案件の削除中は受け取りを断り、復元後は同じ成果を使う", () =>
@@ -232,5 +234,18 @@ describe.skipIf(!hasTestDatabase)("成果報酬", () => {
       await restoreDeal(tx, version(deleted), owner);
       expect((await send([first])).unchanged).toBe(1);
       expect((await read()).results).toHaveLength(1);
+    }));
+
+  it("顧客の個人情報を消去すると目印も消し、受け取りと要対応を止める", () =>
+    fixture(async ({ tx, id, deal, user, send }) => {
+      await send([first]);
+      await eraseCustomer(tx, await previewCustomerErase(tx, deal.customerId, owner), owner);
+      const rows = await tx.dealFeeResult.findMany({ where: { dealId: id } });
+      expect(rows).toMatchObject([{ label: null, baseAmount: 1560000n }]);
+      await expect(send([first])).rejects.toThrow();
+      const { items } = await collectActions([dealProfit], tx, "2026-02-01", {
+        customerActorId: user.id,
+      });
+      expect(items.filter((i) => i.href?.includes(id))).toEqual([]);
     }));
 });

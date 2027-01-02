@@ -13,6 +13,9 @@ import { lockProfitWrite } from "../deal-orders";
 import { readProfitSources } from "../deal-profit";
 import type { Db } from "../audit";
 
+/** The sender is expected every week; a late run must not raise an alert (33 §3.2). */
+const SYNC_GRACE_DAYS = 10;
+
 async function enabled(db: Db) {
   const company = await db.company.findFirst({
     select: { customersEnabled: true, dealProfitEnabled: true },
@@ -46,6 +49,7 @@ export const dealProfit: Feature = {
   async onCustomerErase(tx, { dealIds }) {
     const where = { dealId: { in: dealIds } };
     const revision = { increment: 1 };
+    await tx.dealFeeResult.updateMany({ where, data: { label: null, revision } });
     await tx.dealOrder.updateMany({
       where,
       data: { title: "消去済みの案件", orderNumber: null, note: null, revision },
@@ -100,7 +104,10 @@ export const dealProfit: Feature = {
     )
       return;
     const fees = await db.dealFee.findMany({
-      where: { deletedAt: null, deal: { deletedAt: null, customer: { deletedAt: null } } },
+      where: {
+        deletedAt: null,
+        deal: { deletedAt: null, customer: { deletedAt: null, erasedAt: null } },
+      },
       include: {
         deal: {
           select: {
@@ -139,8 +146,8 @@ export const dealProfit: Feature = {
       if (
         receivedAt &&
         !completed &&
-        today > addDays(todayInJapan(receivedAt), 3) &&
-        (!endOn || today <= addDays(fromDbDate(endOn), 3))
+        today > addDays(todayInJapan(receivedAt), SYNC_GRACE_DAYS) &&
+        (!endOn || today <= addDays(fromDbDate(endOn), SYNC_GRACE_DAYS))
       )
         add("stopped", "成果の連携が止まっています");
     }
