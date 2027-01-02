@@ -1,5 +1,6 @@
 import { tryToParsePath } from "next/dist/lib/try-to-parse-path";
 import { checkEmbedOrigins, embedOrigins, frameHeaders } from "../lib/embed";
+import { resolveNavigation } from "../lib/navigation-routes";
 import { readdirSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import nextConfig from "../next.config";
@@ -108,16 +109,24 @@ describe("security headers", () => {
       expect(policy.includes("'nonce-test'"), `${kind} ${path}`).toBe(kind === "page");
       count[kind]++;
     }
-    expect(count.page).toBeGreaterThan(100);
-    expect(count.route).toBeGreaterThan(70);
+    // Feature builds contain only their selected routes.
+    expect(count.page).toBeGreaterThan(0);
+    expect(count.route).toBeGreaterThan(0);
   });
   it("ファイルではプログラムを動かさず、別の画面を出す道には画面の CSP を付ける", () => {
     const policy = "script-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'self'";
     for (const path of ["/invoices/id/pdf", "/payroll/runs/id/csv", "/%E0%A4%A"])
       expect(frameHeaders(path, [], page)["Content-Security-Policy"]).toBe(policy);
-    expect(frameHeaders("/books/evidence/id", [], page, true)["Content-Security-Policy"]).toContain(
+    expect(frameHeaders("/forbidden", [], page)["Content-Security-Policy"]).toContain(
       "'nonce-test'",
     );
+    for (const path of ["/sales/invoices/id/pdf", "/payroll/bonuses/id/payslips/employee/pdf"]) {
+      const { internalTarget } = resolveNavigation(new URL(path, "https://example.invalid"), "GET");
+      expect(internalTarget).not.toBeNull();
+      expect(frameHeaders(internalTarget!.pathname, [], page)["Content-Security-Policy"]).toBe(
+        policy,
+      );
+    }
   });
 });
 

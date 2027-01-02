@@ -56,8 +56,8 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     headers.delete(key);
   const screen = { nonce: randomBytes(16).toString("base64"), methods, env: process.env };
   let policy = frameHeaders(path, origins, screen);
-  const response = await authenticate(request, methods, (rewrite = false) => {
-    if (rewrite) policy = frameHeaders(path, origins, screen, true);
+  const response = await authenticate(request, methods, (target?: URL) => {
+    if (target) policy = frameHeaders(target.pathname, origins, screen);
     headers.set("Content-Security-Policy", policy["Content-Security-Policy"]!);
     return { headers };
   });
@@ -67,7 +67,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 async function authenticate(
   request: NextRequest,
   methods: ReturnType<typeof signInMethods>,
-  render: (rewrite?: boolean) => { headers: Headers },
+  render: (target?: URL) => { headers: Headers },
 ) {
   const path = request.nextUrl.pathname;
   const isEntry = [
@@ -94,7 +94,7 @@ async function decide(
   request: NextRequest,
   timing: RequestTiming | null,
   methods: ReturnType<typeof signInMethods>,
-  render: (rewrite?: boolean) => { headers: Headers },
+  render: (target?: URL) => { headers: Headers },
 ): Promise<NextResponse> {
   const origin = canSignOut(methods) ? methods.origin : undefined;
   const { legacyTarget, internalTarget } = resolveNavigation(new URL(request.url), request.method);
@@ -179,7 +179,8 @@ async function decide(
         }
         return NextResponse.redirect(legacyTarget);
       }
-      if (internalTarget) return NextResponse.rewrite(internalTarget, { request: render(true) });
+      if (internalTarget)
+        return NextResponse.rewrite(internalTarget, { request: render(internalTarget) });
       return NextResponse.next({ request: render() });
     }
     case "redirect":
@@ -196,7 +197,7 @@ async function decide(
       // Behind a proxy the public origin can differ from the request's: rewriting to it would fetch
       // the page through the entrance again.
       return NextResponse.rewrite(new URL(target.pathname + target.search, request.url), {
-        request: render(true),
+        request: render(target),
         status: decision.status,
       });
     }
