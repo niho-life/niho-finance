@@ -302,9 +302,9 @@ describe.skipIf(!hasTestDatabase)("顧客・案件の API", () => {
       const saved = await api.call("PATCH", path, request);
       expect(saved.status).toBe(200);
       const sourceContact = merge.intoId === a ? "架空乙の担当" : "架空甲の担当";
-      expect(saved.body.contacts).toEqual(
-        expect.arrayContaining([expect.objectContaining({ name: sourceContact })]),
-      );
+      expect(saved.body).toMatchObject({
+        contacts: expect.arrayContaining([expect.objectContaining({ name: sourceContact })]),
+      });
       const undone = await undoCustomerMerge(tx, merge.id, owner);
       const source = await tx.customer.findUniqueOrThrow({ where: { id: undone.fromId } });
       await eraseCustomer(
