@@ -145,7 +145,11 @@ export async function createInvoiceDraftAction(
     const options = await by();
     return saveDocument(
       prisma(),
-      (tx) => createInvoiceDraft(tx, valuesSchema.parse(values) as InvoiceDraftInput, options),
+      (tx) =>
+        createInvoiceDraft(tx, valuesSchema.parse(values) as InvoiceDraftInput, {
+          ...options,
+          copiedFrom,
+        }),
       "invoice",
       options,
       dealId,

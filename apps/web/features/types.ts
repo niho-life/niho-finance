@@ -2,6 +2,7 @@ import type { SalesQuery } from "@/lib/sales-query";
 import type { SelfServiceHeader } from "@/app/me/header";
 import type { ComponentType, ReactNode } from "react";
 import type {
+  ExpenseReportActor,
   OpeningInput,
   OpeningPreview,
   PrismaClient,
@@ -12,6 +13,7 @@ import type {
   getCompany,
   canHandleDealProfit,
   ReadDocumentDeal,
+  ReadOrderInput,
   SaveWithDeal,
   DealTarget,
 } from "@niho-finance/db";
@@ -33,7 +35,29 @@ export type PartnerBookProps = {
   aliases: readonly { id: string; name: string }[];
 };
 
+export type ApplicationRow = {
+  id: string;
+  title: string;
+  kind: string;
+  date: Date;
+  updatedAt: Date;
+  label: string;
+  href: string;
+  total: bigint | null;
+  detail: string | null;
+  applicant: string | null;
+};
 export interface Feature {
+  applications?: (
+    db: Db,
+    user: ExpenseReportActor,
+  ) => Promise<{
+    own: ApplicationRow[];
+    waiting: ApplicationRow[];
+    starts: { label: string; href: string }[];
+    /** Where someone who may see the requests of others finds them. */
+    list: { label: string; href: string } | null;
+  }>;
   PartnerPicker?: ComponentType<{
     id: string;
     partners: readonly { id: string; name: string; isActive: boolean }[];
@@ -61,13 +85,14 @@ export interface Feature {
   hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
   notificationPaths?: readonly string[];
   customerTab?: {
-    key: "hours";
-    feature: "hours";
+    key: "hours" | "orders";
+    feature: "hours" | "dealProfit";
     label: string;
     href: string;
     visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
   };
   dealProfit?: {
+    orderInput: ReadOrderInput;
     loadDocumentDeal: ReadDocumentDeal;
     saveWithDeal: SaveWithDeal;
     DealPanel: (props: DealTarget) => Promise<ReactNode>;
@@ -182,6 +207,12 @@ export interface Feature {
     db: Db,
     now: Date,
   ) => Promise<{ path: string; content: string | Uint8Array; contentType: string }[]>;
+  workflowNotices?: (
+    db: Db,
+    recipientId: string,
+    kind: string,
+    ids: readonly (string | null)[],
+  ) => Promise<{ id: string; detail: string }[]>;
   notify?: (db: PrismaClient, startedAt: Date) => Promise<void>;
   payrollNotices?: {
     activePayrollNoticeIds: (

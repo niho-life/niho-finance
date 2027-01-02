@@ -72,6 +72,10 @@ function literal(node: ts.Node): string | undefined {
 // Keep exceptions specific to both source and target. A new use in another file is checked.
 const optional = [
   ["app/customers/profit/create-document.tsx", "/invoices/new", "請求書か発注書を使う場合だけ表示"],
+  ["app/(app)/invoices/[id]/page.tsx", "/customers/orders/[id]", "受注を見られる場合だけ表示"],
+  ["app/(app)/invoices/new/page.tsx", "/customers/orders/[id]", "受注からの作成時だけ戻る"],
+  ["app/customers/orders/[id]/actions.tsx", "/invoices/new", "請求が入のときだけ作成"],
+  ["app/customers/orders/[id]/page.tsx", "/invoices/[id]", "請求が入のときだけ書類を表示"],
   [
     "app/customers/profit/create-document.tsx",
     "/invoices/[id]/edit",
@@ -117,6 +121,7 @@ const optional = [
   ["app/forbidden/page.tsx", "/books", "帳簿の閲覧者"],
   ["app/me/page.tsx", "/me/onboarding", "給与の入社手続き"],
   ["app/me/onboarding/page.tsx", "/me/expenses", "経費が入のときの申請"],
+  ["app/me/requests/[id]/page.tsx", "/me/expenses", "経費の申請が入のときの本人の一覧"],
   ["app/me/expenses/page.tsx", "/me/issue-requests", "請求の発行申請"],
   ["components/settings/company-form.tsx", "/settings/fiscal-years", "帳簿の会計期間"],
   ["components/app-shell/deposited-evidence.tsx", "/documents/[id]", "帳簿の登録済み証憑"],

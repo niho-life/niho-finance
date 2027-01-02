@@ -84,6 +84,7 @@ export function SalesRows({
                     {
                       partnerId: row.partnerId,
                       pricesIncludeTax: row.pricesIncludeTax,
+                      orderedQuote: row.orderedQuote,
                       eligible: (row.status === "issued" || row.status === "sent") && !row.invoiced,
                     },
                   ],

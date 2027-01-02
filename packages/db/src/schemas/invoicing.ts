@@ -99,9 +99,11 @@ const invoiceTextLineSchema = z.object({
 
 /** A document line, including print-only text. Existing callers without `kind` remain amount rows. */
 export type InvoiceDocumentLineFormInput =
-  (InvoiceLineFormInput & { kind?: "amount" }) | z.input<typeof invoiceTextLineSchema>;
+  | (InvoiceLineFormInput & { kind?: "amount"; orderLineId?: string })
+  | z.input<typeof invoiceTextLineSchema>;
 export type ParsedInvoiceDocumentLine =
-  (ParsedInvoiceLine & { kind: "amount" }) | z.output<typeof invoiceTextLineSchema>;
+  | (ParsedInvoiceLine & { kind: "amount"; orderLineId?: string })
+  | z.output<typeof invoiceTextLineSchema>;
 export const invoiceDocumentLineSchema: z.ZodType<
   ParsedInvoiceDocumentLine,
   InvoiceDocumentLineFormInput
@@ -111,7 +113,10 @@ export const invoiceDocumentLineSchema: z.ZodType<
       ? { ...value, kind: "amount" }
       : value,
   z.discriminatedUnion("kind", [
-    invoiceLineSchema.extend({ kind: z.literal("amount") }),
+    invoiceLineSchema.extend({
+      kind: z.literal("amount"),
+      orderLineId: z.string().min(1).optional(),
+    }),
     invoiceTextLineSchema,
   ]),
 );
@@ -175,6 +180,7 @@ export const invoiceDraftSchema = z
     docType: enumField("種別", INVOICE_DOC_TYPES),
     ...invoiceDraftFields,
     sourceInvoiceId: optionalIdField("変換元"),
+    dealOrderId: optionalIdField("受注").optional(),
   })
   .superRefine((value, ctx) => {
     if (value.docType !== "invoice" && value.revenueDate) {

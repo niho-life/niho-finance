@@ -1,7 +1,8 @@
-import { documentDeal } from "@/lib/document-deals";
+import { documentDeal, documentOrder } from "@/lib/document-deals";
 import { actionReturn } from "@/lib/action-center-view";
 import {
   loadInvoiceDraftInput,
+  orderInvoiceLines,
   getInvoiceDetail,
   partialBillingLines,
   loadInvoiceFormOptions,
@@ -73,6 +74,8 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
   const typeParam = isInvoiceDocType(param(query.type))
     ? (param(query.type) as InvoiceDocType)
     : null;
+  const orderId = param(query.order);
+  let orderDealId: string | undefined;
   const fromId = param(query.from);
   const copyId = param(query.copy);
   const prisma = await db();
@@ -87,7 +90,31 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
 
   if (docType === "payment_notice" && !copyId) notFound();
 
-  if (fromId) {
+  if (orderId) {
+    if (
+      fromId ||
+      copyId ||
+      !(await loadCompanyFeatures()).invoicing ||
+      !(docType === "delivery" || docType === "invoice")
+    )
+      notFound();
+    const input = await documentOrder(prisma, orderId, docType);
+    if (!input) notFound();
+    orderDealId = input.dealId;
+    back = { href: "/customers/orders/" + orderId, label: "受注" };
+    if (!input.partnerId || !input.lines.some((l) => l.kind === "amount")) redirect(back.href);
+    initial = {
+      ...initial,
+      title: input.title,
+      partnerId: input.partnerId,
+      pricesIncludeTax: input.pricesIncludeTax,
+      lines: input.lines.filter((line) => line.quantity !== "0"),
+      orderLines: input.lines,
+      dealOrderId: orderId,
+      orderQuantities: input.quantities,
+      revenueDate: input.revenueDate,
+    };
+  } else if (fromId) {
     const source = await loadInvoiceDraftInput(prisma, fromId);
     if (!source) notFound();
     const to =
@@ -118,7 +145,23 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
         </>
       );
     }
-    const detail = to === "invoice" ? await getInvoiceDetail(prisma, source.id, { today }) : null;
+    const detail =
+      to === "invoice" || source.docType === "quote"
+        ? await getInvoiceDetail(prisma, source.id, { today })
+        : null;
+    if (source.docType === "quote" && detail?.orderId)
+      return (
+        <EmptyState
+          title="この見積書は受注になっています。受注から作ってください"
+          action={<ButtonLink href={back.href}>元の書類へ戻る</ButtonLink>}
+        />
+      );
+    if (source.values.dealOrderId) {
+      const input = await orderInvoiceLines(prisma, source);
+      if (!input.ordered) redirect(back.href);
+      source.values.lines = input.lines;
+      source.values.orderQuantities = input.quantities;
+    }
     if (detail?.billing?.remaining === 0n) redirect(back.href);
     let partial: ReturnType<typeof partialBillingLines> | null = null;
     if (detail?.billing) {
@@ -183,14 +226,19 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
       sourceInvoiceId: "",
       note,
     };
+    if (!reissue) {
+      initial.dealOrderId = undefined;
+      initial.orderQuantities = undefined;
+      initial.lines = initial.lines.map((line) => ({ ...line, orderLineId: undefined }));
+    }
     initial.lines = copiedDocumentLines(initial.lines, { to: initial, from: source.values });
     back = { href: detailHref(source.id, listQuery), label: documentName(source) };
     sourceNote = `${documentName(source)} を複製します`;
   }
 
   if (!fromId && !copyId) initial.note = (await listDocumentPresets(prisma))[docType]?.note ?? "";
-  const dealId = param(query.deal);
-  const deal =
+  const dealId = orderId ? null : param(query.deal);
+  let deal =
     docType === "payment_notice"
       ? null
       : await documentDeal(
@@ -203,7 +251,12 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
                 ? { dealId }
                 : {},
         );
-  const fromDeal = !!deal?.title;
+  if (orderId && deal) {
+    const selected = deal.options.find((d) => d.id === orderDealId);
+    if (selected)
+      deal = { ...deal, inherited: { source: "受注 " + initial.title, deals: [selected.title] } };
+  }
+  const fromDeal = !orderId && !!deal?.title;
   if (fromDeal && deal) {
     initial.title = deal.title!;
     if (docType !== "purchase_order") initial.partnerId = deal.partnerId ?? "";
@@ -212,14 +265,15 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     supplier: isSupplierDocument(docType),
     includeIds: [initial.partnerId, initial.revenueAccountId, initial.segmentId].filter(Boolean),
   });
-  const recipient = fromDeal && options.partners.find((p) => p.id === initial.partnerId);
+  const recipient =
+    (orderId || fromDeal) && options.partners.find((p) => p.id === initial.partnerId);
   if (recipient) {
     initial.recipientContactName = recipient.contactName ?? "";
     initial.recipientHonorific = recipient.recipientHonorific ?? "company";
   }
   const { segments: showSegments } = await loadCompanyFeatures();
   const supplier = isSupplierDocument(docType);
-  const plain = !fromDeal && !fromId && !copyId && !supplier;
+  const plain = !orderId && !fromDeal && !fromId && !copyId && !supplier;
   if (supplier) {
     back = {
       href: listQuery
@@ -229,7 +283,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     };
   }
 
-  if (fromDeal) back = { href: deal.prefix + deal.value, label: "案件の収支" };
+  if (fromDeal && deal) back = { href: deal.prefix + deal.value, label: "案件の収支" };
   return (
     <>
       <PageHeader
@@ -280,7 +334,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
           key={`${fromDeal ? deal?.value : ""}-${docType}-${fromId ?? ""}-${copyId ?? ""}-${param(query.mode)}-${param(query.billing)}`}
           deal={deal}
           copiedFrom={
-            docType !== "payment_notice" && docType !== "delivery"
+            docType !== "payment_notice" && (docType !== "delivery" || !!initial.dealOrderId)
               ? (copyId ?? undefined)
               : undefined
           }

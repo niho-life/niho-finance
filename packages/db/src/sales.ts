@@ -12,7 +12,7 @@ import {
 } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, toDbDate } from "./dates";
-import { balanceOf, invoicesWhere, readRecipientSnapshot } from "./invoices";
+import { orderHook, balanceOf, invoicesWhere, readRecipientSnapshot, readLines } from "./invoices";
 import { listManualOpenTrades } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
 import type { InvoiceStatusFilter } from "./schemas/invoicing";
@@ -56,6 +56,7 @@ export type SalesRow = SalesRowFields &
         type: InvoiceDocType;
         converted: boolean;
         invoiced: boolean;
+        orderedQuote?: boolean;
         pricesIncludeTax: boolean;
         mailAttemptStatus: InvoiceMailAttemptStatus | null;
       }
@@ -71,6 +72,8 @@ export type SalesRow = SalesRowFields &
 const saleSelect = {
   paymentMethods: true,
   cardLink: { select: { url: true, skippedAt: true } },
+  dealOrderId: true,
+  lines: true,
   sourceInvoiceId: true,
   id: true,
   docType: true,
@@ -223,6 +226,16 @@ export async function listSales(db: Db, filters: SalesFilters) {
         (docType === "quote" || docType === "delivery") && status !== "void" && status !== "draft",
     ),
   );
+  const ordered = invoices.some((i) => i.docType === "quote")
+    ? await orderHook()?.orderedQuotes(db)
+    : undefined;
+  const linked = invoices.flatMap((i) =>
+    i.dealOrderId && i.docType === "delivery" ? [i.dealOrderId] : [],
+  );
+  const quantities = linked.length
+    ? await orderHook()?.quantities(db, linked, "invoice")
+    : undefined;
+  const available = new Set(quantities?.filter((q) => q.remaining !== "0").map((q) => q.id));
   const rows: SalesRow[] = [];
   let outstanding = 0n;
   for (const invoice of invoices) {
@@ -240,8 +253,16 @@ export async function listSales(db: Db, filters: SalesFilters) {
     ) {
       outstanding += balance;
     }
-    const fullyBilled = billing.get(invoice.id)?.remaining === 0n;
-    const queue = invoiceQueue(invoice, balance, dueDate, today, fullyBilled);
+    const orderedQuote = invoice.docType === "quote" && !!ordered?.has(invoice.id);
+    const fullyBilled =
+      invoice.docType === "delivery" && invoice.dealOrderId && quantities
+        ? !readLines(invoice.lines).some(
+            (line) => line.kind === "amount" && line.orderLineId && available.has(line.orderLineId),
+          )
+        : billing.get(invoice.id)?.remaining === 0n;
+    const queue = orderedQuote
+      ? "ordered"
+      : invoiceQueue(invoice, balance, dueDate, today, fullyBilled);
     rows.push({
       id: invoice.id,
       type: invoice.docType,
@@ -261,6 +282,7 @@ export async function listSales(db: Db, filters: SalesFilters) {
       approvalPending: invoice.issueApproval?.status === "pending",
       converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
       invoiced: fullyBilled,
+      orderedQuote,
       pricesIncludeTax: invoice.pricesIncludeTax,
       mailAttemptStatus: invoice.mailAttemptStatus,
       queue,

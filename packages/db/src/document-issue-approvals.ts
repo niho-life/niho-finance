@@ -14,7 +14,7 @@ import {
   getInvoiceDetail,
   issueInvoice,
   loadInvoiceDraftInput,
-  lockInvoice,
+  lockInvoiceForWrite,
   updateInvoiceDraft,
 } from "./invoices";
 import { invoicePaymentSettings } from "./invoice-payment-settings";
@@ -420,7 +420,7 @@ export async function submitDocumentIssueRequest(
       assertApplicant(row, applicant);
       await assertTypeEnabled(tx, typeSchema.parse(row.docType));
       if (row.invoiceId) {
-        const invoice = await lockInvoice(tx, row.invoiceId);
+        const invoice = await lockInvoiceForWrite(tx, row.invoiceId);
         if (invoice.status !== "draft")
           throw new SettingsError("発行できる下書きを選び直してください");
       } else {

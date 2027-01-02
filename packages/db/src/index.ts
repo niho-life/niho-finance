@@ -369,6 +369,7 @@ export {
   checkDraftAmounts,
   loadDepositCandidates,
   loadInvoiceDraftInput,
+  orderInvoiceLines,
   partialBillingLines,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
@@ -842,8 +843,10 @@ export type {
   DealTarget,
   SaveDealInput,
   ReadDocumentDeal,
+  ReadOrderInput,
   SaveWithDeal,
 } from "./document-deal-types";
+export { orderInput, listOrders, orderFormOptions, orderLines } from "./order-view";
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
 export {
   listCustomerHandlers,
@@ -1675,7 +1678,7 @@ export * from "./invoice-payment-settings";
 export * from "./invoice-card-links";
 export * from "./invoice-pages";
 export * from "./invoice-card-payments";
-export { lockInvoice } from "./invoices";
+export { lockInvoice, lockInvoiceForWrite } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
 export * from "./branding";
@@ -1707,3 +1710,6 @@ export { submitExpenseClaimForWait } from "./book-expenses";
 export { updateInvoiceBuildingName } from "./invoice-building";
 export { postSimpleEntryWithDocument } from "./book-expenses";
 export type { OpeningPreview, OpeningPreviewEntry, OpeningPreviewLine } from "./opening-preview";
+export * from "./workflow-rules";
+export * from "./workflow-forms";
+export * from "./workflow-requests";

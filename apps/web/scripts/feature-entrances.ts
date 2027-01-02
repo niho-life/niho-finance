@@ -47,7 +47,10 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
     jobs: booksJobs,
   },
   hours: { tabs: ["/customers/hours"], personal: "/me/hours" },
-  dealProfit: { menus: ["/customers/profit/unassigned", "/customers/profit/export"] },
+  dealProfit: {
+    tabs: ["/customers/orders"],
+    menus: ["/customers/profit/unassigned", "/customers/profit/export"],
+  },
   customers: {
     nav: "/customers",
     more: ["/customers"],
@@ -98,6 +101,11 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
       "/me/expenses": ["/me/expenses/", "/me/payment-requests/", "/me/preapprovals/"],
       "/me/expenses?new=1": ["/me/preapprovals/"],
     },
+  },
+  workflow: {
+    personal: "/me/requests",
+    settings: "/settings/request-forms",
+    retained: { "/me/requests": ["/me/requests", "/me/expenses"] },
   },
   preapproval: { settings: "/settings/requests", personalActions: ["/me/preapprovals/new"] },
   paidLeave: {

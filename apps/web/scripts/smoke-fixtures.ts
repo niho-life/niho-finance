@@ -38,6 +38,10 @@ import {
   savePayrollSettings,
   setCompanyFeature,
   savePreapprovalRequest,
+  saveWorkflowForm,
+  saveWorkflowRequest,
+  transitionWorkflowRequest,
+  WORKFLOW_TEMPLATES,
   setPayrollDeliveryConsent,
   setDocumentApprovalTypes,
   toDbDate,
@@ -164,7 +168,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       { title: "架空の案件", assigneeId: staff.id },
       options,
     );
-    await saveDealOrder(
+    const dealOrder = await saveDealOrder(
       db,
       deal.id,
       { title: "架空の受注", orderedOn: todayInJapan(), amount: "50000" },
@@ -490,6 +494,24 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       startsOn: "2026-12-08",
       workOn: "2026-12-13",
     });
+    await setCompanyFeature(db, "workflow", true, options);
+    const form = await saveWorkflowForm(
+      db,
+      null,
+      { ...WORKFLOW_TEMPLATES[3]!.input, accountantVisible: true },
+      options,
+    );
+    const workflow = await saveWorkflowRequest(
+      db,
+      null,
+      {
+        formId: form.id,
+        title: "架空の申請",
+        values: { date, place: "自宅", contact: "架空の連絡先" },
+      },
+      staffActor,
+    );
+    await transitionWorkflowRequest(db, workflow.id, "submit", "", staffActor, workflow.revision);
     const preapproval = await savePreapprovalRequest(
       db,
       null,
@@ -555,12 +577,15 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       order: order.id,
       prospect: prospect.id,
       deal: deal.id,
+      dealOrder: dealOrder.id,
       duplicate: duplicate.id,
       erased: erased.id,
       task: task.id,
       partner: customer.id,
       payable: payable?.openTradeId ?? newId(),
       personal,
+      workflow: workflow.id,
+      form: form.id,
       preapproval: preapproval.id,
       receipt: receipt.id,
       receivable: receivable?.openTradeId ?? newId(),

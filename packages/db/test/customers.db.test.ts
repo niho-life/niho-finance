@@ -1095,6 +1095,19 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
           orderNumber: content,
           note: content,
           amount: 1000n,
+          lines: [
+            { id: newId(), kind: "text", name: content },
+            {
+              id: newId(),
+              kind: "amount",
+              name: content,
+              quantity: "1",
+              unit: "式",
+              unitPrice: "1000",
+              taxCategoryCode: "sales_10",
+              amount: "1000",
+            },
+          ],
         },
       });
       await tx.dealItem.create({

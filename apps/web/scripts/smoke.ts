@@ -74,6 +74,9 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/customers/hours": "/customers/hours?month=2026-01&by=person&unit=day",
     "/customers/hours/[userId]": `/customers/hours/${data.staff}`,
     "/customers/hours/deals/[dealId]": `/customers/hours/deals/${data.deal}`,
+    "/customers/orders/[id]": `/customers/orders/${data.dealOrder}`,
+    "/customers/orders/[id]/edit": `/customers/orders/${data.dealOrder}/edit`,
+    "/customers/deals/[id]/orders/new": `/customers/deals/${data.deal}/orders/new`,
     "/customers/deals/[id]": `/customers/deals/${data.deal}`,
     "/customers/[id]": `/customers/${data.prospect}?task=${data.task}`,
     "/attendance/[employeeId]": `/attendance/${employee}`,
@@ -118,6 +121,9 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/me/expenses/[id]": `/me/expenses/${expense}`,
     "/me/issue-requests/[id]": `/me/issue-requests/${issueRequest}`,
     "/me/payment-requests/[id]": `/me/payment-requests/${request}`,
+    "/me/requests/[id]": "/me/requests/" + data.workflow,
+    "/me/requests/new": "/me/requests/new?form=" + data.form,
+    "/settings/request-forms/[id]": "/settings/request-forms/" + data.form,
     "/me/preapprovals/[id]": `/me/preapprovals/${preapproval}`,
     "/me/payslips/[id]": `/me/payslips/${delivery}`,
     "/own/[...path]": "/own/visits",
@@ -144,8 +150,11 @@ function viewerMayRead(pattern: string) {
 }
 
 function shouldRefuse(role: Role, pattern: string) {
+  if (pattern.startsWith("/settings/request-forms")) return role !== "owner";
   if (pattern.startsWith("/customers/hours")) return role === "viewer" || role === "employee";
   if (
+    pattern.startsWith("/customers/orders") ||
+    pattern.endsWith("/orders/new") ||
     pattern === "/customers/profit" ||
     pattern === "/customers/profit/unassigned" ||
     pattern === "/customers/deals/[id]"
@@ -339,6 +348,11 @@ async function verifyRole(
           "/customers/profit/export",
           deal + "/export",
           "/customers/hours/export?month=2026-01&unit=month",
+          "/me/requests/export?form=" +
+            routes
+              .find(([pattern]) => pattern === "/settings/request-forms/[id]")?.[1]
+              .split("/")
+              .at(-1),
         ]) {
           const response = await fetch(new URL(url, origin));
           if (!response.ok || !response.headers.get("content-type")?.startsWith("text/csv"))
@@ -355,6 +369,7 @@ async function verifyRole(
   }
   if (!featuresOff) {
     for (const { href, row } of entrances) {
+      if (row === featureEntrances.workflow && href === row.personal) continue;
       if (row.menus?.includes(href) || row === featureEntrances.books) continue;
       // 代理申請は管理者、本人の申請・勤怠・休暇は従業員で確認する。
       const expectedRole =
