@@ -667,14 +667,18 @@ export function ProfitDetail(props: Props) {
           <Section title="人件費" total={deal.labour.cost} actions={null}>
             <Line
               title={
-                <Link
-                  className="inline-flex items-center min-h-11 text-primary-ink"
-                  href={"/customers/hours/deals/" + deal.id}
-                >
-                  {formatHours(deal.labour.minutes)}
-                </Link>
+                <>
+                  <Link
+                    className="inline-flex items-center min-h-11 text-primary-ink"
+                    href={"/customers/hours/deals/" + deal.id}
+                  >
+                    {formatHours(deal.labour.minutes)}
+                  </Link>
+                  {deal.labour.missing && <p>時間単価がありません</p>}
+                  <p className="text-sm text-muted">損益計算書の人件費とは合いません</p>
+                </>
               }
-              value={deal.labour.missing ? "時間単価がありません" : yen(deal.labour.cost)}
+              value={deal.labour.missing && deal.labour.cost === 0n ? "—" : yen(deal.labour.cost)}
             />
           </Section>
         )}

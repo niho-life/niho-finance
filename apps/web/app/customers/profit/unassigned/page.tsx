@@ -5,7 +5,6 @@ import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../../data";
 import { customerUrl, type Query } from "../../view";
-import { CustomerHeader } from "../../header";
 import { UnassignedList } from "./list";
 
 export const metadata = { title: "案件なしの記録" };
@@ -53,15 +52,12 @@ export default async function UnassignedPage({ searchParams }: Query) {
         })
       : "";
   return (
-    <>
-      <CustomerHeader current="deals" context={context} actions={<></>} />
-      <UnassignedList
-        key={JSON.stringify(query)}
-        rows={result.rows}
-        deal={deal}
-        filter={filter}
-        next={next}
-      />
-    </>
+    <UnassignedList
+      key={JSON.stringify(query)}
+      rows={result.rows}
+      deal={deal}
+      filter={filter}
+      next={next}
+    />
   );
 }
