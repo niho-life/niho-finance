@@ -279,12 +279,12 @@ it("保留は直接保存し、失注は理由と日付を受け取ってから�
   expect(form.get("lossReason")).toBe("price");
 });
 
-it("粗利タブと収支へのリンクを一緒に出し分ける", () => {
-  for (const profit of [null, { tab: "/customers/profit", prefix: "/customers/deals/" }]) {
+it("案件タブを保ち、収支へのリンクを出し分ける", () => {
+  for (const profit of [null, { prefix: "/customers/deals/" }]) {
     const ctx: Context = {
       ...context,
       profit,
-      tabs: profit ? [{ key: "profit", label: "粗利", href: profit.tab }] : [],
+      tabs: [],
     };
     act(() =>
       root.render(
@@ -294,9 +294,8 @@ it("粗利タブと収支へのリンクを一緒に出し分ける", () => {
         </>,
       ),
     );
-    expect(host.querySelector('a[href="/customers/profit"]')?.textContent).toBe(
-      profit ? "粗利" : undefined,
-    );
+    expect(host.querySelector('a[href="/customers/profit"]')).toBeNull();
+    expect(host.querySelector('a[aria-current="page"]')?.textContent).toBe("案件");
     expect(host.querySelector('a[href="/customers/deals/a"]')?.textContent).toBe(
       profit ? "収支" : undefined,
     );

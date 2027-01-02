@@ -6,6 +6,7 @@ import {
   searchDealTargets,
   saveDealItem,
   saveDealPlan,
+  saveDealEdit,
   deleteDealRecord,
   attachDealTargets,
   detachDealTarget,
@@ -44,6 +45,11 @@ export async function itemAction(form: FormData) {
   const denied = await authorizeAction("dealProfit");
   if (denied) return denied;
   return write(form, saveDealItem);
+}
+export async function editAction(form: FormData) {
+  const denied = await authorizeAction("dealProfit");
+  if (denied) return denied;
+  return write(form, saveDealEdit);
 }
 export async function planAction(form: FormData) {
   const denied = await authorizeAction("dealProfit");

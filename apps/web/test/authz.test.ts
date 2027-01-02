@@ -46,7 +46,13 @@ describe("顧客・案件", () => {
     expect(proxyDecision(page("/me/hours"), current).kind === "next").toBe(
       role !== "viewer" && !payrollOnly,
     );
-    for (const path of ["/customers/profit", "/customers/deals/d", "/customers/deals/d/edit"]) {
+    for (const path of [
+      "/customers/profit",
+      "/customers/profit/unassigned",
+      "/customers/profit/export",
+      "/customers/deals/d",
+      "/customers/deals/d/edit",
+    ]) {
       expect(proxyDecision(page(path), current)).toEqual(
         allowed && role !== "employee"
           ? { kind: "next" }

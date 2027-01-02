@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { features as registry } from "@/features";
 import { routeOwner } from "@/lib/feature-route";
 import { redirect } from "next/navigation";
@@ -14,7 +15,7 @@ import {
   DEAL_STAGE_KIND_LABELS,
 } from "@niho-finance/db";
 
-export async function customerData() {
+export const customerData = cache(async function customerData() {
   const enabled = await loadCompanyFeatures();
   if (!enabled.customers) redirect("/");
   const [prisma, user] = await Promise.all([db(), selfServiceIdentity()]);
@@ -26,9 +27,7 @@ export async function customerData() {
       tabs: registry.flatMap(({ customerTab: t }) =>
         t?.visible(enabled[t.feature], user) ? [{ key: t.key, label: t.label, href: t.href }] : [],
       ),
-      profit: profit?.visible(enabled.dealProfit, user)
-        ? { tab: profit.tab, prefix: profit.prefix }
-        : null,
+      profit: profit?.visible(enabled.dealProfit, user) ? { prefix: profit.prefix } : null,
       userId: user.id,
       owner: user.role === "owner",
       today: todayInJapan(),
@@ -39,7 +38,7 @@ export async function customerData() {
       states: DEAL_STAGE_KIND_LABELS,
     },
   };
-}
+});
 export type Context = Awaited<ReturnType<typeof customerData>>["context"];
 export type Stage = Awaited<ReturnType<typeof listDealStages>>[number];
 export type Handler = { id: string; name: string | null; email: string };

@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Feature } from "@/features/types";
-import { Button } from "@/components/ui/button";
 import { FormField, Select } from "@/components/ui/form";
 import { CustomerSheet } from "../fields";
 import { linkPartnerAction } from "./actions";
@@ -18,27 +17,16 @@ type Props = { dealId: string; customer: string; options: DocumentOptions };
 function normalized(name: string) {
   return name.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
 }
-export function CreateDocument({ dealId, customer, options }: Props) {
-  const [open, setOpen] = useState(false);
-  if (!options.invoicing && !options.payables) return null;
-  return (
-    <>
-      <Button onClick={() => setOpen(true)}>書類を作る</Button>
-      {open && (
-        <DocumentSheet
-          dealId={dealId}
-          customer={customer}
-          options={options}
-          close={() => setOpen(false)}
-        />
-      )}
-    </>
-  );
-}
-export function DocumentSheet({ dealId, customer, options, close }: Props & { close: () => void }) {
+export const documents = { quote: "見積書", invoice: "請求書", purchase_order: "発注書" } as const;
+export function DocumentSheet({
+  dealId,
+  customer,
+  options,
+  close,
+  type,
+}: Props & { close: () => void; type: keyof typeof documents }) {
   const router = useRouter();
   const { PartnerPicker } = options;
-  const [type, setType] = useState(options.invoicing ? "invoice" : "purchase_order");
   const [partners, setPartners] = useState(options.partners);
   const [partnerId, setPartnerId] = useState(
     options.partnerId ??
@@ -48,7 +36,7 @@ export function DocumentSheet({ dealId, customer, options, close }: Props & { cl
   const purchase = type === "purchase_order";
   return (
     <CustomerSheet
-      title="書類を作る"
+      title={documents[type] + "を作る"}
       label="作成へ進む"
       close={close}
       save={async (form) => {
@@ -64,17 +52,6 @@ export function DocumentSheet({ dealId, customer, options, close }: Props & { cl
       }}
     >
       <input type="hidden" name="dealId" value={dealId} />
-      <FormField label="書類" htmlFor="documentType">
-        <Select id="documentType" value={type} onChange={(e) => setType(e.currentTarget.value)}>
-          {options.invoicing && (
-            <>
-              <option value="invoice">請求書</option>
-              <option value="quote">見積書</option>
-            </>
-          )}
-          {options.payables && <option value="purchase_order">発注書</option>}
-        </Select>
-      </FormField>
       {purchase ? (
         <p>発注先は次の画面で選びます</p>
       ) : (

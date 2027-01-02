@@ -36,6 +36,7 @@ const customerSelect = {
   select: {
     id: true,
     name: true,
+    erasedAt: true,
     partner: {
       select: { id: true, isActive: true, mergedInto: { select: { id: true, isActive: true } } },
     },
@@ -563,7 +564,15 @@ function targetView(target: ProfitTarget, detailId: string | undefined, exempt: 
     remaining: 0n,
   };
 }
-type Filter = { status?: string; assigneeId?: string; q?: string; from?: string; to?: string };
+type Filter = {
+  show?: string;
+  userId?: string;
+  status?: string;
+  assigneeId?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+};
 export function calculateProfit(
   data: Awaited<ReturnType<typeof readProfitSources>>,
   filter: Filter = {},
@@ -629,7 +638,7 @@ export function calculateProfit(
     const labourCost = sum(months.map((m) => m.cost ?? 0n));
     const numbers = profitNumbers({
       labour: labourCost,
-      plannedLabour: hours?.plannedCost ?? 0n,
+      plannedLabour: hours && hours.plannedMinutes !== null ? hours.plannedCost : null,
       ...total,
       orders: d.dealOrders,
       won,
@@ -641,8 +650,14 @@ export function calculateProfit(
     return {
       id: d.id,
       title: d.title,
-      customer: { id: d.customer.id, name: d.customer.name },
+      customer: { id: d.customer.id, name: d.customer.name, erased: !!d.customer.erasedAt },
       stage: d.stage.name,
+      stageId: d.stageId,
+      stageKind: d.stage.kind,
+      revision: d.revision,
+      amount: d.amount,
+      expectedOn: d.expectedOn ? fromDbDate(d.expectedOn) : null,
+      memo: d.memo,
       assigneeId: d.assigneeId,
       assignee: d.assignee ? userDisplayName(d.assignee) : "—",
       ordered,
@@ -672,22 +687,42 @@ export function calculateProfit(
     };
   });
   const query = normalizeCustomerText(filter.q ?? "");
-  const dealsInView = results
-    .filter(
-      (d) =>
-        (!detailId || d.id === detailId) &&
-        (!filter.assigneeId || d.assigneeId === filter.assigneeId) &&
-        (!query || normalizeCustomerText(d.title + d.customer.name).includes(query)) &&
-        (detailId ||
-          filter.status === "all" ||
-          (filter.status === "completed" ? d.completed : d.ordered && !d.completed)),
-    )
-    .sort(
-      (a, b) => (a.due ?? "~").localeCompare(b.due ?? "~") || a.title.localeCompare(b.title, "ja"),
-    );
+  const filtered = results.filter(
+    (d) =>
+      (!detailId || d.id === detailId) &&
+      (filter.show === "mine" || !filter.assigneeId || d.assigneeId === filter.assigneeId) &&
+      (!query || normalizeCustomerText(d.title + d.customer.name).includes(query)),
+  );
+  const groups = {
+    active: filtered.filter((d) => d.ordered && !d.completed),
+    before: filtered.filter(
+      (d) => !d.ordered && (d.stageKind === "open" || d.stageKind === "hold"),
+    ),
+    completed: filtered.filter((d) => d.completed),
+    mine: filtered.filter(
+      (d) => d.assigneeId === filter.userId && !d.completed && d.stageKind !== "lost",
+    ),
+    all: filtered,
+  };
+  const show = filter.show ?? filter.status;
+  const dealsInView = (
+    detailId
+      ? filtered
+      : show === "before" || show === "mine" || show === "completed" || show === "all"
+        ? groups[show]
+        : groups.active
+  ).sort(
+    (a, b) => (a.due ?? "~").localeCompare(b.due ?? "~") || a.title.localeCompare(b.title, "ja"),
+  );
   return {
     deals: dealsInView,
-
+    counts: {
+      active: groups.active.length,
+      before: groups.before.length,
+      completed: groups.completed.length,
+      mine: groups.mine.length,
+      all: groups.all.length,
+    },
     rows: rows.sort((a, b) => b.date.localeCompare(a.date)),
     quotes,
     exempt,
@@ -732,8 +767,18 @@ export function getDealProfit(db: Db, id: string) {
     if (!deal) return null;
     const labour = await features.find((f) => f.dealLabour)?.dealLabour?.(tx);
     const result = calculateProfit(data, {}, id, labour);
+    const nextTask = await tx.customerTask.findFirst({
+      where: {
+        customerId: deal.customerId,
+        deletedAt: null,
+        doneAt: null,
+        OR: [{ dealId: id }, { dealId: null }],
+      },
+      orderBy: [{ dueOn: "asc" }, { id: "asc" }],
+      select: { dueOn: true, content: true },
+    });
     const others = data.deals
-      .filter((d) => d.id !== id)
+      .filter((d) => d.id !== id && !d.customer.erasedAt)
       .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
     return {
       ...result,
@@ -765,6 +810,7 @@ export function getDealProfit(db: Db, id: string) {
       others,
       partnerId: customerPartnerId(deal.customer),
       deal: result.deals[0]!,
+      nextTask: nextTask && { ...nextTask, dueOn: fromDbDate(nextTask.dueOn) },
       orders: deal.dealOrders.map((o) => ({
         ...o,
         quote: o.quoteId ? data.byInvoice.get(o.quoteId)?.number : null,

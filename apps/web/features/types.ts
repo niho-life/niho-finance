@@ -61,8 +61,8 @@ export interface Feature {
   hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
   notificationPaths?: readonly string[];
   customerTab?: {
-    key: "profit" | "hours";
-    feature: "dealProfit" | "hours";
+    key: "hours";
+    feature: "hours";
     label: string;
     href: string;
     visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
@@ -73,7 +73,7 @@ export interface Feature {
     DealPanel: (props: DealTarget) => Promise<ReactNode>;
     visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
     prefix: string;
-    tab: string;
+    DealList: (props: { query: Record<string, string | undefined> }) => Promise<ReactNode>;
   };
   routes?: readonly string[];
   actionCategories?: readonly ActionFilter[];

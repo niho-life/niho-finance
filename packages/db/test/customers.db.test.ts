@@ -1077,6 +1077,7 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       );
       await eraseCustomer(tx, preview, owner);
       expect(await totals()).toEqual(before);
+      expect((await getDealProfit(tx, deal.id))!.deal.customer.erased).toBe(true);
       expect(await getCustomer(tx, a.id)).toMatchObject({
         name: "消去済みの顧客",
         tasks: [],

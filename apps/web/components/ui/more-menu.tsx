@@ -1,9 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { buttonClass, type ButtonVariant } from "./button";
 import { useModalDialog } from "./modal-dialog";
 
 export function MoreMenu({ children }: { children: ReactNode }) {
+  return <ActionMenu label="その他">{children}</ActionMenu>;
+}
+
+export function ActionMenu({
+  label,
+  children,
+  variant,
+  closeOnSelect = false,
+}: {
+  label: string;
+  /** Match the buttons beside it; the plain menu keeps its smaller form. */
+  variant?: ButtonVariant;
+  children: ReactNode;
+  closeOnSelect?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState({ left: 0, top: 0 });
   const dialog = useRef<HTMLDialogElement>(null);
@@ -45,13 +61,17 @@ export function MoreMenu({ children }: { children: ReactNode }) {
             });
           setOpen(true);
         }}
-        className="cursor-pointer max-md:min-h-11 rounded-lg border border-border px-3 py-1.5 text-sm font-bold"
+        className={
+          variant
+            ? buttonClass({ variant, className: "max-md:min-h-11" })
+            : "cursor-pointer max-md:min-h-11 rounded-lg border border-border px-3 py-1.5 text-sm font-bold"
+        }
       >
-        その他
+        {label}
       </button>
       <dialog
         ref={dialog}
-        aria-label="その他"
+        aria-label={label}
         onCancel={(event) => {
           event.preventDefault();
           setOpen(false);
@@ -61,8 +81,14 @@ export function MoreMenu({ children }: { children: ReactNode }) {
           opener.current?.focus();
         }}
         onClick={(event) => {
-          if (event.target !== event.currentTarget && (event.target as HTMLElement).closest("a"))
+          if (
+            event.target !== event.currentTarget &&
+            (event.target as HTMLElement).closest(closeOnSelect ? "button,a" : "a")
+          ) {
+            dialog.current?.close();
+            opener.current?.focus();
             setOpen(false);
+          }
         }}
         style={
           {
@@ -73,7 +99,7 @@ export function MoreMenu({ children }: { children: ReactNode }) {
         className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[85dvh] w-full max-w-full overflow-y-auto rounded-t-card border border-border bg-surface p-4 text-text shadow-float backdrop:bg-black/30 md:bottom-auto md:left-[var(--menu-left)] md:top-[var(--menu-top)] md:w-72 md:rounded-card md:backdrop:bg-transparent"
       >
         <div className="mb-3 flex items-center justify-between">
-          <span className="font-bold">その他</span>
+          <span className="font-bold">{label}</span>
           <button
             type="button"
             onClick={() => setOpen(false)}
@@ -82,7 +108,7 @@ export function MoreMenu({ children }: { children: ReactNode }) {
             閉じる
           </button>
         </div>
-        <div className="grid gap-2">{children}</div>
+        <div className="grid gap-2 max-md:[&_button]:min-h-11">{children}</div>
       </dialog>
     </>
   );

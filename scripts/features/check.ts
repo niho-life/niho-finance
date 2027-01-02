@@ -26,11 +26,11 @@ const declared = registries.flatMap((file) =>
 );
 const limits: Record<string, number> = {
   // 実測に 2% を加えて切り上げる。
-  customers: 51806,
-  attendance: 39986,
-  expenses: 106833,
-  invoicing: 108542,
-  payroll: 121801,
+  customers: 52526,
+  attendance: 39990,
+  expenses: 106837,
+  invoicing: 108572,
+  payroll: 121805,
 };
 const roots = registries.map((file) => resolve(root, file));
 const shared = new Set(

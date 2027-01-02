@@ -17,7 +17,8 @@ export async function GET(request: Request) {
   const features = await getCompanyFeatures(db);
   if (!features.dealProfit) return new Response(null, { status: 404 });
   const filter = profitFilter(Object.fromEntries(new URL(request.url).searchParams));
-  const result = await listDealProfit(db, filter);
+  const user = await selfServiceIdentity();
+  const result = await listDealProfit(db, { ...filter, userId: user.id });
   const hours = features.hours;
   const period = !!(filter.from || filter.to);
   const header = [
@@ -67,7 +68,7 @@ export async function GET(request: Request) {
   await recordExport(
     db,
     { kind: "deal-profit", format: "csv", encoding: "utf8" },
-    { actor: (await selfServiceIdentity()).email },
+    { actor: user.email },
   );
   return textResponse(csv, "deal-profit.csv", CSV_CONTENT_TYPES.utf8);
 }
