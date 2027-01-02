@@ -348,7 +348,13 @@ test("compose limits each service to its declared networks, environment, mounts 
       "/var/run/postgresql:size=1m,mode=1777",
       "",
     ],
-    "own-build": ["none", "", "./apps/web/own:/source/own:ro ./own-dist:/own-dist", unusedData, ""],
+    "own-build": [
+      "none",
+      "",
+      "./apps/web/own:/source/own:ro ./own-dist:/own-dist",
+      "/tmp:size=64m,mode=1777 " + unusedData,
+      "",
+    ],
     migrate: [
       "db",
       postgres +
