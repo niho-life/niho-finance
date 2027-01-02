@@ -23,6 +23,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The commit under test and the one it is built on (the API compatibility check).
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -49,9 +52,7 @@ jobs:
           unset OWN_DIR
           npm run own:link
       - name: Check public API compatibility
-        run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-          node --import tsx packages/api/scripts/check-compatible.ts
+        run: node --import tsx packages/api/scripts/check-compatible.ts HEAD^1
       - run: npm run features:check
       - name: Parts run, pass their tests and rebuild outside the repository
         run: npm run parts:build && npm run parts:verify

@@ -116,11 +116,12 @@ export function incompatible(before: Document, after: Document) {
 
 if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   const file = "docs/api/openapi.json";
+  const base = process.argv[2] ?? "origin/main";
   const cwd = new URL("../../../", import.meta.url);
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" });
-  if (git("ls-tree", "--name-only", "origin/main", "--", file).trim()) {
+  if (git("ls-tree", "--name-only", base, "--", file).trim()) {
     const changes = incompatible(
-      JSON.parse(git("show", "origin/main:" + file)) as Document,
+      JSON.parse(git("show", base + ":" + file)) as Document,
       JSON.parse(readFileSync(new URL(file, cwd), "utf8")) as Document,
     );
     if (changes.length) {
