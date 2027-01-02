@@ -11,7 +11,10 @@ export const customerBilling: NonNullable<Feature["customerBilling"]> = async (
   const data = await getCustomerBilling(db, customerId);
   if (!data) return null;
   return {
-    data,
+    data: {
+      ...data,
+      unbilled: data.unbilled.map((deal) => ({ ...deal, href: "/customers/deals/" + deal.id })),
+    },
     PartnerPicker,
     Section: view.Section,
     Controls: BillingControls,

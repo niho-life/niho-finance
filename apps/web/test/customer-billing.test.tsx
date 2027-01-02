@@ -5,10 +5,10 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import type * as DbModule from "@niho-finance/db";
-import type { CustomerBilling } from "@niho-finance/db";
+import type { CustomerBillingView } from "@/features/types";
 import { BillingHeadline, BillingSection } from "@/app/(app)/sales/customer-billing";
 import { BillingControls } from "@/app/customers/profit/billing-controls";
-import { documentHref } from "@/app/customers/profit/create-document";
+import { openDocument } from "@/app/customers/profit/create-document";
 import CustomerPage from "@/app/customers/[id]/page";
 
 const mocks = vi.hoisted(() => ({
@@ -64,7 +64,7 @@ vi.mock("@niho-finance/db", async (original) => ({
   }),
   listCustomerHistory: () => ({ rows: [] }),
 }));
-const data: CustomerBilling = {
+const data: CustomerBillingView = {
   customer: { id: "c", name: "架空の顧客", revision: 1 },
   today: "2027-01-02",
   partnerId: "p",
@@ -72,10 +72,11 @@ const data: CustomerBilling = {
   deals: [],
   recurring: [],
   unbilled: [],
+  more: false,
   rows: [],
   totals: { unpaid: 0n, overdue: 0n, billed: 0n, paid: 0n, unbilled: null },
 };
-const row: CustomerBilling["rows"][number] = {
+const row: CustomerBillingView["rows"][number] = {
   type: "invoice",
   id: "a",
   number: "架空の番号",
@@ -93,7 +94,7 @@ const row: CustomerBilling["rows"][number] = {
   deals: ["試作"],
   showRecipient: false,
 };
-const render = (value: CustomerBilling) =>
+const render = (value: CustomerBillingView) =>
   renderToStaticMarkup(
     <>
       <BillingHeadline totals={value.totals} />
@@ -109,7 +110,7 @@ it("未入金と期日超過を見出しに出し、行から請求書を開く"
   const html = render({
     ...data,
     rows: [row],
-    unbilled: [{ id: "d", title: "試作", amount: 2200n }],
+    unbilled: [{ id: "d", title: "試作", amount: 2200n, href: "/customers/deals/d" }],
     totals: { ...data.totals, unpaid: 550n, overdue: 550n, billed: 1100n, paid: 550n },
   });
   expect(html).toContain('href="#customer-billing"');
@@ -119,8 +120,8 @@ it("未入金と期日超過を見出しに出し、行から請求書を開く"
   expect(html).toContain('href="/customers/deals/d"');
   expect(html).toContain("2,200 円");
 });
-it("入金済みは直近の3件だけ、空なら額を出さない", () => {
-  const rows = [1, 2, 3, 4].map((n) => ({
+it("入金済みの行には入金日を出し、空なら額を出さない", () => {
+  const rows = [1, 2, 3].map((n) => ({
     ...row,
     id: String(n),
     status: "paid" as const,
@@ -128,7 +129,12 @@ it("入金済みは直近の3件だけ、空なら額を出さない", () => {
     balance: 0n,
     paidOn: "2026-12-01" as const,
   }));
-  const html = render({ ...data, rows, totals: { ...data.totals, paid: 4400n, billed: 4400n } });
+  const html = render({
+    ...data,
+    rows,
+    more: true,
+    totals: { ...data.totals, paid: 4400n, billed: 4400n },
+  });
   expect(html).not.toContain('href="#customer-billing"');
   expect(html).toContain("入金日 2026/12/01");
   expect(html.match(/href="\/invoices\//gu)).toHaveLength(3);
@@ -157,8 +163,13 @@ it("従業員、請求が切、受注・粗利が切では読み取らない", a
   expect(mocks.read).not.toHaveBeenCalled();
 });
 it("請求先が決まっていれば案件なしで入力へ進む。案件を選ぶ場合は案件を引き継ぐ", () => {
-  expect(documentHref("quote", "a", "c")).toBe("/invoices/new?type=quote&deal=a");
-  expect(documentHref("recurring", "a", "c")).toBe("/invoices/recurring/new?deal=a");
+  const push = vi.fn();
+  for (const type of ["quote", "recurring"] as const)
+    openDocument({ push }, type, { dealId: "a", customerId: "c" });
+  expect(push.mock.calls).toEqual([
+    ["/invoices/new?type=quote&deal=a"],
+    ["/invoices/recurring/new?deal=a"],
+  ]);
   const div = document.createElement("div");
   document.body.appendChild(div);
   const root = createRoot(div);

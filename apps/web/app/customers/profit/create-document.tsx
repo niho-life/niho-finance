@@ -26,20 +26,19 @@ export const documents = {
   purchase_order: "発注書",
 } as const;
 type DocumentType = keyof typeof documents | "recurring";
-export function documentHref(
+export function openDocument(
+  router: { push: (href: string) => void },
   type: DocumentType,
-  dealId: string,
-  customerId?: string,
-  orderId?: string,
+  from: { dealId: string; customerId?: string; orderId?: string },
 ) {
+  const { dealId, customerId, orderId } = from;
   const query = new URLSearchParams();
   if (type !== "recurring") query.set("type", type);
   if (orderId) query.set("order", orderId);
   else if (dealId) query.set("deal", dealId);
   else if (customerId) query.set("customer", customerId);
-  return (
-    (type === "recurring" ? "/invoices/recurring/new" : "/invoices/new") + "?" + query.toString()
-  );
+  if (type === "recurring") router.push("/invoices/recurring/new?" + query.toString());
+  else router.push("/invoices/new?" + query.toString());
 }
 export function DocumentSheet({
   dealId,
@@ -81,7 +80,7 @@ export function DocumentSheet({
       onSuccess={() => {
         if (type === "partner") return;
         close();
-        router.push(documentHref(type, selected, customerRow?.id, orderId));
+        openDocument(router, type, { dealId: selected, customerId: customerRow?.id, orderId });
         return false;
       }}
     >

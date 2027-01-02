@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import type { BillingControlsProps } from "@/features/types";
 import { Button } from "@/components/ui/button";
 import { ActionMenu } from "@/components/ui/more-menu";
-import { DocumentSheet, documentHref } from "./create-document";
+import { DocumentSheet, openDocument } from "./create-document";
 type Kind = "quote" | "invoice" | "recurring" | "partner";
 export function BillingControls({ data, selected, PartnerPicker }: BillingControlsProps) {
   const router = useRouter();
@@ -12,7 +12,8 @@ export function BillingControls({ data, selected, PartnerPicker }: BillingContro
   const { customer, partnerId, partners, deals } = data;
   const partner = partners.find((p) => p.id === partnerId);
   function create(type: Exclude<Kind, "partner">) {
-    if (!deals.length && partnerId) router.push(documentHref(type, "", customer.id));
+    if (!deals.length && partnerId)
+      openDocument(router, type, { dealId: "", customerId: customer.id });
     else setKind(type);
   }
   return (

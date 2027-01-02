@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { CustomerBilling } from "@niho-finance/db";
-import type { Feature, BillingControlsProps } from "@/features/types";
+import type { Feature, BillingControlsProps, CustomerBillingView } from "@/features/types";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
 import { salesHref } from "@/lib/sales-query";
 import { statusLabel } from "@/lib/sales-status";
@@ -76,28 +76,7 @@ export function BillingStatus({
     </span>
   );
 }
-function priority(row: Row) {
-  if (row.queue === "overdue") return 0;
-  if (row.queue === "receivable") return 1;
-  return row.queue === "paid" ? 3 : 2;
-}
-function visibleRows(rows: Row[]) {
-  const sorted = [...rows].sort((a, b) => {
-    const group = priority(a) - priority(b);
-    if (group) return group;
-    if (priority(a) < 2)
-      return (
-        (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") ||
-        b.issueDate.localeCompare(a.issueDate)
-      );
-    return (
-      (b.paidOn ?? b.issueDate).localeCompare(a.paidOn ?? a.issueDate) || b.id.localeCompare(a.id)
-    );
-  });
-  const firstPaid = sorted.findIndex((r) => r.queue === "paid");
-  const limit = firstPaid < 0 ? sorted.length : firstPaid + 3;
-  return { rows: sorted.slice(0, limit), more: sorted.length > limit };
-}
+const unpaid = (row: Row) => row.queue === "overdue" || row.queue === "receivable";
 function rowHref(row: Row) {
   if (row.type === "manual") return "/receivables/manual/" + row.id;
   return "/invoices/" + row.id + (row.status === "draft" && !row.approvalPending ? "/edit" : "");
@@ -133,14 +112,13 @@ export function BillingSection({
   PartnerPicker,
   Controls,
 }: {
-  data: CustomerBilling;
+  data: CustomerBillingView;
   selected: string;
   PartnerPicker: Feature["PartnerPicker"];
   Controls: React.ComponentType<BillingControlsProps>;
 }) {
-  const { partnerId, recurring, totals, today, unbilled } = data;
-  const { rows, more } = visibleRows(data.rows);
-  const recipient = partnerId ?? data.rows.find((r) => r.queue === "paid")?.partnerId;
+  const { partnerId, recurring, totals, today, unbilled, rows, more } = data;
+  const recipient = partnerId ?? rows.find((r) => r.queue === "paid")?.partnerId;
   const empty = !rows.length && !recurring.length && totals.unbilled === null;
   return (
     <section
@@ -152,19 +130,17 @@ export function BillingSection({
         <Controls data={data} selected={selected} PartnerPicker={PartnerPicker} />
       </div>
       {empty ? <p className="text-muted">請求はありません</p> : <BillingAmounts totals={totals} />}
-      {rows
-        .filter((row) => priority(row) < 2)
-        .map((row) => (
-          <Invoice key={row.id} row={row} today={today} />
-        ))}
+      {rows.filter(unpaid).map((row) => (
+        <Invoice key={row.id} row={row} today={today} />
+      ))}
       {unbilled.map((deal) => (
-        <Link key={deal.id} href={"/customers/deals/" + deal.id} className={rowClass}>
+        <Link key={deal.id} href={deal.href} className={rowClass}>
           <Heading title={deal.title} amount={deal.amount} />
           <span className="text-sm text-muted">未請求</span>
         </Link>
       ))}
       {rows
-        .filter((row) => priority(row) >= 2)
+        .filter((row) => !unpaid(row))
         .map((row) => (
           <Invoice key={row.id} row={row} today={today} />
         ))}

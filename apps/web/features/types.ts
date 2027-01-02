@@ -36,8 +36,13 @@ export type PartnerBookProps = {
   aliases: readonly { id: string; name: string }[];
 };
 
+/** 顧客の画面に出す分。入金済みは新しい 3 件だけを持つ。 */
+export type CustomerBillingView = Omit<CustomerBilling, "unbilled"> & {
+  more: boolean;
+  unbilled: { id: string; title: string; amount: bigint; href: string }[];
+};
 export type BillingControlsProps = {
-  data: CustomerBilling;
+  data: CustomerBillingView;
   selected: string;
   PartnerPicker: Feature["PartnerPicker"];
 };
@@ -45,12 +50,12 @@ export interface Feature {
   billingView?: {
     Headline: ComponentType<{ totals: CustomerBilling["totals"] }>;
     Section: ComponentType<{
-      data: CustomerBilling;
+      data: CustomerBillingView;
       selected: string;
       Controls: ComponentType<BillingControlsProps>;
       PartnerPicker: Feature["PartnerPicker"];
     }>;
-    Amounts: ComponentType<{ totals: CustomerBilling["totals"]; customerId?: string }>;
+    Amounts: ComponentType<{ totals: CustomerBilling["totals"] }>;
     Status: ComponentType<{
       row: CustomerBilling["rows"][number];
       today: CustomerBilling["today"];
@@ -64,7 +69,7 @@ export interface Feature {
     PartnerPicker: Feature["PartnerPicker"],
   ) => Promise<{
     headline: ReactNode;
-    data: CustomerBilling;
+    data: CustomerBillingView;
     Section: NonNullable<Feature["billingView"]>["Section"];
     Controls: ComponentType<BillingControlsProps>;
     PartnerPicker: Feature["PartnerPicker"];

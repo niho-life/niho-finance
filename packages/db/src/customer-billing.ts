@@ -12,7 +12,7 @@ import {
 } from "./deal-profit";
 import { visibleCustomer } from "./customers";
 import { allocate, entryAmounts, sum, unassigned } from "./deal-profit-math";
-import { billingShares, billingTotals, unbilled } from "./customer-billing-math";
+import { billingShares, billingTotals, listedRows, unbilled } from "./customer-billing-math";
 import { listOrders } from "./order-view";
 import { loadTaxRules } from "./tax-rules";
 import type { CustomerBilling } from "./features/types";
@@ -170,7 +170,8 @@ export async function getCustomerBilling(db: Db, customerId: string) {
   // 帳簿を読む前に断る。
   if (!(await billingEnabled(db))) return null;
   if (!(await db.customer.count({ where: { id: customerId, ...visibleCustomer } }))) return null;
-  return snapshot(db, (data, tx) => readBilling(data, tx, { customerId }));
+  const billing = await snapshot(db, (data, tx) => readBilling(data, tx, { customerId }));
+  return billing && { ...billing, ...listedRows(billing.rows) };
 }
 export function getDealProfitWithBilling(db: Db, dealId: string) {
   return snapshot(db, async (data, tx) => {

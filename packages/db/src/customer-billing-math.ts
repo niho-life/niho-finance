@@ -1,5 +1,6 @@
 // Requires features: deal-profit
 import { allocate, sum, type Share } from "./deal-profit-math";
+import type { BillingRow } from "./features/types";
 
 export function billingShares(
   total: bigint,
@@ -52,4 +53,28 @@ export function unbilled(input: {
       : 0n
     : (remaining * BigInt(standardRate)) / 100n;
   return gross + remaining + tax;
+}
+
+function rank({ queue }: BillingRow) {
+  if (queue === "overdue") return 0;
+  if (queue === "receivable") return 1;
+  return queue === "paid" ? 3 : 2;
+}
+/** 期日超過、入金待ち、下書き、入金済みの新しい 3 件の順。 */
+export function listedRows<T extends BillingRow>(all: T[]) {
+  const sorted = [...all].sort((a, b) => {
+    const order = rank(a) - rank(b);
+    if (order) return order;
+    if (rank(a) < 2)
+      return (
+        (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") ||
+        b.issueDate.localeCompare(a.issueDate)
+      );
+    return (
+      (b.paidOn ?? b.issueDate).localeCompare(a.paidOn ?? a.issueDate) || b.id.localeCompare(a.id)
+    );
+  });
+  const paid = sorted.findIndex((row) => row.queue === "paid");
+  const rows = paid < 0 ? sorted : sorted.slice(0, paid + 3);
+  return { rows, more: sorted.length > rows.length };
 }
