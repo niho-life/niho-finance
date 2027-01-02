@@ -204,6 +204,9 @@ export async function customerMailReturns(db: Db, target?: DocumentMailTarget) {
       number: (row.invoice ?? row.receipt)!.number,
       docType: row.invoice?.docType ?? ("receipt" as const),
       at: row.failedAt!,
+      ccOnly,
+      to: row.to.join(", "),
+      cc: row.cc.join(", "),
       title: ccOnly ? "CC のメールが届いていません" : "メールが届いていません",
       detail: row.failedTo.map((address, index) => `${address} · ${row.reasons[index]}`).join("、"),
     };

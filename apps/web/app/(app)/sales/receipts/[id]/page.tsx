@@ -144,7 +144,7 @@ export default async function SalesReceiptPage({
           {!blocked && !scheduleActive ? (
             <ButtonLink
               className="min-h-11"
-              variant="primary"
+              variant={notice.ccOnly ? "secondary" : "primary"}
               href={`/sales/send?${send}&retry=${notice.id}`}
             >
               宛先を直して送る

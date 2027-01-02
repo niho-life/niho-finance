@@ -122,6 +122,7 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
                       detail.receipt.recipientEmail ??
                       row?.invoice?.partner.email ??
                       (detail.sale?.partner?.isActive ? detail.sale.partner.email : null) ??
+                      retry?.to ??
                       "",
                     subject: `領収書 ${detail.receipt.number}`,
                     text: `${detail.recipient.name}${detail.recipient.honorific === "none" ? "" : " 様"}

@@ -478,9 +478,13 @@ export default async function InvoiceDetailPage({
 
   const convert = detail.actions.convertTo.includes("invoice");
   const receiptPrimary = Boolean(receiptModel?.canIssue);
+  // They never got the document: send it again, not a reminder.
+  const resend = returns.length ? buildInvoiceMailDraft(detail, preset) : null;
+  // The notice below the header holds the one green button until the document is delivered.
+  const undelivered = returns.some((notice) => !notice.ccOnly);
   const emailPrimary = Boolean(
     operations.mailAttempt ||
-    (operations.mail && (remind || !detail.sentAt) && detail.status !== "paid"),
+    (operations.mail && !undelivered && (remind || !detail.sentAt) && detail.status !== "paid"),
   );
   const payPrimary = Boolean(paymentModel && !emailPrimary && !receiptPrimary);
   const conversion = (type: (typeof detail.actions.convertTo)[number], primary = false) => (
@@ -517,7 +521,7 @@ export default async function InvoiceDetailPage({
   ) : emailPrimary ? (
     <InvoiceMailOperation model={operations} primary />
   ) : payPrimary && paymentModel ? (
-    <RecordPaymentButton model={paymentModel} />
+    <RecordPaymentButton model={paymentModel} primary={!undelivered} />
   ) : receiptPrimary && receiptModel ? (
     <IssueReceiptButton model={receiptModel} />
   ) : convert ? (
@@ -630,13 +634,17 @@ export default async function InvoiceDetailPage({
       />
       {returns.map((notice) => (
         <MailReturn key={notice.id} notice={notice} id={id}>
-          {operations.mail && !operations.mailAttempt ? (
+          {operations.mail && resend && !operations.mailAttempt ? (
             <MailButton
               model={{ ...operations, remind: false }}
-              // They never got the document: send it again, not a reminder.
-              mail={{ ...operations.mail, ...buildInvoiceMailDraft(detail, preset) }}
+              mail={{
+                ...operations.mail,
+                ...resend,
+                to: resend.to || notice.to,
+                cc: resend.cc || notice.cc,
+              }}
               sent
-              primary
+              primary={!notice.ccOnly}
               correctAddress
             />
           ) : null}
