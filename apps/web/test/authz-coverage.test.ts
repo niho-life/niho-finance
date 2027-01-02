@@ -374,7 +374,7 @@ describe("payroll pages and inline actions", () => {
           ? "hours"
           : name === "customers/stages/page.tsx"
             ? "owner"
-            : name === "customers/profit/page.tsx" || name === "customers/deals/[id]/page.tsx"
+            : name.startsWith("customers/profit/") || name === "customers/deals/[id]/page.tsx"
               ? "dealProfit"
               : "customers";
         expect(page?.body?.statements[0]?.getText(source)).toBe(
