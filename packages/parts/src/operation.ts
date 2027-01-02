@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ja } from "zod/v4/locales";
 import { isCalendarDate } from "@niho-finance/ledger";
 
 /** A law, rate table or form version a result was computed with. */
@@ -112,7 +113,7 @@ export function runOperation(part: Part, name: string, input: unknown): Operatio
       },
     };
   }
-  const parsed = operation.input.safeParse(input);
+  const parsed = operation.input.safeParse(input, { error: ja().localeError });
   if (!parsed.success) {
     return {
       error: {
