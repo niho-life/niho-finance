@@ -5,5 +5,7 @@ CREATE TABLE own_release (
   approved_rows jsonb,
   approved_by text,
   approved_at timestamptz,
-  payroll boolean NOT NULL
+  payroll boolean NOT NULL,
+  active boolean NOT NULL DEFAULT false
 );
+CREATE UNIQUE INDEX own_release_active_key ON own_release (active) WHERE active;

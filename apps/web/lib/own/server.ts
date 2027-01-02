@@ -38,8 +38,9 @@ type ValueOf<F> = F extends { type: "check" }
     ? O
     : string;
 export type Values<T extends Target> = { [F in Fields<T> as F["key"]]?: ValueOf<F> };
-export type Allow =
-  OperationName | "own:read" | "own:write" | `values:read:${Target}` | `values:write:${Target}`;
+type Permission<Name extends string, Mode extends string> =
+  Name | `own:${Mode}` | `values:${Mode}:${Target}`;
+export type Allow = Permission<OperationName, "read" | "write">;
 type Targets<A, M extends string> = {
   [T in DeclaredTarget]: `values:${M}:${T}` extends A ? T : never;
 }[DeclaredTarget];
@@ -65,8 +66,7 @@ export interface Finance<A extends Allow = Allow> {
   sql: Extract<A, "own:read" | "own:write"> extends never ? never : OwnSql;
 }
 
-type Read =
-  Extract<DeclaredOperation, { method: "GET" }>["name"] | "own:read" | `values:read:${Target}`;
+type Read = Permission<Extract<DeclaredOperation, { method: "GET" }>["name"], "read">;
 export interface OwnApi<Input = unknown, A extends Allow = Allow> {
   allow: readonly A[];
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";

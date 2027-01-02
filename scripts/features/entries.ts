@@ -75,7 +75,7 @@ foundation.push(
   resolve(app, "../instrumentation.ts"),
 );
 
-export const names = ["attendance", "expenses", "invoicing", "payroll", "customers"];
+export const names = ["attendance", "expenses", "invoicing", "payroll", "customers", "workflow"];
 export function selectedFeatures(requested: string[]) {
   if (!requested.length || requested.some((name) => !names.includes(name)))
     throw new Error("Choose: " + names.join(", "));

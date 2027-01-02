@@ -98,7 +98,8 @@ export function start(own: Declaration) {
     const api = own.api.find((a) => a.method + " " + a.path === request.name);
     const parsed = await api!.input.safeParseAsync(request.input);
     if (!parsed.success) throw new ApiError("invalid_request", "入力を確かめてください");
-    return api!.run(context as Finance, parsed.data, request.key ?? undefined);
+    // A build without operations has no name to call, so the two types do not overlap there.
+    return api!.run(context as unknown as Finance, parsed.data, request.key ?? undefined);
   }
   function fail(error: unknown) {
     if (error instanceof ApiError) {

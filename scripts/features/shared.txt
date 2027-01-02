@@ -44,6 +44,7 @@ apps/web/components/ui/money-input.tsx
 apps/web/components/ui/more-menu.tsx
 apps/web/components/ui/page-header.tsx
 apps/web/components/ui/pagination.tsx
+apps/web/components/ui/segmented.tsx
 apps/web/components/ui/sheet.tsx
 apps/web/components/ui/switch.tsx
 apps/web/components/ui/table.tsx
@@ -234,3 +235,4 @@ packages/reader/src/recorded.ts
 packages/reader/src/tax-estimate.ts
 packages/reader/src/validate.ts
 packages/reports/src/csv.ts
+packages/storage/src/mime.ts
