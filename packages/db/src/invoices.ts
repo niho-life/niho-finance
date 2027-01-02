@@ -96,6 +96,7 @@ import {
   loadBillingCapacity,
 } from "./invoice-billing";
 import { Prisma, type Account, type FiscalYear, type Invoice, type Partner } from "./prisma";
+import type { InvoiceItemValues } from "./schemas/invoicing";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import {
   assertApprovalIssuePeriod,
@@ -1352,6 +1353,7 @@ export interface InvoiceDetail {
   paymentMethods?: string[];
   cardPaymentUrl?: string | null;
   cardPaymentActive?: boolean;
+  invoicePage?: { created: boolean; stopped: boolean; lastOpenedAt: Date | null } | null;
   cardPaymentPaid?: boolean;
   cardPaymentProblem?: string | null;
   cardAmountProblem?: string | null;
@@ -1382,6 +1384,7 @@ export interface InvoiceDetail {
   /** The date of the last payment in force, once paid. */
   paidOn: CalendarDate | null;
   payments: InvoicePaymentRow[];
+  cardAdjustments?: { id: string; date: CalendarDate; amount: bigint; label: string }[];
   /** 変換元 */
   source: InvoiceRef | null;
   consolidationSources: InvoiceRef[];
@@ -1865,6 +1868,10 @@ export async function getInvoiceDetail(
       : row.paymentMethods,
     cardPaymentUrl: row.cardLink?.url ?? null,
     cardPaymentActive: row.cardLink?.active ?? false,
+    invoicePage:
+      row.docType === "invoice" && row.status !== "void" && process.env.NIHO_FINANCE_PAGE_URL
+        ? await (await import("./invoice-pages")).invoicePageState(db, id)
+        : null,
     cardPaymentPaid: !!row.cardLink?.paidAt,
     cardPaymentProblem,
     cardAmountProblem: amountProblem,
@@ -1888,6 +1895,34 @@ export async function getInvoiceDetail(
     ...overdueOf(row, options.today),
     paidOn: row.status === "paid" ? lastPaid : null,
     payments,
+    cardAdjustments: row.cardLink
+      ? (
+          await db.walletTransaction.findMany({
+            where: {
+              cancelledAt: null,
+              wallet: { stripeAccount: { id: row.cardLink.stripeAccountLinkId } },
+              category: {
+                in: ["refund", "payment_refund", "refund_failure", "dispute", "dispute_reversal"],
+              },
+              raw: { path: ["nihoFinanceInvoiceId"], equals: row.cardLink.metadataId },
+            },
+            select: { id: true, txnDate: true, amount: true, category: true },
+            orderBy: [{ txnDate: "asc" }, { id: "asc" }],
+          })
+        ).map((line) => ({
+          id: line.id,
+          date: fromDbDate(line.txnDate),
+          amount: line.amount,
+          label:
+            line.category === "dispute"
+              ? "チャージバック"
+              : line.category === "dispute_reversal"
+                ? "チャージバックの取消"
+                : line.category === "refund_failure"
+                  ? "返金の失敗"
+                  : "返金",
+        }))
+      : [],
     source: revisionSource ? null : row.sourceInvoice,
     consolidationSources: row.consolidationSources.map(({ source }) => source),
     billing,
@@ -1967,6 +2002,7 @@ export interface InvoiceFormOptions {
   }[];
   /** Distinct item names from recently issued documents, for suggestions only. */
   itemSuggestions?: string[];
+  items?: InvoiceItemValues[];
   /** 収益の科目 */
   revenueAccounts: {
     id: string;
@@ -2010,6 +2046,26 @@ export interface InvoiceFormOptions {
   };
 }
 
+export const issuedInvoiceItems = {
+  status: { in: ["issued", "sent", "paid"] },
+} satisfies Prisma.InvoiceWhereInput;
+
+export async function activeInvoiceItems(db: Db, includeStopped = false) {
+  return db.invoiceItem.findMany({
+    where: includeStopped ? {} : { isActive: true },
+    orderBy: { name: "asc" },
+    select: {
+      name: true,
+      code: true,
+      unitPrice: true,
+      pricesIncludeTax: true,
+      unit: true,
+      taxCategoryCode: true,
+      isActive: true,
+    },
+  });
+}
+
 export const defaultInvoiceTaxCategory = "sales_10";
 
 /**
@@ -2049,8 +2105,11 @@ export async function loadInvoiceFormOptions(
       isActive: true,
     },
   });
+  const catalog = await activeInvoiceItems(db, true);
+  const registered = new Set(catalog.map((item) => item.name.normalize("NFKC").trim()));
+  const items = catalog.filter((item) => item.isActive);
   const recentItems = await db.invoice.findMany({
-    where: { status: { in: ["issued", "sent", "paid"] } },
+    where: issuedInvoiceItems,
     orderBy: { issuedAt: "desc" },
     take: 60,
     select: { lines: true },
@@ -2060,7 +2119,7 @@ export async function loadInvoiceFormOptions(
       readLines(invoice.lines)
         .filter((line): line is StoredInvoiceAmountLine => line.kind === "amount")
         .map((line) => line.name.trim())
-        .filter(Boolean),
+        .filter((name) => name && !registered.has(name.normalize("NFKC").trim())),
     ),
   ).slice(0, 20);
   const revenueAccounts = await db.account.findMany({
@@ -2107,6 +2166,7 @@ export async function loadInvoiceFormOptions(
       ),
     })),
     itemSuggestions,
+    items,
     revenueAccounts,
     segments,
     taxCategories: categories
@@ -3031,7 +3091,7 @@ async function draftBody(
 export async function createInvoiceDraft(
   db: Db,
   input: InvoiceDraftInput,
-  options: ActorOptions & { copiedFrom?: string; api?: boolean },
+  options: ActorOptions & { api?: boolean; copiedFrom?: string },
 ): Promise<InvoiceRecord> {
   const data = invoiceDraftSchema.parse(input);
   if (data.docType === "payment_notice")

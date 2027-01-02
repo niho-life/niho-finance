@@ -1,6 +1,6 @@
 import type * as Db from "@niho-finance/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkMail, MAIL_SUBJECT_PREFIX, sendMail, type MailEnv } from "../lib/mail";
+import { checkMail, sendMail, type MailEnv } from "../lib/mail";
 
 const brand = vi.hoisted(() => vi.fn().mockResolvedValue({ name: "NIHO Office" }));
 vi.mock("@niho-finance/db", async (original) => ({
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe("sendMail", () => {
-  it("logs instead of sending with the log transport, with the subject prefix", async () => {
+  it("logs counts without recipients, subjects, text or filenames", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const result = await sendMail(
       {
@@ -46,39 +46,58 @@ describe("sendMail", () => {
     expect(line).toMatchObject({
       severity: "INFO",
       event: "mail.logged",
-      to: ["owner@example.com"],
-      subject: `${MAIL_SUBJECT_PREFIX}期限のお知らせ（2026-11-20）`,
-      attachments: [{ filename: "a.txt", bytes: 3 }],
+      recipients: 1,
+      attachments: 1,
     });
-    expect(line?.subject).toBe("[NIHO Office] 期限のお知らせ（2026-11-20）");
+    expect(JSON.stringify(line)).not.toMatch(/owner@example|期限のお知らせ|テスト|a.txt/);
     expect(createTransport).not.toHaveBeenCalled();
   });
 
   it("表示名を件名に使う", async () => {
     brand.mockResolvedValueOnce({ name: "架空の勤怠" });
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    await sendMail({ subject: "通知", text: "本文" }, BASE);
-    expect(loggedLines(log)[0]?.subject).toBe("[架空の勤怠] 通知");
+    const send = vi.fn().mockResolvedValue({ messageId: "<id@example.test>" });
+    createTransport.mockReturnValue({ sendMail: send, close: vi.fn() });
+    await sendMail({ subject: "通知", text: "本文" }, { ...BASE, NIHO_FINANCE_MAIL: "smtp" });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: "[架空の勤怠] 通知",
+        replyTo: undefined,
+        headers: undefined,
+      }),
+    );
   });
 
   it("sends the subject as it is with prefixSubject: false (mail to customers)", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const send = vi.fn().mockResolvedValue({ messageId: "<id@example.test>" });
+    createTransport.mockReturnValue({ sendMail: send, close: vi.fn() });
     await sendMail(
       {
         to: ["billing@example.com"],
         subject: "請求書（INV-2026-0001）のご送付",
         text: "t",
         prefixSubject: false,
+        replyTo: "replies@example.test",
+        headers: { "X-Delivery-Id": "123" },
       },
-      BASE,
+      { ...BASE, NIHO_FINANCE_MAIL: "smtp" },
     );
-    expect(loggedLines(log)[0]?.subject).toBe("請求書（INV-2026-0001）のご送付");
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subject: "請求書（INV-2026-0001）のご送付",
+        replyTo: "replies@example.test",
+        headers: { "X-Delivery-Id": "123" },
+      }),
+    );
   });
 
   it("uses the message's recipients over NIHO_FINANCE_MAIL_TO", async () => {
-    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    await sendMail({ to: ["accountant@example.com"], subject: "s", text: "t" }, BASE);
-    expect(loggedLines(log)[0]?.to).toEqual(["accountant@example.com"]);
+    const send = vi.fn().mockResolvedValue({ messageId: "<id@example.test>" });
+    createTransport.mockReturnValue({ sendMail: send, close: vi.fn() });
+    await sendMail(
+      { to: ["accountant@example.com"], subject: "s", text: "t" },
+      { ...BASE, NIHO_FINANCE_MAIL: "smtp" },
+    );
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: ["accountant@example.com"] }));
   });
 
   it("fails without recipients", async () => {

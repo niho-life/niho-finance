@@ -6,6 +6,16 @@ import type {
   RecurringMonth,
 } from "@niho-finance/ledger";
 
+export interface InvoiceItemValues {
+  name: string;
+  code: string | null;
+  unitPrice: string | null;
+  pricesIncludeTax: boolean | null;
+  unit: string | null;
+  taxCategoryCode: string;
+  isActive: boolean;
+}
+
 export interface InvoiceRef {
   id: string;
   docType: InvoiceDocType;

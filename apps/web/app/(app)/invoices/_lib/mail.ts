@@ -1,6 +1,7 @@
 import {
   CARD_LINK_ERROR,
   finishInvoiceMail,
+  ensureInvoicePageUrl,
   getInvoiceDetail,
   matchDocumentMailAttachments,
   invoiceMailSchema,
@@ -12,11 +13,12 @@ import {
   type InvoiceDetail,
   type InvoiceMailInput,
 } from "@niho-finance/db";
-import { CARD_URL_TOKEN } from "@niho-finance/ledger";
+import { CARD_URL_TOKEN, INVOICE_PAGE_URL_TOKEN } from "@niho-finance/ledger";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
-import { sendMail, type MailTransport } from "@/lib/mail";
+import type { MailTransport } from "@/lib/mail";
+import { sendCustomerMail } from "./customer-mail";
 import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
-import { prepareIssuedInvoice } from "./evidence";
+import { prepareIssuedInvoice, readFile } from "./evidence";
 import { invoicePdfBytes } from "./issued-pdf";
 
 export interface SentInvoiceMail {
@@ -27,7 +29,7 @@ export interface SentInvoiceMail {
 
 export type InvoiceMailOutcome =
   | { status: "sent" | "already_sent" | "processing" | "uncertain" | "unavailable" }
-  | { status: "retryable"; message: string }
+  | { status: "retryable"; message: string; pageFailure?: true }
   | { status: "logged" };
 
 export interface InvoiceMailReview {
@@ -59,7 +61,7 @@ export async function deliverReviewedInvoiceMail(
   }
   if (detail?.paymentMethods?.includes("card") && !detail.cardPaymentUrl)
     return { status: "retryable", message: CARD_LINK_ERROR };
-  const text = data.text.replaceAll(CARD_URL_TOKEN, detail?.cardPaymentUrl ?? CARD_URL_TOKEN);
+  let text = data.text.replaceAll(CARD_URL_TOKEN, detail?.cardPaymentUrl ?? CARD_URL_TOKEN);
   if (text.includes(CARD_URL_TOKEN) || data.subject.includes(CARD_URL_TOKEN))
     return { status: "retryable", message: "カード決済の URL を確認してください" };
   if (
@@ -70,6 +72,27 @@ export async function deliverReviewedInvoiceMail(
     return { status: "unavailable" };
   const files = await matchDocumentMailAttachments(db, { invoiceId: id }, reviewed.attachmentIds);
   if (!files) return { status: "unavailable" };
+  if (data.subject.includes(INVOICE_PAGE_URL_TOKEN))
+    return {
+      status: "retryable",
+      pageFailure: true,
+      message: `件名の「${INVOICE_PAGE_URL_TOKEN}」を消してください`,
+    };
+  if (text.includes(INVOICE_PAGE_URL_TOKEN)) {
+    const url =
+      detail.invoicePage && !detail.invoicePage.stopped
+        ? await ensureInvoicePageUrl(db, id, { ...options, readFile }).catch(() => null)
+        : null;
+    if (!url)
+      return {
+        status: "retryable",
+        pageFailure: true,
+        message: detail.invoicePage
+          ? `受取ページの URL を作り直すか、本文の「${INVOICE_PAGE_URL_TOKEN}」を消してください`
+          : `本文の「${INVOICE_PAGE_URL_TOKEN}」を消してください`,
+      };
+    text = text.replaceAll(INVOICE_PAGE_URL_TOKEN, url);
+  }
   const reserved = await reserveInvoiceMail(
     db,
     id,
@@ -113,15 +136,18 @@ export async function deliverReviewedInvoiceMail(
   }
 
   try {
-    const result = await sendMail({
-      to: data.to,
-      cc: data.cc,
-      subject: data.subject,
-      text,
-      prefixSubject: false,
-      trackDelivery: true,
-      attachments,
-    });
+    const result = await sendCustomerMail(
+      db,
+      { invoiceId: id },
+      {
+        to: data.to,
+        cc: data.cc,
+        subject: data.subject,
+        text,
+        attachments,
+      },
+      options.actor,
+    );
     if (!result.ok) {
       const error = result.deliveryFailure;
       if (error === "before_smtp" || error === "smtp_rejected") {

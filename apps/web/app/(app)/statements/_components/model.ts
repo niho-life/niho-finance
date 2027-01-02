@@ -88,9 +88,9 @@ export function amountOf(row: { amount: string }): bigint {
 }
 
 export function directionOf(
-  row: Pick<ClientStatementRow, "amount" | "nihoAppHint">,
+  row: Pick<ClientStatementRow, "amount" | "nihoAppHint" | "cardRefund">,
 ): StatementDirection {
-  return statementDirection(amountOf(row), row.nihoAppHint?.salesRefund);
+  return statementDirection(amountOf(row), row.nihoAppHint?.salesRefund || !!row.cardRefund);
 }
 
 export { shortDate, signedAmount } from "../../actions/row-format";
@@ -123,19 +123,20 @@ export function accountReason(
 
 export function initialDraft(row: ClientStatementRow): RowDraft {
   const suggestion = row.suggestion;
+  const refund = row.cardRefund?.lines[0];
   const candidate = suggestion?.candidate;
   return {
     mode: amountOf(row) === 0n ? "ignore" : (suggestion?.mode ?? "register"),
-    accountId: suggestion?.accountId ?? "",
-    taxCategoryCode: suggestion?.taxCategoryCode ?? "",
-    partnerId: suggestion?.partnerId ?? "",
-    segmentId: suggestion?.segmentId ?? "",
+    accountId: refund?.accountId ?? suggestion?.accountId ?? "",
+    taxCategoryCode: refund?.taxCategoryCode ?? suggestion?.taxCategoryCode ?? "",
+    partnerId: row.cardRefund?.partnerId ?? suggestion?.partnerId ?? "",
+    segmentId: refund?.segmentId ?? suggestion?.segmentId ?? "",
     description: suggestion?.description ?? row.descriptionRaw.slice(0, 200),
     transferToWalletId: suggestion?.transferToWalletId ?? "",
     counterpart: candidate ? `${candidate.kind}:${candidate.id}` : "",
     ignoredReason: suggestion?.ignoredReason ?? "",
     edited: false,
-    touched: { taxCategoryCode: false, segmentId: false },
+    touched: { taxCategoryCode: !!refund, segmentId: !!refund },
   };
 }
 
@@ -262,7 +263,8 @@ export function primaryPlan(
     }
     return { kind: "transferDialog" };
   }
-  if (!draft.edited && row.suggestion?.splitTemplate) return { kind: "split" };
+  if (!draft.edited && (row.suggestion?.splitTemplate || (row.cardRefund?.lines.length ?? 0) > 1))
+    return { kind: "split" };
   if (!draft.accountId) return { kind: "edit", focus: "account" };
   if (!draft.taxCategoryCode) return { kind: "edit", focus: "taxCategory" };
   if (!draft.segmentId && needsSegment(lookups, draft.accountId))

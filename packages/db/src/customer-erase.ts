@@ -91,6 +91,14 @@ export function eraseCustomer(
     const revision = { increment: 1 };
     const content = "（消去済み）";
     const clear = { nameKana: null, phone: null, mobile: null, email: null, revision };
+    const family = await tx.customer.findMany({
+      where: { id: { in: ids } },
+      select: { partnerId: true, email: true, contacts: { select: { email: true } } },
+    });
+    const partnerIds = family.flatMap(({ partnerId }) => (partnerId ? [partnerId] : []));
+    const emails = family
+      .flatMap(({ email, contacts }) => [email, ...contacts.map((c) => c.email)])
+      .filter((email): email is string => Boolean(email));
     await tx.customer.updateMany({
       where: { id: { in: ids } },
       data: {
@@ -143,7 +151,8 @@ export function eraseCustomer(
       where: { entityId: { in: [...ids, ...dealIds] } },
       data: { response: Prisma.DbNull },
     });
-    for (const feature of features) await feature.onCustomerErase?.(tx, { dealIds });
+    for (const feature of features)
+      await feature.onCustomerErase?.(tx, { dealIds, partnerIds, emails });
     await appendAuditLog(tx, {
       entity: "customer",
       entityId: id,

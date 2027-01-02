@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { importMailedStatement, settleAfterImport } from "@niho-finance/db";
+import { recordDeliveryReport, importMailedStatement, settleAfterImport } from "@niho-finance/db";
 import { EVIDENCE_MAIL_MIME } from "@niho-finance/reader";
 import { DOCUMENT_MAX_BYTES } from "@niho-finance/ledger";
 import { appEnv } from "@/lib/env";
@@ -10,8 +10,20 @@ import { sha256Hex } from "@niho-finance/storage/save";
 import { timestampConfig } from "@/lib/timestamp/config";
 import { takeTimestampMail } from "@/lib/timestamp/receive";
 import { scheduleAutomaticReading } from "@/lib/reader/automatic";
+
 import { importEvidenceEmail } from "./import";
 
+const deliveryReport = z.object({
+  deliveryId: z.string().max(100).nullable(),
+  messageId: z.string().max(998).nullable(),
+  recipients: z.array(
+    z.object({
+      address: z.string().max(254),
+      action: z.string(),
+      status: z.string(),
+    }),
+  ),
+});
 const retryResult = z.object({ quarantined: z.boolean() });
 const deliveryKeys = z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(12);
 
@@ -69,18 +81,26 @@ export async function importEvidenceMailInbox({ prisma }: JobContext) {
       if (inbox.status === 404) continue;
       if (!inbox.ok) throw new Error("could not read staging message");
       const channel = inbox.headers.get("x-evidence-mail-channel");
-      if (channel !== "manual" && channel !== "automatic")
+      if (channel !== "manual" && channel !== "automatic" && channel !== "delivery")
         throw new Error("unknown evidence mail channel");
       if (Number(inbox.headers.get("content-length") ?? 0) > DOCUMENT_MAX_BYTES)
         throw new Error("oversized staging message");
       const raw = new Uint8Array(await inbox.arrayBuffer());
       if (sha256Hex(raw) !== id) throw new Error("staging message hash mismatch");
-      await importMessage(raw, channel);
+      if (channel === "delivery") {
+        const report = deliveryReport.safeParse(JSON.parse(new TextDecoder().decode(raw)));
+        const matched = report.success
+          ? await recordDeliveryReport(prisma, report.data, { actor: JOB_ACTOR })
+          : 0;
+        if (!matched) logEvent("INFO", "customer_mail.ignored", { count: 1 });
+      } else {
+        await importMessage(raw, channel);
+      }
       if (!(await request(path, "DELETE")).ok)
         throw new Error("failed to acknowledge staged email");
       received++;
     } catch {
-      // Bound retries without discarding the original or blocking later deliveries.
+      // Bound retries without blocking later deliveries.
       const retry = await request(`/pending/${id}/retry`, "POST").catch(() => null);
       const retryState = retryResult.safeParse(await retry?.json().catch(() => null));
       const quarantined = retry?.ok === true && retryState.success && retryState.data.quarantined;
@@ -88,9 +108,6 @@ export async function importEvidenceMailInbox({ prisma }: JobContext) {
       failed++;
     }
   }
-  if (failed)
-    throw new Error(
-      `証憑メール ${failed} 件を取り込めませんでした。原本は中継バケットに残っています`,
-    );
+  if (failed) throw new Error(`メール ${failed} 件を取り込めませんでした`);
   return { received, failed };
 }

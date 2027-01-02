@@ -4,6 +4,8 @@ import {
   getInvoiceDetail,
   lastPartnerMail,
   activeDocumentMailSchedule,
+  customerReplyTo,
+  customerMailReturns,
   readDocumentMailSchedule,
   listDocumentPresets,
   listDocumentMailAttachments,
@@ -44,6 +46,7 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
           : salesHref({ type: receipt ? "receipt" : "invoice", queue: "unsent" });
   const rows: SaleMailReviewRow[] = [];
   const prisma = await db();
+  const replyTo = await customerReplyTo(prisma);
   const presets = ids.length ? await listDocumentPresets(prisma) : {};
   const schedules = new Map(
     await Promise.all(
@@ -71,6 +74,12 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
 
   if (ids.length && receipt) {
     for (const id of ids) {
+      const retry =
+        singleReceipt && params.retry
+          ? (await customerMailReturns(prisma, { receiptId: id })).find(
+              (row) => row.id === params.retry,
+            )
+          : null;
       const row = await prisma.receipt.findUnique({
         where: { id },
         select: {
@@ -84,7 +93,7 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
           ? ({ status: "unavailable" } as const)
           : schedules.get(id)?.status === "processing"
             ? ({ status: "processing" } as const)
-            : row?.delivery?.sentAt
+            : row?.delivery?.sentAt && !retry
               ? ({ status: "already_sent" } as const)
               : row?.delivery?.status === "processing" || row?.delivery?.status === "uncertain"
                 ? ({ status: "uncertain" } as const)
@@ -92,6 +101,7 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
       rows.push({
         id,
         receipt: true,
+        retryId: retry?.id,
         schedule: reviewSchedule(id),
         label: detail
           ? `${detail.recipient.name} · 領収書 ${detail.receipt.number}`
@@ -103,12 +113,15 @@ export default async function SendReviewPage({ searchParams }: PageProps<"/sales
             ? {
                 ...applyDocumentMailPreset(
                   {
-                    cc: (
-                      row?.invoice?.partner.invoiceCc ??
-                      detail.sale?.partner?.invoiceCc ??
-                      []
-                    ).join(", "),
+                    cc:
+                      retry?.cc ??
+                      (
+                        row?.invoice?.partner.invoiceCc ??
+                        detail.sale?.partner?.invoiceCc ??
+                        []
+                      ).join(", "),
                     to:
+                      retry?.to ??
                       detail.receipt.recipientEmail ??
                       row?.invoice?.partner.email ??
                       (detail.sale?.partner?.isActive ? detail.sale.partner.email : null) ??
@@ -216,7 +229,12 @@ ${detail.issuer.name}`,
         back={{ href: back, label: back.startsWith("/expenses") ? "経費・支払" : "売上・請求" }}
       />
       {rows.length ? (
-        <SendReview rows={rows} back={back} startScheduled={params.schedule === "1"} />
+        <SendReview
+          replyTo={replyTo}
+          rows={rows}
+          back={back}
+          startScheduled={params.schedule === "1"}
+        />
       ) : (
         <EmptyState
           title="送付する書類が選ばれていません"

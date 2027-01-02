@@ -43,4 +43,25 @@ echo "[migrate] grants"
 if [[ "${2:-}" != --core-only && ( -f "$root/apps/web/own/finance.json" || -n "${NIHO_FINANCE_OWN_DIR:-}" ) ]]; then
   NIHO_FINANCE_OWN_DIR="${NIHO_FINANCE_OWN_DIR:-$root/apps/web/.own/dist}" node --import tsx scripts/own-migrate.mjs
 fi
+if [[ -n "${NIHO_FINANCE_PAGE_DATABASE_URL:-}" ]]; then
+  prefix="postgresql://niho_finance_page:"
+  url="$NIHO_FINANCE_PAGE_DATABASE_URL"
+  password="${url#"$prefix"}"
+  password="${password%%@*}"
+  [[ "$url" == "$prefix"* && "$password" =~ ^[A-Za-z0-9]+$ ]] || {
+    echo "[migrate] invalid page database credentials" >&2
+    exit 1
+  }
+  printf '%s\n' \
+    "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'niho_finance_page') THEN" \
+    "  CREATE ROLE niho_finance_page NOLOGIN;" \
+    "END IF; END \$\$;" \
+    "ALTER ROLE niho_finance_page WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE CONNECTION LIMIT 5 PASSWORD '${password}';" \
+    "ALTER ROLE niho_finance_page SET statement_timeout = '5s';" \
+    | "$prisma" db execute --stdin > /dev/null 2>&1 || {
+      echo "[migrate] could not set up the page role" >&2
+      exit 1
+    }
+  "$prisma" db execute --file "$root/scripts/db/page-grants.sql"
+fi
 echo "[migrate] done"

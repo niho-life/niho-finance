@@ -1,8 +1,14 @@
-import { savePendingInvoicePdfs, syncChangedInvoiceCardLinks } from "@niho-finance/db";
+import {
+  processInvoicePageReceipts,
+  savePendingInvoicePdfs,
+  syncChangedInvoiceCardLinks,
+  syncChangedInvoicePages,
+} from "@niho-finance/db";
 import {
   keepInvoicePdfAsDocument,
   keepReceiptPdfAsDocument,
 } from "@/app/(app)/invoices/_lib/evidence";
+import { getDocumentStorage } from "@niho-finance/storage";
 import { JOB_ACTOR, type JobContext } from "@/lib/jobs/run";
 
 export async function invoicePdfsJob({ prisma }: JobContext) {
@@ -13,5 +19,10 @@ export async function invoicePdfsJob({ prisma }: JobContext) {
       ? keepInvoicePdfAsDocument(prisma, id, options)
       : keepReceiptPdfAsDocument(prisma, { receiptId: id }, options),
   );
-  return { ...pdfs, cardLinks };
+  const requests = await processInvoicePageReceipts(prisma, {
+    ...options,
+    keep: (receiptId) => keepReceiptPdfAsDocument(prisma, { receiptId }, options),
+  });
+  const pages = await syncChangedInvoicePages(prisma, (key) => getDocumentStorage().read(key));
+  return { ...pdfs, cardLinks, requests, pages };
 }

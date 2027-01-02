@@ -8,6 +8,7 @@
 #   scripts/gcp-bootstrap.sh scheduler   # reconcile the Scheduler jobs only
 #   scripts/gcp-bootstrap.sh staging     # the staging bucket of the photos only (§3.1)
 #   scripts/gcp-bootstrap.sh api         # the service account of the API only (§11)
+#   scripts/gcp-bootstrap.sh page        # public invoice pages (§12)
 #
 # Secret values are generated here or typed on the terminal; they are never written to a file or
 # printed. Needs scripts/deploy.env (see deploy.env.example) and a gcloud login with project access.
@@ -19,7 +20,7 @@ load_deploy_env
 cd "$REPO_ROOT" || exit 1
 
 phase="${1:-all}"
-case "$phase" in resources|access|scheduler|staging|api|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|api|all]" ;; esac
+case "$phase" in resources|access|scheduler|staging|api|page|all) ;; *) die "usage: $0 [resources|access|scheduler|staging|api|page|all]" ;; esac
 
 PROJECT_NUMBER="$(project_number)"
 CONNECTION="$(cloudsql_connection_name)"
@@ -185,7 +186,35 @@ staging() {
   log "staging: done. Next: scripts/deploy.sh"
 }
 
-# The account of the API service: the database and its secret, nothing else.
+# Public pages: a separate login, and an exclusion before the service receives traffic.
+page() {
+  [[ -n "$PAGE_SERVICE" ]] || die "PAGE_SERVICE is not set in $DEPLOY_ENV"
+  ensure_service_account "$PAGE_SA_EMAIL" "NIHO Office invoice pages (Cloud Run)"
+  ensure_secret "$SECRET_PAGE_DATABASE_URL"
+  if ! secret_has_version "$SECRET_PAGE_DATABASE_URL"; then
+    local password
+    password="$(gen_password)"
+    printf 'postgresql://niho_finance_page:%s@localhost/niho_finance?host=/cloudsql/%s' "$password" "$CONNECTION" \
+      | gcp secrets versions add "$SECRET_PAGE_DATABASE_URL" --data-file=- > /dev/null
+  fi
+  gcp projects add-iam-policy-binding "$GCP_PROJECT" \
+    --member "serviceAccount:$PAGE_SA_EMAIL" --role roles/cloudsql.client > /dev/null
+  local account
+  for account in "$PAGE_SA_EMAIL" "$RUNNER_SA_EMAIL"; do
+    gcp secrets add-iam-policy-binding "$SECRET_PAGE_DATABASE_URL" \
+      --member "serviceAccount:$account" --role roles/secretmanager.secretAccessor > /dev/null
+  done
+  local exclusions flag=--add-exclusion
+  exclusions="$(gcp logging sinks describe _Default --format=json)"
+  if python3 -I -c 'import json, sys
+sys.exit(0 if any(e["name"] == sys.argv[1] for e in json.load(sys.stdin).get("exclusions", [])) else 1)' "$PAGE_EXCLUSION" <<< "$exclusions"; then
+    flag=--update-exclusion
+  fi
+  gcp logging sinks update _Default "$flag=name=$PAGE_EXCLUSION,filter=$PAGE_LOG_FILTER,disabled=false" > /dev/null
+  log "page: done. Next: scripts/deploy.sh"
+}
+
+# The account of the API service.
 api() {
   [[ -n "$API_SERVICE" ]] || die "API_SERVICE is not set in $DEPLOY_ENV"
   log "API: service account of $API_SERVICE"
@@ -276,5 +305,6 @@ case "$phase" in
   scheduler) scheduler ;;
   staging) staging ;;
   api) api ;;
+  page) page ;;
   all) resources; access ;;
 esac
