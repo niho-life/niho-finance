@@ -1,5 +1,6 @@
 import {
   canResolveInvoiceMailAttempt,
+  CARD_LINK_ERROR,
   getInvoiceDetail,
   lastPartnerMail,
   activeDocumentMailSchedule,
@@ -171,20 +172,26 @@ ${detail.issuer.name}`,
           });
           continue;
         }
-        const outcome = canResolveInvoiceMailAttempt(detail)
-          ? ({ status: "uncertain" } as const)
-          : detail.mailAttemptStatus === "processing" || schedules.get(id)?.status === "processing"
-            ? ({ status: "processing" } as const)
-            : detail.sentAt
-              ? ({ status: "already_sent" } as const)
-              : detail.status !== "issued" && !(detail.status === "paid" && reviewSchedule(id))
-                ? ({ status: "unavailable" } as const)
-                : null;
+        const missingCardLink = detail.paymentMethods?.includes("card") && !detail.cardPaymentUrl;
+        const outcome = missingCardLink
+          ? ({ status: "retryable", message: CARD_LINK_ERROR } as const)
+          : canResolveInvoiceMailAttempt(detail)
+            ? ({ status: "uncertain" } as const)
+            : detail.mailAttemptStatus === "processing" ||
+                schedules.get(id)?.status === "processing"
+              ? ({ status: "processing" } as const)
+              : detail.sentAt
+                ? ({ status: "already_sent" } as const)
+                : detail.status !== "issued" && !(detail.status === "paid" && reviewSchedule(id))
+                  ? ({ status: "unavailable" } as const)
+                  : null;
         rows.push({
           id,
           label: `${detail.recipient.name} · ${documentName(detail)}${detail.title ? ` · ${detail.title}` : ""}`,
-          detailHref: `${detailHref(id, list)}#invoice-sending`,
-          schedule: reviewSchedule(id),
+          detailHref: missingCardLink
+            ? detailHref(id, list)
+            : `${detailHref(id, list)}#invoice-sending`,
+          schedule: missingCardLink ? undefined : reviewSchedule(id),
           mail: outcome
             ? null
             : {

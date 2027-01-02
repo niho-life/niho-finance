@@ -101,7 +101,10 @@ function tokens(code: string) {
 function dateParts(code: string) {
   if (/^general$/i.test(code)) return { parts: [], date: false, time: false };
   const parts = tokens(code);
-  const pattern = parts.map((p) => p.token ?? "").join("");
+  // The E in a scientific format is not a Japanese era year.
+  const pattern = tokens(code.replace(/([0#?])[eE][+-]0+/g, "$1"))
+    .map((p) => p.token ?? "")
+    .join("");
   const time = /h|s|am\/pm/.test(pattern);
   const date = /[ydeg]|aaa/.test(pattern) || (!time && pattern.includes("m"));
   return { parts, date, time };
@@ -162,9 +165,15 @@ function dateCell(n: number, code: string, base1904: boolean): ExcelCell | undef
       }
     })
     .join("");
+  const elapsed = parts.some((p) => /^\[h+\]$/.test(p.token ?? ""));
   const value = [
     date ? year + "-" + pad(month) + "-" + pad(d) : "",
-    time ? pad(hour) + ":" + pad(minute) + (second ? ":" + pad(second) : "") : "",
+    time
+      ? pad(elapsed ? Math.floor(seconds / 3600) : hour) +
+        ":" +
+        pad(minute) +
+        (second ? ":" + pad(second) : "")
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -205,7 +214,17 @@ export function formatNumber(n: number, code: string, base1904: boolean): ExcelC
     formatted === undefined ? decimal(n) : (n < 0 && formats.length === 1 ? "-" : "") + formatted;
   return { value, align: "right", ...(shown !== value && { shown }) };
 }
-function serial(input: string, base1904: boolean) {
+function serial(input: string, base1904: boolean, elapsed: boolean) {
+  if (elapsed) {
+    const duration = input.match(/^(\d{1,8}):(\d{2})(?::(\d{2}))?$/);
+    if (duration) {
+      const hours = Number(duration[1]),
+        minutes = Number(duration[2]),
+        seconds = Number(duration[3] ?? 0);
+      const days = (hours * 3600 + minutes * 60 + seconds) / 86400;
+      return minutes < 60 && seconds < 60 && days <= 2958465 ? days : undefined;
+    }
+  }
   const match = input.match(
     /^(?:(令和|平成|昭和|大正|明治|[RHSTM])?(\d{1,4}|元)[年/.-](\d{1,2})[月/.-](\d{1,2})日?)?(?:\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$/i,
   );
@@ -236,9 +255,13 @@ function serial(input: string, base1904: boolean) {
 export function numericInput(value: string, code: string, base1904: boolean) {
   const input = value.normalize("NFKC").trim();
   if (code.trim() === "@") return;
-  const { date, time } = dateParts(sections(code)[0] ?? "General");
+  const { date, time, parts } = dateParts(sections(code)[0] ?? "General");
   if (date || time) {
-    const number = serial(input, base1904);
+    const number = serial(
+      input,
+      base1904,
+      parts.some((p) => /^\[h+\]$/.test(p.token ?? "")),
+    );
     if (number !== undefined) return String(number);
   }
   const negative = /^\(.*\)$/.test(input) || /^[▲△]/.test(input);

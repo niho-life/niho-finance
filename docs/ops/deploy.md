@@ -86,6 +86,11 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 | `NIHO_FINANCE_JOB_SERVICE_ACCOUNT`（画面） | Scheduler のサービスアカウント | — | タスクに付ける OIDC トークンのサービスアカウント（ジョブ側の `NIHO_FINANCE_JOB_SERVICE_ACCOUNT` と同じ値）。3 つとも `scripts/deploy.sh` が入れる |
 | `NIHO_FINANCE_STRIPE_KEY_<NAME>` | Secret | Secret | Stripe の制限付きキー。Secret `niho-finance-stripe-key-<name>` に版があれば `scripts/deploy.sh` が結ぶ（[secrets.md](secrets.md)） |
 
+請求書のカード決済を使う口座では、同じ Stripe アカウントに制限付きキーを 2 本用意します。明細用は Balance transactions と Charges の読み取り、カード決済用は Payment Links の書き込みを許可します。既存の明細用の鍵がある場合はその名前を使います。
+
+1. 明細用は `scripts/set-stripe-key.sh NIHO_FINANCE_STRIPE_KEY_PLATFORM`、カード決済用は `scripts/set-stripe-key.sh NIHO_FINANCE_STRIPE_KEY_PAYMENT` をそれぞれ実行し、端末の非表示入力で対応する鍵を入れます。スクリプトはどちらも同じ形式の制限付きキーとして登録し、再配備します。
+2. 取込の設定で同じ口座に「鍵の名前」と「カード決済の鍵の名前」を登録し、明細を同期します。請求の設定でカード決済が使える状態を確認します。
+
 ## 3. 初回だけ（資源の作成）
 
 `scripts/gcp-bootstrap.sh` が冪等に作ります（あるものは飛ばす）。実行前に `scripts/deploy.env` を書き、Secret の値は実行中に標準入力で渡します（ファイルに残さない）。
@@ -161,7 +166,7 @@ Cloud Scheduler は `/api/jobs/tick` に 5 分ごとに POST する 1 件だけ�
 | `document-mail` | `/api/jobs/document-mail` | 5 分ごと | 期限に達した書類の送付予約を処理 | 失敗した予約は要対応に表示。処理全体は `job.finished ok=false` |
 | `evidence-staging` | `/api/jobs/evidence-staging` | 5 分ごと | 使った写真を仮置きから保管へ写し、取り消した写真を仮置きから消す（13 §4.2）。タイムスタンプがオンなら、保管した写真を依頼する（§4.3） | 残った分は次の回でやり直す。`job.finished ok=false` |
 | `evidence-mail` | `/api/jobs/evidence-mail` | 5 分ごと（`EVIDENCE_MAIL_URL` を設定した環境） | メールで受信した証憑を取り込む | 個別の失敗は実行結果に記録。処理全体は `job.finished ok=false` |
-| `invoice-pdfs` | `/api/jobs/invoice-pdfs` | 5 分ごと | 請求を使う会社で、発行済みの書類の PDF を証憑に保存する | 次の回で再試行。レポートは `job.finished ok=false` |
+| `invoice-pdfs` | `/api/jobs/invoice-pdfs` | 5 分ごと | 請求を使う会社で、発行済みの書類の PDF を証憑に保存する。請求書の状態と違うカードの支払いページを、止める・戻す | 次の回で再試行。レポートは `job.finished ok=false` |
 | `integration-responses` | `/api/jobs/integration-responses` | 毎日 04:00 | 外部連携の書き込みに返した応答のうち、30 日を過ぎた物の本文を消す（27 §5.3）。要求の行は残す | `job.finished ok=false` |
 | `webhooks` | `/api/jobs/webhooks` | 5 分ごと | 変化の配信（27 §6） | `job.finished ok=false` |
 | `niho-app-sync` | `/api/jobs/niho-app-sync` | 毎日 06:00 | 接続した直営拠点の会計記録と証憑を同期（12 §9） | `job.finished ok=false` と取込履歴 |

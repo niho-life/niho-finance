@@ -196,6 +196,36 @@ describe.skipIf(!hasTestDatabase)("資料", () => {
         (await previewLibraryAccess(db, owner, { ids, change: { parentId: null } })).added,
       ).toEqual([]);
     }));
+  it("閲覧だけの資料を編集できるフォルダで複製し、ゴミ箱の子を個別に戻す", () =>
+    fixture(async ({ db, owner, staff, folder, restrict }) => {
+      const writable = await folder();
+      const { id } = await addLibraryFile(db, owner, { parentId: writable, file: file() });
+      await setLibraryAccess(db, owner, {
+        ids: [id],
+        access: { read: "all", edit: "office", members: [] },
+      });
+      expect(await getLibraryItem(db, staff, id)).toMatchObject({ canEdit: false, canCopy: true });
+      const copy = await copyLibraryItem(db, staff, id);
+      expect(await getLibraryItem(db, owner, copy.id)).toMatchObject({ name: "資料.pdf" });
+      await expect(replaceLibraryFile(db, staff, id, file(), 1)).rejects.toThrow(
+        "資料が見つかりません",
+      );
+
+      const hidden = await folder();
+      await restrict(hidden);
+      const child = await folder(hidden);
+      await setLibraryAccess(db, owner, {
+        ids: [child],
+        access: { read: "people", edit: "people", members: [{ userId: staff.id, canEdit: true }] },
+        confirmed: true,
+      });
+      await trashLibraryItems(db, owner, [hidden]);
+      const trash = await listLibraryTrash(db, staff, 1);
+      expect(trash.rows.some((row) => row.id === hidden)).toBe(false);
+      expect(trash.rows.some((row) => row.id === child)).toBe(true);
+      await restoreLibraryItems(db, staff, [child], { confirmed: false });
+      expect(await getLibraryItem(db, staff, child)).toMatchObject({ path: [] });
+    }));
   it("親の循環と子孫を含めた9階層目を拒む", () =>
     fixture(async ({ db, owner, folder }) => {
       const root = await folder();

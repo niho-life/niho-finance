@@ -45,12 +45,14 @@ import {
   type EditorLine,
 } from "../../_components/invoice-lines";
 import { defaultRevenueAccountId, defaultSegmentId, draftLineTotals } from "../../_lib/line-totals";
+import { initialPaymentMethods, PaymentMethods } from "../../_components/payment-methods";
 import { createRecurringInvoiceAction, updateRecurringInvoiceAction } from "../actions";
 
 export type RecurringInvoiceFormMode = { kind: "new" } | { kind: "edit"; id: string };
 
 interface FormDraft extends Omit<RecurringInvoiceFormValues, "lines"> {
   lines: EditorLine[];
+  paymentMethods: NonNullable<InvoiceFormOptions["paymentMethods"]>;
   /** Chosen by hand: a change of the partner or the account no longer moves it. */
   edited: { revenueAccountId: boolean; segmentId: boolean };
 }
@@ -67,6 +69,7 @@ const FIELDS = new Set([
   "frequency",
   "issueDay",
   "targetMonthOffset",
+  "paymentMethods",
   "dueMonths",
   "dueDay",
   "startDate",
@@ -152,6 +155,7 @@ export function RecurringInvoiceForm({
       initial.revenueAccountId || defaultRevenueAccountId(options, initial.partnerId);
     return {
       ...initial,
+      paymentMethods: initialPaymentMethods(initial, options, mode.kind === "edit" || !!copiedFrom),
       revenueAccountId,
       segmentId:
         initial.segmentId || defaultSegmentId(options, revenueAccountId, initial.partnerId),
@@ -231,6 +235,7 @@ export function RecurringInvoiceForm({
   const issues = draft.automation === "issue" || draft.automation === "send";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!draft.paymentMethods.length) return;
     if (issues) setConfirm(true);
     else save();
   }
@@ -238,6 +243,7 @@ export function RecurringInvoiceForm({
   function save() {
     setConfirm(false);
     const values = {
+      paymentMethods: draft.paymentMethods,
       automation: draft.automation,
       confirmedEmail: email ?? "",
       name: draft.name,
@@ -481,6 +487,15 @@ export function RecurringInvoiceForm({
               </Select>
             </div>
           </FormField>
+          <PaymentMethods
+            value={draft.paymentMethods}
+            cardAvailable={!!options.cardPaymentAvailable}
+            onChange={(paymentMethods) => {
+              setError(null);
+              change({ paymentMethods });
+            }}
+            error={fieldError("paymentMethods")}
+          />
           <FormField
             label="開始日"
             htmlFor={field("start")}
@@ -622,7 +637,12 @@ export function RecurringInvoiceForm({
         <span className="text-[12px] text-muted">
           雛形を直しても、作成済みの下書きと発行済みの請求書は変わりません
         </span>
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button
+          type="submit"
+          className="min-h-11"
+          variant="primary"
+          disabled={pending || !draft.paymentMethods.length}
+        >
           {pending ? "保存中…" : "保存"}
         </Button>
       </div>
@@ -630,6 +650,7 @@ export function RecurringInvoiceForm({
         open={confirm}
         title="自動処理の確認"
         confirmLabel="保存"
+        buttonClassName="min-h-11"
         confirmDisabled={draft.automation === "send" && !canSend}
         onConfirm={save}
         onCancel={() => setConfirm(false)}

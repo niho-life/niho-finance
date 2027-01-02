@@ -108,6 +108,30 @@ describe("文書", () => {
     expect(cleanDoc(merged)).toEqual(merged);
     expect(cleanDoc(cleaned)).toEqual(cleaned);
   });
+  it("各行の横と縦の結合から列数を保つ", () => {
+    const cell = (colspan: number, rowspan = 1) => ({
+      type: "tableCell",
+      attrs: { colspan, rowspan, colwidth: null },
+      content: [paragraph("例")],
+    });
+    const row = (...content: unknown[]) => ({ type: "tableRow", content });
+    const value = doc({
+      type: "table",
+      content: [row(cell(2), cell(1)), row(cell(1), cell(2))],
+    });
+    const cleaned = cleanDoc(value);
+    expect(cleaned.content[0]!.content![0]!.content![0]!.attrs?.colspan).toBe(2);
+    expect(cleaned.content[0]!.content![1]!.content![1]!.attrs?.colspan).toBe(2);
+    expect(cleanDoc(cleaned)).toEqual(cleaned);
+    const vertical = cleanDoc(
+      doc({ type: "table", content: [row(cell(2, 2), cell(1)), row(cell(1))] }),
+    );
+    expect(vertical.content[0]!.content![0]!.content![0]!.attrs).toMatchObject({
+      colspan: 2,
+      rowspan: 2,
+    });
+    expect(cleanDoc(vertical)).toEqual(vertical);
+  });
   it("深さとUTF-8の大きさを制限し、検索文字は10万字までにする", () => {
     let nested: unknown = paragraph("例");
     for (let i = 0; i < 21; i++) nested = { type: "blockquote", content: [nested] };

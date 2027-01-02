@@ -238,9 +238,9 @@ export async function createSheetAction(body: z.input<typeof createFolderSchema>
 export async function startEditAction(body: z.input<typeof startSchema>) {
   const denied = await authorizeAction("library");
   if (denied) return denied;
-  return run((db, user) => {
+  return run(async (db, user) => {
     const input = startSchema.parse(body);
-    return startLibraryEdit(db, user, input.id, input);
+    return { ...(await startLibraryEdit(db, user, input.id, input)), actorId: user.id };
   }, false);
 }
 

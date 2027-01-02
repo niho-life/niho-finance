@@ -154,6 +154,13 @@ export function RecordPaymentButton({
         walletTransactionId: fromStatement ? draft.source : "",
       });
       if (!result.ok) {
+        if (result.refresh) {
+          setOpen(false);
+          setError(null);
+          toast(result.error);
+          router.refresh();
+          return;
+        }
         setError(result);
         return;
       }
@@ -164,9 +171,9 @@ export function RecordPaymentButton({
           ? `入金を登録しました。${model.name} は入金済みです`
           : `入金を登録しました（残高 ${formatYenDisplay(BigInt(result.data.balance ?? "0"))} 円）`;
       toast(
-        result.data.remembered
+        (result.data.remembered
           ? `${message}。振込名義「${result.data.remembered}」を覚えました`
-          : message,
+          : message) + (result.notice ? `。${result.notice}` : ""),
       );
       router.refresh();
     });
