@@ -17,6 +17,7 @@ import {
   lockInvoice,
   updateInvoiceDraft,
 } from "./invoices";
+import { invoicePaymentSettings } from "./invoice-payment-settings";
 import { queueNotification } from "./notifications";
 import type { DocumentIssueApproval } from "./prisma";
 import {
@@ -198,7 +199,10 @@ export async function approvalCreationChoices(
     orderBy: { name: "asc" },
   });
   const billing = await loadBillingSettings(db);
+  const payment = type === "invoice" ? await invoicePaymentSettings(db) : null;
   return {
+    paymentMethods: payment?.methods,
+    cardPaymentAvailable: payment ? !payment.reason : false,
     partners: partners.map((partner) => ({ ...partner, terms: billingTerms(partner, billing) })),
     sources: [],
   };

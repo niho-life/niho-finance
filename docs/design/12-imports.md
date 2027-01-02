@@ -231,7 +231,8 @@ CSV の取込結果から、未処理・無視だけの取込を理由任意で�
 - Stripe の口座（`Wallet.kind = stripe`）は `StripeAccountLink` を 1 対 1 で持つ: `stripeAccountId`（`acct_` + 英数字。D4 の法人アカウントとその拠点アカウント）、`secretName`（鍵を置いた環境変数の名前。`NIHO_FINANCE_STRIPE_` で始まる大文字の英数字と `_`。ほかの秘密〔`DATABASE_URL` など〕を鍵として Stripe へ送らないため、この接頭辞以外は登録も読み出しもしない）、`syncCursor`、`lastSyncedAt`。アカウント ID は DB にだけ置く。
 - 鍵の解決: `loadRootEnv()` の後に `process.env[secretName]`。ローカルは `.env`（コミットしない）、本番は Cloud Run の `--set-secrets` で Secret Manager の秘密を同名の環境変数に結ぶ（S8）。鍵の値はログ・監査ログ・画面に出さない。
 - 鍵は読み取り専用の制限付きキー（`rk_`。Balance transactions の読み取り。あれば Payouts / Charges の読み取り）。法人アカウント（D4）ができるまではテストモードの `rk_test_` を使う。本番の鍵は本番の環境にだけ置く。
-- 1 アカウント 1 鍵。`Stripe-Account` ヘッダーで連結アカウントを platform の鍵で読む方法は `createStripeBalanceTransactionSource` の `stripeAccount` で用意するだけで、画面には出さない（Organizations の組織キーは v2）。
+- 請求書のカード決済（[18 §22](18-invoicing.md)）を使う口座だけ、支払いリンクの書き込みだけを許した 2 つ目の鍵の名前（`paymentSecretName`）を持つ。明細を読む鍵には書き込みを足さない。
+- 明細を読む鍵は 1 アカウント 1 つ。`Stripe-Account` ヘッダーで連結アカウントを platform の鍵で読む方法は `createStripeBalanceTransactionSource` の `stripeAccount` で用意するだけで、画面には出さない（Organizations の組織キーは v2）。
 
 ### 4.2 取得
 
@@ -261,7 +262,7 @@ CSV の取込結果から、未処理・無視だけの取込を理由任意で�
 
 - 手動: `/imports` と取込の設定の「同期」。Server Action `syncStripeAction(walletId)` が同期して結果（新規 / 重複 / 失敗、または理由）を返す。
 - ジョブ: `POST /api/jobs/stripe-sync`。`verifyJobRequest`（§5）を通った要求だけ受け、接続済みの有効な Stripe 口座を順に同期し、`{ ok, wallets: [{ walletId, ok, importedCount, duplicateCount, failedCount, error }] }` を 200 で返す。認証に失敗したら 401 / 403。同期の失敗で 5xx を返さない（再試行の嵐を避ける。[06 §4](06-architecture.md)）。`GET` は 405。
-- Cloud Scheduler は毎日 06:00 JST（S8 が作る。OIDC のサービスアカウントと audience は §5 の環境変数）。
+- Cloud Scheduler は毎日 06:30 JST（S8 が作る。OIDC のサービスアカウントと audience は §5 の環境変数）。
 - 同期の失敗（鍵がない、API の認証エラー、レート制限、通信エラー）は `ImportBatch.error` に理由を残し、`/imports` の履歴に「失敗」として出す。メールの通知は S8。
 
 ## 5. ジョブの認証 `apps/web/lib/jobs/auth.ts`
@@ -450,7 +451,7 @@ Issue #5 の条件に加えて:
 - S5（#6）: `finishImportBatch` の `afterImport` にルールの自動登録を渡す。`category` と `valueDate` を入金照合（payout と銀行の入金）と推定に使う。明細のヘッダに「CSV 取込」「Stripe 同期」の導線を足す。
 - S6（#7）: `ImportBatch.fileBytes` / `fileSha256` / `originalName` を証憑（`statement`）にして `documentId` を結び、`file_bytes` を落とす。→ 結線済み（S6 の PR #27）: CSV の取込の直後に証憑にして `fileBytes` を空にする。列を落とすのは、本番で全件が空になったのを確かめた後の migration。
 - S7（#8）: ホームのやることに取込の失敗と残高の警告、口座カードに最終取込。
-- S8（#9）: Cloud Scheduler（06:00 JST、OIDC）、Secret Manager の鍵、失敗のメール。`verifyJobRequest` を他のジョブでも使う。
+- S8（#9）: Cloud Scheduler（06:30 JST、OIDC）、Secret Manager の鍵、失敗のメール。`verifyJobRequest` を他のジョブでも使う。
 - v2 #17（銀行 API）: 同じ `WalletTransactionDraft` と `insertWalletTransactions` を `source = api` で使う。
 
 

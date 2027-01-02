@@ -21,7 +21,8 @@ export function InvoiceLivePreview({
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloading, startDownload] = useTransition();
-  const mayDownload = preview !== null && Boolean(values.partnerId);
+  const mayDownload =
+    preview !== null && Boolean(values.partnerId) && values.paymentMethods?.length !== 0;
 
   function download() {
     setError(null);
@@ -61,11 +62,16 @@ export function InvoiceLivePreview({
         <h2 className="text-[15px] font-extrabold">書類プレビュー</h2>
         <div className="flex flex-wrap gap-1">
           {preview ? (
-            <Button size="sm" onClick={() => setExpanded(true)}>
+            <Button size="sm" className="min-h-11" onClick={() => setExpanded(true)}>
               拡大する
             </Button>
           ) : null}
-          <Button size="sm" onClick={download} disabled={pending || downloading || !mayDownload}>
+          <Button
+            size="sm"
+            className="min-h-11"
+            onClick={download}
+            disabled={pending || downloading || !mayDownload}
+          >
             {downloading ? "書き出し中…" : "PDFを書き出す"}
           </Button>
         </div>

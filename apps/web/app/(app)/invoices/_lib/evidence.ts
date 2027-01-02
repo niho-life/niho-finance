@@ -1,4 +1,6 @@
 import {
+  CARD_LINK_ERROR,
+  ensureInvoiceCardLink,
   saveIssuedPdf,
   getInvoiceDetail,
   getReceiptPdfDataById,
@@ -17,7 +19,22 @@ import { prepareDocument } from "@niho-finance/storage/save";
  * effort, like the CSV of an import: the document is already issued, so a failure is logged and
  * the detail offers to save it again. Returns the document's id, or `null`.
  */
+export async function prepareIssuedInvoice(db: Db, invoiceId: string, options: { actor: string }) {
+  if (!(await ensureInvoiceCardLink(db, invoiceId, options).catch(() => false)))
+    return { pdfDocumentId: null, error: CARD_LINK_ERROR };
+  const pdfDocumentId = await saveInvoiceCopy(db, invoiceId, options);
+  return { pdfDocumentId, error: null };
+}
+
 export async function keepInvoicePdfAsDocument(
+  db: Db,
+  invoiceId: string,
+  options: { actor: string },
+): Promise<string | null> {
+  return (await prepareIssuedInvoice(db, invoiceId, options)).pdfDocumentId;
+}
+
+async function saveInvoiceCopy(
   db: Db,
   invoiceId: string,
   options: { actor: string },
@@ -46,8 +63,8 @@ export async function keepInvoicePdfAsDocument(
       options,
     );
     return await saveIssuedPdf(db, "invoice", invoiceId, options, register);
-  } catch (error) {
-    console.error("[niho-finance] the issued PDF was not kept as a document", error);
+  } catch {
+    console.error("[niho-finance] the issued PDF was not kept as a document");
     return null;
   }
 }

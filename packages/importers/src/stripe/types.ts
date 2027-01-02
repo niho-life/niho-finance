@@ -13,6 +13,7 @@ export interface StripeFeeDetail {
 
 export interface StripeBalanceTransaction {
   id: string;
+  nihoFinanceInvoiceId?: string;
   object: "balance_transaction";
   /** Gross amount. */
   amount: number;
