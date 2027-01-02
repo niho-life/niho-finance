@@ -78,7 +78,11 @@ export function addLibraryFile(
 
 export function copyLibraryItem(db: Db, actor: LibraryActor, id: string) {
   return write(db, actor, async (ctx) => {
-    const item = await editable(ctx, id);
+    const item = await ctx.tx.libraryItem.findFirst({
+      where: { id, deletedAt: null, purgedAt: null },
+      include: libraryInclude,
+    });
+    if (!item || ctx.level(item) === "none") missing();
     if (item.kind === "folder") throw new SettingsError("フォルダは複製できません");
     if (item.kind === "doc" || item.kind === "sheet") return copyBody(ctx, item);
     const file = item.currentVersionId

@@ -9,14 +9,21 @@ const FAILED = "編集を始められませんでした。もう一度試して�
 
 interface Session {
   key: string;
+  actorId: string;
+  seq: number;
   body: LibraryContent;
   saver: BodySaver<LibraryContent>;
 }
 
+// Kept only in this tab's application memory. A draft is shown only after the server
+// confirms the same actor can edit the item again.
+const drafts = new Map<string, Omit<Session, "saver">>();
+const closing = new Map<string, Promise<void>>();
+
 /** One person writes at a time, and what is written is kept by itself (40-library §9.2, §9.3). */
 export function useLibraryEdit(id: string) {
   const handle = useRef<BodyHandle>(null);
-  const last = useRef<LibraryContent | null>(null);
+  const open = useRef<Session | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [save, setSave] = useState<{ state: SaveState; message: string | null }>({
     state: "saved",
@@ -30,23 +37,46 @@ export function useLibraryEdit(id: string) {
   function start(takeOver = false) {
     setError(null);
     startTransition(async () => {
-      const key = crypto.randomUUID();
+      await closing.get(id);
+      const draft = drafts.get(id);
+      const key = draft?.key ?? crypto.randomUUID();
       const result = await startEditAction({ id, key, takeOver }).catch(() => null);
       if (!result?.ok) return setError(result ? result.error : FAILED);
-      if (!result.data.ok) return setHolder(result.data.editing);
+      const recovered = draft?.actorId === result.data.actorId ? draft : undefined;
+      if (!result.data.ok && !recovered) return setHolder(result.data.editing);
       setHolder(null);
-      setSave({ state: "saved", message: null });
-      const saver = new BodySaver<LibraryContent>(result.data.seq, {
-        read: () => handle.current?.read() ?? (last.current as LibraryContent),
+      if (draft && !recovered) drafts.delete(id);
+      const initial = result.data.ok ? result.data : recovered!;
+      const conflict = !!recovered && (!result.data.ok || recovered.seq !== initial.seq);
+      setSave({ state: conflict ? "lost" : "saved", message: null });
+      const saver = new BodySaver<LibraryContent>(initial.seq, {
+        read: () =>
+          open.current === current ? (handle.current?.read() ?? current.body) : current.body,
         send: async (seq, body) => {
           const saved = await saveBodyAction({ id, key, seq, body });
           if (!saved.ok) return { outcome: "refused", message: saved.error };
-          return saved.data.ok ? { outcome: "saved", seq: saved.data.seq } : { outcome: "lost" };
+          if (!saved.data.ok) return { outcome: "lost" };
+          current.seq = saved.data.seq;
+          const remaining = drafts.get(id);
+          if (remaining?.key === key) {
+            if (JSON.stringify(remaining.body) === JSON.stringify(body)) drafts.delete(id);
+            else remaining.seq = current.seq;
+          }
+          return { outcome: "saved", seq: saved.data.seq };
         },
         touch: () => touchEditAction({ id, key }),
         onState: (state, message) => setSave({ state, message }),
       });
-      setSession({ key, body: result.data.body, saver });
+      const current: Session = {
+        key,
+        actorId: result.data.actorId,
+        seq: initial.seq,
+        body: recovered?.body ?? initial.body,
+        saver,
+      };
+      open.current = current;
+      setSession(current);
+      if (recovered && !conflict) saver.change();
     });
   }
 
@@ -55,6 +85,7 @@ export function useLibraryEdit(id: string) {
     startTransition(async () => {
       if (!(await session.saver.flush())) return;
       await endEditAction({ id, key: session.key });
+      open.current = null;
       startTransition(() => setSession(null));
     });
   }
@@ -62,6 +93,9 @@ export function useLibraryEdit(id: string) {
   /** Leaves what could not be saved and shows the newest. */
   function leave() {
     session?.saver.dispose();
+    if (session) void endEditAction({ id, key: session.key }).catch(() => undefined);
+    open.current = null;
+    drafts.delete(id);
     setSession(null);
   }
 
@@ -74,10 +108,15 @@ export function useLibraryEdit(id: string) {
       if (document.visibilityState === "hidden") flush();
     };
     const stay = (event: BeforeUnloadEvent) => {
-      if (saver.pending) event.preventDefault();
+      if (saver.pending || drafts.get(id)?.key === key) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
     };
-    const end = () =>
-      navigator.sendBeacon(`/library/${id}/end`, new Blob([JSON.stringify({ key })]));
+    const end = () => {
+      if (!saver.pending && drafts.get(id)?.key !== key)
+        navigator.sendBeacon(`/library/${id}/end`, new Blob([JSON.stringify({ key })]));
+    };
     // The browser kept this page for "back": its editing has ended, so it opens the newest again.
     const back = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
@@ -102,19 +141,22 @@ export function useLibraryEdit(id: string) {
     };
   }, [id, session]);
 
-  // Going to another page of the app while writing: the editor is still there at this moment.
-  const open = useRef<Session | null>(null);
-  useEffect(() => {
-    open.current = session;
-  }, [session]);
+  // Keep the last change until the server acknowledges it, including during navigation.
   useLayoutEffect(
     () => () => {
       const left = open.current;
       if (!left) return;
-      last.current = handle.current?.read() ?? null;
-      void left.saver.flush().then(() => {
-        left.saver.dispose();
-        return endEditAction({ id, key: left.key });
+      open.current = null;
+      const finished = (async () => {
+        try {
+          if (await left.saver.flush()) await endEditAction({ id, key: left.key });
+        } finally {
+          left.saver.dispose();
+        }
+      })().catch(() => undefined);
+      closing.set(id, finished);
+      void finished.then(() => {
+        if (closing.get(id) === finished) closing.delete(id);
       });
     },
     [id],
@@ -130,7 +172,18 @@ export function useLibraryEdit(id: string) {
     start,
     finish,
     leave,
-    change: () => session?.saver.change(),
+    change: () => {
+      const current = open.current;
+      if (!current) return;
+      current.body = handle.current?.read() ?? current.body;
+      drafts.set(id, {
+        key: current.key,
+        actorId: current.actorId,
+        seq: current.seq,
+        body: current.body,
+      });
+      current.saver.change();
+    },
     cancelTakeOver: () => setHolder(null),
   };
 }

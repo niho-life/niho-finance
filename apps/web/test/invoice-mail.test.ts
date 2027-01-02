@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ZodError } from "zod";
 import {
   buildInvoiceMailDraft,
+  buildInvoiceReminderDraft,
   type InvoiceMailSource,
 } from "../app/(app)/invoices/_lib/mail-draft";
 
@@ -47,6 +48,52 @@ function source(overrides: Partial<InvoiceMailSource> = {}): InvoiceMailSource {
 }
 
 describe("the default mail of a document", () => {
+  it("keeps legacy bank instructions and orders the chosen methods", () => {
+    expect(buildInvoiceMailDraft(source({ paymentMethods: [] }))).toEqual(
+      buildInvoiceMailDraft(source()),
+    );
+    const text = buildInvoiceMailDraft(
+      source({ paymentMethods: ["direct_debit", "card", "bank_transfer"] }),
+    ).text;
+    expect(text).toContain("{{カード決済のURL}}");
+    expect(text.indexOf("お振込先")).toBeLessThan(text.indexOf("カードでのお支払い"));
+    expect(text.indexOf("カードでのお支払い")).toBeLessThan(text.indexOf("口座振替"));
+    expect(buildInvoiceMailDraft(source({ paymentMethods: ["card"] })).text).not.toContain(
+      "お振込先",
+    );
+    const skipped = buildInvoiceMailDraft(
+      source({ paymentMethods: [], cardPaymentSkipped: true }),
+    ).text;
+    expect(skipped).toContain("お振込先");
+    expect(skipped).not.toContain("カードでのお支払い");
+  });
+  it("includes the same payment instructions after the remaining amount, limiting card to the full balance", () => {
+    const invoice = source({
+      paymentMethods: ["card", "direct_debit", "bank_transfer"],
+      cardPaymentUrl: "https://pay.example.invalid/link",
+      cardPaymentActive: true,
+    });
+    const reminder = (balance: bigint, cardPaymentActive = true) =>
+      buildInvoiceReminderDraft({ ...invoice, balance, cardPaymentActive }).text;
+    const full = reminder(invoice.total);
+    expect(full).toContain("未入金額：¥ 138,622\nお振込先");
+    expect(full.indexOf("お振込先")).toBeLessThan(full.indexOf("カードでのお支払い"));
+    expect(full.indexOf("カードでのお支払い")).toBeLessThan(full.indexOf("口座振替"));
+    expect(full).toContain(invoice.cardPaymentUrl);
+    for (const text of [reminder(1n), reminder(invoice.total, false)]) {
+      expect(text).toContain("お振込先");
+      expect(text).toContain("口座振替");
+      expect(text).not.toContain("カードでのお支払い");
+      expect(text).not.toContain(invoice.cardPaymentUrl);
+    }
+  });
+  it("uses the issued URL in the send review and the token before issue", () => {
+    const card = source({ paymentMethods: ["card"] });
+    expect(buildInvoiceMailDraft(card).text).toContain("{{カード決済のURL}}");
+    const url = "https://pay.example.invalid/link";
+    expect(buildInvoiceMailDraft({ ...card, cardPaymentUrl: url }).text).toContain(url);
+  });
+
   it("prefers the invoice address, then the previous destination and finally the partner history", () => {
     const invoice = source({
       sentTo: "previous@example.com",

@@ -109,20 +109,26 @@ export function ItemFrame({
         actions={
           <>
             {actions}
-            {item.canEdit ? (
+            {item.canEdit || item.canCopy ? (
               <MoreMenu>
                 {menu}
-                <Button onClick={() => setSheet({ type: "edit", item })}>名前と説明</Button>
+                {item.canEdit ? (
+                  <Button onClick={() => setSheet({ type: "edit", item })}>名前と説明</Button>
+                ) : null}
                 {item.canSetAccess ? (
                   <Button onClick={() => setSheet({ type: "access", items: [item] })}>
                     閲覧権限
                   </Button>
                 ) : null}
-                <Button onClick={() => setSheet({ type: "move", items: [item] })}>移動</Button>
+                {item.canEdit ? (
+                  <Button onClick={() => setSheet({ type: "move", items: [item] })}>移動</Button>
+                ) : null}
                 {item.canCopy ? <Button onClick={copy}>複製</Button> : null}
-                <Button onClick={() => setSheet({ type: "trash", items: [item] })}>
-                  ゴミ箱に入れる
-                </Button>
+                {item.canEdit ? (
+                  <Button onClick={() => setSheet({ type: "trash", items: [item] })}>
+                    ゴミ箱に入れる
+                  </Button>
+                ) : null}
               </MoreMenu>
             ) : null}
           </>

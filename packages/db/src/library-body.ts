@@ -92,7 +92,15 @@ function nodeAttrs(type: string, attrs: Record<string, unknown>): LibraryDocNode
 }
 
 function fitTable(rows: LibraryDocNode[]) {
-  const width = rows.reduce((max, row) => Math.max(max, row.content!.length), 0);
+  // Infer the grid from the spans in each row. Ignore implausibly large spans when
+  // measuring it, then constrain those spans to the inferred grid below.
+  const width = rows.reduce((max, row) => {
+    const count = row.content!.reduce((n, cell) => {
+      const span = Number(cell.attrs?.colspan ?? 1);
+      return n + (span <= 50 ? span : 1);
+    }, 0);
+    return Math.max(max, count);
+  }, 0);
   const occupied = new Map<number, number>();
   // Leave room for every explicit cell in the rows a vertical merge would cover.
   const free = rows.map((row) => width - row.content!.length);

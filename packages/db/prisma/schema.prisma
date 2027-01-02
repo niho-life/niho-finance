@@ -289,6 +289,7 @@ enum UserRole {
 
 /// The company (one row). Real identifiers live only in the database, never in the repository.
 model Company {
+  invoicePaymentMethods         String[]           @default(["bank_transfer"]) @map("invoice_payment_methods")
   journalExports                JournalExport[]
   id                            String             @id
   name                          String
@@ -1172,19 +1173,43 @@ model Wallet {
 
 /// Stripe account of a wallet. The account ID lives only in the database; the key in Secret Manager.
 model StripeAccountLink {
-  id              String    @id
-  walletId        String    @unique @map("wallet_id")
-  stripeAccountId String    @map("stripe_account_id")
+  id                String    @id
+  walletId          String    @unique @map("wallet_id")
+  stripeAccountId   String    @map("stripe_account_id")
   /// Secret Manager secret name of the restricted (read-only) key
-  secretName      String    @map("secret_name")
-  syncCursor      String?   @map("sync_cursor")
-  lastSyncedAt    DateTime? @map("last_synced_at") @db.Timestamptz(6)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  secretName        String    @map("secret_name")
+  paymentSecretName String?   @map("payment_secret_name")
+  syncCursor        String?   @map("sync_cursor")
+  lastSyncedAt      DateTime? @map("last_synced_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  wallet Wallet @relation(fields: [walletId], references: [id])
+  wallet    Wallet            @relation(fields: [walletId], references: [id])
+  cardLinks InvoiceCardLink[]
 
   @@map("stripe_account_link")
+}
+
+/// A single checkout for an issued invoice. Its Stripe metadata uses a UUID rather than the invoice ULID.
+model InvoiceCardLink {
+  invoiceId           String            @id @map("invoice_id")
+  stripeAccountLinkId String            @map("stripe_account_link_id")
+  metadataId          String            @unique @map("metadata_id") @db.Uuid
+  amount              BigInt
+  attempt             Int               @default(0)
+  paymentLinkId       String?           @unique @map("payment_link_id")
+  url                 String?
+  active              Boolean           @default(false)
+  syncedAt            DateTime?         @map("synced_at") @db.Timestamptz(6)
+  failure             String?
+  skippedAt           DateTime?         @map("skipped_at") @db.Timestamptz(6)
+  paidAt              DateTime?         @map("paid_at") @db.Timestamptz(6)
+  claimedAt           DateTime?         @map("claimed_at") @db.Timestamptz(6)
+  invoice             Invoice           @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  stripeAccountLink   StripeAccountLink @relation(fields: [stripeAccountLinkId], references: [id], onDelete: Restrict)
+
+  @@index([stripeAccountLinkId])
+  @@map("invoice_card_link")
 }
 
 /// Connection settings and checkpoints for the NIHO accounting feed.
@@ -1965,6 +1990,8 @@ enum InvoiceRounding {
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
+  paymentMethods       String[]                  @default([]) @map("payment_methods")
+  cardLink             InvoiceCardLink?
   dealFeeResults       DealFeeResult[]
   dealOrders           DealOrder[]
   dealLinks            DealLink[]                @relation("DealInvoice")
@@ -2134,6 +2161,7 @@ model RecurringInvoiceRun {
 /// 定期請求 (18 §14): the template of an invoice, the rule of its due dates and how far the job takes
 /// them. Never deleted (paused instead); editing it never changes the invoices already made.
 model RecurringInvoice {
+  paymentMethods    String[]                  @default([]) @map("payment_methods")
   dealLinks         DealLink[]
   id                String                    @id
   /// Shown in the lists (e.g. 顧問料 架空デザイン)

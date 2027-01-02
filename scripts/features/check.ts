@@ -32,7 +32,7 @@ const limits: Record<string, number> = {
   customers: 53685,
   attendance: 39990,
   expenses: 106837,
-  invoicing: 108572,
+  invoicing: 111588,
   payroll: 121805,
 };
 const roots = registries.map((file) => resolve(root, file));

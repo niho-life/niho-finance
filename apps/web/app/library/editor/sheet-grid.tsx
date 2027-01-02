@@ -3,6 +3,7 @@
 import type { LibrarySheet } from "@niho-finance/db/library-body";
 import {
   useEffect,
+  useCallback,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -167,22 +168,34 @@ export function SheetGrid({
   const locked = row && column ? lookAt(row, column)?.locked : undefined;
   const allowed = (edit: CellEdit) => !file?.look?.(edit.row, edit.column, "")?.locked;
 
+  /** The sheet with what is being typed in the active cell. */
+  const typed = useCallback(
+    () =>
+      draft !== null && row && column
+        ? setCells(sheet, [{ row: row.id, column: column.id, value: draft }])
+        : sheet,
+    [sheet, draft, row, column],
+  );
+
   useImperativeHandle(
     handle,
     () => ({
-      read: () => sheet,
-      copy: () => navigator.clipboard.writeText(toTsv(sheet.rows, sheet.columns)),
+      read: typed,
+      copy: () => {
+        const current = typed();
+        return navigator.clipboard.writeText(toTsv(current.rows, current.columns));
+      },
     }),
-    [sheet],
+    [typed],
   );
 
   const first = useRef(true);
   useEffect(() => {
     if (first.current) first.current = false;
     else onChange?.();
-    // Only a new sheet is a change; `onChange` may be a new function on every draw.
+    // The active cell is part of the sheet while it is being typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheet]);
+  }, [sheet, draft]);
 
   useEffect(() => {
     const element = scroller.current;
