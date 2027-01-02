@@ -190,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [attendance, expenses, invoicing, payroll, customers, workflow]
+        feature: [attendance, expenses, invoicing, payroll, customers, workflow, contracts]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

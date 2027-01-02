@@ -384,6 +384,7 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       : { kind: "forbidden_page", reason: "customers", status: 403 };
   }
   if (user.role === "employee") {
+    if (!user.payrollOnly && /^\/contracts(?:\/|$)/.test(request.pathname)) return { kind: "next" };
     const ownPage = request.pathname === "/me" || request.pathname.startsWith("/me/");
     if (request.pathname === "/" && !request.serverAction) {
       return { kind: "redirect", location: "/me" };

@@ -167,6 +167,7 @@ async function startLoaded(id, failure) {
   }
 }
 
+// The app notices a new version by itself and starts again, so the page of the old one can come first.
 async function waitForOwn(cookie) {
   const hash = compose("exec", "-T", "app", "readlink", "/own/current").split("-")[0];
   for (let i = 0; i < 60; i++) {
