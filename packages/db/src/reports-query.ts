@@ -263,6 +263,20 @@ function bankApiStatusOf(value: string | null): WalletStatus["bankApiStatus"] {
     : null;
 }
 
+export async function loadReceiptPending(db: Db, period: { from: CalendarDate; to: CalendarDate }) {
+  const rows = await db.walletTransaction.groupBy({
+    by: ["walletId"],
+    where: {
+      cancelledAt: null,
+      status: "pending",
+      txnDate: { gte: toDbDate(period.from), lte: toDbDate(period.to) },
+      wallet: { isActive: true, kind: { in: ["stripe", "other"] } },
+    },
+    _count: { _all: true },
+  });
+  return rows.map(({ walletId, _count }) => ({ walletId, pendingCount: _count._all }));
+}
+
 function laterOf(a: Date | null, b: Date | null): Date | null {
   if (a === null) return b;
   if (b === null) return a;
