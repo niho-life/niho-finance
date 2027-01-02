@@ -1,13 +1,8 @@
-import { createHash } from "node:crypto";
-import {
-  readCalendarFeed,
-  findIntegrationByKey,
-  type Db,
-  type IntegrationCaller,
-} from "@niho-finance/db";
+import { findIntegrationByKey, type Db, type IntegrationCaller } from "@niho-finance/db";
 import { ApiError, safeFieldName, toApiError } from "./errors";
+import { features } from "./features";
 import { openApiDocument } from "./openapi";
-import type { Operation } from "./operation";
+import type { Operation, OperationGroup, PublicRoute } from "./operation";
 import { OPERATION_GROUPS } from "./operations";
 import { RateLimit } from "./rate-limit";
 import { assertText, runOperation } from "./run";
@@ -49,12 +44,14 @@ const ROUTES: readonly Route[] = OPERATION_GROUPS.flatMap((group) => group.opera
   }),
 );
 
+const registered: readonly (OperationGroup | PublicRoute)[] = features.flat();
+const PUBLIC_ROUTES = registered.filter((item) => "open" in item);
+
 export function createRequestHandler(options: RequestHandlerOptions): RequestHandler {
   const { db, onAnswer, now = () => new Date() } = options;
   const calls = new RateLimit(CALLS_PER_MINUTE);
   const wrongKeys = new RateLimit(WRONG_KEYS_PER_MINUTE);
-  const subscriptions = new RateLimit(60, 3_600_000);
-  const unknownSubscriptions = new RateLimit(WRONG_KEYS_PER_MINUTE);
+  const publicRoutes = PUBLIC_ROUTES.map((route) => ({ ...route, read: route.open(db) }));
 
   function assertBelow(limit: RateLimit, key: string): void {
     const seconds = limit.retryAfter(key, now());
@@ -89,55 +86,25 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     const url = new URL(request.url);
     const startedAt = performance.now();
     const record: RequestRecord = { operation: null, status: 0, ms: 0, integrationId: null };
-    const answer = (
-      status: number,
-      body: unknown,
-      headers: Record<string, string> = {},
-      calendar = false,
-    ) => {
+    const send = (status: number, body: string | null, headers: Record<string, string>) => {
       record.status = status;
       record.ms = Math.round(performance.now() - startedAt);
       onAnswer?.(record);
-      return new Response(
-        body === null ? null : calendar && typeof body === "string" ? body : JSON.stringify(body),
-        {
-          status,
-          headers: {
-            "Cache-Control": "no-store",
-            ...(body !== null && { "Content-Type": "application/json" }),
-            ...headers,
-          },
-        },
-      );
+      return new Response(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
     };
+    const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+      body === null
+        ? send(status, null, headers)
+        : send(status, JSON.stringify(body), { "Content-Type": "application/json", ...headers });
 
-    if (
-      url.pathname.startsWith("/calendar/") &&
-      (request.method === "GET" || request.method === "HEAD")
-    ) {
-      record.operation = "calendar.read";
-      const token = /^\/calendar\/([A-Za-z0-9_-]{43})\.ics$/.exec(url.pathname)?.[1];
-      const time = now();
+    const open = publicRoutes.find(({ path }) => url.pathname.startsWith(path));
+    if (open && (request.method === "GET" || request.method === "HEAD")) {
+      record.operation = open.name;
       try {
-        const key = token && createHash("sha256").update(token).digest("hex");
-        const feed = token && key ? await readCalendarFeed(db, token, time) : null;
-        if (!feed || !key) {
-          const retry = unknownSubscriptions.retryAfter(source, time);
-          if (retry !== null) return answer(429, null, { "Retry-After": String(retry) });
-          unknownSubscriptions.add(source);
-          return answer(404, null);
-        }
-        const limit = subscriptions.retryAfter(key, time);
-        if (limit !== null) return answer(429, null, { "Retry-After": String(limit) });
-        subscriptions.add(key);
-        const headers = { "Content-Type": "text/calendar; charset=utf-8", ETag: feed.etag };
-        const tags = request.headers
-          .get("if-none-match")
-          ?.split(",")
-          .map((tag) => tag.trim().replace(/^W\//, ""));
-        if (tags?.includes(feed.etag) || tags?.includes("*")) return answer(304, null, headers);
-        return answer(200, request.method === "HEAD" ? null : feed.body, headers, true);
-      } catch {
+        const { status, body = null, headers = {} } = await open.read(request, source, now());
+        return send(status, body, headers);
+      } catch (thrown) {
+        record.error = describeError(thrown);
         return answer(500, null);
       }
     }

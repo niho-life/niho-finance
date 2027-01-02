@@ -1,1 +1,3 @@
-export const calendar = [] as const;
+import { calendarRoute } from "../calendar";
+
+export const calendar = [calendarRoute] as const;

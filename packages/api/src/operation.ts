@@ -115,3 +115,20 @@ export interface OperationGroup {
   contents?: string;
   operations: readonly Operation[];
 }
+
+/**
+ * Read without an API key, outside `/api/v1`: the key is in the path. Registered by a feature, so
+ * that an app without the feature does not have the route.
+ */
+export interface PublicRoute {
+  /** For the log; the path may hold a key. */
+  name: string;
+  path: string;
+  open(
+    db: Db,
+  ): (
+    request: Request,
+    source: string,
+    now: Date,
+  ) => Promise<{ status: number; headers?: Record<string, string>; body?: string | null }>;
+}

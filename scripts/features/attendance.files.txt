@@ -15,7 +15,6 @@ apps/api/scripts/build.mjs
 apps/api/src/env.ts
 apps/api/src/main.ts
 apps/api/src/server.ts
-apps/api/test/server.test.ts
 apps/api/tsconfig.json
 apps/api/vitest.config.ts
 apps/web/app/(app)/_comments/comment-panel.tsx
@@ -363,7 +362,6 @@ packages/api/src/rate-limit.ts
 packages/api/src/resources.ts
 packages/api/src/run.ts
 packages/api/src/scopes.ts
-packages/api/test/calendar.test.ts
 packages/api/test/employees.db.test.ts
 packages/api/test/employees.test.ts
 packages/api/test/errors.test.ts
@@ -554,7 +552,6 @@ packages/db/src/audit.ts
 packages/db/src/backup-export.ts
 packages/db/src/backup.ts
 packages/db/src/branding.ts
-packages/db/src/calendar-feed.ts
 packages/db/src/calendar-rules.ts
 packages/db/src/calendar-visibility.ts
 packages/db/src/changes.ts
@@ -585,7 +582,6 @@ packages/db/src/features/attendance.ts
 packages/db/src/features/external-api.ts
 packages/db/src/features/index.ts
 packages/db/src/features/types.ts
-packages/db/src/ics.ts
 packages/db/src/ids.ts
 packages/db/src/index.ts
 packages/db/src/integration-requests.ts
@@ -644,7 +640,6 @@ packages/db/test/env.test.ts
 packages/db/test/expense-approver.db.test.ts
 packages/db/test/expense-approver.test.ts
 packages/db/test/food-tax-migration.db.test.ts
-packages/db/test/ics.test.ts
 packages/db/test/integrations.db.test.ts
 packages/db/test/notifications.db.test.ts
 packages/db/test/paid-leave.test.ts
