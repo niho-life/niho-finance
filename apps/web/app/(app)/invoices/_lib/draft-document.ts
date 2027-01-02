@@ -12,6 +12,8 @@ import {
 import type { InvoicePdfData } from "@/lib/pdf/invoice";
 
 export interface DraftDocumentInput {
+  advance?: boolean;
+  advances?: InvoicePdfData["advances"];
   docType: InvoiceDocType;
   recipientContactName?: string | null;
   recipientHonorific: "company" | "individual" | "none";
@@ -44,8 +46,10 @@ export function draftDocument(
   partner: InvoiceFormOptions["partners"][number] | undefined,
   totals: InvoiceTotals,
 ): InvoicePdfData {
-  const qualified = isQualifiedInvoice(options.issuer, input.issueDate);
-  const rates = totals.rates.map((rate) => ({ ...rate, label: invoiceRateLabel(rate) }));
+  const qualified = !input.advance && isQualifiedInvoice(options.issuer, input.issueDate);
+  const rates = input.advance
+    ? []
+    : totals.rates.map((rate) => ({ ...rate, label: invoiceRateLabel(rate) }));
   const reduced = new Set<string>(
     rates.filter((rate) => rate.reduced).map((rate) => rate.taxCategoryCode),
   );
@@ -67,6 +71,8 @@ export function draftDocument(
   );
   return {
     docType: input.docType,
+    advance: input.advance,
+    advances: input.advances,
     number: draftInvoiceNumber(input.docType, "preview"),
     status: "draft",
     title: input.title,

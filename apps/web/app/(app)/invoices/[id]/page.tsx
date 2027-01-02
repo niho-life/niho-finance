@@ -59,6 +59,7 @@ import {
   newInvoiceHref,
 } from "../_components/list-query";
 import { RecordPaymentButton, type PaymentSheetModel } from "../_components/payment-controls";
+import type { AdvanceControlModel } from "../_components/advance-control";
 import { PaymentsSection } from "../_components/payments-section";
 import {
   IssueReceiptButton,
@@ -322,8 +323,33 @@ export default async function InvoiceDetailPage({
   const pdfHref = `/invoices/${detail.id}/pdf`;
 
   let paymentModel: PaymentSheetModel | null = null;
+  let settlement: AdvanceControlModel | null = null;
+  const refundable = !!detail.advance && (detail.advanceRemaining ?? 0n) > 0n;
+  const options = actions.canPay || refundable ? await loadInvoiceFormOptions(prisma) : null;
+  const wallets = (options?.wallets ?? []).map((wallet) => ({
+    id: wallet.id,
+    label: `${wallet.name}（${
+      wallet.subAccountName
+        ? `${wallet.accountName} / ${wallet.subAccountName}`
+        : wallet.accountName
+    }）`,
+    isBank: wallet.kind === "bank",
+  }));
+  const sources = detail.advance
+    ? []
+    : (options?.advances ?? []).filter((item) => item.partnerId === detail.canonicalPartnerId);
+  if (options && (refundable || sources.length > 0))
+    settlement = {
+      invoiceId: id,
+      name,
+      today,
+      wallets,
+      refund: refundable ? String(detail.advanceRemaining) : undefined,
+      posting: detail.revenueDate ?? detail.issueDate,
+      balance: (detail.balance ?? 0n).toString(),
+      sources,
+    };
   if (actions.canPay) {
-    const options = await loadInvoiceFormOptions(prisma);
     const candidates = await loadDepositCandidates(prisma, id);
     paymentModel = {
       invoiceId: id,
@@ -332,15 +358,7 @@ export default async function InvoiceDetailPage({
       issueDate: detail.issueDate,
       revenueDate: detail.revenueDate ?? detail.issueDate,
       today,
-      wallets: options.wallets.map((wallet) => ({
-        id: wallet.id,
-        label: `${wallet.name}（${
-          wallet.subAccountName
-            ? `${wallet.accountName} / ${wallet.subAccountName}`
-            : wallet.accountName
-        }）`,
-        isBank: wallet.kind === "bank",
-      })),
+      wallets,
       candidates: candidates.map((candidate) => ({
         id: candidate.id,
         walletId: candidate.walletId,
@@ -365,11 +383,11 @@ export default async function InvoiceDetailPage({
   const preset = presets[detail.docType];
   // Only what differs from the usual: revenue on the issue date, tax truncated.
   const revenueDate =
-    detail.docType === "invoice" && detail.revenueDate !== detail.issueDate
+    !detail.advance && detail.docType === "invoice" && detail.revenueDate !== detail.issueDate
       ? detail.revenueDate
       : null;
   const rounding =
-    detail.docType === "invoice" && detail.invoiceRounding !== "truncate"
+    !detail.advance && detail.docType === "invoice" && detail.invoiceRounding !== "truncate"
       ? detail.invoiceRounding
       : null;
   const attachmentFiles = attachments.map(({ id, filename, document }) => ({
@@ -395,6 +413,7 @@ export default async function InvoiceDetailPage({
   const operations: InvoiceOperationsModel = {
     id: detail.id,
     docType: detail.docType,
+    advance: detail.advance,
     name,
     partnerName: detail.recipient.name,
     partnerEmail: detail.recipient.email,
@@ -514,7 +533,7 @@ export default async function InvoiceDetailPage({
     INVOICE_STATUS_LABELS[detail.status],
     issued ? `${formatDate(detail.issueDate)} 発行` : `発行日 ${formatDate(detail.issueDate)}`,
     detail.recipient.name,
-    !detail.qualified
+    !detail.advance && !detail.qualified
       ? detail.issuer.invoiceRegistrationNumber
         ? "区分記載請求書"
         : "区分記載請求書（登録番号なし）"
@@ -569,7 +588,7 @@ export default async function InvoiceDetailPage({
               <InvoiceOperations model={operations} />
               {detail.status !== "void" &&
                 !actions.canVoid &&
-                detail.payments.some((p) => !p.cancelled) && (
+                detail.payments.some((p) => !p.cancelled && !p.printed) && (
                   <div className="text-sm">
                     <Button size="sm" disabled>
                       無効にする
@@ -680,9 +699,11 @@ export default async function InvoiceDetailPage({
             attachments={attachmentFiles}
           >
             <p className="mb-2 text-sm">
-              {detail.docType === "invoice"
-                ? "発行すると番号が確定し、請求書は売掛金を計上します"
-                : "発行すると番号が確定します"}
+              {detail.advance
+                ? "発行では売上を計上しません。入金したときに前受金に計上します"
+                : detail.docType === "invoice"
+                  ? "発行すると番号が確定し、請求書は売掛金を計上します"
+                  : "発行すると番号が確定します"}
             </p>
             <p className="mb-2 text-sm">
               {detail.plannedNumber ? `予定番号 ${detail.plannedNumber} · ` : ""}
@@ -712,6 +733,7 @@ export default async function InvoiceDetailPage({
           books={books}
           detail={detail}
           candidates={paymentModel?.candidates.length}
+          settlement={settlement}
         />
       ) : null}
       {receiptModel ? <ReceiptSection model={receiptModel} showCreate={!receiptPrimary} /> : null}

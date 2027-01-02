@@ -166,6 +166,7 @@ export function ReceiptPdf({ data }: { data: ReceiptPdfData }) {
                 </PdfCell>
               </PdfRow>
             </PdfTable>
+            {data.invoiceTaxNote ? <Small>{data.invoiceTaxNote}</Small> : null}
             {receipt.note ? <Small>備考 {receipt.note}</Small> : null}
             {data.stampNote ? (
               <View style={{ marginTop: 6 }}>

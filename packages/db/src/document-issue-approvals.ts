@@ -27,6 +27,7 @@ import {
   issueSaleReceipt,
   listSaleReceiptCandidates,
 } from "./receipts";
+import { receiptAmount } from "./receipts";
 import { receiptIssueSchema } from "./schemas/invoicing";
 import { requireCompanyRow } from "./settings-read";
 import {
@@ -131,7 +132,7 @@ async function ownedInvoiceReceipts(db: Db, applicant: Applicant) {
       ],
       receipts: { none: { voidedAt: null } },
     },
-    select: { id: true, number: true, title: true, total: true },
+    select: { id: true, number: true, title: true, total: true, payments: true },
   });
 }
 
@@ -165,12 +166,14 @@ export async function approvalCreationChoices(
     return {
       partners: [],
       sources: [
-        ...invoices.map((row) => ({
-          key: `invoice:${row.id}`,
-          title: row.title ?? row.number,
-          partner: row.number,
-          amount: row.total.toString(),
-        })),
+        ...invoices
+          .filter((row) => receiptAmount(row) > 0n)
+          .map((row) => ({
+            key: `invoice:${row.id}`,
+            title: row.title ?? row.number,
+            partner: row.number,
+            amount: receiptAmount(row).toString(),
+          })),
         ...sales
           .filter(({ id }) => entryIds.has(id))
           .map((row) => ({

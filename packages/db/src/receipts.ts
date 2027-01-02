@@ -7,6 +7,7 @@
 import {
   computeInvoiceTotals,
   defaultReceiptProviso,
+  invoiceReceiptAmount,
   displayDate,
   formatReceiptNumber,
   getTaxCategory,
@@ -17,6 +18,7 @@ import {
   resolveTaxRule,
   nextInvoiceSequence,
   RECEIPT_STAMP_HELP,
+  RECEIPT_PROVISO_MAX,
   receiptDateProblem,
   receiptNumberPrefix,
   receiptStampNote,
@@ -53,6 +55,9 @@ import {
   noFiscalYearMessage,
   readIssuerSnapshot,
   readPayments,
+  paymentAmounts,
+  readLines,
+  balanceOf,
   readRecipientSnapshot,
   storedRates,
   type InvoiceIssuerSnapshot,
@@ -144,10 +149,23 @@ function toView(row: Receipt): ReceiptView {
 }
 
 function paymentsInForce(invoice: Pick<Invoice, "payments">): StoredInvoicePayment[] {
-  return readPayments(invoice.payments).filter((payment) => payment.cancelledAt === null);
+  return readPayments(invoice.payments).filter(
+    (payment) => payment.cancelledAt === null && !payment.kind,
+  );
 }
 
 /** 入金日 of a receipt: the date of the last payment in force. */
+export function receiptAmount(invoice: Pick<Invoice, "total" | "payments">) {
+  return invoiceReceiptAmount(invoice.total, readPayments(invoice.payments).map(paymentAmounts));
+}
+function receiptProviso(invoice: Invoice) {
+  if (!invoice.advance) return defaultReceiptProviso(invoice.title);
+  const content = readLines(invoice.lines)[0]!.name;
+  return `${[...content].slice(0, RECEIPT_PROVISO_MAX - 3).join("")}として`;
+}
+function receiptRates(invoice: Invoice) {
+  return receiptAmount(invoice) === invoice.total ? storedRates(invoice) : [];
+}
 function lastPaidOn(invoice: Pick<Invoice, "payments">): CalendarDate | null {
   return paymentsInForce(invoice).reduce<CalendarDate | null>(
     (latest, payment) => (latest === null || payment.paidOn > latest ? payment.paidOn : latest),
@@ -551,25 +569,26 @@ export async function getInvoiceReceipts(
   return {
     invoiceId,
     // A void receipt stays in view after its payment was cancelled (18 §15.4).
-    available: paid || receipts.length > 0,
+    available: (paid && receiptAmount(invoice) > 0n) || receipts.length > 0,
     current,
     voided: receipts.filter((receipt) => receipt.voided),
     canIssue: current === null && problem === null,
     blocked: current === null && (paid || receipts.length > 0) ? problem : null,
     defaults: {
       issueDate: today,
-      proviso: defaultReceiptProviso(invoice.title),
+      proviso: receiptProviso(invoice),
       receivedOn: lastPaidOn(invoice),
-      amount: invoice.total,
+      amount: receiptAmount(invoice),
       recipientName: recipient?.name ?? "",
       recipientContactName: recipient?.contactName ?? null,
-      stampHelp: receiptStampNote(storedRates(invoice)) === null ? null : RECEIPT_STAMP_HELP,
+      stampHelp: receiptStampNote(receiptRates(invoice)) === null ? null : RECEIPT_STAMP_HELP,
     },
   };
 }
 
 /** What the PDF of a receipt draws (18 §15.2), all from the copies on the receipt. */
 export interface ReceiptPdfData {
+  invoiceTaxNote?: string | null;
   receipt: ReceiptView;
   /** The invoice the receipt refers to (件名・請求書番号). */
   invoice: { id: string; number: string; title: string | null } | null;
@@ -604,7 +623,7 @@ export async function getReceiptPdfData(
 }
 
 const receiptPdfSource = {
-  invoice: { select: { id: true, number: true, title: true } },
+  invoice: { select: { id: true, number: true, title: true, advance: true } },
   journalEntry: { select: saleSource },
 } satisfies Prisma.ReceiptInclude;
 
@@ -629,6 +648,10 @@ function receiptPdfData(
   return {
     receipt: toView(row),
     invoice: row.invoice,
+    invoiceTaxNote:
+      row.invoice && !row.invoice.advance && !rates.length
+        ? `税率ごとの内訳は請求書 ${row.invoice.number} に記載`
+        : null,
     sale: row.journalEntry
       ? {
           id: row.journalEntry.id,
@@ -893,10 +916,10 @@ function matchesPaidInvoice(receipt: Receipt, invoice: Invoice, today: CalendarD
   return (
     !issueProblem(invoice, today) &&
     lastPaidOn(invoice) === fromDbDate(receipt.receivedOn) &&
-    invoice.total === receipt.amount &&
+    receiptAmount(invoice) === receipt.amount &&
     paymentsInForce(invoice).reduce((sum, p) => sum + BigInt(p.amount) + BigInt(p.fee), 0n) ===
       receipt.amount &&
-    matchesReceiptRates(receipt, storedRates(invoice))
+    matchesReceiptRates(receipt, receiptRates(invoice))
   );
 }
 
@@ -941,8 +964,8 @@ export async function listReceiptLinkCandidates(
       where: {
         docType: "invoice",
         status: "paid",
-        total: receipt.amount,
-        journalEntry: { is: { status: "posted" } },
+        total: { gte: receipt.amount },
+        OR: [{ advance: true }, { journalEntry: { is: { status: "posted" } } }],
         receipts: { none: { voidedAt: null } },
       },
       include: { partner: { select: { name: true } } },
@@ -1048,7 +1071,7 @@ export async function linkStandaloneReceipt(
         where: { id: invoice.journalEntryId ?? "", status: "posted" },
       });
       if (
-        !posted ||
+        (!posted && !invoice.advance) ||
         !matchesPaidInvoice(receipt, invoice, today) ||
         (await tx.receipt.count({ where: { invoiceId: invoice.id, voidedAt: null } }))
       )
@@ -1124,7 +1147,7 @@ export async function issueReceipt(
       (sum, payment) => sum + BigInt(payment.amount) + BigInt(payment.fee),
       0n,
     );
-    if (receivedOn === null || applied !== invoice.total) {
+    if (receivedOn === null || applied !== receiptAmount(invoice) || balanceOf(invoice) !== 0n) {
       throw new SettingsError(`${ONLY_PAID}。画面を読み込み直してください`);
     }
     const dateProblem = receiptDateProblem(data.issueDate, receivedOn, today);
@@ -1161,8 +1184,8 @@ export async function issueReceipt(
           number,
           issueDate: toDbDate(data.issueDate),
           receivedOn: toDbDate(receivedOn),
-          amount: invoice.total,
-          proviso: data.proviso ?? defaultReceiptProviso(invoice.title),
+          amount: receiptAmount(invoice),
+          proviso: data.proviso ?? receiptProviso(invoice),
           note: data.note === undefined ? (await listDocumentPresets(tx)).receipt?.note : data.note,
           recipientSnapshot: json({
             ...invoiceRecipient,
@@ -1172,8 +1195,8 @@ export async function issueReceipt(
                 : data.recipientContactName,
           }),
           issuerSnapshot: json(issuer),
-          subtotalByRate: json(invoice.subtotalByRate),
-          taxByRate: json(invoice.taxByRate),
+          subtotalByRate: json(receiptRates(invoice).length ? invoice.subtotalByRate : {}),
+          taxByRate: json(receiptRates(invoice).length ? invoice.taxByRate : {}),
           issuedBy: options.actor,
         },
       });

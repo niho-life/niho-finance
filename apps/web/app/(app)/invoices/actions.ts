@@ -3,6 +3,8 @@ import { saveDocument } from "@/lib/document-deals";
 
 import { requireBooks } from "@/lib/books-guard";
 import {
+  applyInvoiceAdvance,
+  refundInvoiceAdvance,
   cancelInvoicePayment,
   createInvoiceDraft,
   createQuoteRevisionDraft,
@@ -103,6 +105,15 @@ function savedReceipt(receipt: ReceiptView, pdfDocumentId = receipt.pdfDocumentI
 
 const PDF_NOT_SAVED =
   "PDF を証憑に保存できませんでした。もう一度試してください。続くときは 設定 › 証憑の規程 の保存先を確かめてください";
+
+export async function settleAdvanceAction(id: string, kind: "advance" | "refund", values: unknown) {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(async () => {
+    const settle = kind === "refund" ? refundInvoiceAdvance : applyInvoiceAdvance;
+    return settle(prisma(), parseId(id), values, await by());
+  }, saved);
+}
 
 function saved(record: InvoiceRecord): SavedInvoice {
   return {

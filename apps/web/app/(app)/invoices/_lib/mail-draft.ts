@@ -31,7 +31,7 @@ export type InvoiceMailSource = Pick<
   | "sentTo"
   | "lastPartnerSentTo"
 > &
-  Partial<Pick<InvoiceDetail, "title">>;
+  Partial<Pick<InvoiceDetail, "title" | "advances">>;
 
 const AMOUNT_LABELS: Readonly<Record<InvoiceDocType, string>> = {
   invoice: "ご請求金額",
@@ -101,7 +101,9 @@ export function buildInvoiceMailDraft(
     : `${typeLabel}（${invoiceNumberLabel(invoice.number)}）`;
   const issuer = invoice.issuer.name ?? "";
   const dueLabel = INVOICE_DUE_DATE_LABELS[invoice.docType];
-  const facts = [`${AMOUNT_LABELS[invoice.docType]}：¥ ${formatYen(invoice.total)}（税込）`];
+  const amount =
+    invoice.total - (invoice.advances ?? []).reduce((sum, a) => sum + BigInt(a.amount), 0n);
+  const facts = [`${AMOUNT_LABELS[invoice.docType]}：¥ ${formatYen(amount)}（税込）`];
   if (dueLabel && invoice.dueDate) facts.push(`${dueLabel}：${japaneseDate(invoice.dueDate)}`);
   const bank = invoice.docType === "invoice" ? invoice.issuer.bankAccount : null;
   if (bank) {
@@ -146,7 +148,7 @@ export function buildInvoiceMailDraft(
       number: isDraftInvoiceNumber(invoice.number)
         ? "{{書類番号}}"
         : invoiceNumberLabel(invoice.number),
-      amount: invoice.total,
+      amount,
       dueDate: invoice.dueDate,
     },
   );
