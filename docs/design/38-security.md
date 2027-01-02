@@ -118,9 +118,9 @@ worker-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'; frame
 
 本体の入れ物も同じ PR で絞る。
 
-- ネットワークを、入口（`cloudflared`・Caddy・画面・API）、DB（画面・API・移行・控え・復元）、外向き（画面・API・外の控え・`cloudflared`）に分ける。DB のネットワークは外に出られない。
+- ネットワークを、入口 `front`（`cloudflared`・Caddy・画面・API・setup）、`db`（DB・画面・API・移行・控え・復元）、`outside`（外の控えとその設定・取得）に分ける。画面と API は `front` から外に出る。`db` は外に出られない。
 - 秘密は使う入れ物だけに渡す。API に個人情報の鍵を渡さない（27 §5.2）。
-- 実行ファイルの場所（`releases`）は、切り替える `migrate` だけが書ける。常駐する入れ物には、昇格の禁止・追加の権限なし・読み取り専用のルートを付け、書く場所だけを開ける。
+- 実行ファイルの場所（`releases`）に書けるのは所有者を合わせる `prepare` と版を切り替える `migrate` だけ。全ての入れ物で昇格を禁じ、ルートは読み取り専用にして書く場所だけを開ける。追加の権限は `prepare` の所有者変更と Caddy の 80・443 番の待ち受けに限る。
 
 ### 3.2 画面と箱のやり取り
 
