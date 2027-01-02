@@ -171,6 +171,7 @@ export type DocumentBasis = {
   id: string;
   total: bigint;
   net: bigint;
+  dealOrder?: { dealId: string } | null;
   sourceInvoiceId: string | null;
   recurringInvoiceId: string | null;
   consolidationSources: { sourceId: string; basisAmount: bigint | null }[];
@@ -191,7 +192,12 @@ export function documentSplits(
     visiting.add(id);
     const gross = typeof exempt === "function" ? exempt(doc) : exempt;
     let inherited = unassigned;
-    if (doc.sourceInvoiceId) inherited = resolve(doc.sourceInvoiceId);
+    if (doc.dealOrder)
+      inherited = splitAmount(
+        [{ dealId: doc.dealOrder.dealId, amount: null, basisAmount: null }],
+        0n,
+      );
+    else if (doc.sourceInvoiceId) inherited = resolve(doc.sourceInvoiceId);
     else if (doc.consolidationSources.length) {
       inherited = combine(
         doc.consolidationSources.flatMap(({ sourceId, basisAmount }) => {

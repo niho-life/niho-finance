@@ -70,7 +70,7 @@ export default async function EditInvoicePage({
     includeIds: [values.partnerId, values.revenueAccountId, values.segmentId].filter(Boolean),
   });
   const { segments: showSegments } = await loadCompanyFeatures();
-  const typeLabel = INVOICE_DOC_TYPE_LABELS[source.docType];
+  const typeLabel = values.advance ? "請求書（前受金）" : INVOICE_DOC_TYPE_LABELS[source.docType];
   const revisionSource = revise ? source : source.revisionSource;
   const supplierDetails =
     source.docType === "payment_notice"
@@ -87,7 +87,7 @@ export default async function EditInvoicePage({
                 href: listHref(listQuery),
                 label: isSupplierDocument(source.docType) ? "経費・支払" : "売上・請求",
               }
-            : { href: back, label: documentName(source) })
+            : { href: back, label: documentName({ ...source, advance: values.advance }) })
         }
       />
       <InvoiceForm
