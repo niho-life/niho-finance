@@ -1,5 +1,4 @@
 // Requires features: customers deal-profit invoicing
-import type { ComponentProps, ReactElement } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { it, expect, vi, beforeEach } from "vitest";
 import type * as DbModule from "@niho-finance/db";
