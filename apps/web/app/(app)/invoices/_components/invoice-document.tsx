@@ -6,6 +6,7 @@ import {
   INVOICE_DUE_DATE_LABELS,
   invoiceNumberLabel,
   formatUnitPrice,
+  invoiceDueNow,
 } from "@niho-finance/ledger";
 import Image from "next/image";
 import type { ReactNode } from "react";
@@ -108,11 +109,15 @@ export function InvoiceDocument({
   const rateLabels = new Map<string, string>(
     detail.rates.map((rate) => [rate.taxCategoryCode, rate.label]),
   );
-  const dated = detail.lines.some((line) => line.date !== null);
+  const { advance } = detail;
+  const dated = !advance && detail.lines.some((line) => line.date !== null);
   // Two PC templates: with or without the 日付 column (only when a line has its own date).
-  const lineGrid = dated
-    ? "md:grid-cols-[76px_minmax(0,1fr)_64px_52px_96px_76px_104px]"
-    : "md:grid-cols-[minmax(0,1fr)_64px_52px_96px_76px_104px]";
+  const lineGrid = advance
+    ? "md:grid-cols-[minmax(0,1fr)_104px]"
+    : dated
+      ? "md:grid-cols-[76px_minmax(0,1fr)_64px_52px_96px_76px_104px]"
+      : "md:grid-cols-[minmax(0,1fr)_64px_52px_96px_76px_104px]";
+  const applied = detail.advances ?? [];
   const { issuer, recipient } = detail;
   const addressee = recipientAddressee(
     recipient.name,
@@ -120,8 +125,9 @@ export function InvoiceDocument({
     "御中",
     recipient.honorific,
   );
-  const desktopCell = compact ? "hidden" : "hidden md:block";
-  const mobileCell = compact ? "" : "md:hidden";
+  // A 前受金の請求書 shows the content and the amount only (18 §20.3).
+  const desktopCell = compact || advance ? "hidden" : "hidden md:block";
+  const mobileCell = advance ? "hidden" : compact ? "" : "md:hidden";
 
   return (
     <article
@@ -164,6 +170,7 @@ export function InvoiceDocument({
               {detail.title}
             </p>
           ) : null}
+          {advance ? <p className="mt-1 font-bold">前受金</p> : null}
         </div>
         <div
           className={`flex min-w-0 flex-col gap-4 ${compact ? "" : "md:max-w-[44%] md:items-end md:text-right"}`}
@@ -209,7 +216,7 @@ export function InvoiceDocument({
             {issuer.buildingName ? <p className="break-words">{issuer.buildingName}</p> : null}
             {issuer.representative ? <p>{issuer.representative}</p> : null}
             {issuer.contactName ? <p>担当 {issuer.contactName}</p> : null}
-            {issuer.qualified && issuer.invoiceRegistrationNumber ? (
+            {!advance && issuer.qualified && issuer.invoiceRegistrationNumber ? (
               <p className="num">登録番号 {issuer.invoiceRegistrationNumber}</p>
             ) : null}
             {issuer.sealImage ? (
@@ -233,15 +240,19 @@ export function InvoiceDocument({
             className={`hidden border-b border-border py-2 text-[11px] font-bold text-muted md:grid md:gap-x-3 ${lineGrid}`}
           >
             {dated ? <span role="columnheader">日付</span> : null}
-            <span role="columnheader">品名</span>
-            <span role="columnheader" className="text-right">
-              数量
-            </span>
-            <span role="columnheader">単位</span>
-            <span role="columnheader" className="text-right">
-              単価（円）
-            </span>
-            <span role="columnheader">税率</span>
+            <span role="columnheader">{advance ? "内容" : "品名"}</span>
+            {advance ? null : (
+              <>
+                <span role="columnheader" className="text-right">
+                  数量
+                </span>
+                <span role="columnheader">単位</span>
+                <span role="columnheader" className="text-right">
+                  単価（円）
+                </span>
+                <span role="columnheader">税率</span>
+              </>
+            )}
             <span role="columnheader" className="text-right">
               金額（円）
             </span>
@@ -274,7 +285,7 @@ export function InvoiceDocument({
               <>
                 <span
                   role="cell"
-                  className={`col-span-2 min-w-0 break-words ${compact ? "" : "md:col-span-1"}`}
+                  className={`min-w-0 break-words ${advance ? "" : compact ? "col-span-2" : "col-span-2 md:col-span-1"}`}
                 >
                   {line.name}
                   {line.reduced ? <span aria-label="軽減税率対象"> ※</span> : null}
@@ -309,6 +320,9 @@ export function InvoiceDocument({
           </div>
         ))}
       </div>
+      {advance ? (
+        <p className="mt-2 text-[12px] text-muted">消費税の内訳は、納品後の請求書に記載します</p>
+      ) : null}
       {detail.hasReducedRate ? (
         <p className="mt-2 text-[12px] text-muted">※ は軽減税率の対象です</p>
       ) : null}
@@ -326,6 +340,32 @@ export function InvoiceDocument({
           <span className="font-bold">合計</span>
           <span className="num text-[24px] font-extrabold">{formatYen(detail.total)} 円</span>
         </div>
+        {applied.length > 0 ? (
+          <>
+            {applied.map((item) => (
+              <div key={item.invoiceId} className="flex flex-wrap justify-between gap-x-4">
+                <span>
+                  前受金 <span className="num whitespace-nowrap">{item.number}</span>
+                </span>
+                <span className="num ml-auto whitespace-nowrap">
+                  −{formatYen(BigInt(item.amount))} 円
+                </span>
+              </div>
+            ))}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-t border-border pt-1.5 font-bold">
+              <span>今回の請求額</span>
+              <span className="num ml-auto text-[18px] whitespace-nowrap">
+                {formatYen(
+                  invoiceDueNow(
+                    detail.total,
+                    applied.map((item) => ({ amount: BigInt(item.amount) })),
+                  ),
+                )}{" "}
+                円
+              </span>
+            </div>
+          </>
+        ) : null}
       </div>
 
       {detail.docType === "invoice" && issuer.bankAccount ? (

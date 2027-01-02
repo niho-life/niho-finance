@@ -1800,6 +1800,8 @@ model Invoice {
   dealLinks            DealLink[]                @relation("DealInvoice")
   purchaseLinks        DealLink[]                @relation("DealPurchase")
   id                   String                    @id
+  advance              Boolean                   @default(false)
+  advances             Json?
   docType              InvoiceDocType            @map("doc_type")
   /// Per type and fiscal year (e.g. INV-2026-0001). Never changes on reissue
   number               String
