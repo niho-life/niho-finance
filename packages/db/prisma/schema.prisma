@@ -2481,6 +2481,8 @@ model User {
   assignedLeaves                LeaveRequest[]          @relation("LeaveApprover")
   requestedCorrections          AttendanceCorrection[]  @relation("AttendanceRequester")
   assignedCorrections           AttendanceCorrection[]  @relation("AttendanceApprover")
+  customerImportCreatedBy       CustomerImport[]        @relation("CustomerImportCreatedBy")
+  customerImportUndoneBy        CustomerImport[]        @relation("CustomerImportUndoneBy")
   customerAssignee              Customer[]              @relation("CustomerAssignee")
   customerCreatedBy             Customer[]              @relation("CustomerCreatedBy")
   customerDeletedBy             Customer[]              @relation("CustomerDeletedBy")
@@ -4285,6 +4287,42 @@ enum DealLossReason {
   @@map("deal_loss_reason")
 }
 
+model CustomerImport {
+  id          String               @id
+  fileName    String?              @map("file_name")
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String               @map("created_by_id")
+  createdBy   User                 @relation("CustomerImportCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  added       Int
+  appended    Int
+  skipped     Int
+  undoneAt    DateTime?            @map("undone_at") @db.Timestamptz(6)
+  undoneById  String?              @map("undone_by_id")
+  undoneBy    User?                @relation("CustomerImportUndoneBy", fields: [undoneById], references: [id], onDelete: Restrict)
+  kept        Int?
+  customers   Customer[]
+  contacts    CustomerContact[]
+  records     CustomerRecord[]
+  fills       CustomerImportFill[]
+
+  @@index([createdAt])
+  @@map("customer_import")
+}
+
+model CustomerImportFill {
+  id         String           @id
+  importId   String           @map("import_id")
+  batch      CustomerImport   @relation(fields: [importId], references: [id], onDelete: Restrict)
+  customerId String           @map("customer_id")
+  customer   Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  contactId  String?          @map("contact_id")
+  contact    CustomerContact? @relation(fields: [contactId, customerId], references: [id, customerId], onDelete: Restrict)
+  values     Json
+
+  @@index([importId])
+  @@map("customer_import_fill")
+}
+
 model Customer {
   id          String            @id
   kind        CustomerKind
@@ -4315,6 +4353,11 @@ model Customer {
   tasks       CustomerTask[]    @relation("CustomerTaskCustomer")
   deals       Deal[]            @relation("DealCustomer")
 
+  fills    CustomerImportFill[]
+  importId String?              @map("import_id")
+  batch    CustomerImport?      @relation(fields: [importId], references: [id], onDelete: Restrict)
+
+  @@index([importId])
   @@index([assigneeId])
   @@map("customer")
 }
@@ -4334,7 +4377,13 @@ model CustomerContact {
   deletedById String?          @map("deleted_by_id")
   records     CustomerRecord[] @relation("CustomerRecordContact")
 
+  fills    CustomerImportFill[]
+  revision Int                  @default(1)
+  importId String?              @map("import_id")
+  batch    CustomerImport?      @relation(fields: [importId], references: [id], onDelete: Restrict)
+
   @@unique([id, customerId])
+  @@index([importId])
   @@index([customerId])
   @@map("customer_contact")
 }
@@ -4362,6 +4411,10 @@ model CustomerRecord {
   deletedById String?                 @map("deleted_by_id")
   versions    CustomerRecordVersion[] @relation("CustomerRecordVersionRecord")
 
+  importId String?         @map("import_id")
+  batch    CustomerImport? @relation(fields: [importId], references: [id], onDelete: Restrict)
+
+  @@index([importId])
   @@index([customerId, occurredAt, id])
   @@map("customer_record")
 }

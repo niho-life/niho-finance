@@ -287,11 +287,14 @@ async function verifyRole(
         pattern.startsWith("/customers") &&
         !pattern.startsWith("/customers/hours") &&
         pattern !== "/customers/stages" &&
+        pattern !== "/customers/import" &&
         !html.includes("架空商事")
       )
         throw new Error("顧客が表示されません");
       if (/^\/customers\/hours\/.*\[/.test(pattern) && !html.includes("架空の案件"))
         throw new Error("工数が表示されません");
+      if (pattern === "/customers/import" && !html.includes("Excel の表を貼り付け"))
+        failures.push("顧客の取り込みの欄がありません");
       if (pattern === "/customers/deals/[id]" && !html.includes("架空の受注"))
         throw new Error("受注が表示されません");
       if (pattern === "/imports/csv" && path !== "/books" && path !== "/imports")
@@ -316,6 +319,9 @@ async function verifyRole(
       const deal = routes.find(([pattern]) => pattern === "/customers/deals/[id]")?.[1];
       if (deal)
         for (const url of [
+          "/customers/export?kind=customers",
+          "/customers/export?kind=records",
+          "/customers/export?kind=deals",
           "/customers/profit/export",
           deal + "/export",
           "/customers/hours/export?month=2026-01&unit=month",

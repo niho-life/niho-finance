@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { listCustomers, listDeletedCustomers } from "@niho-finance/db";
+import { MoreMenu } from "@/components/ui/more-menu";
+import { CustomerEditor } from "../customer-editor";
+import { listCustomers, listDeletedCustomers, customerImportName } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
@@ -15,6 +17,7 @@ import { restoreCustomerAction } from "../actions";
 import { customerUrl, day, dueColor, handlerName, pageNumber, totals, type Query } from "../view";
 
 export const metadata = { title: "顧客" };
+const MENU_ITEM = "flex min-h-11 items-center text-sm font-bold hover:text-primary-ink";
 export default async function CustomersPage({ searchParams }: Query) {
   await requirePageRole("customers");
   const { prisma, context } = await customerData();
@@ -23,9 +26,13 @@ export default async function CustomersPage({ searchParams }: Query) {
   const assigneeId = q ? "" : (query.assigneeId ?? "");
   const kind = query.kind === "company" || query.kind === "person" ? query.kind : undefined;
   const deleted = context.owner && query.deleted === "yes";
-  const [list, removed] = await Promise.all([
-    listCustomers(prisma, { q, assigneeId, kind, page: pageNumber(query.page) }),
-    context.owner ? listDeletedCustomers(prisma) : [],
+  const importId = query.import;
+  const [list, removed, batch] = await Promise.all([
+    listCustomers(prisma, { q, assigneeId, kind, importId, page: pageNumber(query.page) }),
+    context.owner && !importId ? listDeletedCustomers(prisma) : [],
+    importId
+      ? prisma.customerImport.findUnique({ where: { id: importId }, select: { fileName: true } })
+      : null,
   ]);
   const columns = {
     columns: "minmax(0,2fr) minmax(0,1fr) minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.5fr)",
@@ -37,16 +44,48 @@ export default async function CustomersPage({ searchParams }: Query) {
       assigneeId,
       kind,
       page,
+      import: importId,
       deleted: showDeleted ? "yes" : undefined,
     });
   return (
     <>
-      <CustomerHeader current="list" context={context} />
+      <CustomerHeader
+        current="list"
+        context={context}
+        actions={
+          <>
+            <CustomerEditor context={context} />
+            <MoreMenu>
+              <Link href="/customers/import" className={MENU_ITEM}>
+                顧客を取り込む
+              </Link>
+              {context.owner &&
+                [
+                  ["customers", "顧客"],
+                  ["records", "対応の記録"],
+                  ["deals", "案件"],
+                ].map(([key, label]) => (
+                  <a key={key} href={"/customers/export?kind=" + key} className={MENU_ITEM}>
+                    {label}を書き出す
+                  </a>
+                ))}
+            </MoreMenu>
+          </>
+        }
+      />
       <form
         key={customerUrl("", { q, assigneeId, kind })}
         method="get"
         className="mb-4 flex flex-wrap items-end gap-3"
       >
+        {importId && (
+          <>
+            <input type="hidden" name="import" value={importId} />
+            <ButtonLink size="sm" href={customerUrl("/customers/list", { q, assigneeId, kind })}>
+              {customerImportName(batch?.fileName ?? null)} ×
+            </ButtonLink>
+          </>
+        )}
         <FormField label="検索" htmlFor="search">
           <Input type="search" id="search" name="q" defaultValue={q} />
         </FormField>
@@ -64,14 +103,20 @@ export default async function CustomersPage({ searchParams }: Query) {
       {list.total === 0 ? (
         <EmptyState
           title={
-            q || assigneeId || kind ? "条件に合う顧客はいません" : "顧客はまだ登録されていません"
+            q || assigneeId || kind || importId
+              ? "条件に合う顧客はいません"
+              : "顧客はまだ登録されていません"
           }
           action={
-            q || assigneeId || kind ? (
+            q || assigneeId || kind || importId ? (
               <ButtonLink size="sm" href="/customers/list">
                 絞り込みを外す
               </ButtonLink>
-            ) : null
+            ) : (
+              <ButtonLink size="sm" href="/customers/import">
+                顧客を取り込む
+              </ButtonLink>
+            )
           }
         />
       ) : (

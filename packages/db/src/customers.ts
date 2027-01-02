@@ -217,7 +217,7 @@ async function saveContact(
     const row = before
       ? await tx.customerContact.update({
           where: { id: before.id },
-          data: data ?? deletion(user.id),
+          data: { ...(data ?? deletion(user.id)), revision: { increment: 1 } },
         })
       : await tx.customerContact.create({ data: { id: newId(), customerId, ...data! } });
     const contacts = await tx.customerContact.findMany({ where: { customerId, ...active } });
@@ -281,13 +281,27 @@ export async function findDuplicateCustomers(
 
 export async function listCustomers(
   db: Db,
-  filters: { q?: string; assigneeId?: string; kind?: CustomerKind; page?: number } = {},
+  filters: {
+    q?: string;
+    assigneeId?: string;
+    kind?: CustomerKind;
+    page?: number;
+    importId?: string;
+  } = {},
 ) {
   const q = normalizeCustomerText(filters.q ?? "");
   const phone = isPhoneLike(q) ? normalizeCustomerText(q, true) : "";
   const page = Math.max(1, Math.trunc(filters.page ?? 1));
   const filter = Prisma.sql`
     WHERE c.deleted_at IS NULL
+    ${
+      filters.importId
+        ? Prisma.sql`AND (c.import_id = ${filters.importId}
+      OR c.id IN (SELECT customer_id FROM customer_import_fill WHERE import_id = ${filters.importId}
+        UNION SELECT customer_id FROM customer_contact WHERE import_id = ${filters.importId}
+        UNION SELECT customer_id FROM customer_record WHERE import_id = ${filters.importId}))`
+        : Prisma.empty
+    }
     ${filters.kind ? Prisma.sql`AND c.kind = ${filters.kind}::customer_kind` : Prisma.empty}
     ${!q && filters.assigneeId ? Prisma.sql`AND c.assignee_id = ${filters.assigneeId}` : Prisma.empty}
     ${
@@ -374,7 +388,7 @@ export function dealTotals(deals: { amount: bigint | null }[]) {
 
 export function listDeletedCustomers(db: Db) {
   return db.customer.findMany({
-    where: { deletedAt: { not: null } },
+    where: { deletedAt: { not: null }, OR: [{ importId: null }, { batch: { undoneAt: null } }] },
     orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
     take: 200,
     select: { id: true, name: true, revision: true },
