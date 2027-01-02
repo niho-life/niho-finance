@@ -61,8 +61,8 @@ export const libraryInclude = {
 
 export type Item = Prisma.LibraryItemGetPayload<{ include: typeof libraryInclude }>;
 
-export function fixedFolder(item: Pick<LibraryItem, "readScope" | "customerId" | "dealId">) {
-  return item.readScope === "customers" || item.customerId !== null || item.dealId !== null;
+export function fixedFolder(item: Pick<LibraryItem, "customerRoot" | "customerId" | "dealId">) {
+  return item.customerRoot || item.customerId !== null || item.dealId !== null;
 }
 
 export function own(item: Item): AccessSetting | null {

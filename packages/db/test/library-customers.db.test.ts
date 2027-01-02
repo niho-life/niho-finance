@@ -5,6 +5,7 @@ import {
   createCustomer,
   createDeal,
   createLibraryLink,
+  createLibraryFolder,
   customerLibrary,
   eraseCustomer,
   getLibraryItem,
@@ -23,6 +24,7 @@ import {
   purgeLibraryItems,
   renameLibraryItem,
   replaceLibraryFile,
+  restoreLibraryItems,
   setCompanyFeature,
   setLibraryAccess,
   trashLibraryItems,
@@ -79,6 +81,49 @@ async function fixture(test: (ctx: Awaited<ReturnType<typeof setup>>) => Promise
 }
 
 describe.skipIf(!hasTestDatabase)("顧客・案件の資料", () => {
+  it("顧客フォルダ内の通常の資料を個別に戻しても根や自動フォルダと区別する", () =>
+    fixture(async ({ db, owner, target }) => {
+      const { id: customerFolder } = await openCustomerFolder(db, owner, target);
+      const root = (await getLibraryItem(db, owner, customerFolder))!.path[0]!.id;
+      const parent = await createLibraryFolder(db, owner, { parentId: customerFolder, name: "親" });
+      const folder = await createLibraryFolder(db, owner, { parentId: parent.id, name: "子" });
+      const item = await createLibraryLink(db, owner, {
+        parentId: parent.id,
+        name: "資料",
+        url: "https://example.invalid",
+      });
+      await trashLibraryItems(db, owner, [parent.id]);
+      await restoreLibraryItems(db, owner, [folder.id, item.id], {});
+      for (const id of [folder.id, item.id]) {
+        expect(await db.libraryItem.findUniqueOrThrow({ where: { id } })).toMatchObject({
+          parentId: null,
+          readScope: "customers",
+          customerRoot: false,
+        });
+        expect(await getLibraryItem(db, owner, id)).toMatchObject({ canEdit: true });
+      }
+      expect(await openCustomerFolder(db, owner, target)).toEqual({ id: customerFolder });
+      expect(
+        await db.libraryItem.findMany({ where: { customerRoot: true }, select: { id: true } }),
+      ).toEqual([{ id: root }]);
+    }));
+
+  it("顧客資料の続きも閲覧権限を確認して返す", () =>
+    fixture(async ({ db, owner, target }) => {
+      const { id: parentId } = await openCustomerFolder(db, owner, target);
+      for (let i = 0; i < 3; i++)
+        await createLibraryLink(db, owner, {
+          parentId,
+          name: `資料 ${i}`,
+          url: "https://example.invalid",
+        });
+      const first = (await customerLibrary(db, owner, target, 2))!;
+      expect(first).toMatchObject({ total: 3, nextOffset: 2 });
+      const last = (await customerLibrary(db, owner, target, 2, first.nextOffset!))!;
+      expect(last).toMatchObject({ total: 3, nextOffset: null });
+      expect(new Set([...first.rows, ...last.rows].map(({ id }) => id)).size).toBe(3);
+    }));
+
   it("同時に開いても根・顧客・案件が一つずつでき、再度開くと同じ ID を返す", async () => {
     const db = testPrisma();
     const previous = await db.company.findFirstOrThrow();

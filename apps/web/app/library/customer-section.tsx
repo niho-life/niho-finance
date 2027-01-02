@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ActionMenu } from "@/components/ui/more-menu";
 import { useToast } from "@/components/ui/toast";
-import { openFolderAction, unlinkAction } from "./actions";
+import { loadCustomerLibraryAction, openFolderAction, unlinkAction } from "./actions";
 import { ChooseSheet } from "./choose-sheet";
 import { LibrarySheets, type LibraryPanel } from "./sheets";
 import { useUploads } from "./uploads";
@@ -26,6 +26,7 @@ export function CustomerLibrarySection({
   canAdd,
   rows,
   total,
+  nextOffset,
 }: {
   target: CustomerTarget;
   /** `null` until something is put here. */
@@ -33,21 +34,49 @@ export function CustomerLibrarySection({
   canAdd: boolean;
   rows: readonly CustomerLibraryRow[];
   total: number;
+  nextOffset: number | null;
 }) {
   const router = useRouter();
   const toast = useToast();
   const [all, setAll] = useState(false);
+  const [extra, setExtra] = useState<readonly CustomerLibraryRow[]>([]);
+  const [next, setNext] = useState(nextOffset);
   const [sheet, setSheet] = useState<LibraryPanel>(null);
   const [choosing, setChoosing] = useState(false);
   const [pending, startTransition] = useTransition();
   const place = () => openFolderAction(target);
   const uploads = useUploads(place, canAdd);
+  const visible = [...rows, ...extra];
+
+  function showAll() {
+    setAll(true);
+    startTransition(async () => {
+      let offset = next;
+      while (offset !== null) {
+        const result = await loadCustomerLibraryAction({ target, offset });
+        if (!result.ok) {
+          toast(result.error, { tone: "error" });
+          return;
+        }
+        const page = result.data;
+        setExtra((previous) => {
+          const known = new Set([...rows, ...previous].map((row) => row.id));
+          return [...previous, ...page.rows.filter((row) => !known.has(row.id))];
+        });
+        offset = page.nextOffset;
+        setNext(offset);
+      }
+    });
+  }
 
   function unlink(linkId: string) {
     startTransition(async () => {
       const result = await unlinkAction({ linkId });
       if (!result.ok) return toast(result.error, { tone: "error" });
       toast("資料を外しました");
+      setAll(false);
+      setExtra([]);
+      setNext(nextOffset);
       router.refresh();
     });
   }
@@ -90,9 +119,9 @@ export function CustomerLibrarySection({
         </ActionMenu>
       </div>
       {uploads.list}
-      {rows.length ? (
+      {visible.length ? (
         <ul className="divide-y divide-border">
-          {(all ? rows : rows.slice(0, SHORT)).map((row) => (
+          {(all ? visible : visible.slice(0, SHORT)).map((row) => (
             <li key={row.id} className="flex items-center gap-3 py-1">
               <div className="min-w-0 flex-1 text-sm">
                 <NameLink row={row} detail={row.detail} />
@@ -116,9 +145,14 @@ export function CustomerLibrarySection({
       ) : (
         <p className="py-2 text-sm text-muted">資料はまだありません</p>
       )}
-      {!all && rows.length > SHORT ? (
-        <Button size="sm" variant="ghost" className="max-md:min-h-11" onClick={() => setAll(true)}>
+      {!all && total > SHORT ? (
+        <Button size="sm" variant="ghost" className="max-md:min-h-11" onClick={showAll}>
           すべて見る（{total} 件）
+        </Button>
+      ) : null}
+      {all && next !== null ? (
+        <Button size="sm" variant="ghost" disabled={pending} onClick={showAll}>
+          続きを表示
         </Button>
       ) : null}
       <LibrarySheets
@@ -130,7 +164,7 @@ export function CustomerLibrarySection({
       {choosing ? (
         <ChooseSheet
           target={target}
-          added={rows.map(({ id }) => id)}
+          added={visible.map(({ id }) => id)}
           onClose={() => setChoosing(false)}
         />
       ) : null}

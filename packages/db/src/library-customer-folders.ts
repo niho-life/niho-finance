@@ -31,7 +31,7 @@ async function createFolder(
       kind: "folder",
       createdById: ctx.actor.id,
       updatedById: ctx.actor.id,
-      ...(target ?? { readScope: "customers", editScope: "readers" }),
+      ...(target ?? { customerRoot: true, readScope: "customers", editScope: "readers" }),
     },
   });
   await audit(ctx, id, "create", { kind: "folder", parentId });
@@ -62,7 +62,7 @@ export async function ensureCustomerFolder(
   const parentCustomer = deal?.customerId ?? customer?.mergedIntoId;
   const parentId = parentCustomer
     ? await ensureCustomerFolder(ctx, { customerId: parentCustomer })
-    : ((await tx.libraryItem.findFirst({ where: { readScope: "customers" }, select: { id: true } }))
+    : ((await tx.libraryItem.findFirst({ where: { customerRoot: true }, select: { id: true } }))
         ?.id ?? (await createFolder(ctx, null, "顧客")));
   const name = deal ? folderName(deal.title, "案件") : folderName(customer!.name, "顧客");
   const folder = await tx.libraryItem.findUnique({

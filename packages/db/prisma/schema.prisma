@@ -801,6 +801,7 @@ model LibraryItem {
   currentVersionId     String?                      @map("current_version_id")
   readScope            String?                      @map("read_scope")
   editScope            String?                      @map("edit_scope")
+  customerRoot         Boolean                      @default(false) @map("customer_root")
   searchText           String                       @map("search_text")
   revision             Int                          @default(0)
   createdById          String                       @map("created_by_id")

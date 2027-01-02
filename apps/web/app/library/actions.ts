@@ -30,6 +30,7 @@ import {
   resolveLibraryComment,
   libraryComments,
   libraryChoices,
+  customerLibrary,
   linkLibraryItem,
   openCustomerFolder,
   unlinkLibraryItem,
@@ -48,6 +49,7 @@ import { toActionError } from "@/lib/action-result";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 import { db as database, loadCompanyFeatures } from "@/lib/data";
 import type { LibraryResult } from "./types";
+import { customerRow } from "./customer-row";
 
 const id = z.string().min(1).max(64);
 const ids = z.array(id).min(1);
@@ -110,6 +112,7 @@ const editCommentSchema = z.object({ id, ...commentContent });
 const resolveCommentSchema = z.object({ id, resolved: z.boolean() });
 const confirmSchema = z.object({ id, versionId: id.nullable(), seq: revision.nullable() });
 const targetSchema = z.union([z.strictObject({ customerId: id }), z.strictObject({ dealId: id })]);
+const customerPageSchema = z.object({ target: targetSchema, offset: revision });
 const linkSchema = z.object({ itemId: id, target: targetSchema });
 const unlinkSchema = z.object({ linkId: id });
 const choicesSchema = z.object({ q: z.string().max(100) });
@@ -413,6 +416,17 @@ export async function openFolderAction(body: z.input<typeof targetSchema>) {
   const denied = await authorizeAction("library");
   if (denied) return denied;
   return run((db, user) => openCustomerFolder(db, user, targetSchema.parse(body)));
+}
+
+export async function loadCustomerLibraryAction(body: z.input<typeof customerPageSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const { target, offset } = customerPageSchema.parse(body);
+    const list = await customerLibrary(db, user, target, 100, offset);
+    if (!list) throw new SettingsError(LIBRARY_MISSING);
+    return { rows: list.rows.map((row) => customerRow(row, target)), nextOffset: list.nextOffset };
+  }, false);
 }
 
 export async function loadChoicesAction(body: z.input<typeof choicesSchema>) {

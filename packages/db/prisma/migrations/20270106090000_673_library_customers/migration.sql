@@ -1,6 +1,11 @@
 ALTER TABLE library_item
  ADD COLUMN customer_id text REFERENCES customer(id) ON DELETE RESTRICT ON UPDATE CASCADE,
  ADD COLUMN deal_id text REFERENCES deal(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+ ADD COLUMN customer_root boolean NOT NULL DEFAULT false,
+ ADD CONSTRAINT library_item_customer_root_check CHECK (
+  NOT customer_root OR (kind = 'folder' AND parent_id IS NULL AND read_scope IS NOT DISTINCT FROM 'customers'
+   AND customer_id IS NULL AND deal_id IS NULL)
+ ),
  ADD CONSTRAINT library_item_customer_folder_check CHECK (
   num_nonnulls(customer_id, deal_id) = 0 OR
   (kind = 'folder' AND num_nonnulls(customer_id, deal_id) = 1)
@@ -10,8 +15,8 @@ ALTER TABLE library_item
 
 CREATE UNIQUE INDEX library_item_customer_id_key ON library_item(customer_id);
 CREATE UNIQUE INDEX library_item_deal_id_key ON library_item(deal_id);
-CREATE UNIQUE INDEX library_item_customers_root_key ON library_item(read_scope)
- WHERE read_scope = 'customers';
+CREATE UNIQUE INDEX library_item_customers_root_key ON library_item(customer_root)
+ WHERE customer_root;
 
 CREATE TABLE library_link (
  id text PRIMARY KEY,
