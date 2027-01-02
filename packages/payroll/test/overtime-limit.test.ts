@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { overtimeLimits, shiftYearMonth } from "../src";
+import { overtimeLimits, shiftYearMonth } from "@niho-finance/payroll/attendance";
 
 const month = "2026-10";
 const limits = {

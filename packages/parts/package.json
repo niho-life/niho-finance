@@ -7,7 +7,8 @@
   "exports": {
     "./json": "./src/json.ts",
     "./operation": "./src/operation.ts",
-    "./payroll": "./src/payroll/part.ts"
+    "./payroll": "./src/payroll/part.ts",
+    "./attendance": "./src/attendance/part.ts"
   },
   "scripts": {
     "build": "node --import tsx scripts/build.ts",

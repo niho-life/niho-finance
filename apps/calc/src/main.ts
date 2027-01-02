@@ -1,4 +1,5 @@
 import type { AddressInfo } from "node:net";
+import { attendancePart } from "@niho-finance/parts/attendance";
 import { payrollPart } from "@niho-finance/parts/payroll";
 import { readEnv } from "./env";
 import { createCalcServer } from "./server";
@@ -9,7 +10,7 @@ function log(record: object): void {
 
 const env = readEnv(process.env);
 const server = createCalcServer({
-  parts: [payrollPart],
+  parts: [payrollPart, attendancePart],
   keys: env.keys,
   onAnswer: log,
 });

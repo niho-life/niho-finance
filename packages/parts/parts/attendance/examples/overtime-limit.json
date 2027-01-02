@@ -1,0 +1,24 @@
+{
+  "month": "2026-06",
+  "history": [
+    {
+      "month": "2026-04",
+      "overtimeMinutes": 1200,
+      "holidayMinutes": 0
+    },
+    {
+      "month": "2026-05",
+      "overtimeMinutes": 1800,
+      "holidayMinutes": 0
+    },
+    {
+      "month": "2026-06",
+      "overtimeMinutes": 2400,
+      "holidayMinutes": 0
+    }
+  ],
+  "agreement": {
+    "startMonth": 4,
+    "specialClause": false
+  }
+}

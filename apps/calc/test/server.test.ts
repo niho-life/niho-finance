@@ -3,6 +3,7 @@ import { request, type IncomingHttpHeaders } from "node:http";
 import { Duplex, PassThrough } from "node:stream";
 import { afterAll, beforeEach, expect, it, vi } from "vitest";
 import { inputSchema, runOperation } from "@niho-finance/parts/operation";
+import { attendancePart } from "@niho-finance/parts/attendance";
 import { payrollPart } from "@niho-finance/parts/payroll";
 import monthly from "../../../packages/parts/parts/payroll/examples/monthly.json";
 import { readEnv } from "../src/env";
@@ -27,7 +28,7 @@ const part = {
   ),
 };
 const server = createCalcServer({
-  parts: [part],
+  parts: [part, attendancePart],
   keys,
   onAnswer: (record) => records.push(record),
 });
@@ -168,6 +169,20 @@ it("returns the operation output and logs only the allowed fields", async () => 
       time: expect.any(String) as string,
     },
   ]);
+});
+
+it("runs the attendance month operation through the API", async () => {
+  const input = {
+    period: { start: "2026-06-01", end: "2026-06-01" },
+    weekStart: 1,
+    scheduledMinutes: 480,
+    averageWorkMinutes: 9600,
+    days: [{ date: "2026-06-01", type: "workday", leave: "paid_leave" }],
+  };
+  const response = await send("POST", "/v1/attendance/month", auth, JSON.stringify(input));
+  expect(response.status).toBe(200);
+  expect(JSON.parse(response.text)).toEqual(runOperation(attendancePart, "month", input));
+  expect(JSON.parse(response.text)).toMatchObject({ result: { summary: { paidLeaveDays: "1" } } });
 });
 
 it("distinguishes bad input from a missing table and keeps details out of logs", async () => {

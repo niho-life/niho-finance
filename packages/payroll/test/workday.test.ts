@@ -13,7 +13,7 @@ import {
   workedMinutes,
   workPeriod,
   type Workday,
-} from "../src";
+} from "@niho-finance/payroll/attendance";
 
 const empty: Workday = { start: null, end: null, breaks: [] };
 const at = (time: string) => new Date(`2026-12-01T${time}+09:00`);

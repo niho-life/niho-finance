@@ -1,0 +1,28 @@
+{
+  "part": "attendance",
+  "version": "1.0.0",
+  "operation": "paid-leave",
+  "result": {
+    "remainingDays": "8.5",
+    "remainingMinutes": 420,
+    "expiringDays": "0",
+    "expiringMinutes": 0,
+    "shortages": [],
+    "fiveDays": [
+      {
+        "start": "2025-07-01",
+        "through": "2026-06-30",
+        "requiredDays": "5",
+        "takenDays": "0.5",
+        "remainingDays": "4.5",
+        "met": false
+      }
+    ],
+    "nextGrant": {
+      "baseOn": "2026-07-01",
+      "round": 2,
+      "days": "11"
+    }
+  },
+  "basis": []
+}

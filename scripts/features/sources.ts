@@ -132,6 +132,9 @@ export function sources(features: readonly string[]) {
     ...samples,
     "apps/web/lib/pdf/fonts",
     "apps/web/test/fixtures",
+    ...(files.has(join(root, "packages/payroll/src/attendance.ts"))
+      ? ["packages/payroll/src/attendance-index.ts"]
+      : []),
     ...(workspaces.includes("packages/reader") ? ["packages/reader/fixtures"] : []),
     ...(workspaces.includes("packages/importers") ? ["packages/importers/test/fixtures"] : []),
     ...(workspaces.includes("packages/reports") ? ["packages/reports/test/golden"] : []),

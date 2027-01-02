@@ -730,6 +730,7 @@ packages/offsite/tsconfig.json
 packages/offsite/vitest.config.ts
 packages/payroll/package.json
 packages/payroll/src/absence.ts
+packages/payroll/src/attendance-index.ts
 packages/payroll/src/attendance-month.ts
 packages/payroll/src/attendance-premiums.json
 packages/payroll/src/attendance-premiums.ts

@@ -1,0 +1,19 @@
+{
+  "part": "attendance",
+  "version": "1.0.0",
+  "operation": "overtime-limit",
+  "result": {
+    "over": false,
+    "warnings": [
+      {
+        "kind": "monthly",
+        "state": "near",
+        "value": 2400,
+        "limit": 2700,
+        "unit": "minutes",
+        "message": "今月の時間外 40時間 · 上限に近い"
+      }
+    ]
+  },
+  "basis": []
+}
