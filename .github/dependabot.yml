@@ -1,0 +1,61 @@
+version: 2
+multi-ecosystem-groups:
+  docker:
+    schedule:
+      interval: weekly
+
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    # The group, and one major version at a time.
+    open-pull-requests-limit: 2
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /scripts/features/template
+    multi-ecosystem-group: docker
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /scripts/features/template
+    multi-ecosystem-group: docker
+    patterns: ["*"]
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@IMAGE@"

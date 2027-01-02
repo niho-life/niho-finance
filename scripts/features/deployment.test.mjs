@@ -508,6 +508,33 @@ test("only the intended services receive each secret via Compose environment val
   assert.deepEqual(actual, recipients);
 });
 
+test("Caddy のホスト、道と転送先を固定する", () => {
+  const rules = read("Caddyfile")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) =>
+      /^(?:\S+ \{$|@\w+ (?:path|expression) |handle |respond |reverse_proxy )/.test(line),
+    );
+  assert.deepEqual(rules, [
+    ":2016 {",
+    "respond /health 200",
+    "{$SITE} {",
+    "@jobs path /api/jobs /api/jobs/*",
+    "@api path /api/v1 /api/v1/*",
+    "handle @jobs {",
+    "respond 404",
+    "handle @api {",
+    "@enabled expression `'{$COMPOSE_PROFILES}'.matches('(^|,) *api *(,|$)')`",
+    "handle @enabled {",
+    "reverse_proxy api:8080 {",
+    "handle {",
+    "respond 404",
+    "handle {",
+    "@cloudflare expression `'{$COMPOSE_PROFILES}'.matches('(^|,) *cloudflare *(,|$)')`",
+    "reverse_proxy app:8080 {",
+  ]);
+});
+
 test("compose publishes only Caddy and waits for successful migration", () => {
   const { services } = load(read("compose.yaml"));
   for (const [name, service] of Object.entries(services)) {

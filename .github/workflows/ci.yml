@@ -35,6 +35,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/ci/check-next-advisories.mjs
       - run: npm run check
+      - run: node --test scripts/ci/*.test.mjs
       - name: Company API with and without a declaration
         run: |
           npm run own:check
@@ -136,7 +137,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check security note
+        run: |
+          set -o pipefail
+          main=refs/remotes/origin/main
+          script=scripts/ci/check-security-note.mjs
+          if [[ -n "$(git ls-tree "$main" -- "$script")" ]]; then
+            git show "$main:$script" | node --input-type=module - --pr
+          else
+            test -z "$(git ls-tree "$main" -- scripts/ci/security-paths.txt)"
+            node "$script" --pr
+          fi
       - name: Check stack base
         env:
           GITHUB_TOKEN: ${{ github.token }}
