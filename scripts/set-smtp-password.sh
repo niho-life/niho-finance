@@ -22,4 +22,4 @@ log "stored a new version of $SECRET_SMTP_PASSWORD"
 
 "$SCRIPT_DIR/deploy.sh" --no-build
 "$SCRIPT_DIR/run-job.sh" mail-check
-log "check the inbox of $MAIL_TO for \"[NIHO finance] 送信の確認\""
+log "check the inbox of $MAIL_TO for \"[NIHO Office] 送信の確認\""

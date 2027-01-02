@@ -158,6 +158,8 @@ export const BACKUP_TABLES = [
   { table: "customer_import", model: "CustomerImport" },
   { table: "customer", model: "Customer" },
   { table: "customer_contact", model: "CustomerContact" },
+  { table: "customer_merge", model: "CustomerMerge" },
+  { table: "customer_distinct", model: "CustomerDistinct" },
   { table: "customer_import_fill", model: "CustomerImportFill" },
   { table: "deal_stage", model: "DealStage" },
   { table: "deal", model: "Deal" },

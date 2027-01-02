@@ -228,6 +228,20 @@ export async function describeAuditTargets(
     }))
       label("customer_import", row.id, customerImportName(row.fileName));
   }
+  if (ids.has("customer_merge")) {
+    for (const row of await db.customerMerge.findMany({
+      where: { id: of("customer_merge") },
+      select: { id: true, into: { select: { name: true } } },
+    }))
+      label("customer_merge", row.id, row.into.name);
+  }
+  if (ids.has("customer_distinct")) {
+    for (const row of await db.customer.findMany({
+      where: { id: of("customer_distinct") },
+      select,
+    }))
+      label("customer_distinct", row.id, row.name);
+  }
   if (ids.has("customer")) {
     for (const row of await db.customer.findMany({ where: { id: of("customer") }, select }))
       label("customer", row.id, row.name);

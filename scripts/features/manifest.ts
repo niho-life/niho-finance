@@ -66,7 +66,7 @@ export function manifests(files: string[], workspaces: string[], rewritten: Map<
     if (dir === "apps/api") used.add("tsx");
     if (!dir) {
       manifest.workspaces = workspaces;
-      manifest.description = "NIHO finance";
+      manifest.description = "NIHO Office";
       manifest.scripts = {
         postinstall: manifest.scripts.postinstall!,
         "own:link": manifest.scripts["own:link"]!,

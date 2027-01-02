@@ -4,6 +4,13 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   SettingsError,
+  mergeCustomers,
+  undoCustomerMerge,
+  markCustomersDistinct,
+  previewCustomerErase,
+  eraseCustomer,
+  setCustomerMail,
+  type MergeInput,
   listCustomerHistory,
   listDealCustomers,
   createCustomer,
@@ -47,7 +54,7 @@ async function write<T>(run: (tx: Tx, options: { actor: string }) => Promise<T>)
   if (result.ok) revalidatePath("/customers", "layout");
   return result;
 }
-function revision(fields: Record<string, string>) {
+function revision(fields: { id?: string; expectedRevision?: string | number }) {
   return { id: parseId(fields.id), expectedRevision: Number(fields.expectedRevision) };
 }
 function resultFields(fields: Record<string, string>) {
@@ -270,6 +277,53 @@ export async function stageSettingsAction(form: FormData) {
         options,
       );
     else await renameDealStage(tx, parseId(fields.id), fields.name, options);
+    return null;
+  });
+}
+
+export async function mergeAction(input: MergeInput) {
+  const denied = await authorizeAction("customers");
+  if (denied) return denied;
+  return write((tx, options) =>
+    mergeCustomers(
+      tx,
+      { a: revision(input.a), b: revision(input.b), choices: input.choices },
+      options,
+    ),
+  );
+}
+export async function undoMergeAction(id: string) {
+  const denied = await authorizeAction("customers");
+  if (denied) return denied;
+  return write((tx, options) => undoCustomerMerge(tx, parseId(id), options));
+}
+export async function distinctAction(a: string, b: string, undo = false) {
+  const denied = await authorizeAction("customers");
+  if (denied) return denied;
+  return write(async (tx, options) => {
+    await markCustomersDistinct(tx, parseId(a), parseId(b), options, undo);
+    return null;
+  });
+}
+export async function previewEraseAction(id: string) {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return attempt(async () =>
+    previewCustomerErase(await db(), parseId(id), { actor: (await selfServiceIdentity()).email }),
+  );
+}
+export async function eraseAction(input: { id: string; expectedRevision: number; name: string }) {
+  const denied = await authorizeAction("owner");
+  if (denied) return denied;
+  return write((tx, options) =>
+    eraseCustomer(tx, { ...revision(input), name: input.name }, options),
+  );
+}
+export async function customerMailAction(enabled: boolean) {
+  const denied = await authorizeAction("customers");
+  if (denied) return denied;
+  return write(async (tx, options) => {
+    await setCustomerMail(tx, z.boolean().parse(enabled), options);
     return null;
   });
 }

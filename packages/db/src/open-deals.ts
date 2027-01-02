@@ -9,7 +9,7 @@ export async function hourDeals(db: Db) {
     select: {
       id: true,
       title: true,
-      customer: { select: { name: true } },
+      customer: { select: { name: true, erasedAt: true } },
       stage: { select: { kind: true } },
       assigneeId: true,
       dealOrders: { where: { deletedAt: null }, select: { id: true }, take: 1 },
@@ -31,11 +31,14 @@ export async function hourDeals(db: Db) {
       isOpen,
       plannedMinutes: plan?.plannedMinutes ?? null,
       revision: d.dealHours?.revision ?? 0,
-      open: isHourTarget(
-        isOpen,
-        d.stage.kind === "won" || d.dealOrders.length > 0,
-        !!d.dealPlan?.completedOn && !d.dealPlan.deletedAt,
-      ),
+      erased: !!d.customer.erasedAt,
+      open:
+        !d.customer.erasedAt &&
+        isHourTarget(
+          isOpen,
+          d.stage.kind === "won" || d.dealOrders.length > 0,
+          !!d.dealPlan?.completedOn && !d.dealPlan.deletedAt,
+        ),
     };
   });
 }
