@@ -20,7 +20,10 @@ import {
 import type { Prisma, LibraryVersion } from "./prisma";
 import { lockSettings, runInTransaction } from "./transaction";
 
-export type LibraryMutation = { tx: LibraryContext["tx"]; actor: { id: string } };
+export type LibraryMutation = {
+  tx: LibraryContext["tx"];
+  actor: { id: string; apiActor?: string };
+};
 export type LibraryActor = LibraryIdentity & { email?: string };
 export type LibraryFileInput = RequiredFile<
   LibraryVersion,
@@ -60,12 +63,16 @@ export async function write<T>(
 }
 
 export async function audit(ctx: LibraryMutation, id: string, action: string, after: unknown = {}) {
-  const actor = await ctx.tx.user.findUniqueOrThrow({
-    where: { id: ctx.actor.id },
-    select: { email: true },
-  });
+  const actor =
+    ctx.actor.apiActor ??
+    (
+      await ctx.tx.user.findUniqueOrThrow({
+        where: { id: ctx.actor.id },
+        select: { email: true },
+      })
+    ).email;
   await appendAuditLog(ctx.tx, {
-    actor: actor.email,
+    actor,
     entity: "library",
     entityId: id,
     action: "library." + action,

@@ -8,6 +8,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { useToast } from "@/components/ui/toast";
 import { copyAction, restoreVersionAction } from "../actions";
+import { DownloadSheet } from "../download-sheet";
 import { LibrarySheets, type LibraryPanel, type SheetTarget } from "../sheets";
 import { libraryUrl, Restricted } from "../view";
 import { useComments, type CommentsView } from "./comments";
@@ -77,6 +78,7 @@ export function ItemFrame({
   const router = useRouter();
   const toast = useToast();
   const [sheet, setSheet] = useState<LibraryPanel>(null);
+  const [downloading, setDownloading] = useState(false);
   const [confirming, setConfirming] = useState<ConfirmPanel>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -85,6 +87,8 @@ export function ItemFrame({
   const latest = !shown || shown.current;
   const done = latest ? confirm?.mine?.done : null;
   const page = useRef<HTMLDivElement>(null);
+  // A file has the button beside its name.
+  const written = item.kind === "doc" || item.kind === "sheet";
   const comments = useComments({
     itemId: item.id,
     view: item.comments,
@@ -134,7 +138,7 @@ export function ItemFrame({
           <>
             {comments.button}
             {actions}
-            {item.canEdit || item.canCopy ? (
+            {written || item.canEdit || item.canCopy ? (
               <MoreMenu closeOnSelect>
                 {menu}
                 {confirm?.requests && !openRequest(confirm) ? (
@@ -152,6 +156,9 @@ export function ItemFrame({
                   <Button onClick={() => setSheet({ type: "move", items: [item] })}>移動</Button>
                 ) : null}
                 {item.canCopy ? <Button onClick={copy}>複製</Button> : null}
+                {written ? (
+                  <Button onClick={() => setDownloading(true)}>ダウンロード</Button>
+                ) : null}
                 {item.canEdit ? (
                   <Button onClick={() => setSheet({ type: "trash", items: [item] })}>
                     ゴミ箱に入れる
@@ -220,6 +227,11 @@ export function ItemFrame({
       {confirm ? (
         <ConfirmSheet item={item} confirm={confirm} panel={confirming} onPanel={setConfirming} />
       ) : null}
+      <DownloadSheet
+        items={downloading ? [item] : null}
+        versionId={latest ? undefined : shown.id}
+        onClose={() => setDownloading(false)}
+      />
       <LibrarySheets
         sheet={sheet}
         folderId={folderId}

@@ -118,7 +118,7 @@ export async function libraryScope(tx: Tx, today = todayInJapan()) {
       })
     ).map((item) => [item.id, item]),
   );
-  return { tx, people, folders };
+  return { tx, people, folders, customersEnabled: features.customers };
 }
 
 export async function libraryContext(tx: Tx, user: LibraryIdentity, today = todayInJapan()) {
@@ -131,9 +131,28 @@ export async function libraryContext(tx: Tx, user: LibraryIdentity, today = toda
   if (!scope) return null;
   const { people, folders } = scope;
   const person = people.find((p) => p.id === user.id && p.role === user.role);
-  if (!person) return null;
-  const actor: LibraryUser = { ...person, active: true, payslipOnly: false };
-  const level = (item: Item) => resolveAccess(effective(folders, item), actor);
+  const api = "apiActor" in user && user.apiActor;
+  if (!api && !person) return null;
+  const actor: LibraryUser =
+    api && "customers" in user
+      ? { ...user, customers: scope.customersEnabled && user.customers }
+      : { ...person!, active: true, payslipOnly: false };
+  const customerFolders = new Set<string>();
+  if (actor.apiActor && actor.customers)
+    for (const folder of folders.values()) {
+      if (ancestors(folders, folder.id).some((f) => f.customerRoot)) customerFolders.add(folder.id);
+    }
+  const level = (item: Item) => {
+    const setting = effective(folders, item);
+    if (
+      actor.apiActor &&
+      setting.read === "customers" &&
+      !item.customerRoot &&
+      !customerFolders.has(item.parentId ?? "")
+    )
+      return "none";
+    return resolveAccess(setting, actor);
+  };
   const canAdd = (id: string | null) =>
     id === null
       ? resolveAccess(null, actor) === "edit"
@@ -142,7 +161,7 @@ export async function libraryContext(tx: Tx, user: LibraryIdentity, today = toda
     !fixedFolder(item) &&
     level(item) === "edit" &&
     (actor.role === "owner" || actor.role === "accountant" || item.createdById === actor.id);
-  return { tx, actor, people, folders, level, canAdd, canSet };
+  return { tx, actor, people, folders, level, canAdd, canSet, customerFolders };
 }
 
 export type LibraryContext = NonNullable<Awaited<ReturnType<typeof libraryContext>>>;
@@ -232,7 +251,13 @@ export function row(
   };
 }
 
-function scopeSql(actor: LibraryUser, trash: boolean) {
+function scopeSql(actor: LibraryUser, trash: boolean, customerFolders?: Set<string>) {
+  if (actor.apiActor) {
+    const inside = customerFolders?.size
+      ? Prisma.sql`(i.customer_root OR i.parent_id IN (${Prisma.join([...customerFolders])}))`
+      : Prisma.sql`FALSE`;
+    return Prisma.sql`(i.read_scope='all' OR (i.read_scope='customers' AND ${inside}))`;
+  }
   if (actor.role === "owner") return Prisma.sql`TRUE`;
   const office = actor.role === "accountant";
   const read = trash
@@ -249,17 +274,22 @@ function scopeSql(actor: LibraryUser, trash: boolean) {
 
 export function visibleSql(ctx: LibraryContext) {
   const { actor, folders, level } = ctx;
-  if (actor.role === "owner") return Prisma.sql`TRUE`;
+  if (!actor.apiActor && actor.role === "owner") return Prisma.sql`TRUE`;
   const parents = [...folders.values()].filter((f) => level(f) !== "none").map((f) => f.id);
   const inheritedParents = parents.length
     ? Prisma.sql`i.parent_id IN (${Prisma.join(parents)})`
     : Prisma.sql`FALSE`;
   return Prisma.sql`(
  (i.read_scope IS NULL AND (${inheritedParents} OR (i.parent_id IS NULL AND ${actor.role !== "viewer"})))
- OR ${scopeSql(actor, false)})`;
+ OR ${scopeSql(actor, false, ctx.customerFolders)})`;
 }
 
-function location(ctx: LibraryContext, folderId: string | null, search: boolean, within: boolean) {
+export function location(
+  ctx: LibraryContext,
+  folderId: string | null,
+  search: boolean,
+  within: boolean,
+) {
   const folders = [...ctx.folders.values()];
   if (search) {
     if (!within || !folderId) return Prisma.sql`TRUE`;

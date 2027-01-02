@@ -5,7 +5,7 @@ import { invalid, large, OfficeError } from "./errors";
 export const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 export const X = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 export const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
+export const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 
 export type Xml = {
   tag: SaxesTagNS;

@@ -107,7 +107,7 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 
 ### 資料の保管先
 
-`deploy.env` に専用の `LIBRARY_BUCKET` を設定し、`scripts/gcp-bootstrap.sh library` を実行する。`scripts/deploy.sh` で画面とジョブに設定を渡し、使う機能で資料を有効にする。定期処理が 1 日を過ぎた未登録の送信と削除待ちのファイルを整理する。自社運用では `storage/library` を証憑と同じ外部控えに含める。
+`deploy.env` に専用の `LIBRARY_BUCKET` を設定し、`scripts/gcp-bootstrap.sh library` を実行する。`scripts/deploy.sh` で画面・ジョブ・API に設定を渡し、使う機能で資料を有効にする。API から資料を使う会社は、続けて `scripts/gcp-bootstrap.sh api` を実行し、API のサービスアカウントにこの保管先の作成と読み取りを許可する。定期処理が 1 日を過ぎた未登録の送信と削除待ちのファイルを整理する。自社運用では `storage/library` を証憑と同じ外部控えに含める。
 
 ### 3.1 仮置きバケットを後から足す
 
@@ -284,7 +284,7 @@ Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケ
 自社の基幹システムなどから `/api/v1` を呼ぶ会社や、カレンダー連携を使う会社が作ります（設計は [27 §5](../design/27-platform.md)、呼び方は [docs/api](../api/README.md)）。`API_SERVICE` を書かなければ、サービスは増えず、配備の動きも変わりません。
 
 1. `scripts/deploy.env` に `API_SERVICE`（例 `niho-finance-api`）と `API_SA`（専用のサービスアカウントの名前）を書く。
-2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアント、DB の接続の Secret の読み取り、証憑バケットの作成と読み取り（roles/storage.objectCreator・roles/storage.objectViewer。削除・上書き・仮置きの権限なし））を作る。
+2. `scripts/gcp-bootstrap.sh api` で、サービスアカウントと権限（Cloud SQL クライアント、DB の接続の Secret の読み取り、証憑バケットと、あれば資料のバケットの作成と読み取り（roles/storage.objectCreator・roles/storage.objectViewer。削除・上書き・仮置きの権限なし））を作る。
 3. `scripts/deploy.sh` で配備する。終わりに API の URL が出る。
 4. 画面の 設定 › 使う機能 で「外部連携」を入にし、設定 › 外部連携 で連携先とキーを作る。
 5. `scripts/check-network.sh` で、専用のサービスアカウントで動き、渡した Secret が DB の接続だけであることを確かめる。

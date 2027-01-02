@@ -24,7 +24,7 @@ import { runInTransaction, type Tx } from "./transaction";
 
 type CustomerRow = LibraryRow & { deal: string | null; linkId: string | null };
 
-async function currentTarget(tx: Tx, target: Target): Promise<Target | null> {
+export async function currentTarget(tx: Tx, target: Target): Promise<Target | null> {
   if ("dealId" in target) {
     const deal = await tx.deal.findFirst({
       where: { id: target.dealId, deletedAt: null, customer: { deletedAt: null, erasedAt: null } },
@@ -40,7 +40,7 @@ async function currentTarget(tx: Tx, target: Target): Promise<Target | null> {
   return customer ? { customerId: customer.id } : null;
 }
 
-async function writeTarget<T>(
+export async function writeTarget<T>(
   db: Db,
   actor: LibraryActor,
   target: Target,

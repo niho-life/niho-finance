@@ -180,6 +180,7 @@ defineOperation({
 | 1 | 取引 | 一覧・1 件・収入か支出の登録・伝票の登録・取消 | `entries:read` `entries:write` |
 | 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録・請求書の無効化 | `invoices:read` `invoices:write` |
 | 1 | 試算表 | 期間を指定して読む | `reports:read` |
+| 2 | 資料 | 一覧・検索・1 件・ファイルの取得・ファイルと版の追加・フォルダの作成（[40 §14.3](40-library.md)） | `library:read` `library:write` |
 | 2 | 証憑 | 預ける・一覧・1 件・原本と請求書・領収書の控えの取得 | `documents:read` `documents:write` |
 | 2 | 支払予定 | 一覧・1 件・登録（預けた証憑が要る）・支払の記録 | `payables:read` `payables:write` |
 | 2 | 従業員名簿 | 一覧・1 件・登録・変更・先方の番号での登録と変更 | `employees:read` `employees:write` |
@@ -228,7 +229,7 @@ defineOperation({
 - 決めた経路の外は、キーを見る前に 404。
 - イメージは画面と同じで、起動の命令だけを変える。Cloud Run では 3 つ目のサービスになる。最小 0 台で、固定費は増えない。
 - 呼び出しは Cloud Run の認証なしで受け、キーで断る。サービスアカウントは専用にし、渡す秘密は DB の接続だけ。個人情報を復号する鍵・Stripe・メール・読み取りの鍵は渡さない。
-- API には証憑の保管先の名前を渡し、専用のサービスアカウントで作成と読み取りを行う。キーと権限を確かめてから本文を読む。上限は操作の宣言で決め、証憑の登録だけ 14 MB、ほかは 1 MB。
+- API には証憑と資料の保管先の名前を渡し、専用のサービスアカウントで作成と読み取りを行う。キーと権限を確かめてから本文を読む。上限は操作の宣言で決め、証憑と資料のファイル・版の登録は 14 MB、ほかは 1 MB。
 - 使う会社だけが、配備の設定で作る。作らなければ、外からの入口は増えない。[06 §3.4](06-architecture.md) の通信の表に、連携先から API への経路を足す。
 - 画面を使わず API だけを使う会社は、画面のサーバーを作らず、このサーバー・ジョブ用のサーバー・DB で動かせる。PDF の保管、変化の送信、バックアップはジョブ用のサーバーの定期実行（06 §4 の `tick`）が行うので、ジョブ用のサーバーは省けない。どれも最小 0 台である。
 
@@ -270,7 +271,7 @@ defineOperation({
 | 404 | `not_found` |
 | 409 | `idempotency_mismatch`、`duplicate_external_id`、`period_closed`、`conflict`（同じ内容がすでにある） |
 | 410 | `cursor_expired`（§6） |
-| 413・415 | `payload_too_large`（本文は 1 MB、証憑の登録は 14 MB まで）、`unsupported_media_type`（書き込みは JSON だけ） |
+| 413・415 | `payload_too_large`（本文は 1 MB、証憑と資料のファイル・版の登録は 14 MB まで）、`unsupported_media_type`（書き込みは JSON だけ） |
 | 422 | `rejected`（台帳の規則に合わない。貸借の不一致など） |
 | 429 | `rate_limited`（`Retry-After` つき） |
 | 500 | `internal_error`（中身は出さない。同じ `Idempotency-Key` で送り直せる） |

@@ -35,6 +35,7 @@ export function libraryUrl(id: string | null, query: Record<string, string> = {}
 export function fileSize(bytes: number | null) {
   if (bytes === null) return "";
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  if (bytes >= 1024 ** 3) return `${Number((bytes / 1024 ** 3).toFixed(1))} GB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 

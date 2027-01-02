@@ -414,7 +414,7 @@ books/journal_20261102-20270331.csv
 
 ### 16.4 その場で作るか、ジョブで作るか
 
-- 見積り = 証憑を含めるときの証憑の `byteSize` の合計 ＋ 帳簿の分（2 MB とみなす）。**20 MB 以下**ならその場で作ってダウンロード（画面のサービスの応答の上限 32 MiB・タイムアウト 60 秒に収める）。超えるときはジョブ。
+- 見積り = 証憑を含めるときの証憑の `byteSize` の合計 ＋ 帳簿の分（2 MB とみなす）。**20 MB 以下**ならその場で作ってダウンロード（画面のサービスの応答の上限 32 MiB に収め、1 分以内に終える）。超えるときはジョブ。
 - ジョブ: 画面のサービスが Cloud Tasks のキュー（S8 の `niho-finance-manual`）に、ジョブ用サービスの `/api/jobs/handover-package` への POST を積む（OIDC は Scheduler と同じサービスアカウント、audience はジョブ用サービスの URL。本文は `{ requestId, fiscalYearId, includeDocuments, requestedBy }`）。ジョブは同じ関数で zip を作り、バックアップバケットの `packages/<作成日時>_fy<n>_<requestId>.zip` に置く（保持ポリシーの下で残る）。証憑は 1 件ずつ読み、zip はストリームで書いてメモリに全体を持たない。
 - ダウンロード: `/settings/export/package/download?request=<id>` が監査ログの「作成済み」の行のキーを確かめ、V4 の署名付き GET URL（10 分、`response-content-disposition` に zip の名前）へ 302。
 - ローカル（`NIHO_FINANCE_TASKS_QUEUE` がない）: 依頼はその場でジョブの関数を動かし、`NIHO_FINANCE_BACKUP_DIR` に置いて、ダウンロードは本体を返す。本番でキューがないときは証憑のファイルを外してその場で作り、README の注意にその旨を書く。その場のダウンロードは zip をメモリに組んでから返す（20 MB 以下なので）。証憑が保存先にない・大きすぎるときは「（取得できませんでした）」、それ以外の保存先のエラーはパッケージ全体を失敗にする（S7 の証憑一式と同じ）。

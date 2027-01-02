@@ -6,6 +6,11 @@ import { readText, writeText } from "./text";
 import { pack, unpack } from "./zip";
 import type { OfficeBody, OfficeEdit, OfficeKind } from "./types";
 export { OfficeError };
+export { createWord, type DocImage, type DocNode } from "./docx";
+export { createMarkdown } from "./markdown";
+export { imageSize } from "./image-size";
+export { tableCells } from "./table";
+export { createExcel } from "./xlsx";
 export type * from "./types";
 
 function read<T>(bytes: Uint8Array, parse: () => T) {

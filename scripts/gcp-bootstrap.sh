@@ -212,14 +212,17 @@ staging() {
   log "staging: done. Next: scripts/deploy.sh"
 }
 
-# The account of the API service: the database and its secret, nothing else.
+# The account of the API service: the database, its secret and the files it takes and gives.
 api() {
   [[ -n "$API_SERVICE" ]] || die "API_SERVICE is not set in $DEPLOY_ENV"
   log "API: service account of $API_SERVICE"
   ensure_service_account "$API_SA_EMAIL" "NIHO Office API (Cloud Run)"
-  for role in roles/storage.objectCreator roles/storage.objectViewer; do
-    gcp storage buckets add-iam-policy-binding "gs://$DOCUMENTS_BUCKET" \
-      --member "serviceAccount:$API_SA_EMAIL" --role "$role" > /dev/null
+  local bucket role
+  for bucket in "$DOCUMENTS_BUCKET" ${LIBRARY_BUCKET:+"$LIBRARY_BUCKET"}; do
+    for role in roles/storage.objectCreator roles/storage.objectViewer; do
+      gcp storage buckets add-iam-policy-binding "gs://$bucket" \
+        --member "serviceAccount:$API_SA_EMAIL" --role "$role" > /dev/null
+    done
   done
   gcp projects add-iam-policy-binding "$GCP_PROJECT" --condition=None \
     --member "serviceAccount:$API_SA_EMAIL" --role roles/cloudsql.client > /dev/null

@@ -21,6 +21,7 @@ import { prepareDocument } from "@niho-finance/storage/save";
 import { z } from "zod";
 import { ApiError } from "../errors";
 import {
+  base64Content as content,
   dateRange,
   dates,
   externalIdField,
@@ -39,12 +40,6 @@ const read = { method: "GET", scope: "documents:read", access: "viewer", feature
 const id = z.string();
 const kind = z.enum(DOCUMENT_KINDS);
 const status = z.enum(DOCUMENT_STATUSES);
-const content = z
-  .base64()
-  .refine(
-    (value) => Buffer.from(value, "base64").toString("base64") === value,
-    "base64 の形式を確かめてください",
-  );
 const summary = z.object({
   id,
   externalId: externalIdField.nullable(),

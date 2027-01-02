@@ -52,6 +52,7 @@ export async function runOperation(
     {
       actor: integrationActor(caller.integrationId),
       integrationId: caller.integrationId,
+      keyId: caller.keyId,
       scopes: caller.scopes,
       now,
     },

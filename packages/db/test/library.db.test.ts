@@ -8,6 +8,10 @@ import {
   getLibraryItem,
   libraryAccessOf,
   libraryFile,
+  libraryExportTree,
+  libraryExportItem,
+  recordLibraryExport,
+  createLibraryDoc,
   libraryFolders,
   libraryPeople,
   LibraryAccessWidens,
@@ -80,6 +84,59 @@ function file() {
 }
 
 describe.skipIf(!hasTestDatabase)("資料", () => {
+  it("書き出しは見える資料だけを数え、版と監査を分ける", () =>
+    fixture(async ({ db, owner, staff, folder, restrict }) => {
+      const root = await folder();
+      const child = await folder(root);
+      const { id } = await addLibraryFile(db, owner, { parentId: child, file: file() });
+      const hidden = await addLibraryFile(db, owner, { parentId: child, file: file() });
+      await restrict(hidden.id);
+      const doc = await createLibraryDoc(db, owner, {
+        parentId: child,
+        name: "例",
+        template: "blank",
+      });
+      const before = (await libraryExportItem(db, staff, doc.id))!;
+      const version = (await getLibraryItem(db, owner, doc.id))!.versions[0]!.id;
+      const current = {
+        type: "doc",
+        content: [
+          { type: "paragraph", content: [{ type: "text", text: "新しい版" }] },
+          { type: "image", attrs: { id: newId(), alt: "" } },
+        ],
+      };
+      const shown = String(current.content[1]!.attrs!.id);
+      // The one that is no longer in the document is not counted.
+      await db.libraryImage.createMany({
+        data: [shown, newId()].map((id) => ({
+          ...{ id, itemId: doc.id, createdById: owner.id, storageKey: "library/2027/01/" + id },
+          ...{ mime: "image/png", byteSize: 1_000_000, sha256: "a".repeat(64) },
+        })),
+      });
+      await db.libraryBody.update({ where: { itemId: doc.id }, data: { body: current } });
+      expect(await libraryExportItem(db, staff, doc.id)).toMatchObject({
+        body: current,
+        images: [{ id: shown }],
+      });
+      expect(await libraryExportItem(db, staff, doc.id, version)).toEqual(before);
+      expect(await libraryExportItem(db, staff, hidden.id)).toBeNull();
+      const tree = (await libraryExportTree(db, staff, [root, id, hidden.id]))!;
+      const { bytes } = tree;
+      expect(Math.round(bytes / 1000)).toBe(1000);
+      expect(tree.entries.map((e) => e.item.id).sort()).toEqual([root, child, id, doc.id].sort());
+      expect(tree).toMatchObject({
+        count: 2,
+        bytes,
+        folders: [{ id: child, count: 2, bytes }],
+        tooLarge: false,
+      });
+      await recordLibraryExport(db, staff, tree.ids, "zip", tree.count);
+      const logs = await db.auditLog.findMany({
+        where: { entityId: root, action: "library.export" },
+      });
+      expect(logs).toHaveLength(1);
+      expect(logs[0]?.after).toEqual({ ids: [root], format: "zip", count: 2 });
+    }));
   it("ファイルの編集は名前の変更を通し、先に保存された版・編集権限のない人・見えない資料を拒む", () =>
     fixture(async ({ db, owner, staff, viewer, restrict }) => {
       const initial = { ...file(), originalName: "資料.txt", mime: "text/plain" };

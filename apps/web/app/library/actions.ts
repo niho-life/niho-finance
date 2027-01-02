@@ -18,6 +18,7 @@ import {
   restoreLibraryItems,
   purgeLibraryItems,
   libraryFolders,
+  libraryExportTree,
   libraryAccessOf,
   requestLibraryConfirmation,
   confirmLibraryItem,
@@ -244,6 +245,17 @@ export async function purgeAction(body: z.input<typeof purgeSchema>) {
     if (storage) await removeLibraryFiles(db, (key) => storage.remove(key), keys);
     return null;
   });
+}
+
+export async function loadDownloadAction(body: { ids: string[] }) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const tree = await libraryExportTree(db, user, ids.parse(body.ids));
+    if (!tree) throw new SettingsError(LIBRARY_MISSING);
+    const { name, count, bytes, tooLarge, folders } = tree;
+    return { name, count, bytes, tooLarge, folders };
+  }, false);
 }
 
 export async function loadFoldersAction() {

@@ -34,7 +34,7 @@ function position(ref: string) {
   for (const ch of match[1]!.toUpperCase()) column = column * 26 + ch.charCodeAt(0) - 64;
   return { row: Number(match[2]) - 1, column: column - 1 };
 }
-function reference(row: number, column: number) {
+export function reference(row: number, column: number) {
   let name = "";
   for (let n = column + 1; n; n = Math.floor((n - 1) / 26))
     name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
@@ -247,7 +247,7 @@ export function readExcel(files: Map<string, Uint8Array>) {
   };
   return { book, path, body, sheets, formats, base, anyFormula: anyFormula || formulas };
 }
-function writeCell(
+export function writeCell(
   old: Xml | undefined,
   ref: string,
   style: string | undefined,

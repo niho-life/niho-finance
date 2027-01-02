@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ActionMenu, MoreMenu } from "@/components/ui/more-menu";
 import { PageHeader } from "@/components/ui/page-header";
@@ -11,6 +11,7 @@ import { SelectionBar } from "@/components/ui/selection-bar";
 import { Table, TableHead, TableRow, Td, Th } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { copyAction } from "./actions";
+import { DownloadSheet } from "./download-sheet";
 import { LibrarySheets, parentUrl, type LibraryPanel, type SheetTarget } from "./sheets";
 import { useUploads } from "./uploads";
 import { NameLink, Restricted, type LibraryRowView } from "./view";
@@ -54,9 +55,10 @@ export function LibraryBrowser({
   const toast = useToast();
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [sheet, setSheet] = useState<LibraryPanel>(null);
+  const [downloading, setDownloading] = useState<readonly SheetTarget[] | null>(null);
   const folderId = folder?.id ?? null;
   const uploads = useUploads(() => Promise.resolve({ ok: true, data: { id: folderId } }), canAdd);
-  const chosen = rows.filter((row) => (row.canEdit || row.canCopy) && selected.includes(row.id));
+  const chosen = rows.filter((row) => selected.includes(row.id));
   const one = chosen.length === 1 ? chosen[0]! : null;
   const canChange = chosen.every((row) => row.canEdit);
 
@@ -70,12 +72,9 @@ export function LibraryBrowser({
   }
 
   function toggle(rowId: string) {
-    setSelected((list) => {
-      if (list.includes(rowId)) return list.filter((item) => item !== rowId);
-      const row = rows.find((item) => item.id === rowId);
-      if (!row?.canEdit || chosen.some((item) => !item.canEdit)) return [rowId];
-      return [...list, rowId];
-    });
+    setSelected((list) =>
+      list.includes(rowId) ? list.filter((item) => item !== rowId) : [...list, rowId],
+    );
   }
 
   const choose = (
@@ -112,10 +111,15 @@ export function LibraryBrowser({
                     閲覧権限
                   </Button>
                   <Button onClick={() => setSheet({ type: "move", items: [folder] })}>移動</Button>
-                  <Button onClick={() => setSheet({ type: "trash", items: [folder] })}>
-                    ゴミ箱に入れる
-                  </Button>
                 </>
+              ) : null}
+              {folder && rows.length ? (
+                <Button onClick={() => setDownloading([folder])}>ダウンロード</Button>
+              ) : null}
+              {folder?.canEdit ? (
+                <Button onClick={() => setSheet({ type: "trash", items: [folder] })}>
+                  ゴミ箱に入れる
+                </Button>
               ) : null}
               <Link
                 href="/library/trash"
@@ -150,15 +154,13 @@ export function LibraryBrowser({
           {rows.map((row) => (
             <TableRow key={row.id} {...COLUMNS} aria-selected={selected.includes(row.id)}>
               <Td>
-                {row.canEdit || row.canCopy ? (
-                  <input
-                    type="checkbox"
-                    aria-label={`${row.name}を選ぶ`}
-                    checked={selected.includes(row.id)}
-                    onChange={() => toggle(row.id)}
-                    className="size-4 cursor-pointer accent-[var(--primary)]"
-                  />
-                ) : null}
+                <input
+                  type="checkbox"
+                  aria-label={`${row.name}を選ぶ`}
+                  checked={selected.includes(row.id)}
+                  onChange={() => toggle(row.id)}
+                  className="size-4 cursor-pointer accent-[var(--primary)]"
+                />
               </Td>
               <Td>
                 <NameLink row={row} detail={row.place} excerpt={row.excerpt} />
@@ -209,6 +211,19 @@ export function LibraryBrowser({
               複製
             </Button>
           ) : null}
+          {one?.kind === "file" ? (
+            <a
+              href={`/library/${one.id}/file?download=1`}
+              download
+              className={buttonClass({ size: "sm" })}
+            >
+              ダウンロード
+            </a>
+          ) : one?.kind === "link" ? null : (
+            <Button size="sm" onClick={() => setDownloading(chosen)}>
+              ダウンロード
+            </Button>
+          )}
           {canChange ? (
             <Button size="sm" onClick={() => setSheet({ type: "trash", items: chosen })}>
               ゴミ箱に入れる
@@ -219,6 +234,7 @@ export function LibraryBrowser({
           </Button>
         </SelectionBar>
       ) : null}
+      <DownloadSheet items={downloading} onClose={() => setDownloading(null)} />
       <LibrarySheets
         sheet={sheet}
         folderId={

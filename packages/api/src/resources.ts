@@ -95,6 +95,14 @@ export const dealsResource = {
   read: "deals:read",
   write: "deals:write",
 } satisfies ScopeResource & { order: number };
+export const libraryResource = {
+  order: 13,
+  resource: "library",
+  label: "資料",
+  contents: "全員に公開した資料と、案件の権限がある場合は顧客の資料",
+  read: "library:read",
+  write: "library:write",
+} satisfies ScopeResource & { order: number };
 export const hoursResource = {
   order: 12,
   resource: "hours",

@@ -83,6 +83,8 @@ void test("web entries include shared routes once and only selected pages", () =
   for (const path of [
     "[id]/confirmations",
     "[id]/file",
+    "[id]/download",
+    "download",
     "[id]/end",
     "[id]/image/[image]",
     "files/prepare",
@@ -183,6 +185,7 @@ void test("attendance operations and shared employees", () => {
       "payroll",
       "deals",
       "hours",
+      "library",
       "changes",
     ],
   );

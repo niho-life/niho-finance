@@ -22,6 +22,8 @@ export function libraryEditor(name: string): "word" | "excel" | "csv" | "text" |
   }
 }
 
+export const LIBRARY_ZIP_MAX_ITEMS = 2000;
+export const LIBRARY_ZIP_MAX_BYTES = 1024 ** 3;
 export const LIBRARY_MAX_BYTES = 50 * 1024 * 1024;
 export const LIBRARY_MAX_DEPTH = 8;
 export const LIBRARY_PAGE_SIZE = 50;
@@ -53,6 +55,7 @@ export type AccessSetting = {
 };
 export type SelectableAccess = AccessSetting & { read: Exclude<ReadScope, "customers"> };
 export type LibraryUser = {
+  apiActor?: string;
   customers: boolean;
   id: string;
   role: UserRole;
@@ -112,6 +115,11 @@ export function resolveAccess(
   user: LibraryUser,
 ): "none" | "read" | "edit" {
   if (!user.active || user.payslipOnly) return "none";
+  if (user.apiActor) {
+    if (setting && setting.read !== "all" && !(setting.read === "customers" && user.customers))
+      return "none";
+    return !setting || setting.edit === "readers" ? "edit" : "read";
+  }
   if (user.role === "owner") return "edit";
   const { read, edit, members } = setting ?? { read: "all", edit: "readers", members: [] };
   const member = members.find((m) => m.userId === user.id);

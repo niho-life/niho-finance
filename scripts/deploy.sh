@@ -128,7 +128,8 @@ else:
   fi
 fi
 
-deploy_service "$WEB_SERVICE" web --ingress all --concurrency 20 --timeout 60
+# A ZIP of the library is sent while it is made: 1 GB takes some minutes on a slow line.
+deploy_service "$WEB_SERVICE" web --ingress all --concurrency 20 --timeout 900
 
 # Jobs: Cloud Scheduler only (internal ingress + run.invoker for the scheduler service account).
 deploy_service "$JOBS_SERVICE" jobs --ingress internal --concurrency 1 --timeout 900
@@ -150,7 +151,7 @@ if [[ -n "$API_SERVICE" ]]; then
     --cpu 1 --memory 512Mi --cpu-boost \
     --add-cloudsql-instances "$CONNECTION" \
     --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
-    --set-env-vars "NIHO_FINANCE_DOCUMENTS_BUCKET=$DOCUMENTS_BUCKET,NIHO_FINANCE_APP_URL=${APP_URL:-$WEB_URL}" \
+    --set-env-vars "NIHO_FINANCE_DOCUMENTS_BUCKET=$DOCUMENTS_BUCKET,NIHO_FINANCE_LIBRARY_BUCKET=$LIBRARY_BUCKET,NIHO_FINANCE_APP_URL=${APP_URL:-$WEB_URL}" \
     --set-secrets "DATABASE_URL=$SECRET_DATABASE_URL:latest" \
     --labels "$COST_LABEL"
   log "api: $(service_url "$API_SERVICE")/api/v1"
