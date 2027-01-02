@@ -198,8 +198,10 @@ export async function configure(
     if (command === "fetch") {
       const identity = await ask("復元の鍵", "", key?.identity, true);
       const name = await restore(store, identity, dirs, positionals[0]);
-      print("docker compose up -d");
+      // The screens, and the tunnel to them, start only once the data is back.
+      print("docker compose run --rm migrate");
       print("docker compose run --rm restore " + name);
+      print("docker compose up -d");
       return;
     }
     let recipient = previous.OFFSITE_RECIPIENT;

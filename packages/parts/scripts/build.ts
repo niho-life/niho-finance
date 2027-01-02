@@ -220,6 +220,7 @@ for (const file of result.outputFiles) writeFileSync(file.path, file.contents);
   cpSync(join(docs, "CHANGELOG.md"), join(out, "CHANGELOG.md"));
   cpSync(join(docs, "examples"), join(out, "examples"), { recursive: true });
   cpSync(join(packagesDir, "parts/parts/check-examples.js"), join(out, "examples/check.js"));
+  cpSync(join(packagesDir, "parts/parts/compare.js"), join(out, "compare.js"));
   cpSync(join(root, "LICENSE"), join(out, "LICENSE"));
   write(
     "THIRD_PARTY_NOTICES.txt",

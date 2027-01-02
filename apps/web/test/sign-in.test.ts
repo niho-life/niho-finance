@@ -2,14 +2,14 @@
 import type * as Db from "@niho-finance/db";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { SignJWT, UnsecuredJWT } from "jose";
+import { SignJWT, UnsecuredJWT, exportJWK, generateKeyPair } from "jose";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { signInMethods } from "../lib/sign-in/config";
 import { safeNext } from "../lib/sign-in/next";
 import { verifyTicket } from "../lib/sign-in/handoff";
 import { proxyDecision, toCurrentUser } from "../lib/authz";
-import { actorFromHeaders } from "../lib/actor";
+import { ActorError, actorFromHeaders } from "../lib/actor";
 import { proxy } from "../proxy";
 import { GET, POST } from "../app/sign-in/handoff/route";
 import { POST as signOut } from "../app/sign-out/route";
@@ -53,7 +53,182 @@ function configure() {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
+});
+
+describe("Cloudflare Access", () => {
+  const config = {
+    NIHO_FINANCE_ACCESS_TEAM: "example-team",
+    NIHO_FINANCE_ACCESS_AUDIENCE: "a".repeat(64),
+    NIHO_FINANCE_APP_URL: "https://example.com",
+    NIHO_FINANCE_FIRST_OWNER: "Owner@Example.com",
+  };
+  const configureAccess = () => {
+    for (const [key, value] of Object.entries(config)) vi.stubEnv(key, value);
+  };
+
+  it("設定の不足・混在・不正な URL を断る", () => {
+    expect(signInMethods(config)).toEqual({
+      kind: "access",
+      team: "example-team",
+      audience: "a".repeat(64),
+      secure: true,
+      firstOwner: email,
+      origin: "https://example.com",
+    });
+    for (const change of [
+      ...Object.keys(config).map((key) => ({ [key]: undefined })),
+      iap,
+      oidc,
+      handoff,
+      { NIHO_FINANCE_OIDC_NAME: "test" },
+      { NIHO_FINANCE_EMBED_ORIGINS: "https://portal.example.com" },
+      { NIHO_FINANCE_ACCESS_TEAM: "Example" },
+      { NIHO_FINANCE_ACCESS_AUDIENCE: "wrong" },
+      ...[
+        "http://localhost",
+        "https://example.com/path",
+        "https://example.com/?",
+        "https://example.com/#",
+      ].map((url) => ({ NIHO_FINANCE_APP_URL: url })),
+    ])
+      expect(() => signInMethods({ ...config, ...change })).toThrow(
+        "ログインの設定を確認してください",
+      );
+  });
+
+  it("最初の管理者を登録メールに限る", () => {
+    configureAccess();
+    const first = { state: "first_owner" } as const;
+    expect(toCurrentUser(email, first).state).toBe("first_owner");
+    expect(toCurrentUser("other@example.com", first).state).toBe("unregistered");
+  });
+
+  it("登録の取引でも設定と違うメールを断る", async () => {
+    const { registerFirstOwner, SettingsError } =
+      await vi.importActual<typeof Db>("@niho-finance/db");
+    const tx = {
+      $queryRaw: vi.fn(),
+      user: { count: vi.fn().mockResolvedValue(0), create: vi.fn() },
+    };
+    for (const firstOwner of ["", "other@example.com"]) {
+      await expect(
+        registerFirstOwner(tx as unknown as Db.Db, email, { actor: email, firstOwner }),
+      ).rejects.toBeInstanceOf(SettingsError);
+    }
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.user.count).toHaveBeenCalledTimes(2);
+    expect(tx.user.create).not.toHaveBeenCalled();
+  });
+
+  it("開発環境でも未確認の要求を 401 にし、確認後の転送には公開 URL を使う", async () => {
+    configureAccess();
+    vi.stubEnv("NIHO_FINANCE_ENV", "local");
+    vi.stubEnv("NIHO_FINANCE_ACTOR", email);
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    const keys = { keys: [{ ...(await exportJWK(publicKey)), kid: "test" }] };
+    const fetchKeys = vi.fn().mockResolvedValue(Response.json(keys));
+    vi.stubGlobal("fetch", fetchKeys);
+    const request = (headers: Record<string, string>, path = "/") =>
+      new NextRequest("http://proxy:80" + path, { headers });
+    for (const headers of [
+      {},
+      { "Cf-Access-Authenticated-User-Email": email },
+      { cookie: "CF_Authorization=test" },
+      { "Cf-Access-Jwt-Assertion": "invalid" },
+    ] as Record<string, string>[]) {
+      await expect(actorFromHeaders(new Headers(headers))).rejects.toBeInstanceOf(ActorError);
+      const response = await proxy(request(headers));
+      expect(response.status).toBe(401);
+      expect(response.headers.get("location")).toBeNull();
+    }
+    expect((await proxy(request({}, "/sign-in"))).status).toBe(401);
+    expect(db.resolveUserAccess).not.toHaveBeenCalled();
+    const token = await new SignJWT({ email, type: "app" })
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .setIssuer("https://example-team.cloudflareaccess.com")
+      .setAudience(config.NIHO_FINANCE_ACCESS_AUDIENCE)
+      .setIssuedAt()
+      .setNotBefore("0s")
+      .setExpirationTime("5m")
+      .setSubject("test")
+      .sign(privateKey);
+    const headers = { "Cf-Access-Jwt-Assertion": token };
+    expect(await actorFromHeaders(new Headers(headers))).toBe(email);
+    db.resolveUserAccess.mockResolvedValueOnce({ state: "unregistered" });
+    expect((await proxy(request(headers))).headers.get("location")).toBe(
+      "https://example.com/forbidden?reason=unregistered",
+    );
+    expect(fetchKeys).toHaveBeenCalledTimes(1);
+    expect(fetchKeys).toHaveBeenCalledWith(
+      "https://example-team.cloudflareaccess.com/cdn-cgi/access/certs",
+      expect.anything(),
+    );
+    db.resolveUserAccess.mockResolvedValueOnce({
+      state: "registered",
+      user: { role: "owner", acceptedAt: new Date() },
+    });
+    expect((await proxy(request(headers))).headers.get("x-middleware-next")).toBe("1");
+    // The refusal is drawn by the same server, not fetched through the entrance again.
+    db.resolveUserAccess.mockResolvedValueOnce({
+      state: "registered",
+      user: { role: "employee", acceptedAt: new Date() },
+    });
+    const refused = await proxy(request(headers, "/settings"));
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get("x-middleware-rewrite")).toBe(
+      "http://proxy/forbidden?reason=employee",
+    );
+    expect(
+      (
+        await signOut(
+          new NextRequest("http://proxy/sign-out", {
+            method: "POST",
+            headers: { ...headers, origin: "https://example.com" },
+          }),
+        )
+      ).status,
+    ).toBe(303);
+  });
+
+  it("登録の有無や期限にかかわらず、同じ送信元の POST でログアウトする", async () => {
+    configureAccess();
+    const { privateKey } = await generateKeyPair("RS256");
+    const expired = await new SignJWT({ type: "app", email })
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .setAudience(config.NIHO_FINANCE_ACCESS_AUDIENCE)
+      .setIssuer("https://example-team.cloudflareaccess.com")
+      .setSubject("test")
+      .setIssuedAt(1)
+      .setNotBefore(1)
+      .setExpirationTime(2)
+      .sign(privateKey);
+    for (const token of ["", expired]) {
+      const request = new NextRequest("http://proxy/sign-out", {
+        method: "POST",
+        headers: {
+          origin: "https://example.com",
+          "Cf-Access-Jwt-Assertion": token,
+        },
+      });
+      expect((await proxy(request)).headers.get("x-middleware-next")).toBe("1");
+      const response = await signOut(request);
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe("https://example.com/cdn-cgi/access/logout");
+    }
+    for (const origin of ["https://other.example.com", "null", ""]) {
+      expect(
+        (
+          await signOut(
+            new NextRequest("http://proxy/sign-out", { method: "POST", headers: { origin } }),
+          )
+        ).status,
+      ).toBe(403);
+    }
+    expect(db.endSignInSession).not.toHaveBeenCalled();
+    expect(db.resolveUserAccess).not.toHaveBeenCalled();
+  });
 });
 
 describe("sign-in settings", () => {

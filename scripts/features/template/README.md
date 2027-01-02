@@ -7,7 +7,7 @@
 - 自分で作り直す場合は、メモリ 4 GB・空き 10 GB を用意します。
 - 登録する記録と控えの分は別に用意します。
 - Windows と Mac には Docker Desktop を入れて起動します。
-- Linux には Docker Engine と Docker Compose を入れます。
+- Linux には Docker Engine（28 以上）と Docker Compose を入れます。
 - 会社で使う場合は、画面の住所になるドメイン（例 `finance.example.com`）を用意します。
 
 配布イメージは `@IMAGE@` です。
@@ -21,7 +21,7 @@ Linux で自分の番号が 1000 と異なる場合は、初回の setup より�
 1. 配布物を展開します。
 2. `compose.yaml` のあるフォルダで端末を開きます。
 3. `docker compose run --rm setup` を実行します。
-4. `local` を選びます。
+4. `local` を選び、API を試すときだけ `yes` を選びます。
 5. `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。
 6. `docker compose up -d` を実行します。
 7. [http://localhost](http://localhost) を開きます。
@@ -34,27 +34,40 @@ Linux で自分の番号が 1000 と異なる場合は、初回の setup より�
 
 ## 会社で使う
 
-1. DNS（ドメインと接続先を結ぶ設定）でドメインをサーバーの公開 IP アドレスに向けます。
-2. サーバーとルーターで外からの TCP 80 番と 443 番を許可します。
-3. `compose.yaml` のあるフォルダで `docker compose run --rm setup` を実行します。
-4. `company` を選びます。
-5. ドメインと最初の管理者のメールを入力します。
-6. ログイン方法を選びます。
-7. 下の手順で登録した値を入力します。
-8. `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。
-9. `docker compose up -d` を実行します。
-10. `https://` にドメインを続けた住所を開きます。
+会社で使うときは Cloudflare Access で社員を確認し、サーバーから外向きに接続する方法が標準です。
+Cloudflare は通信の中身を復号できる位置に入ります。
 
-自分で作り直す場合は 8 と 9 の代わりに `docker compose up -d --build` を実行します。
+1. Cloudflare Access で画面のドメイン全体を守るアプリケーションを作ります。
+2. 許可する社員のメールに最初の管理者を加え、2 段階認証を必須にします。
+3. API を使う場合は、同じドメインの `/api/v1` に別のアプリケーションを作ります。
+4. API には Service Auth の方針を設定し、連携先専用のサービストークンを発行します。
+5. Cloudflare Tunnel を作り、画面のドメインの接続先を `http://proxy:80` にします。
+6. トンネルの「Protect with Access」を入にし、画面のアプリケーションを選びます。API を使う場合は API のアプリケーションも選びます。
+7. `compose.yaml` のあるフォルダで `docker compose run --rm setup` を実行します。
+8. `company` を選び、ドメインと最初の管理者のメールを入力します。
+9. `cloudflare` を選び、チーム名、画面の AUD（アプリケーションの識別番号）、トンネルのトークンを入力します。
+10. API を使う場合だけ `yes` を選び、API 用の AUD を入力します。
+11. `docker load -i @ARCHIVE@-amd64.tar` を実行します（ARM は `arm64` に置き換えます）。
+12. `docker compose up -d` でトンネルをつなぎます。
+13. 最初の管理者で `https://` にドメインを続けた住所を開きます。
+14. ログインしていないブラウザでは画面を開けないことを確認します。
+15. SSH の鍵や事業者の管理画面でサーバーを管理できることを確認します。
+16. 事業者のファイアウォールで外からの接続を閉じます。
+17. `docker compose run --rm setup check` で公開先とログインの制限を確認します。
 
-HTTPS は通信を暗号化します。
-必要な証明書は自動で取得します。
-初回は管理者で入ります。
+自分で作り直す場合は 11 と 12 の代わりに `docker compose up -d --build` を実行します。
+「ここでは確かめられない」と出た項目は、スマートフォンなど別の回線から確認します。
+サーバーの公開 IP アドレス（IPv6 もあれば両方）を `http://` と `https://` で開き、つながらなければ閉じています。
+API を使う場合は、サービストークンを付けた `/api/v1/openapi.json` が開けることも確認します。
 事業所を登録します。
 サーバーは使う間ずっと起動しておきます。
 Windows ではフォルダへのアクセスを自分だけに制限します。
 
 ## ログインをつなぐ
+
+Cloudflare での復号を許可できない場合は OpenID Connect や引き継ぎを選びます。
+この場合はドメインをサーバーの公開 IP アドレスに向け、外からの TCP 80 番と 443 番を許可します。
+Caddy が自動で証明書を取り、サーバーで HTTPS の通信を復号します。
 
 登録画面には setup が表示する戻り先 URL をそのまま貼ります。
 引き継ぎも使う場合は選択肢に `+handoff` を付けます。
@@ -96,6 +109,7 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 - 引き継ぎ（`handoff`）では、自社のログイン画面の URL を setup に入力します。
 - 自社のサーバーに `.env` の `NIHO_FINANCE_APP_URL` と `NIHO_FINANCE_HANDOFF_SECRET` を安全に渡します。
 - [見本](docs/integration/samples/handoff.mjs) を使い、ログイン済みの本人のメールから毎回新しいフォームを作ります。
+- Cloudflare Access を使う連携先は、API キーに加えてサービストークンの ID と秘密を `CF-Access-Client-Id` と `CF-Access-Client-Secret` に送ります。
 - API（自動で読み書きする窓口）は「設定 › 使う機能」で「外部連携」を入にします。
 - 「設定 › 外部連携」で連携先と必要な権限を登録します。
 - 発行したキーを自社のサーバーで保管します。
@@ -175,23 +189,25 @@ Windows ではフォルダへのアクセスを自分だけに制限します。
 2. そのフォルダに `offsite-key.txt` を置きます。
 3. 置き場の管理画面で読み取りと一覧の権限を持つ鍵を作ります。
 4. `docker compose run --rm offsite-fetch` を実行し、読み取り用の鍵を入力します。
-5. `docker compose up -d` を実行します。
-6. 表示された `docker compose run --rm restore` の行を実行します。
-7. 鍵のファイルを消し、読み取り用の鍵を無効にします。
+5. 表示された 3 行を順に実行します。
+6. 鍵のファイルを消し、読み取り用の鍵を無効にします。
 
 乗っ取りの後は `offsite-fetch` の後に異常の前の日の控えの名前を付けます。
 PC で個別に開くときは `age -d -i offsite-key.txt` に続けて暗号化したファイルの名前を指定します。
 
 ### 別のサーバーへ移す
 
-1. 今のサーバーで `docker compose exec backup bash /releases/current/backup.sh snapshot` を実行します。
-2. 表示された控えの名前を控えておきます。
-3. フォルダを `.env` と `backups` ごと新しいサーバーに写します。
-4. 新しいサーバーで同じ版のイメージを読み込みます。
-5. 新しいサーバーで `docker compose up -d` を実行します。
-6. `docker compose run --rm restore <控えの名前>` を実行します。
-7. `docker compose up -d` をもう一度実行します。
-8. DNS の接続先を新しいサーバーに変えます。
+1. 利用者に作業を止めてもらいます。
+2. 今のサーバーで `docker compose exec backup bash /releases/current/backup.sh snapshot` を実行し、表示された控えの名前を控えておきます。
+3. 今のサーバーで `docker compose down` を実行します。データは残ります。
+4. フォルダを `.env` と `backups` ごと新しいサーバーに写します。
+5. 新しいサーバーで同じ版のイメージを読み込みます。
+6. `docker compose run --rm migrate` を実行します。
+7. `docker compose run --rm restore <控えの名前>` を実行します。
+8. `docker compose up -d` を実行します。
+9. Cloudflare を使わない場合は、DNS の接続先を新しいサーバーに変えます。
+
+戻し終わる前に `docker compose up -d` を実行すると、空の画面が公開されます。
 
 ## 新しい版にする
 
