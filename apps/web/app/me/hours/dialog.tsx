@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea, FormField } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
+import { useDraftNavigation } from "@/lib/use-draft-navigation";
 import { hoursAction, reloadHoursAction } from "./actions";
 import { payload, type Change } from "./model";
 
@@ -51,6 +52,8 @@ export function Dialog({
   const [pending, setPending] = useState(false);
   const [confirm, setConfirm] = useState<(() => void) | null>(null);
   const busy = useRef(false);
+  const changed = dirty || !!reason.trim();
+  useDraftNavigation(changed);
   const conflict = error.includes("工数が変更されました");
   async function read() {
     if (busy.current) return;
@@ -75,7 +78,7 @@ export function Dialog({
   }
   function leave(action: () => void) {
     if (busy.current) return;
-    if (dirty || reason.trim()) setConfirm(() => action);
+    if (changed) setConfirm(() => action);
     else action();
   }
   async function save() {

@@ -86,6 +86,12 @@ it("移動と複写は同じ案件をまとめ、両日の版を送る", () => {
 it("直近の時間だけを写し、同じ案件の色を保つ", () => {
   expect(previous(data, target)).toEqual([{ ...row, note: "" }]);
   expect(previous(data, source)).toEqual([{ ...row, note: "" }]);
+  const closed = { ...data.items[0]!, key: "d:closed", open: false };
+  const mixed = { ...source, rows: [row, { ...row, key: closed.key }] };
+  expect(
+    previous({ ...data, items: [...data.items, closed], days: [mixed, target] }, target),
+  ).toEqual([{ ...row, note: "" }]);
+  expect(previous({ ...data, items: [closed], days: [mixed, target] }, target)).toEqual([]);
   expect(colorNumber("abc")).toBe(colorNumber("abc"));
   expect(colorNumber("abc")).toBeLessThan(8);
 });

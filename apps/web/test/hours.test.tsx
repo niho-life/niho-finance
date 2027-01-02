@@ -139,6 +139,8 @@ it("版の競合後に入力した時間を保ち、別の行と最新の版を�
       await Promise.resolve();
     });
   };
+  const asksBeforeLeaving = () =>
+    !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   const latest = {
     ...week,
     items: [...week.items, { ...week.items[0]!, key: "c:b", title: "会議" }],
@@ -155,7 +157,9 @@ it("版の競合後に入力した時間を保ち、別の行と最新の版を�
   try {
     act(() => root.render(<Calendar data={week} />));
     act(() => node.querySelector<HTMLButtonElement>("button[draggable=true]")!.click());
+    expect(asksBeforeLeaving()).toBe(false);
     await click("＋15 分");
+    expect(asksBeforeLeaving()).toBe(true);
     await click("保存");
     expect(node.querySelector("dialog")?.textContent).toContain("ほかの画面で変更されました");
     await click("読み直す");
@@ -175,6 +179,7 @@ it("版の競合後に入力した時間を保ち、別の行と最新の版を�
       ],
     });
     expect(node.querySelector("dialog")).toBeNull();
+    expect(asksBeforeLeaving()).toBe(false);
   } finally {
     act(() => root.unmount());
     node.remove();

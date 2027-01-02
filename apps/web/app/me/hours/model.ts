@@ -20,9 +20,13 @@ export function blocked(data: HoursCalendar, day: Day) {
   if (data.closed && day.date <= data.closed) return "確定済みです";
   return "";
 }
+/** いちばん近い記録のある日の行。今は足せない案件と社内業務は写さない。 */
 export function previous(data: HoursCalendar, day: Day) {
   const earlier = data.days.filter((d) => d.date < day.date && d.rows.length).at(-1);
-  return (earlier?.rows ?? data.prior).map((r) => ({ ...r, note: "" }));
+  const open = new Set(data.items.filter((i) => i.open).map((i) => i.key));
+  return (earlier?.rows ?? data.prior)
+    .filter((r) => open.has(r.key))
+    .map((r) => ({ ...r, note: "" }));
 }
 export function addRows(rows: Row[], extra: Row[]) {
   const next = new Map(rows.map((r) => [r.key, r]));
