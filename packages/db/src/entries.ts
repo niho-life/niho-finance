@@ -39,6 +39,7 @@ import {
   INPUT_TAX_ACCOUNT_CODE,
   OUTPUT_TAX_ACCOUNT_CODE,
   resolveTaxRule,
+  normalSide,
   parseYenInput,
   parseYearEndSourceId,
   isMonthlyInventorySource,
@@ -1777,7 +1778,26 @@ export interface JournalEntryPage {
   page: number;
   pageSize: number;
   pageCount: number;
+  totals?: JournalEntryTotals;
 }
+
+export type JournalEntryTotals =
+  | { revenue: Money; expense: Money; difference: Money }
+  | { debit: Money; credit: Money; difference: Money };
+
+// Keep the paths and the void checks in sync with loadReportEvidence.
+const activeDocument = { status: { not: "voided" } } as const;
+const activeLink = { document: activeDocument };
+const hasEvidence: Prisma.JournalEntryWhereInput = {
+  OR: [
+    { documentLinks: { some: activeLink } },
+    { walletTransactions: { some: { documentLinks: { some: activeLink } } } },
+    { invoices: { some: { documentLinks: { some: activeLink } } } },
+    { invoices: { some: { pdfDocument: activeDocument } } },
+    { saleReceipts: { some: { voidedAt: null, pdfDocument: activeDocument } } },
+    { payables: { some: activeDocument } },
+  ],
+};
 
 async function entriesWhere(
   db: Db,
@@ -1803,6 +1823,20 @@ async function entriesWhere(
   if (filters.segment) and.push({ lines: { some: { segmentId: filters.segment } } });
   if (filters.tag) {
     and.push({ lines: { some: { memoTags: { some: { memoTagId: filters.tag } } } } });
+  }
+  if (filters.evidence === "present") and.push(hasEvidence);
+  if (filters.evidence === "missing") {
+    and.push({
+      status: "posted",
+      kind: "normal",
+      sourceKind: { notIn: ["payroll", "fixed_asset", "year_end", "system"] },
+      lines: {
+        some: {
+          account: { OR: [{ kind: { in: ["revenue", "expense"] } }, { group: "fixed_assets" }] },
+        },
+      },
+      NOT: hasEvidence,
+    });
   }
   if (filters.q) {
     const scope = await payrollSearchScope(db, options);
@@ -1975,29 +2009,142 @@ function toListRow(row: ListRow): JournalEntryListRow {
   };
 }
 
-/**
- * The journal (仕訳帳, 11 §3): newest date first, then the highest number, `pageSize` (50) per page.
+// Each filter selects entries independently. Within those entries only the matching
+// lines contribute, including unassigned lines for a selected partner.
+async function journalEntryTotals(
+  db: Db,
+  filters: JournalEntryFilters,
+  where: Prisma.JournalEntryWhereInput,
+  ids: string[] | null,
+): Promise<JournalEntryTotals> {
+  const { account, segment, tag, partner } = filters;
+  const selected = account
+    ? await db.account.findUnique({
+        where: { id: account },
+        select: { kind: true },
+      })
+    : null;
+  const kinds: AccountKind[] = selected ? [selected.kind] : ["revenue", "expense"];
+  const sums = new Map<AccountKind, { debit: Money; credit: Money }>();
+  for (const kind of kinds) {
+    if (kind === "internal") continue;
+    const sides = { debit: 0n, credit: 0n };
+    if (ids) {
+      // Keep the entire filtered set in one bind parameter, even across many pages.
+      const rows = await db.$queryRaw<{ side: Side; amount: string }[]>`
+        SELECT l.side, SUM(l.amount)::text AS amount
+        FROM journal_line l JOIN journal_entry e ON e.id = l.journal_entry_id
+        JOIN account a ON a.id = l.account_id
+        WHERE l.journal_entry_id = ANY(${ids}::text[]) AND e.kind <> 'closing'
+          AND a.kind = ${kind}::account_kind
+          ${account ? Prisma.sql`AND l.account_id = ${account}` : Prisma.empty}
+          ${segment ? Prisma.sql`AND l.segment_id = ${segment}` : Prisma.empty}
+          ${partner ? Prisma.sql`AND (l.partner_id IS NULL OR l.partner_id = ${partner})` : Prisma.empty}
+          ${
+            tag
+              ? Prisma.sql`AND EXISTS (SELECT 1 FROM journal_line_memo_tag t
+            WHERE t.journal_line_id = l.id AND t.memo_tag_id = ${tag})`
+              : Prisma.empty
+          }
+        GROUP BY l.side
+      `;
+      for (const row of rows) sides[row.side] = BigInt(row.amount);
+    } else {
+      const rows = await db.journalLine.groupBy({
+        by: ["side"],
+        where: {
+          journalEntry: { AND: [where, { kind: { not: "closing" } }] },
+          accountId: account || undefined,
+          account: { kind },
+          segmentId: segment || undefined,
+          memoTags: tag ? { some: { memoTagId: tag } } : undefined,
+          OR: partner ? [{ partnerId: null }, { partnerId: partner }] : undefined,
+        },
+        _sum: { amount: true },
+      });
+      for (const row of rows) sides[row.side] = row._sum.amount ?? 0n;
+    }
+    sums.set(kind, sides);
+  }
+  const net = (kind: AccountKind) => {
+    const { debit, credit } = sums.get(kind) ?? { debit: 0n, credit: 0n };
+    return normalSide(kind) === "debit" ? debit - credit : credit - debit;
+  };
+  if (selected)
+    return {
+      ...(sums.get(selected.kind) ?? { debit: 0n, credit: 0n }),
+      difference: net(selected.kind),
+    };
+  const revenue = net("revenue");
+  const expense = net("expense");
+  return { revenue, expense, difference: revenue - expense };
+}
+
+const journalOrder = [{ entryDate: "desc" }, { no: "desc" }, { id: "desc" }] as const;
+
+async function entriesInRange(
+  db: Db,
+  where: Prisma.JournalEntryWhereInput,
+  filters: JournalEntryFilters,
+) {
+  const minimum = filters.minimum ?? null;
+  const maximum = filters.maximum ?? null;
+  if (minimum === null && maximum === null) return null;
+  if (minimum !== null && maximum !== null && minimum > maximum) return [];
+  const candidates = await db.journalEntry.findMany({
+    where,
+    select: { id: true },
+    orderBy: [...journalOrder],
+  });
+  const ids = candidates.map(({ id }) => id);
+  if (!ids.length) return [];
+  const matches = await db.$queryRaw<{ id: string }[]>`
+    SELECT journal_entry_id AS id FROM journal_line
+    WHERE journal_entry_id = ANY(${ids}::text[]) AND side = 'debit'
+    GROUP BY journal_entry_id
+    HAVING SUM(amount) >= ${minimum ?? 0n}
+      ${maximum === null ? Prisma.empty : Prisma.sql`AND SUM(amount) <= ${maximum}`}
+  `;
+  const selected = new Set(matches.map(({ id }) => id));
+  return ids.filter((id) => selected.has(id));
+}
+
+/** The journal (仕訳帳, 11 §3): newest date first, then the highest number, `pageSize` (50) per page.
  * A page past the end shows the last page.
  */
 export async function listJournalEntries(
   db: Db,
   filters: JournalEntryFilters,
   page = 1,
-  options: PayrollVisibility & { pageSize?: number } = {},
+  options: PayrollVisibility & { pageSize?: number; includeTotals?: boolean } = {},
 ): Promise<JournalEntryPage> {
   const pageSize = options.pageSize ?? ENTRY_PAGE_SIZE;
   const where = await entriesWhere(db, filters, options);
-  const total = await db.journalEntry.count({ where });
+  const ids = await entriesInRange(db, where, filters);
+  const total = ids?.length ?? (await db.journalEntry.count({ where }));
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(Math.max(1, Math.trunc(page)), pageCount);
-  const rows = await journalListRows(db, where, pageSize, options, (current - 1) * pageSize);
-  return { rows, total, page: current, pageSize, pageCount };
+  const offset = (current - 1) * pageSize;
+  const rows = total
+    ? await journalListRows(
+        db,
+        ids ? { id: { in: ids.slice(offset, offset + pageSize) } } : where,
+        pageSize,
+        options,
+        ids ? 0 : offset,
+      )
+    : [];
+  const result: JournalEntryPage = { rows, total, page: current, pageSize, pageCount };
+  if (options.includeTotals && total && (filters.status ?? "posted") === "posted") {
+    result.totals = await journalEntryTotals(db, filters, where, ids);
+  }
+  return result;
 }
 
 /** The API cursor must still match the same filters, including visibility. */
 export async function listJournalEntriesAfter(
   db: Db,
-  filters: JournalEntryFilters,
+  filters: Omit<JournalEntryFilters, "minimum" | "maximum" | "evidence">,
   options: PayrollVisibility & { ids?: string[]; after?: string; take: number },
 ) {
   const where = await entriesWhere(db, filters, options);
@@ -2033,7 +2180,7 @@ async function journalListRows(
 ) {
   const rows = await db.journalEntry.findMany({
     where,
-    orderBy: [{ entryDate: "desc" }, { no: "desc" }, { id: "desc" }],
+    orderBy: [...journalOrder],
     skip,
     take,
     include: listInclude,
