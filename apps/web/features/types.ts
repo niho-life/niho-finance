@@ -2,6 +2,7 @@ import type { SalesQuery } from "@/lib/sales-query";
 import type { SelfServiceHeader } from "@/app/me/header";
 import type { ComponentType, ReactNode } from "react";
 import type {
+  ExpenseReportActor,
   OpeningInput,
   OpeningPreview,
   PrismaClient,
@@ -255,6 +256,12 @@ export interface Feature {
     db: Db,
     now: Date,
   ) => Promise<{ path: string; content: string | Uint8Array; contentType: string }[]>;
+  workflowNotices?: (
+    db: Db,
+    recipientId: string,
+    kind: string,
+    ids: readonly (string | null)[],
+  ) => Promise<{ id: string; detail: string }[]>;
   notify?: (db: PrismaClient, startedAt: Date) => Promise<void>;
   payrollNotices?: {
     activePayrollNoticeIds: (
