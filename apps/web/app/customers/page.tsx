@@ -1,3 +1,7 @@
+import { appEnv } from "@/lib/env";
+import { MoreMenu } from "@/components/ui/more-menu";
+import { CustomerEditor } from "./customer-editor";
+import { MorningMail } from "./morning-mail";
 import { listCustomerTasks } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { Button } from "@/components/ui/button";
@@ -15,9 +19,29 @@ export default async function TasksPage({ searchParams }: Query) {
   const assigneeId = query.assigneeId ?? context.userId;
   const limit = Math.max(50, pageNumber(query.limit));
   const groups = await listCustomerTasks(prisma, assigneeId || undefined, context.today);
+  const mail =
+    appEnv().NIHO_FINANCE_MAIL === "smtp"
+      ? await prisma.user.findUniqueOrThrow({
+          where: { id: context.userId },
+          select: { customerMail: true },
+        })
+      : null;
   return (
     <>
-      <CustomerHeader current="tasks" context={context} />
+      <CustomerHeader
+        current="tasks"
+        context={context}
+        actions={
+          mail ? (
+            <>
+              <CustomerEditor context={context} />
+              <MoreMenu>
+                <MorningMail enabled={mail.customerMail} />
+              </MoreMenu>
+            </>
+          ) : undefined
+        }
+      />
       <form key={assigneeId} className="mb-4 flex flex-wrap items-end gap-2" method="get">
         <HandlerField context={context} filter={assigneeId} />
         <Button type="submit" size="sm">

@@ -10,6 +10,7 @@ import { Remove } from "../fields";
 import type { Customer } from "../customer-editor";
 import type { Context } from "../data";
 import { handlerName } from "../view";
+import { UndoMerge } from "./merge";
 import { EditRecord } from "./record";
 
 export type HistoryData = Awaited<ReturnType<typeof listCustomerHistory>>;
@@ -84,9 +85,14 @@ export function History({
         <article key={item.id} className="grid min-w-0 gap-2 border-b border-border py-3">
           <div className="flex flex-wrap gap-x-3 text-sm text-muted">
             <time>{formatDateTime(item.at)}</time>
-            <span>{item.row.deal?.title}</span>
+            {item.kind !== "merge" && <span>{item.row.deal?.title}</span>}
           </div>
-          {item.kind === "record" ? (
+          {item.kind === "merge" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              「{item.row.name}」と統合
+              {item.row.canUndo && <UndoMerge id={item.id} name={item.row.name} />}
+            </div>
+          ) : item.kind === "record" ? (
             <>
               <div className="flex flex-wrap gap-2 text-sm">
                 <strong>{context.records[item.row.kind]}</strong>

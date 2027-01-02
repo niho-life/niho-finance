@@ -21,6 +21,8 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "customers/hours/actions.ts": ["categoryAction"],
   "customers/actions.ts": [
     "deleteCustomerAction",
+    "previewEraseAction",
+    "eraseAction",
     "restoreCustomerAction",
     "deleteDealAction",
     "restoreDealAction",

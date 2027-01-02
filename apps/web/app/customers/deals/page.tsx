@@ -83,18 +83,21 @@ export default async function DealsPage({ searchParams }: Query) {
                 </span>
                 {deal.expectedOn && <span>受注予定日 {formatDate(day(deal.expectedOn))}</span>}
                 <span className="text-muted">担当 {handlerName(deal.assignee)}</span>
-                {deal.nextTask ? (
-                  <span className={dueColor(day(deal.nextTask.dueOn), context.today)}>
-                    次の予定 {formatDate(day(deal.nextTask.dueOn))} {deal.nextTask.content}
-                  </span>
-                ) : (
-                  <AddTask
-                    context={context}
-                    target={{ ...deal, dealId: deal.id }}
-                    label="予定なし"
-                  />
+                {!deal.customer.erasedAt &&
+                  (deal.nextTask ? (
+                    <span className={dueColor(day(deal.nextTask.dueOn), context.today)}>
+                      次の予定 {formatDate(day(deal.nextTask.dueOn))} {deal.nextTask.content}
+                    </span>
+                  ) : (
+                    <AddTask
+                      context={context}
+                      target={{ ...deal, dealId: deal.id }}
+                      label="予定なし"
+                    />
+                  ))}
+                {!deal.customer.erasedAt && (
+                  <StageSelect context={context} stages={stages} deal={deal} compact />
                 )}
-                <StageSelect context={context} stages={stages} deal={deal} compact />
               </article>
             ))}
             {column.count > limit && (
