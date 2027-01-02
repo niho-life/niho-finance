@@ -1,17 +1,17 @@
-import { authorize, requirePageRole } from "@/lib/authz";
+import { requirePageRole } from "@/lib/authz";
 import Link from "next/link";
 import { listOrders, listDealProfit } from "@niho-finance/db";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
-import { Input, FormField, Select } from "@/components/ui/form";
+import { Input, FormField } from "@/components/ui/form";
 import { Pagination } from "@/components/ui/pagination";
 import { CustomerHeader } from "../header";
 import { HandlerField } from "../fields";
 import { customerUrl, day, pageNumber } from "../view";
 import { StatusLinks } from "../profit/list";
 import { orderData } from "./data";
+import { AddOrder } from "./add-order";
 import { OrderTable } from "./table";
-import { redirect } from "next/navigation";
 
 export const metadata = { title: "受注" };
 const shows = { undelivered: "未納品", unbilled: "未請求", billed: "請求済み", all: "すべて" };
@@ -51,29 +51,9 @@ export default async function Orders({ searchParams }: PageProps<"/customers/ord
         current="orders"
         context={context}
         actions={
-          <form
-            className="flex flex-wrap gap-2 min-w-0"
-            action={async (form) => {
-              "use server";
-              await authorize("dealProfit");
-              await orderData();
-              const id = form.get("deal");
-              if (typeof id === "string" && id)
-                redirect("/customers/deals/" + encodeURIComponent(id) + "/orders/new");
-            }}
-          >
-            <Select aria-label="案件" name="deal" required className="min-h-11 max-w-full">
-              <option value="">案件</option>
-              {deals.deals.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.customer.name} {d.title}
-                </option>
-              ))}
-            </Select>
-            <Button type="submit" className="min-h-11">
-              受注を追加
-            </Button>
-          </form>
+          <AddOrder
+            deals={deals.deals.map((d) => ({ id: d.id, label: d.customer.name + " " + d.title }))}
+          />
         }
       />
       <div
@@ -142,7 +122,7 @@ export default async function Orders({ searchParams }: PageProps<"/customers/ord
                       formatDate(day(order.orderedOn)),
                       <span className={late ? "text-danger" : ""}>
                         {formatDate(day(order.dueOn))}
-                        {late && " 納期超過"}
+                        {late && <span className="block">納期超過</span>}
                       </span>,
                       yen(order.amount + (exempt ? order.taxAmount : 0n)),
                       progress.deliveryStatus,

@@ -9,7 +9,7 @@ import {
   type CalendarDate,
 } from "@niho-finance/ledger";
 import { loadTaxRules } from "./tax-rules";
-import { lockOrders, orderRecords, quoteFamily } from "./order-documents";
+import { lockOrders, orderLines, orderRecords, quoteFamily } from "./order-documents";
 import { Prisma } from "./prisma";
 import { z } from "zod";
 import { appendAuditLog, changedFields, type Db } from "./audit";
@@ -169,8 +169,8 @@ const orderSchema = z.object({
     .min(1)
     .max(100)
     .optional(),
-  amount: z.unknown(),
-  taxAmount: z.unknown(),
+  amount: z.unknown().optional(),
+  taxAmount: z.unknown().optional(),
   orderNumber: optionalText("注文番号", 100),
   quoteId: optionalIdField("見積書"),
   note: optionalText("メモ"),
@@ -280,7 +280,7 @@ export function saveDealOrder(db: Db, dealId: string, input: unknown, options: A
       id,
       expectedRevision,
       orderedOn,
-      lines,
+      lines: sent,
       dueOn,
       pricesIncludeTax,
       amount,
@@ -298,6 +298,20 @@ export function saveDealOrder(db: Db, dealId: string, input: unknown, options: A
       fields.quoteId = before.quoteId;
     if (before?.lines && fields.quoteId !== before.quoteId)
       throw new SettingsError("受注の見積書は変更できません");
+
+    // 明細を送らない更新: 額は明細で決まるので変えられない。納期と単価の税は今の明細で計算し直す。
+    if (before?.lines && !sent)
+      for (const [field, value] of Object.entries({ amount, taxAmount }))
+        if (
+          value !== undefined &&
+          String(value) !== String(before[field as "amount" | "taxAmount"])
+        )
+          throw new SettingsError("受注額は明細で変更してください", { field });
+    const lines =
+      sent ??
+      (before?.lines && (dueOn !== undefined || pricesIncludeTax !== undefined)
+        ? orderLines(before.lines)
+        : undefined);
 
     const include = pricesIncludeTax ?? before?.pricesIncludeTax ?? false;
     const date = dueOn === undefined ? (before?.dueOn ?? null) : dueOn ? toDbDate(dueOn) : null;

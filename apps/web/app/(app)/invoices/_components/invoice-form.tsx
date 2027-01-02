@@ -271,8 +271,8 @@ export function InvoiceForm({
 
   const [percentage, setPercentage] = useState("100");
   function applyPercentage() {
-    if (!initial.orderQuantities) return;
-    const lines = initial.lines.flatMap((line, index) => {
+    if (!initial.orderLines) return;
+    const lines = initial.orderLines.flatMap((line, index) => {
       const row = initial.orderQuantities?.find((r) => r.id === line.orderLineId);
       if (!row) return line.kind === "text" ? [{ ...line, key: "line-" + index }] : [];
       const quantity = orderPercentage(row, percentage);
@@ -733,26 +733,6 @@ export function InvoiceForm({
               {issueDateHelp}
             </p>
           ) : null}
-          {initial.orderQuantities && (
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="grid gap-1">
-                明細の割合（%）
-                <input
-                  className="control w-24 min-h-11"
-                  inputMode="numeric"
-                  value={percentage}
-                  onChange={(e) => setPercentage(e.target.value)}
-                />
-              </label>
-              <Button
-                className="min-h-11"
-                disabled={!/^(?:[1-9][0-9]?|100)$/.test(percentage)}
-                onClick={applyPercentage}
-              >
-                割合を適用
-              </Button>
-            </div>
-          )}
           <InvoiceLinesEditor
             orderQuantities={initial.orderQuantities}
             idPrefix={id}
@@ -767,7 +747,31 @@ export function InvoiceForm({
             compact
             allowTextLines
             itemSuggestions={options.itemSuggestions}
-            controls={priceControls}
+            controls={
+              <>
+                {priceControls}
+                {initial.orderLines && (
+                  <div className="flex items-end gap-1.5">
+                    <label className="grid gap-1.5 text-[12px] font-bold text-muted">
+                      受注に対する割合（%）
+                      <Input
+                        className="w-20 num max-lg:min-h-11"
+                        inputMode="numeric"
+                        value={percentage}
+                        onChange={(e) => setPercentage(e.target.value)}
+                      />
+                    </label>
+                    <Button
+                      className="max-lg:min-h-11"
+                      disabled={!/^(?:[1-9][0-9]?|100)$/.test(percentage)}
+                      onClick={applyPercentage}
+                    >
+                      数量に反映
+                    </Button>
+                  </div>
+                )}
+              </>
+            }
             fieldError={fieldError}
             ruleProblems={ruleProblems}
           />

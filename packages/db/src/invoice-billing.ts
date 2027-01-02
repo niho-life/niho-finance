@@ -5,10 +5,17 @@ import type { Invoice } from "./prisma";
 
 export type BillingSource = Pick<
   Invoice,
-  "id" | "docType" | "sourceInvoiceId" | "total" | "pricesIncludeTax" | "subtotalByRate"
+  | "id"
+  | "docType"
+  | "sourceInvoiceId"
+  | "dealOrderId"
+  | "total"
+  | "pricesIncludeTax"
+  | "subtotalByRate"
 >;
 export type BillingAmounts = Pick<Invoice, "total" | "pricesIncludeTax"> & {
   subtotalByRate: unknown;
+  lines?: unknown;
 };
 export type BillingBasis = { source: BillingSource; amount: Money };
 type SourceLink = Pick<Invoice, "id" | "docType" | "sourceInvoiceId">;
@@ -99,6 +106,30 @@ export function invoiceRoundingDifference(
   return target.total - sources.reduce((sum, { source }) => sum + source.total, 0n);
 }
 
+/**
+ * 受注につながる書類は、受注の行の数量で上限を確かめる（31 §2.2）。金額の上限を見るのは、残りの書類の分だけ。
+ * 消費税は行の全体で 1 回だけ端数処理するので、書類ごとの額の合計との数円の差は超過に数えない。
+ */
+function withoutOrderLines(target: BillingAmounts, others: readonly BillingBasis[]): Money {
+  const sums = new Map<string, bigint>();
+  for (const line of Array.isArray(target.lines) ? (target.lines as unknown[]) : []) {
+    if (!line || typeof line !== "object" || !("orderLineId" in line) || !line.orderLineId)
+      continue;
+    const { taxCategoryCode, amount } = line as unknown as Record<string, string>;
+    if (!taxCategoryCode || !amount) continue;
+    sums.set(taxCategoryCode, (sums.get(taxCategoryCode) ?? 0n) + BigInt(amount));
+  }
+  const rates = target.subtotalByRate as Record<string, { ratePercent: number }>;
+  let rest = target.total;
+  for (const [code, sum] of sums)
+    rest -= target.pricesIncludeTax
+      ? sum
+      : sum + (sum * BigInt(rates[code]?.ratePercent ?? 0)) / 100n;
+  const limit = others.reduce((sum, { amount }) => sum + amount, 0n);
+  const tolerance = BigInt(others.length + 1) * BigInt(Object.keys(rates).length);
+  return rest > limit && rest - limit <= tolerance ? limit : rest;
+}
+
 interface BillingCapacity {
   root: string;
   billed: Money;
@@ -154,6 +185,7 @@ export async function loadBillingCapacity(
       total: true,
       pricesIncludeTax: true,
       subtotalByRate: true,
+      lines: true,
       consolidationSources: {
         orderBy: { position: "asc" },
         select: {
@@ -164,6 +196,7 @@ export async function loadBillingCapacity(
               id: true,
               docType: true,
               sourceInvoiceId: true,
+              dealOrderId: true,
               total: true,
               pricesIncludeTax: true,
               subtotalByRate: true,
@@ -183,12 +216,16 @@ export async function loadBillingCapacity(
   }
   for (const invoice of consumers) {
     if (invoice.sourceInvoiceId) include(invoice.sourceInvoiceId, invoice.total);
-    const links = invoice.consolidationSources;
+    const links = invoice.consolidationSources.filter(({ source }) => !source.dealOrderId);
+    if (!links.length) continue;
     const bases = links.map((link) => ({
       source: link.source,
       amount: link.basisAmount ?? link.source.total,
     }));
-    const charge = invoice.total - invoiceRoundingDifference(bases, invoice);
+    const charge =
+      links.length < invoice.consolidationSources.length
+        ? withoutOrderLines(invoice, bases)
+        : invoice.total - invoiceRoundingDifference(bases, invoice);
     const shares = allocateInvoiceAmount(
       charge,
       bases.map(({ amount }) => amount),
@@ -217,8 +254,13 @@ export async function assertInvoiceBillingCapacity(
   excludeId?: string,
   target?: BillingAmounts,
 ) {
-  if (!sources.length) return;
-  if (target) total -= invoiceRoundingDifference(sources, target);
+  const others = sources.filter(({ source }) => !source.dealOrderId);
+  if (!others.length) return;
+  if (others.length < sources.length) {
+    if (!target) throw new Error("The lines are required when an order is one of the sources");
+    total = withoutOrderLines(target, others);
+    sources = others;
+  } else if (target) total -= invoiceRoundingDifference(sources, target);
   const budgets = await loadBillingCapacity(
     db,
     sources.map(({ source }) => source),

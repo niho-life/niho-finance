@@ -164,15 +164,15 @@ export async function orderInput(db: Db, id: string, type: "invoice" | "delivery
             taxCategoryCode: "",
           },
         ];
-      const quantity = quantities.find((r) => r.id === line.id)?.quantity;
-      return quantity && parseQuantity(quantity)
+      const row = quantities.find((r) => r.id === line.id);
+      return row && parseQuantity(row.remaining)
         ? [
             {
               kind: "amount",
               date: "",
               name: line.name,
               orderLineId: line.id,
-              quantity,
+              quantity: row.quantity,
               unit: line.unit ?? "",
               unitPrice: line.unitPrice,
               taxCategoryCode: line.taxCategoryCode,

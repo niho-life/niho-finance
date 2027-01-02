@@ -2080,6 +2080,8 @@ export interface InvoiceDraftFormValues {
   sourceInvoiceId: string;
   dealOrderId?: string;
   orderQuantities?: OrderQuantity[];
+  /** 受注から作るとき: 残りのある行すべて。割合で数量を入れ直すのに使う。 */
+  orderLines?: InvoiceLineFormValues[];
   lines: InvoiceLineFormValues[];
 }
 

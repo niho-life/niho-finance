@@ -6,7 +6,12 @@ import { isCalendarDate } from "@niho-finance/ledger";
 import { PageHeader } from "@/components/ui/page-header";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
-import { blankEditorLine, InvoiceLinesEditor, type EditorLine } from "@/components/invoice-lines";
+import {
+  blankEditorLine,
+  InvoiceLinesEditor,
+  InvoiceTotalsSummary,
+  type EditorLine,
+} from "@/components/invoice-lines";
 import { draftLineTotals } from "@/components/line-totals";
 import { orderAction } from "../profit/actions";
 import { Revision } from "../fields";
@@ -129,27 +134,26 @@ export function OrderEditor(props: Props) {
               fieldError={fieldError}
               ruleProblems={ruleProblems}
               controls={
-                <Select
-                  name="pricesIncludeTax"
-                  aria-label="単価の税"
-                  value={String(include)}
-                  onChange={(e) => setInclude(e.target.value === "true")}
-                >
-                  <option value="false">税抜</option>
-                  <option value="true">税込</option>
-                </Select>
+                <label className="flex flex-wrap items-center gap-1.5 text-[12px] font-bold text-muted">
+                  単価の税
+                  <Select
+                    name="pricesIncludeTax"
+                    className="w-auto"
+                    value={String(include)}
+                    onChange={(e) => setInclude(e.target.value === "true")}
+                  >
+                    <option value="false">税抜</option>
+                    <option value="true">税込</option>
+                  </Select>
+                </label>
               }
             />
-            {totals && (
-              <p className="num text-right">
-                受注額{" "}
-                {totals.rates
-                  .reduce((sum, r) => sum + r.amountExclusive, 0n)
-                  .toLocaleString("ja-JP")}{" "}
-                円 消費税{" "}
-                {totals.rates.reduce((sum, r) => sum + r.taxAmount, 0n).toLocaleString("ja-JP")} 円
-              </p>
-            )}
+            <InvoiceTotalsSummary
+              totals={totals}
+              pricesIncludeTax={include}
+              hasDate={isCalendarDate(date)}
+              noDateText="受注日を入力してください"
+            />
           </>
         ) : (
           <>
@@ -184,7 +188,12 @@ export function OrderEditor(props: Props) {
         <FormField label="メモ" htmlFor="note">
           <Textarea id="note" name="note" defaultValue={props.note} />
         </FormField>
-        <Button type="submit" className="min-h-11" disabled={pending}>
+        <Button
+          type="submit"
+          variant="primary"
+          className="min-h-11 md:justify-self-end"
+          disabled={pending}
+        >
           {pending ? "保存中" : props.row ? "保存" : "受注を追加"}
         </Button>
       </form>
