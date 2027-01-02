@@ -47,7 +47,7 @@ export async function GET(request: Request) {
       d.customer.name,
       d.title,
       d.stage,
-      d.assignee,
+      d.assigneeId && d.assignee,
       d.due,
       d.completedOn,
       result.exempt ? "税込（免税）" : "税抜",

@@ -30,6 +30,7 @@ const deal = {
   title: "=1+1",
   customer: { name: "架空商事" },
   stage: "受注",
+  assigneeId: "u",
   assignee: "担当",
   due: null,
   completedOn: null,

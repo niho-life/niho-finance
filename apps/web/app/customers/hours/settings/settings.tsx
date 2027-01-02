@@ -179,7 +179,7 @@ function RateEditor({
             <div className="w-full text-sm" role="status">
               <p>
                 直近 {estimate.months} か月・{estimate.people}{" "}
-                人の給与と会社負担を、勤務時間で割った平均です
+                人の給与・賞与と会社負担を、勤務時間で割った平均です
               </p>
               {estimate.excluded > 0 && (
                 <p>勤務時間の記録が無い {estimate.excluded} 人は含みません</p>

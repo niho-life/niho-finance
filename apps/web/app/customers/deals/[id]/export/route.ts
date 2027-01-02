@@ -57,7 +57,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         r.title,
         r.party?.name,
         reference ? null : amount,
-        r.status,
+        r.status || "登録済み",
         reference ? (r.amount ?? r.allocated) : null,
       ]);
     }
