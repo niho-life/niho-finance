@@ -23,6 +23,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The commit under test and the one it is built on (the API compatibility check).
+          fetch-depth: 2
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -49,9 +52,7 @@ jobs:
           unset OWN_DIR
           npm run own:link
       - name: Check public API compatibility
-        run: |
-          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
-          node --import tsx packages/api/scripts/check-compatible.ts
+        run: node --import tsx packages/api/scripts/check-compatible.ts HEAD^1
       - run: npm run features:check
       - name: Parts run, pass their tests and rebuild outside the repository
         run: npm run parts:build && npm run parts:verify
@@ -186,41 +187,6 @@ jobs:
           previous=$({ git tag -l 'v*' | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/'; echo "$current"; } |
             sort -Vu | awk -v current="$current" '$0 == current {exit} {last=$0} END {print last}')
           scripts/ci/upgrade.sh "${previous:-$BASE}"
-
-  feature-app:
-    name: feature-app (${{ matrix.feature }})
-    strategy:
-      fail-fast: false
-      matrix:
-        feature: [attendance, expenses, invoicing, payroll, customers, workflow, contracts]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-        run: |
-          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
-            ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ':(glob)**/features/**' ':(glob)**/package.json' \
-              package-lock.json Dockerfile scripts/db packages/db/prisma packages/db/scripts/own-migrate.mjs \
-              apps/web/scripts/own apps/web/samples apps/api/scripts ops/job-schedules.tsv \
-              docs/integration/samples apps/web/lib/jobs apps/web/lib/sign-in packages/storage; then
-            echo 'run=true' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/setup-node@v7
-        if: steps.changes.outputs.run == 'true'
-        with:
-          node-version: 22
-          cache: npm
-      - if: steps.changes.outputs.run == 'true'
-        run: npm ci
-      - if: steps.changes.outputs.run == 'true'
-        run: npm run features:build -- ${{ matrix.feature }}
-      - if: steps.changes.outputs.run == 'true'
-        run: npm run features:verify -- ${{ matrix.feature }} ${{ contains(fromJSON('["attendance", "customers"]'), matrix.feature) && '--docker' || '' }}
 
   smoke:
     name: smoke

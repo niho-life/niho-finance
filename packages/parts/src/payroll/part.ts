@@ -5,11 +5,13 @@ import {
   calculateBonus,
   calculatePayroll,
   calculateYearEnd,
+  coverageByAge,
   DEDUCTION_LABELS,
   DEPENDENT_CATEGORIES,
   DISABILITY_KINDS,
   emptyYearEndDeclaration,
   EMPLOYMENT_INSURANCE_BUSINESSES,
+  findCommutingTable,
   findKenpoTable,
   findPensionTable,
   findTableById,
@@ -17,27 +19,115 @@ import {
   KENPO_BRANCHES,
   REGISTERED_TABLES,
   PayrollInputError,
+  PayrollTableMissingError,
   SELF_DISABILITY_KINDS,
   socialInsurancePremiums,
+  splitCommute,
   WIDOW_STATUSES,
+  yearMonthOf,
+  type SocialInsuranceCoverage,
   type SocialInsurancePremiums,
   type TableRef,
+  type YearMonth,
 } from "@niho-finance/payroll";
+import type { CalendarDate } from "@niho-finance/ledger";
 import { date, defineOperation, yen, type Basis, type Part } from "../operation";
 
 const month = z
   .string()
   .refine(isYearMonth, { error: "月は YYYY-MM で指定してください" })
-  .transform((value) => value);
+  .transform((value) => value)
+  .describe("社会保険料の対象月（YYYY-MM）。この月で年齢を判定する");
 const count = z.int().min(0);
 const amount = yen.default(0n);
 
-const coverage = z.strictObject({
-  health: z.boolean().describe("健康保険"),
-  care: z.boolean().describe("介護保険（40〜64 歳）"),
-  pension: z.boolean().describe("厚生年金"),
-  employment: z.boolean().describe("雇用保険（役員は false）"),
+const birthDate = date
+  .optional()
+  .describe(
+    "生年月日（YYYY-MM-DD）。指定すると誕生日の前日に年齢に達する決まりで介護保険・厚生年金・健康保険の対象を判定する",
+  );
+const socialCoverage = z.strictObject({
+  health: z.boolean().describe("健康保険の加入。生年月日を指定すると75歳の誕生日の月から対象外"),
+  care: z
+    .boolean()
+    .optional()
+    .describe(
+      "介護保険の対象。生年月日がなければ必須。生年月日があれば省略でき、健康保険の対象で40歳に達する月から65歳に達する月の前月まで対象。falseで除外",
+    ),
+  pension: z.boolean().describe("厚生年金の加入。生年月日を指定すると70歳に達する月から対象外"),
 });
+const coverage = socialCoverage.extend({
+  employment: z.boolean().describe("雇用保険の加入（役員は false）。年齢による変更なし"),
+});
+
+function resolveCoverage(
+  input: z.output<typeof socialCoverage>,
+  birth: CalendarDate | undefined,
+  premiumMonth: YearMonth,
+  paymentDate?: CalendarDate,
+): SocialInsuranceCoverage {
+  if (!birth) {
+    if (input.care === undefined) {
+      throw new PayrollInputError([
+        {
+          code: "INVALID_COVERAGE",
+          field: "coverage.care",
+          message: "介護保険の対象かどうかを指定するか、birthDate（生年月日）を渡してください",
+        },
+      ]);
+    }
+    return { ...input, care: input.care };
+  }
+  if (birth < "0001-01-01" || birth > "9924-12-31") {
+    throw new PayrollInputError([
+      {
+        code: "INVALID_DATE",
+        field: "birthDate",
+        message: "年齢を判定できる生年月日を指定してください",
+      },
+    ]);
+  }
+  if (yearMonthOf(birth) > premiumMonth || (paymentDate && birth > paymentDate)) {
+    throw new PayrollInputError([
+      {
+        code: "INVALID_DATE",
+        field: "birthDate",
+        message: "生年月日は社会保険料の対象月と支払日より後の日付にできません",
+      },
+    ]);
+  }
+  const age = coverageByAge(birth, premiumMonth);
+  const health = input.health && age.health;
+  return {
+    health,
+    care: health && (input.care ?? true) && age.care,
+    pension: input.pension && age.pension,
+  };
+}
+
+const commuteAmount = count.pipe(yen);
+const allowance = commuteAmount.describe("月の通勤手当の総額（円）");
+const fare = commuteAmount.describe("公共交通機関の1か月の運賃（円）");
+const vehicle = {
+  km: count.describe("片道の距離（km）。1 km 未満の端数を切り捨てた整数"),
+  parking: commuteAmount.default(0n).describe("月の駐車場代（円）。省略時は0"),
+  toll: commuteAmount.default(0n).describe("月の有料道路の通行料（円）。省略時は0"),
+};
+const commuting = z
+  .discriminatedUnion("method", [
+    z.strictObject({ method: z.literal("transit").describe("公共交通機関"), allowance, fare }),
+    z.strictObject({ method: z.literal("vehicle").describe("車など"), allowance, ...vehicle }),
+    z.strictObject({
+      method: z.literal("both").describe("公共交通機関と車などの併用"),
+      allowance,
+      fare,
+      ...vehicle,
+    }),
+  ])
+  .optional()
+  .describe(
+    "通勤手当を支払日の表で非課税と課税に分ける。指定するときは taxablePay と nonTaxablePay に通勤手当を含めない",
+  );
 const taxColumn = z.discriminatedUnion("column", [
   z.strictObject({ column: z.literal("kou"), dependents: count.describe("扶養親族等の数") }),
   z.strictObject({ column: z.literal("otsu"), secondaryDependents: count.optional() }),
@@ -97,34 +187,67 @@ const monthly = defineOperation({
   title: "1 人の 1 か月の給与",
   input: z.strictObject({
     insurance,
-    paymentDate: date.describe("支払日。源泉徴収税額表の年分を決める"),
-    wageCutoffDate: date.nullish().describe("賃金締切日。雇用保険料率を決める"),
-    premiumMonth: month.describe("社会保険料の対象月"),
+    paymentDate: date.describe("支払日（YYYY-MM-DD）。源泉徴収税額表の年分と通勤手当の表を決める"),
+    wageCutoffDate: date
+      .nullish()
+      .describe("賃金締切日（YYYY-MM-DD）。雇用保険料率を決める。省略時は支払日"),
+    premiumMonth: month,
     worker,
-    taxablePay: yen.describe("課税の支給額"),
-    nonTaxablePay: amount.describe("非課税の支給額（通勤手当など）"),
+    taxablePay: yen.describe("課税の支給額（円）。commuting を指定するときは通勤手当を除く"),
+    nonTaxablePay: amount.describe(
+      "非課税の支給額（円）。commuting を指定するときは通勤手当を除く",
+    ),
+    commuting,
     standardRemuneration: z
       .strictObject({ health: yen, pension: yen })
-      .describe("標準報酬月額。健康保険と厚生年金で別に指定する"),
+      .describe("標準報酬月額（円）。健康保険と厚生年金で別に指定する。未加入の保険は 0"),
     employmentWages: yen.optional().describe("雇用保険の対象の賃金。省くと総支給額"),
     postTaxDeductions: yen.optional().describe("税の後で引く額（社宅など）"),
+    birthDate,
     coverage,
     taxColumn,
     residentTax: amount.describe("住民税（特別徴収）"),
     adjustments: z.strictObject({ incomeTax: amount, socialInsurance: amount }).optional(),
   }),
-  run({ insurance: settings, ...input }) {
+  run({ insurance: settings, birthDate, commuting, ...input }) {
+    const coverage = {
+      ...resolveCoverage(input.coverage, birthDate, input.premiumMonth, input.paymentDate),
+      employment: input.coverage.employment,
+    };
+    const commuteTable = commuting && findCommutingTable(input.paymentDate);
+    if (commuting && !commuteTable) {
+      throw new PayrollTableMissingError(
+        "commuting",
+        input.paymentDate,
+        "支払日の通勤手当の表がありません",
+      );
+    }
+    let split;
+    if (commuting) {
+      const { limit, nonTaxable, taxable } = splitCommute(commuting.allowance, input.paymentDate, {
+        commuteMethod: commuting.method,
+        commuteFare: commuting.method === "vehicle" ? 0n : commuting.fare,
+        commuteKm: commuting.method === "transit" ? 0 : commuting.km,
+        commuteParking: commuting.method === "transit" ? 0n : commuting.parking,
+        commuteToll: commuting.method === "transit" ? 0n : commuting.toll,
+      });
+      split = { limit, nonTaxable, taxable };
+      input.taxablePay += taxable;
+      input.nonTaxablePay += nonTaxable;
+    }
     const {
       tables,
       socialInsurance,
       employmentInsurance,
       extraPremium: _,
       ...rest
-    } = calculatePayroll(input, settings);
+    } = calculatePayroll({ ...input, coverage }, settings);
     const adjustment = rest.adjustments.incomeTax + rest.adjustments.socialInsurance;
     return {
       result: {
         ...rest,
+        coverage,
+        commuting: split,
         socialInsurance: premiums(socialInsurance),
         employmentInsurance: employmentInsurance?.employee ?? 0n,
         deductionLines: [
@@ -140,7 +263,7 @@ const monthly = defineOperation({
           ...(adjustment ? [{ key: "adjustment", name: "調整", amount: adjustment }] : []),
         ],
       },
-      basis: basisOf(Object.values(tables)),
+      basis: basisOf([...Object.values(tables), commuteTable]),
     };
   },
 });
@@ -150,33 +273,49 @@ const bonus = defineOperation({
   title: "1 人の賞与",
   input: z.strictObject({
     insurance,
-    paymentDate: date,
+    paymentDate: date.describe(
+      "賞与の支払日（YYYY-MM-DD）。支払日の月で社会保険料率と年齢を決める",
+    ),
     worker,
-    bonus: yen.describe("賞与の額"),
+    bonus: yen.describe("賞与の額（円）。同じ月に複数回支払うときは合計額を指定する"),
+    birthDate,
     coverage,
     socialInsuranceExempt: z.boolean().optional().describe("育児休業などで社会保険料を免除"),
     taxColumn,
     previousMonth: z
       .strictObject({
-        pay: yen.describe("社会保険料を引いた後の前月の給与"),
-        incomeTax: yen.describe("前月の給与の源泉所得税"),
+        pay: yen.describe("前月に支払った給与の monthly の結果の withholdingBase（円）"),
+        incomeTax: yen.describe("前月に支払った給与の monthly の結果の incomeTax（円）"),
       })
       .nullable()
-      .describe("前月の給与が無ければ null"),
-    calcPeriodOver6Months: z.boolean().default(false),
+      .describe("前月に支払った給与。前月に給与を支払っていなければ null"),
+    calcPeriodOver6Months: z
+      .boolean()
+      .default(false)
+      .describe("賞与の計算期間が6か月を超える場合は true"),
     priorHealthStandardBonus: yen.describe(
-      "同じ年度（4 月〜）の、免除された月も含めた標準賞与額の合計（前回まで）",
+      "同じ年度（4 月〜翌年 3 月）に支払った前回までの賞与の結果の standardBonus.health の合計（円）。社会保険料を免除した賞与も含める。初回は 0",
     ),
   }),
-  run({ insurance: settings, ...input }) {
+  run({ insurance: settings, birthDate, ...input }) {
+    const coverage = {
+      ...resolveCoverage(
+        input.coverage,
+        birthDate,
+        yearMonthOf(input.paymentDate),
+        input.paymentDate,
+      ),
+      employment: input.coverage.employment,
+    };
     const { tables, socialInsurance, employmentInsurance, withholding, ...rest } = calculateBonus(
-      input,
+      { ...input, coverage },
       settings,
     );
     const { rate: _, ...method } = withholding;
     return {
       result: {
         ...rest,
+        coverage,
         withholding: {
           ...method,
           methodLabel: BONUS_WITHHOLDING_METHOD_LABELS[method.method],
@@ -203,11 +342,15 @@ const officeInsurance = defineOperation({
     people: z
       .array(
         z.strictObject({
-          standardRemuneration: z.strictObject({ health: yen, pension: yen }),
-          coverage: coverage.omit({ employment: true }),
+          standardRemuneration: z
+            .strictObject({ health: yen, pension: yen })
+            .describe("標準報酬月額（円）。未加入の保険は 0"),
+          birthDate,
+          coverage: socialCoverage,
         }),
       )
-      .min(1),
+      .min(1)
+      .describe("会社全体の対象者。1 人ずつ加入状況と標準報酬月額を指定する"),
   }),
   run({ kenpoPrefecture, premiumMonth, people }) {
     const kenpo = findKenpoTable(premiumMonth, kenpoPrefecture);
@@ -221,7 +364,7 @@ const officeInsurance = defineOperation({
               pension,
               premiumMonth,
               person.standardRemuneration,
-              person.coverage,
+              resolveCoverage(person.coverage, person.birthDate, premiumMonth),
             );
           } catch (error) {
             if (!(error instanceof PayrollInputError)) throw error;
@@ -329,7 +472,7 @@ const yearEnd = defineOperation({
 export const payrollPart: Part = {
   name: "payroll",
   title: "給与の計算",
-  version: "1.1.0",
+  version: "1.2.0",
   operations: [monthly, bonus, officeInsurance, yearEnd],
   periods: REGISTERED_TABLES.map(({ id, title, effectiveFrom, effectiveTo }) => ({
     id,

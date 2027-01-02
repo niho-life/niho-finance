@@ -39,7 +39,16 @@ export default async function NewRecurringInvoicePage({
     : form.source
       ? `${documentName(form.source)} を雛形にします。件名や品名に {対象月} を入れると、月ごとに置き換えます`
       : null;
-  const deal = await documentDeal(prisma, form.source ? { copy: form.source.id } : {});
+  const dealId = param(query.deal);
+  const customerId = param(query.customer);
+  const deal = await documentDeal(
+    prisma,
+    form.source ? { copy: form.source.id } : dealId ? { dealId } : customerId ? { customerId } : {},
+  );
+  if (!form.source && deal?.partnerId) {
+    form.values.partnerId = deal.partnerId;
+    if (deal.title) form.values.title = deal.title;
+  }
   return (
     <>
       <PageHeader
