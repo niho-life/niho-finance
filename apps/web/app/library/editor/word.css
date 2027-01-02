@@ -1,0 +1,74 @@
+/* A Word file: the weight and the size of a heading come from the file (40-library §10.1). */
+.library-word {
+  tab-size: 4;
+}
+.library-word > * + * {
+  margin-top: 0.35em;
+}
+.library-word h1,
+.library-word h2,
+.library-word h3 {
+  font-weight: inherit;
+}
+.library-word h1 {
+  font-size: 21px;
+}
+.library-word h2 {
+  font-size: 18px;
+}
+.library-word u {
+  text-underline-offset: 3px;
+}
+.library-word td > * + * {
+  margin-top: 0.2em;
+}
+.library-word [data-num]::before {
+  margin-right: 0.7em;
+  content: attr(data-num);
+}
+.library-word .word-keep {
+  border-radius: 4px;
+  background: var(--surface-2);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.library-word .word-keep-bare {
+  display: inline-block;
+  border: 1px solid var(--border-2);
+  padding: 0 0.5em;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.library-word .word-keep-bare::before {
+  content: attr(data-label);
+}
+.library-word .word-keep[data-label="脚注"],
+.library-word .word-keep[data-label="テキストボックス"] {
+  padding: 0 0.35em;
+  font-size: 13px;
+}
+.library-word .word-keep[data-label="脚注"]::before,
+.library-word .word-keep[data-label="テキストボックス"]::before {
+  margin-right: 0.35em;
+  color: var(--muted);
+  content: attr(data-label);
+}
+.library-word .word-locked {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  padding: 0.6em 1em;
+  font-size: 15px;
+  white-space: pre-wrap;
+}
+.library-word .word-locked::before {
+  display: block;
+  color: var(--muted);
+  content: attr(data-label);
+  font-size: 12px;
+}
+.library-word .ProseMirror-selectednode {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}

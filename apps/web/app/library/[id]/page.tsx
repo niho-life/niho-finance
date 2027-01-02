@@ -10,6 +10,8 @@ import { accessLabel, fileSize } from "../view";
 import { LibraryBody } from "./body";
 import type { FrameItem, FrameVersion } from "./frame";
 import { LibraryItem } from "./item";
+import { LibraryOffice } from "./office";
+import type { VersionView } from "./preview";
 
 export const metadata: Metadata = { title: "資料" };
 
@@ -72,28 +74,22 @@ export default async function LibraryItemPage({
     );
   }
 
-  const version = wanted
-    ? item.versions.find((row) => row.id === wanted)
-    : item.versions.find((row) => row.current);
-  if (item.kind === "file" && !version) notFound();
+  const row = item.versions.find((candidate) =>
+    wanted ? candidate.id === wanted : candidate.current,
+  );
+  if (item.kind === "file" && !row) notFound();
+  const version: VersionView | null = row
+    ? { id: row.id, no: row.no, current: row.current, mime: row.mime, view: row.view }
+    : null;
   return (
     <>
       <LibraryTrail path={item.path} />
-      <LibraryItem
-        key={`${item.revision}:${version?.id ?? ""}`}
-        {...common}
-        version={
-          version
-            ? {
-                id: version.id,
-                no: version.no,
-                current: version.current,
-                mime: version.mime,
-                view: version.view,
-              }
-            : null
-        }
-      />
+      {version && row?.editor ? (
+        // The same one after a save: it takes the new version in place.
+        <LibraryOffice key={`${item.id}:${wanted ?? ""}`} {...common} version={version} />
+      ) : (
+        <LibraryItem key={`${item.revision}:${version?.id ?? ""}`} {...common} version={version} />
+      )}
     </>
   );
 }

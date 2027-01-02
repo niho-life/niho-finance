@@ -3,6 +3,7 @@
 import type { LibrarySheet } from "@niho-finance/db/library-body";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
+import { columnLetters, type CellLook } from "@/lib/library/office";
 import {
   displayCell,
   misfit,
@@ -18,6 +19,7 @@ export function RowSheet({
   index,
   count,
   editable,
+  look,
   onCell,
   onGo,
   onRemove,
@@ -28,6 +30,7 @@ export function RowSheet({
   index: number;
   count: number;
   editable: boolean;
+  look: (column: SheetColumn) => CellLook | undefined;
   onCell: (column: string, value: string) => void;
   onGo: (index: number) => void;
   onRemove: (() => void) | null;
@@ -69,14 +72,15 @@ export function RowSheet({
       }
     >
       <div key={row.id} className="grid gap-4">
-        {sheet.columns.map((column) => (
+        {sheet.columns.map((column, place) => (
           <label key={column.id} className="block">
             <span className="mb-1 block text-[12px] font-bold text-muted">
-              {column.name || "（名前のない列）"}
+              {column.name || columnLetters(place)}
             </span>
             <Cell
               column={column}
               value={row.cells[column.id] ?? ""}
+              look={look(column)}
               editable={editable}
               onValue={(value) => onCell(column.id, value)}
             />
@@ -90,18 +94,22 @@ export function RowSheet({
 function Cell({
   column,
   value,
+  look,
   editable,
   onValue,
 }: {
   column: SheetColumn;
   value: string;
+  look: CellLook | undefined;
   editable: boolean;
   onValue: (value: string) => void;
 }) {
-  if (!editable)
+  if (!editable || look?.locked)
     return (
-      <span className="block min-h-6 whitespace-pre-wrap break-words">
-        {displayCell(column.type, value) || "—"}
+      <span
+        className={`block min-h-6 whitespace-pre-wrap break-words ${look?.dim ? "text-muted" : ""}`}
+      >
+        {(look?.shown ?? displayCell(column.type, value)) || "—"}
       </span>
     );
   const kept = normalizeCell(column.type, value);

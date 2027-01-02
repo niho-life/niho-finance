@@ -2,6 +2,26 @@ import type { UserRole } from "./users";
 
 export const LIBRARY_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const LIBRARY_IMAGE_MIMES = ["image/jpeg", "image/png", "image/webp"];
+export const LIBRARY_EDIT_MAX_BYTES = 20 * 1024 * 1024;
+
+export function libraryEditor(name: string): "word" | "excel" | "csv" | "text" | null {
+  if (!name.includes(".")) return null;
+  switch (name.slice(name.lastIndexOf(".") + 1).toLowerCase()) {
+    case "docx":
+      return "word";
+    case "xlsx":
+      return "excel";
+    case "csv":
+      return "csv";
+    case "txt":
+    case "md":
+    case "markdown":
+      return "text";
+    default:
+      return null;
+  }
+}
+
 export const LIBRARY_MAX_BYTES = 50 * 1024 * 1024;
 export const LIBRARY_MAX_DEPTH = 8;
 export const LIBRARY_PAGE_SIZE = 50;

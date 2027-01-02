@@ -17,6 +17,8 @@ login.microsoftonline.com Microsoft ログインの発行元を照合
 logic.azure.com Teams 指定したサブドメインへ通知を送信
 outlook.office.com カレンダー連携 利用者が押すと追加の画面を開く
 smtp.gmail.com メール SMTPを有効にして通知を送信
+schemas.openxmlformats.org 資料 OfficeのXML名前空間を識別するとき
+purl.oclc.org 資料 Strict形式のXML名前空間を識別するとき
 storage.googleapis.com 資料 署名付きURLでファイルを送信・表示・ダウンロードするとき
 stg-api.gmo-aozora.com 銀行連携 試験用の認証と明細取得
 web-api.invoice-kohyo.nta.go.jp インボイス 登録番号を照会

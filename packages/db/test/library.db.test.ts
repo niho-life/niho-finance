@@ -19,6 +19,10 @@ import {
   purgeLibraryItems,
   removeLibraryFiles,
   replaceLibraryFile,
+  saveLibraryFileEdit,
+  reserveLibraryUpload,
+  renameLibraryItem,
+  LibraryVersionMoved,
   restoreLibraryItems,
   restoreLibraryVersion,
   setCompanyFeature,
@@ -76,6 +80,42 @@ function file() {
 }
 
 describe.skipIf(!hasTestDatabase)("資料", () => {
+  it("ファイルの編集は名前の変更を通し、先に保存された版・編集権限のない人・見えない資料を拒む", () =>
+    fixture(async ({ db, owner, staff, viewer, restrict }) => {
+      const initial = { ...file(), originalName: "資料.txt", mime: "text/plain" };
+      const { id } = await addLibraryFile(db, owner, { parentId: null, file: initial });
+      const before = (await libraryFile(db, owner, id))!;
+      const edit = { ...initial, storageKey: file().storageKey };
+      await reserveLibraryUpload(db, owner, edit.storageKey, {
+        itemId: id,
+        versionId: before.versionId,
+      });
+      await renameLibraryItem(db, owner, { id, name: "新しい名前.txt", revision: 0 });
+      const saved = await saveLibraryFileEdit(db, owner, id, edit, before.versionId);
+      expect(saved.versionId).not.toBe(before.versionId);
+      expect(await libraryFile(db, owner, id, before.versionId)).toMatchObject({ canEdit: false });
+      expect(await libraryFile(db, owner, id)).toMatchObject({
+        canEdit: true,
+        versionId: saved.versionId,
+      });
+      await expect(
+        saveLibraryFileEdit(db, owner, id, edit, before.versionId),
+      ).rejects.toBeInstanceOf(LibraryVersionMoved);
+      await setLibraryAccess(db, owner, {
+        ids: [id],
+        access: { read: "all", edit: "office", members: [] },
+      });
+      expect(await libraryFile(db, staff, id)).toMatchObject({ canEdit: false });
+      await expect(saveLibraryFileEdit(db, staff, id, edit, saved.versionId)).rejects.toThrow(
+        "資料が見つかりません",
+      );
+      await restrict(id);
+      expect(await libraryFile(db, viewer, id)).toBeNull();
+      await expect(saveLibraryFileEdit(db, viewer, id, edit, saved.versionId)).rejects.toThrow(
+        "資料が見つかりません",
+      );
+    }));
+
   it("見えない資料・件数・道筋・移動先・版・ゴミ箱を隠し、個別に公開した資料は最上位に出す", () =>
     fixture(async ({ db, owner, staff, viewer, folder, restrict, list }) => {
       const parent = await folder();

@@ -10,6 +10,12 @@ export const MAX_COLUMNS = 50;
 export const MAX_CELL = 10_000;
 export const NEW_WIDTH = 160;
 
+export interface SheetLimits {
+  rows: number;
+  columns: number;
+}
+const LIMITS: SheetLimits = { rows: MAX_ROWS, columns: MAX_COLUMNS };
+
 export const COLUMN_TYPES: readonly [SheetColumnType, string][] = [
   ["text", "文字"],
   ["number", "数"],
@@ -117,9 +123,14 @@ export function setCells(sheet: LibrarySheet, edits: readonly CellEdit[]): Libra
   return changed ? { ...sheet, rows } : sheet;
 }
 
-export function insertRows(sheet: LibrarySheet, at: number, count = 1): LibrarySheet {
+export function insertRows(
+  sheet: LibrarySheet,
+  at: number,
+  count = 1,
+  limits = LIMITS,
+): LibrarySheet {
   const added = Array.from(
-    { length: Math.max(0, Math.min(count, MAX_ROWS - sheet.rows.length)) },
+    { length: Math.max(0, Math.min(count, limits.rows - sheet.rows.length)) },
     (): SheetRow => ({ id: newId(), cells: {} }),
   );
   return added.length ? { ...sheet, rows: spliced(sheet.rows, at, 0, ...added) } : sheet;
@@ -155,8 +166,8 @@ function freeName(columns: readonly SheetColumn[]) {
   return `列 ${number}`;
 }
 
-export function insertColumn(sheet: LibrarySheet, at: number): LibrarySheet {
-  if (sheet.columns.length >= MAX_COLUMNS) return sheet;
+export function insertColumn(sheet: LibrarySheet, at: number, limits = LIMITS): LibrarySheet {
+  if (sheet.columns.length >= limits.columns) return sheet;
   const column: SheetColumn = {
     id: newId(),
     name: freeName(sheet.columns),
@@ -302,21 +313,22 @@ export function toTsv(rows: readonly SheetRow[], columns: readonly SheetColumn[]
 
 /**
  * Puts a block of values at a cell of the rows on the screen. New rows and columns are added at the
- * end when it does not fit; `dropped` is what was beyond the limits.
+ * end when it does not fit, unless `limits` is null; `dropped` is what was left out.
  */
 export function pasteCells(
   sheet: LibrarySheet,
   shown: readonly SheetRow[],
   at: { row: number; column: number },
   values: readonly (readonly string[])[],
-  grow = true,
-): { sheet: LibrarySheet; dropped: { rows: number; columns: number } } {
+  limits: SheetLimits | null = LIMITS,
+  allowed: (edit: CellEdit) => boolean = () => true,
+): { sheet: LibrarySheet; dropped: { rows: number; columns: number; cells: number } } {
   const wide = Math.max(0, ...values.map((row) => row.length));
   let next = sheet;
-  if (grow) {
-    next = insertRows(next, next.rows.length, at.row + values.length - shown.length);
-    while (next.columns.length < Math.min(MAX_COLUMNS, at.column + wide))
-      next = insertColumn(next, next.columns.length);
+  if (limits) {
+    next = insertRows(next, next.rows.length, at.row + values.length - shown.length, limits);
+    while (next.columns.length < Math.min(limits.columns, at.column + wide))
+      next = insertColumn(next, next.columns.length, limits);
   }
   const targets = [...shown, ...next.rows.slice(sheet.rows.length)];
   const edits = values.flatMap((cells, down) => {
@@ -326,9 +338,11 @@ export function pasteCells(
       return row && column ? [{ row: row.id, column: column.id, value }] : [];
     });
   });
+  const kept = edits.filter(allowed);
   return {
-    sheet: setCells(next, edits),
+    sheet: setCells(next, kept),
     dropped: {
+      cells: edits.length - kept.length,
       rows: Math.max(0, at.row + values.length - targets.length),
       columns: Math.max(0, at.column + wide - next.columns.length),
     },

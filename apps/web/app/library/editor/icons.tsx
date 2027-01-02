@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from "react";
 const SHAPES = {
   bold: <path d="M7 5h6a3.5 3.5 0 0 1 0 7H7zM7 12h7a3.5 3.5 0 0 1 0 7H7z" />,
   italic: <path d="M10 5h8M6 19h8M14 5l-4 14" />,
+  underline: <path d="M7 4v7a5 5 0 0 0 10 0V4M5 20h14" />,
   strike: (
     <path d="M4 12h16M16.5 7.5C16 5.8 14.2 5 12 5c-2.6 0-4.5 1.2-4.5 3.2M7 16c.4 2 2.4 3 5 3 2.8 0 4.8-1.3 4.8-3.4 0-.6-.2-1.1-.5-1.6" />
   ),

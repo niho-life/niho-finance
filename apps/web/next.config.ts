@@ -48,6 +48,7 @@ const nextConfig: NextConfig = {
     "@niho-finance/db",
     "@niho-finance/importers",
     "@niho-finance/ledger",
+    "@niho-finance/office",
     "@niho-finance/payroll",
     "@niho-finance/reader",
     "@niho-finance/reports",

@@ -162,7 +162,7 @@ describe("コピーと貼り付け", () => {
     expect(next.rows).toHaveLength(4);
     expect(next.rows[2]?.cells.kigen1).toBe("2027-03-01");
     expect(next.rows[3]?.cells[next.columns[3]!.id]).toBe("次の行");
-    expect(dropped).toEqual({ rows: 0, columns: 0 });
+    expect(dropped).toEqual({ rows: 0, columns: 0, cells: 0 });
   });
 
   it("絞り込んだまま貼ると、見えている行にだけ入る", () => {
@@ -176,7 +176,7 @@ describe("コピーと貼り付け", () => {
     const { sheet: next, dropped } = pasteCells(sheet, sheet.rows, { row: 0, column: 0 }, many);
     expect(next.rows).toHaveLength(2_000);
     expect(dropped.rows).toBe(100);
-    const fixed = pasteCells(sheet, sheet.rows, { row: 2, column: 2 }, [["a", "b"], ["c"]], false);
-    expect(fixed.dropped).toEqual({ rows: 1, columns: 1 });
+    const fixed = pasteCells(sheet, sheet.rows, { row: 2, column: 2 }, [["a", "b"], ["c"]], null);
+    expect(fixed.dropped).toEqual({ rows: 1, columns: 1, cells: 0 });
   });
 });

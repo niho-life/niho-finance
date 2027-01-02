@@ -27,6 +27,7 @@
     "@niho-finance/api": "*",
     "@niho-finance/db": "*",
     "@niho-finance/importers": "*",
+    "@niho-finance/office": "*",
     "@niho-finance/payroll": "*",
     "@niho-finance/reader": "*",
     "@niho-finance/reports": "*",

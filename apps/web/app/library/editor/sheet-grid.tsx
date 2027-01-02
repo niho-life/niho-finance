@@ -13,6 +13,7 @@ import {
 } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { columnLetters, type CellLook } from "@/lib/library/office";
 import {
   changeColumn,
   displayCell,
@@ -31,6 +32,7 @@ import {
   setCells,
   toTsv,
   viewRows,
+  type CellEdit,
   type SheetColumn,
   type SheetFilter,
   type SheetRow,
@@ -48,6 +50,8 @@ const HEAD = 38;
 const SIDE = 48;
 /** Rows drawn above and below the ones on the screen. */
 const SPARE = 8;
+/** Columns are drawn in steps of this width, so that a small move draws nothing again. */
+const STEP = 240;
 
 interface Cell {
   row: number;
@@ -65,6 +69,15 @@ const TYPE_ICONS = {
   select: "select",
 } satisfies Record<SheetColumn["type"], EditorIconName>;
 
+/** The cells of a file (40-library §10): the columns are A, B, C and hold no type. */
+export interface FileCells {
+  /** No row and no column is added, moved or removed. */
+  fixed: boolean;
+  look?: (row: string, column: string, value: string) => CellLook | undefined;
+}
+const SHEET_LIMITS = { rows: MAX_ROWS, columns: MAX_COLUMNS };
+const FILE_LIMITS = { rows: 20_000, columns: 300 };
+
 const clamp = (value: number, last: number) => Math.max(0, Math.min(value, last));
 
 /**
@@ -75,12 +88,14 @@ export function SheetGrid({
   name,
   initial,
   editable,
+  file,
   handle,
   onChange,
 }: {
   name: string;
   initial: LibrarySheet;
   editable: boolean;
+  file?: FileCells;
   handle?: Ref<BodyHandle>;
   onChange?: () => void;
 }) {
@@ -102,7 +117,7 @@ export function SheetGrid({
   const [panel, setPanel] = useState<Panel | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [resize, setResize] = useState<{ id: string; from: number; width: number } | null>(null);
-  const [frame, setFrame] = useState({ first: 0, count: 40 });
+  const [frame, setFrame] = useState({ first: 0, count: 40, left: 0, width: 2400 });
   const scroller = useRef<HTMLDivElement>(null);
   const plane = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -144,6 +159,13 @@ export function SheetGrid({
   const value = column && row ? (row.cells[column.id] ?? "") : "";
   const many = range.top !== range.bottom || range.left !== range.right;
   const arranged = sort !== null || filters.length > 0;
+  const limits = file ? FILE_LIMITS : SHEET_LIMITS;
+  const fixed = file?.fixed === true;
+  const grows = !fixed && !sort && !filters.length;
+  const lookAt = (item: SheetRow, col: SheetColumn) =>
+    file?.look?.(item.id, col.id, item.cells[col.id] ?? "");
+  const locked = row && column ? lookAt(row, column)?.locked : undefined;
+  const allowed = (edit: CellEdit) => !file?.look?.(edit.row, edit.column, "")?.locked;
 
   useImperativeHandle(
     handle,
@@ -166,7 +188,11 @@ export function SheetGrid({
     const element = scroller.current;
     if (!element) return;
     const measure = () =>
-      setFrame((now) => ({ ...now, count: Math.ceil(element.clientHeight / ROW) }));
+      setFrame((now) => ({
+        ...now,
+        count: Math.ceil(element.clientHeight / ROW),
+        width: element.clientWidth,
+      }));
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(element);
@@ -224,7 +250,7 @@ export function SheetGrid({
 
   /** The sheet with what is being typed in it. */
   function typed() {
-    return draft !== null && row && column
+    return draft !== null && row && column && !locked
       ? setCells(sheet, [{ row: row.id, column: column.id, value: draft }])
       : sheet;
   }
@@ -232,11 +258,21 @@ export function SheetGrid({
     setDraft(null);
     apply(typed());
   }
+  /** Writes the cells that may be written, and says how many may not. */
+  function put(edits: readonly CellEdit[]) {
+    const kept = edits.filter(allowed);
+    apply(setCells(sheet, kept));
+    tellLocked(edits.length - kept.length);
+  }
+  function tellLocked(count: number) {
+    if (count) toast(`直せないセルが ${count} 個あり、元のままです`);
+  }
   function write(text: string) {
-    if (row && column) apply(setCells(sheet, [{ row: row.id, column: column.id, value: text }]));
+    if (row && column) put([{ row: row.id, column: column.id, value: text }]);
   }
   function edit() {
     if (!editable || !row || !column) return;
+    if (locked) return toast(locked);
     if (column.type === "check" && !misfit(column, value))
       return write(normalizeCell("check", value) ? "" : "1");
     if (column.type === "select") return choices();
@@ -249,13 +285,10 @@ export function SheetGrid({
 
   const selectedRows = () => rows.slice(range.top, range.bottom + 1);
   const selectedColumns = () => columns.slice(range.left, range.right + 1);
-  function clear() {
-    apply(
-      setCells(
-        sheet,
-        selectedRows().flatMap((item) =>
-          selectedColumns().map((col) => ({ row: item.id, column: col.id, value: "" })),
-        ),
+  function fill(text: string) {
+    put(
+      selectedRows().flatMap((item) =>
+        selectedColumns().map((col) => ({ row: item.id, column: col.id, value: text })),
       ),
     );
   }
@@ -276,14 +309,14 @@ export function SheetGrid({
     if (draft !== null) {
       if (event.key === "Enter" && !event.shiftKey && !event.altKey) {
         const column = home.current ?? at.column;
-        if (at.row === rows.length - 1 && !sort && !filters.length) addRow(column);
+        if (at.row === rows.length - 1 && grows) addRow(column);
         else {
           commit();
           go({ row: at.row + 1, column });
         }
       } else if (event.key === "Tab") {
         const last = at.row === rows.length - 1 && at.column === columns.length - 1;
-        if (last && !event.shiftKey && !sort && !filters.length) addRow(0);
+        if (last && !event.shiftKey && grows) addRow(0);
         else {
           commit();
           tab(event.shiftKey ? -1 : 1);
@@ -315,9 +348,10 @@ export function SheetGrid({
     } else if (editable && command && event.key.toLowerCase() === "z")
       (event.shiftKey ? redo : undo)();
     else if (editable && command && event.key.toLowerCase() === "y") redo();
-    else if (editable && (event.key === "Delete" || event.key === "Backspace")) clear();
+    else if (editable && (event.key === "Delete" || event.key === "Backspace")) fill("");
     else if (event.key === "Enter" || event.key === "F2") edit();
     else if (event.key === " " && column?.type === "check") edit();
+    else if (locked && !command && event.key.length === 1) edit();
     else return;
     event.preventDefault();
   }
@@ -349,7 +383,7 @@ export function SheetGrid({
     if (type === "check" && target && (event.target as HTMLElement).closest("[data-check]")) {
       const id = columns[cell.column]?.id ?? "";
       const now = normalizeCell("check", target.cells[id] ?? "");
-      apply(setCells(sheet, [{ row: target.id, column: id, value: now ? "" : "1" }]));
+      put([{ row: target.id, column: id, value: now ? "" : "1" }]);
     } else if (type === "select" && again) choices();
   }
 
@@ -359,24 +393,18 @@ export function SheetGrid({
     const [single] = values;
     if (many && values.length === 1 && single?.length === 1) {
       // One value fills the whole selection.
-      const [only = ""] = single;
-      apply(
-        setCells(
-          sheet,
-          selectedRows().flatMap((item) =>
-            selectedColumns().map((col) => ({ row: item.id, column: col.id, value: only })),
-          ),
-        ),
-      );
-      return;
+      return fill(single[0] ?? "");
     }
     const { sheet: next, dropped } = pasteCells(
       sheet,
       rows,
       { row: range.top, column: range.left },
       values,
+      fixed ? null : limits,
+      allowed,
     );
     apply(next);
+    tellLocked(dropped.cells);
     setAnchor({ row: range.top, column: range.left });
     setActive({
       row: range.top + values.length - 1,
@@ -384,7 +412,11 @@ export function SheetGrid({
     });
     if (dropped.rows || dropped.columns)
       toast(
-        `${MAX_ROWS.toLocaleString("ja-JP")} 行・${MAX_COLUMNS} 列までです。はみ出した${[
+        `${
+          fixed
+            ? "行と列は足せません"
+            : `${limits.rows.toLocaleString("ja-JP")} 行・${limits.columns} 列までです`
+        }。はみ出した${[
           dropped.rows ? ` ${dropped.rows} 行` : "",
           dropped.columns ? ` ${dropped.columns} 列` : "",
         ]
@@ -395,10 +427,10 @@ export function SheetGrid({
 
   function addRow(column = 0) {
     const now = typed();
-    const next = insertRows(now, now.rows.length);
+    const next = insertRows(now, now.rows.length, 1, limits);
     setDraft(null);
     apply(next);
-    if (next === now) return toast(`${MAX_ROWS.toLocaleString("ja-JP")} 行までです`);
+    if (next === now) return toast(`${limits.rows.toLocaleString("ja-JP")} 行までです`);
     home.current = null;
     if (narrow) setOpen(rows.length);
     else {
@@ -413,10 +445,10 @@ export function SheetGrid({
   }
   function addColumn(index: number) {
     const now = typed();
-    const next = insertColumn(now, index);
+    const next = insertColumn(now, index, limits);
     setDraft(null);
     apply(next);
-    if (next === now) toast(`${MAX_COLUMNS} 列までです`);
+    if (next === now) toast(`${limits.columns} 列までです`);
   }
 
   const drawn = rows.slice(
@@ -424,6 +456,12 @@ export function SheetGrid({
     Math.min(rows.length, frame.first + frame.count + SPARE),
   );
   const start = Math.max(0, frame.first - SPARE);
+  const drawnColumns = columns.flatMap((item, index) =>
+    (lefts[index + 1] ?? 0) > frame.left && (lefts[index] ?? 0) < frame.left + frame.width + STEP
+      ? [{ item, index }]
+      : [],
+  );
+  const gap = (lefts[drawnColumns[0]?.index ?? 0] ?? SIDE) - SIDE;
   const width = lefts.at(-1) ?? 0;
   const height = HEAD + rows.length * ROW;
   const picked = panel?.type === "column" && sheet.columns.find((item) => item.id === panel.id);
@@ -436,16 +474,20 @@ export function SheetGrid({
         <div className="mb-2 flex flex-wrap items-center gap-1">
           {editable ? (
             <>
-              <Button size="sm" className="max-md:min-h-11" onClick={() => addRow()}>
-                行を追加
-              </Button>
-              <Button
-                size="sm"
-                className="max-md:min-h-11"
-                onClick={() => addColumn(sheet.columns.length)}
-              >
-                列を追加
-              </Button>
+              {fixed ? null : (
+                <>
+                  <Button size="sm" className="max-md:min-h-11" onClick={() => addRow()}>
+                    行を追加
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="max-md:min-h-11"
+                    onClick={() => addColumn(sheet.columns.length)}
+                  >
+                    列を追加
+                  </Button>
+                </>
+              )}
               <ToolButton
                 icon="undo"
                 label="元に戻す"
@@ -475,9 +517,11 @@ export function SheetGrid({
               </Button>
             );
           })}
-          <span className="num ml-auto text-[12px] text-muted" aria-live="polite">
-            {filters.length ? `${rows.length} / ${sheet.rows.length} 行` : `${rows.length} 行`}
-          </span>
+          {fixed ? null : (
+            <span className="num ml-auto text-[12px] text-muted" aria-live="polite">
+              {filters.length ? `${rows.length} / ${sheet.rows.length} 行` : `${rows.length} 行`}
+            </span>
+          )}
         </div>
       ) : null}
       <div
@@ -487,10 +531,15 @@ export function SheetGrid({
         aria-rowcount={rows.length + 1}
         aria-colcount={columns.length}
         onScroll={(event) => {
-          const next = Math.floor(event.currentTarget.scrollTop / ROW);
-          setFrame((now) => (now.first === next ? now : { ...now, first: next }));
+          const first = Math.floor(event.currentTarget.scrollTop / ROW);
+          const left = Math.floor(event.currentTarget.scrollLeft / STEP) * STEP;
+          setFrame((now) =>
+            now.first === first && now.left === left ? now : { ...now, first, left },
+          );
         }}
-        className="max-h-[calc(100dvh-11rem)] min-h-40 overflow-auto rounded-card border border-border text-sm"
+        className={`min-h-40 overflow-auto rounded-card border border-border text-sm ${
+          file ? "max-h-[calc(100dvh-14rem)]" : "max-h-[calc(100dvh-11rem)]"
+        }`}
       >
         <div
           ref={plane}
@@ -521,7 +570,8 @@ export function SheetGrid({
               className="sticky left-0 z-10 shrink-0 border-b border-r border-border bg-surface-2"
               style={{ width: SIDE }}
             />
-            {columns.map((item, index) => (
+            {gap ? <span className="shrink-0" style={{ width: gap }} /> : null}
+            {drawnColumns.map(({ item, index }) => (
               <div
                 key={item.id}
                 role="columnheader"
@@ -535,6 +585,7 @@ export function SheetGrid({
                 <button
                   type="button"
                   aria-haspopup="dialog"
+                  disabled={file && (fixed || !editable)}
                   onClick={(event) => {
                     commit();
                     const place = event.currentTarget.getBoundingClientRect();
@@ -544,10 +595,14 @@ export function SheetGrid({
                       at: { left: place.left, top: place.bottom + 2 },
                     });
                   }}
-                  className="flex h-full w-full items-center gap-1.5 px-2.5 text-left text-[13px] hover:bg-black/5"
+                  className={`flex h-full w-full items-center gap-1.5 px-2.5 text-[13px] enabled:hover:bg-black/5 ${
+                    file ? "justify-center font-normal text-muted" : "text-left"
+                  }`}
                 >
-                  <EditorIcon name={TYPE_ICONS[item.type]} className="size-3.5 text-muted" />
-                  <span className="truncate">{item.name}</span>
+                  {file ? null : (
+                    <EditorIcon name={TYPE_ICONS[item.type]} className="size-3.5 text-muted" />
+                  )}
+                  <span className="truncate">{item.name || columnLetters(index)}</span>
                   {sort?.column === item.id ? (
                     <span aria-hidden="true">{sort.down ? "↓" : "↑"}</span>
                   ) : null}
@@ -555,7 +610,7 @@ export function SheetGrid({
                     <EditorIcon name="filter" className="size-3.5 text-primary-ink" />
                   ) : null}
                 </button>
-                {editable ? (
+                {editable && !file ? (
                   <span
                     aria-hidden="true"
                     className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none hover:bg-primary/40 max-md:hidden"
@@ -616,7 +671,7 @@ export function SheetGrid({
                       setAnchor({ row: index, column: 0 });
                       setActive({ row: index, column: columns.length - 1 });
                     }
-                    if (!editable) return;
+                    if (!editable || fixed) return;
                     const place = event.currentTarget.getBoundingClientRect();
                     setPanel({ type: "row", at: { left: place.right + 2, top: place.top } });
                   }}
@@ -625,11 +680,13 @@ export function SheetGrid({
                 >
                   {index + 1}
                 </button>
-                {columns.map((col, right) => (
+                {gap ? <span className="shrink-0" style={{ width: gap }} /> : null}
+                {drawnColumns.map(({ item: col, index: right }) => (
                   <CellView
                     key={col.id}
                     column={col}
                     row={item}
+                    look={lookAt(item, col)}
                     index={right}
                     selected={inside && right >= range.left && right <= range.right}
                   />
@@ -642,8 +699,8 @@ export function SheetGrid({
               <textarea
                 ref={box}
                 value={draft ?? ""}
-                readOnly={!editable}
-                aria-label={`${at.row + 1} 行目 ${column.name}: ${displayCell(column.type, value) || "空"}`}
+                readOnly={!editable || locked !== undefined}
+                aria-label={`${at.row + 1} 行目 ${column.name || columnLetters(at.column)}: ${displayCell(column.type, value) || "空"}`}
                 spellCheck={false}
                 onFocus={() => setFocused(true)}
                 onBlur={() => {
@@ -651,7 +708,7 @@ export function SheetGrid({
                   commit();
                 }}
                 onCompositionStart={() => {
-                  if (draft === null) setDraft("");
+                  if (draft === null && !locked) setDraft("");
                 }}
                 onChange={(event) => setDraft(event.currentTarget.value)}
                 onKeyDown={onKeyDown}
@@ -670,7 +727,7 @@ export function SheetGrid({
                     toTsv(selectedRows(), selectedColumns()),
                   );
                   event.preventDefault();
-                  if (editable) clear();
+                  if (editable) fill("");
                 }}
                 onPaste={(event) => {
                   if (draft !== null || !editable) return;
@@ -740,7 +797,18 @@ export function SheetGrid({
           {filters.length ? "絞り込みに合う行はありません" : "行はまだありません"}
         </p>
       )}
-      {picked && panel ? (
+      {picked && panel && file ? (
+        <FileColumnPopup
+          letters={columnLetters(sheet.columns.indexOf(picked))}
+          at={panel.at}
+          first={picked === sheet.columns[0]}
+          last={picked === sheet.columns.at(-1)}
+          onInsert={(beside) => addColumn(sheet.columns.indexOf(picked) + beside)}
+          onMove={(by) => apply(moveColumn(sheet, picked.id, by))}
+          onRemove={() => apply(removeColumn(sheet, picked.id))}
+          onClose={() => setPanel(null)}
+        />
+      ) : picked && panel ? (
         <ColumnPopup
           sheet={sheet}
           column={picked}
@@ -776,7 +844,7 @@ export function SheetGrid({
           onInsert={(beside) => {
             const edge = rows[beside ? range.bottom : range.top];
             const index = sheet.rows.findIndex((item) => item.id === edge?.id);
-            apply(insertRows(sheet, index + beside));
+            apply(insertRows(sheet, index + beside, 1, limits));
           }}
           onMove={(by) => {
             apply(moveRows(sheet, chosen, by));
@@ -811,12 +879,11 @@ export function SheetGrid({
           index={open}
           count={rows.length}
           editable={editable}
-          onCell={(id, text) =>
-            apply(setCells(sheet, [{ row: shownRow.id, column: id, value: text }]))
-          }
+          look={(col) => lookAt(shownRow, col)}
+          onCell={(id, text) => put([{ row: shownRow.id, column: id, value: text }])}
           onGo={setOpen}
           onRemove={
-            editable
+            editable && !fixed
               ? () => {
                   apply(removeRows(sheet, new Set([shownRow.id])));
                   setOpen(null);
@@ -833,18 +900,21 @@ export function SheetGrid({
 function CellView({
   column,
   row,
+  look,
   index,
   selected,
 }: {
   column: SheetColumn;
   row: SheetRow;
+  look: CellLook | undefined;
   index: number;
   selected: boolean;
 }) {
   const value = row.cells[column.id] ?? "";
   const wrong = misfit(column, value);
   const check = column.type === "check" && !wrong;
-  const shown = displayCell(column.type, value);
+  const shown = look?.shown ?? displayCell(column.type, value);
+  const align = look?.align ?? (column.type === "number" && !wrong ? "right" : undefined);
   return (
     <div
       role="gridcell"
@@ -852,8 +922,8 @@ function CellView({
       aria-selected={selected}
       title={shown.length > 12 ? shown : undefined}
       className={`flex shrink-0 items-center border-b border-r border-border px-2.5 ${
-        column.type === "number" && !wrong ? "num justify-end" : ""
-      } ${check ? "justify-center" : ""} ${selected ? "bg-primary-soft" : ""}`}
+        align === "right" ? "num justify-end" : ""
+      } ${check || align === "center" ? "justify-center" : ""} ${look?.dim ? "text-muted" : ""} ${selected ? "bg-primary-soft" : ""}`}
       style={{ width: column.width }}
     >
       {check ? (
@@ -873,6 +943,47 @@ function CellView({
         <span className="truncate">{shown}</span>
       )}
     </div>
+  );
+}
+
+/** A column of a CSV file has a place and nothing else. */
+function FileColumnPopup({
+  letters,
+  at,
+  first,
+  last,
+  onInsert,
+  onMove,
+  onRemove,
+  onClose,
+}: {
+  letters: string;
+  at: { left: number; top: number };
+  first: boolean;
+  last: boolean;
+  onInsert: (beside: 0 | 1) => void;
+  onMove: (by: -1 | 1) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  const done = (run: () => void) => () => {
+    run();
+    onClose();
+  };
+  return (
+    <Popup label={`${letters} 列`} at={at} onClose={onClose}>
+      <PopupItem onClick={done(() => onInsert(0))}>左に列を追加</PopupItem>
+      <PopupItem onClick={done(() => onInsert(1))}>右に列を追加</PopupItem>
+      <PopupItem disabled={first} onClick={done(() => onMove(-1))}>
+        左へ移動
+      </PopupItem>
+      <PopupItem disabled={last} onClick={done(() => onMove(1))}>
+        右へ移動
+      </PopupItem>
+      <PopupItem disabled={first && last} onClick={done(onRemove)}>
+        列を削除
+      </PopupItem>
+    </Popup>
   );
 }
 

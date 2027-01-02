@@ -25,6 +25,7 @@ COPY packages/storage/package.json packages/storage/
 COPY packages/db/package.json packages/db/
 COPY packages/ledger/package.json packages/ledger/
 COPY packages/importers/package.json packages/importers/
+COPY packages/office/package.json packages/office/
 COPY packages/reports/package.json packages/reports/
 COPY packages/payroll/package.json packages/payroll/
 COPY packages/parts/package.json packages/parts/

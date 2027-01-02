@@ -126,6 +126,7 @@ async function addVersion(
   item: Item,
   file: LibraryFileInput,
   restoredFromId?: string,
+  edited = false,
 ) {
   if (item.kind !== "file" || !item.currentVersionId) missing();
   const current = await ctx.tx.libraryVersion.findFirstOrThrow({
@@ -136,8 +137,12 @@ async function addVersion(
   await ctx.tx.libraryVersion.create({
     data: { ...fileData(file), id, no, itemId: item.id, createdById: ctx.actor.id, restoredFromId },
   });
-  await update(ctx, item, { currentVersionId: id }, "version", { no, restoredFromId });
-  return { id: item.id };
+  await update(ctx, item, { currentVersionId: id }, "version", {
+    no,
+    restoredFromId,
+    ...(edited ? { edited: true } : {}),
+  });
+  return { id: item.id, versionId: id };
 }
 
 export function replaceLibraryFile(
@@ -150,7 +155,36 @@ export function replaceLibraryFile(
   return write(db, actor, async (ctx) => {
     const item = await editable(ctx, id, revision);
     await consume(ctx, file);
-    return addVersion(ctx, item, file);
+    await addVersion(ctx, item, file);
+    return { id: item.id };
+  });
+}
+
+export class LibraryVersionMoved extends SettingsError {
+  constructor() {
+    super("ほかの人が先に保存しました");
+  }
+}
+
+async function editableVersion(ctx: LibraryContext, id: string, versionId: string) {
+  const item = await editable(ctx, id);
+  if (item.kind !== "file") missing();
+  if (item.currentVersionId !== versionId) throw new LibraryVersionMoved();
+  return item;
+}
+
+export function saveLibraryFileEdit(
+  db: Db,
+  actor: LibraryActor,
+  id: string,
+  file: LibraryFileInput,
+  versionId: string,
+) {
+  return write(db, actor, async (ctx) => {
+    const item = await editableVersion(ctx, id, versionId);
+    await consume(ctx, file, true);
+    const saved = await addVersion(ctx, item, file, undefined, true);
+    return { versionId: saved.versionId };
   });
 }
 
@@ -167,7 +201,8 @@ export function restoreLibraryVersion(
     const old = await ctx.tx.libraryVersion.findFirst({ where: { id: versionId, itemId: id } });
     if (!old) missing();
     if (item.kind === "doc" || item.kind === "sheet") return restoreBody(ctx, item, old, now);
-    return addVersion(ctx, item, asFile(old), old.id);
+    await addVersion(ctx, item, asFile(old), old.id);
+    return { id: item.id };
   });
 }
 
@@ -451,18 +486,37 @@ export function reserveLibraryUpload(
   db: Db,
   actor: LibraryActor,
   storageKey: string,
-  target: { parentId: string | null } | { itemId: string; revision: number } | { imageFor: string },
+  target:
+    | { parentId: string | null }
+    | { itemId: string; revision: number }
+    | { imageFor: string }
+    | { itemId: string; versionId: string },
 ) {
   return write(db, actor, async (ctx) => {
     if ("imageFor" in target) {
       const item = await editable(ctx, target.imageFor);
       if (item.kind !== "doc") missing();
+    } else if ("versionId" in target) {
+      await editableVersion(ctx, target.itemId, target.versionId);
     } else if ("itemId" in target) {
       const item = await editable(ctx, target.itemId, target.revision);
       if (item.kind !== "file") missing();
     } else if (!ctx.canAdd(target.parentId)) missing();
     await ctx.tx.libraryPending.create({ data: { storageKey, uploaderId: ctx.actor.id } });
   });
+}
+
+export async function discardLibraryUpload(
+  db: Db,
+  actor: LibraryActor,
+  storageKey: string,
+  remove: (key: string) => Promise<void>,
+) {
+  const { count } = await db.libraryPending.updateMany({
+    where: { storageKey, uploaderId: actor.id },
+    data: { uploaderId: null },
+  });
+  if (count) await removeLibraryFiles(db, remove, [storageKey]);
 }
 
 export async function removeLibraryFiles(

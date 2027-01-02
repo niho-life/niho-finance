@@ -4,6 +4,7 @@ import { toDbDate, todayInJapan } from "./dates";
 import {
   LIBRARY_FORMATS,
   LIBRARY_PAGE_SIZE,
+  libraryEditor,
   resolveAccess,
   type AccessSetting,
   type LibraryKind,
@@ -345,6 +346,7 @@ export async function getLibraryItem(db: Db, user: LibraryIdentity, id: string) 
         id: true,
         no: true,
         mime: true,
+        originalName: true,
         byteSize: true,
         createdAt: true,
         creator: { select: { name: true, email: true } },
@@ -364,6 +366,7 @@ export async function getLibraryItem(db: Db, user: LibraryIdentity, id: string) 
         mime: v.mime,
         byteSize: v.byteSize,
         view: view(v.mime),
+        editor: libraryEditor(v.originalName ?? ""),
         createdAt: v.createdAt,
         createdBy: userDisplayName(v.creator),
         restoredFromNo: v.restoredFrom?.no ?? null,
@@ -388,6 +391,9 @@ export async function libraryFile(
     });
     if (!file?.storageKey || !file.mime || !file.originalName) return null;
     return {
+      versionId: file.id,
+      byteSize: file.byteSize,
+      canEdit: file.id === item.currentVersionId && ctx.level(item) === "edit",
       storageKey: file.storageKey,
       mime: file.mime,
       name: file.originalName,
