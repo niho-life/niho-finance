@@ -1,12 +1,12 @@
 # スマホのホーム画面に追加する
 
-NIHO finance を、スマホのホーム画面から開けるようにする手順です。設計は [10 §1.1](../design/10-settings-and-setup.md)、判断は [決定](../decisions/2026-10-29-pwa-display-and-cache.md) にあります。画面のアドレスは、手元の `scripts/deploy.env` の `APP_URL` です（公開リポなので、ここには書きません）。
+NIHO Office を、スマホのホーム画面から開けるようにする手順です。設計は [10 §1.1](../design/10-settings-and-setup.md)、判断は [決定](../decisions/2026-10-29-pwa-display-and-cache.md) にあります。画面のアドレスは、手元の `scripts/deploy.env` の `APP_URL` です（公開リポなので、ここには書きません）。
 
 ## iPhone（Safari）
 
 1. Safari で画面のアドレスを開き、会社の Google アカウントでサインインする。
 2. 共有ボタン →「ホーム画面に追加」を押す。
-3. 名前が「NIHO finance」になっているか確かめる。「Web アプリとして開く」が出たら**オフ**にする（iOS 26 以降）。オンのままだと、サインインが終わらないことがある。
+3. 名前が「NIHO Office」になっているか確かめる。「Web アプリとして開く」が出たら**オフ**にする（iOS 26 以降）。オンのままだと、サインインが終わらないことがある。
 4. 「追加」を押す。ホーム画面のアイコンを押すと、Safari のタブで開く。
 
 - サインインは Safari と共通です。1 時間ほどで IAP の確認がやり直しになりますが、Google にサインインしたままなら自動で戻ります。

@@ -10,7 +10,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
   // The handlers below never query: no database is needed.
   getPrismaClient: () => ({}),
-  getBranding: () => ({ name: "NIHO finance" }),
+  getBranding: () => ({ name: "NIHO Office" }),
 }));
 
 /** The local bearer `verifyJobRequest` accepts outside production (12-imports §5). */
@@ -198,7 +198,7 @@ describe("mailCheckText", () => {
       }),
     ).toBe(
       [
-        "NIHO finance からの送信の確認です。",
+        "NIHO Office からの送信の確認です。",
         "このメールが届いていれば、期限のお知らせも同じ経路で届きます。",
         "",
         "送信: 2026-10-28 20:45（日本時間）",
