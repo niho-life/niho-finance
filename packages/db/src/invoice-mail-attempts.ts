@@ -3,6 +3,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { canReserveScheduledDelivery } from "./document-mail-schedules";
 import { matchDocumentMailAttachments } from "./document-mail-attachments";
 import { SettingsError } from "./errors";
+import { needsInvoiceCardLink } from "./invoice-card-links";
 import { lockInvoice, recordInvoiceSending } from "./invoices";
 import type { ActorOptions } from "./journal";
 import type { Invoice, InvoiceMailAttemptError } from "./prisma";
@@ -101,6 +102,11 @@ export function reserveInvoiceMail(
         !(input.scheduleId && row.status === "paid")) ||
       (row.pdfDocumentId !== input.pdfDocumentId &&
         !(input.scheduleId && input.pdfDocumentId === null))
+    )
+      return "unavailable";
+    if (
+      row.paymentMethods.includes("card") &&
+      needsInvoiceCardLink(row, await tx.invoiceCardLink.findUnique({ where: { invoiceId: id } }))
     )
       return "unavailable";
     if (!(await canReserveScheduledDelivery(tx, { invoiceId: id }, input.scheduleId)))

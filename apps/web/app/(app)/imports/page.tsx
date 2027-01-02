@@ -36,7 +36,7 @@ import { StatementIntake } from "./_components/statement-intake";
 import { RowLink } from "./_components/row-link";
 import { StatementNoneButton } from "./_components/statement-none-button";
 import { SyncButton } from "./_components/sync-button";
-import { firstLine, importSourceLabel } from "./_lib/format";
+import { firstLine, importErrorMessage, importSourceLabel } from "./_lib/format";
 import {
   CSV_WALLET_KINDS,
   csvFormatOptions,
@@ -264,7 +264,7 @@ function batchSubject(batch: ImportBatchSummary): string {
 function BatchStatus({ batch }: { batch: ImportBatchSummary }) {
   if (batch.cancelledAt) return <span className="text-muted">取消済み</span>;
   if (!batch.error) return <span className="text-muted">完了</span>;
-  const reason = firstLine(batch.error);
+  const reason = firstLine(importErrorMessage(batch.error));
   return (
     <span className="block min-w-0 truncate" title={reason}>
       <span className="font-bold text-danger">失敗</span>

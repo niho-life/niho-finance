@@ -1,4 +1,5 @@
 import {
+  CARD_LINK_ERROR,
   claimScheduledDocumentMail,
   closeStalledDocumentMail,
   finishScheduledDocumentMail,
@@ -21,7 +22,7 @@ export async function scheduledDocumentMailJob({ prisma, startedAt }: JobContext
     count < JOB_LIMIT && Date.now() < startedAt.getTime() + JOB_BUDGET_MS;
     count++
   ) {
-    const row = await claimScheduledDocumentMail(prisma, new Date());
+    const row = await claimScheduledDocumentMail(prisma, new Date(), startedAt);
     if (!row) break;
     let failure: string | undefined;
     try {
@@ -40,7 +41,11 @@ export async function scheduledDocumentMailJob({ prisma, startedAt }: JobContext
             options,
           )
         : await deliverReceiptMail(prisma, row.receiptId!, review, snapshot.mail, JOB_ACTOR);
-      if (result.status !== "sent") failure = result.status;
+      if (result.status !== "sent")
+        failure =
+          result.status === "retryable" && result.message === CARD_LINK_ERROR
+            ? "card_link"
+            : result.status;
     } catch {
       failure = "check_delivery";
     }

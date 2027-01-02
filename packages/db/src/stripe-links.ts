@@ -4,6 +4,8 @@
  * statement lines. The key itself is never stored, logged, audited or returned. Expected failures
  * (no key, a Stripe API error) are recorded as a batch with `error` and returned, never thrown.
  */
+import { reconcileInvoiceCardLinks, syncInvoiceCardPayments } from "./invoice-card-payments";
+import type { PaymentLinkClient } from "@niho-finance/importers";
 import { queueChatEvent, queueChatFailure } from "./chat";
 import {
   convertBalanceTransaction,
@@ -20,7 +22,8 @@ import type { CalendarDate } from "@niho-finance/ledger";
 import type { Prisma, Wallet } from "./prisma";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
-import { loadRootEnv } from "./env";
+import { resolveStripeApiKey } from "./stripe-key";
+export { resolveStripeApiKey } from "./stripe-key";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
@@ -34,13 +37,9 @@ import {
   type ImportOutcome,
 } from "./imports";
 import { idField } from "./schemas/fields";
-import {
-  STRIPE_KEY_NAME_PATTERN,
-  stripeAccountLinkInputSchema,
-  type StripeAccountLinkInput,
-} from "./schemas/imports";
+import { stripeAccountLinkInputSchema, type StripeAccountLinkInput } from "./schemas/imports";
 import type { WriteOptions } from "./settings";
-import { runInTransaction } from "./transaction";
+import { lockSettings, runInTransaction } from "./transaction";
 
 export interface StripeAccountLinkSettings {
   walletId: string;
@@ -48,6 +47,7 @@ export interface StripeAccountLinkSettings {
   stripeAccountId: string;
   /** Name of the environment variable that holds the key (never the key itself). */
   secretName: string;
+  paymentSecretName: string | null;
   /** Whether that variable is set where this runs. */
   keyConfigured: boolean;
   /** The newest balance transaction seen; the next sync starts 7 days before it. */
@@ -57,6 +57,7 @@ export interface StripeAccountLinkSettings {
 }
 
 export interface StripeSyncOptions extends ImportOptions {
+  sdk?: PaymentLinkClient;
   /** Where balance transactions come from: the Stripe API with the wallet's key by default. */
   source?: BalanceTransactionSource;
 }
@@ -80,21 +81,6 @@ const linkInclude = {
 
 type LinkRow = Prisma.StripeAccountLinkGetPayload<{ include: typeof linkInclude }>;
 
-/**
- * The key named `secretName` (12-imports §4.1): `.env` locally, Secret Manager bound to the same
- * name on Cloud Run. `null` when it is not set, or when the name is not a `NIHO_FINANCE_STRIPE_*`
- * variable (no other secret is ever read as a Stripe key).
- */
-export function resolveStripeApiKey(
-  secretName: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string | null {
-  if (!STRIPE_KEY_NAME_PATTERN.test(secretName)) return null;
-  loadRootEnv();
-  const value = env[secretName]?.trim();
-  return value ? value : null;
-}
-
 function toStripeAccountLinkSettings(
   row: LinkRow,
   lastBatch: ImportBatchSummary | null,
@@ -105,6 +91,7 @@ function toStripeAccountLinkSettings(
     walletName: row.wallet.name,
     stripeAccountId: row.stripeAccountId,
     secretName: row.secretName,
+    paymentSecretName: row.paymentSecretName,
     keyConfigured: resolveStripeApiKey(row.secretName) !== null,
     syncCursor: cursor ? { created: new Date(cursor.created * 1000), id: cursor.id } : null,
     lastSyncedAt: row.lastSyncedAt,
@@ -148,6 +135,7 @@ export async function saveStripeAccountLink(
 ): Promise<StripeAccountLinkSettings> {
   const data = stripeAccountLinkInputSchema.parse(input);
   return runInTransaction(db, async (tx) => {
+    await lockSettings(tx, "company");
     const wallet = await loadStripeWallet(tx, data.walletId);
     const other = await tx.stripeAccountLink.findFirst({
       where: { stripeAccountId: data.stripeAccountId, walletId: { not: wallet.id } },
@@ -160,6 +148,35 @@ export async function saveStripeAccountLink(
       );
     }
     const current = await tx.stripeAccountLink.findUnique({ where: { walletId: wallet.id } });
+    const paymentSecretName =
+      data.paymentSecretName === undefined
+        ? (current?.paymentSecretName ?? null)
+        : data.paymentSecretName;
+    if (paymentSecretName) {
+      const key = resolveStripeApiKey(paymentSecretName);
+      if (!key)
+        throw new SettingsError("カード決済の鍵を環境に設定してください", {
+          field: "paymentSecretName",
+        });
+      if (paymentSecretName === data.secretName || key === resolveStripeApiKey(data.secretName))
+        throw new SettingsError("明細を読む鍵とは別の鍵を設定してください", {
+          field: "paymentSecretName",
+        });
+      if (
+        await tx.stripeAccountLink.findFirst({
+          where: { paymentSecretName: { not: null }, walletId: { not: wallet.id } },
+        })
+      )
+        throw new SettingsError("カード決済の鍵を設定できるのは 1 口座だけです", {
+          field: "paymentSecretName",
+        });
+    }
+    if (
+      current &&
+      current.stripeAccountId !== data.stripeAccountId &&
+      (await tx.invoiceCardLink.count({ where: { stripeAccountLinkId: current.id } }))
+    )
+      throw new SettingsError("請求書の支払いページがある口座の接続先は変更できません");
     if (current === null) {
       const created = await tx.stripeAccountLink.create({
         data: {
@@ -167,6 +184,7 @@ export async function saveStripeAccountLink(
           walletId: wallet.id,
           stripeAccountId: data.stripeAccountId,
           secretName: data.secretName,
+          paymentSecretName,
         },
       });
       await appendAuditLog(tx, {
@@ -178,6 +196,7 @@ export async function saveStripeAccountLink(
       });
     } else if (
       current.stripeAccountId !== data.stripeAccountId ||
+      current.paymentSecretName !== paymentSecretName ||
       current.secretName !== data.secretName
     ) {
       const accountChanged = current.stripeAccountId !== data.stripeAccountId;
@@ -186,6 +205,7 @@ export async function saveStripeAccountLink(
         data: {
           stripeAccountId: data.stripeAccountId,
           secretName: data.secretName,
+          paymentSecretName,
           ...(accountChanged ? { syncCursor: null, lastSyncedAt: null } : {}),
         },
       });
@@ -219,6 +239,8 @@ export async function removeStripeAccountLink(
   await runInTransaction(db, async (tx) => {
     const link = await tx.stripeAccountLink.findUnique({ where: { walletId } });
     if (!link) return;
+    if (await tx.invoiceCardLink.count({ where: { stripeAccountLinkId: link.id } }))
+      throw new SettingsError("請求書の支払いページがある口座の接続は外せません");
     await tx.stripeAccountLink.delete({ where: { id: link.id } });
     await appendAuditLog(tx, {
       actor: options.actor,
@@ -290,7 +312,12 @@ function stripeErrorType(error: unknown): string {
 }
 
 /** Why a fetch failed, for the history (12-imports §4.4), followed by the API's own message. */
-function fetchErrorMessage(error: unknown, secretName: string, apiKey: string): string {
+function fetchErrorMessage(
+  error: unknown,
+  secretName: string,
+  apiKey: string,
+  card: boolean,
+): string {
   let reason: string;
   switch (stripeErrorType(error)) {
     case "StripeAuthenticationError":
@@ -299,6 +326,7 @@ function fetchErrorMessage(error: unknown, secretName: string, apiKey: string): 
     case "StripePermissionError":
       reason =
         "鍵に残高の取引を読む権限がありません。制限付きキーで Balance transactions の読み取りを許可してください";
+      if (card) reason += "カード決済には Charges の読み取りも必要です。";
       break;
     case "StripeRateLimitError":
       reason = "Stripe の利用制限に当たりました。時間をおいて、もう一度同期してください";
@@ -309,7 +337,9 @@ function fetchErrorMessage(error: unknown, secretName: string, apiKey: string): 
     default:
       reason = "Stripe から明細を取得できませんでした。時間をおいて、もう一度同期してください";
   }
-  const detail = redactKeys(messageOf(error), apiKey).trim();
+  const detail = redactKeys(messageOf(error), apiKey)
+    .replace(/https?:\/\/\S+/gi, "***")
+    .trim();
   return oneLine(detail === "" ? reason : `${reason}（${detail}）`);
 }
 
@@ -389,6 +419,7 @@ export async function syncStripeWallet(
   }
   const apiKey = resolveStripeApiKey(link.secretName);
   if (apiKey === null) {
+    await reconcileInvoiceCardLinks(db, wallet.id, options);
     return recordFailedSync(
       db,
       wallet.id,
@@ -399,17 +430,28 @@ export async function syncStripeWallet(
   const cursor = parseSyncCursor(link.syncCursor);
   const createdGte = syncStartOf(cursor, wallet.openingBalanceDate);
   let fetched: { transactions: StripeBalanceTransaction[]; newest: SyncCursor | null };
+  const requireChargeMetadata =
+    !!link.paymentSecretName ||
+    (await db.invoiceCardLink.count({ where: { stripeAccountLinkId: link.id } })) > 0;
   try {
-    const source = options.source ?? createStripeBalanceTransactionSource({ apiKey });
+    const source =
+      options.source ?? createStripeBalanceTransactionSource({ apiKey, requireChargeMetadata });
     fetched = await fetchBalanceTransactions(
       source,
       createdGte === undefined ? {} : { createdGte },
     );
   } catch (error) {
+    if (
+      error instanceof TypeError ||
+      error instanceof ReferenceError ||
+      error instanceof RangeError
+    )
+      throw error;
+    await reconcileInvoiceCardLinks(db, wallet.id, options);
     return recordFailedSync(
       db,
       wallet.id,
-      fetchErrorMessage(error, link.secretName, apiKey),
+      fetchErrorMessage(error, link.secretName, apiKey, requireChargeMetadata),
       options,
     );
   }
@@ -431,7 +473,7 @@ export async function syncStripeWallet(
     rows.push(...converted.rows);
   }
   const syncCursor = laterCursor(cursor, fetched.newest);
-  return runInTransaction(db, async (tx) => {
+  const outcome = await runInTransaction(db, async (tx) => {
     await lockCarriedPeriod(tx, "shared");
     // The overlap re-reads lines the wallet has: a batch is recorded only when something is new
     // (a line or a failure), so the daily sync does not fill the history with 「新規 0」.
@@ -519,6 +561,8 @@ export async function syncStripeWallet(
     });
     return outcome;
   });
+  await syncInvoiceCardPayments(db, wallet.id, options);
+  return outcome;
 }
 
 /** A wallet whose sync threw: its outcome carries the reason instead. */
@@ -527,9 +571,7 @@ function unsyncedOutcome(walletId: string, error: unknown): ImportOutcome {
   if (error instanceof SettingsError) {
     message = error.message;
   } else {
-    console.error(
-      `[niho-finance] Stripe sync of wallet ${walletId} failed: ${redactKeys(messageOf(error), null)}`,
-    );
+    console.error(`[niho-finance] Stripe sync of wallet ${walletId} failed`);
     message = "同期できませんでした。時間をおいて、もう一度同期してください";
   }
   return {
