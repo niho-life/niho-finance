@@ -19,6 +19,7 @@ const componentsDir = path.join(webDir, "components");
 /** The 管理者-only operations of 23 §1 (締め・会社情報・会計期間・証憑の規程・銀行 API の接続・利用者・初期設定). */
 const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "customers/hours/actions.ts": ["categoryAction"],
+  "contracts/actions.ts": ["removeContractAction", "restoreContractAction"],
   "customers/actions.ts": [
     "deleteCustomerAction",
     "previewEraseAction",
@@ -135,6 +136,8 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "me/payslips/terms/[id]/route.ts": '"employee", { allowPayrollOnly: true }',
   "me/requests/[id]/pdf/route.ts": '"employee"',
   "me/requests/attachments/[id]/route.ts": '"employee"',
+  "contracts/export/route.ts": '"accountant", { registerFirstOwner: false }',
+  "contracts/[id]/files/[documentId]/route.ts": '"employee", { registerFirstOwner: false }',
   "me/requests/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "me/preapprovals/[id]/attachment/route.ts": '"employee"',
   "me/year-end/[year]/files/[id]/route.ts": '"employee"',
@@ -250,6 +253,7 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
   ],
   "me/leave/actions.ts": ["previewLeave", "submitLeave", "reviewLeave", "requestCancellation"],
   "me/attendance/actions.ts": ["punchAction", "requestCorrectionAction", "reviewCorrectionAction"],
+  "contracts/actions.ts": ["decideContractAction"],
   "me/requests/actions.ts": [
     "saveRequestAction",
     "changeRequestAction",
