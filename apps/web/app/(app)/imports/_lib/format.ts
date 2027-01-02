@@ -2,6 +2,10 @@ import type { ImportSource } from "@niho-finance/importers";
 
 /* Display helpers of the import screens, shared by server and client components. */
 
+export function importErrorMessage(message: string) {
+  return message.replace(/NIHO_FINANCE_STRIPE_[A-Z0-9_]+/gu, "（設定の鍵の名前）");
+}
+
 const IMPORT_SOURCE_LABELS: Readonly<Record<ImportSource, string>> = {
   csv: "CSV",
   stripe: "Stripe",

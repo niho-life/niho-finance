@@ -1,3 +1,4 @@
+import { cardInvoiceId } from "./invoice-card-links";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statement-pending";
 export { PENDING_STATEMENT_WORK_WHERE, countPendingWalletTransactions } from "./statement-pending";
 import {
@@ -800,6 +801,7 @@ export async function registerWalletTransaction(
       const matches = await loadNihoAppBankCandidates(tx, [row]);
       const transfers = await candidatesFor(tx, [{ ...row, txnDate: fromDbDate(row.txnDate) }]);
       if (
+        cardInvoiceId(row.raw) ||
         data.lines.length !== 1 ||
         (row.amount > 0n ? "in" : "out") !== options.bulkDirection ||
         row.category === NIHO_APP_SALES_FEE_CATEGORY ||
@@ -1734,11 +1736,11 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
   );
   return rows.map((row): StatementRow => {
     const isPending = row.status === "pending";
-    const own = candidates.get(row.id) ?? [];
+    const own = cardInvoiceId(row.raw) ? [] : (candidates.get(row.id) ?? []);
     const match = row.rule ? parseRuleMatch(row.rule.match) : null;
     const nihoAppHint = hints.get(row.id);
     const proposed =
-      isPending && base
+      isPending && base && !cardInvoiceId(row.raw)
         ? suggest(lineOf(row, nihoAppHint), { ...base, candidates: own, recurring })
         : null;
     const feeAccount =
@@ -1831,7 +1833,7 @@ export type StatementFilters = Partial<StatementsFilter>;
 
 async function bulkMatchIds(db: Db, rows: ListRow[]) {
   const pending = rows.filter((row) => row.status === "pending");
-  const matches = new Set<string>();
+  const matches = new Set(pending.filter((row) => cardInvoiceId(row.raw)).map((row) => row.id));
   const outgoing = pending.filter((row) => row.amount < 0n);
   const incoming = pending.filter((row) => row.amount > 0n);
   if (outgoing.length) {
@@ -2081,6 +2083,7 @@ export async function settlePendingLines(
   for (const row of rows) {
     if (
       settled.has(row.id) ||
+      cardInvoiceId(row.raw) ||
       row.category === NIHO_APP_SALES_CATEGORY ||
       row.category === NIHO_APP_SALES_FEE_CATEGORY
     )

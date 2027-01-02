@@ -1,3 +1,4 @@
+import { cardInvoiceId } from "./invoice-card-links";
 import { loadActiveRules } from "./active-rules";
 /**
  * 設定 › ルール (15-statements §10): the rules that suggest or settle statement lines. Every write is
@@ -433,7 +434,7 @@ export interface RuleMatchCount {
 }
 
 async function pendingLinesOfActiveWallets(db: Db, walletId: string | null) {
-  return db.walletTransaction.findMany({
+  const rows = await db.walletTransaction.findMany({
     where: {
       cancelledAt: null,
       status: "pending",
@@ -442,6 +443,7 @@ async function pendingLinesOfActiveWallets(db: Db, walletId: string | null) {
     },
     orderBy: [{ txnDate: "asc" }, { id: "asc" }],
   });
+  return rows.filter((row) => !cardInvoiceId(row.raw));
 }
 
 /**
@@ -658,6 +660,7 @@ async function findRuleSuggestions(db: Db, options: RuleSuggestionOptions) {
         referenceSign !== statementDirection(row.amount))
     )
       return [];
+    if (cardInvoiceId(row.raw)) return [];
     const entry = row.journalEntry;
     const lines =
       entry?.lines.filter(

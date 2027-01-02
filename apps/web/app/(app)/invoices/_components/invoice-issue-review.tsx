@@ -1,6 +1,6 @@
 "use client";
 
-import { invoiceNumberLabel } from "@niho-finance/ledger";
+import { CARD_URL_PREVIEW, CARD_URL_TOKEN, invoiceNumberLabel } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -71,7 +71,7 @@ export function InvoiceIssueReview({
                 to,
                 cc,
                 subject,
-                text,
+                text: text.replaceAll(CARD_URL_PREVIEW, CARD_URL_TOKEN),
                 attachmentIds: attachments.map(({ id }) => id),
               },
             }
@@ -148,10 +148,12 @@ export function InvoiceIssueReview({
             <Textarea
               id={`${id}-text`}
               rows={9}
-              value={text}
+              value={text.replaceAll(CARD_URL_TOKEN, CARD_URL_PREVIEW)}
               maxLength={5000}
               disabled={disabled}
-              onChange={(event) => setText(event.target.value)}
+              onChange={(event) =>
+                setText(event.target.value.replaceAll(CARD_URL_PREVIEW, CARD_URL_TOKEN))
+              }
             />
           </FormField>
           <p className="text-xs text-muted">添付 · 発行した PDF</p>
@@ -161,10 +163,15 @@ export function InvoiceIssueReview({
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => issue(true)} disabled={disabled}>
+            <Button
+              variant="primary"
+              className="min-h-11"
+              onClick={() => issue(true)}
+              disabled={disabled}
+            >
               {pending ? "処理中…" : "発行して送付"}
             </Button>
-            <Button onClick={() => issue(false)} disabled={disabled}>
+            <Button className="min-h-11" onClick={() => issue(false)} disabled={disabled}>
               発行のみ
             </Button>
           </div>

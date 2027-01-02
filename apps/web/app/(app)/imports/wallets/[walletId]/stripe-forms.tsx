@@ -10,7 +10,11 @@ import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { removeStripeAccountLinkAction, saveStripeAccountLinkAction } from "../../actions";
 import { SyncButton } from "../../_components/sync-button";
 
-const SHOWN_FIELDS: ReadonlySet<string> = new Set(["stripeAccountId", "secretName"]);
+const SHOWN_FIELDS: ReadonlySet<string> = new Set([
+  "stripeAccountId",
+  "secretName",
+  "paymentSecretName",
+]);
 
 /**
  * Stripe の接続 (12-imports §1.4, §4.1): the account ID and the name of the environment variable
@@ -20,15 +24,17 @@ export function StripeLinkForm({
   walletId,
   stripeAccountId,
   secretName,
+  paymentSecretName,
 }: {
   walletId: string;
   stripeAccountId: string;
   secretName: string;
+  paymentSecretName?: string | undefined;
 }) {
   const id = useId();
   const router = useRouter();
   const toast = useToast();
-  const [values, setValues] = useState({ stripeAccountId, secretName });
+  const [values, setValues] = useState({ stripeAccountId, secretName, paymentSecretName });
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
   const connected = stripeAccountId !== "";
@@ -97,8 +103,28 @@ export function StripeLinkForm({
           {...describedBy(`${id}-secret`, { help: true, error: fieldError("secretName") })}
         />
       </FormField>
+      {paymentSecretName !== undefined ? (
+        <FormField
+          label="カード決済の鍵の名前（任意）"
+          htmlFor={`${id}-payment-secret`}
+          error={fieldError("paymentSecretName")}
+        >
+          <Input
+            id={`${id}-payment-secret`}
+            value={values.paymentSecretName}
+            onChange={(event) =>
+              setValues({ ...values, paymentSecretName: event.currentTarget.value })
+            }
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={80}
+            {...describedBy(`${id}-payment-secret`, { error: fieldError("paymentSecretName") })}
+          />
+        </FormField>
+      ) : null}
       <div className="flex justify-end">
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button type="submit" className="min-h-11" variant="primary" disabled={pending}>
           {pending ? "保存中…" : "保存"}
         </Button>
       </div>
