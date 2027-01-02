@@ -69,7 +69,10 @@ const list = defineOperation({
   summary: "案件の収支の一覧",
   path: "/deals",
   input: z.strictObject({
-    status: z.enum(["active", "completed", "all"]).default("all"),
+    status: z
+      .enum(["active", "completed", "all"])
+      .default("all")
+      .describe("active は受注済みで未完了の案件"),
     ...pageInput,
   }),
   output: pageOutput(deal),

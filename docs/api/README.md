@@ -259,6 +259,22 @@ call("/payables", {
 }, "bill-35")
 ```
 
+### 案件の受注を登録し、収支と工数を読む
+
+`deals:read` `deals:write` と `hours:read` を使います。金額は会社の消費税の扱いに合わせ、税抜（免税の会社は税込）の円で送ります。返る原価に人件費は含みません。人件費が要るときは、工数の時間に自社の単価を掛けます。
+
+```python
+deal = call("/deals?status=active")["items"][0]
+call("/deals/" + deal["id"] + "/orders", {
+    "orderedOn": "2027-01-12", "title": "追加の作業", "amount": 120000, "taxAmount": 12000,
+}, "order-88")
+result = call("/deals/" + deal["id"])
+print(result["order"], result["sales"], result["cost"], result["workedMinutes"])
+hours = call("/hours?from=2027-01-01&to=2027-01-31")["items"]
+```
+
+ほかのシステムで付けた工数は、`hours:write` で `PUT /hours/days` に 1 人の 1 日分をまとめて送ります。その日の記録は、送った内容に入れ替わります。確定した月は変えられません。
+
 ### 試算表を表計算に取り込む
 
 `reports:read` だけで給与に関わる科目の合計も画面と同じ額で読めます。内訳と摘要は出ません。

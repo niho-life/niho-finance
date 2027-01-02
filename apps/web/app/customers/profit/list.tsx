@@ -129,12 +129,12 @@ export function ProfitList({
         context={context}
         actions={
           <>
-            <a className={buttonClass()} href={customerUrl("/customers/profit/export", filter)}>
-              CSV を書き出す
-            </a>
             {canAttach && (
               <ButtonLink href="/customers/profit/unassigned">案件なしの記録</ButtonLink>
             )}
+            <a className={buttonClass()} href={customerUrl("/customers/profit/export", filter)}>
+              CSV を書き出す
+            </a>
           </>
         }
       />

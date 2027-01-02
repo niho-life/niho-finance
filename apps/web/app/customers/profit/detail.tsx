@@ -450,17 +450,17 @@ export function ProfitDetail({ result, today, quoteId, documents, canAttach }: P
         }
         actions={
           <>
+            <OrderEditor result={result} today={today} quoteId={quoteId} />
+            {documents && (
+              <CreateDocument dealId={deal.id} customer={deal.customer.name} options={documents} />
+            )}
+            {!deal.completed && <PlanEditor result={result} today={today} complete />}
             <a
               className={buttonClass()}
               href={"/customers/deals/" + encodeURIComponent(deal.id) + "/export"}
             >
               CSV を書き出す
             </a>
-            <OrderEditor result={result} today={today} quoteId={quoteId} />
-            {documents && (
-              <CreateDocument dealId={deal.id} customer={deal.customer.name} options={documents} />
-            )}
-            {!deal.completed && <PlanEditor result={result} today={today} complete />}
           </>
         }
       />
