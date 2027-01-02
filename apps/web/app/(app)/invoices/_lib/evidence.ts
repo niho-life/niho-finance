@@ -2,6 +2,7 @@ import {
   CARD_LINK_ERROR,
   ensureInvoiceCardLink,
   saveIssuedPdf,
+  syncInvoicePage,
   getInvoiceDetail,
   getReceiptPdfDataById,
   todayInJapan,
@@ -10,6 +11,7 @@ import {
 import { INVOICE_DOC_TYPE_LABELS, invoiceNumberLabel } from "@niho-finance/ledger";
 import { invoicePdfFileNames, renderInvoicePdf, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { receiptPdfFileNames, renderReceiptPdf } from "@/lib/pdf/receipt";
+import { getDocumentStorage } from "@niho-finance/storage";
 import { prepareDocument } from "@niho-finance/storage/save";
 
 /**
@@ -23,6 +25,7 @@ export async function prepareIssuedInvoice(db: Db, invoiceId: string, options: {
   if (!(await ensureInvoiceCardLink(db, invoiceId, options).catch(() => false)))
     return { pdfDocumentId: null, error: CARD_LINK_ERROR };
   const pdfDocumentId = await saveInvoiceCopy(db, invoiceId, options);
+  await syncInvoicePage(db, invoiceId, readFile).catch(() => undefined);
   return { pdfDocumentId, error: null };
 }
 
@@ -123,9 +126,15 @@ export async function keepReceiptPdfAsDocument(
       },
       { ...options, outgoing: data.receipt.standalone },
     );
-    return await saveIssuedPdf(db, "receipt", input.receiptId, options, register);
-  } catch (error) {
-    console.error("[niho-finance] the issued receipt PDF was not kept as a document", error);
+    const saved = await saveIssuedPdf(db, "receipt", input.receiptId, options, register);
+    if (data.invoice) await syncInvoicePage(db, data.invoice.id, readFile).catch(() => undefined);
+    return saved;
+  } catch {
+    console.error("[niho-finance] the issued receipt PDF was not kept as a document");
     return null;
   }
+}
+
+export function readFile(key: string) {
+  return getDocumentStorage().read(key);
 }

@@ -291,3 +291,17 @@ Gmail で転送先を追加した際は、Cloudflare 管理者が非公開バケ
 - 止めるときは 設定 › 使う機能 で「外部連携」を切にする（すべてのキーが断られる）。サービスも消すときは、`API_SERVICE` を空にしてから `gcloud run services delete` を使う。
 
 手元では `npm run dev:api`（`http://localhost:8080`。ポートは `PORT` で変える）。
+
+## 12. 請求書の受取ページ
+
+[18 §23](../design/18-invoicing.md) の受取ページを使う会社だけが作ります。既定は切です。
+
+1. 非公開の `scripts/deploy.env` に `PAGE_SERVICE` と `PAGE_SA` を指定します。画面・ジョブ・API と別の名前を使います。URL の暗号化に使う `PERSONAL_DATA_KEYSET_VERSION` も指定します。
+2. `scripts/gcp-bootstrap.sh page` を実行します。専用のサービスアカウントに Cloud SQL クライアントと `niho-finance-page-database-url` の読み取りを許可します。移行ジョブの実行アカウントにもこの Secret の読み取りを許可します。
+3. 公開前に Cloud Logging の `_Default` シンクに `niho-finance-page-requests` を設定します。対象は該当リージョンとサービスの `run.googleapis.com/requests` だけです。別のシンクで要求ログを保存する構成では、同じ除外を各シンクにも設定してください。
+4. `scripts/deploy.sh` で配備します。移行ジョブは `NIHO_FINANCE_PAGE_DATABASE_URL` があるときだけ `niho_finance_page` を作り、実行権を 3 関数に限定します。画面とジョブには公開先の `NIHO_FINANCE_PAGE_URL` を渡します。
+5. `scripts/check-network.sh` で専用アカウント、Secret、最大台数、ヘルスチェック、ログの除外を確認します。利用開始には会社のスイッチも入にします。
+
+起動は `node apps/page/server.mjs`。公開のサービスには専用の `DATABASE_URL` だけを渡します。最大 1 台、接続は 5 本、問い合わせは 5 秒までです。アプリのログは状態の番号と処理時間だけです。
+
+停止時は先に会社のスイッチを切り、公開サービスを削除してから `PAGE_SERVICE` を空にします。空の設定での配備は公開サービスの作成・更新を省きます。バックアップから復元したら、必要な請求書の URL を作り直してください。

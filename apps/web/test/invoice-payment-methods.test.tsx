@@ -14,7 +14,37 @@ import { DeliveryFields } from "@/components/documents/delivery-fields";
 import type { InvoicePdfData } from "@/lib/pdf/invoice";
 import { CARD_URL_PREVIEW } from "@niho-finance/ledger";
 
+import { InvoicePageControls } from "../app/(app)/invoices/_components/invoice-page-controls";
+import { InvoicePageForm } from "../app/(app)/invoices/settings/invoice-page-form";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("../app/(app)/invoices/actions", () => ({
+  manageInvoicePageAction: vi.fn(),
+  saveInvoicePageAction: vi.fn(),
+}));
+
 afterEach(() => vi.unstubAllGlobals());
+
+it("limits the receiving page controls to the current state and role", () => {
+  const buttons = (created: boolean, stopped: boolean) => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(
+      <InvoicePageControls id="invoice" page={{ created, stopped }} />,
+    );
+    return [...host.querySelectorAll("button")].map((button) => button.textContent);
+  };
+  expect(buttons(false, false)).toEqual(["受取ページの URL をコピー"]);
+  expect(buttons(true, false)).toEqual([
+    "受取ページの URL をコピー",
+    "受取ページの URL を作り直す",
+    "受取ページを止める",
+  ]);
+  expect(buttons(true, true)).toEqual(["受取ページの URL を作り直す"]);
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(<InvoicePageForm enabled={false} canEdit={false} />);
+  expect(host.querySelector<HTMLButtonElement>('[role="switch"]')?.disabled).toBe(true);
+  expect(host.querySelectorAll("button")).toHaveLength(1);
+});
 
 it("keeps existing choices and uses the old method only for a legacy draft", () => {
   const options = { paymentMethods: ["card" as const], cardPaymentAvailable: true };
