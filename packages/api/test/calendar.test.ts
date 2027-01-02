@@ -12,6 +12,7 @@ const token = "A".repeat(43);
 const feed = { body: "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", etag: '"example"' };
 
 function setup() {
+  vi.mocked(readCalendarFeed).mockClear();
   const records: RequestRecord[] = [];
   let now = new Date("2027-01-01T00:00:00Z");
   const handle = createRequestHandler({
@@ -67,7 +68,10 @@ describe("カレンダー購読", () => {
     for (let i = 0; i < 16; i++) expect((await send("bad")).status).toBe(404);
     expect((await send("bad")).status).toBe(429);
     expect((await send("bad", "GET", {}, "two")).status).toBe(404);
-    expect((await send()).status).toBe(200);
+    const lookups = vi.mocked(readCalendarFeed).mock.calls.length;
+    expect((await send()).status).toBe(429);
+    expect(vi.mocked(readCalendarFeed).mock.calls).toHaveLength(lookups);
+    expect((await send(token, "GET", {}, "two")).status).toBe(200);
     advance(60_000);
     expect((await send("bad")).status).toBe(404);
     expect(JSON.stringify(records)).not.toContain("B".repeat(43));
@@ -79,9 +83,23 @@ describe("カレンダー購読", () => {
     expect((await send(token, "GET", { "If-None-Match": feed.etag })).status).toBe(304);
     const limited = await send(token, "GET", {}, "two");
     expect(limited.status).toBe(429);
+    expect(vi.mocked(readCalendarFeed)).toHaveBeenCalledTimes(60);
     expect(limited.headers.get("retry-after")).toBe("3600");
     advance(3_600_000);
     expect((await send()).status).toBe(200);
+  });
+
+  it("照合中の未知の鍵も送信元の上限に数える", async () => {
+    const { send } = setup();
+    const release: (() => void)[] = [];
+    vi.mocked(readCalendarFeed).mockImplementation(
+      () => new Promise((resolve) => release.push(() => resolve(null))),
+    );
+    const pending = Array.from({ length: 20 }, (_, i) => send(String(i).padStart(43, "B")));
+    expect((await send("C".repeat(43))).status).toBe(429);
+    expect(vi.mocked(readCalendarFeed)).toHaveBeenCalledTimes(20);
+    release.forEach((resolve) => resolve());
+    expect((await Promise.all(pending)).every((response) => response.status === 404)).toBe(true);
   });
 
   it("失敗時もエラーの文や鍵を記録しない", async () => {

@@ -251,6 +251,7 @@ export const attendance: Feature = {
         id: true,
         employeeId: true,
         dates: true,
+        workOn: true,
         unit: true,
         minutes: true,
         employee: { select: { name: true } },
@@ -265,15 +266,17 @@ export const attendance: Feature = {
           : row.unit === "hour"
             ? "休暇 " + leaveAmount(0, row.minutes)
             : "休暇";
-      return row.dates.map((date) => ({
-        uid: "leave-" + row.id + "-" + fromDbDate(date),
-        source: own ? ("leave" as const) : ("team_leave" as const),
-        title,
-        name: own ? null : row.employee.name,
-        startsOn: fromDbDate(date),
-        endsOn: fromDbDate(date),
-        path: own ? "/me/leave/" + row.id : "/leave/" + row.employeeId,
-      }));
+      return row.dates
+        .filter((date) => date.getTime() !== row.workOn?.getTime())
+        .map((date) => ({
+          uid: "leave-" + row.id + "-" + fromDbDate(date),
+          source: own ? ("leave" as const) : ("team_leave" as const),
+          title,
+          name: own ? null : row.employee.name,
+          startsOn: fromDbDate(date),
+          endsOn: fromDbDate(date),
+          path: own ? "/me/leave/" + row.id : "/leave/" + row.employeeId,
+        }));
     });
   },
   actions,

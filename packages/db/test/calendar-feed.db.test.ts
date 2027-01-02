@@ -112,6 +112,26 @@ async function fixture(db: Db) {
   const own = await leave(employee.id, "approved");
   const team = await leave(other.id, "approved");
   const cancelled = await leave(employee.id, "cancelled");
+  const workOn = toDbDate(addDays(today, 1));
+  const rest = toDbDate(addDays(today, 2));
+  const compensatory = await db.leaveRequest.create({
+    data: {
+      id: newId(),
+      employeeId: employee.id,
+      status: "approved",
+      requestedBy: user.id,
+      approvalSkipped: true,
+      kind: "compensatory",
+      unit: "day",
+      dayMinutes: 480,
+      minutes: 0,
+      startsOn: workOn,
+      endsOn: rest,
+      dates: [workOn, rest],
+      workOn,
+      history: [],
+    },
+  });
   const contract = async (assigneeId: string, endedOn?: Date) =>
     db.contract.create({
       data: {
@@ -158,6 +178,8 @@ async function fixture(db: Db) {
     own,
     team,
     cancelled,
+    compensatory,
+    workOn,
     assigned,
     another,
     ended,
@@ -230,6 +252,8 @@ describe.skipIf(!hasTestDatabase)("カレンダー購読", () => {
         own,
         team,
         cancelled,
+        compensatory,
+        workOn,
         assigned,
         another,
         ended,
@@ -249,6 +273,10 @@ describe.skipIf(!hasTestDatabase)("カレンダー購読", () => {
         for (const row of [outside, future, completed, unassigned, cancelled, ended, done])
           expect(all).not.toContain(row.id);
         expect(all).toContain("休暇 2 時間");
+        expect(all).toContain(compensatory.id);
+        expect(all).not.toContain(
+          "leave-" + compensatory.id + "-" + workOn.toISOString().slice(0, 10),
+        );
         expect(all).toContain("休暇 架空の同僚");
         expect(all).not.toContain("架空の本人");
         expect(all).not.toContain("非公開");
