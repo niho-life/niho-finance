@@ -54,6 +54,8 @@ export function normalizeCustomerText(value: string, phone = false) {
   return phone ? text.replace(/\D/gu, "") : text;
 }
 
+export const customerMemoLimit = 2000;
+export const customerRecordLimit = 5000;
 const phone = (label: string) =>
   optionalText(label, 30).refine((text) => !text || isPhoneLike(text), {
     message: label + "は数字と + - ( ) 空白で入力してください",
@@ -76,7 +78,7 @@ export const customerSchema = z.object({
   kind: enumField("区分", ["company", "person"]),
   address: optionalText("住所", 300),
   source: optionalText("きっかけ", 50),
-  memo: optionalText("メモ", 2000),
+  memo: optionalText("メモ", customerMemoLimit),
   assigneeId: optionalIdField("担当"),
 });
 export const customerRecordSchema = z.object({
@@ -89,7 +91,7 @@ export const customerRecordSchema = z.object({
     .refine((date) => date.getTime() <= Date.now() + 60_000, {
       message: "対応の日時は現在以前にしてください",
     }),
-  content: requiredText("内容", 5000),
+  content: requiredText("内容", customerRecordLimit),
   dealId: optionalIdField("案件"),
   contactId: optionalIdField("連絡先"),
 });

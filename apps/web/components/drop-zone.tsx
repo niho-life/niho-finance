@@ -3,7 +3,17 @@
 import { useId, useState, type DragEvent } from "react";
 
 const ACCEPT = ".csv,.txt,text/csv,text/plain";
-export function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
+export function DropZone({
+  onFiles,
+  title = "明細のファイルをここにドロップ",
+  hint = "またはクリックして選ぶ（.csv・.txt、複数可）",
+  multiple = true,
+}: {
+  onFiles: (files: File[]) => void;
+  title?: string;
+  hint?: string;
+  multiple?: boolean;
+}) {
   const id = useId();
   const [dragging, setDragging] = useState(false);
 
@@ -38,7 +48,7 @@ export function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
         <input
           id={id}
           type="file"
-          multiple
+          multiple={multiple}
           accept={ACCEPT}
           className="sr-only"
           onChange={(event) => {
@@ -47,8 +57,8 @@ export function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
             onFiles(chosen);
           }}
         />
-        <span className="text-[15px] font-bold">明細のファイルをここにドロップ</span>
-        <span className="text-[13px] text-muted">またはクリックして選ぶ（.csv・.txt、複数可）</span>
+        <span className="text-[15px] font-bold">{title}</span>
+        <span className="text-[13px] text-muted">{hint}</span>
       </label>
     </div>
   );

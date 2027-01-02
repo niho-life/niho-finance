@@ -181,6 +181,7 @@ packages/db/src/user-schemas.ts
 packages/db/src/users.ts
 packages/db/src/workdays.ts
 packages/db/src/year-end-labels.ts
+packages/importers/src/csv/fields.ts
 packages/importers/src/nta/client.ts
 packages/importers/src/nta/config.ts
 packages/importers/src/nta/errors.ts

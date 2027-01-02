@@ -2,6 +2,12 @@
 import { describe, expect, it } from "vitest";
 import {
   BACKUP_TABLES,
+  importCustomers,
+  previewCustomerImport,
+  undoCustomerImport,
+  previewUndoCustomerImport,
+  customerExport,
+  listCustomerImports,
   changeDealStage,
   countOpenFeatureWork,
   createCustomer,
@@ -534,9 +540,220 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
         more: false,
       });
     }));
-  it("控えに8表を含める", () => {
+  it("取り込み、追記と再取り込み、監査と取り消し", () =>
+    withCustomers(async (tx) => {
+      const existing = await createCustomer(
+        tx,
+        { ...customer, name: "架空既存", memo: "元の値" },
+        owner,
+      );
+      const contact = await createCustomerContact(tx, existing.id, { name: "例" }, owner);
+      const input = {
+        fileName: "架空名簿.csv",
+        table: [
+          ["会社名", "氏名", "電話", "連絡先のメール", "メモ", "住所", "対応日", "内容"],
+          [
+            "架空既存",
+            "例",
+            "03-0000-0000",
+            "a@example.com",
+            "上書き",
+            "架空住所",
+            "2025/1/1",
+            "架空相談",
+          ],
+          ["株式会社架空新規", "例一", "", "", "", "", "", ""],
+          ["㈱架空新規", "例二", "", "", "", "", "", "架空記録"],
+          ["", "", "", "", "", "", "", "欠落"],
+        ],
+      };
+      const before = await previewCustomerImport(tx, input);
+      expect(before.rows.map((r) => r.relation)).toEqual(["一致", "新規", "新規", "取り込めない"]);
+      const result = await importCustomers(tx, { ...input, token: before.token }, owner);
+      expect(result).toMatchObject({ added: 1, appended: 1, skipped: 1 });
+      expect((await listCustomers(tx, { importId: result.id })).total).toBe(2);
+      expect((await listCustomerImports(tx))[0]?.id).toBe(result.id);
+      const after = await getCustomer(tx, existing.id);
+      expect(after).toMatchObject({
+        phone: existing.phone,
+        memo: "元の値",
+        address: "架空住所",
+        contacts: [{ id: contact.id, email: "a@example.com", revision: 2 }],
+      });
+      expect(
+        await tx.customerRecord.findFirst({ where: { customerId: existing.id } }),
+      ).toMatchObject({ occurredAt: new Date("2024-12-31T15:00:00Z") });
+      await expect(importCustomers(tx, { ...input, token: before.token }, owner)).rejects.toThrow(
+        "更新",
+      );
+      const again = await previewCustomerImport(tx, input);
+      expect(again.rows.slice(0, 3).every((r) => r.relation === "変更なし")).toBe(true);
+      await expect(importCustomers(tx, { ...input, token: again.token }, owner)).rejects.toThrow(
+        "ありません",
+      );
+      const logs = await tx.auditLog.findMany({
+        where: { entityId: { in: [result.id, existing.id, contact.id] } },
+      });
+      expect(JSON.stringify(logs)).not.toMatch(/架空名簿|架空既存|架空住所|a@example.com|元の値/);
+      expect((await customerExport(tx, "customers")).csv).toContain("架空新規");
+      expect((await customerExport(tx, "records")).csv).toContain("架空相談");
+      expect(await previewUndoCustomerImport(tx, result.id)).toEqual({ removed: 1, kept: 0 });
+      await undoCustomerImport(tx, result.id, owner);
+      expect(await getCustomer(tx, existing.id)).toMatchObject({
+        address: null,
+        contacts: [{ email: null }],
+      });
+      expect(
+        await tx.customerRecord.count({ where: { importId: result.id, deletedAt: null } }),
+      ).toBe(0);
+      expect((await listDeletedCustomers(tx)).some((r) => r.name.includes("架空新規"))).toBe(false);
+      await expect(undoCustomerImport(tx, result.id, owner)).rejects.toThrow("取り消し済み");
+    }));
+  it("1 人 1 行の表で、会社と違う電話を連絡先に入れ、使わない値を示す", () =>
+    withCustomers(async (tx) => {
+      const existing = await createCustomer(
+        tx,
+        { kind: "company", name: "架空既存", phone: "03-0000-0001", memo: "元のメモ" },
+        owner,
+      );
+      const input = {
+        table: [
+          ["会社名", "氏名", "電話", "メモ", "住所"],
+          ["架空新規", "例一", "03-0000-0010", "一", "架空町 1"],
+          ["架空新規", "例二", "03-0000-0020", "二", "架空町 2"],
+          ["架空既存", "例三", "0300000001", "三", ""],
+          ["架空既存", "例四", "03-0000-0040", "", ""],
+        ],
+      };
+      const { rows, token } = await previewCustomerImport(tx, input);
+      expect(rows.map((r) => r.unused)).toEqual([[], ["住所"], ["メモ"], []]);
+      const { id } = await importCustomers(tx, { ...input, token }, owner);
+      const added = await tx.customer.findFirstOrThrow({
+        where: { importId: id },
+        include: { contacts: { orderBy: { name: "asc" } } },
+      });
+      expect(added).toMatchObject({
+        phone: "03-0000-0010",
+        memo: "一\n二",
+        address: "架空町 1",
+        contacts: [{ phone: null }, { phone: "03-0000-0020" }],
+      });
+      expect(await getCustomer(tx, existing.id)).toMatchObject({
+        phone: "03-0000-0001",
+        memo: "元のメモ",
+        contacts: [
+          { name: "例三", phone: null },
+          { name: "例四", phone: "03-0000-0040" },
+        ],
+      });
+      const again = await previewCustomerImport(tx, input);
+      expect(again.rows.map((r) => r.relation)).toEqual(Array(4).fill("変更なし"));
+      expect(again.rows[1]?.unused).toEqual(["住所"]);
+    }));
+  it("要確認の選択と権限を検査し、後から変更した欄を残す", () =>
+    withCustomers(async (tx) => {
+      const current = await createCustomer(tx, { kind: "person", name: "架空個人" }, owner);
+      const input = {
+        table: [
+          ["氏名", "メール"],
+          ["架空個人", "a@example.com"],
+        ],
+      };
+      const { token, rows } = await previewCustomerImport(tx, input);
+      expect(rows[0]).toMatchObject({ relation: "要確認", clues: ["名前"] });
+      await createCustomer(
+        tx,
+        { kind: "person", name: "架空 本人", email: "same@example.com" },
+        owner,
+      );
+      const same = await previewCustomerImport(tx, {
+        table: [
+          ["氏名", "メール"],
+          ["架空本人", "Same@example.com"],
+          ["架空別人", "same@example.com"],
+        ],
+      });
+      expect(same.rows).toMatchObject([
+        { relation: "変更なし", clues: ["名前", "メール"] },
+        { relation: "要確認", clues: ["メール"] },
+      ]);
+      const other = { actor: "other604@example.com" };
+      await createUser(tx, { email: other.actor, role: "accountant", customerAccess: true }, owner);
+      await expect(
+        importCustomers(tx, { ...input, token, choices: { 3: "append" } }, owner),
+      ).rejects.toThrow("選び直し");
+      await expect(
+        importCustomers(tx, { ...input, token, choices: { 2: "skip" } }, owner),
+      ).rejects.toThrow("ありません");
+      const result = await importCustomers(
+        tx,
+        { ...input, token, choices: { 2: "append" } },
+        owner,
+      );
+      await expect(undoCustomerImport(tx, result.id, other)).rejects.toThrow("本人");
+      const updated = await getCustomer(tx, current.id);
+      await updateCustomer(
+        tx,
+        { ...updated, ...revision(updated!), email: "b@example.com" },
+        owner,
+      );
+      await undoCustomerImport(tx, result.id, owner);
+      expect((await getCustomer(tx, current.id))?.email).toBe("b@example.com");
+      await updateUser(
+        tx,
+        {
+          id: (await tx.user.findUniqueOrThrow({ where: { email: other.actor } })).id,
+          customerAccess: false,
+        },
+        owner,
+      );
+      await expect(importCustomers(tx, { ...input, token }, other)).rejects.toThrow("権限");
+    }));
+  it("記録・変更・案件が付いた顧客を残す", () =>
+    withCustomers(async (tx) => {
+      const input = {
+        table: [
+          ["会社名", "担当者"],
+          ["架空一", "例一"],
+          ["架空二", "例二"],
+          ["架空三", "例三"],
+          ["架空四", "例四"],
+        ],
+      };
+      const { token } = await previewCustomerImport(tx, input);
+      const result = await importCustomers(tx, { ...input, token }, owner);
+      const [a, b, c] = await tx.customer.findMany({
+        where: { importId: result.id },
+        orderBy: { id: "asc" },
+      });
+      await saveCustomerRecord(tx, { customerId: a!.id, content: "追記" }, owner);
+      await updateCustomer(tx, { ...b, ...revision(b!), memo: "変更" }, owner);
+      await createDeal(tx, c!.id, { title: "架空案件" }, owner);
+      expect((await customerExport(tx, "deals")).csv).toContain("架空案件");
+      expect(await previewUndoCustomerImport(tx, result.id)).toEqual({ removed: 1, kept: 3 });
+      await undoCustomerImport(tx, result.id, owner);
+      expect(
+        await tx.customerContact.count({ where: { importId: result.id, deletedAt: null } }),
+      ).toBe(3);
+    }));
+  it("同じ内容が続く長いメモの分割と再取り込み", () =>
+    withCustomers(async (tx) => {
+      const input = {
+        table: [
+          ["会社名", "メモ"],
+          ["架空長文", "例".repeat(12000)],
+        ],
+      };
+      const { token } = await previewCustomerImport(tx, input);
+      const result = await importCustomers(tx, { ...input, token }, owner);
+      expect(await tx.customerRecord.count({ where: { importId: result.id } })).toBe(2);
+      expect((await previewCustomerImport(tx, input)).rows[0]?.relation).toBe("変更なし");
+    }));
+  it("控えに10表を含める", () => {
     expect(BACKUP_TABLES.map(({ table }) => table)).toEqual(
       expect.arrayContaining([
+        "customer_import",
+        "customer_import_fill",
         "customer",
         "customer_contact",
         "customer_record",
