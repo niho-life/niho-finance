@@ -14,8 +14,9 @@ import { undoManualInvoiceSendingAction } from "../actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Checkbox, FormField, Input, Textarea } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
-import { formLevelErrors, type ActionError, type ActionResult } from "@/lib/action-types";
+import { formLevelErrors, type ActionError } from "@/lib/action-types";
 import { entryNo } from "@/lib/format";
+import type { InvoiceActionResult } from "../write";
 import type { SentInvoiceMail } from "../_lib/mail";
 import { CopySupplierNoticeButton } from "../../expenses/_components/supplier-notice-picker";
 import { editInvoiceHref, newInvoiceHref } from "./list-query";
@@ -78,6 +79,8 @@ export interface InvoiceOperationsModel {
 
 /** A dialog's state: open, its pending call and the last error. */
 function useDialog() {
+  const router = useRouter();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<ActionError | null>(null);
   const [pending, startTransition] = useTransition();
@@ -91,16 +94,23 @@ function useDialog() {
       setOpen(false);
       setError(null);
     },
-    run<T>(call: () => Promise<ActionResult<T>>, onDone: (data: T) => void) {
+    run<T>(call: () => Promise<InvoiceActionResult<T>>, onDone: (data: T, notice: string) => void) {
       startTransition(async () => {
         const result = await call();
         if (!result.ok) {
+          if (result.refresh) {
+            setOpen(false);
+            setError(null);
+            toast(result.error);
+            router.refresh();
+            return;
+          }
           setError(result);
           return;
         }
         setError(null);
         setOpen(false);
-        onDone(result.data);
+        onDone(result.data, result.notice ? `。${result.notice}` : "");
       });
     },
   };
@@ -301,11 +311,12 @@ function MailButton({
                 pdfDocumentId: model.pdfDocumentId,
                 attachmentIds: mail.attachments.map(({ id }) => id),
               }),
-            (sent: SentInvoiceMail) => {
+            (sent: SentInvoiceMail, notice) => {
               toast(
-                sent.recorded
+                (sent.recorded
                   ? `${model.name} を ${sent.to.join(", ")} にメールで送付しました`
-                  : "開発用の設定（NIHO_FINANCE_MAIL=log）のため、メールは送らずにログに出しました。送付の記録はしていません",
+                  : "開発用の設定（NIHO_FINANCE_MAIL=log）のため、メールは送らずにログに出しました。送付の記録はしていません") +
+                  notice,
               );
               router.refresh();
             },
@@ -405,8 +416,8 @@ function VoidButton({ model }: { model: InvoiceOperationsModel }) {
     }
     dialog.run(
       () => voidInvoiceAction(model.id, { reason }),
-      () => {
-        toast(`${model.name} を無効にしました`);
+      (_, notice) => {
+        toast(`${model.name} を無効にしました${notice}`);
         if (copy) router.push(`/invoices/new?copy=${model.id}`);
         else router.refresh();
       },

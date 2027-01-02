@@ -3,6 +3,7 @@ import { deliveryActions } from "./delivery-actions";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import { billingDocuments } from "../sales";
+import { CARD_LINK_ERROR } from "../invoice-card-links";
 import {
   listActionInvoices,
   defaultInvoiceTaxCategory,
@@ -56,7 +57,8 @@ export const invoicing: Feature = {
       const unsent = invoice.status === "issued" && !invoice.sentAt;
       const overdue =
         invoice.docType === "invoice" && invoice.overdue && (invoice.balance ?? 0n) > 0n;
-      if (!draft && !unsent && !overdue) continue;
+      const missingCardLink = !draft && invoice.missingCardLink;
+      if (!draft && !unsent && !overdue && !missingCardLink) continue;
       const href = `/sales/invoices/${invoice.id}`;
       const convertToInvoice = invoice.docType === "quote" && unsent;
       items.push({
@@ -81,15 +83,23 @@ export const invoicing: Feature = {
         partner: invoice.partnerName,
         detail: draft ? null : invoice.number,
         amount: overdue ? invoice.balance : invoice.total,
-        status: overdue
-          ? unsent
-            ? "期限超過・送付待ち"
-            : "入金期限超過"
+        status: missingCardLink
+          ? CARD_LINK_ERROR
+          : overdue
+            ? unsent
+              ? "期限超過・送付待ち"
+              : "入金期限超過"
+            : draft
+              ? "下書き"
+              : "送付待ち",
+        label: missingCardLink
+          ? "請求書を開く"
           : draft
-            ? "下書き"
-            : "送付待ち",
-        label: draft ? "発行内容を確認" : overdue ? "請求書を開く" : "送付を確認",
-        href: draft ? `${href}/edit` : `${href}#invoice-sending`,
+            ? "発行内容を確認"
+            : overdue
+              ? "請求書を開く"
+              : "送付を確認",
+        href: missingCardLink ? href : draft ? `${href}/edit` : `${href}#invoice-sending`,
       });
     }
     const invoiceRows = items.splice(0);
@@ -133,6 +143,7 @@ export const invoicing: Feature = {
       // One invoice is one item: its own draft or unsent item carries the reason.
       const own = invoiceRows.find((item) => item.key === `invoice:${run.invoiceId}`);
       if (own) {
+        if (own.status === CARD_LINK_ERROR) continue;
         Object.assign(own, problem);
         continue;
       }

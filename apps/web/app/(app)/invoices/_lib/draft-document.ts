@@ -22,6 +22,7 @@ export interface DraftDocumentInput {
   issueDate: CalendarDate;
   dueDate: CalendarDate | null;
   pricesIncludeTax: boolean;
+  paymentMethods?: string[];
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
   deliveryDate?: CalendarDate | null;
   deliveryDeadline?: CalendarDate | null;
@@ -83,6 +84,7 @@ export function draftDocument(
     deliveryDate: input.deliveryDate || (input.docType === "delivery" ? input.issueDate : null),
     deliveryDeadline: input.deliveryDeadline || null,
     deliveryPlace: input.deliveryPlace || null,
+    paymentMethods: input.paymentMethods,
     paymentMethod: input.paymentMethod || null,
     supplierDetails:
       input.docType === "purchase_order"

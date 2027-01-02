@@ -1,4 +1,5 @@
 import {
+  CARD_LINK_ERROR,
   finishInvoiceMail,
   getInvoiceDetail,
   matchDocumentMailAttachments,
@@ -8,11 +9,14 @@ import {
   todayInJapan,
   type Db,
   type InvoiceMailFailure,
+  type InvoiceDetail,
   type InvoiceMailInput,
 } from "@niho-finance/db";
+import { CARD_URL_TOKEN } from "@niho-finance/ledger";
 import { invoicePdfFileNames } from "@/lib/pdf/invoice";
 import { sendMail, type MailTransport } from "@/lib/mail";
 import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
+import { prepareIssuedInvoice } from "./evidence";
 import { invoicePdfBytes } from "./issued-pdf";
 
 export interface SentInvoiceMail {
@@ -40,8 +44,24 @@ export async function deliverReviewedInvoiceMail(
   reviewed: InvoiceMailReview,
   data: ReturnType<typeof invoiceMailSchema.parse>,
   options: { actor: string },
+  detail?: InvoiceDetail | null,
 ): Promise<InvoiceMailOutcome> {
-  const detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
+  if (detail === undefined) detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
+  if (
+    detail?.paymentMethods?.includes("card") &&
+    !detail.pdfDocumentId &&
+    !reviewed.pdfDocumentId
+  ) {
+    const preparation = await prepareIssuedInvoice(db, id, options);
+    if (preparation.error) return { status: "retryable", message: preparation.error };
+    detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
+    reviewed = { ...reviewed, pdfDocumentId: detail?.pdfDocumentId ?? null };
+  }
+  if (detail?.paymentMethods?.includes("card") && !detail.cardPaymentUrl)
+    return { status: "retryable", message: CARD_LINK_ERROR };
+  const text = data.text.replaceAll(CARD_URL_TOKEN, detail?.cardPaymentUrl ?? CARD_URL_TOKEN);
+  if (text.includes(CARD_URL_TOKEN) || data.subject.includes(CARD_URL_TOKEN))
+    return { status: "retryable", message: "カード決済の URL を確認してください" };
   if (
     !detail ||
     (detail.pdfDocumentId !== reviewed.pdfDocumentId &&
@@ -97,7 +117,7 @@ export async function deliverReviewedInvoiceMail(
       to: data.to,
       cc: data.cc,
       subject: data.subject,
-      text: data.text,
+      text,
       prefixSubject: false,
       trackDelivery: true,
       attachments,
@@ -151,9 +171,10 @@ export async function sendInvoiceMail(
   input: InvoiceMailInput,
   reviewed: InvoiceMailReview,
   options: { actor: string },
+  detail: InvoiceDetail | null,
 ): Promise<SentInvoiceMail> {
   const data = invoiceMailSchema.parse(input);
-  const result = await deliverReviewedInvoiceMail(db, id, reviewed, data, options);
+  const result = await deliverReviewedInvoiceMail(db, id, reviewed, data, options, detail);
   switch (result.status) {
     case "sent":
       return { transport: "smtp", to: data.to, recorded: true };

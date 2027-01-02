@@ -9,7 +9,7 @@ import { db } from "@/lib/data";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { CancelImport } from "../_components/cancel-import";
 import { FailuresTable, WarningsList } from "../_components/results";
-import { importSourceLabel } from "../_lib/format";
+import { importErrorMessage, importSourceLabel } from "../_lib/format";
 
 export const metadata: Metadata = { title: "取込の結果" };
 
@@ -44,7 +44,7 @@ export default async function ImportBatchPage({ params }: PageProps<"/imports/[b
       />
       {batch.error ? (
         <p className="mb-4 rounded-lg bg-danger-soft px-3.5 py-2.5 text-[14px] text-danger">
-          同期できませんでした。{batch.error}
+          同期できませんでした。{importErrorMessage(batch.error)}
         </p>
       ) : null}
       <dl className="mb-6 max-w-2xl">

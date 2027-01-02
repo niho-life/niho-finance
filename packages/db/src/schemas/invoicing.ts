@@ -129,6 +129,12 @@ export const invoicePaymentMethodSchema = z
 const invoiceIssuerContactNameField = optionalText("自社担当", RECIPIENT_CONTACT_NAME_MAX);
 const invoiceInternalMemoField = optionalText("社内メモ", INVOICE_TEXT_MAX.note);
 
+/** A new invoice or template must have at least one payment method (18 §22). */
+export const invoicePaymentMethodsSchema = z
+  .array(z.enum(["bank_transfer", "card", "direct_debit"]))
+  .min(1, { error: "お支払い方法を 1 つ以上選んでください" })
+  .transform((methods) => [...new Set(methods)]);
+
 /** The body of a draft, shared by the new and the edit forms (18 §8). */
 const invoiceDraftFields = {
   advance: z.boolean().optional(),
@@ -143,6 +149,7 @@ const invoiceDraftFields = {
     )
     .max(100)
     .optional(),
+  paymentMethods: invoicePaymentMethodsSchema.optional(),
   partnerId: idField("取引先"),
   recipientContactName: recipientContactNameField,
   recipientHonorific: invoiceRecipientHonorificSchema,
@@ -347,6 +354,7 @@ export type ParsedRecurringInvoiceLine = z.output<typeof recurringInvoiceLineSch
  */
 export const recurringInvoiceSchema = z
   .object({
+    paymentMethods: invoicePaymentMethodsSchema.optional(),
     automation: z.enum(["none", "draft", "issue", "send"]).default("none"),
     name: requiredText("名前", 60),
     partnerId: idField("取引先"),

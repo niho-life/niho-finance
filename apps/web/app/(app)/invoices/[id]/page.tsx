@@ -5,6 +5,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   canResolveInvoiceMailAttempt,
+  CARD_LINK_ERROR,
   getInvoiceDetail,
   tradeOrigin,
   getInvoiceReceipts,
@@ -41,6 +42,8 @@ import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/for
 import { MailAttachments } from "../_components/mail-attachments";
 import { shouldRemind } from "../_lib/mail-draft";
 import { ScheduleControls } from "../../sales/send/schedule-controls";
+import { PaymentReview } from "../_components/payment-review";
+import { CardPaymentRecovery, CardPaymentStatus } from "../_components/card-payment-controls";
 import { InvoiceDocument } from "../_components/invoice-document";
 import { InvoiceIssueReview } from "../_components/invoice-issue-review";
 import { InvoiceHistory } from "../_components/invoice-history";
@@ -54,6 +57,7 @@ import {
 } from "../_components/invoice-operations";
 import {
   detailHref,
+  editInvoiceHref,
   documentName,
   listContext,
   listHref,
@@ -142,7 +146,8 @@ function Bands({
     );
   }
   if (detail.status === "draft") {
-    if (actions.blocked.issue) {
+    const paymentProblem = detail.cardPaymentProblem || detail.cardAmountProblem;
+    if (actions.blocked.issue && !(detail.draftReviewToken && paymentProblem)) {
       bands.push(
         <Band key="issue" tone="warn">
           発行できません。{actions.blocked.issue}
@@ -166,6 +171,7 @@ function Bands({
   // 発行した PDF の写し (18 §11): kept as a 証憑, or offered again when saving it failed.
   if (
     !detail.pdfDocumentId &&
+    !(detail.paymentMethods?.includes("card") && !detail.cardPaymentUrl) &&
     (detail.status === "issued" || detail.status === "sent" || detail.status === "paid")
   ) {
     bands.push(
@@ -320,6 +326,9 @@ export default async function InvoiceDetailPage({
   const { actions } = detail;
   const name = documentName(detail);
   const issued = detail.issuedAt !== null;
+  const missingCardLink =
+    issued && detail.paymentMethods?.includes("card") && !detail.cardPaymentUrl;
+  const recoverCard = missingCardLink && detail.status !== "void";
   const reviewToken = !detail.revisionSource ? detail.draftReviewToken : null;
   const pdfHref = `/invoices/${detail.id}/pdf`;
 
@@ -438,13 +447,13 @@ export default async function InvoiceDetailPage({
     canIssue: actions.canIssue && !approval,
     isDraft: detail.status === "draft",
     canDiscard: actions.canDiscard && approval?.status !== "pending",
-    canSend: actions.canSend && !scheduled,
+    canSend: actions.canSend && !scheduled && !missingCardLink,
     canVoid: actions.canVoid && !unresolved && !scheduled,
     canCopy: detail.status !== "draft",
     canMakeRecurring: actions.canMakeRecurring,
     listQuery,
     mail:
-      detail.status === "draft" || detail.status === "void" || scheduled
+      detail.status === "draft" || detail.status === "void" || scheduled || missingCardLink
         ? null
         : {
             ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail, preset)),
@@ -498,7 +507,9 @@ export default async function InvoiceDetailPage({
       {INVOICE_DOC_TYPE_LABELS[type]}にする
     </ButtonLink>
   );
-  const primary = planOrder ? (
+  const primary = recoverCard ? (
+    <CardPaymentRecovery id={id} />
+  ) : planOrder ? (
     <ButtonLink
       href={`/expenses/orders/${id}/payable?list=${encodeURIComponent(listQuery)}`}
       variant="primary"
@@ -525,6 +536,7 @@ export default async function InvoiceDetailPage({
   ) : null;
 
   const canSchedule =
+    !missingCardLink &&
     (detail.status === "issued" || (detail.status === "paid" && Boolean(schedule))) &&
     !detail.sentAt &&
     (!unresolved || Boolean(schedule));
@@ -569,6 +581,17 @@ export default async function InvoiceDetailPage({
             )}
             {primary}
             <MoreMenu>
+              {recoverCard &&
+              detail.cardPaymentFailure &&
+              detail.status === "issued" &&
+              !detail.sentAt &&
+              !detail.pdfDocumentId ? (
+                <CardPaymentRecovery
+                  id={id}
+                  skip
+                  bankFallback={detail.paymentMethods?.length === 1}
+                />
+              ) : null}
               {paymentModel && !payPrimary ? (
                 <RecordPaymentButton model={paymentModel} primary={false} />
               ) : null}
@@ -597,24 +620,40 @@ export default async function InvoiceDetailPage({
                     <p>先に入金を取り消してください</p>
                   </div>
                 )}
-              <a
-                href={pdfHref}
-                target="_blank"
-                rel="noopener"
-                className={buttonClass({ size: "sm", variant: "ghost" })}
-              >
-                PDF を開く
-              </a>
-              <a
-                href={`${pdfHref}?download=1`}
-                className={buttonClass({ size: "sm", variant: "ghost" })}
-              >
-                PDF を保存
-              </a>
+              {!missingCardLink ? (
+                <>
+                  <a
+                    href={pdfHref}
+                    target="_blank"
+                    rel="noopener"
+                    className={buttonClass({ size: "sm", variant: "ghost" })}
+                  >
+                    PDF を開く
+                  </a>
+                  <a
+                    href={`${pdfHref}?download=1`}
+                    className={buttonClass({ size: "sm", variant: "ghost" })}
+                  >
+                    PDF を保存
+                  </a>
+                </>
+              ) : null}
             </MoreMenu>
           </>
         }
       />
+      {recoverCard ? (
+        <p role="alert" className="mb-3 text-sm font-bold text-danger">
+          {CARD_LINK_ERROR}
+        </p>
+      ) : null}
+      {detail.cardPaymentUrl ? (
+        <CardPaymentStatus
+          url={detail.cardPaymentUrl}
+          active={!!detail.cardPaymentActive}
+          paid={!!detail.cardPaymentPaid}
+        />
+      ) : null}
       <dl id="invoice-sending" className="mb-4 grid grid-cols-2 gap-3 text-sm md:flex md:gap-8">
         <div>
           <dt className="font-bold text-muted">合計</dt>
@@ -678,11 +717,13 @@ export default async function InvoiceDetailPage({
       {canSchedule && schedule ? (
         <ScheduleControls id={id} schedule={schedule} href={scheduleHref} />
       ) : null}
-      <MailAttachments
-        target={{ invoiceId: id }}
-        files={attachmentFiles}
-        editable={detail.status !== "void" && !unresolved && approval?.status !== "pending"}
-      />
+      {!missingCardLink ? (
+        <MailAttachments
+          target={{ invoiceId: id }}
+          files={attachmentFiles}
+          editable={detail.status !== "void" && !unresolved && approval?.status !== "pending"}
+        />
+      ) : null}
       <div id="invoice-document" className="scroll-mt-20">
         {revenueDate || rounding ? (
           <p className="mb-2 flex flex-wrap gap-x-4 text-sm text-muted">
@@ -718,6 +759,9 @@ export default async function InvoiceDetailPage({
                   )} 円`
                 : ""}
             </p>
+            {detail.docType === "invoice" ? (
+              <PaymentReview detail={detail} editHref={editInvoiceHref(id, listQuery)} />
+            ) : null}
             <iframe
               title="発行前のPDF"
               src={`${pdfHref}?review=${reviewToken}`}

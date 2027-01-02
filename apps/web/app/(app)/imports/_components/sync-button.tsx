@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
+import { importErrorMessage } from "../_lib/format";
 import { syncNihoAppAction, syncStripeAction } from "../actions";
 import { countsText } from "../_lib/format";
 
@@ -35,7 +36,9 @@ export function SyncButton({
       if (!result.ok) {
         toast(result.error, { tone: "error" });
       } else if (result.data.error) {
-        toast(`${walletName} を同期できませんでした。${result.data.error}`, { tone: "error" });
+        toast(`${walletName} を同期できませんでした。${importErrorMessage(result.data.error)}`, {
+          tone: "error",
+        });
       } else {
         toast(
           `${walletName} を同期しました。${countsText(result.data)}${result.data.carriedMessage ?? ""}`,

@@ -190,6 +190,7 @@ export function SalesRows({
             ("mailAttemptStatus" in row &&
               row.status === "issued" &&
               !row.sentAt &&
+              !row.missingCardLink &&
               !row.mailScheduled &&
               row.mailAttemptStatus !== "processing" &&
               row.mailAttemptStatus !== "uncertain"));

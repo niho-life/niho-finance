@@ -10,6 +10,10 @@ import {
   createQuoteRevisionDraft,
   discardInvoiceDraft,
   getPrismaClient,
+  getInvoiceDetail,
+  todayInJapan,
+  invoicePaymentSchema,
+  invoiceVoidSchema,
   undoManualInvoiceSending,
   issueInvoice,
   issueReceipt,
@@ -32,6 +36,8 @@ import {
   removeDocumentMailAttachment,
   documentPresetTypes,
   updateInvoiceSettings,
+  updateInvoicePaymentMethods,
+  skipInvoiceCardLink,
   updateBillingSettings,
   voidInvoice,
   voidReceipt,
@@ -54,7 +60,11 @@ import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
-import { keepInvoicePdfAsDocument, keepReceiptPdfAsDocument } from "./_lib/evidence";
+import {
+  prepareIssuedInvoice,
+  keepInvoicePdfAsDocument,
+  keepReceiptPdfAsDocument,
+} from "./_lib/evidence";
 import {
   deliverReviewedInvoiceMail,
   sendInvoiceMail,
@@ -69,7 +79,8 @@ import {
  * bigint stays on the server.
  */
 
-import { write, prisma, by } from "./write";
+import { write, prisma, by, checkedInvoiceAction, type InvoiceActionResult } from "./write";
+import { shouldRemind } from "./_lib/mail-draft";
 
 /** Values from the client: a plain object (the repository checks every field). */
 const valuesSchema = z.record(z.string(), z.unknown());
@@ -235,26 +246,28 @@ export async function issueInvoiceAction(
         ...options,
         ...(review ? { reviewToken: review.token } : {}),
       });
-      const pdfDocumentId = await keepInvoicePdfAsDocument(db, record.id, options);
+      const { pdfDocumentId, error } = await prepareIssuedInvoice(db, record.id, options);
       let mailOutcome: InvoiceMailOutcome | null = null;
       if (review?.mail && mail) {
         try {
-          mailOutcome = await deliverReviewedInvoiceMail(
-            db,
-            record.id,
-            {
-              key: review.mail.key,
-              pdfDocumentId,
-              attachmentIds: review.mail.attachmentIds,
-              review: { mode: "unsent" },
-            },
-            {
-              ...mail,
-              subject: mail.subject.replaceAll("{{書類番号}}", record.number),
-              text: mail.text.replaceAll("{{書類番号}}", record.number),
-            },
-            options,
-          );
+          mailOutcome = error
+            ? { status: "retryable", message: error }
+            : await deliverReviewedInvoiceMail(
+                db,
+                record.id,
+                {
+                  key: review.mail.key,
+                  pdfDocumentId,
+                  attachmentIds: review.mail.attachmentIds,
+                  review: { mode: "unsent" },
+                },
+                {
+                  ...mail,
+                  subject: mail.subject.replaceAll("{{書類番号}}", record.number),
+                  text: mail.text.replaceAll("{{書類番号}}", record.number),
+                },
+                options,
+              );
         } catch {
           // Issue was already committed. Let the detail show the recorded delivery state.
           mailOutcome = { status: "unavailable" };
@@ -383,10 +396,10 @@ export async function markInvoiceSentAction(
 export async function sendInvoiceMailAction(
   id: string,
   values: unknown,
-): Promise<ActionResult<SentInvoiceMail>> {
+): Promise<InvoiceActionResult<SentInvoiceMail>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return attempt(async () => {
+  return checkedInvoiceAction(async (check) => {
     const invoiceId = parseId(id);
     const input = z
       .object({
@@ -400,6 +413,9 @@ export async function sendInvoiceMailAction(
         text: z.string().max(5000),
       })
       .parse(values);
+    const options = await by();
+    const detail = await getInvoiceDetail(prisma(), invoiceId, { today: todayInJapan() });
+    if (detail && shouldRemind(detail)) await check(invoiceId, options);
     try {
       return await sendInvoiceMail(
         prisma(),
@@ -411,7 +427,8 @@ export async function sendInvoiceMailAction(
           attachmentIds: input.attachmentIds,
           review: { mode: "detail", sentAt: input.sentAt },
         },
-        await by(),
+        options,
+        detail,
       );
     } finally {
       revalidatePath("/sales");
@@ -446,38 +463,38 @@ export async function resolveInvoiceMailAction(
 export async function voidInvoiceAction(
   id: string,
   values: unknown,
-): Promise<ActionResult<SavedInvoice>> {
+): Promise<InvoiceActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      voidInvoice(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as InvoiceVoidInput,
-        await by(),
-      ),
-    saved,
-  );
+  return checkedInvoiceAction(async (check) => {
+    const invoiceId = parseId(id);
+    const input = valuesSchema.parse(values) as InvoiceVoidInput;
+    invoiceVoidSchema.parse(input);
+    const options = await by();
+    await check(invoiceId, options);
+    const record = await voidInvoice(prisma(), invoiceId, input, options);
+    revalidatePath("/", "layout");
+    return saved(record);
+  });
 }
 
 /** 入金の登録 (by hand or from a statement line). */
 export async function recordInvoicePaymentAction(
   id: string,
   values: unknown,
-): Promise<ActionResult<SavedInvoice>> {
+): Promise<InvoiceActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      recordInvoicePayment(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as InvoicePaymentInput,
-        await by(),
-      ),
-    saved,
-  );
+  return checkedInvoiceAction(async (check) => {
+    const invoiceId = parseId(id);
+    const input = valuesSchema.parse(values) as InvoicePaymentInput;
+    const parsed = invoicePaymentSchema.parse(input);
+    const options = await by();
+    await check(invoiceId, { ...options, walletTransactionId: parsed.walletTransactionId });
+    const record = await recordInvoicePayment(prisma(), invoiceId, input, options);
+    revalidatePath("/", "layout");
+    return saved(record);
+  });
 }
 
 /** 入金の取消: the payment's entry is reversed and the balance comes back. */
@@ -550,6 +567,32 @@ export async function saveBillingSettingsAction(formData: FormData): Promise<Act
   if (denied) return denied;
   return write(
     async () => updateBillingSettings(prisma(), formInput(formData), await by()),
+    () => null,
+  );
+}
+
+export async function savePaymentMethodsAction(methods: string[]): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => updateInvoicePaymentMethods(prisma(), methods, await by()),
+    () => null,
+  );
+}
+
+export async function recoverCardPaymentAction(id: string, skip: boolean): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return write(
+    async () => {
+      const invoiceId = parseId(id);
+      const options = await by();
+      const db = prisma();
+      if (skip) await skipInvoiceCardLink(db, invoiceId, options);
+      const result = await prepareIssuedInvoice(db, invoiceId, options);
+      if (result.error) throw new SettingsError(result.error);
+      if (!result.pdfDocumentId) throw new SettingsError(PDF_NOT_SAVED);
+    },
     () => null,
   );
 }
