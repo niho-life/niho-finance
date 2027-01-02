@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   upload: vi.fn(),
   openFolderAction: vi.fn(),
+  loadCustomerLibraryAction: vi.fn(),
   loadChoicesAction: vi.fn(),
   linkAction: vi.fn(),
   unlinkAction: vi.fn(),
@@ -66,6 +67,7 @@ function render(list: readonly CustomerLibraryRow[], folderId: string | null = n
         canAdd
         rows={list}
         total={list.length}
+        nextOffset={null}
       />,
     ),
   );
@@ -87,6 +89,28 @@ it("5 件まで並べ、残りは「すべて見る」で開く", () => {
   expect(host.querySelector("h2 a")?.getAttribute("href")).toBe("/library/folder");
   act(() => button("すべて見る（7 件）").click());
   expect(names()).toBe(7);
+});
+
+it("100 件を超えるときは続きも取得する", async () => {
+  mocks.loadCustomerLibraryAction.mockResolvedValue({
+    ok: true,
+    data: { rows: [rows[6]], nextOffset: null },
+  });
+  await settle(() =>
+    root.render(
+      <CustomerLibrarySection
+        target={target}
+        folderId={null}
+        canAdd
+        rows={rows.slice(0, 6)}
+        total={101}
+        nextOffset={100}
+      />,
+    ),
+  );
+  await settle(() => button("すべて見る（101 件）").click());
+  expect(mocks.loadCustomerLibraryAction).toHaveBeenCalledWith({ target, offset: 100 });
+  expect(host.textContent).toContain("架空資料6.pdf");
 });
 
 it("ファイルを置くときにだけフォルダを作り、その中へ送る", async () => {

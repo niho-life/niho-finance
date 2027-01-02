@@ -102,7 +102,13 @@ export function unlinkLibraryItem(db: Db, actor: LibraryActor, { linkId }: { lin
   });
 }
 
-export function customerLibrary(db: Db, user: LibraryIdentity, target: Target, limit = 100) {
+export function customerLibrary(
+  db: Db,
+  user: LibraryIdentity,
+  target: Target,
+  limit = 100,
+  offset = 0,
+) {
   return read(db, user, async (ctx) => {
     if (!ctx.actor.customers) return null;
     const current = await currentTarget(ctx.tx, target);
@@ -149,7 +155,7 @@ export function customerLibrary(db: Db, user: LibraryIdentity, target: Target, l
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
     });
     const allowed = items.filter((item) => !fixedFolder(item) && ctx.level(item) !== "none");
-    const selected = allowed.slice(0, limit);
+    const selected = allowed.slice(offset, offset + limit);
     const files = await versions(ctx.tx, selected);
     const rows: CustomerRow[] = selected.map((item) => {
       const link = item.links[0];
@@ -166,6 +172,7 @@ export function customerLibrary(db: Db, user: LibraryIdentity, target: Target, l
       canAdd: folderId ? ctx.canAdd(folderId) : true,
       rows,
       total: allowed.length,
+      nextOffset: offset + rows.length < allowed.length ? offset + rows.length : null,
     };
   });
 }
