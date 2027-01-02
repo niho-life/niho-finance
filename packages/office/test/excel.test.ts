@@ -95,7 +95,13 @@ it("日付の基準・書式と文字を判定する", () => {
   expect(numericInput("123", "@", false)).toBeUndefined();
   expect(formatNumber(60, "yyyy-mm-dd", false).value).toBe("1900-02-29");
   expect(formatNumber(0, "yyyy-mm-dd", true).value).toBe("1904-01-01");
-  expect(formatNumber(1.5, "[h]:mm", false).shown).toBe("36:00");
+  const duration = formatNumber(1.5, "[h]:mm", false);
+  expect(duration.shown ?? duration.value).toBe("36:00");
+  expect(formatNumber(1.5, "[h]:mm", false).value).toBe("36:00");
+  expect(Number(numericInput("36:30", "[h]:mm", false))).toBeCloseTo(36.5 / 24);
+  expect(numericInput("36:70", "[h]:mm", false)).toBeUndefined();
+  expect(formatNumber(1234, "0.00E+00", false).value).toBe("1234");
+  expect(numericInput("1234", "0.00E+00", false)).toBe("1234");
   expect(formatNumber(0.125, "0.0%", false).value).toBe("12.5%");
   expect(formatNumber(1234567, "#,##0,", false).shown).toBe("1,235");
   for (const value of ["2027/1/5", "2027年1月5日", "令和9年1月5日", "R9.1.5"])

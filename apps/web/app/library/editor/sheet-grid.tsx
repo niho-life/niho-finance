@@ -171,10 +171,10 @@ export function SheetGrid({
   /** The sheet with what is being typed in the active cell. */
   const typed = useCallback(
     () =>
-      draft !== null && row && column
+      draft !== null && row && column && !locked
         ? setCells(sheet, [{ row: row.id, column: column.id, value: draft }])
         : sheet,
-    [sheet, draft, row, column],
+    [sheet, draft, row, column, locked],
   );
 
   useImperativeHandle(
@@ -261,12 +261,6 @@ export function SheetGrid({
     box.current?.focus({ preventScroll: true });
   }
 
-  /** The sheet with what is being typed in it. */
-  function typed() {
-    return draft !== null && row && column && !locked
-      ? setCells(sheet, [{ row: row.id, column: column.id, value: draft }])
-      : sheet;
-  }
   function commit() {
     setDraft(null);
     apply(typed());

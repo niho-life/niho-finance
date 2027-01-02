@@ -121,6 +121,15 @@ export function csvGrid(rows: readonly (readonly string[])[]): LibrarySheet {
   };
 }
 
+/** Preserve original cells that exceed the grid's editing limit. */
+export function csvLook(sheet: LibrarySheet) {
+  const rows = new Map(sheet.rows.map((row) => [row.id, row.cells]));
+  return (row: string, column: string): CellLook | undefined =>
+    (rows.get(row)?.[column]?.length ?? 0) > MAX_CELL
+      ? { locked: "このセルは長すぎるため、ここでは直せません" }
+      : undefined;
+}
+
 /** The place in the file; null for a row or a column that was added. */
 const placeOf = (id: string) => (id.includes("-") ? Number(id.slice(4)) : null);
 

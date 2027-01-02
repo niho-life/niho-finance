@@ -5,6 +5,7 @@ import {
   columnLetters,
   csvEdit,
   csvGrid,
+  csvLook,
   excelCells,
   excelGrid,
   excelLook,
@@ -111,6 +112,16 @@ describe("Excel のシート", () => {
 
 describe("CSV", () => {
   const before = csvGrid([["名前", "数"], ["山田", "1"], ["佐藤"]]);
+
+  it("長いセルは編集を禁止し、同じ行の変更でも元の値を保つ", () => {
+    const long = "あ".repeat(10_001);
+    const first = csvGrid([[long, "1"]]);
+    const look = csvLook(first);
+    expect(look("row-0", "col-0")?.locked).toBeTruthy();
+    expect(look("row-0", "col-1")).toBeUndefined();
+    const edited = setCells(first, [{ row: "row-0", column: "col-1", value: "2" }]);
+    expect(csvEdit(first, edited)).toMatchObject({ rows: [{ cells: [long, "2"] }] });
+  });
 
   it("触っていない行は中身を送らない", () => {
     const now = setCells(before, [{ row: "row-1", column: "col-1", value: "2" }]);

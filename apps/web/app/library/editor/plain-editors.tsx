@@ -3,12 +3,10 @@
 import type { LibrarySheet } from "@niho-finance/db/library-body";
 import type { OfficeBody } from "@niho-finance/office/types";
 import { useImperativeHandle, useRef, useState } from "react";
-import { csvEdit, csvGrid } from "@/lib/library/office";
+import { csvEdit, csvGrid, csvLook } from "@/lib/library/office";
 import type { BodyHandle } from "./body-handle";
 import type { FileEditorProps } from "./file-handle";
 import { SheetGrid } from "./sheet-grid";
-
-const CSV = { fixed: false };
 
 /** A CSV file in the same sheet as the others (40-library §10.3). */
 export function CsvEditor({
@@ -36,7 +34,7 @@ export function CsvEditor({
       name={name}
       initial={first}
       editable={editable}
-      file={CSV}
+      file={{ fixed: false, look: csvLook(first) }}
       handle={grid}
       onChange={onChange}
     />
