@@ -41,6 +41,7 @@ const request: RequestView = {
 const view: ConfirmView = {
   mine: { due: "2027/01/20", overdue: false, by: "架空 太郎", done: null },
   versionId: "version",
+  seq: null,
   latest: "2 版",
   today: "2027-01-10",
   requests: [request],
@@ -102,9 +103,18 @@ it("見ている版を確認し、内容が新しければ理由を出して読�
   await settle(() => root.render(<ConfirmBar itemId="item" confirm={view} />));
   expect(host.textContent).toContain("期限 2027/01/20");
   await press("確認しました");
-  expect(mocks.confirmAction).toHaveBeenCalledWith({ id: "item", versionId: "version" });
+  expect(mocks.confirmAction).toHaveBeenCalledWith({ id: "item", versionId: "version", seq: null });
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("内容が新しくなりました");
   expect(mocks.refresh).toHaveBeenCalled();
+});
+
+it("未確定の内容を確認するときは閲覧時の更新番号を送る", async () => {
+  mocks.confirmAction.mockResolvedValue({ ok: true, data: null });
+  await settle(() =>
+    root.render(<ConfirmBar itemId="item" confirm={{ ...view, versionId: null, seq: 4 }} />),
+  );
+  await press("確認しました");
+  expect(mocks.confirmAction).toHaveBeenCalledWith({ id: "item", versionId: null, seq: 4 });
 });
 
 it("確認した後と、求められていない人には出さない", async () => {

@@ -94,10 +94,18 @@ async function manageable(ctx: LibraryContext, itemId: string, revision?: number
   return item;
 }
 
-async function currentVersion(ctx: LibraryContext, item: Item, now: Date, viewed?: string | null) {
+async function currentVersion(
+  ctx: LibraryContext,
+  item: Item,
+  now: Date,
+  viewed?: { id: string | null; seq?: number | null },
+) {
   const body = await ctx.tx.libraryBody.findUnique({ where: { itemId: item.id } });
   const dirty = body && body.seq !== body.versionSeq;
-  if (viewed !== undefined && viewed !== (dirty ? null : item.currentVersionId))
+  if (
+    viewed !== undefined &&
+    (viewed.id !== (dirty ? null : item.currentVersionId) || (dirty && viewed.seq !== body?.seq))
+  )
     throw new LibraryVersionMoved();
   if (body?.editingUntil && body.editingUntil > now)
     throw new SettingsError(
@@ -204,7 +212,7 @@ export function requestLibraryConfirmation(
 export function confirmLibraryItem(
   db: Db,
   actor: LibraryActor,
-  { itemId, versionId }: { itemId: string; versionId: string | null },
+  { itemId, versionId, seq }: { itemId: string; versionId: string | null; seq?: number | null },
   now = new Date(),
 ) {
   return write(db, actor, async (ctx) => {
@@ -214,7 +222,7 @@ export function confirmLibraryItem(
       missing();
     const existing = request.confirmations.find((c) => c.userId === actor.id);
     if (existing) return { confirmedAt: existing.confirmedAt, versionNo: existing.version.no };
-    const current = await currentVersion(ctx, item, now, versionId);
+    const current = await currentVersion(ctx, item, now, { id: versionId, seq });
     if (current.no < request.version.no) throw new LibraryVersionMoved();
     await ctx.tx.libraryConfirmation.create({
       data: { requestId: request.id, userId: actor.id, versionId: current.id, confirmedAt: now },

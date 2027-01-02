@@ -39,6 +39,8 @@ export interface ConfirmView {
   mine: { due: string | null; overdue: boolean; by: string; done: string | null } | null;
   /** What is on the screen; null for what is in no version yet. */
   versionId: string | null;
+  /** The revision of content that has not yet become a version. */
+  seq: number | null;
   /** 「3 版」, or 「最新の内容」 while it is in no version. */
   latest: string;
   today: string;
@@ -59,13 +61,13 @@ export function ConfirmBar({ itemId, confirm }: { itemId: string; confirm: Confi
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const { mine, versionId } = confirm;
+  const { mine, versionId, seq } = confirm;
   if (!mine || mine.done) return null;
 
   function press() {
     setError(null);
     startTransition(async () => {
-      const result = await confirmAction({ id: itemId, versionId });
+      const result = await confirmAction({ id: itemId, versionId, seq });
       if (result.ok) toast("確認を記録しました");
       else setError(result.error);
       router.refresh();
