@@ -89,12 +89,10 @@ function directives(policy: Policy) {
   ].join("; ");
 }
 
-/** `rewritten`: the path shows another screen, so the address says nothing about a file. */
 export function frameHeaders(
   path: string,
   origins: readonly string[],
   policy: Policy,
-  rewritten = false,
 ): Record<string, string> {
   let decoded: string;
   try {
@@ -102,12 +100,7 @@ export function frameHeaders(
   } catch {
     decoded = "/api";
   }
-  if (
-    !rewritten &&
-    decoded.startsWith("/own-view/") &&
-    typeof policy === "object" &&
-    "nonce" in policy
-  ) {
+  if (decoded.startsWith("/own-view/") && typeof policy === "object" && "nonce" in policy) {
     return {
       "Content-Security-Policy": `sandbox allow-scripts allow-forms; default-src 'none'; script-src 'nonce-${policy.nonce}'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
       "X-Frame-Options": "SAMEORIGIN",
@@ -120,7 +113,7 @@ export function frameHeaders(
   const file = filePath.test(decoded);
   const parents = file ? [] : origins;
   const allowed = directives(
-    file && !rewritten && typeof policy === "object" && "nonce" in policy ? "file" : policy,
+    file && typeof policy === "object" && "nonce" in policy ? "file" : policy,
   );
   return {
     "Content-Security-Policy":
