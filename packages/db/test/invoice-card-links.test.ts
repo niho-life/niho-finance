@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { requireStatements } from "../src/book-statements";
+import { bookStatements, requireStatements } from "../src/book-statements";
 import {
   cardAmountProblem,
   checkInvoiceCardPayment,
@@ -84,7 +84,9 @@ it("only accepts an unpaid invoice and never reopens a consumed card session", (
   expect(wantsCardLinkActive("paid", false, false, false)).toBe(false);
 });
 
-it("uses one wallet sync for a batch, with a deadline and explicit failure handling", async () => {
+// An app with invoicing only has no wallet to sync.
+const withBooks = it.skipIf(!bookStatements());
+withBooks("uses one wallet sync for a batch, with a deadline and a failure", async () => {
   const secretName = "NIHO_FINANCE_STRIPE_TEST_BATCH";
   vi.stubEnv(secretName, "fake-read");
   const link = {
