@@ -148,19 +148,22 @@ export function SheetGrid({
   useImperativeHandle(
     handle,
     () => ({
-      read: () => sheet,
-      copy: () => navigator.clipboard.writeText(toTsv(sheet.rows, sheet.columns)),
+      read: typed,
+      copy: () => {
+        const current = typed();
+        return navigator.clipboard.writeText(toTsv(current.rows, current.columns));
+      },
     }),
-    [sheet],
+    [sheet, draft, row, column],
   );
 
   const first = useRef(true);
   useEffect(() => {
     if (first.current) first.current = false;
     else onChange?.();
-    // Only a new sheet is a change; `onChange` may be a new function on every draw.
+    // The active cell is part of the sheet while it is being typed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheet]);
+  }, [sheet, draft]);
 
   useEffect(() => {
     const element = scroller.current;
