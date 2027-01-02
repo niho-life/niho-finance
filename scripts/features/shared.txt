@@ -116,6 +116,7 @@ packages/api/src/fields.ts
 packages/api/src/operation.ts
 packages/api/src/operations/books.ts
 packages/api/src/operations/employees.ts
+packages/api/src/rate-limit.ts
 packages/api/src/resources.ts
 packages/db/src/api-usage.ts
 packages/db/src/attendance-closing.ts

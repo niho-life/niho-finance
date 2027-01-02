@@ -1,11 +1,16 @@
 import { request as httpRequest, type IncomingMessage, type Server } from "node:http";
 import { Duplex, PassThrough } from "node:stream";
 import { createRequestHandler, type RequestRecord } from "@niho-finance/api";
-import type { Db } from "@niho-finance/db";
+import { readCalendarFeed, type Db } from "@niho-finance/db";
 import { generateKeyPair, SignJWT } from "jose";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readEnv } from "../src/env";
 import { createApiServer, forwardedAddress, socketAddress } from "../src/server";
+
+vi.mock("@niho-finance/db", async (original) => ({
+  ...(await original<object>()),
+  readCalendarFeed: vi.fn(),
+}));
 
 /** Nothing here may reach the database. */
 const noDatabase = new Proxy({} as Db, {
@@ -55,6 +60,35 @@ describe("API のサーバー", () => {
     );
   }
 
+  it("購読 URL の本文・HEAD・304・制限を HTTP で返す", async () => {
+    const key = "A".repeat(43);
+    const path = "/calendar/" + key + ".ics";
+    const body = "BEGIN:VCALENDAR\\r\\nEND:VCALENDAR\\r\\n";
+    vi.mocked(readCalendarFeed).mockResolvedValue({ body, etag: '"example"' });
+    expect(await send("GET", path)).toEqual({
+      status: 200,
+      text: body,
+      type: "text/calendar; charset=utf-8",
+    });
+    expect(await send("HEAD", path)).toMatchObject({ status: 200, text: "" });
+    expect(await send("GET", path, { "If-None-Match": '"example"' })).toMatchObject({
+      status: 304,
+      text: "",
+    });
+    for (let i = 0; i < 57; i++) expect((await send("HEAD", path)).status).toBe(200);
+    expect((await send("GET", path)).status).toBe(429);
+    expect(JSON.stringify(records)).not.toContain(key);
+  });
+
+  it("未知の鍵と不正な形は同じ 404", async () => {
+    vi.mocked(readCalendarFeed).mockResolvedValue(null);
+    const key = "B".repeat(43);
+    const response = await send("GET", "/calendar/" + key + ".ics");
+    expect(response).toEqual({ status: 404, text: "", type: undefined });
+    expect(await send("GET", "/calendar/bad.ics")).toEqual(response);
+    expect(JSON.stringify(records)).not.toContain(key);
+  });
+
   it("チームだけなら健康確認以外は 404", async () => {
     server.close();
     server = createApiServer(
@@ -62,7 +96,8 @@ describe("API のサーバー", () => {
       socketAddress,
     );
     expect((await send("GET", "/api/health")).status).toBe(200);
-    for (const path of ["/", "/api/v1/openapi.json", "/api/v1/changes/latest"])
+    const feed = "/calendar/" + "A".repeat(43) + ".ics";
+    for (const path of ["/", "/api/v1/openapi.json", "/api/v1/changes/latest", feed])
       expect((await send("GET", path)).status).toBe(404);
     expect((await send("POST", "/api/v1/changes/latest")).status).toBe(404);
   });
@@ -92,6 +127,7 @@ describe("API のサーバー", () => {
     expect((await send("GET", path, valid)).status).toBe(200);
     const denied = await send("GET", "/api/v1/changes/latest", valid);
     expect(denied.status).toBe(401);
+    expect(await send("GET", "/calendar/" + "A".repeat(43) + ".ics")).toEqual(denied);
     expect(JSON.parse(denied.text)).toMatchObject({ code: "invalid_key" });
     for (const headers of [
       {},

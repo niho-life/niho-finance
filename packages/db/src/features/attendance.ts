@@ -1,7 +1,7 @@
 import { listPendingLeaveRequests } from "../leave-requests";
 import { paidLeaveWork } from "../paid-leave";
 import { attendanceActions } from "../attendance-closing";
-import { yearMonthLabel } from "@niho-finance/payroll";
+import { yearMonthLabel, leaveAmount } from "@niho-finance/payroll";
 import { listPendingCorrections } from "../workdays";
 import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import type { Db } from "../audit";
@@ -222,9 +222,63 @@ export async function attendanceDays(
   }
   return result;
 }
+
 export const attendance: Feature = {
   attendanceDays,
   keys: ["paidLeave", "attendance"],
+  calendarSources(_db, user, enabled, today) {
+    if (!enabled.paidLeave) return [];
+    const sources: ("leave" | "team_leave")[] = [];
+    if (
+      user.employee?.kind === "employee" &&
+      (!user.employee.hiredOn || user.employee.hiredOn <= toDbDate(today))
+    )
+      sources.push("leave");
+    if (user.role === "owner" || user.role === "accountant") sources.push("team_leave");
+    return sources;
+  },
+  async calendar(db, { user, sources, from, to }) {
+    const team = sources.includes("team_leave");
+    const rows = await db.leaveRequest.findMany({
+      where: {
+        status: "approved",
+        cancelOf: null,
+        ...(!team && { employeeId: user.employeeId! }),
+        startsOn: { lte: toDbDate(to) },
+        endsOn: { gte: toDbDate(from) },
+      },
+      select: {
+        id: true,
+        employeeId: true,
+        dates: true,
+        workOn: true,
+        unit: true,
+        minutes: true,
+        employee: { select: { name: true } },
+      },
+    });
+    return rows.flatMap((row) => {
+      const own = sources.includes("leave") && row.employeeId === user.employeeId;
+      const title = !own
+        ? "休暇"
+        : row.unit === "half"
+          ? "休暇 半日"
+          : row.unit === "hour"
+            ? "休暇 " + leaveAmount(0, row.minutes)
+            : "休暇";
+      return row.dates
+        .filter((date) => date.getTime() !== row.workOn?.getTime())
+        .map((date) => ({
+          uid: "leave-" + row.id + "-" + fromDbDate(date),
+          source: own ? ("leave" as const) : ("team_leave" as const),
+          title,
+          name: own ? null : row.employee.name,
+          startsOn: fromDbDate(date),
+          endsOn: fromDbDate(date),
+          path: own ? "/me/leave/" + row.id : "/leave/" + row.employeeId,
+        }));
+    });
+  },
   actions,
   openWork,
 };

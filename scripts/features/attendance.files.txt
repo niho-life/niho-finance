@@ -15,7 +15,6 @@ apps/api/scripts/build.mjs
 apps/api/src/env.ts
 apps/api/src/main.ts
 apps/api/src/server.ts
-apps/api/test/server.test.ts
 apps/api/tsconfig.json
 apps/api/vitest.config.ts
 apps/web/app/(app)/_comments/comment-panel.tsx
@@ -542,6 +541,7 @@ packages/db/prisma/migrations/20270102230000_643_workflow/migration.sql
 packages/db/prisma/migrations/20270103070000_652_stripe_dispute/migration.sql
 packages/db/prisma/migrations/20270103080000_654_customer_mail_delivery/migration.sql
 packages/db/prisma/migrations/20270103090000_645_contracts/migration.sql
+packages/db/prisma/migrations/20270103100000_646_calendar/migration.sql
 packages/db/prisma/migrations/20270103110000_658_invoice_page/migration.sql
 packages/db/prisma/migrations/20270103120000_656_invoice_items/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
@@ -561,6 +561,7 @@ packages/db/src/audit.ts
 packages/db/src/backup-export.ts
 packages/db/src/backup.ts
 packages/db/src/branding.ts
+packages/db/src/calendar-rules.ts
 packages/db/src/calendar-visibility.ts
 packages/db/src/changes.ts
 packages/db/src/chat-transport.ts

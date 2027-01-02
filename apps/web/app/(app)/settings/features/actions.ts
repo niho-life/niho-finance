@@ -17,6 +17,7 @@ import {
 } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
 import { attempt, formInput } from "@/lib/action-result";
+import { appEnv } from "@/lib/env";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { keepUntouched, toCompanyFormValues } from "@/lib/form-values";
@@ -26,6 +27,10 @@ export async function setCompanyFeatureAction(key: string, enabled: boolean) {
   if (denied) return denied;
   return attempt(async () => {
     if (!isCompanyFeatureKey(key)) throw new SettingsError("機能が見つかりません");
+    if (key === "calendar" && enabled && appEnv().NIHO_FINANCE_ACCESS_TEAM)
+      throw new SettingsError("Cloudflare Access を使う会社ではカレンダー連携を利用できません");
+    if (key === "calendar" && enabled && !appEnv().NIHO_FINANCE_API_ORIGIN)
+      throw new SettingsError("カレンダー連携には API のサービスの配備が要ります");
     await setCompanyFeature(getPrismaClient(), key, enabled, { actor: await actor() });
     revalidatePath("/", "layout");
     return null;

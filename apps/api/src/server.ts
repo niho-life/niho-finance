@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import { ReadableStream } from "node:stream/web";
 import type { RequestHandler } from "@niho-finance/api";
 
-/** `packages/api` behind node:http. Nothing but `/api/health` and `/api/v1/*` exists here. */
+/** `packages/api` behind node:http. Serves health, API operations and calendar subscriptions. */
 export function createApiServer(handle: RequestHandler, sourceOf: SourceOf): Server {
   const server = createServer((req, res) => {
     void (async () => {

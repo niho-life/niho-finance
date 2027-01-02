@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./workflow-rules": "./src/workflow-rules.ts",
+    "./calendar-rules": "./src/calendar-rules.ts",
     "./contract-rules": "./src/contract-rules.ts",
     "./hours-math": "./src/hours-math.ts",
     "./own": "./src/own.ts"

@@ -57,6 +57,8 @@ void test("web entries include shared routes once and only selected pages", () =
   }
   assert.ok(!files.some((file) => file.includes("/expenses/")));
   assert.throws(() => selectedFeatures(["../attendance"]));
+  assert.throws(() => selectedFeatures(["calendar"]));
+  assert.deepEqual(selectedFeatures(["calendar", "attendance"]), ["attendance", "calendar"]);
   assert.deepEqual(selectedFeatures(["customers"]), ["customers", "deal-profit", "hours"]);
   assert.deepEqual(selectedFeatures(["attendance", "customers"]), [
     "attendance",

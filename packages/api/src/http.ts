@@ -1,8 +1,9 @@
 import { findIntegrationByKey, type Db, type IntegrationCaller } from "@niho-finance/db";
 import { verifyAccessService, type AccessConfig } from "./access";
 import { ApiError, safeFieldName, toApiError } from "./errors";
+import { features } from "./features";
 import { openApiDocument } from "./openapi";
-import type { Operation } from "./operation";
+import type { Operation, OperationGroup, PublicRoute } from "./operation";
 import { OPERATION_GROUPS } from "./operations";
 import { RateLimit } from "./rate-limit";
 import { assertText, runOperation } from "./run";
@@ -45,10 +46,14 @@ const ROUTES: readonly Route[] = OPERATION_GROUPS.flatMap((group) => group.opera
   }),
 );
 
+const registered: readonly (OperationGroup | PublicRoute)[] = features.flat();
+const PUBLIC_ROUTES = registered.filter((item) => "open" in item);
+
 export function createRequestHandler(options: RequestHandlerOptions): RequestHandler {
   const { db, access, onAnswer, now = () => new Date() } = options;
   const calls = new RateLimit(CALLS_PER_MINUTE);
   const wrongKeys = new RateLimit(WRONG_KEYS_PER_MINUTE);
+  const publicRoutes = PUBLIC_ROUTES.map((route) => ({ ...route, read: route.open(db) }));
 
   function assertBelow(limit: RateLimit, key: string): void {
     const seconds = limit.retryAfter(key, now());
@@ -87,19 +92,16 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     const url = new URL(request.url);
     const startedAt = performance.now();
     const record: RequestRecord = { operation: null, status: 0, ms: 0, integrationId: null };
-    const answer = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+    const send = (status: number, body: string | null, headers: Record<string, string>) => {
       record.status = status;
       record.ms = Math.round(performance.now() - startedAt);
       onAnswer?.(record);
-      return new Response(body === null ? null : JSON.stringify(body), {
-        status,
-        headers: {
-          "Cache-Control": "no-store",
-          ...(body !== null && { "Content-Type": "application/json" }),
-          ...headers,
-        },
-      });
+      return new Response(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
     };
+    const answer = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+      body === null
+        ? send(status, null, headers)
+        : send(status, JSON.stringify(body), { "Content-Type": "application/json", ...headers });
 
     if (access === false) return answer(404, null);
     if (access) {
@@ -111,6 +113,18 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
           "Content-Type": "application/problem+json",
           ...error.headers,
         });
+      }
+    }
+
+    const open = publicRoutes.find(({ path }) => url.pathname.startsWith(path));
+    if (open && (request.method === "GET" || request.method === "HEAD")) {
+      record.operation = open.name;
+      try {
+        const { status, body = null, headers = {} } = await open.read(request, source, now());
+        return send(status, body, headers);
+      } catch (thrown) {
+        record.error = describeError(thrown);
+        return answer(500, null);
       }
     }
 

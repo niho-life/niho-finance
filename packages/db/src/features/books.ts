@@ -1,6 +1,6 @@
 import { deliveryActions } from "./delivery-actions";
 import { loadClaims, payableActions, claimActions } from "./payment-actions";
-import { loadDeadlines, deadlineActions } from "./deadline-actions";
+import { calendarDeadlines, deadlineActions, loadDeadlines } from "./deadline-actions";
 import { bookExpenses } from "./book-expenses";
 import { accountEtaxCode } from "../account-etax";
 import { statementOperations } from "./book-statements";
@@ -1074,6 +1074,7 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
 }
 
 export const books: Feature = {
+  ...calendarDeadlines,
   bookExpenses,
   accountEtaxCode,
   statements: statementOperations,

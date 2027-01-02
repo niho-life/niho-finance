@@ -19,6 +19,9 @@ import type { Db } from "../audit";
 import type { CompanyFeatureKey } from "../company-features";
 import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
+import type { CalendarEntry, CalendarSource } from "../calendar-rules";
+import type { enabledFeatures } from "../company-features";
+import type { User } from "../prisma";
 import type { canHandleCustomers } from "../users";
 
 export type AttendanceRange = {
@@ -83,6 +86,22 @@ export interface OrderDocuments {
     excludeId?: string,
   ): Promise<OrderQuantity[]>;
 }
+
+export type CalendarUser = Pick<
+  User,
+  "id" | "email" | "role" | "employeeId" | "customerAccess" | "payrollAccess"
+> & {
+  employee: { kind: string; hiredOn: Date | null } | null;
+};
+
+export type CalendarContext = {
+  user: CalendarUser;
+  sources: CalendarSource[];
+  from: CalendarDate;
+  to: CalendarDate;
+  today: CalendarDate;
+};
+
 export type BillingRow = {
   id: string;
   type: "invoice" | "manual";
@@ -130,6 +149,13 @@ export type CustomerBilling = {
   };
 };
 export interface Feature {
+  calendarSources?(
+    db: Db,
+    user: CalendarUser,
+    enabled: ReturnType<typeof enabledFeatures>,
+    today: CalendarDate,
+  ): CalendarSource[] | Promise<CalendarSource[]>;
+  calendar?(this: void, db: Db, context: CalendarContext): Promise<CalendarEntry[]>;
   billingDocuments?(
     this: void,
     db: Db,
