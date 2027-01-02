@@ -823,7 +823,7 @@ export function getDealProfit(db: Db, id: string) {
 export type DealProfitDetail = NonNullable<Awaited<ReturnType<typeof getDealProfit>>>;
 export type DealProfitList = Awaited<ReturnType<typeof listDealProfit>>;
 
-/** 外注費・業務委託費: 標準の科目では販売費だが、案件に最も関わる（31 §2.4）。 */
+/** 外注費・業務委託費: 標準の科目では販売費だが、案件に最も関わる（31 §2.5）。 */
 const OUTSOURCING_CODES = ["5100", "5110"];
 const searchSchema = z.object({
   side: z.enum(["sales", "cost"]),
