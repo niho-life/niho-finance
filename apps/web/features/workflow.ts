@@ -57,6 +57,7 @@ export const workflow: Feature = {
       list: all ? { label: "稟議・届出の一覧", href: "/me/requests?scope=all" } : null,
     };
   },
-  workflowNotices: visibleWorkflowNotices,
+  noticeKind: (kind) => kind.startsWith("workflow_"),
+  visibleNotices: visibleWorkflowNotices,
   notify: queueOverdueWorkflowApprovals,
 };
