@@ -64,6 +64,9 @@ it("発行した後に料率を変えても、請求した額のままにする"
     reviewReason: "金額が変わりました（¥46,800 → ¥30,000）",
   });
   expect(dealFeeState({ ...row, invoice: { status: "draft" } }, 200).amount).toBe(31200n);
+  const cancelled = { ...row, cancelledAt: new Date() };
+  expect(dealFeeState(cancelled, 200)).toMatchObject({ amount: 0n, appliedRateBp: 300 });
+  expect(dealFeeState({ ...cancelled, invoice: { status: "void" } }, 200).appliedRateBp).toBe(200);
 });
 
 it("品名の上限を超える場合は計算の根拠の名前だけを省く", () => {

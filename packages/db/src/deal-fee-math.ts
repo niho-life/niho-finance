@@ -31,8 +31,9 @@ export function dealFeeState(
       : invoice.status === "draft"
         ? "draft"
         : "billed";
-  // 発行した後に料率を変えても、請求した成果の額は変えない。
-  const appliedRateBp = state === "billed" ? (result.billedRateBp ?? rateBp) : rateBp;
+  // 発行した後に料率を変えても、請求した成果の額は変えない。取り消された間も、戻ったときのために保つ。
+  const issued = active && invoice.status !== "draft";
+  const appliedRateBp = issued ? (result.billedRateBp ?? rateBp) : rateBp;
   const amount = cancelledAt ? 0n : dealFeeAmount(result.baseAmount, appliedRateBp);
   let reviewReason = null;
   if (active && billedAmount !== null && billedAmount !== amount) {

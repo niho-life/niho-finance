@@ -1,6 +1,6 @@
 // Requires features: deal-profit
 import { z } from "zod";
-import type { CalendarDate } from "@niho-finance/ledger";
+import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
 import type { ActorOptions } from "./actor-types";
 import { changedFields, type Db } from "./audit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
@@ -327,7 +327,7 @@ async function tryInvoice(tx: Tx, fee: DealFee, options: Options) {
   try {
     invoiceId = await makeInvoice(tx, fee, "all", options, true);
   } catch (error) {
-    if (!(error instanceof SettingsError)) throw error;
+    if (!(error instanceof SettingsError || error instanceof LedgerValidationError)) throw error;
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT deal_fee_invoice`;
   }
   await tx.$executeRaw`RELEASE SAVEPOINT deal_fee_invoice`;

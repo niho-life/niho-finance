@@ -187,6 +187,19 @@ describe.skipIf(!hasTestDatabase)("成果報酬", () => {
       expect(await tx.dealLink.count({ where: { dealId: id } })).toBe(0);
     }));
 
+  it("売上の税率が無く下書きを作れないときも、受け取った成果を残す", () =>
+    fixture(async ({ tx, id, send, link, read }) => {
+      await link();
+      const rules = (enabled: boolean) =>
+        tx.taxRateRule.updateMany({ where: { taxCategoryCode: "sales_10" }, data: { enabled } });
+      await rules(false);
+      expect(await send([first])).toMatchObject({ added: 1, invoiceId: null });
+      expect(await read()).toMatchObject({ unbilledCount: 1 });
+      expect((await read()).receivedAt).not.toBeNull();
+      await rules(true);
+      expect((await send([first])).invoiceId).toBeTruthy();
+    }));
+
   it("要対応は権限のある人に案件ごとに各一行を出す", () =>
     fixture(async ({ tx, id, user, send, link }) => {
       const other = await createUser(
