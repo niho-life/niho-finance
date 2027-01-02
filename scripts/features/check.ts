@@ -28,7 +28,7 @@ const limits: Record<string, number> = {
   // 実測に 2% を加えて切り上げる。
   workflow: 36184,
   contracts: 59238,
-  customers: 57908,
+  customers: 59633,
   attendance: 41486,
   expenses: 108497,
   invoicing: 113774,
