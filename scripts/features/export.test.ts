@@ -7,11 +7,20 @@ import { entries, root, selectedFeatures } from "./entries.ts";
 import { externalHosts } from "./hosts.ts";
 import { registries } from "./graph.ts";
 import { pruneLock } from "./lock.ts";
-import { registry, selectTests, sampleDirs } from "./sources.ts";
+import { registry, selectTests, sampleDirs, sources } from "./sources.ts";
 import { attendance } from "../../packages/api/src/features/attendance.ts";
 import { payroll } from "../../packages/api/src/features/payroll.ts";
 import { OPERATION_GROUPS } from "../../packages/api/src/operations/index.ts";
 import { changeOperations } from "../../packages/api/src/operations/changes.ts";
+
+void test("the contracts build retains the CSV exports used by importers", () => {
+  const { files, rewritten } = sources(selectedFeatures(["contracts"]));
+  const ledger = rewritten.get("packages/ledger/src/index.ts") ?? "";
+  for (const name of ["csv-decode", "csv-table"]) {
+    assert.ok(files.includes("packages/ledger/src/" + name + ".ts"));
+    assert.ok(ledger.includes('from "./' + name + '"'));
+  }
+});
 
 void test("registry order follows the application, not the command line", () => {
   for (const file of registries) {
