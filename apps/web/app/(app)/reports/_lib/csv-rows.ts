@@ -7,6 +7,7 @@ import {
   type MonthlyReport,
   type SegmentReport,
 } from "@niho-finance/reports";
+import type { ReceiptView } from "./receipts";
 import type { MonthlyView } from "./monthly-view";
 import type { TrialBalanceLine, TrialBalanceView } from "./trial-balance-view";
 
@@ -15,6 +16,27 @@ import type { TrialBalanceLine, TrialBalanceView } from "./trial-balance-view";
  * Amounts are signed integers; the caller encodes (`csvText` → `encodeCsv`).
  */
 type CsvRow = CsvCell[];
+
+export function receiptsCsvRows(view: ReceiptView): CsvRow[] {
+  const headers = view.columns.flatMap((label) => [
+    label,
+    ...(label === "手数料" ? ["手数料率", "未処理"] : []),
+    ...(view.prior && ["売上", "手数料", "入金"].includes(label)
+      ? [label + "（" + view.priorLabel + "）"]
+      : []),
+  ]);
+  return [
+    headers,
+    ...view.rows.map((row) =>
+      row.details.flatMap(({ label, value, note, priorValue }) => [
+        value,
+        ...(label === "手数料" ? [note, row.pendingLabel] : []),
+        ...(priorValue === undefined ? [] : [priorValue]),
+      ]),
+    ),
+    [...view.check],
+  ];
+}
 
 const TRIAL_BALANCE_HEADER = ["区分", "科目コード", "科目", "期首", "借方", "貸方", "期間", "残高"];
 
