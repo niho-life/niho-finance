@@ -2,12 +2,22 @@
 import { Segmented } from "@/components/ui/segmented";
 import { customerUrl } from "../view";
 
-export function ViewSwitch({ view, assigneeId }: { view: "list" | "stage"; assigneeId: string }) {
+const labels = { list: "一覧", stage: "フェーズ別", month: "月ごと" };
+export function ViewSwitch({
+  view,
+  assigneeId,
+  hasList = true,
+}: {
+  view: keyof typeof labels;
+  assigneeId: string;
+  hasList?: boolean;
+}) {
+  const views = hasList ? (["list", "stage", "month"] as const) : (["stage", "month"] as const);
   return (
     <Segmented
       label="表示"
-      options={(["list", "stage"] as const).map((key) => ({
-        label: key === "list" ? "一覧" : "フェーズ別",
+      options={views.map((key) => ({
+        label: labels[key],
         href: customerUrl("/customers/deals", { view: key, assigneeId }),
         current: view === key,
         onClick: () => {

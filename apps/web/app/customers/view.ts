@@ -22,6 +22,14 @@ export function selectDeal(
 export function closed(kind: string) {
   return kind === "won" || kind === "lost";
 }
+export function monthKind(kind: string | null | undefined): "open" | "hold" | "won" {
+  return kind === "hold" || kind === "won" ? kind : "open";
+}
+export function dealHref(prefix: string | undefined, deal: { id: string; customerId: string }) {
+  return prefix
+    ? prefix + deal.id
+    : customerUrl("/customers/" + deal.customerId, { deal: deal.id });
+}
 export function dealMonth(kind: string, month: string | undefined, today: string) {
   return closed(kind)
     ? month && isCalendarDate(month + "-01")

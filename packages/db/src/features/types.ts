@@ -1,7 +1,7 @@
 import type { AccountGroup, JournalEntryInput, Money } from "@niho-finance/ledger";
 import type { ActorOptions } from "../actor-types";
 import type { StoredJournalEntry, PostedSimpleEntry } from "../journal-types";
-import type { FiscalYear } from "../prisma";
+import type { FiscalYear, Prisma } from "../prisma";
 import type { ExpenseClaimSubmitInput } from "../schemas/expenses";
 import type { SimpleEntryFormInput } from "../schemas/entries";
 import type { expenseScheduleSchema } from "../schemas/schedules";
@@ -84,6 +84,8 @@ export interface OrderDocuments {
   ): Promise<OrderQuantity[]>;
 }
 export interface Feature {
+  /** Optional source of the delivery date for the monthly deal board. */
+  dealDueDate?(this: void, db: Db): Promise<{ join: Prisma.Sql; date: Prisma.Sql } | undefined>;
   orderDocuments?: OrderDocuments;
   draftInvoice?(
     this: void,

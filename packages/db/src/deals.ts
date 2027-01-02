@@ -212,6 +212,26 @@ export function updateDeal(db: Db, input: unknown, options: ActorOptions) {
   });
 }
 
+export function changeDealMonth(db: Db, input: unknown, options: ActorOptions) {
+  const { id, expectedRevision } = customerRevision.parse(input);
+  const { expectedOn } = dealSchema.pick({ expectedOn: true }).required().parse(input);
+  return runInTransaction(db, async (tx) => {
+    await customerActor(tx, options);
+    const before = await readDeal(tx, id, expectedRevision);
+    const stage = await tx.dealStage.findUniqueOrThrow({ where: { id: before.stageId } });
+    if (stage.kind === "won" || stage.kind === "lost")
+      throw new SettingsError("受注・失注の案件の月は、ここでは変えられません");
+    const change = { expectedOn: dbDateOrNull(expectedOn) };
+    if (isUnchanged(before, change)) return before;
+    const row = await tx.deal.update({
+      where: { id },
+      data: { ...change, revision: { increment: 1 } },
+    });
+    await auditCustomer(tx, options, "deal.update", before, row);
+    return row;
+  });
+}
+
 /** Moves a deal. With the stage it already has, corrects the date and the reason of its result. */
 export function changeDealStage(db: Db, input: unknown, options: ActorOptions) {
   const { id, expectedRevision } = customerRevision.parse(input);

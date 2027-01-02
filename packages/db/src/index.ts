@@ -881,6 +881,7 @@ export {
 export {
   createDeal,
   updateDeal,
+  changeDealMonth,
   changeDealStage,
   deleteDeal,
   restoreDeal,
@@ -892,6 +893,7 @@ export {
   setDealStageActive,
   setDealStageInOutlook,
 } from "./deals";
+export { listDealsByMonth, type DealMonthColumn } from "./deal-months";
 export {
   taxCategoryCodeField,
   optionalTaxCategoryCodeField,

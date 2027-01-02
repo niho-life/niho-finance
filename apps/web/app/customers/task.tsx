@@ -6,7 +6,8 @@ import { useToast } from "@/components/ui/toast";
 import { useRowStatus, SaveStatus } from "@/components/settings/inline";
 import { taskAction, completeTaskAction, reopenTaskAction } from "./actions";
 import { Revision, CustomerSheet, HandlerField } from "./fields";
-import { day } from "./view";
+import { day, dueColor } from "./view";
+import { formatDate } from "@/lib/format";
 import type { Context, Handler } from "./data";
 
 type Task = {
@@ -71,6 +72,23 @@ export function TaskEditor({
       </FormField>
       <HandlerField context={context} current={target.assignee ?? undefined} />
     </CustomerSheet>
+  );
+}
+export function DealNextTask({
+  context,
+  target,
+  nextTask,
+}: {
+  context: Context;
+  target: TaskTarget;
+  nextTask: { dueOn: string; content: string } | null;
+}) {
+  return nextTask ? (
+    <span className={dueColor(nextTask.dueOn, context.today)}>
+      次の予定 {formatDate(nextTask.dueOn)} {nextTask.content}
+    </span>
+  ) : (
+    <AddTask context={context} target={target} label="予定なし" />
   );
 }
 export function AddTask({

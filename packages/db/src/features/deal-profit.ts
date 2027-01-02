@@ -26,6 +26,13 @@ async function enabled(db: Db) {
 }
 export const dealProfit: Feature = {
   keys: ["dealProfit"],
+  async dealDueDate(db) {
+    if (!(await enabled(db))) return;
+    return {
+      join: Prisma.sql`LEFT JOIN deal_plan p ON p.deal_id = d.id AND p.deleted_at IS NULL`,
+      date: Prisma.sql`p.due_on`,
+    };
+  },
   orderDocuments,
   async customerEraseCounts(db, { dealIds }) {
     const where = { dealId: { in: dealIds } };

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { dateParts, isCalendarDate, lastDayOfMonth } from "@niho-finance/ledger";
 import {
   SettingsError,
   mergeCustomers,
@@ -32,6 +33,7 @@ import {
   hasNextCustomerTask,
   createDeal,
   updateDeal,
+  changeDealMonth,
   changeDealStage,
   deleteDeal,
   restoreDeal,
@@ -238,6 +240,36 @@ export async function dealAction(form: FormData) {
     return null;
   });
 }
+export async function changeDealMonthAction(form: FormData) {
+  const denied = await authorizeAction("customers");
+  if (denied) return denied;
+  return write(async (tx, options) => {
+    const fields = formValues(form);
+    const month = fields.month;
+    let expectedOn = null;
+    if (month !== "") {
+      const start = month + "-01";
+      if (!isCalendarDate(start)) throw new SettingsError("月を選び直してください");
+      const { year, month: number } = dateParts(start);
+      expectedOn = lastDayOfMonth(year, number);
+    }
+    const row = await changeDealMonth(tx, { ...revision(fields), expectedOn }, options);
+    return { revision: row.revision, expectedOn };
+  });
+}
+
+export async function undoDealMonthAction(form: FormData) {
+  const denied = await authorizeAction("customers");
+  if (denied) return denied;
+  return write(async (tx, options) => {
+    const fields = formValues(form);
+    if (fields.expectedOn !== "" && !isCalendarDate(fields.expectedOn))
+      throw new SettingsError("画面を読み込み直してください");
+    await changeDealMonth(tx, { ...revision(fields), expectedOn: fields.expectedOn }, options);
+    return null;
+  });
+}
+
 export async function changeStageAction(form: FormData) {
   const denied = await authorizeAction("customers");
   if (denied) return denied;

@@ -11,6 +11,7 @@ import {
 import { fromDbDateOrNull, todayInJapan } from "./dates";
 import { userDisplayName } from "./users";
 import { safe } from "./csv-safe";
+import { exportDealMonths, type DealMonthFilters } from "./deal-months";
 
 const name = (user: { name: string | null; email: string } | null) =>
   user ? safe(userDisplayName(user)) : null;
@@ -21,7 +22,41 @@ export const customerExportKinds = {
   records: "customer-records",
   deals: "deals",
 } as const;
-export async function customerExport(db: Db, kind: keyof typeof customerExportKinds) {
+export async function customerExport(
+  db: Db,
+  kind: keyof typeof customerExportKinds,
+  months?: DealMonthFilters,
+) {
+  if (kind === "deals" && months) {
+    const deals = await exportDealMonths(db, months);
+    return {
+      count: deals.length,
+      csv: toCsv([
+        [
+          "月",
+          "フェーズ",
+          "件名",
+          "顧客",
+          "見込み金額",
+          "受注予定日",
+          "納期",
+          "決まった日",
+          "担当",
+        ],
+        ...deals.map((d) => [
+          d.month,
+          safe(d.stageName),
+          safe(d.title),
+          safe(d.customerName),
+          d.amount,
+          fromDbDateOrNull(d.expectedOn),
+          fromDbDateOrNull(d.dueOn),
+          fromDbDateOrNull(d.closedOn),
+          name(d.assignee),
+        ]),
+      ]),
+    };
+  }
   if (kind === "records") {
     const records = await db.customerRecord.findMany({
       where: { ...active, customer: visibleCustomer },

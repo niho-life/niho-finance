@@ -23,6 +23,7 @@ import {
   customerExport,
   listCustomerImports,
   changeDealStage,
+  changeDealMonth,
   countOpenFeatureWork,
   createCustomer,
   createCustomerContact,
@@ -48,6 +49,7 @@ import {
   listCustomerTasks,
   listDealStages,
   listDeals,
+  listDealsByMonth,
   loadActionCenter,
   newId,
   restoreCustomer,
@@ -87,6 +89,184 @@ async function withCustomers(test: (tx: Tx, userId: string) => Promise<void>) {
 }
 
 describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
+  it("月ごとの境界、担当、表示上限、フェーズ別の全件集計と CSV が一致する", () =>
+    withCustomers(async (tx, userId) => {
+      const user = await createUser(
+        tx,
+        { email: newId() + "@example.com", role: "accountant", customerAccess: true },
+        owner,
+      );
+      const assigneeId = user.id;
+      const row = await createCustomer(tx, customer, owner);
+      const stages = (await listDealStages(tx)).filter((s) => s.kind === "open");
+      const dates = ["2026-12-31", "2027-01-01", "2027-01-01", "2027-06-30", "2027-07-01", null];
+      const deals = [];
+      for (const [index, expectedOn] of dates.entries()) {
+        deals.push(
+          await createDeal(
+            tx,
+            row.id,
+            {
+              title: "=案件" + index,
+              expectedOn,
+              amount: index === 2 ? null : 100n,
+              assigneeId,
+              stageId: stages[index === 2 ? 1 : 0]!.id,
+            },
+            owner,
+          ),
+        );
+      }
+      await createDeal(tx, row.id, { title: "別担当", assigneeId: userId }, owner);
+      await createCustomerTask(
+        tx,
+        row.id,
+        { assigneeId, content: "連絡", dueOn: "2027-01-05" },
+        owner,
+      );
+      const filters = { today: "2027-01-15" as const, assigneeId };
+      const columns = await listDealsByMonth(tx, { ...filters, limit: 1 });
+      expect(columns.map((c) => c.label)).toEqual([
+        "過ぎている",
+        "2027/01",
+        "2027/02",
+        "2027/03",
+        "2027/04",
+        "2027/05",
+        "2027/06",
+        "それより先",
+        "時期が未定",
+      ]);
+      expect(columns.map((c) => c.count)).toEqual([1, 2, 0, 0, 0, 0, 1, 1, 1]);
+      expect(columns[1]!.stages).toHaveLength(2);
+      const first = columns[1]!.deals;
+      expect(first).toHaveLength(1);
+      expect(first[0]).toMatchObject({
+        id: [deals[1]!.id, deals[2]!.id].sort()[0],
+        nextTask: { content: "連絡", dueOn: "2027-01-05" },
+      });
+      const byStage = await listDeals(tx, { assigneeId });
+      for (const group of byStage) {
+        const parts = columns.flatMap((c) => c.stages).filter((s) => s.id === group.stage.id);
+        expect(parts.reduce((n, p) => n + p.count, 0)).toBe(group.count);
+        expect(parts.reduce((n, p) => n + p.totalAmount, 0n)).toBe(group.totalAmount);
+        expect(parts.reduce((n, p) => n + p.unknownCount, 0)).toBe(group.unknownCount);
+      }
+      const { csv, count } = await customerExport(tx, "deals", filters);
+      expect(count).toBe(6);
+      expect(
+        csv.startsWith("\uFEFF月,フェーズ,件名,顧客,見込み金額,受注予定日,納期,決まった日,担当"),
+      ).toBe(true);
+      expect(csv).toContain("'=案件");
+      expect(
+        csv
+          .split("\r\n")
+          .slice(1, 7)
+          .map((line) => line.split(",")[0]),
+      ).toEqual(["過ぎている", "2027/01", "2027/01", "2027/06", "それより先", "時期が未定"]);
+      await tx.customer.update({
+        where: { id: row.id },
+        data: { erasedAt: new Date("2027-01-15") },
+      });
+      expect((await customerExport(tx, "deals", filters)).count).toBe(0);
+      expect((await listDealsByMonth(tx, filters))[0]!.deals[0]!.erased).toBe(true);
+    }));
+
+  it("受注は納期を優先し、納期なし・機能が切のときは決まった日を使う", () =>
+    withCustomers(async (tx) => {
+      const user = await createUser(
+        tx,
+        { email: newId() + "@example.com", role: "accountant", customerAccess: true },
+        owner,
+      );
+      const row = await createCustomer(tx, customer, owner);
+      const stage = (await listDealStages(tx)).find((s) => s.kind === "won")!;
+      const deal = await createDeal(
+        tx,
+        row.id,
+        { title: "受注", assigneeId: user.id, expectedOn: "2027-05-01" },
+        owner,
+      );
+      await changeDealStage(
+        tx,
+        { ...revision(deal), stageId: stage.id, closedOn: "2026-12-20" },
+        owner,
+      );
+      const read = async () =>
+        (
+          await listDealsByMonth(tx, {
+            today: "2027-01-15",
+            kind: "won",
+            assigneeId: user.id,
+          })
+        ).flatMap((c) => c.deals)[0];
+      await setCompanyFeature(tx, "dealProfit", true, owner);
+      expect(await read()).toMatchObject({ date: "2026-12-20", delivery: false });
+      await tx.dealPlan.create({ data: { dealId: deal.id, dueOn: toDbDate("2027-02-15") } });
+      expect(await read()).toMatchObject({ date: "2027-02-15", delivery: true });
+      await tx.company.updateMany({ data: { dealProfitEnabled: false } });
+      expect(await read()).toMatchObject({ date: "2026-12-20", delivery: false });
+    }));
+
+  it("月の変更は受注予定日だけを更新し、版・権限・状況を確認する", () =>
+    withCustomers(async (tx, userId) => {
+      const row = await createCustomer(tx, customer, owner);
+      const stages = await listDealStages(tx);
+      const deal = await createDeal(
+        tx,
+        row.id,
+        {
+          title: "案件",
+          memo: "備考",
+          amount: 300n,
+          assigneeId: userId,
+          expectedOn: "2027-01-05",
+          stageId: stages.find((s) => s.kind === "hold")!.id,
+        },
+        owner,
+      );
+      const change = (base: typeof deal, expectedOn: string | null) =>
+        changeDealMonth(tx, { ...revision(base), expectedOn }, owner);
+      await expect(
+        changeDealMonth(
+          tx,
+          { ...revision(deal), expectedOn: null },
+          { actor: "unknown@example.com" },
+        ),
+      ).rejects.toThrow("権限");
+      const moved = await change(deal, "2027-03-31");
+      expect(moved).toEqual({
+        ...deal,
+        expectedOn: toDbDate("2027-03-31"),
+        revision: deal.revision + 1,
+        updatedAt: moved.updatedAt,
+      });
+      expect(await change(moved, "2027-03-31")).toEqual(moved);
+      await expect(change(deal, null)).rejects.toThrow("画面を読み込み直してください");
+      const cleared = await change(moved, null);
+      expect(cleared.expectedOn).toBeNull();
+      const logs = await tx.auditLog.findMany({
+        where: { action: "deal.update", entityId: deal.id },
+      });
+      expect(logs).toHaveLength(2);
+      for (const log of logs) expect(log.after).toMatchObject({ changedFields: ["expectedOn"] });
+      let current = cleared;
+      for (const kind of ["won", "lost"]) {
+        current = await changeDealStage(
+          tx,
+          {
+            ...revision(current),
+            stageId: stages.find((s) => s.kind === kind)!.id,
+            closedOn: "2026-12-20",
+          },
+          owner,
+        );
+        await expect(change(current, "2027-03-31")).rejects.toThrow(
+          "受注・失注の案件の月は、ここでは変えられません",
+        );
+      }
+    }));
+
   it("記録・次の予定・フェーズ・完了を同時に保存し、最後の失敗で全て戻す", async () => {
     const db = testPrisma();
     const previous = await db.company.findFirstOrThrow();

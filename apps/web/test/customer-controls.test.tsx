@@ -13,6 +13,8 @@ import { ProfitLink } from "@/app/customers/profit-link";
 import { RecordForm, EditRecord } from "@/app/customers/[id]/record";
 import { History } from "@/app/customers/[id]/history";
 import { DealEditor, StageSelect } from "@/app/customers/deal-editor";
+import { MonthBoard } from "@/app/customers/deals/month-board";
+import type { DealMonthColumn } from "@niho-finance/db";
 import { TaskControls } from "@/app/customers/task";
 import { ToastProvider } from "@/components/ui/toast";
 import type { Context, Stage } from "@/app/customers/data";
@@ -30,6 +32,8 @@ const actions = vi.hoisted(() => ({
   completeTaskAction: vi.fn(),
   reopenTaskAction: vi.fn(),
   changeStageAction: vi.fn(),
+  changeDealMonthAction: vi.fn(),
+  undoDealMonthAction: vi.fn(),
   searchCustomersAction: vi.fn(),
   dealAction: vi.fn(),
 }));
@@ -110,6 +114,131 @@ function choose(select: HTMLSelectElement, value: string) {
   select.value = value;
   select.dispatchEvent(new Event("change", { bubbles: true }));
 }
+const monthlyCard = {
+  id: "d",
+  revision: 4,
+  title: "架空案件",
+  customerId: "c",
+  customerName: "取引先",
+  erased: false,
+  amount: null,
+  date: "2027-01-01",
+  delivery: false,
+  assignee: null,
+  stageId: "s",
+  stageName: "面談",
+  nextTask: null,
+} as const;
+function renderMonths(desktop: boolean, kind: "open" | "won" = "open", erased = false) {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: desktop,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const columns: DealMonthColumn[] = [
+    ["過ぎている", null],
+    ["2027/01", "2027-01"],
+    ["2027/02", "2027-02"],
+    ["2027/03", "2027-03"],
+    ["2027/04", "2027-04"],
+    ["2027/05", "2027-05"],
+    ["2027/06", "2027-06"],
+    ["それより先", null],
+    ["時期が未定", ""],
+  ].map(([label, month], i) => ({
+    label: label!,
+    month: month ?? null,
+    count: Number(i === 1),
+    totalAmount: 0n,
+    unknownCount: Number(i === 1),
+    stages: [],
+    deals: i === 1 ? [{ ...monthlyCard, erased }] : [],
+  }));
+  act(() =>
+    root.render(
+      <ToastProvider>
+        <MonthBoard context={context} kind={kind} assigneeId="" columns={columns} limit={50} />
+      </ToastProvider>,
+    ),
+  );
+}
+it("月の選択と元に戻すには変更後の版と元の日付を使い、版違いを表示する", async () => {
+  renderMonths(false);
+  const select = host.querySelector<HTMLSelectElement>('[aria-label="月を変える"]')!;
+  expect(select.options).toHaveLength(7);
+  expect(host.querySelector("article")!.draggable).toBe(false);
+  expect(host.querySelector(".text-danger")?.textContent).toBe("受注予定日 2027/01/01");
+  actions.changeDealMonthAction.mockResolvedValueOnce({
+    ok: true,
+    data: { revision: 5, expectedOn: "2027-03-31" },
+  });
+  actions.undoDealMonthAction.mockResolvedValueOnce({ ok: true, data: null });
+  await interact(() => choose(select, "2027-03"));
+  expect(host.textContent).toContain("受注予定日を 2027/03/31 にしました");
+  await interact(() => click("元に戻す"));
+  expect(Object.fromEntries(actions.undoDealMonthAction.mock.calls[0]![0] as FormData)).toEqual({
+    id: "d",
+    expectedRevision: "5",
+    expectedOn: "2027-01-01",
+  });
+  expect(host.textContent).toContain("元に戻しました");
+  const conflict = { ok: false, error: "画面を読み込み直してください", fieldErrors: {} };
+  actions.changeDealMonthAction.mockResolvedValueOnce(conflict);
+  await interact(() => choose(select, ""));
+  expect(select.value).toBe("2027-01");
+  expect(host.querySelector("article")?.textContent).toContain(conflict.error);
+  actions.changeDealMonthAction.mockResolvedValueOnce({
+    ok: true,
+    data: { revision: 5, expectedOn: null },
+  });
+  actions.undoDealMonthAction.mockResolvedValueOnce(conflict);
+  await interact(() => choose(select, ""));
+  expect(host.textContent).toContain("受注予定日を未定にしました");
+  await interact(() => click("元に戻す"));
+  expect(host.textContent).toContain(conflict.error);
+});
+it("別の月と未定にだけ落とせる。受注と消去済みは動かせない", async () => {
+  renderMonths(true);
+  const article = host.querySelector("article")!;
+  const columns = host.querySelectorAll("section");
+  const drag = (element: Element, type: string) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, { dataTransfer: { setData: vi.fn() } });
+    act(() => {
+      element.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  expect(article.draggable).toBe(true);
+  drag(article, "dragstart");
+  for (const i of [0, 1, 7]) {
+    expect(drag(columns[i]!, "dragover")).toBe(false);
+    drag(columns[i]!, "drop");
+  }
+  expect(actions.changeDealMonthAction).not.toHaveBeenCalled();
+  for (const i of [2, 8]) {
+    expect(drag(columns[i]!, "dragover")).toBe(true);
+    expect(columns[i]!.classList.contains("border-primary")).toBe(true);
+  }
+  actions.changeDealMonthAction.mockResolvedValue({
+    ok: false,
+    error: "保存できません",
+    fieldErrors: {},
+  });
+  await interact(() => {
+    drag(columns[8]!, "drop");
+  });
+  expect((actions.changeDealMonthAction.mock.calls[0]![0] as FormData).get("month")).toBe("");
+  expect(columns[1]!.textContent).toContain("保存できません");
+  renderMonths(true, "won");
+  expect(host.querySelector("select")).toBeNull();
+  expect(host.querySelector("article")!.draggable).toBe(false);
+  expect(host.querySelector(".text-danger")).toBeNull();
+  renderMonths(true, "open", true);
+  expect(host.querySelector("select")).toBeNull();
+  expect(host.querySelector("article")!.draggable).toBe(false);
+  expect(host.textContent).not.toContain("予定なし");
+});
 it("失敗時は内容を残し、成功時は二重送信を防いで入力を消す", async () => {
   const saved = vi.fn();
   actions.recordAction
