@@ -139,6 +139,12 @@ export function SplitDialog({
     );
   }
   function defaultLines() {
+    if (!draft.edited && row.cardRefund && row.cardRefund.lines.length > 1)
+      return row.cardRefund.lines.map((line, key) => ({
+        ...emptyLine(key, line.segmentId),
+        ...line,
+        touched: { taxCategoryCode: true, segmentId: true },
+      }));
     return [
       {
         ...emptyLine(0, draft.segmentId),
@@ -153,7 +159,9 @@ export function SplitDialog({
   const walletSegmentId = wallet?.defaultSegmentId ?? null;
   const [partnerId, setPartnerId] = useState(initial ? "" : draft.partnerId);
   const [description, setDescription] = useState(initial?.body.description ?? draft.description);
-  const [nextKey, setNextKey] = useState(initial?.lines.length ?? 2);
+  const [nextKey, setNextKey] = useState(
+    initial?.lines.length ?? Math.max(2, row.cardRefund?.lines.length ?? 0),
+  );
   const [lines, setLines] = useState<SplitLine[]>(() =>
     initial ? templateLines(initial) : defaultLines(),
   );
@@ -246,7 +254,7 @@ export function SplitDialog({
   return (
     <Modal
       wide
-      title="分割して登録"
+      title={row.cardRefund ? "売上の取消" : "分割して登録"}
       description={`${shortDate(row.txnDate, thisYear)} ${row.walletName} · ${row.descriptionRaw} ${signedAmount(row.amount)}`}
       busy={pending}
       onClose={onCancel}
@@ -283,6 +291,7 @@ export function SplitDialog({
           <Button
             type="submit"
             variant="primary"
+            className={row.cardRefund ? "min-h-11" : ""}
             disabled={pending || difference !== 0n || !complete}
           >
             {pending ? "登録中…" : "登録"}

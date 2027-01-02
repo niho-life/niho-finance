@@ -1,6 +1,9 @@
 import { invoicesResource } from "../resources";
 import {
   appendAuditLog,
+  getInvoiceItem,
+  listInvoiceItems,
+  saveInvoiceItem,
   checkInvoiceCardPayment,
   voidInvoice,
   createInvoiceDraft,
@@ -588,8 +591,93 @@ const payment = defineOperation({
     );
   },
 });
+const itemFields = z.strictObject({
+  name: z.string(),
+  code: z.string().nullable().optional(),
+  unitPrice: z.string().nullable().optional(),
+  pricesIncludeTax: z.boolean().nullable().optional(),
+  unit: z.string().nullable().optional(),
+  taxCategoryCode: z.string(),
+  isActive: z.boolean().optional(),
+});
+const itemOutput = itemFields
+  .required()
+  .extend({ id, updatedAt: z.iso.datetime() })
+  .meta({ id: "InvoiceItem" });
+const itemWrite = { ...write, entity: "invoice_item", output: result };
+const itemList = defineOperation({
+  ...read,
+  name: "invoices.items_list",
+  summary: "品目の一覧",
+  path: "/invoice-items",
+  input: z.strictObject({ ...pageInput, query: z.string().optional() }),
+  output: pageOutput(itemOutput),
+  async run(db, input) {
+    const items = await listInvoiceItems(db, input.query);
+    return pageOf(
+      items.map(({ createdAt: _, ...item }) => ({
+        ...item,
+        updatedAt: item.updatedAt.toISOString(),
+      })),
+      input,
+      (item) => item.id,
+    );
+  },
+});
+const itemGet = defineOperation({
+  ...read,
+  name: "invoices.items_get",
+  summary: "品目の詳細",
+  path: "/invoice-items/{id}",
+  input: z.strictObject({ id }),
+  output: itemOutput,
+  async run(db, { id }) {
+    const item = await getInvoiceItem(db, id);
+    if (!item) throw new ApiError("not_found", "品目が見つかりません");
+    const { createdAt: _, ...values } = item;
+    return { ...values, updatedAt: item.updatedAt.toISOString() };
+  },
+});
+const itemCreate = defineOperation({
+  ...itemWrite,
+  name: "invoices.items_create",
+  summary: "品目の登録",
+  method: "POST",
+  path: "/invoice-items",
+  status: 201,
+  input: itemFields,
+  async run(tx, input, context) {
+    return { id: (await saveInvoiceItem(tx, input, context.actor)).id };
+  },
+});
+const itemUpdate = defineOperation({
+  ...itemWrite,
+  name: "invoices.items_update",
+  summary: "品目の変更",
+  method: "PATCH",
+  path: "/invoice-items/{id}",
+  input: itemFields.partial().extend({ id }),
+  async run(tx, { id, ...patch }, context) {
+    if (!(await getInvoiceItem(tx, id))) throw new ApiError("not_found", "品目が見つかりません");
+    await saveInvoiceItem(tx, patch, context.actor, id);
+    return { id };
+  },
+});
+
 export const invoiceOperations = {
   resource: invoicesResource.resource,
   label: invoicesResource.label,
-  operations: [list, get, create, update, issue, payment, cancel],
+  operations: [
+    list,
+    get,
+    create,
+    update,
+    issue,
+    payment,
+    cancel,
+    itemList,
+    itemGet,
+    itemCreate,
+    itemUpdate,
+  ],
 } as const satisfies OperationGroup;

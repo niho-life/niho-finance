@@ -6,6 +6,7 @@ api.sunabar.gmo-aozora.com 銀行連携 試験用の明細取得
 chat.googleapis.com Google Chat 通知を送信
 cloud.google.com IAP 発行元を照合
 cloudtasks.googleapis.com Cloud Tasks 処理を予約
+dashboard.stripe.com Stripe 要対応で返金やチャージバックの回答を開く
 developer.chatwork.com Chatwork 設定画面の文書リンク
 developers.google.com Google Chat 設定画面の文書リンク
 docs.slack.dev Slack 設定画面の文書リンク

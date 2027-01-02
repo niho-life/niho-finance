@@ -581,6 +581,8 @@ export function RecurringInvoiceForm({
         rounding={rounding}
         taxCategories={options.taxCategories}
         taxDate={totalsDate ?? ""}
+        items={options.items}
+        taxRules={options.taxRules}
         pricesIncludeTax={draft.pricesIncludeTax}
         withDate={false}
         fieldError={fieldError}

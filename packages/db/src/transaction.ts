@@ -54,6 +54,7 @@ const LOCK_KEYS = {
   changes: 7_301_013,
   customerImport: 7_301_016,
   dealProfit: 7_301_015,
+  invoiceItems: 7_301_241,
   dealStages: 7_301_014,
 } as const;
 
