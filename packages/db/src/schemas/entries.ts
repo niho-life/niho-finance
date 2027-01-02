@@ -1,4 +1,9 @@
-import { SIDES, type CalendarDate, type EntryCounterpart } from "@niho-finance/ledger";
+import {
+  parseYenInput,
+  SIDES,
+  type CalendarDate,
+  type EntryCounterpart,
+} from "@niho-finance/ledger";
 import { z } from "zod";
 
 import {
@@ -264,7 +269,12 @@ export type CloseFiscalYearInput = z.input<typeof closeFiscalYearSchema>;
 export const ENTRY_STATUS_FILTERS = ["posted", "voided", "all"] as const;
 export type EntryStatusFilter = (typeof ENTRY_STATUS_FILTERS)[number];
 
-/** `/entries?from&to&account&partner&segment&tag&status&q&page` (11 §3). */
+const filterYen = lenient(
+  z.string().transform((text) => parseYenInput(text)),
+  null,
+);
+
+/** Transaction list URL (11 §3). */
 export const entriesFilterSchema = z.object({
   from: filterDate,
   to: filterDate,
@@ -273,6 +283,9 @@ export const entriesFilterSchema = z.object({
   segment: filterId,
   tag: filterId,
   status: lenient<EntryStatusFilter>(z.enum(ENTRY_STATUS_FILTERS), "posted"),
+  minimum: filterYen,
+  maximum: filterYen,
+  evidence: lenient<"present" | "missing" | null>(z.enum(["present", "missing"]), null),
   /** 摘要 and the lines' 摘要, partial match. */
   q: lenient<string | null>(z.string().trim().min(1).max(100), null),
   page: filterPage,

@@ -710,6 +710,9 @@ it("取引の絞り込みは期間と検索以外の選択を数える", () => {
             partner: "",
             segment: "",
             tag: "",
+            minimum: "",
+            maximum: "",
+            evidence: "",
             status: "all",
           }}
           presets={{
