@@ -143,13 +143,14 @@ export async function describeAuditTargets(
   db: Db,
   rows: readonly { entity: string; entityId: string | null }[],
 ): Promise<Map<string, string>> {
-  type Target = AuditEntity | "workflow_form" | "workflow_request";
+  type Target = AuditEntity | "contract" | "workflow_form" | "workflow_request";
   const ids = new Map<Target, string[]>();
   for (const row of rows) {
     if (
       !row.entityId ||
       !(
         isAuditEntity(row.entity) ||
+        row.entity === "contract" ||
         row.entity === "workflow_form" ||
         row.entity === "workflow_request"
       )
@@ -162,11 +163,13 @@ export async function describeAuditTargets(
   const names = new Map<string, string>();
   const label = (entity: Target, id: string, name: string) => {
     const title =
-      entity === "workflow_form"
-        ? "申請の様式"
-        : entity === "workflow_request"
-          ? "稟議・届出"
-          : AUDIT_ENTITY_LABELS[entity];
+      entity === "contract"
+        ? "契約書"
+        : entity === "workflow_form"
+          ? "申請の様式"
+          : entity === "workflow_request"
+            ? "稟議・届出"
+            : AUDIT_ENTITY_LABELS[entity];
     names.set(key(entity, id), title + " " + name);
   };
   const of = (entity: Target) => ({ in: [...new Set(ids.get(entity) ?? [])] });
@@ -309,6 +312,12 @@ export async function describeAuditTargets(
       select: { id: true, fromMonth: true },
     }))
       label("hour_rate", row.id, fromDbDate(row.fromMonth).slice(0, 7));
+  if (ids.has("contract"))
+    for (const row of await db.contract.findMany({
+      where: { id: of("contract") },
+      select: { id: true, title: true },
+    }))
+      label("contract", row.id, row.title);
   if (ids.has("workflow_form"))
     for (const row of await db.workflowForm.findMany({
       where: { id: of("workflow_form") },

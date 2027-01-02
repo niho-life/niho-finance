@@ -40,6 +40,12 @@ exports[`本体の画面 > 帳簿あり 1`] = `
       ],
     },
     {
+      "feature": "contracts",
+      "href": "/contracts",
+      "key": "link",
+      "label": "契約書",
+    },
+    {
       "feature": "payroll",
       "href": "/attendance",
       "key": "payroll",
@@ -163,6 +169,12 @@ exports[`本体の画面 > 帳簿なし 1`] = `
         "/receivables",
       ],
       "railSeparator": true,
+    },
+    {
+      "feature": "contracts",
+      "href": "/contracts",
+      "key": "link",
+      "label": "契約書",
     },
     {
       "feature": "payroll",

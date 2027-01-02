@@ -274,6 +274,8 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       "workflow_request",
       "workflow_step",
       "workflow_attachment",
+      "contract",
+      "contract_document",
     ])
       expect(snapshot.tables[table]).toBeDefined();
     const line = snapshot.tables.journal_line?.[0];
