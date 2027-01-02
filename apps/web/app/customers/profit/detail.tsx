@@ -37,6 +37,7 @@ type Props = {
   result: Result;
   today: string;
   documents?: DocumentOptions;
+  billing?: { summary: ReactNode; details: Record<string, ReactNode> } | null;
 };
 const columns = "minmax(0,1fr) 9rem 15rem";
 function Field({
@@ -389,6 +390,7 @@ function Records({
               <Meta
                 items={[formatDate(row.date), row.label, row.number, row.status, row.party?.name]}
               />
+              {props.billing?.details[row.id]}
               {row.linkId && row.needsReview && (
                 <p className="text-danger">金額が変わりました。分け直してください</p>
               )}
@@ -532,6 +534,7 @@ export function ProfitDetail(props: Props) {
           </dl>
         </section>
         <Comparison result={result} edit={edit} />
+        {props.billing?.summary}
         {(documents?.invoicing || sections.見積書.length > 0) && (
           <Records props={props} title="見積書" rows={sections.見積書} />
         )}

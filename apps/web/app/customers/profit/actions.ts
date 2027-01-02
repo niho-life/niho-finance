@@ -14,7 +14,7 @@ import {
   type Db,
 } from "@niho-finance/db";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import { attempt, formValues, parseId } from "@/lib/action-result";
 
 async function write(
@@ -113,7 +113,30 @@ export async function searchDealTargetsAction(
 export async function linkPartnerAction(form: FormData) {
   const denied = await authorizeAction("dealProfit");
   if (denied) return denied;
+  if (!(await loadCompanyFeatures()).invoicing)
+    return { ok: false as const, error: "請求をオンにしてください", fieldErrors: {} };
   return write(form, (db, id, fields, options) =>
     linkCustomerPartner(db, id, parseId(fields.partnerId), options),
   );
+}
+
+export async function customerPartnerAction(form: FormData) {
+  const denied = await authorizeAction("dealProfit");
+  if (denied) return denied;
+  const enabled = await loadCompanyFeatures();
+  if (!enabled.invoicing || !enabled.dealProfit)
+    return { ok: false as const, error: "請求をオンにしてください", fieldErrors: {} };
+  const result = await attempt(async () => {
+    const user = await selfServiceIdentity();
+    const fields = formValues(form);
+    await linkCustomerPartner(
+      await db(),
+      { customerId: parseId(fields.id), expectedRevision: Number(fields.expectedRevision) },
+      fields.unlink === "true" ? null : parseId(fields.partnerId),
+      { actor: user.email },
+    );
+    return null;
+  });
+  if (result.ok) revalidatePath("/", "layout");
+  return result;
 }

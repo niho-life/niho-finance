@@ -1,6 +1,6 @@
 # 34. 顧客と案件から見る請求と入金
 
-状態: 第 1 段（§2〜§6）を [#638](https://github.com/niho-life/niho-finance/issues/638) で作る。全体は [#637](https://github.com/niho-life/niho-finance/issues/637)。決定は [台帳](../decisions/2027-01-02-customer-billing.md)。機能「受注・粗利」（[31](31-deal-profit.md)）の一部で、「請求」が要る。
+状態: 第 1 段（§2〜§6）は [#638](https://github.com/niho-life/niho-finance/issues/638) で実装済み。全体は [#637](https://github.com/niho-life/niho-finance/issues/637)。決定は [台帳](../decisions/2027-01-02-customer-billing.md)。機能「受注・粗利」（[31](31-deal-profit.md)）の一部で、「請求」が要る。
 
 **どの顧客に、いくら請求し、いくら受け取り、いくら残っているか**を、顧客と案件の画面で確かめる。
 

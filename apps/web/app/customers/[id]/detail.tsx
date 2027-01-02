@@ -1,4 +1,5 @@
 "use client";
+import type { Feature } from "@/features/types";
 import { ProfitLink } from "../profit-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -53,6 +54,7 @@ function ContactLinks({
 }
 export function Detail({
   context,
+  billing,
   customer,
   selected,
   only,
@@ -63,6 +65,7 @@ export function Detail({
   removed,
 }: {
   context: Context;
+  billing?: Awaited<ReturnType<NonNullable<Feature["customerBilling"]>>>;
   customer: Customer;
   selected: string;
   only?: { id: string; title: string };
@@ -98,7 +101,12 @@ export function Detail({
     <>
       <PageHeader
         title={customer.name}
-        meta={context.kinds[customer.kind] + "・担当 " + handlerName(customer.assignee)}
+        meta={
+          <>
+            {context.kinds[customer.kind] + "・担当 " + handlerName(customer.assignee)}{" "}
+            {billing?.headline}
+          </>
+        }
         back={{ href: "/customers/list", label: "顧客" }}
       />
       <ContactLinks row={customer} />
@@ -229,6 +237,14 @@ export function Detail({
               </>
             )}
           </section>
+          {billing && (
+            <billing.Section
+              data={billing.data}
+              Controls={billing.Controls}
+              selected={chosen}
+              PartnerPicker={billing.PartnerPicker}
+            />
+          )}
         </div>
         <History
           key={(only?.id ?? "") + kind + saved + history.rows[0]?.id}

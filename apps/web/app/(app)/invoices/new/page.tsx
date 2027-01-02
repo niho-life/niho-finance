@@ -240,6 +240,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
 
   if (!fromId && !copyId) initial.note = (await listDocumentPresets(prisma))[docType]?.note ?? "";
   const dealId = orderId ? null : param(query.deal);
+  const customerId = param(query.customer);
   let deal =
     docType === "payment_notice"
       ? null
@@ -251,13 +252,24 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
               ? { copy: copyId }
               : dealId && docType !== "delivery"
                 ? { dealId }
-                : {},
+                : customerId
+                  ? { customerId }
+                  : {},
         );
   if (orderId && deal) {
     const selected = deal.options.find((d) => d.id === orderDealId);
     if (selected)
       deal = { ...deal, inherited: { source: "受注 " + initial.title, deals: [selected.title] } };
   }
+  if (
+    !orderId &&
+    !fromId &&
+    !copyId &&
+    !dealId &&
+    deal?.partnerId &&
+    (docType === "invoice" || docType === "quote")
+  )
+    initial.partnerId = deal.partnerId;
   const fromDeal = !orderId && !!deal?.title;
   if (fromDeal && deal) {
     initial.title = deal.title!;
@@ -268,7 +280,7 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     includeIds: [initial.partnerId, initial.revenueAccountId, initial.segmentId].filter(Boolean),
   });
   const recipient =
-    (orderId || fromDeal) && options.partners.find((p) => p.id === initial.partnerId);
+    (orderId || fromDeal || customerId) && options.partners.find((p) => p.id === initial.partnerId);
   if (recipient) {
     initial.recipientContactName = recipient.contactName ?? "";
     initial.recipientHonorific = recipient.recipientHonorific ?? "company";

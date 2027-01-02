@@ -777,6 +777,7 @@ export {
   listDealProfit,
   searchDealTargets,
   getDealProfit,
+  canReadBillingCustomer,
   type DealProfitList,
   type DealProfitDetail,
 } from "./deal-profit";
@@ -827,6 +828,8 @@ export type {
   ReadOrderInput,
   SaveWithDeal,
 } from "./document-deal-types";
+export { getCustomerBilling, getDealBilling, getDealProfitWithBilling } from "./customer-billing";
+export type { CustomerBilling } from "./features/types";
 export { orderInput, listOrders, orderFormOptions, orderLines } from "./order-view";
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
 export {

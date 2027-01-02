@@ -1,6 +1,9 @@
+import { features } from "@/features";
+import { loadCompanyFeatures } from "@/lib/data";
 import { notFound } from "next/navigation";
 import {
   getCustomer,
+  canReadBillingCustomer,
   listCustomerHistory,
   listDealStages,
   listDeletedDeals,
@@ -25,6 +28,16 @@ export default async function CustomerPage({
     context.owner ? listDeletedDeals(prisma, id) : [],
   ]);
   if (!customer) notFound();
+  const view = features.find((f) => f.billingView);
+  const billing =
+    context.profit &&
+    canReadBillingCustomer(customer) &&
+    view?.billingView &&
+    (await loadCompanyFeatures()).invoicing
+      ? await features
+          .find((f) => f.customerBilling)
+          ?.customerBilling?.(prisma, id, view.billingView, view.PartnerPicker)
+      : null;
   const task = customer.tasks.find((t) => t.id === query.task);
   const selected = selectDeal(customer.deals, query.deal, task?.dealId);
   const kind = query.kind === "record" || query.kind === "change" ? query.kind : "all";
@@ -34,6 +47,7 @@ export default async function CustomerPage({
     <Detail
       key={id}
       context={context}
+      billing={billing}
       customer={customer}
       selected={selected}
       only={only}

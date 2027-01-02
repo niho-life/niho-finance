@@ -83,7 +83,56 @@ export interface OrderDocuments {
     excludeId?: string,
   ): Promise<OrderQuantity[]>;
 }
+export type BillingRow = {
+  id: string;
+  type: "invoice" | "manual";
+  number: string | null;
+  title: string | null;
+  partnerId: string;
+  partnerName: string;
+  issueDate: CalendarDate;
+  dueDate: CalendarDate | null;
+  paidOn: CalendarDate | null;
+  total: bigint;
+  balance: bigint;
+  status: "draft" | "issued" | "sent" | "paid" | "void";
+  queue: "draft" | "overdue" | "receivable" | "paid" | null;
+  approvalPending?: boolean;
+  unsent: boolean;
+};
+export type BillingDocuments = {
+  rows: BillingRow[];
+  recurring: {
+    id: string;
+    partnerId: string;
+    name: string;
+    scheduleLabel: string;
+    total: bigint | null;
+    nextDate: CalendarDate | null;
+  }[];
+};
+export type CustomerBilling = {
+  customer: { id: string; name: string; revision: number };
+  today: CalendarDate;
+  partnerId: string | null;
+  partners: { id: string; name: string; isActive: boolean; linkedCustomer?: string }[];
+  deals: { id: string; title: string }[];
+  rows: (BillingRow & { deals: string[]; showRecipient: boolean })[];
+  recurring: BillingDocuments["recurring"];
+  totals: {
+    billed: bigint;
+    paid: bigint;
+    unpaid: bigint;
+    overdue: bigint;
+    unbilled: bigint | null;
+  };
+};
 export interface Feature {
+  billingDocuments?(
+    this: void,
+    db: Db,
+    input: { partnerIds: string[]; invoiceIds: string[]; today: CalendarDate },
+  ): Promise<BillingDocuments>;
   orderDocuments?: OrderDocuments;
   claimDeals?: ClaimDeals;
   attendanceDays?(this: void, db: Db, range: AttendanceRange): Promise<AttendanceDays>;

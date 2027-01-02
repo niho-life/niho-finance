@@ -15,6 +15,8 @@ import type {
   ReadOrderInput,
   SaveWithDeal,
   DealTarget,
+  CustomerBilling,
+  DealProfitDetail,
 } from "@niho-finance/db";
 import type { NavItem, NavFeatures, MoreGroup, MoreItem } from "@/components/app-shell/nav-paths";
 import type { loadActions } from "@/lib/actions";
@@ -34,7 +36,47 @@ export type PartnerBookProps = {
   aliases: readonly { id: string; name: string }[];
 };
 
+export type BillingControlsProps = {
+  data: CustomerBilling;
+  selected: string;
+  PartnerPicker: Feature["PartnerPicker"];
+};
 export interface Feature {
+  billingView?: {
+    Headline: ComponentType<{ totals: CustomerBilling["totals"] }>;
+    Section: ComponentType<{
+      data: CustomerBilling;
+      selected: string;
+      Controls: ComponentType<BillingControlsProps>;
+      PartnerPicker: Feature["PartnerPicker"];
+    }>;
+    Amounts: ComponentType<{ totals: CustomerBilling["totals"]; customerId?: string }>;
+    Status: ComponentType<{
+      row: CustomerBilling["rows"][number];
+      today: CustomerBilling["today"];
+      showBalance?: boolean;
+    }>;
+  };
+  customerBilling?: (
+    db: Db,
+    customerId: string,
+    view: NonNullable<Feature["billingView"]>,
+    PartnerPicker: Feature["PartnerPicker"],
+  ) => Promise<{
+    headline: ReactNode;
+    data: CustomerBilling;
+    Section: NonNullable<Feature["billingView"]>["Section"];
+    Controls: ComponentType<BillingControlsProps>;
+    PartnerPicker: Feature["PartnerPicker"];
+  } | null>;
+  dealBilling?: (
+    db: Db,
+    dealId: string,
+    view: NonNullable<Feature["billingView"]>,
+  ) => Promise<{
+    result: DealProfitDetail | null;
+    billing: { summary: ReactNode; details: Record<string, ReactNode> } | null;
+  }>;
   PartnerPicker?: ComponentType<{
     id: string;
     partners: readonly { id: string; name: string; isActive: boolean }[];

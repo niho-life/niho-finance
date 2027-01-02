@@ -55,7 +55,7 @@ export function ActionMenu({
         }}
         className={
           variant
-            ? buttonClass({ variant, className: "max-md:min-h-11" })
+            ? buttonClass({ variant, className: "min-h-11" })
             : "cursor-pointer max-md:min-h-11 rounded-lg border border-border px-3 py-1.5 text-sm font-bold"
         }
       >

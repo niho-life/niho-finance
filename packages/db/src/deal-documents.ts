@@ -3,10 +3,18 @@ import type { ActorOptions } from "./actor-types";
 import { appendAuditLog, type Db } from "./audit";
 import { addDealLink, lockTargets, removeDealLink, targetOf } from "./deal-links";
 import { orderedQuotes } from "./order-documents";
-import { lockProfitWrite, profitWrite } from "./deal-orders";
-import { customerPartnerId, readProfitSources, snapshot, type ProfitTarget } from "./deal-profit";
+import { lockProfitWrite } from "./deal-orders";
+import {
+  billingEnabled,
+  canReadBillingCustomer,
+  customerSelect,
+  customerPartnerId,
+  readProfitSources,
+  snapshot,
+  type ProfitTarget,
+} from "./deal-profit";
 import { allocate, entryAmounts, type Split } from "./deal-profit-math";
-import { SettingsError } from "./errors";
+import { RevisionConflict, SettingsError } from "./errors";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 import type {
@@ -26,29 +34,38 @@ type Sources = Awaited<ReturnType<typeof readProfitSources>>;
 
 export function linkCustomerPartner(
   db: Db,
-  dealId: string,
-  partnerId: string,
+  source: string | { customerId: string; expectedRevision: number },
+  partnerId: string | null,
   options: ActorOptions,
 ) {
-  return runInTransaction(db, async (outer) => {
-    // 顧客を書き換えるので、ほかの案件の保存と待ち合わないよう、dealProfit のロックより先に取る。
-    await outer.$queryRaw`SELECT c.id FROM customer c JOIN deal d ON d.customer_id = c.id WHERE d.id = ${dealId} FOR UPDATE OF c`;
-    await profitWrite(outer, dealId, options, async (tx) => {
-      await lockSettings(tx, "partners");
-      const { customerId } = await tx.deal.findUniqueOrThrow({
-        where: { id: dealId },
-        select: { customerId: true },
-      });
-      const customer = await tx.customer.findUniqueOrThrow({
-        where: { id: customerId },
-        select: { partnerId: true },
-      });
+  return runInTransaction(db, async (tx) => {
+    // 顧客 → 案件・粗利 → 取引先の順でロックする。
+    const dealId = typeof source === "string" ? source : "";
+    if (typeof source === "string") {
+      if (!dealId || !partnerId) throw new SettingsError("案件と取引先を選んでください");
+      await tx.$queryRaw`SELECT c.id FROM customer c JOIN deal d ON d.customer_id = c.id WHERE d.id = ${dealId} FOR UPDATE OF c`;
+    } else {
+      await tx.$queryRaw`SELECT id FROM customer WHERE id = ${source.customerId} FOR UPDATE`;
+    }
+    await lockProfitWrite(tx, dealId, options);
+    if (!(await billingEnabled(tx))) throw new SettingsError("請求をオンにしてください");
+    await lockSettings(tx, "partners");
+    const customerId =
+      typeof source === "string"
+        ? (await tx.deal.findUniqueOrThrow({ where: { id: dealId }, select: { customerId: true } }))
+            .customerId
+        : source.customerId;
+    const customer = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null } });
+    if (!customer || !canReadBillingCustomer(customer))
+      throw new SettingsError("顧客が見つかりません");
+    if (typeof source !== "string" && customer.revision !== source.expectedRevision)
+      throw new RevisionConflict("画面を読み込み直してください");
+    if (partnerId) {
       const partner = await tx.partner.findFirst({
         where: { id: partnerId, isActive: true, mergedIntoId: null },
         select: { id: true },
       });
       if (!partner) throw new SettingsError("取引先を選び直してください");
-      if (customer.partnerId === partnerId) return;
       const other = await tx.customer.findFirst({
         where: {
           id: { not: customerId },
@@ -58,20 +75,36 @@ export function linkCustomerPartner(
         select: { name: true },
       });
       if (other) throw new SettingsError(`この取引先は、顧客「${other.name}」とつながっています`);
-      await tx.customer.update({
-        where: { id: customerId },
-        data: { partnerId, revision: { increment: 1 } },
-      });
-      await appendAuditLog(tx, {
-        actor: options.actor,
-        entity: "customer",
-        entityId: customerId,
-        action: "customer.partner",
-        before: customer,
-        after: { partnerId },
-      });
+    }
+    if (customer.partnerId === partnerId) return;
+    await tx.customer.update({
+      where: { id: customerId },
+      data: { partnerId, revision: { increment: 1 } },
+    });
+    await appendAuditLog(tx, {
+      actor: options.actor,
+      entity: "customer",
+      entityId: customerId,
+      action: "customer.partner",
+      before: { partnerId: customer.partnerId },
+      after: { partnerId },
     });
   });
+}
+
+async function recipientCustomer(tx: Db, partnerId: string) {
+  if (!(await billingEnabled(tx))) return null;
+  const partner = await tx.partner.findUnique({
+    where: { id: partnerId },
+    select: { mergedIntoId: true },
+  });
+  const id = partner?.mergedIntoId ?? partnerId;
+  const customer = await tx.customer.findFirst({
+    where: { deletedAt: null, partner: { is: { OR: [{ id }, { mergedIntoId: id }] } } },
+  });
+  return customer && canReadBillingCustomer(customer)
+    ? { id: customer.id, name: customer.name }
+    : null;
 }
 
 function name(target: ProfitTarget) {
@@ -122,7 +155,18 @@ function availableOrders(data: Sources) {
     }));
 }
 
-export function loadDocumentDeal(db: Db, input: DocumentDealInput): Promise<DocumentDeal> {
+export async function loadDocumentDeal(db: Db, input: DocumentDealInput): Promise<DocumentDeal> {
+  if ("customerId" in input) {
+    const empty = { options: [], value: "", inherited: null, split: null };
+    if (!(await billingEnabled(db))) return empty;
+    const customer = await db.customer.findFirst({
+      where: { id: input.customerId, deletedAt: null },
+      include: { partner: customerSelect.select.partner },
+    });
+    if (!customer || !canReadBillingCustomer(customer)) return empty;
+    const deal = await loadDocumentDeal(db, {});
+    return { ...deal, partnerId: customerPartnerId(customer) };
+  }
   return snapshot(
     db,
     (data) => {
@@ -294,6 +338,12 @@ export function getTargetDeals(db: Db, ref: DealTarget) {
         options,
         orders,
         quoteDealId,
+        recipient:
+          ref.kind === "invoice" &&
+          data.byInvoice.get(ref.id)?.docType === "invoice" &&
+          target.party
+            ? await recipientCustomer(tx, target.party.id)
+            : null,
         title: target.title,
         basis,
         exempt: journal?.exempt ?? target.exempt ?? data.exempt,

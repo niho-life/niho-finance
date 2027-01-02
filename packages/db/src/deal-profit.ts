@@ -32,8 +32,23 @@ import {
 import type { DealLink, Prisma } from "./prisma";
 
 const active = { deletedAt: null, customer: { deletedAt: null } };
+export function canReadBillingCustomer(customer: {
+  name: string;
+  deletedAt?: Date | null;
+  erasedAt?: Date | null;
+}) {
+  return !customer.deletedAt && !customer.erasedAt && customer.name !== "消去済みの顧客";
+}
 const party = { select: { id: true, name: true } } as const;
-const customerSelect = {
+export async function billingEnabled(db: Db) {
+  if (!features.some((f) => f.billingDocuments)) return false;
+  const company = await db.company.findFirst({
+    select: { invoicingEnabled: true, customersEnabled: true, dealProfitEnabled: true },
+    orderBy: { createdAt: "asc" },
+  });
+  return !!(company?.invoicingEnabled && company.customersEnabled && company.dealProfitEnabled);
+}
+export const customerSelect = {
   select: {
     id: true,
     name: true,
@@ -443,6 +458,7 @@ export async function readProfitSources(
     for (const d of documents) if (d.payableEntryId) receivedBills.add(root(d.payableEntryId));
   }
   return {
+    today,
     via,
     receivedBills,
     deals,
@@ -736,6 +752,7 @@ export async function snapshot<T>(
   read: (data: Awaited<ReturnType<typeof readProfitSources>>, tx: Db) => T | Promise<T>,
   extra: string[] = [],
   documentsOnly = false,
+  before?: (tx: Db) => Promise<{ stop: T } | null>,
 ) {
   async function load(tx: Db) {
     const company = await tx.company.findFirst({
@@ -744,6 +761,8 @@ export async function snapshot<T>(
     });
     if (!company?.customersEnabled || !company.dealProfitEnabled)
       throw new SettingsError("受注・粗利をオンにしてください");
+    const early = await before?.(tx);
+    if (early) return early.stop;
     return read(await readProfitSources(tx, undefined, extra, documentsOnly), tx);
   }
   return "$transaction" in db
@@ -763,73 +782,76 @@ export function listDealProfit(db: Db, filter: Filter = {}) {
 }
 
 export function getDealProfit(db: Db, id: string) {
-  return snapshot(db, async (data, tx) => {
-    const deal = data.deals.find((d) => d.id === id);
-    if (!deal) return null;
-    const labour = await features.find((f) => f.dealLabour)?.dealLabour?.(tx);
-    const result = calculateProfit(data, {}, id, labour);
-    const nextTask = await tx.customerTask.findFirst({
-      where: {
-        customerId: deal.customerId,
-        deletedAt: null,
-        doneAt: null,
-        OR: [{ dealId: id }, { dealId: null }],
-      },
-      orderBy: [{ dueOn: "asc" }, { id: "asc" }],
-      select: { dueOn: true, content: true },
-    });
-    const others = data.deals
-      .filter((d) => d.id !== id)
-      .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
-    const records = await orderRecords(
-      tx,
-      deal.dealOrders.map((o) => o.id),
-    );
-    const orders = result.quotes.length
-      ? await orderedQuotes(tx, false)
-      : new Map<string, string>();
-    return {
-      ...result,
-      quotes: result.quotes.filter((q) => !orders.has(q.id)),
-      rows: result.rows.map((row) => {
-        const invoice = data.byInvoice.get(row.id);
-        const sources = invoice
-          ? [
-              invoice.sourceInvoiceId,
-              ...invoice.consolidationSources.map((source) => source.sourceId),
-              invoice.recurringInvoiceId,
-            ]
-          : [data.via.get(row.id)];
-        return {
-          ...row,
-          allocated:
-            allocate(row.basis, data.targets.get(row.id)!.split.shares).find((s) => s.dealId === id)
-              ?.amount ?? row.basis,
-          inheritedFrom:
-            row.linkId && (row.amount === null || row.amount === row.basis)
-              ? []
-              : sources.filter(
-                  (source): source is string =>
-                    !!source &&
-                    data.targets.get(source)?.split.shares.some((s) => s.dealId === id) === true,
-                ),
-        };
-      }),
-      labourMonths: labour?.months.filter((m) => m.dealId === id) ?? [],
-      others,
-      partnerId: customerPartnerId(deal.customer),
-      deal: result.deals[0]!,
-      nextTask: nextTask && { ...nextTask, dueOn: fromDbDate(nextTask.dueOn) },
-      orders: deal.dealOrders.map((o) => ({
-        ...o,
-        progress: records.find((r) => r.order.id === o.id)?.progress,
-        quote: o.quoteId ? data.byInvoice.get(o.quoteId)?.number : null,
-        revised: !!o.quoteId && data.byInvoice.get(o.quoteId)?.status === "void",
-      })),
-      items: deal.dealItems,
-      plan: deal.dealPlan?.deletedAt ? null : deal.dealPlan,
-    };
+  return snapshot(db, (data, tx) => readDealProfit(data, tx, id));
+}
+export async function readDealProfit(
+  data: Awaited<ReturnType<typeof readProfitSources>>,
+  tx: Db,
+  id: string,
+) {
+  const deal = data.deals.find((d) => d.id === id);
+  if (!deal) return null;
+  const labour = await features.find((f) => f.dealLabour)?.dealLabour?.(tx);
+  const result = calculateProfit(data, {}, id, labour);
+  const nextTask = await tx.customerTask.findFirst({
+    where: {
+      customerId: deal.customerId,
+      deletedAt: null,
+      doneAt: null,
+      OR: [{ dealId: id }, { dealId: null }],
+    },
+    orderBy: [{ dueOn: "asc" }, { id: "asc" }],
+    select: { dueOn: true, content: true },
   });
+  const others = data.deals
+    .filter((d) => d.id !== id)
+    .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
+  const records = await orderRecords(
+    tx,
+    deal.dealOrders.map((o) => o.id),
+  );
+  const orders = result.quotes.length ? await orderedQuotes(tx, false) : new Map<string, string>();
+  return {
+    ...result,
+    quotes: result.quotes.filter((q) => !orders.has(q.id)),
+    rows: result.rows.map((row) => {
+      const invoice = data.byInvoice.get(row.id);
+      const sources = invoice
+        ? [
+            invoice.sourceInvoiceId,
+            ...invoice.consolidationSources.map((source) => source.sourceId),
+            invoice.recurringInvoiceId,
+          ]
+        : [data.via.get(row.id)];
+      return {
+        ...row,
+        allocated:
+          allocate(row.basis, data.targets.get(row.id)!.split.shares).find((s) => s.dealId === id)
+            ?.amount ?? row.basis,
+        inheritedFrom:
+          row.linkId && (row.amount === null || row.amount === row.basis)
+            ? []
+            : sources.filter(
+                (source): source is string =>
+                  !!source &&
+                  data.targets.get(source)?.split.shares.some((s) => s.dealId === id) === true,
+              ),
+      };
+    }),
+    labourMonths: labour?.months.filter((m) => m.dealId === id) ?? [],
+    others,
+    partnerId: customerPartnerId(deal.customer),
+    deal: result.deals[0]!,
+    nextTask: nextTask && { ...nextTask, dueOn: fromDbDate(nextTask.dueOn) },
+    orders: deal.dealOrders.map((o) => ({
+      ...o,
+      progress: records.find((r) => r.order.id === o.id)?.progress,
+      quote: o.quoteId ? data.byInvoice.get(o.quoteId)?.number : null,
+      revised: !!o.quoteId && data.byInvoice.get(o.quoteId)?.status === "void",
+    })),
+    items: deal.dealItems,
+    plan: deal.dealPlan?.deletedAt ? null : deal.dealPlan,
+  };
 }
 export type DealProfitDetail = NonNullable<Awaited<ReturnType<typeof getDealProfit>>>;
 export type DealProfitList = Awaited<ReturnType<typeof listDealProfit>>;
