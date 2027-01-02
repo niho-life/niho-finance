@@ -120,7 +120,7 @@ export async function linkStripeRows(
     const row = disputes.get(disputeId);
     const raw = row?.raw as { disputeStatus?: string; disputeDueBy?: number | null } | undefined;
     const update = updates.get(disputeId);
-    if (!update && (previous || !row)) continue;
+    if (!update && (!row || (previous && !raw?.disputeStatus))) continue;
     const metadataId = cardInvoiceId(row?.raw);
     const card = metadataId
       ? await tx.invoiceCardLink.findFirst({
