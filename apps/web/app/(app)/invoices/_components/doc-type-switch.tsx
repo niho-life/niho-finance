@@ -2,10 +2,16 @@ import { INVOICE_DOC_TYPE_LABELS, type InvoiceDocType } from "@niho-finance/ledg
 import Link from "next/link";
 import { newInvoiceHref } from "./list-query";
 
-const ORDER: readonly InvoiceDocType[] = ["invoice", "quote", "delivery"];
+const ORDER: readonly (InvoiceDocType | "advance")[] = ["invoice", "advance", "quote", "delivery"];
 
 /** 請求書 / 見積書 / 納品書 as links (18 §8, new documents only): the URL keeps the chosen type. */
-export function DocTypeSwitch({ current, list }: { current: InvoiceDocType; list: string }) {
+export function DocTypeSwitch({
+  current,
+  list,
+}: {
+  current: InvoiceDocType | "advance";
+  list: string;
+}) {
   return (
     <nav aria-label="書類の種別" className="mb-5">
       <ul className="inline-flex flex-wrap gap-1 rounded-[10px] bg-track p-1">
@@ -20,7 +26,7 @@ export function DocTypeSwitch({ current, list }: { current: InvoiceDocType; list
                   active ? "bg-surface text-text shadow-raised" : "text-muted hover:text-text"
                 }`}
               >
-                {INVOICE_DOC_TYPE_LABELS[type]}
+                {type === "advance" ? "前受金の請求書" : INVOICE_DOC_TYPE_LABELS[type]}
               </Link>
             </li>
           );

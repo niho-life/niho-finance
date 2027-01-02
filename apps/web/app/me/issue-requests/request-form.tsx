@@ -93,6 +93,7 @@ export function IssueRequestForm({
     (values?.lines ?? [emptyLine()]).map((line, key) => ({ ...line, key })),
   );
   const [lineKey, setLineKey] = useState(lines.length);
+  const [advance, setAdvance] = useState(values?.advance ?? false);
   const sourced = type === "receipt" || type === "payment_notice";
   const editNotice = type === "payment_notice" && values;
   const hasSource = Boolean(id) || !sourced || choices.sources.length > 0;
@@ -122,8 +123,9 @@ export function IssueRequestForm({
               : {
                   ...values,
                   ...data,
+                  advance,
                   ...(type === "invoice" ? { paymentMethods } : {}),
-                  pricesIncludeTax: data.pricesIncludeTax === "on",
+                  pricesIncludeTax: advance || data.pricesIncludeTax === "on",
                   lines: lines.map(({ key: _key, ...line }) => line),
                 };
         setError("");
@@ -226,7 +228,7 @@ export function IssueRequestForm({
               required
             />
           </FormField>
-          {type === "invoice" ? (
+          {type === "invoice" && !advance ? (
             <FormField label="売上の計上日" htmlFor="request-revenue">
               <Input
                 id="request-revenue"
@@ -258,7 +260,7 @@ export function IssueRequestForm({
               cardAvailable={cardAvailable}
             />
           ) : null}
-          {type !== "receipt" && (type !== "payment_notice" || editNotice) ? (
+          {!advance && type !== "receipt" && (type !== "payment_notice" || editNotice) ? (
             <DeliveryFields
               type={type}
               values={{
@@ -289,21 +291,46 @@ export function IssueRequestForm({
       {!sourced ? (
         <section aria-label="明細" className="space-y-3">
           <h2 className="font-bold">明細</h2>
-          <label className="flex gap-2 text-sm">
-            <input
-              type="checkbox"
-              name="pricesIncludeTax"
-              defaultChecked={values?.pricesIncludeTax}
-            />
-            単価は税込
-          </label>
+          {type === "invoice" && !id && (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={advance}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setAdvance(checked);
+                  setLines([
+                    {
+                      ...emptyLine(),
+                      name: checked ? "着手金" : "",
+                      taxCategoryCode: checked ? "sales_out" : "sales_10",
+                      key: lineKey,
+                    },
+                  ]);
+                  setLineKey(lineKey + 1);
+                  setRevenueDate("");
+                }}
+              />
+              前受金の請求書
+            </label>
+          )}
+          {!advance && (
+            <label className="flex gap-2 text-sm">
+              <input
+                type="checkbox"
+                name="pricesIncludeTax"
+                defaultChecked={values?.pricesIncludeTax}
+              />
+              単価は税込
+            </label>
+          )}
           {lines.map((line, index) => (
             <fieldset
               className="grid min-w-0 gap-2 rounded-lg border border-border p-3 sm:grid-cols-2"
               key={line.key}
             >
               <legend className="px-1 text-sm">明細 {index + 1}</legend>
-              <FormField label="品名" htmlFor={`line-${line.key}-name`}>
+              <FormField label={advance ? "内容" : "品名"} htmlFor={`line-${line.key}-name`}>
                 <Input
                   id={`line-${line.key}-name`}
                   value={line.name}
@@ -311,7 +338,10 @@ export function IssueRequestForm({
                   required
                 />
               </FormField>
-              <FormField label="単価（円）" htmlFor={`line-${line.key}-price`}>
+              <FormField
+                label={advance ? "金額（税込）" : "単価（円）"}
+                htmlFor={`line-${line.key}-price`}
+              >
                 <Input
                   id={`line-${line.key}-price`}
                   inputMode="text"
@@ -320,30 +350,34 @@ export function IssueRequestForm({
                   required
                 />
               </FormField>
-              <FormField label="数量" htmlFor={`line-${line.key}-qty`}>
-                <Input
-                  id={`line-${line.key}-qty`}
-                  inputMode="decimal"
-                  value={line.quantity}
-                  onChange={(event) => patch(line.key, { quantity: event.target.value })}
-                  required
-                />
-              </FormField>
-              <FormField label="税区分" htmlFor={`line-${line.key}-tax`}>
-                <Select
-                  id={`line-${line.key}-tax`}
-                  value={line.taxCategoryCode}
-                  onChange={(event) => patch(line.key, { taxCategoryCode: event.target.value })}
-                >
-                  {SALES_TAX_CATEGORY_CHOICES.filter(({ code }) =>
-                    offersTaxCategory(code, date, line.taxCategoryCode),
-                  ).map(({ code, label }) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
+              {!advance && (
+                <>
+                  <FormField label="数量" htmlFor={`line-${line.key}-qty`}>
+                    <Input
+                      id={`line-${line.key}-qty`}
+                      inputMode="decimal"
+                      value={line.quantity}
+                      onChange={(event) => patch(line.key, { quantity: event.target.value })}
+                      required
+                    />
+                  </FormField>
+                  <FormField label="税区分" htmlFor={`line-${line.key}-tax`}>
+                    <Select
+                      id={`line-${line.key}-tax`}
+                      value={line.taxCategoryCode}
+                      onChange={(event) => patch(line.key, { taxCategoryCode: event.target.value })}
+                    >
+                      {SALES_TAX_CATEGORY_CHOICES.filter(({ code }) =>
+                        offersTaxCategory(code, date, line.taxCategoryCode),
+                      ).map(({ code, label }) => (
+                        <option key={code} value={code}>
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                </>
+              )}
               {lines.length > 1 ? (
                 <Button
                   size="sm"
@@ -357,16 +391,18 @@ export function IssueRequestForm({
               ) : null}
             </fieldset>
           ))}
-          <Button
-            size="sm"
-            disabled={lines.length >= 100}
-            onClick={() => {
-              setLines([...lines, { ...emptyLine(), key: lineKey }]);
-              setLineKey(lineKey + 1);
-            }}
-          >
-            明細を追加
-          </Button>
+          {!advance && (
+            <Button
+              size="sm"
+              disabled={lines.length >= 100}
+              onClick={() => {
+                setLines([...lines, { ...emptyLine(), key: lineKey }]);
+                setLineKey(lineKey + 1);
+              }}
+            >
+              明細を追加
+            </Button>
+          )}
         </section>
       ) : null}
       {hasSource && (type !== "payment_notice" || editNotice) ? (

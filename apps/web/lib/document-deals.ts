@@ -21,6 +21,10 @@ async function visible() {
   const user = await currentUser();
   return user.state === "registered" && profit.visible(true, user) ? profit : null;
 }
+export async function documentOrder(db: Db, id: string, type: "invoice" | "delivery") {
+  const profit = await visible();
+  return profit?.orderInput(db, id, type);
+}
 export async function documentDeal(db: Db, input: DocumentDealInput) {
   const profit = await visible();
   return profit ? { ...(await profit.loadDocumentDeal(db, input)), prefix: profit.prefix } : null;

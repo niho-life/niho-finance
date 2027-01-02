@@ -1871,6 +1871,8 @@ enum InvoiceRounding {
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
+  dealOrderId          String?                   @map("deal_order_id")
+  dealOrder            DealOrder?                @relation("OrderDocuments", fields: [dealOrderId], references: [id], onDelete: Restrict)
   paymentMethods       String[]                  @default([]) @map("payment_methods")
   cardLink             InvoiceCardLink?
   dealFeeResults       DealFeeResult[]
@@ -1878,6 +1880,8 @@ model Invoice {
   dealLinks            DealLink[]                @relation("DealInvoice")
   purchaseLinks        DealLink[]                @relation("DealPurchase")
   id                   String                    @id
+  advance              Boolean                   @default(false)
+  advances             Json?
   docType              InvoiceDocType            @map("doc_type")
   /// Per type and fiscal year (e.g. INV-2026-0001). Never changes on reissue
   number               String
@@ -1971,6 +1975,7 @@ model Invoice {
   @@index([partnerId])
   @@index([status, dueDate])
   @@index([issueDate, id])
+  @@index([dealOrderId])
   @@map("invoice")
 }
 
@@ -4784,24 +4789,28 @@ model DealStageChange {
 }
 
 model DealOrder {
-  id          String    @id
-  orderedOn   DateTime  @map("ordered_on") @db.Date
-  title       String
-  amount      BigInt
-  taxAmount   BigInt    @default(0) @map("tax_amount")
-  orderNumber String?   @map("order_number")
-  quoteId     String?   @map("quote_id")
-  quote       Invoice?  @relation(fields: [quoteId], references: [id], onDelete: Restrict)
-  note        String?
-  dealId      String    @map("deal_id")
-  deal        Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdById String?   @map("created_by_id")
-  createdBy   User?     @relation("DealOrderCreated", fields: [createdById], references: [id], onDelete: Restrict)
-  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
-  deletedById String?   @map("deleted_by_id")
-  deletedBy   User?     @relation("DealOrderDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
-  revision    Int       @default(1)
+  lines            Json?
+  pricesIncludeTax Boolean   @default(false) @map("prices_include_tax")
+  dueOn            DateTime? @map("due_on") @db.Date
+  documents        Invoice[] @relation("OrderDocuments")
+  id               String    @id
+  orderedOn        DateTime  @map("ordered_on") @db.Date
+  title            String
+  amount           BigInt
+  taxAmount        BigInt    @default(0) @map("tax_amount")
+  orderNumber      String?   @map("order_number")
+  quoteId          String?   @map("quote_id")
+  quote            Invoice?  @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  note             String?
+  dealId           String    @map("deal_id")
+  deal             Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById      String?   @map("created_by_id")
+  createdBy        User?     @relation("DealOrderCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById      String?   @map("deleted_by_id")
+  deletedBy        User?     @relation("DealOrderDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision         Int       @default(1)
 
   @@index([dealId])
   @@map("deal_order")
