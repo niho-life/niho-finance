@@ -527,6 +527,7 @@ packages/db/prisma/migrations/20270101120000_559_own_value/migration.sql
 packages/db/prisma/migrations/20270102090000_603_customers/migration.sql
 packages/db/prisma/migrations/20270102100000_612_deal_profit/migration.sql
 packages/db/prisma/migrations/20270102110000_613_hours/migration.sql
+packages/db/prisma/migrations/20270102230000_643_workflow/migration.sql
 packages/db/prisma/migrations/20270102120000_609_contract_document_later/migration.sql
 packages/db/prisma/migrations/20270102130000_612_customer_partner/migration.sql
 packages/db/prisma/migrations/20270102140000_614_integration_author/migration.sql

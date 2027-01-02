@@ -26,6 +26,7 @@ export async function queueNotification(db: Db, event: NotificationEvent): Promi
     "attendance_correction_requested",
     "leave_request_requested",
     "preapproval_requested",
+    "workflow_requested",
   ].includes(event.kind);
   await runInTransaction(db, async (tx) => {
     const id = newId();
@@ -33,7 +34,12 @@ export async function queueNotification(db: Db, event: NotificationEvent): Promi
       data: { id, ...event },
       skipDuplicates: true,
     });
-    if (created.count && approval && !event.eventKey.startsWith("expense_reminder:")) {
+    if (
+      created.count &&
+      approval &&
+      !event.eventKey.startsWith("expense_reminder:") &&
+      !event.eventKey.startsWith("workflow_reminder:")
+    ) {
       await queueChatEvent(tx, "approval", id);
     }
   });
