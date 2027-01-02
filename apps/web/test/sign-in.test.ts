@@ -501,7 +501,7 @@ describe("requests", () => {
     }
     expect(nonces.size).toBe(3);
   });
-  it("書き換え先の画面に nonce を渡し、証憑には個別の CSP を任せる", async () => {
+  it("書き換え先の画面に nonce を渡し、証憑ではプログラムを動かさない", async () => {
     configure();
     const headers = { cookie: "__Host-niho_session=" + "x".repeat(43) };
     db.signInEmail.mockResolvedValue(email);
@@ -517,11 +517,11 @@ describe("requests", () => {
     expect(page.headers.get("content-security-policy")).toContain("'nonce-");
     const file = await proxy(new NextRequest(origin + "/api/documents/id/file", { headers }));
     expect(file.headers.get("x-middleware-next")).toBe("1");
-    expect(file.headers.has("content-security-policy")).toBe(false);
+    expect(file.headers.get("content-security-policy")).toContain("script-src 'none'");
     db.resolveUserAccess.mockRejectedValueOnce(new Error("lookup failed"));
     const failure = await proxy(new NextRequest(origin + "/api/documents/id/file", { headers }));
     expect(failure.status).toBe(500);
-    expect(failure.headers.get("content-security-policy")).toContain("sandbox");
+    expect(failure.headers.get("content-security-policy")).toContain("script-src 'none'");
   });
   it("redirects pages only and checks the registered user on every request", async () => {
     configure();
@@ -548,7 +548,7 @@ describe("requests", () => {
     expect(entry.headers.get("cache-control")).toBe("no-store");
     const denied = await proxy(new NextRequest(origin + "/api/comments"));
     expect(denied.status).toBe(401);
-    expect(denied.headers.get("content-security-policy")).toContain("sandbox");
+    expect(denied.headers.get("content-security-policy")).toContain("script-src 'none'");
     expect(
       (
         await proxy(
@@ -577,7 +577,7 @@ describe("requests", () => {
     vi.stubEnv("NIHO_FINANCE_IAP_AUDIENCE", "audience");
     const error = await proxy(new NextRequest(origin + "/sign-in"));
     expect(error.status).toBe(500);
-    expect(error.headers.get("content-security-policy")).toContain("sandbox");
+    expect(error.headers.get("content-security-policy")).toContain("script-src 'none'");
   });
 
   it("keeps more unavailable to viewers while allowing the session sign-out route", async () => {

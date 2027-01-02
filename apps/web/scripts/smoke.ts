@@ -244,7 +244,7 @@ async function waitUntilReady(child: ChildProcess, origin: URL) {
 }
 
 async function checkExpiredSession() {
-  const origin = new URL("http://127.0.0.1:3319");
+  const origin = new URL("http://localhost:3319");
   const db = getPrismaClient();
   const session = await createSignInSession(
     db,
@@ -259,7 +259,7 @@ async function checkExpiredSession() {
       env: {
         ...process.env,
         NIHO_FINANCE_ENV: "local",
-        NIHO_FINANCE_APP_URL: "http://localhost:3319",
+        NIHO_FINANCE_APP_URL: origin.origin,
         NIHO_FINANCE_OIDC_ISSUER: "https://issuer.example.test",
         NIHO_FINANCE_OIDC_CLIENT_ID: "test",
         NIHO_FINANCE_OIDC_CLIENT_SECRET: "test",

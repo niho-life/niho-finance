@@ -32,36 +32,36 @@ function textResponse(message: string, status: number): NextResponse {
   });
 }
 
+function withPolicy(response: NextResponse, policy: Record<string, string>): NextResponse {
+  for (const [key, value] of Object.entries(policy)) response.headers.set(key, value);
+  return response;
+}
+
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const path = request.nextUrl.pathname;
+  const origins = embedOrigins({
+    NIHO_FINANCE_EMBED_ORIGINS: process.env.NIHO_FINANCE_EMBED_ORIGINS,
+  });
+  let methods;
+  try {
+    methods = signInMethods(appEnv());
+  } catch {
+    return withPolicy(
+      textResponse("ログインの設定を確認してください", 500),
+      frameHeaders(path, origins, "file"),
+    );
+  }
   const headers = new Headers(request.headers);
   for (const key of ["content-security-policy", "content-security-policy-report-only", "x-nonce"])
     headers.delete(key);
-  const nonce = randomBytes(16).toString("base64");
-  let origins: string[] = [];
-  let policy: Record<string, string>;
-  let response: NextResponse;
-  try {
-    const env = appEnv();
-    origins = embedOrigins(env);
-    const methods = signInMethods(env);
-    const screen = { nonce, methods, env: process.env };
-    policy = frameHeaders(path, origins, screen);
-    const render = (rewrite = false) => {
-      if (rewrite) policy = frameHeaders(path, origins, screen, true);
-      headers.set("Content-Security-Policy", policy["Content-Security-Policy"]!);
-      return { headers };
-    };
-    response = await authenticate(request, methods, render);
-  } catch {
-    policy = frameHeaders(path, origins, "file");
-    response = textResponse("ログインの設定を確認してください", 500);
-  }
-  // 証憑は応答の MIME を見て PDF と他のファイルを分ける。
-  if (response.headers.has("x-middleware-next") && /^\/api\/documents\/[^/]+\/file\/?$/u.test(path))
-    policy = frameHeaders(path, origins, "route");
-  for (const [key, value] of Object.entries(policy)) response.headers.set(key, value);
-  return response;
+  const screen = { nonce: randomBytes(16).toString("base64"), methods, env: process.env };
+  let policy = frameHeaders(path, origins, screen);
+  const response = await authenticate(request, methods, (rewrite = false) => {
+    if (rewrite) policy = frameHeaders(path, origins, screen, true);
+    headers.set("Content-Security-Policy", policy["Content-Security-Policy"]!);
+    return { headers };
+  });
+  return withPolicy(response, policy);
 }
 
 async function authenticate(

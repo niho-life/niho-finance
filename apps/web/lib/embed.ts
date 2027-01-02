@@ -39,40 +39,34 @@ export function checkEmbedOrigins(env: Environment) {
   }
 }
 
+/** 画面ではなく、ファイルか JSON を返す経路。足りない経路と余分な画面は試験が見つける。 */
 const filePath =
-  /(?:^\/api(?:\/|$)|\/(?:pdf|download|file|files|attachments?|evidence|readings|confirmation|filing-export)(?:\/|$)|\/me\/expenses\/[^/]+\/receipt\/|\/(?:terms|filings)\/[^/]+|\/(?:runs\/[^/]+|partners)\/csv$|^\/(?:reports|entries|attendance|leave|closing(?:\/assets(?:\/return)?|\/statements)?|settings\/audit-log|payroll\/(?:annual\/labor\/[^/]+|withholding))\/export$)/;
-
-const pdfPath =
-  /(?:\/pdf$|^\/me\/(?:expenses\/[^/]+\/receipt\/[^/]+|payment-requests\/[^/]+\/evidence|year-end\/[^/]+\/files\/[^/]+)$|^\/payroll\/(?:year-end\/[^/]+\/[^/]+\/files\/[^/]+|employees\/onboarding\/filings\/[^/]+\/[^/]+)$)/;
-const downloadPath =
-  /(?:^\/api(?:\/|$)|\/(?:download|attachments?|file|readings|confirmation|filing-export)$|\/(?:attachments|filings|terms)\/[^/]+(?:\/[^/]+)?$|\/(?:runs\/[^/]+|partners|settlements\/[^/]+|withholding|filings)\/csv$|^\/(?:customers(?:\/hours|\/profit|\/deals\/[^/]+)?|me\/requests|reports|entries|attendance|leave|closing(?:\/assets(?:\/return)?|\/statements)?|settings\/audit-log|payroll\/annual\/(?:labor\/[^/]+|labor-insurance))\/export$)/;
+  /(?:^\/api(?:\/|$)|\/(?:pdf|download|file|files|attachments?|evidence|readings|confirmation|filing-export)(?:\/|$)|\/receipt\/[^/]+$|\/(?:terms|filings)\/[^/]+|\/(?:runs\/[^/]+|partners|settlements\/[^/]+|withholding)\/csv$|^\/(?:customers(?:\/hours|\/profit|\/deals\/[^/]+)?|me\/requests|reports|entries|attendance|leave|closing(?:\/assets(?:\/return)?|\/statements)?|settings\/audit-log|payroll\/(?:annual\/(?:labor\/[^/]+|labor-insurance)|withholding))\/export$)/;
 
 type Policy =
   | { nonce: string; methods: ReturnType<typeof signInMethods>; env: NodeJS.ProcessEnv }
-  | "route"
-  | "pdf"
   | "file"
   | "worker"
   | { offline: { script: string; style: string } };
 
 function evidenceSources(env: NodeJS.ProcessEnv) {
-  const storage = documentStorageConfig(env);
+  let storage;
+  try {
+    storage = documentStorageConfig(env);
+  } catch {
+    // 保管先の設定の誤りは、証憑を扱う画面が伝える。
+    return "";
+  }
   if (storage.kind === "local") return "";
   return [storage.bucket, storage.stagingBucket]
-    .filter((bucket): bucket is string => Boolean(bucket))
-    .map((bucket) => {
-      if (!/^[a-z0-9][a-z0-9._-]*[a-z0-9]$/u.test(bucket)) throw new Error("Invalid bucket");
-      return " https://storage.googleapis.com/" + bucket + "/";
-    })
+    .filter((bucket) => bucket && /^[a-z0-9][a-z0-9._-]*[a-z0-9]$/u.test(bucket))
+    .map((bucket) => ` https://storage.googleapis.com/${bucket}/`)
     .join("");
 }
 
-function directives(policy: Exclude<Policy, "route">) {
-  if (policy === "pdf") {
-    // Chrome の PDF 表示にはブラウザ内蔵のプラグインが要る。
-    return "script-src 'none'; form-action 'none'";
-  }
-  if (policy === "file") return "default-src 'none'; sandbox";
+function directives(policy: Policy) {
+  // `default-src`・`object-src`・`sandbox` は、ブラウザの PDF の表示も止める。
+  if (policy === "file") return "script-src 'none'; form-action 'none'";
   if (policy === "worker") return "default-src 'none'; connect-src 'self'";
   if ("offline" in policy)
     return `default-src 'none'; script-src '${policy.offline.script}'; style-src '${policy.offline.style}'`;
@@ -95,28 +89,28 @@ function directives(policy: Exclude<Policy, "route">) {
   ].join("; ");
 }
 
+/** `rewritten`: the path shows another screen, so the address says nothing about a file. */
 export function frameHeaders(
   path: string,
   origins: readonly string[],
   policy: Policy,
   rewritten = false,
-) {
+): Record<string, string> {
   let decoded: string;
   try {
     decoded = decodeURIComponent(path).replace(/\/+$/, "");
   } catch {
     decoded = "/api";
   }
-  if (!rewritten && typeof policy === "object" && "nonce" in policy) {
-    if (pdfPath.test(decoded)) policy = "pdf";
-    else if (downloadPath.test(decoded)) policy = "file";
-  }
-  const parents = filePath.test(decoded) ? [] : origins;
-  const ancestors = ["'self'", ...parents].join(" ");
-  const headers: Record<string, string> = {};
-  if (!parents.length) headers["X-Frame-Options"] = "SAMEORIGIN";
-  if (policy !== "route")
-    headers["Content-Security-Policy"] =
-      `${directives(policy)}; base-uri 'self'; frame-ancestors ${ancestors}`;
-  return headers;
+  const file = filePath.test(decoded);
+  const parents = file ? [] : origins;
+  const allowed = directives(
+    file && !rewritten && typeof policy === "object" && "nonce" in policy ? "file" : policy,
+  );
+  return {
+    "Content-Security-Policy":
+      `${allowed}; base-uri 'self'; frame-ancestors 'self'` +
+      parents.map((origin) => " " + origin).join(""),
+    ...(!parents.length && { "X-Frame-Options": "SAMEORIGIN" }),
+  };
 }

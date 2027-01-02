@@ -1,5 +1,6 @@
 import { tryToParsePath } from "next/dist/lib/try-to-parse-path";
 import { checkEmbedOrigins, embedOrigins, frameHeaders } from "../lib/embed";
+import { readdirSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import nextConfig from "../next.config";
 import { signInMethods } from "../lib/sign-in/config";
@@ -25,7 +26,7 @@ describe("security headers", () => {
     ).toEqual({
       // The screens show their own PDFs in an iframe: `self`, not `none`.
       "Content-Security-Policy":
-        "default-src 'none'; sandbox; base-uri 'self'; frame-ancestors 'self'",
+        "script-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'self'",
       "X-Frame-Options": "SAMEORIGIN",
       "X-Content-Type-Options": "nosniff",
       // `no-referrer` would send `Origin: null`, which Server Actions refuse.
@@ -81,31 +82,40 @@ describe("security headers", () => {
         "Content-Security-Policy"
       ],
     ).not.toContain("googleapis.com");
-    expect(() =>
-      frameHeaders("/", [], {
-        ...page,
-        env: { ...env, NIHO_FINANCE_DOCUMENTS_BUCKET: "example; script-src *" },
-      }),
-    ).toThrow();
+    for (const wrong of [
+      { ...env, NIHO_FINANCE_DOCUMENTS_BUCKET: "example; script-src *" },
+      { ...env, NIHO_FINANCE_DOCUMENTS_BUCKET: "", NIHO_FINANCE_STORAGE: "gcs" },
+    ]) {
+      const refused = frameHeaders("/", [], { ...page, env: wrong })["Content-Security-Policy"];
+      expect(refused).not.toContain("example-docs");
+      expect(refused).not.toContain("script-src *");
+    }
   });
-  it("開発だけ eval と WebSocket を許す", () => {
-    const policy = frameHeaders("/", [], { ...page, env: { NODE_ENV: "development" } })[
-      "Content-Security-Policy"
-    ];
-    expect(policy).toContain("'strict-dynamic' 'unsafe-eval';");
-    expect(policy).toContain("connect-src 'self' ws:;");
+  it("画面には画面の、ファイルや JSON を返す経路にはファイルの CSP を付ける", () => {
+    const app = new URL("../app/", import.meta.url);
+    const files = readdirSync(app, { recursive: true, encoding: "utf8" });
+    const count = { page: 0, route: 0 };
+    for (const file of files) {
+      const kind = /(?:^|\/)(page|route)\.tsx?$/.exec(file)?.[1] as "page" | "route" | undefined;
+      if (!kind) continue;
+      const path = ("/" + file)
+        .replace(/\/[^/]+$/, "")
+        .replace(/\/\([^)]+\)/g, "")
+        .replace(/\[[^\]]+\]/g, "id");
+      // ログインの経路は転送だけを返す。ロゴは next.config.ts が付ける。
+      if (kind === "route" && /^\/(?:sign-(?:in|out)|branding)(?:\/|$)/.test(path)) continue;
+      const policy = frameHeaders(path, [], page)["Content-Security-Policy"]!;
+      expect(policy.includes("'nonce-test'"), `${kind} ${path}`).toBe(kind === "page");
+      count[kind]++;
+    }
+    expect(count.page).toBeGreaterThan(100);
+    expect(count.route).toBeGreaterThan(70);
   });
-  it("PDF とダウンロードを分け、個別の文書には CSP を重ねない", () => {
-    expect(frameHeaders("/invoices/id/pdf", [], page)["Content-Security-Policy"]).toBe(
-      "script-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'self'",
-    );
-    expect(frameHeaders("/payroll/runs/id/csv", [], page)["Content-Security-Policy"]).toContain(
-      "sandbox",
-    );
-    expect(frameHeaders("/api/documents/id/file", [], "route")).toEqual({
-      "X-Frame-Options": "SAMEORIGIN",
-    });
-    expect(frameHeaders("/books/evidence/id", [], page)["Content-Security-Policy"]).toContain(
+  it("ファイルではプログラムを動かさず、別の画面を出す道には画面の CSP を付ける", () => {
+    const policy = "script-src 'none'; form-action 'none'; base-uri 'self'; frame-ancestors 'self'";
+    for (const path of ["/invoices/id/pdf", "/payroll/runs/id/csv", "/%E0%A4%A"])
+      expect(frameHeaders(path, [], page)["Content-Security-Policy"]).toBe(policy);
+    expect(frameHeaders("/books/evidence/id", [], page, true)["Content-Security-Policy"]).toContain(
       "'nonce-test'",
     );
   });

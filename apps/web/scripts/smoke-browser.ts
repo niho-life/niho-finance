@@ -148,16 +148,23 @@ async function inspect(socket: WebSocket, origin: URL, routes: readonly [string,
   if (!viewer) await waitFor(`!!${frame}.contentDocument?.querySelector('embed, iframe')`);
   if (typeof pdf !== "string" || !pdfs.has(pdf)) throw new Error("PDF の応答を確認できません");
   checkViolations();
-  await evaluate(`const script = document.createElement('script');
-    script.textContent = 'window.untrustedScriptRan = true';
-    document.body.append(script)`);
-  await waitFor("window.untrustedScriptRan === undefined");
-  for (let i = 0; i < 50 && !violations.length; i++) await delay(100);
+  // 'strict-dynamic' は、動いているプログラムが作った script を許す。防ぐのは HTML に混ざった物。
+  await evaluate(`document.body.insertAdjacentHTML('beforeend',
+    '<img src="data:," onerror="window.untrustedScriptRan = true">' +
+    '<iframe srcdoc="<script>parent.untrustedScriptRan = true</' + 'script>"></iframe>')`);
+  const refused = ["CSP_EVENT script-src-attr inline", "CSP_EVENT script-src-elem inline"];
+  await waitFor(
+    "document.querySelector('iframe[srcdoc]').contentDocument?.readyState === 'complete'",
+  );
+  for (let i = 0; i < 50 && violations.length < refused.length; i++) await delay(100);
   if (
-    violations.join() !== "CSP_EVENT script-src-elem inline" ||
-    logs.some((log) => !log.includes("inline script"))
+    (await evaluate("window.untrustedScriptRan !== undefined")) ||
+    violations.sort().join() !== refused.join() ||
+    logs.some((log) => !/inline (?:script|event handler)/iu.test(log))
   )
-    throw new Error("nonce のないスクリプトの拒否を確認できません");
+    throw new Error(
+      ["HTML に混ざったプログラムの拒否を確認できません", ...violations, ...logs].join("\n"),
+    );
   console.log("Chrome: 画面操作・PDF・CSP の確認に成功しました");
 }
 
