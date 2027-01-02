@@ -77,7 +77,7 @@
 - Tunnel の「Protect with Access」も入にする。ロゴや画面の部品のように本体が本人を確かめない道も、署名の無い要求では届かなくなる。
 - 2 段階認証は Access の側で必須にする。Google・Microsoft の 2 段階認証か、Access の独立した多要素認証（認証アプリ・生体認証・セキュリティキー）を使う。
 - README の導入の順は、(1) Access のアプリケーションを作る (2) トンネルをつなぐ (3) 最初の管理者で開ける (4) ログインしていないブラウザでは開けない (5) サーバーの管理に使う道（SSH の鍵、事業者の管理画面）が使える (6) 事業者のファイアウォールで受信を閉じる。アプリケーションより先にトンネルをつながない。
-- `docker compose run --rm setup check` が外から見た状態を確かめる: ログインなしで画面・画面の部品・ロゴ・API を開くと Access に止められる、公開の番号で 80・443 番が開いていない。確かめられない項目は「できた」と出さない。
+- `docker compose run --rm setup check` が外から見た状態を確かめる: ログインなしで画面・画面の部品・ロゴ・API を開くと Access に止められる、公開の番号で 80・443 番が開いていれば指摘する。閉じていることは中からは分からないので、別の回線から確かめるよう README で案内する。確かめられない項目は「できた」と出さない。
 - Cloudflare は通信の中身を復号できる位置に入る。受け入れられない会社のために、今の方式（OpenID Connect と Caddy の自動の証明書）を残し、README に違いを書く。
 
 ### 2.3 API
@@ -98,7 +98,7 @@ worker-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'; frame
 ```
 
 - `<証憑>` は、保管先が Google Cloud Storage のときだけ、署名つき URL のホストにする。プレビューは署名つき URL に転送されるので、画像・枠・送信の 3 つに要る。
-- OpenID Connect はリンクから始まるので、発行元を `form-action` に足さない。
+- OpenID Connect はリンクから始まるので、発行元を `form-action` に足さない。Cloudflare Access のログアウトはフォームの送信から転送されるので、チームの `cloudflareaccess.com` だけを足す。
 - 先に `Content-Security-Policy-Report-Only` で全部の画面の自動試験を通し、違反が 0 件になってから効かせる。報告を外に送らない。画面の移動・登録・エラーの画面・ログインの期限切れ・証憑の表示を、本番用の build で確かめる。
 - [前の決定](../decisions/2026-12-25-security-response-headers.md)のうち、`script-src` を制限しないという部分を置き換える。
 
@@ -118,9 +118,9 @@ worker-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'; frame
 
 本体の入れ物も同じ PR で絞る。
 
-- ネットワークを、入口（`cloudflared`・Caddy・画面・API）、DB（画面・API・移行・控え・復元）、外向き（画面・API・外の控え・`cloudflared`）に分ける。DB のネットワークは外に出られない。
+- ネットワークを、入口 `front`（`cloudflared`・Caddy・画面・API・setup）、`db`（DB・画面・API・移行・控え・復元）、`outside`（外の控えとその設定・取得）に分ける。画面と API は `front` から外に出る。`db` は外に出られない。
 - 秘密は使う入れ物だけに渡す。API に個人情報の鍵を渡さない（27 §5.2）。
-- 実行ファイルの場所（`releases`）は、切り替える `migrate` だけが書ける。常駐する入れ物には、昇格の禁止・追加の権限なし・読み取り専用のルートを付け、書く場所だけを開ける。
+- 実行ファイルの場所（`releases`）に書けるのは所有者を合わせる `prepare` と版を切り替える `migrate` だけ。全ての入れ物で昇格を禁じ、ルートは読み取り専用にして書く場所だけを開ける。追加の権限は `prepare` の所有者変更と Caddy の 80・443 番の待ち受けに限る。
 
 ### 3.2 画面と箱のやり取り
 
