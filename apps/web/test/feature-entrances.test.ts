@@ -72,6 +72,14 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
 }
 
 describe("使う機能の入口", () => {
+  it("週・月の工数と全員の報告は工数の機能に属する", () => {
+    expect(routeOwner("me/hours/page.tsx", registry)).toBe(
+      routeOwner("customers/hours/page.tsx", registry),
+    );
+    expect(routeOwner("customers/hours/export/route.ts", registry)).toBe(
+      routeOwner("customers/hours/page.tsx", registry),
+    );
+  });
   it("顧客の配下は最も長く一致する機能が持つ", () => {
     expect(routeOwner("customers/deals/page.tsx", registry)?.dealProfit).toBeUndefined();
     expect(routeOwner("customers/deals/[id]/page.tsx", registry)?.dealProfit).toBeDefined();

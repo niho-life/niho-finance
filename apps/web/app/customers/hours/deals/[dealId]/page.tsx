@@ -28,7 +28,7 @@ export default async function DealHoursPage({ params }: { params: Promise<{ deal
       <CustomerHeader current="hours" context={context} />
       <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap gap-2">
-          <ButtonLink className="min-h-11" href="/customers/hours?view=deal">
+          <ButtonLink className="min-h-11" href="/customers/hours?by=deal&unit=day">
             一覧に戻る
           </ButtonLink>
           {context.profit && (

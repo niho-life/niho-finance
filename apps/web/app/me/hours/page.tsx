@@ -1,25 +1,29 @@
-import { loadHoursWeek, todayInJapan } from "@niho-finance/db";
+import { loadHoursCalendar, todayInJapan } from "@niho-finance/db";
 import { isCalendarDate } from "@niho-finance/ledger";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requirePageRole, selfServiceIdentity } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
-import { HoursEditor } from "./editor";
+import { Calendar } from "./calendar";
 
 export const metadata = { title: "工数" };
 export default async function HoursPage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; user?: string }>;
+  searchParams: Promise<{ date?: string; user?: string; view?: string }>;
 }) {
   await requirePageRole("employee");
   if (!(await loadCompanyFeatures()).hours) redirect("/me");
-  const { date, user } = await searchParams;
+  const { date, user, view } = await searchParams;
   if (user) await requirePageRole("owner");
-  const data = await loadHoursWeek(
+  const data = await loadHoursCalendar(
     await db(),
-    isCalendarDate(date) ? date : todayInJapan(),
+    {
+      date: isCalendarDate(date) ? date : todayInJapan(),
+      view: (view ?? (await cookies()).get("hours-view")?.value) === "month" ? "month" : "week",
+    },
     { actor: (await selfServiceIdentity()).email },
     user,
   );
-  return <HoursEditor key={data.date + ":" + user} data={data} />;
+  return <Calendar key={data.view + data.date + ":" + user} data={data} />;
 }
