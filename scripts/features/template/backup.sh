@@ -119,6 +119,13 @@ restore() {
   export PGDATABASE=postgres
   createdb niho_finance_restore
   trap 'dropdb --if-exists niho_finance_restore' EXIT
+  # Dumps may contain grants to the own role even on a freshly provisioned cluster.
+  # The next migration sets its login password and database privileges.
+  sql "DO \$\$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='niho_finance_own') THEN
+      CREATE ROLE niho_finance_own NOLOGIN NOINHERIT NOCREATEROLE NOCREATEDB;
+    END IF;
+  END \$\$;"
   pg_restore --exit-on-error -d niho_finance_restore "$file"
   PGDATABASE=niho_finance_restore sql "UPDATE sign_in_session SET ended_at=now() WHERE ended_at IS NULL"
   if [[ $(sql "SELECT 1 FROM pg_roles WHERE rolname='niho_finance_own'") == 1 ]]; then
