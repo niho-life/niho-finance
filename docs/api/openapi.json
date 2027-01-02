@@ -3566,7 +3566,7 @@
           "請求書"
         ],
         "operationId": "invoices.record_payment",
-        "summary": "入金の記録",
+        "summary": "入金の記録（カードで支払済みの場合は 409）",
         "description": "権限: `invoices:write`",
         "security": [
           {
@@ -3619,6 +3619,120 @@
                   "paidOn",
                   "walletId",
                   "amount"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "30 日を過ぎた送り直しには `id` だけを返す",
+            "headers": {
+              "Idempotency-Replayed": {
+                "description": "送り直しに、前の要求の応答を返したとき true",
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "true"
+                  ]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          }
+        }
+      }
+    },
+    "/invoices/{id}/void": {
+      "post": {
+        "tags": [
+          "請求書"
+        ],
+        "operationId": "invoices.void",
+        "summary": "請求書の無効化（カードで支払済みの場合は 409）",
+        "description": "権限: `invoices:write`",
+        "security": [
+          {
+            "key": [
+              "invoices:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "本文は 1 MB まで",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
                 ],
                 "additionalProperties": false
               }

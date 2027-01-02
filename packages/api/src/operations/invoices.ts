@@ -1,6 +1,8 @@
 import { invoicesResource } from "../resources";
 import {
   appendAuditLog,
+  checkInvoiceCardPayment,
+  voidInvoice,
   createInvoiceDraft,
   fromDbDate,
   getDocumentApprovalTypes,
@@ -535,11 +537,34 @@ const issue = defineOperation({
     return issued;
   },
 });
+async function checkCard(db: Db, { id }: { id: string }, context: { actor: string }) {
+  const state = await checkInvoiceCardPayment(db, id, context);
+  if (state === "recorded" || state === "review")
+    throw new ApiError("conflict", "カードで支払われています。請求書の状態を確認してください");
+}
+
+const cancel = defineOperation({
+  ...write,
+  method: "POST",
+  name: "invoices.void",
+  summary: "請求書の無効化（カードで支払済みの場合は 409）",
+  path: "/invoices/{id}/void",
+  input: z.strictObject({ id, reason: z.string().trim().min(1).max(500) }),
+  output: result,
+  prepare: checkCard,
+  async run(tx, { id, reason }, context) {
+    const invoice = await tx.invoice.findUnique({ where: { id }, select: { docType: true } });
+    if (invoice?.docType !== "invoice") return missing();
+    return voidInvoice(tx, id, { reason }, context);
+  },
+});
+
 const payment = defineOperation({
   ...write,
   method: "POST",
   name: "invoices.record_payment",
-  summary: "入金の記録",
+  summary: "入金の記録（カードで支払済みの場合は 409）",
+  prepare: checkCard,
   path: "/invoices/{id}/payments",
   input: z.strictObject({ id, paidOn: date, walletId: id, amount: yen, fee: yen.optional() }),
   output: result,
@@ -561,5 +586,5 @@ const payment = defineOperation({
 export const invoiceOperations = {
   resource: invoicesResource.resource,
   label: invoicesResource.label,
-  operations: [list, get, create, update, issue, payment],
+  operations: [list, get, create, update, issue, payment, cancel],
 } as const satisfies OperationGroup;

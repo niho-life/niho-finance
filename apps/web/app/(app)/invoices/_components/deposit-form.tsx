@@ -88,12 +88,22 @@ export function DepositForm({
         })),
       });
       if (!result.ok) {
-        setError(result.formError ?? Object.values(result.fieldErrors)[0] ?? result.error);
+        if (result.refresh) {
+          setOpen(false);
+          setValues({});
+          setFeeText("");
+          toast(result.error);
+        } else {
+          setError(result.formError ?? Object.values(result.fieldErrors)[0] ?? result.error);
+        }
         router.refresh();
         return;
       }
       if (result.data.remembered)
-        toast(`入金を登録しました。振込名義「${result.data.remembered}」を覚えました`);
+        toast(
+          `入金を登録しました。振込名義「${result.data.remembered}」を覚えました${result.notice ? `。${result.notice}` : ""}`,
+        );
+      else if (result.notice) toast(result.notice);
       const path = new URL(resultUrl, window.location.origin);
       path.searchParams.set("result", result.data.groupId);
       router.replace(path.pathname + path.search);

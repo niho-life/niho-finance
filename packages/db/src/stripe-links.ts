@@ -312,7 +312,12 @@ function stripeErrorType(error: unknown): string {
 }
 
 /** Why a fetch failed, for the history (12-imports §4.4), followed by the API's own message. */
-function fetchErrorMessage(error: unknown, secretName: string, apiKey: string): string {
+function fetchErrorMessage(
+  error: unknown,
+  secretName: string,
+  apiKey: string,
+  card: boolean,
+): string {
   let reason: string;
   switch (stripeErrorType(error)) {
     case "StripeAuthenticationError":
@@ -321,6 +326,7 @@ function fetchErrorMessage(error: unknown, secretName: string, apiKey: string): 
     case "StripePermissionError":
       reason =
         "鍵に残高の取引を読む権限がありません。制限付きキーで Balance transactions の読み取りを許可してください";
+      if (card) reason += "カード決済には Charges の読み取りも必要です。";
       break;
     case "StripeRateLimitError":
       reason = "Stripe の利用制限に当たりました。時間をおいて、もう一度同期してください";
@@ -424,25 +430,28 @@ export async function syncStripeWallet(
   const cursor = parseSyncCursor(link.syncCursor);
   const createdGte = syncStartOf(cursor, wallet.openingBalanceDate);
   let fetched: { transactions: StripeBalanceTransaction[]; newest: SyncCursor | null };
+  const requireChargeMetadata =
+    !!link.paymentSecretName ||
+    (await db.invoiceCardLink.count({ where: { stripeAccountLinkId: link.id } })) > 0;
   try {
     const source =
-      options.source ??
-      createStripeBalanceTransactionSource({
-        apiKey,
-        requireChargeMetadata:
-          !!link.paymentSecretName ||
-          (await db.invoiceCardLink.count({ where: { stripeAccountLinkId: link.id } })) > 0,
-      });
+      options.source ?? createStripeBalanceTransactionSource({ apiKey, requireChargeMetadata });
     fetched = await fetchBalanceTransactions(
       source,
       createdGte === undefined ? {} : { createdGte },
     );
   } catch (error) {
+    if (
+      error instanceof TypeError ||
+      error instanceof ReferenceError ||
+      error instanceof RangeError
+    )
+      throw error;
     await reconcileInvoiceCardLinks(db, wallet.id, options);
     return recordFailedSync(
       db,
       wallet.id,
-      fetchErrorMessage(error, link.secretName, apiKey),
+      fetchErrorMessage(error, link.secretName, apiKey, requireChargeMetadata),
       options,
     );
   }

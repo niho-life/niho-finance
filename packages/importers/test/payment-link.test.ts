@@ -1,3 +1,4 @@
+import Stripe from "stripe";
 import { describe, expect, it, vi } from "vitest";
 import {
   createPaymentLink,
@@ -9,7 +10,13 @@ import { toBalanceTransaction } from "../src/stripe/client";
 import { convertBalanceTransaction } from "../src/stripe/convert";
 
 const metadataId = "e826f707-dae9-4bbc-be8d-83204529c149";
-const input = { invoiceId: "invoice-1", metadataId, number: "INV-2027-0001", amount: 500n };
+const input = {
+  invoiceId: "invoice-1",
+  attempt: 0,
+  metadataId,
+  number: "INV-2027-0001",
+  amount: 500n,
+};
 const url = "https://pay.example.com/test";
 
 describe("invoice card payment", () => {
@@ -38,7 +45,7 @@ describe("invoice card payment", () => {
         payment_intent_data: { metadata: { [INVOICE_METADATA_KEY]: metadataId } },
         inactive_message: "この請求書のお支払いは受け付けていません",
       },
-      { idempotencyKey: "invoice-card-invoice-1" },
+      { idempotencyKey: "invoice-card-invoice-1-0" },
     );
     expect(await setPaymentLinkActive("fake", "link", false, sdk)).toEqual({
       ok: true,
@@ -49,10 +56,35 @@ describe("invoice card payment", () => {
       expect(await createPaymentLink("fake", { ...input, amount }, sdk)).toEqual({
         ok: false,
         failure: "rejected",
+        responded: false,
       });
     expect(create).toHaveBeenCalledTimes(1);
     create.mockRejectedValueOnce(new Error(url));
-    expect(await createPaymentLink("fake", input, sdk)).toEqual({ ok: false, failure: "rejected" });
+    expect(await createPaymentLink("fake", input, sdk)).toEqual({
+      ok: false,
+      failure: "rejected",
+      responded: false,
+    });
+  });
+  it.each([
+    [new Stripe.errors.StripeAPIError({ message: "fake", statusCode: 500 }), true],
+    [new Stripe.errors.StripeConnectionError({ message: "fake" }), false],
+  ] as const)("rotates the key only after an HTTP response (%s)", async (error, responded) => {
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValueOnce({ id: "link", url, active: true });
+    const sdk = { create, update: vi.fn() } as unknown as PaymentLinkClient;
+    const result = await createPaymentLink("fake", input, sdk);
+    expect(result).toEqual({ ok: false, failure: "network", responded });
+    if (result.ok) throw new Error("Expected failure");
+    await createPaymentLink("fake", { ...input, attempt: Number(result.responded) }, sdk);
+    expect(create).toHaveBeenNthCalledWith(1, expect.any(Object), {
+      idempotencyKey: "invoice-card-invoice-1-0",
+    });
+    expect(create).toHaveBeenNthCalledWith(2, expect.any(Object), {
+      idempotencyKey: `invoice-card-invoice-1-${Number(responded)}`,
+    });
   });
   it("retains only a UUID on the gross row", () => {
     const read = (id: string) =>

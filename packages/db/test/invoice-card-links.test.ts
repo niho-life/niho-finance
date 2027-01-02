@@ -1,6 +1,9 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { requireStatements } from "../src/book-statements";
 import {
   cardAmountProblem,
+  checkInvoiceCardPayment,
+  SettingsError,
   cardPaymentProblem,
   wantsCardLinkActive,
   needsInvoiceCardLink,
@@ -79,6 +82,29 @@ it("only accepts an unpaid invoice and never reopens a consumed card session", (
   }
   expect(wantsCardLinkActive("void", false, false, false)).toBe(false);
   expect(wantsCardLinkActive("paid", false, false, false)).toBe(false);
+});
+
+it("uses one wallet sync for a batch, with a deadline and explicit failure handling", async () => {
+  const link = { invoiceId: "one", paidAt: null, stripeAccountLink: { walletId: "stripe" } };
+  const findMany = vi.fn().mockResolvedValue([link, { ...link, invoiceId: "two" }]);
+  const db = { $transaction: vi.fn(), invoiceCardLink: { findMany } } as unknown as Db;
+  const sync = vi.spyOn(requireStatements(), "syncStripeWallet");
+  const check = () =>
+    checkInvoiceCardPayment(db, ["one", "two"], { actor: "system", timeoutMs: 50 });
+  try {
+    findMany.mockResolvedValueOnce([]);
+    expect(await check()).toBe("unpaid");
+    expect(sync).not.toHaveBeenCalled();
+    sync.mockRejectedValueOnce(new SettingsError("fake"));
+    expect(await check()).toBe("unknown");
+    expect(sync).toHaveBeenCalledOnce();
+    sync.mockRejectedValueOnce(new TypeError("fake"));
+    await expect(check()).rejects.toThrow(TypeError);
+    sync.mockImplementationOnce(() => new Promise(() => {}));
+    expect(await check()).toBe("unknown");
+  } finally {
+    sync.mockRestore();
+  }
 });
 
 it("explains the reason a card payment needs review", () => {

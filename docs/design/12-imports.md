@@ -262,7 +262,7 @@ CSV の取込結果から、未処理・無視だけの取込を理由任意で�
 
 - 手動: `/imports` と取込の設定の「同期」。Server Action `syncStripeAction(walletId)` が同期して結果（新規 / 重複 / 失敗、または理由）を返す。
 - ジョブ: `POST /api/jobs/stripe-sync`。`verifyJobRequest`（§5）を通った要求だけ受け、接続済みの有効な Stripe 口座を順に同期し、`{ ok, wallets: [{ walletId, ok, importedCount, duplicateCount, failedCount, error }] }` を 200 で返す。認証に失敗したら 401 / 403。同期の失敗で 5xx を返さない（再試行の嵐を避ける。[06 §4](06-architecture.md)）。`GET` は 405。
-- Cloud Scheduler は毎日 06:00 JST（S8 が作る。OIDC のサービスアカウントと audience は §5 の環境変数）。
+- Cloud Scheduler は毎日 06:30 JST（S8 が作る。OIDC のサービスアカウントと audience は §5 の環境変数）。
 - 同期の失敗（鍵がない、API の認証エラー、レート制限、通信エラー）は `ImportBatch.error` に理由を残し、`/imports` の履歴に「失敗」として出す。メールの通知は S8。
 
 ## 5. ジョブの認証 `apps/web/lib/jobs/auth.ts`
@@ -451,7 +451,7 @@ Issue #5 の条件に加えて:
 - S5（#6）: `finishImportBatch` の `afterImport` にルールの自動登録を渡す。`category` と `valueDate` を入金照合（payout と銀行の入金）と推定に使う。明細のヘッダに「CSV 取込」「Stripe 同期」の導線を足す。
 - S6（#7）: `ImportBatch.fileBytes` / `fileSha256` / `originalName` を証憑（`statement`）にして `documentId` を結び、`file_bytes` を落とす。→ 結線済み（S6 の PR #27）: CSV の取込の直後に証憑にして `fileBytes` を空にする。列を落とすのは、本番で全件が空になったのを確かめた後の migration。
 - S7（#8）: ホームのやることに取込の失敗と残高の警告、口座カードに最終取込。
-- S8（#9）: Cloud Scheduler（06:00 JST、OIDC）、Secret Manager の鍵、失敗のメール。`verifyJobRequest` を他のジョブでも使う。
+- S8（#9）: Cloud Scheduler（06:30 JST、OIDC）、Secret Manager の鍵、失敗のメール。`verifyJobRequest` を他のジョブでも使う。
 - v2 #17（銀行 API）: 同じ `WalletTransactionDraft` と `insertWalletTransactions` を `source = api` で使う。
 
 

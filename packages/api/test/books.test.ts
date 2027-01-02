@@ -16,12 +16,14 @@ import { invoiceOperations } from "../src/operations/invoices";
 
 const books = vi.hoisted(() => ({
   detail: vi.fn(),
+  checkCard: vi.fn(),
   withDocument: vi.fn(),
   simple: vi.fn(),
 }));
 vi.mock("@niho-finance/db", async (original) => ({
   ...(await original<typeof Database>()),
   getJournalEntryDetail: books.detail,
+  checkInvoiceCardPayment: books.checkCard,
   postSimpleEntryWithDocument: books.withDocument,
   postSimpleEntry: books.simple,
 }));
@@ -29,6 +31,31 @@ vi.mock("@niho-finance/db", async (original) => ({
 const operation = (name: string) =>
   [...entryOperations.operations, ...invoiceOperations.operations].find((op) => op.name === name)!;
 const input = (name: string) => operation(name).input;
+it.each(["invoices.record_payment", "invoices.void"])(
+  "%s checks before the write transaction",
+  async (name) => {
+    const op = operation(name);
+    if (op.method === "GET" || !op.prepare) throw new Error("Expected a prepared write");
+    const prepare = () =>
+      op.prepare!(
+        {} as Db,
+        { id: "invoice-1" },
+        {
+          actor: "tester@example.com",
+          now: new Date(),
+          scopes: [],
+          integrationId: "integration",
+        },
+      );
+    for (const state of ["recorded", "review"]) {
+      books.checkCard.mockResolvedValueOnce(state);
+      await expect(prepare()).rejects.toMatchObject({ code: "conflict" });
+    }
+    books.checkCard.mockResolvedValueOnce("unknown");
+    await expect(prepare()).resolves.toBeUndefined();
+  },
+);
+
 describe("取引と請求書の入力", () => {
   it("通常の仕訳だけを受け、明細の未知の項目を断る", () => {
     const schema = input("entries.create_journal");

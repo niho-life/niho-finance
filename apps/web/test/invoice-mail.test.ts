@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ZodError } from "zod";
 import {
   buildInvoiceMailDraft,
+  buildInvoiceReminderDraft,
   type InvoiceMailSource,
 } from "../app/(app)/invoices/_lib/mail-draft";
 
@@ -65,6 +66,26 @@ describe("the default mail of a document", () => {
     ).text;
     expect(skipped).toContain("お振込先");
     expect(skipped).not.toContain("カードでのお支払い");
+  });
+  it("includes the same payment instructions after the remaining amount, limiting card to the full balance", () => {
+    const invoice = source({
+      paymentMethods: ["card", "direct_debit", "bank_transfer"],
+      cardPaymentUrl: "https://pay.example.invalid/link",
+      cardPaymentActive: true,
+    });
+    const reminder = (balance: bigint, cardPaymentActive = true) =>
+      buildInvoiceReminderDraft({ ...invoice, balance, cardPaymentActive }).text;
+    const full = reminder(invoice.total);
+    expect(full).toContain("未入金額：¥ 138,622\nお振込先");
+    expect(full.indexOf("お振込先")).toBeLessThan(full.indexOf("カードでのお支払い"));
+    expect(full.indexOf("カードでのお支払い")).toBeLessThan(full.indexOf("口座振替"));
+    expect(full).toContain(invoice.cardPaymentUrl);
+    for (const text of [reminder(1n), reminder(invoice.total, false)]) {
+      expect(text).toContain("お振込先");
+      expect(text).toContain("口座振替");
+      expect(text).not.toContain("カードでのお支払い");
+      expect(text).not.toContain(invoice.cardPaymentUrl);
+    }
   });
   it("uses the issued URL in the send review and the token before issue", () => {
     const card = source({ paymentMethods: ["card"] });

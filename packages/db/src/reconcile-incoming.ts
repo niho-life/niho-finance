@@ -40,7 +40,7 @@ const yen = z
   .string()
   .regex(/^\d{1,18}$/)
   .transform(BigInt);
-const reconciliationInput = z.object({
+export const reconciliationInput = z.object({
   expectedRemaining: yen,
   fee: yen,
   allocations: z

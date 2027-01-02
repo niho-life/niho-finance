@@ -4,10 +4,11 @@ export const INVOICE_METADATA_KEY = "nihoFinanceInvoiceId";
 
 export type PaymentLinkFailure = "permission" | "network" | "rejected";
 export type PaymentLinkResult<T> =
-  { ok: true; value: T } | { ok: false; failure: PaymentLinkFailure };
+  { ok: true; value: T } | { ok: false; failure: PaymentLinkFailure; responded: boolean };
 
 export interface PaymentLinkInput {
   invoiceId: string;
+  attempt: number;
   metadataId: string;
   number: string;
   amount: bigint;
@@ -19,19 +20,25 @@ function client(apiKey: string) {
   return new Stripe(apiKey, { maxNetworkRetries: 1, timeout: 15000 }).paymentLinks;
 }
 
-function failed(error: unknown): { ok: false; failure: PaymentLinkFailure } {
+function failed(error: unknown): PaymentLinkResult<never> {
+  if (error instanceof TypeError || error instanceof ReferenceError || error instanceof RangeError)
+    throw error;
+  const responded =
+    error instanceof Stripe.errors.StripeError &&
+    !(error instanceof Stripe.errors.StripeConnectionError) &&
+    error.statusCode !== undefined;
   if (
     error instanceof Stripe.errors.StripePermissionError ||
     error instanceof Stripe.errors.StripeAuthenticationError
   )
-    return { ok: false, failure: "permission" };
+    return { ok: false, responded, failure: "permission" };
   if (
     error instanceof Stripe.errors.StripeConnectionError ||
     error instanceof Stripe.errors.StripeAPIError ||
     error instanceof Stripe.errors.StripeRateLimitError
   )
-    return { ok: false, failure: "network" };
-  return { ok: false, failure: "rejected" };
+    return { ok: false, responded, failure: "network" };
+  return { ok: false, responded, failure: "rejected" };
 }
 
 export async function createPaymentLink(
@@ -41,7 +48,7 @@ export async function createPaymentLink(
 ): Promise<PaymentLinkResult<{ id: string; url: string; active: boolean }>> {
   const amount = Number(input.amount);
   if (!Number.isSafeInteger(amount) || amount < 50 || amount > 99999999)
-    return { ok: false, failure: "rejected" };
+    return { ok: false, responded: false, failure: "rejected" };
   try {
     const link = await (sdk ?? client(apiKey)).create(
       {
@@ -60,7 +67,7 @@ export async function createPaymentLink(
         payment_intent_data: { metadata: { [INVOICE_METADATA_KEY]: input.metadataId } },
         inactive_message: "この請求書のお支払いは受け付けていません",
       },
-      { idempotencyKey: `invoice-card-${input.invoiceId}` },
+      { idempotencyKey: `invoice-card-${input.invoiceId}-${input.attempt}` },
     );
     return { ok: true, value: { id: link.id, url: link.url, active: link.active } };
   } catch (error) {

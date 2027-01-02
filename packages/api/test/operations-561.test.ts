@@ -14,10 +14,13 @@ const input = {
 };
 
 describe("証憑の登録", () => {
-  it("本文の上限と保管の準備は証憑の登録だけ", () => {
-    expect(
-      operations.filter((op) => op.method !== "GET" && ("prepare" in op || op.bodyLimitMB)),
-    ).toEqual([upload]);
+  it("本文の上限は証憑の登録だけ。取引前の準備は証憑の保管とカードの入金確認", () => {
+    expect(operations.filter((op) => op.method !== "GET" && op.bodyLimitMB)).toEqual([upload]);
+    expect(operations.filter((op) => "prepare" in op).map((op) => op.name)).toEqual([
+      "invoices.record_payment",
+      "invoices.void",
+      upload.name,
+    ]);
     expect(upload).toMatchObject({ bodyLimitMB: 14, scope: "documents:write", feature: null });
     expect(openApiDocument()).toMatchObject({
       paths: {

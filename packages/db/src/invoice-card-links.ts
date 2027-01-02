@@ -117,6 +117,7 @@ export async function syncInvoiceCardLink(
   const { link, active, claimedAt } = work;
   const name = link.stripeAccountLink.paymentSecretName;
   const key = name ? resolveStripeApiKey(name) : null;
+  let advanceAttempt = false;
   let failure: PaymentLinkFailure | null = null;
   let changes: { paymentLinkId?: string; url?: string; active?: boolean } = {};
   if (!key) failure = "permission";
@@ -126,6 +127,7 @@ export async function syncInvoiceCardLink(
       {
         invoiceId,
         metadataId: link.metadataId,
+        attempt: link.attempt,
         number: link.invoice.number,
         amount: link.amount,
       },
@@ -137,7 +139,10 @@ export async function syncInvoiceCardLink(
         url: result.value.url,
         active: result.value.active,
       };
-    else failure = result.failure;
+    else {
+      failure = result.failure;
+      advanceAttempt = result.responded;
+    }
   } else {
     const result = await setPaymentLinkActive(key, link.paymentLinkId, active, options.sdk);
     if (result.ok) changes = { active: result.value };
@@ -146,11 +151,18 @@ export async function syncInvoiceCardLink(
   const saved = await runInTransaction(db, async (tx) => {
     const result = await tx.invoiceCardLink.updateMany({
       where: { invoiceId, claimedAt },
-      data: { ...changes, claimedAt: null, failure, ...(failure ? {} : { syncedAt: new Date() }) },
+      data: {
+        ...changes,
+        claimedAt: null,
+        failure,
+        ...(advanceAttempt ? { attempt: { increment: 1 } } : {}),
+        ...(failure ? {} : { syncedAt: new Date() }),
+      },
     });
     if (!result.count) return null;
     await audit(tx, invoiceId, options.actor, "invoice.card_link", {
       failure,
+      attempt: link.attempt + Number(advanceAttempt),
       active: changes.active ?? link.active,
     });
     return tx.invoiceCardLink.findUniqueOrThrow({

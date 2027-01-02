@@ -1024,6 +1024,7 @@ model InvoiceCardLink {
   stripeAccountLinkId String            @map("stripe_account_link_id")
   metadataId          String            @unique @map("metadata_id") @db.Uuid
   amount              BigInt
+  attempt             Int               @default(0)
   paymentLinkId       String?           @unique @map("payment_link_id")
   url                 String?
   active              Boolean           @default(false)

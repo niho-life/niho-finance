@@ -1,6 +1,8 @@
 import type { PaymentLinkClient } from "@niho-finance/importers";
 import { LedgerValidationError } from "@niho-finance/ledger";
 import type { Db } from "./audit";
+import { requireStatements } from "./book-statements";
+import type { StripeSyncOptions } from "./stripe-links";
 import { fromDbDate } from "./dates";
 import { SettingsError } from "./errors";
 import { cardInvoiceId, markCardPaid, syncInvoiceCardLink } from "./invoice-card-links";
@@ -158,4 +160,112 @@ export async function reconcileInvoiceCardLinks(
     select: { invoiceId: true },
   });
   for (const { invoiceId } of links) await syncInvoiceCardLink(db, invoiceId, options);
+}
+
+export type InvoiceCardCheck = "unpaid" | "recorded" | "review" | "unknown";
+
+const cardSelect = {
+  invoiceId: true,
+  active: true,
+  paidAt: true,
+  metadataId: true,
+  stripeAccountLink: { select: { walletId: true } },
+  invoice: { select: { payments: true } },
+} as const;
+
+type Card = Prisma.InvoiceCardLinkGetPayload<{ select: typeof cardSelect }>;
+
+function chargeOf(link: Card) {
+  return {
+    walletId: link.stripeAccountLink.walletId,
+    category: { in: ["charge", "payment"] },
+    raw: { path: ["nihoFinanceInvoiceId"], equals: link.metadataId },
+  };
+}
+
+async function cardStatus(db: Db, link: Card): Promise<InvoiceCardCheck> {
+  const ids = readPayments(link.invoice.payments).flatMap((payment) =>
+    !payment.cancelledAt && payment.walletTransactionId ? [payment.walletTransactionId] : [],
+  );
+  const charges = await db.walletTransaction.findMany({
+    where: chargeOf(link),
+    select: { id: true, status: true },
+  });
+  if (charges.some((charge) => ids.includes(charge.id))) return "recorded";
+  // 入金を取り消して別に処理した決済は、もう請求書の操作を止めない。
+  return charges.length && charges.every((charge) => charge.status !== "pending")
+    ? "unpaid"
+    : "review";
+}
+
+/** A timed-out sync may still commit. Posting rechecks the balance under the invoice lock. */
+export async function checkInvoiceCardPayment(
+  db: Db,
+  invoiceId: string | string[],
+  options: StripeSyncOptions & { walletTransactionId?: string | null; timeoutMs?: number },
+): Promise<InvoiceCardCheck> {
+  const ids = typeof invoiceId === "string" ? [invoiceId] : invoiceId;
+  const links = await db.invoiceCardLink.findMany({
+    where: {
+      invoiceId: { in: ids },
+      skippedAt: null,
+      OR: [{ active: true }, { paidAt: { not: null } }],
+    },
+    select: cardSelect,
+  });
+  const wallets = new Set<string>();
+  const targets: string[] = [];
+  for (const link of links) {
+    if (options.walletTransactionId) {
+      const selected = await db.walletTransaction.findFirst({
+        where: { ...chargeOf(link), id: options.walletTransactionId },
+        select: { id: true },
+      });
+      if (selected) continue;
+    }
+    if (link.paidAt) {
+      const status = await cardStatus(db, link);
+      if (status === "unpaid") continue;
+      return status;
+    }
+    wallets.add(link.stripeAccountLink.walletId);
+    targets.push(link.invoiceId);
+  }
+  if (!targets.length) return "unpaid";
+  if (!("$transaction" in db)) throw new Error("Card checks require a committed invoice");
+
+  const check = async (): Promise<InvoiceCardCheck> => {
+    const statements = requireStatements();
+    let failed = false;
+    for (const walletId of wallets) {
+      const outcome = await statements.syncStripeWallet(db, { walletId }, options);
+      if (outcome.error || outcome.failedCount) failed = true;
+    }
+    const paid = await db.invoiceCardLink.findMany({
+      where: { invoiceId: { in: targets }, paidAt: { not: null } },
+      select: cardSelect,
+    });
+    const statuses = [];
+    for (const link of paid) statuses.push(await cardStatus(db, link));
+    if (statuses.includes("review")) return "review";
+    if (statuses.includes("recorded")) return "recorded";
+    return failed ? "unknown" : "unpaid";
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<InvoiceCardCheck>((resolve) => {
+      timer = setTimeout(() => resolve("unknown"), options.timeoutMs ?? 15000);
+    });
+    return await Promise.race([check(), timeout]);
+  } catch (error) {
+    if (error instanceof SettingsError) return "unknown";
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      ["P2002", "P2024", "P2028", "P2034"].includes(error.code)
+    )
+      return "unknown";
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }

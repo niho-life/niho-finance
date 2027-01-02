@@ -27,6 +27,7 @@ CREATE TABLE invoice_card_link (
   stripe_account_link_id text NOT NULL REFERENCES stripe_account_link(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   metadata_id uuid NOT NULL UNIQUE,
   amount bigint NOT NULL CHECK (amount BETWEEN 50 AND 99999999),
+  attempt integer NOT NULL DEFAULT 0 CHECK (attempt >= 0),
   payment_link_id text UNIQUE,
   url text,
   active boolean NOT NULL DEFAULT false,

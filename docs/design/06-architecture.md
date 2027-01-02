@@ -103,7 +103,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 | `niho-app-sync` | 毎日 06:00 JST | 直営拠点の会計記録と証憑を同期 |
 | `notifications` | 5 分ごと | 利用者への通知 |
 | `invoice-registry-verify`（v2） | 毎月 1 日 06:35 JST | 取引先の登録番号を国税庁 API で照合（照合設定時） |
-| `stripe-sync` | 毎日 06:00 JST | 接続済み口座の balance transactions をカーソルから取得して明細化。失敗はメール |
+| `stripe-sync` | 毎日 06:30 JST | 接続済み口座の balance transactions をカーソルから取得して明細化。失敗はメール |
 
 定期ジョブは `/api/jobs/tick` から、個別ジョブ（`/api/jobs/<name>`）は Cloud Tasks・手動実行から動く。tick は Cloud Run のジョブ用サービスだけに置き、Cloud Run IAM と OIDC 検証を行う。JST の実行枠はジョブごとに DB へ記録し、同じ枠の重複呼び出しは実行しない。日次・月次ジョブは予定時刻を過ぎていれば次の tick で遅れを取り戻す。tick はジョブごとの失敗を記録して後続ジョブを続け、各ジョブの `job.finished` を残す（[決定](../decisions/2026-12-16-single-scheduler-tick.md)）。
 

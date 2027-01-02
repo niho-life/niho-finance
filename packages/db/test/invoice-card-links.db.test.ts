@@ -2,6 +2,7 @@ import type { PaymentLinkClient } from "@niho-finance/importers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CARD_LINK_ERROR,
+  checkInvoiceCardPayment,
   createInvoiceDraft,
   issueInvoice,
   ensureInvoiceCardLink,
@@ -174,9 +175,93 @@ describe.skipIf(!hasTestDatabase)("card links and statement settlement", () => {
     expect((await link(id)).active).toBe(false);
   });
 
+  const sourceFor = async (id: string, externalId: string, day = "2051-06-02") =>
+    new FakeBalanceTransactionSource([
+      balanceTransaction({
+        id: externalId,
+        amount: 500,
+        created: jst(day + "T10:00"),
+        nihoFinanceInvoiceId: (await link(id)).metadataId,
+      }),
+    ]);
+
+  it("checks only a live page and posts a charge exactly once", async () => {
+    const source = new FakeBalanceTransactionSource([]);
+    const check = (id: string) => checkInvoiceCardPayment(db, id, { ...options, source });
+    const bank = await issueInvoice(
+      db,
+      (await draft({ paymentMethods: ["bank_transfer"] })).id,
+      options,
+    );
+    expect(await check(bank.id)).toBe("unpaid");
+    expect(source.calls).toHaveLength(0);
+    const id = await issue();
+    const second = await issue();
+    expect(await checkInvoiceCardPayment(db, [id, second], { ...options, source })).toBe("unpaid");
+    expect(source.calls).toHaveLength(1);
+    const paid = await sourceFor(id, "txn_6");
+    expect(await checkInvoiceCardPayment(db, id, { ...options, source: paid })).toBe("recorded");
+    expect(await check(id)).toBe("recorded");
+    expect(source.calls).toHaveLength(1);
+    expect(
+      readPayments((await db.invoice.findUniqueOrThrow({ where: { id } })).payments),
+    ).toHaveLength(1);
+  });
+
+  it("distinguishes unavailable checks from programming errors", async () => {
+    const id = await issue();
+    const source = {
+      list: vi
+        .fn()
+        .mockRejectedValueOnce(Object.assign(new Error("fake"), { type: "StripePermissionError" }))
+        .mockRejectedValueOnce(new TypeError("fake")),
+    };
+    const check = () => checkInvoiceCardPayment(db, id, { ...options, source });
+    expect(await check()).toBe("unknown");
+    expect(
+      (
+        await db.importBatch.findFirstOrThrow({
+          where: { walletId, error: { not: null } },
+          orderBy: { executedAt: "desc" },
+        })
+      ).error,
+    ).toContain("Charges");
+    await expect(check()).rejects.toThrow(TypeError);
+  });
+
+  it("leaves a late charge for review after a timeout and a manual payment", async () => {
+    const id = await issue();
+    const late = await sourceFor(id, "txn_7");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const source = {
+      list: async (params: Parameters<typeof late.list>[0]) => {
+        await gate;
+        return late.list(params);
+      },
+    };
+    expect(await checkInvoiceCardPayment(db, id, { ...options, source, timeoutMs: 10 })).toBe(
+      "unknown",
+    );
+    await recordInvoicePayment(db, id, { paidOn: date, amount: "500", walletId: bankId }, options);
+    release();
+    await vi.waitFor(async () => expect((await link(id)).paidAt).not.toBeNull());
+    const line = await db.walletTransaction.findFirstOrThrow({
+      where: { walletId, externalId: "txn_7" },
+    });
+    expect(line.status).toBe("pending");
+    expect(await invoiceCardPaymentProblem(db, line)).toContain("二重");
+    expect(
+      readPayments((await db.invoice.findUniqueOrThrow({ where: { id } })).payments),
+    ).toHaveLength(1);
+  });
+
   it("posts only the first matching gross charge, even after cancellation and overlap", async () => {
     const id = await issue();
     const wrong = await issue();
+    const review = await issue();
     const invalid = await issue();
     const closed = await issue();
     await voidInvoice(db, invalid, { reason: "訂正" }, options);
@@ -184,6 +269,22 @@ describe.skipIf(!hasTestDatabase)("card links and statement settlement", () => {
       where: { id: (await db.fiscalYear.findFirstOrThrow({ where: { no: 51 } })).id },
       data: { lockedThrough: new Date("2051-06-01") },
     });
+    const blocked = await sourceFor(review, "txn_8", date);
+    expect(await checkInvoiceCardPayment(db, review, { ...options, source: blocked })).toBe(
+      "review",
+    );
+    const line = await db.walletTransaction.findFirstOrThrow({
+      where: { walletId, externalId: "txn_8" },
+    });
+    expect(
+      await checkInvoiceCardPayment(db, review, { ...options, walletTransactionId: line.id }),
+    ).toBe("unpaid");
+    for (const status of ["ignored", "pending"] as const) {
+      await db.walletTransaction.update({ where: { id: line.id }, data: { status } });
+      expect(await checkInvoiceCardPayment(db, review, options)).toBe(
+        status === "pending" ? "review" : "unpaid",
+      );
+    }
     const charge = async (
       invoiceId: string,
       externalId: string,
@@ -220,7 +321,11 @@ describe.skipIf(!hasTestDatabase)("card links and statement settlement", () => {
       );
     await sync();
     const lines = await db.walletTransaction.findMany({
-      where: { walletId, category: "charge", externalId: { startsWith: "txn_" } },
+      where: {
+        walletId,
+        category: "charge",
+        externalId: { in: ["txn_1", "txn_2", "txn_3", "txn_4", "txn_5"] },
+      },
       orderBy: { externalId: "asc" },
     });
     expect(

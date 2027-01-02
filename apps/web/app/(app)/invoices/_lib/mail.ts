@@ -9,6 +9,7 @@ import {
   todayInJapan,
   type Db,
   type InvoiceMailFailure,
+  type InvoiceDetail,
   type InvoiceMailInput,
 } from "@niho-finance/db";
 import { CARD_URL_TOKEN } from "@niho-finance/ledger";
@@ -43,8 +44,9 @@ export async function deliverReviewedInvoiceMail(
   reviewed: InvoiceMailReview,
   data: ReturnType<typeof invoiceMailSchema.parse>,
   options: { actor: string },
+  detail?: InvoiceDetail | null,
 ): Promise<InvoiceMailOutcome> {
-  let detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
+  if (detail === undefined) detail = await getInvoiceDetail(db, id, { today: todayInJapan() });
   if (
     detail?.paymentMethods?.includes("card") &&
     !detail.pdfDocumentId &&
@@ -169,9 +171,10 @@ export async function sendInvoiceMail(
   input: InvoiceMailInput,
   reviewed: InvoiceMailReview,
   options: { actor: string },
+  detail: InvoiceDetail | null,
 ): Promise<SentInvoiceMail> {
   const data = invoiceMailSchema.parse(input);
-  const result = await deliverReviewedInvoiceMail(db, id, reviewed, data, options);
+  const result = await deliverReviewedInvoiceMail(db, id, reviewed, data, options, detail);
   switch (result.status) {
     case "sent":
       return { transport: "smtp", to: data.to, recorded: true };
