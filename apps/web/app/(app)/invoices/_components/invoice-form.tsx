@@ -343,6 +343,7 @@ export function InvoiceForm({
     dueDate: docType === "delivery" ? "" : draft.dueDate,
     pricesIncludeTax: draft.pricesIncludeTax,
     note: draft.note,
+    paymentMethods: isInvoice ? (initial.paymentMethods ?? options.paymentMethods) : undefined,
     paymentMethod: draft.paymentMethod,
     deliveryDate: draft.deliveryDate,
     deliveryDeadline: draft.deliveryDeadline,

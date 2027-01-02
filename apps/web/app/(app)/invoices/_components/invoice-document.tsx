@@ -1,6 +1,9 @@
 import type { InvoiceBankAccount, InvoiceRateRow } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
+  CARD_PAYMENT_NOTE,
+  CARD_URL_PREVIEW,
+  invoicePaymentInstructions,
   formatYen,
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
@@ -114,6 +117,7 @@ export function InvoiceDocument({
     ? "md:grid-cols-[76px_minmax(0,1fr)_64px_52px_96px_76px_104px]"
     : "md:grid-cols-[minmax(0,1fr)_64px_52px_96px_76px_104px]";
   const { issuer, recipient } = detail;
+  const methods = invoicePaymentInstructions(detail);
   const addressee = recipientAddressee(
     recipient.name,
     recipient.contactName,
@@ -328,12 +332,24 @@ export function InvoiceDocument({
         </div>
       </div>
 
-      {detail.docType === "invoice" && issuer.bankAccount ? (
+      {methods.bank && issuer.bankAccount ? (
         <div className="mt-6">
           <BankAccount account={issuer.bankAccount} />
         </div>
       ) : null}
-      {detail.paymentMethod ? (
+      {methods.card ? (
+        <section className="mt-6 text-[13px]">
+          <h3>カードでのお支払い</h3>
+          {detail.cardPaymentUrl ? (
+            <a href={detail.cardPaymentUrl}>{detail.cardPaymentUrl}</a>
+          ) : (
+            CARD_URL_PREVIEW
+          )}
+          <p>{CARD_PAYMENT_NOTE}</p>
+        </section>
+      ) : null}
+      {methods.directDebit ? <p className="mt-4 text-[13px]">お支払方法: 口座振替</p> : null}
+      {methods.legacy && detail.paymentMethod ? (
         <p className="mt-4 text-[13px]">
           お支払方法: {PAYMENT_METHOD_LABELS[detail.paymentMethod]}
         </p>

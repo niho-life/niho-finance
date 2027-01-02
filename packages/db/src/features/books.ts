@@ -33,6 +33,8 @@ import { waitForOriginalWhere } from "../evidence-correspondence";
 import { expenseEvidenceProblem } from "../evidence-review";
 import { listExpenseWaits } from "../expense-waits";
 import { formatStatementGap, listStatementCoverage } from "../statement-gaps";
+import { cardInvoiceId } from "../invoice-card-links";
+import { invoiceCardPaymentProblem } from "../invoice-card-payments";
 import { invoicePaymentStart } from "@niho-finance/ledger";
 
 import { listManualOpenTrades } from "../manual-trades";
@@ -268,6 +270,8 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
         txnDate: true,
         amount: true,
         descriptionRaw: true,
+        raw: true,
+        category: true,
         counterpartyRaw: true,
         walletId: true,
         wallet: { select: { name: true, kind: true } },
@@ -461,8 +465,10 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
   const directory = deposits.length
     ? await payerDirectory(db)
     : new Map<string, { id: string; names: string[] }>();
+  const cardIds = new Set(lines.filter((line) => cardInvoiceId(line.raw)).map((line) => line.id));
   const matchedDeposits = new Map(
     deposits.flatMap((deposit) => {
+      if (cardIds.has(deposit.id)) return [];
       // The existing deposit review makes the final choice of receivables and revalidates the balance.
       const targets = [...invoiceTargets, ...manualSales].filter(
         (item) =>
@@ -600,6 +606,23 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
     });
   }
   for (const line of lines) {
+    if (cardInvoiceId(line.raw)) {
+      items.push({
+        key: `deposit:${line.id}`,
+        kind: "deposit",
+        category: "sales",
+        date: fromDbDate(line.txnDate),
+        title: "カードの入金を確認",
+        detail: line.wallet.name,
+        walletId: line.walletId,
+        statementId: line.id,
+        amount: line.amount,
+        status: (await invoiceCardPaymentProblem(db, line)) ?? "入金の記録を確認してください",
+        label: "入金を確認",
+        href: `/sales/invoices/apply?statement=${line.id}&from=actions`,
+      });
+      continue;
+    }
     if (matchedDeposits.has(line.id)) continue;
     const outgoing = matchedWithdrawals.get(line.id) ?? [];
     if (outgoing.some((item) => item.restricted)) {

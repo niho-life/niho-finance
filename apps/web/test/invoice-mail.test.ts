@@ -47,6 +47,25 @@ function source(overrides: Partial<InvoiceMailSource> = {}): InvoiceMailSource {
 }
 
 describe("the default mail of a document", () => {
+  it("keeps legacy bank instructions and orders the chosen methods", () => {
+    expect(buildInvoiceMailDraft(source({ paymentMethods: [] }))).toEqual(
+      buildInvoiceMailDraft(source()),
+    );
+    const text = buildInvoiceMailDraft(
+      source({ paymentMethods: ["direct_debit", "card", "bank_transfer"] }),
+    ).text;
+    expect(text).toContain("{{カード決済のURL}}");
+    expect(text.indexOf("お振込先")).toBeLessThan(text.indexOf("カードでのお支払い"));
+    expect(text.indexOf("カードでのお支払い")).toBeLessThan(text.indexOf("口座振替"));
+    expect(buildInvoiceMailDraft(source({ paymentMethods: ["card"] })).text).not.toContain(
+      "お振込先",
+    );
+    const skipped = buildInvoiceMailDraft(
+      source({ paymentMethods: [], cardPaymentSkipped: true }),
+    ).text;
+    expect(skipped).toContain("お振込先");
+    expect(skipped).not.toContain("カードでのお支払い");
+  });
   it("prefers the invoice address, then the previous destination and finally the partner history", () => {
     const invoice = source({
       sentTo: "previous@example.com",

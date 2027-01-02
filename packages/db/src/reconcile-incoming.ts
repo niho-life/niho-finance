@@ -161,7 +161,7 @@ export async function reconcileIncomingDeposit(
   if (bankAmount > data.expectedRemaining) {
     throw new SettingsError("配分する入金額が明細の未照合残額を超えています");
   }
-  return runInTransaction(db, async (tx) => {
+  const result = await runInTransaction(db, async (tx) => {
     // Before any row: carried trades take partners, then the fiscal year this posts to.
     await lockSettings(tx, "partners");
     type Invoice = Awaited<ReturnType<typeof lockInvoice>>;
@@ -259,6 +259,13 @@ export async function reconcileIncomingDeposit(
     );
     return { groupId, remaining: deposit.remaining - bankAmount, remembered };
   });
+  if ("$transaction" in db) {
+    const { syncInvoiceCardLink } = await import("./invoice-card-links");
+    for (const row of data.allocations) {
+      if (row.kind === "invoice") await syncInvoiceCardLink(db, row.id, options).catch(() => false);
+    }
+  }
+  return result;
 }
 
 const cancelInput = z.object({ journalEntryId: id, reason: z.string().trim().min(1).max(300) });

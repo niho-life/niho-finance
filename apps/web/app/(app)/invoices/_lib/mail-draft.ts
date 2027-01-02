@@ -1,6 +1,9 @@
 import type { InvoiceDetail } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
+  CARD_PAYMENT_NOTE,
+  CARD_URL_TOKEN,
+  invoicePaymentInstructions,
   dateParts,
   formatYen,
   INVOICE_DOC_TYPE_LABELS,
@@ -23,6 +26,8 @@ export interface InvoiceMailDraft {
 export type InvoiceMailSource = Pick<
   InvoiceDetail,
   | "docType"
+  | "paymentMethods"
+  | "cardPaymentSkipped"
   | "number"
   | "dueDate"
   | "total"
@@ -103,7 +108,8 @@ export function buildInvoiceMailDraft(
   const dueLabel = INVOICE_DUE_DATE_LABELS[invoice.docType];
   const facts = [`${AMOUNT_LABELS[invoice.docType]}：¥ ${formatYen(invoice.total)}（税込）`];
   if (dueLabel && invoice.dueDate) facts.push(`${dueLabel}：${japaneseDate(invoice.dueDate)}`);
-  const bank = invoice.docType === "invoice" ? invoice.issuer.bankAccount : null;
+  const methods = invoicePaymentInstructions(invoice);
+  const bank = methods.bank ? invoice.issuer.bankAccount : null;
   if (bank) {
     const account = [
       bank.bankName,
@@ -115,6 +121,8 @@ export function buildInvoiceMailDraft(
     if (bank.accountHolder) facts.push(`口座名義：${bank.accountHolder}`);
     if (bank.note) facts.push(bank.note);
   }
+  if (methods.card) facts.push("カードでのお支払い", CARD_URL_TOKEN, CARD_PAYMENT_NOTE);
+  if (methods.directDebit) facts.push("お支払方法: 口座振替");
   const lines = [
     `${invoice.recipient.name} ご担当者様`,
     "",

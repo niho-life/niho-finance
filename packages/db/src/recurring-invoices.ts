@@ -49,6 +49,8 @@ import {
 import type { Prisma, RecurringInvoice, RecurringInvoiceRun, InvoiceAutomation } from "./prisma";
 import { ZodError } from "zod";
 import { appendAuditLog, type Db } from "./audit";
+import { CARD_LINK_ERROR } from "./invoice-card-links";
+import { resolveInvoicePaymentMethods } from "./invoice-payment-settings";
 import { enabledFeatures, featureColumns } from "./company-features";
 import { fromDbDate, fromDbDateOrNull, todayInJapan, toDbDate } from "./dates";
 import { loadTaxRules } from "./entries";
@@ -81,6 +83,7 @@ import {
   invoiceMailSchema,
   recurringInvoiceDraftSchema,
   recurringInvoiceDraftsSchema,
+  invoicePaymentMethodsSchema,
   recurringInvoiceSchema,
   type ParsedRecurringInvoice,
   type RecurringInvoiceDraftInput,
@@ -680,6 +683,7 @@ export interface RecurringInvoiceLineFormValues {
 
 /** The values of the new / edit form (strings, as the form holds them). */
 export interface RecurringInvoiceFormValues {
+  paymentMethods?: ParsedRecurringInvoice["paymentMethods"];
   automation: InvoiceAutomation;
   name: string;
   partnerId: string;
@@ -749,6 +753,9 @@ function valuesOfRow(row: RecurringInvoice): RecurringInvoiceFormValues {
     name: row.name,
     partnerId: row.partnerId,
     title: row.title ?? "",
+    paymentMethods: row.paymentMethods.length
+      ? invoicePaymentMethodsSchema.parse(row.paymentMethods)
+      : undefined,
     pricesIncludeTax: row.pricesIncludeTax,
     note: row.note ?? "",
     revenueAccountId: row.revenueAccountId ?? "",
@@ -825,6 +832,9 @@ export async function loadRecurringInvoiceFormOptions(
           .slice(0, 60),
         partnerId: invoice.partnerId,
         title: invoice.title ?? "",
+        paymentMethods: invoice.paymentMethods.length
+          ? invoicePaymentMethodsSchema.parse(invoice.paymentMethods)
+          : undefined,
         pricesIncludeTax: invoice.pricesIncludeTax,
         note: invoice.note ?? "",
         revenueAccountId: invoice.revenueAccountId ?? "",
@@ -943,6 +953,7 @@ async function templateColumns(tx: Tx, data: ParsedRecurringInvoice, options: Au
   }));
   return {
     name: data.name,
+    paymentMethods: await resolveInvoicePaymentMethods(tx, data.paymentMethods),
     partnerId: data.partnerId,
     title: data.title,
     lines: json(lines),
@@ -968,6 +979,7 @@ const TEMPLATE_KEYS = [
   "title",
   "lines",
   "pricesIncludeTax",
+  "paymentMethods",
   "revenueAccountId",
   "segmentId",
   "note",
@@ -1028,7 +1040,18 @@ export async function updateRecurringInvoice(
   const data = recurringInvoiceSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const current = await lockRecurringInvoice(tx, id);
-    const columns = await templateColumns(tx, data, options);
+    const columns = await templateColumns(
+      tx,
+      {
+        ...data,
+        paymentMethods:
+          data.paymentMethods ??
+          (current.paymentMethods.length
+            ? invoicePaymentMethodsSchema.parse(current.paymentMethods)
+            : undefined),
+      },
+      options,
+    );
     const settings = saveSettings(columns.automation, options);
     const pick = (row: Record<string, unknown>) =>
       Object.fromEntries(TEMPLATE_KEYS.map((key) => [key, row[key]]));
@@ -1218,6 +1241,9 @@ export async function createRecurringInvoiceDraft(
           dueDate: recurringInvoiceDueDate(date, row),
           pricesIncludeTax: row.pricesIncludeTax,
           note,
+          paymentMethods: row.paymentMethods.length
+            ? invoicePaymentMethodsSchema.parse(row.paymentMethods)
+            : undefined,
           paymentMethod: null,
           issuerContactName: null,
           internalMemo: null,
@@ -1368,7 +1394,7 @@ async function withRun(
   return runInTransaction(db, async (tx) => {
     const row = await lockRecurringInvoice(tx, run.recurringInvoiceId);
     const current = await tx.recurringInvoiceRun.findUniqueOrThrow({ where: { id: run.id } });
-    if (current.stage !== run.stage || current.reason) return null;
+    if (current.stage !== run.stage || current.reason !== run.reason) return null;
     return work(tx, row);
   });
 }
@@ -1492,7 +1518,7 @@ async function processRun(
           automaticOn(row, fromDbDate(run.date), today)
         )
           ? advanceRun(tx, run, { reason: NOT_SENT })
-          : advanceRun(tx, run, { stage: "sending" }),
+          : advanceRun(tx, run, { stage: "sending", reason: null }),
       );
       if (!delivery || delivery.reason) return delivery;
       run = delivery;
@@ -1555,7 +1581,7 @@ export async function runRecurringInvoiceAutomation(
   const runs = await db.recurringInvoiceRun.findMany({
     where: {
       date: { lte: toDbDate(today) },
-      reason: null,
+      AND: [{ OR: [{ reason: null }, { stage: "issued", reason: CARD_LINK_ERROR }] }],
       OR: [
         { stage: { in: ["pending", "sending"] } },
         { stage: "draft", automation: { in: ["issue", "send"] } },

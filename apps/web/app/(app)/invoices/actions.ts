@@ -52,7 +52,11 @@ import type { ActionResult } from "@/lib/action-types";
 import { actor } from "@/lib/actor";
 import { authorizeAction } from "@/lib/authz";
 import { normalizeInvoiceSeal } from "@/lib/invoice-seal";
-import { keepInvoicePdfAsDocument, keepReceiptPdfAsDocument } from "./_lib/evidence";
+import {
+  prepareIssuedInvoice,
+  keepInvoicePdfAsDocument,
+  keepReceiptPdfAsDocument,
+} from "./_lib/evidence";
 import {
   deliverReviewedInvoiceMail,
   sendInvoiceMail,
@@ -220,26 +224,28 @@ export async function issueInvoiceAction(
         ...options,
         ...(review ? { reviewToken: review.token } : {}),
       });
-      const pdfDocumentId = await keepInvoicePdfAsDocument(db, record.id, options);
+      const { pdfDocumentId, error } = await prepareIssuedInvoice(db, record.id, options);
       let mailOutcome: InvoiceMailOutcome | null = null;
       if (review?.mail && mail) {
         try {
-          mailOutcome = await deliverReviewedInvoiceMail(
-            db,
-            record.id,
-            {
-              key: review.mail.key,
-              pdfDocumentId,
-              attachmentIds: review.mail.attachmentIds,
-              review: { mode: "unsent" },
-            },
-            {
-              ...mail,
-              subject: mail.subject.replaceAll("{{書類番号}}", record.number),
-              text: mail.text.replaceAll("{{書類番号}}", record.number),
-            },
-            options,
-          );
+          mailOutcome = error
+            ? { status: "retryable", message: error }
+            : await deliverReviewedInvoiceMail(
+                db,
+                record.id,
+                {
+                  key: review.mail.key,
+                  pdfDocumentId,
+                  attachmentIds: review.mail.attachmentIds,
+                  review: { mode: "unsent" },
+                },
+                {
+                  ...mail,
+                  subject: mail.subject.replaceAll("{{書類番号}}", record.number),
+                  text: mail.text.replaceAll("{{書類番号}}", record.number),
+                },
+                options,
+              );
         } catch {
           // Issue was already committed. Let the detail show the recorded delivery state.
           mailOutcome = { status: "unavailable" };

@@ -1,0 +1,279 @@
+import type { PaymentLinkClient } from "@niho-finance/importers";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  CARD_LINK_ERROR,
+  createInvoiceDraft,
+  issueInvoice,
+  ensureInvoiceCardLink,
+  skipInvoiceCardLink,
+  getInvoiceDetail,
+  loadInvoiceDraftInput,
+  recordInvoicePayment,
+  cancelInvoicePayment,
+  voidInvoice,
+  saveStripeAccountLink,
+  syncStripeWallet,
+  settleImportedWalletTransactions,
+  invoiceCardPaymentProblem,
+  createRecurringInvoice,
+  runRecurringInvoiceAutomation,
+  updateInvoicePaymentMethods,
+  invoicePaymentSettings,
+  type InvoiceDraftInput,
+} from "../src";
+import { readPayments } from "../src/invoices";
+import { hasTestDatabase } from "./support/database";
+import { testPrisma } from "./support/prisma";
+import { createFiscalYear } from "./support/refs";
+import { balanceTransaction, FakeBalanceTransactionSource, jst } from "./support/stripe-source";
+
+describe.skipIf(!hasTestDatabase)("card links and statement settlement", () => {
+  let db: ReturnType<typeof testPrisma>;
+  let partnerId: string;
+  let walletId: string;
+  let bankId: string;
+  const create = vi.fn().mockImplementation(() => {
+    const id = "link-" + create.mock.calls.length;
+    return { id, url: "https://pay.example.com/" + id, active: true };
+  });
+  const update = vi.fn().mockImplementation((_id: string, params: { active: boolean }) => params);
+  const sdk = { create, update } as unknown as PaymentLinkClient;
+  const options = { actor: "tester@example.com", sdk };
+  const date = "2051-06-01";
+  const draft = (overrides: Partial<InvoiceDraftInput> = {}) =>
+    createInvoiceDraft(
+      db,
+      {
+        docType: "invoice",
+        partnerId,
+        issueDate: date,
+        pricesIncludeTax: true,
+        paymentMethods: ["card", "bank_transfer"],
+        lines: [{ name: "作業", quantity: "1", unitPrice: "500", taxCategoryCode: "sales_10" }],
+        ...overrides,
+      },
+      options,
+    );
+  const link = (invoiceId: string) =>
+    db.invoiceCardLink.findUniqueOrThrow({ where: { invoiceId } });
+  const issue = async () => {
+    const row = await issueInvoice(db, (await draft()).id, options);
+    expect(await ensureInvoiceCardLink(db, row.id, options)).toBe(true);
+    return row.id;
+  };
+  const cancel = async (id: string) => {
+    const payment = readPayments(
+      (await db.invoice.findUniqueOrThrow({ where: { id } })).payments,
+    )[0]!;
+    await cancelInvoicePayment(db, id, { paymentId: payment.id, reason: "訂正" }, options);
+    return payment;
+  };
+  beforeAll(async () => {
+    db = testPrisma();
+    partnerId = (await db.partner.findFirstOrThrow({ where: { kind: "customer" } })).id;
+    walletId = (await db.wallet.findFirstOrThrow({ where: { kind: "stripe" } })).id;
+    bankId = (await db.wallet.findFirstOrThrow({ where: { kind: "bank" } })).id;
+    await createFiscalYear(db, { no: 51, startDate: "2051-04-01", endDate: "2052-03-31" });
+    const secretName = "NIHO_FINANCE_STRIPE_TEST_READ";
+    const paymentSecretName = "NIHO_FINANCE_STRIPE_TEST_PAYMENT";
+    vi.stubEnv(secretName, "fake-read");
+    vi.stubEnv(paymentSecretName, "fake-write");
+    await saveStripeAccountLink(
+      db,
+      { walletId, stripeAccountId: "acct_FICTIONAL01", secretName, paymentSecretName },
+      options,
+    );
+    expect((await invoicePaymentSettings(db)).reason).toBeTruthy();
+    await syncStripeWallet(
+      db,
+      { walletId },
+      { ...options, source: new FakeBalanceTransactionSource([]) },
+    );
+    expect((await invoicePaymentSettings(db)).reason).toBeNull();
+  });
+  afterAll(() => vi.unstubAllEnvs());
+
+  it("guards the issued body and link, and retries a failed create only once", async () => {
+    const { id } = await issueInvoice(db, (await draft()).id, options);
+    create.mockRejectedValueOnce(new Error("fake"));
+    expect(await ensureInvoiceCardLink(db, id, options)).toBe(false);
+    expect(await link(id)).toMatchObject({ failure: "rejected", url: null });
+    expect(await db.invoice.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: "issued",
+      pdfDocumentId: null,
+      sentAt: null,
+    });
+    const attempts = create.mock.calls.length;
+    await Promise.all([
+      ensureInvoiceCardLink(db, id, options),
+      ensureInvoiceCardLink(db, id, options),
+    ]);
+    expect(create).toHaveBeenCalledTimes(attempts + 1);
+    expect(await link(id)).toMatchObject({ active: true, failure: null });
+    await expect(
+      db.invoice.update({ where: { id }, data: { paymentMethods: ["bank_transfer"] } }),
+    ).rejects.toThrow();
+    await expect(db.invoiceCardLink.delete({ where: { invoiceId: id } })).rejects.toThrow();
+    for (const data of [
+      { amount: 700n },
+      { paymentLinkId: "different" },
+      { url: "https://pay.example.com/other" },
+    ])
+      await expect(db.invoiceCardLink.update({ where: { invoiceId: id }, data })).rejects.toThrow();
+    await expect(
+      db.company.updateMany({ data: { invoicePaymentMethods: ["invalid"] } }),
+    ).rejects.toThrow();
+  });
+
+  it("records a skipped card without changing the issued invoice", async () => {
+    const { id } = await issueInvoice(db, (await draft()).id, options);
+    create.mockRejectedValueOnce(new Error("fake"));
+    await ensureInvoiceCardLink(db, id, options);
+    await skipInvoiceCardLink(db, id, options);
+    expect(await ensureInvoiceCardLink(db, id, options)).toBe(true);
+    expect(await getInvoiceDetail(db, id, { today: date })).toMatchObject({
+      paymentMethods: ["bank_transfer"],
+      cardPaymentSkipped: true,
+    });
+  });
+
+  it("uses company defaults, copies and converts, checking the amount at issue", async () => {
+    await updateInvoicePaymentMethods(db, ["direct_debit"], options);
+    const original = await draft({ paymentMethods: undefined });
+    const values = (await loadInvoiceDraftInput(db, original.id))!.values;
+    expect(values.paymentMethods).toEqual(["direct_debit"]);
+    expect(
+      (await loadInvoiceDraftInput(db, (await createInvoiceDraft(db, values, options)).id))!.values
+        .paymentMethods,
+    ).toEqual(values.paymentMethods);
+    const quote = await issueInvoice(
+      db,
+      (await draft({ docType: "quote", paymentMethod: "bank_transfer", paymentMethods: undefined }))
+        .id,
+      options,
+    );
+    const converted = await draft({ sourceInvoiceId: quote.id, paymentMethods: undefined });
+    expect((await loadInvoiceDraftInput(db, converted.id))!.values.paymentMethods).toEqual([
+      "bank_transfer",
+    ]);
+    for (const unitPrice of ["49", "100000000"]) {
+      const row = await draft({
+        lines: [{ name: "作業", quantity: "1", unitPrice, taxCategoryCode: "sales_10" }],
+      });
+      await expect(issueInvoice(db, row.id, options)).rejects.toThrow("50 円");
+    }
+  });
+
+  it("stops on a transfer, reopens on cancellation and stops on void", async () => {
+    const id = await issue();
+    await recordInvoicePayment(db, id, { paidOn: date, amount: "100", walletId: bankId }, options);
+    expect((await link(id)).active).toBe(false);
+    await cancel(id);
+    expect((await link(id)).active).toBe(true);
+    await voidInvoice(db, id, { reason: "訂正" }, options);
+    expect((await link(id)).active).toBe(false);
+  });
+
+  it("posts only the first matching gross charge, even after cancellation and overlap", async () => {
+    const id = await issue();
+    const wrong = await issue();
+    const invalid = await issue();
+    const closed = await issue();
+    await voidInvoice(db, invalid, { reason: "訂正" }, options);
+    await db.fiscalYear.update({
+      where: { id: (await db.fiscalYear.findFirstOrThrow({ where: { no: 51 } })).id },
+      data: { lockedThrough: new Date("2051-06-01") },
+    });
+    const charge = async (
+      invoiceId: string,
+      externalId: string,
+      amount = 500,
+      day = "2051-06-02",
+    ) =>
+      balanceTransaction({
+        id: externalId,
+        amount,
+        fee: 12,
+        created: jst(day + "T10:00"),
+        nihoFinanceInvoiceId: (await link(invoiceId)).metadataId,
+      });
+    const source = new FakeBalanceTransactionSource(
+      await Promise.all([
+        charge(id, "txn_1"),
+        charge(id, "txn_2"),
+        charge(wrong, "txn_3", 499),
+        charge(invalid, "txn_4"),
+        charge(closed, "txn_5", 500, date),
+      ]),
+    );
+    const sync = () =>
+      syncStripeWallet(
+        db,
+        { walletId },
+        {
+          ...options,
+          source,
+          afterImport: async (tx, batch) => {
+            await settleImportedWalletTransactions(tx, batch.transactionIds, options);
+          },
+        },
+      );
+    await sync();
+    const lines = await db.walletTransaction.findMany({
+      where: { walletId, category: "charge", externalId: { startsWith: "txn_" } },
+      orderBy: { externalId: "asc" },
+    });
+    expect(
+      lines.filter((line) => line.status === "registered").map((line) => line.externalId),
+    ).toEqual(["txn_1"]);
+    const pending = lines.filter((line) => line.status === "pending");
+    expect(pending).toHaveLength(4);
+    for (const line of pending) {
+      expect(await invoiceCardPaymentProblem(db, line)).toContain(
+        line.externalId === "txn_3"
+          ? "金額"
+          : line.externalId === "txn_4"
+            ? "無効"
+            : line.externalId === "txn_5"
+              ? "締め"
+              : "二重",
+      );
+    }
+    expect((await cancel(id)).fee).toBe("0");
+    expect((await link(id)).active).toBe(false);
+    await sync();
+    expect((await link(id)).active).toBe(false);
+  });
+
+  it("retries only the card preparation step on the next automatic run", async () => {
+    const user = await db.user.findFirstOrThrow({ where: { role: "owner" } });
+    const row = await createRecurringInvoice(
+      db,
+      {
+        name: "月額",
+        partnerId,
+        pricesIncludeTax: true,
+        frequency: "monthly",
+        issueDay: "1",
+        targetMonthOffset: "0",
+        dueMonths: "1",
+        dueDay: "31",
+        startDate: "2051-07-01",
+        automation: "issue",
+        paymentMethods: ["card"],
+        lines: [{ name: "作業", quantity: "1", unitPrice: "500", taxCategoryCode: "sales_10" }],
+      },
+      { actor: user.email, today: "2051-07-01" },
+    );
+    create.mockRejectedValueOnce(new Error("fake"));
+    const deliver = async (id: string) =>
+      (await ensureInvoiceCardLink(db, id, options)) ? null : CARD_LINK_ERROR;
+    await runRecurringInvoiceAutomation(db, "2051-07-01", deliver);
+    const run = await db.recurringInvoiceRun.findFirstOrThrow({
+      where: { recurringInvoiceId: row.id },
+    });
+    expect(run.reason).toBe(CARD_LINK_ERROR);
+    await runRecurringInvoiceAutomation(db, "2051-07-02", deliver);
+    expect(await link(run.invoiceId!)).toMatchObject({ active: true });
+  });
+});

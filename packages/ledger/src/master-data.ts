@@ -272,6 +272,9 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "invoice.cancel_payment": "入金の取消",
   "invoice.void": "書類の無効",
   "invoice.attach_pdf": "PDF の保存",
+  "invoice.card_link": "カードの支払いページの確認",
+  "invoice.skip_card": "カード決済を外す",
+  "company.invoice_payment_methods": "お支払い方法の初めの状態の変更",
   // 定期請求 (18 §14.6): 追加 comes from the shared verb.
   "recurring_invoice.update": "編集",
   "recurring_invoice.automation": "自動処理",

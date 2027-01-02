@@ -27,6 +27,8 @@ const OPERATIONS: Readonly<Record<string, string>> = {
   "document.attach_for_mail": "添付を追加",
   "document.detach_for_mail": "添付を外す",
   "invoice.attach_pdf": "PDF の保存",
+  "invoice.card_link": "カードの支払いページの確認",
+  "invoice.skip_card": "カード決済を外す",
   "receipt.issue": "領収書の発行",
   "receipt.attach_pdf": "領収書の PDF の保存",
   "receipt.link": "領収書と取引の紐づけ",

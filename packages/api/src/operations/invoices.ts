@@ -457,7 +457,11 @@ const create = defineOperation({
   run: (tx, { docType, externalId, ...body }, context) =>
     createNumbered(tx, context, "invoice", externalId, async () => {
       if (docType === "receipt") return saveReceipt(tx, newId(), body, context.actor);
-      return createInvoiceDraft(tx, { docType, ...(await invoiceInput(tx, body)) }, context);
+      return createInvoiceDraft(
+        tx,
+        { docType, ...(await invoiceInput(tx, body)) },
+        { ...context, api: true },
+      );
     }),
 });
 
@@ -506,7 +510,7 @@ const update = defineOperation({
           ? current.values.segmentId
           : await segmentIdOf(tx, segmentCode, "segmentCode"),
     };
-    return updateInvoiceDraft(tx, id, input, context);
+    return updateInvoiceDraft(tx, id, input, { ...context, api: true });
   },
 });
 
@@ -525,7 +529,7 @@ const issue = defineOperation({
       throw new ApiError("rejected", "この書類は請求の画面で発行してください");
     if ((await getDocumentApprovalTypes(tx)).includes(type))
       throw new ApiError("rejected", "この書類は本人の画面で申請し、承認して発行してください");
-    if (!receipt) return issueInvoice(tx, id, context);
+    if (!receipt) return issueInvoice(tx, id, { ...context, api: true });
     const issued = await issueStandaloneReceipt(tx, receiptInput(id, receipt), context);
     await tx.apiReceiptDraft.update({ where: { id }, data: { issuedAt: issued.issuedAt } });
     return issued;
