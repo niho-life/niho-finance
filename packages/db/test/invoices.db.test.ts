@@ -4,13 +4,23 @@ import {
   buildConsumptionTaxSummary,
   resolveReportPeriod,
 } from "@niho-finance/reports";
-import { LedgerValidationError, type CalendarDate } from "@niho-finance/ledger";
+import {
+  LedgerValidationError,
+  RECEIPT_STAMP_HELP,
+  RECEIPT_STAMP_NOTE,
+  type CalendarDate,
+} from "@niho-finance/ledger";
 import type { Company, FiscalYear, PrismaClient } from "../src/prisma";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 import { createHash, randomBytes } from "node:crypto";
 import {
   attachInvoicePdf,
+  applyInvoiceAdvance,
+  refundInvoiceAdvance,
+  decidePartnerDuplicate,
+  getInvoiceReceipts,
+  getReceiptPdfData,
   cancelInvoicePayment,
   createInvoiceDraft,
   saveDocumentPreset,
@@ -270,6 +280,7 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
     const row = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
     return row.payments as {
       id: string;
+      kind?: string;
       journalEntryId: string;
       applicationEntryId?: string;
       cancelledAt: string | null;
@@ -3130,5 +3141,274 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
       "2932-05-31",
     ]);
     await voidInvoice(prisma, invoice.id, { reason: "試験終了" }, options);
+  });
+
+  describe("advance invoices", () => {
+    const date = "2052-06-20";
+    const input = (amount: string, advance = false): Partial<InvoiceDraftInput> => ({
+      advance,
+      issueDate: "2052-06-01",
+      pricesIncludeTax: true,
+      lines: [fixtureLine(0, { name: advance ? "着手金" : "納品", unitPrice: amount })],
+    });
+    const paid = async (amount = "330000", customer = partnerId) => {
+      const source = await issued({ ...input(amount, true), partnerId: customer });
+      expect(source.journalEntryId).toBeNull();
+      await recordInvoicePayment(prisma, source.id, payment({ amount }), options);
+      return source;
+    };
+    const selection = (source: InvoiceRecord, amount = "330000") => ({
+      invoiceId: source.id,
+      amount,
+    });
+    const remaining = async (source: InvoiceRecord) =>
+      (await getInvoiceDetail(prisma, source.id, { today: date }))?.advanceRemaining;
+    const cancel = async (invoice: InvoiceRecord, index = 0) =>
+      cancelInvoicePayment(
+        prisma,
+        invoice.id,
+        { paymentId: (await storedPayments(invoice.id))[index]!.id, reason: "取消" },
+        options,
+      );
+    const liability = async () => {
+      const lines = await prisma.journalLine.findMany({
+        where: { account: { code: "2200" } },
+        select: { side: true, amount: true },
+      });
+      return lines.reduce((sum, l) => sum + (l.side === "credit" ? l.amount : -l.amount), 0n);
+    };
+    it("posts the entire sale, applies the deposit atomically and restores it on void", async () => {
+      const before = await liability();
+      const source = await paid();
+      const target = await issued({ ...input("1100000"), advances: [selection(source)] });
+      expect(target.balance).toBe(770000n);
+      expect(await remaining(source)).toBe(0n);
+      expect(await liability()).toBe(before);
+      expect((await getInvoiceReceipts(prisma, source.id, { today: date }))?.defaults.proviso).toBe(
+        "着手金として",
+      );
+      const [entry] = await storedPayments(target.id);
+      expect(await entryLines(entry!.journalEntryId)).toEqual([
+        ["debit", "2200", 330000n, "na", 0n],
+        ["credit", "1200", 330000n, "na", 0n],
+      ]);
+      await expect(cancel(target)).rejects.toThrow();
+      await expect(cancel(source)).rejects.toThrow(target.number);
+      await voidInvoice(prisma, target.id, { reason: "無効" }, options);
+      expect(await remaining(source)).toBe(330000n);
+      expect(await liability()).toBe(before + 330000n);
+      await cancel(source);
+      expect(await liability()).toBe(before);
+    });
+    it("issues a receipt for the cash portion only", async () => {
+      const source = await paid();
+      const target = await issued({ ...input("1100000"), advances: [selection(source)] });
+      await recordInvoicePayment(prisma, target.id, payment({ amount: "770000" }), options);
+      const receipt = await issueReceipt(
+        prisma,
+        target.id,
+        { issueDate: date, proviso: "", note: "", recipientName: "" },
+        { ...options, today: date },
+      );
+      expect(receipt.amount).toBe(770000n);
+      expect(
+        (await getInvoiceReceipts(prisma, target.id, { today: date }))?.defaults,
+      ).toMatchObject({ amount: 770000n, stampHelp: RECEIPT_STAMP_HELP });
+      const pdf = (id: string) => getReceiptPdfData(prisma, id);
+      expect(await pdf(target.id)).toMatchObject({ rates: [], stampNote: RECEIPT_STAMP_NOTE });
+      const receiptOf = async (amount: string) => {
+        const advance = await paid(amount);
+        await issueReceipt(
+          prisma,
+          advance.id,
+          { issueDate: date, proviso: "", note: "", recipientName: "" },
+          { ...options, today: date },
+        );
+        return (await pdf(advance.id))?.stampNote;
+      };
+      expect(await receiptOf("50000")).toBe(RECEIPT_STAMP_NOTE);
+      expect(await receiptOf("49999")).toBeNull();
+    });
+    it("splits and combines advances, including full payment", async () => {
+      const a = await paid(),
+        b = await paid();
+      const first = await issued({ ...input("100000"), advances: [selection(a, "100000")] });
+      expect(first.status).toBe("paid");
+      expect((await getInvoiceReceipts(prisma, first.id, { today: date }))?.canIssue).toBe(false);
+      const second = await issued({
+        ...input("560000"),
+        advances: [selection(a, "230000"), selection(b)],
+      });
+      expect(second.status).toBe("paid");
+      expect(await remaining(a)).toBe(0n);
+      expect(await remaining(b)).toBe(0n);
+    });
+    it("reverses a later application and refund separately", async () => {
+      const source = await paid();
+      const target = await issued(input("500000"));
+      await applyInvoiceAdvance(
+        prisma,
+        target.id,
+        { advanceInvoiceId: source.id, amount: "100000", paidOn: date },
+        { ...options, today: date },
+      );
+      await expect(voidInvoice(prisma, target.id, { reason: "無効" }, options)).rejects.toThrow(
+        "入金が残っています",
+      );
+      expect((await cancel(target)).balance).toBe(500000n);
+      const refund = await refundInvoiceAdvance(
+        prisma,
+        source.id,
+        { amount: "200000", paidOn: date, walletId: bankWalletId },
+        { ...options, today: date },
+      );
+      expect(refund.status).toBe("paid");
+      expect(await remaining(source)).toBe(130000n);
+      await expect(cancel(source)).rejects.toThrow(source.number);
+      expect((await cancel(source, 1)).status).toBe("paid");
+      expect(await remaining(source)).toBe(330000n);
+    });
+    it("refunds the rest of a partly applied advance and lists it as settled", async () => {
+      const source = await paid();
+      await issued({ ...input("1100000"), advances: [selection(source, "130000")] });
+      const list = async () => {
+        const page = await listSales(prisma, {
+          type: "advance",
+          queue: "all",
+          page: 1,
+          today: date,
+          q: source.number,
+        });
+        return { ...page.counts, queue: page.rows[0]?.queue };
+      };
+      expect(await list()).toMatchObject({ remaining: 1, paid: 0, queue: "paid" });
+      await refundInvoiceAdvance(
+        prisma,
+        source.id,
+        { amount: "200000", paidOn: date, walletId: bankWalletId },
+        { ...options, today: date },
+      );
+      // The application belongs to the other invoice; it is never copied here.
+      expect((await storedPayments(source.id)).map((p) => p.kind)).toEqual([undefined, "refund"]);
+      expect(await remaining(source)).toBe(0n);
+      expect(await list()).toMatchObject({ remaining: 0, paid: 1, queue: "paid" });
+      await cancel(source, 1);
+      expect(await storedPayments(source.id)).toHaveLength(2);
+      expect(await remaining(source)).toBe(200000n);
+    });
+    it("allows only one concurrent issue to use an advance", async () => {
+      const source = await paid();
+      const drafts = await Promise.all(
+        [1, 2].map(() =>
+          createInvoiceDraft(
+            prisma,
+            draftInput({ ...input("1100000"), advances: [selection(source)] }),
+            options,
+          ),
+        ),
+      );
+      const results = await Promise.allSettled(
+        drafts.map((d) => issueInvoice(prisma, d.id, options)),
+      );
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      expect(await remaining(source)).toBe(0n);
+      expect(
+        await prisma.invoice.count({
+          where: { id: { in: drafts.map((d) => d.id) }, status: "draft", journalEntryId: null },
+        }),
+      ).toBe(1);
+    });
+    it("rejects a closed period and respects the merged customer", async () => {
+      const old = await prisma.partner.create({
+        data: { id: newId(), kind: "customer", name: "架空統合先", nameKana: "カクウトウゴウサキ" },
+      });
+      const next = await prisma.partner.create({
+        data: { id: newId(), kind: "customer", name: "架空統合先", nameKana: "カクウトウゴウサキ" },
+      });
+      const source = await paid("330000", old.id);
+      const target = await issued({ ...input("1100000"), partnerId: next.id });
+      const data = { advanceInvoiceId: source.id, amount: "100000", paidOn: date };
+      await expect(
+        applyInvoiceAdvance(prisma, target.id, data, { ...options, today: date }),
+      ).rejects.toThrow();
+      await decidePartnerDuplicate(prisma, old.id, next.id, "merge", actor);
+      await expect(
+        applyInvoiceAdvance(
+          prisma,
+          target.id,
+          { ...data, paidOn: "2053-06-30" },
+          { ...options, today: "2053-07-01" },
+        ),
+      ).rejects.toThrow();
+      expect(
+        (await applyInvoiceAdvance(prisma, target.id, data, { ...options, today: date })).balance,
+      ).toBe(1000000n);
+    });
+    it("matches a statement, allocates the remainder and reconciles 2200 with the list", async () => {
+      const source = await issued(input("330000", true));
+      const bank = await statementLine(329000n, date);
+      expect(
+        (await loadInvoicesForDeposit(prisma, bank.id, { today: date }))?.invoices.some(
+          (i) => i.id === source.id,
+        ),
+      ).toBe(true);
+      await recordInvoicePayment(
+        prisma,
+        source.id,
+        payment({ walletTransactionId: bank.id }),
+        options,
+      );
+      const second = await statementLine(560n, date);
+      await reconcileIncomingDeposit(
+        prisma,
+        second.id,
+        {
+          expectedRemaining: "560",
+          fee: "440",
+          allocations: [
+            { kind: "invoice", id: source.id, applied: "1000", expectedBalance: "1000" },
+          ],
+        },
+        options,
+      );
+      expect(await remaining(source)).toBe(330000n);
+      const sales = await listSales(prisma, {
+        type: "advance",
+        queue: "all",
+        page: 1,
+        today: date,
+      });
+      expect(sales.advanceRemaining).toBe(await liability());
+    });
+    it("keeps advance invoices out of revenue, receivables, aging and consumption tax", async () => {
+      const partner = await prisma.partner.create({
+        data: { id: newId(), kind: "customer", name: "架空前受先" },
+      });
+      const before = await loadReportSource(prisma);
+      const period = resolveReportPeriod({ fy: 52 }, before.fiscalYears, date)!;
+      const beforeTax = buildConsumptionTaxSummary(
+        await loadFinancialStatementsSource(prisma),
+        exclusiveYear.id,
+      );
+      await paid("330000", partner.id);
+      const after = await loadReportSource(prisma);
+      expect(
+        (await loadAgingReport(prisma, after, "receivable", date)).rows.some(
+          (r) => r.id === partner.id,
+        ),
+      ).toBe(false);
+      const accounts = after.accounts
+        .filter((a) => a.kind === "revenue" || a.code === "1200")
+        .map((a) => a.id);
+      const figures = (report: typeof after) =>
+        buildMonthlyTrend(report, period)
+          .rows.filter((r) => r.accountId && accounts.includes(r.accountId))
+          .map((r) => r.value);
+      expect(figures(after)).toEqual(figures(before));
+      expect(
+        buildConsumptionTaxSummary(await loadFinancialStatementsSource(prisma), exclusiveYear.id)
+          .sales,
+      ).toEqual(beforeTax.sales);
+    });
   });
 });

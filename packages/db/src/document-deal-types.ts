@@ -1,3 +1,4 @@
+import type { OrderQuantity } from "@niho-finance/ledger";
 import type { Db } from "./audit";
 import type { Tx } from "./transaction";
 import type { ActorOptions } from "./actor-types";
@@ -40,6 +41,28 @@ export type DocumentDeal = {
   partnerId?: string | null;
 };
 
+export type ReadOrderInput = (
+  db: Db,
+  id: string,
+  type: "invoice" | "delivery",
+) => Promise<{
+  title: string;
+  partnerId: string | null;
+  dealId: string;
+  pricesIncludeTax: boolean;
+  revenueDate: string;
+  quantities: OrderQuantity[];
+  lines: {
+    kind: "text" | "amount";
+    name: string;
+    date: string;
+    quantity: string;
+    unit: string;
+    unitPrice: string;
+    taxCategoryCode: string;
+    orderLineId?: string;
+  }[];
+} | null>;
 export type ReadDocumentDeal = (db: Db, input: DocumentDealInput) => Promise<DocumentDeal>;
 export type SaveWithDeal = <T extends { id: string }>(
   db: Db,

@@ -305,3 +305,64 @@ describe("document addressee", () => {
     });
   });
 });
+
+it("prints the advance without tax details and the final amount after deduction", async () => {
+  const receipt = receiptData();
+  const text = async (advance: boolean) => {
+    const amount = advance ? 330000n : 1100000n;
+    const pdf = await renderInvoicePdf({
+      docType: "invoice",
+      advance,
+      number: "INV-2026-0002",
+      status: "issued",
+      title: "架空の制作",
+      issueDate: "2026-12-15",
+      dueDate: null,
+      pricesIncludeTax: true,
+      note: null,
+      paymentMethod: "bank_transfer",
+      issuer: { ...receipt.issuer, buildingName: null, contactName: null },
+      recipient: {
+        ...receipt.recipient,
+        honorific: "company",
+        partnerId: "fake",
+        email: null,
+        partnerIsActive: true,
+      },
+      qualified: true,
+      lines: [
+        {
+          kind: "amount",
+          name: "着手金",
+          date: null,
+          unit: null,
+          quantity: "1",
+          unitPrice: amount,
+          taxCategoryCode: "sales_10",
+          amount,
+          reduced: false,
+        },
+      ],
+      rates: receipt.rates,
+      hasReducedRate: false,
+      total: amount,
+      voidReason: null,
+      advances: advance
+        ? []
+        : [{ invoiceId: "fake", number: "INV-2026-0001", name: "着手金", amount: "330000" }],
+    });
+    return withDocumentPdf(pdf, async (document) => {
+      const { items } = await (await document.getPage(1)).getTextContent();
+      return items
+        .map((item) => ("str" in item ? item.str : ""))
+        .join("")
+        .replaceAll(/\s/g, "");
+    });
+  };
+  const deposit = await text(true);
+  expect(deposit).toContain("前受金");
+  expect(deposit).not.toMatch(/登録番号|消費税12,500|税率|数量|単価/);
+  expect(await text(false)).toMatch(
+    /合計1,100,000円前受金INV-2026-0001−330,000円今回の請求額770,000円/,
+  );
+});

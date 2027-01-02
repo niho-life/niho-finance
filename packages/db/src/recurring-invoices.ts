@@ -806,7 +806,7 @@ export async function loadRecurringInvoiceFormOptions(
     });
     if (!invoice) {
       sourceProblem = "雛形にする請求書が見つかりません。画面を読み込み直してください";
-    } else if (invoice.docType !== "invoice") {
+    } else if (invoice.docType !== "invoice" || invoice.advance) {
       sourceProblem = "定期請求の雛形にできるのは請求書だけです";
     } else {
       source = {
