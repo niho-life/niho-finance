@@ -1,6 +1,16 @@
 import { readFileSync } from "node:fs";
 
-const pr = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")).pull_request;
+const { merge_group: group, pull_request: pr } = JSON.parse(
+  readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"),
+);
+if (group) {
+  if (group.base_ref !== "refs/heads/main") {
+    throw new Error(`マージキューの行き先が main ではありません: ${group.base_ref}`);
+  }
+  console.log("マージキューの行き先が main であることを確認しました。");
+  process.exit(0);
+}
+
 const { GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_API_URL = "https://api.github.com" } = process.env;
 const owner = GITHUB_REPOSITORY.split("/")[0];
 const main = "main";
