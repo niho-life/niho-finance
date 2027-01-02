@@ -154,3 +154,17 @@ export function runOperation(part: Part, name: string, input: unknown): Operatio
     };
   }
 }
+
+export function inputSchema(operation: Operation) {
+  return z.toJSONSchema(operation.input, { io: "input", unrepresentable: "any" });
+}
+
+export const internalError = {
+  error: { code: "INTERNAL_ERROR", message: "部品の不具合です", errors: [] },
+};
+
+export function stackFrames(error: unknown): string[] {
+  // The thrown message can contain input. Keep only V8 stack frames on stderr.
+  if (!(error instanceof Error)) return [];
+  return error.stack?.split("\n").filter((line) => /^ {4}at .*:\d+:\d+\)?$/.test(line)) ?? [];
+}

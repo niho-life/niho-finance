@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { ACCESS_ASSERTION_HEADER, verifyAccessUser } from "@niho-finance/api/access";
 import { headers } from "next/headers";
 import { signInMethods } from "./sign-in/config";
 import { sessionActor } from "./sign-in/session";
@@ -92,6 +93,14 @@ export async function actor(): Promise<string> {
 export async function actorFromHeaders(requestHeaders: Headers): Promise<string> {
   const env = appEnv();
   const methods = signInMethods(env);
+  if (methods.kind === "access") {
+    if (!requestHeaders.has(ACCESS_ASSERTION_HEADER)) reject("no Access assertion header");
+    try {
+      return await verifyAccessUser(requestHeaders, methods);
+    } catch {
+      reject("invalid Access assertion");
+    }
+  }
   if (methods.kind === "session") {
     try {
       const email = await sessionActor(requestHeaders, methods);

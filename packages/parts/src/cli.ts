@@ -1,5 +1,5 @@
-import { z } from "zod";
-import { runOperation, type Part } from "./operation";
+import { readInput } from "./json";
+import { internalError, stackFrames, inputSchema, runOperation, type Part } from "./operation";
 
 const USAGE = (part: Part) => `${part.title} ${part.version}
 
@@ -16,18 +16,10 @@ export async function runCli(part: Part): Promise<void> {
   try {
     await execute(part);
   } catch (error) {
-    // The thrown message can contain input. Keep only V8 stack frames on stderr.
-    const frames =
-      error instanceof Error
-        ? error.stack?.split("\n").filter((line) => /^ {4}at .*:\d+:\d+\)?$/.test(line))
-        : [];
+    const frames = stackFrames(error);
     process.stderr.write(["部品の不具合です", ...(frames ?? [])].join("\n") + "\n");
     process.exitCode = 3;
-    process.stdout.write(
-      JSON.stringify({
-        error: { code: "INTERNAL_ERROR", message: "部品の不具合です", errors: [] },
-      }) + "\n",
-    );
+    process.stdout.write(JSON.stringify(internalError) + "\n");
   }
 }
 
@@ -50,60 +42,13 @@ async function execute(part: Part): Promise<void> {
     return;
   }
   if (schema) {
-    print(z.toJSONSchema(operation.input, { io: "input", unrepresentable: "any" }));
+    print(inputSchema(operation));
     return;
   }
   const chunks: Buffer[] = [];
   for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  let input: unknown;
-  try {
-    // The reviver visits children first. A unique marker keeps the path of each bad number
-    // even when a valid integer rounds to the same value.
-    const paths = new Map<unknown, string[]>();
-    input = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)),
-      (_key: string, value: unknown, context?: { source?: string }) => {
-        if (
-          typeof value === "number" &&
-          (!Number.isSafeInteger(value) || !/^-?(0|[1-9][0-9]*)$/.test(context?.source ?? ""))
-        ) {
-          const marker = {};
-          paths.set(marker, [""]);
-          return marker;
-        }
-        if (value && typeof value === "object") {
-          const fields = Object.entries(value).flatMap(([key, child]) =>
-            (paths.get(child) ?? []).map((path) => (path ? key + "." + path : key)),
-          );
-          if (fields.length) paths.set(value, fields);
-        }
-        return value;
-      },
-    );
-    const fields = paths.get(input);
-    if (fields) {
-      print({
-        error: {
-          code: "INVALID_INPUT",
-          message: "整数を確かめてください",
-          errors: fields.map((field) => ({
-            field,
-            code: "INVALID_NUMBER",
-            message: "数は範囲内の整数で指定してください",
-          })),
-        },
-      });
-      process.exitCode = 1;
-      return;
-    }
-  } catch {
-    print({
-      error: { code: "INVALID_JSON", message: "入力は UTF-8 の JSON にしてください", errors: [] },
-    });
-    process.exitCode = 1;
-    return;
-  }
-  const output = runOperation(part, operation.name, input);
+  const parsed = readInput(Buffer.concat(chunks));
+  const output = "error" in parsed ? parsed : runOperation(part, operation.name, parsed.input);
   print(output);
   if ("error" in output) process.exitCode = 1;
 }

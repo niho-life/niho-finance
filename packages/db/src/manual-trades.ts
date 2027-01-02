@@ -177,6 +177,7 @@ export async function listManualOpenTrades(
     status?: "open" | "paid" | "late" | "cancelled" | "all";
     today?: CalendarDate;
     partnerId?: string | null;
+    partnerIds?: string[];
     query?: string | null;
     limit?: number;
   } = {},
@@ -192,7 +193,11 @@ export async function listManualOpenTrades(
       ...(status === "paid" ? { cancelEntryId: null, voidedAt: null, balance: 0n } : {}),
       ...(status === "cancelled" ? { cancelEntryId: { not: null } } : {}),
       ...(status === "late" && filter.today ? { dueDate: { lt: toDbDate(filter.today) } } : {}),
-      ...(filter.partnerId ? { partnerId: filter.partnerId } : {}),
+      ...(filter.partnerId
+        ? { partnerId: filter.partnerId }
+        : filter.partnerIds
+          ? { partnerId: { in: filter.partnerIds } }
+          : {}),
       ...(filter.query
         ? {
             OR: [

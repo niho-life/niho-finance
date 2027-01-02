@@ -28,7 +28,7 @@ import { db, loadCompanyFeatures } from "@/lib/data";
 import { revealEmployeeDataAction } from "./actions";
 import { Checklist, RequestForm, ReviewActions } from "./forms";
 import { InvitationUrl } from "@/components/settings/invitation-url";
-import { signInMethods } from "@/lib/sign-in/config";
+import { entrance, signInMethods } from "@/lib/sign-in/config";
 import { appEnv } from "@/lib/env";
 
 import { STATUS } from "./status";
@@ -59,7 +59,7 @@ export default async function OnboardingManagementPage({
   const profile = profiles.find((row) => row.employeeId === staff?.id);
   const form = review?.profile;
   const env = appEnv();
-  const iap = signInMethods(env).kind === "iap";
+  const gateway = entrance(signInMethods(env));
   const appUrl = env.NIHO_FINANCE_APP_URL ?? "";
   const filings = staff
     ? Object.entries(EMPLOYEE_FILING_LABELS)
@@ -118,7 +118,7 @@ export default async function OnboardingManagementPage({
               startRequest={startRequest}
               mailMode={env.NIHO_FINANCE_MAIL}
               appUrl={appUrl}
-              iap={iap}
+              entrance={gateway}
               employees={available.map(({ id, name, kind, hiredOn }) => ({
                 id,
                 name,
@@ -145,7 +145,7 @@ export default async function OnboardingManagementPage({
             </p>
             {env.NIHO_FINANCE_MAIL === "log" &&
               ["requested", "draft", "returned"].includes(review.status) && (
-                <InvitationUrl name={review.name} appUrl={appUrl} iap={iap} />
+                <InvitationUrl name={review.name} appUrl={appUrl} entrance={gateway} />
               )}
             {form ? (
               <>

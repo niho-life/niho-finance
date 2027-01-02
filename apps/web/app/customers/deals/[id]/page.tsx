@@ -16,13 +16,17 @@ export default async function DealProfitPage({
   const { prisma, context } = await customerData();
   if (!context.profit) redirect("/customers/deals");
   const { id } = await params;
-  const [result, stages, fee] = await Promise.all([
-    getDealProfit(prisma, id),
+  const { invoicing, payables, books } = await loadCompanyFeatures();
+  const view = features.find((f) => f.billingView)?.billingView;
+  const read = invoicing && features.find((f) => f.dealBilling)?.dealBilling;
+  const [{ result, billing }, stages, fee] = await Promise.all([
+    read && view
+      ? read(prisma, id, view)
+      : getDealProfit(prisma, id).then((result) => ({ result, billing: null })),
     listDealStages(prisma),
     getDealFee(prisma, id),
   ]);
   if (!result) notFound();
-  const { invoicing, payables, books } = await loadCompanyFeatures();
   if (!invoicing) result.quotes = [];
   const { quote } = await searchParams;
   if (typeof quote === "string" && invoicing)
@@ -50,6 +54,7 @@ export default async function DealProfitPage({
       canAttach={invoicing || books || payables}
       canAttachCost={books || payables}
       result={result}
+      billing={billing}
       fee={fee}
       today={context.today}
       documents={documents}

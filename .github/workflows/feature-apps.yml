@@ -1,0 +1,36 @@
+name: feature-apps
+
+# Started by hand only (docs/ops/ci.md): before an app with a single feature is handed out, and
+# when the export or the company's own code changes.
+on:
+  workflow_dispatch:
+    inputs:
+      feature:
+        description: 検査する機能
+        type: choice
+        default: all
+        options: [all, attendance, expenses, invoicing, payroll, customers, workflow, contracts]
+
+permissions:
+  contents: read
+
+jobs:
+  feature-app:
+    name: feature-app (${{ matrix.feature }})
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: ${{ fromJSON(inputs.feature == 'all' && '["attendance", "expenses", "invoicing", "payroll", "customers", "workflow", "contracts"]' || format('["{0}"]', inputs.feature)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run features:build -- ${{ matrix.feature }}
+      - run: npm run features:verify -- ${{ matrix.feature }} ${{ contains(fromJSON('["attendance", "customers"]'), matrix.feature) && '--docker' || '' }}

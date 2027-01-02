@@ -1,4 +1,5 @@
 "use client";
+import type { Feature } from "@/features/types";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { EraseButton } from "../erase";
 import { MergeSearch } from "./merge";
@@ -56,6 +57,7 @@ function ContactLinks({
 }
 export function Detail({
   context,
+  billing,
   customer,
   selected,
   only,
@@ -68,6 +70,7 @@ export function Detail({
   removed,
 }: {
   context: Context;
+  billing?: Awaited<ReturnType<NonNullable<Feature["customerBilling"]>>>;
   customer: Customer;
   selected: string;
   only?: { id: string; title: string };
@@ -124,7 +127,12 @@ export function Detail({
           </MoreMenu>
         }
         title={customer.name}
-        meta={context.kinds[customer.kind] + "・担当 " + handlerName(customer.assignee)}
+        meta={
+          <span className="inline-flex flex-wrap items-center gap-x-3">
+            {context.kinds[customer.kind] + "・担当 " + handlerName(customer.assignee)}
+            {billing?.headline}
+          </span>
+        }
         back={{ href: "/customers/list", label: "顧客" }}
       />
       <ContactLinks row={customer} />
@@ -261,6 +269,14 @@ export function Detail({
                 </>
               )}
             </section>
+            {billing && (
+              <billing.Section
+                data={billing.data}
+                Controls={billing.Controls}
+                selected={chosen}
+                PartnerPicker={billing.PartnerPicker}
+              />
+            )}
           </div>
           <div className="order-last grid min-w-0 gap-6 *:mt-0 md:order-none">
             <section>

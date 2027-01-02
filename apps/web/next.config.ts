@@ -83,6 +83,8 @@ const nextConfig: NextConfig = {
     "/documents/**": pdfPreviewFiles,
   },
   experimental: {
+    // The self-hosted release is read-only. ISR can also write under .next/server.
+    ...(process.env.NIHO_FINANCE_READ_ONLY === "1" && { isrFlushToDisk: false }),
     // A CSV file of up to 10 MB and the form around it reach the Server Actions (12-imports §1.2).
     serverActions: { bodySizeLimit: "11mb" },
     // Cloud Run starts an instance for the request that waits (min-instances 0): loading every page

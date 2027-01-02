@@ -1,5 +1,7 @@
 "use client";
 
+import type { Entrance } from "@/lib/sign-in/config";
+
 import { ONBOARDING_CHECKS, ONBOARDING_STEPS } from "@niho-finance/payroll";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition, type FormEvent } from "react";
@@ -31,14 +33,14 @@ export function RequestForm({
   startRequest = false,
   mailMode,
   appUrl,
-  iap,
+  entrance,
 }: {
   employees: Staff[];
   initialId?: string;
   startRequest?: boolean;
   mailMode: "log" | "smtp";
   appUrl: string;
-  iap: boolean;
+  entrance: Entrance;
 }) {
   const id = useId();
   const router = useRouter();
@@ -103,7 +105,7 @@ export function RequestForm({
         }
       >
         {created ? (
-          <InvitationUrl name={name} appUrl={appUrl} iap={iap} onClose={close} />
+          <InvitationUrl name={name} appUrl={appUrl} entrance={entrance} onClose={close} />
         ) : (
           <form id={id} onSubmit={submit} className="flex min-w-0 flex-col gap-3">
             {error ? (

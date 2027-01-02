@@ -37,15 +37,23 @@ export async function orderFormOptions(db: Db, partnerId: string | null) {
 
 export async function listOrders(
   db: Db,
-  filter: { id?: string; q?: string; assigneeId?: string } = {},
+  filter: {
+    customerId?: string;
+    dealId?: string;
+    id?: string;
+    q?: string;
+    assigneeId?: string;
+  } = {},
 ) {
   const q = filter.q?.trim();
   const orders = await db.dealOrder.findMany({
     where: {
       id: filter.id,
+      dealId: filter.dealId,
       deletedAt: null,
       deal: {
         deletedAt: null,
+        customerId: filter.customerId,
         assigneeId: filter.assigneeId || undefined,
         customer: visibleCustomer,
       },
@@ -134,6 +142,7 @@ export async function listOrders(
         order,
         exempt,
         balance,
+        grossBalance: totals?.total ?? 0n,
         partnerId: customerPartnerId(order.deal.customer),
         completed: !!order.deal.dealPlan?.completedOn && !order.deal.dealPlan.deletedAt,
       },
