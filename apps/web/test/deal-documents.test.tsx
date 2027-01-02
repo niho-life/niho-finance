@@ -87,6 +87,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   }),
   listDocumentPresets: () => ({}),
   getDealProfit: mocks.detail,
+  getDealFee: () => null,
   listDealStages: () => [],
   loadDocumentDeal: mocks.read,
 }));

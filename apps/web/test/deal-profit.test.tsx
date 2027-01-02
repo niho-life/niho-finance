@@ -10,6 +10,7 @@ import { expect, it, vi } from "vitest";
 import type * as DbModule from "@niho-finance/db";
 import type { DealProfitDetail, DealProfitList } from "@niho-finance/db";
 import { ProfitList } from "@/app/customers/profit/list";
+import type { Fee } from "@/app/customers/profit/fee";
 import { ProfitDetail } from "@/app/customers/profit/detail";
 import { recordSections } from "@/app/customers/profit/record";
 import { rate } from "@/app/customers/profit/numbers";
@@ -22,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   view: "",
   redirect: vi.fn(),
   list: vi.fn(),
+  push: vi.fn(),
+  feeInvoice: vi.fn(),
+  fee: vi.fn(),
 }));
 vi.mock("@/features", async () => ({
   features: [(await import("@/features/deal-profit")).dealProfit],
@@ -29,7 +33,7 @@ vi.mock("@/features", async () => ({
 vi.mock("next/headers", () => ({ cookies: () => ({ get: () => ({ value: mocks.view }) }) }));
 vi.mock("next/navigation", () => ({
   redirect: mocks.redirect,
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: mocks.push }),
 }));
 vi.mock("@/lib/authz", () => ({
   requirePageRole: vi.fn(),
@@ -70,7 +74,12 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   ],
 }));
 vi.mock("@/app/customers/actions", () => ({}));
-vi.mock("@/app/customers/profit/actions", () => ({ editAction: vi.fn() }));
+vi.mock("@/app/customers/profit/actions", () => ({
+  editAction: vi.fn(),
+  feeInvoiceAction: mocks.feeInvoice,
+  feeAction: mocks.fee,
+  feeResultAction: vi.fn(),
+}));
 const today = "2027-01-02";
 const context: Context = {
   tabs: [],
@@ -480,4 +489,182 @@ it("一覧の書き出しリンクで画面と同じ条件・案件をCSVに出�
   expect([...host.querySelectorAll('[role="row"] a')].map((a) => a.getAttribute("href"))).toEqual(
     selected.map((row) => "/customers/deals/" + row.id),
   );
+});
+
+it("成果報酬は受注の後に出し、未請求の件数と請求機能で操作を切り替える", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const date = new Date(today);
+  const receivedAt = new Date("2027-01-01T18:10:00Z");
+  const common = {
+    dealId: deal.id,
+    createdAt: date,
+    createdById: null,
+    deletedAt: null,
+    deletedById: null,
+    revision: 1,
+  };
+  const row = {
+    ...common,
+    id: "r",
+    externalId: null,
+    label: "購入",
+    occurredOn: date,
+    baseAmount: 1560000n,
+    cancelledAt: null,
+    draftedAt: null,
+    invoiceId: null,
+    invoice: null,
+    billedAmount: null,
+    billedRateBp: null,
+    state: "unbilled",
+    appliedRateBp: 300,
+    amount: 46800n,
+    reviewReason: null,
+  };
+  const fee: Fee = {
+    setting: {
+      ...common,
+      rateBp: 300,
+      itemName: "成果報酬",
+      baseName: "手数料",
+      startOn: date,
+      endOn: null,
+      receivedAt,
+    },
+    receivedAt,
+    total: 93600n,
+    unbilledCount: 2,
+    unbilledTotal: 93600n,
+    partnerId: null,
+    invoiceDisabledReason: null,
+    results: [
+      row,
+      { ...row, id: "s", externalId: "external-secret" },
+      {
+        ...row,
+        id: "t",
+        state: "cancelled",
+        cancelledAt: date,
+        amount: 0n,
+        billedAmount: 46800n,
+        invoiceId: "draft",
+        invoice: { id: "draft", number: "下書き", status: "draft" },
+        reviewReason: "成果が取り消されました",
+      },
+    ],
+  };
+  const detail: DealProfitDetail = {
+    ...result,
+    deal,
+    rows: [],
+    orders: [],
+    items: [],
+    nextTask: null,
+    plan: null,
+    partnerId: null,
+    others: [],
+    labourMonths: [],
+  };
+  const render = (value: Fee | null, invoicing = true, partnerId: string | null = null) =>
+    act(() =>
+      root.render(
+        <ProfitDetail
+          context={context}
+          stages={[]}
+          today={today}
+          result={detail}
+          fee={value}
+          documents={{
+            invoicing,
+            payables: false,
+            partnerId,
+            partners: [{ id: "p", name: deal.customer.name, isActive: true }],
+          }}
+        />,
+      ),
+    );
+  const click = (label: string, area: Element = host) =>
+    act(() => [...area.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+  const dialog = () => host.querySelector("dialog[open]")!;
+  const close = () =>
+    act(() => {
+      dialog().dispatchEvent(new Event("cancel", { bubbles: true }));
+    });
+  const interact = async (action: () => void) => {
+    await act(async () => {
+      action();
+      await Promise.resolve();
+    });
+  };
+  const submit = () => interact(() => dialog().querySelector("form")!.requestSubmit());
+  try {
+    render(null);
+    expect(host.querySelector("#成果報酬")).toBeNull();
+    click("登録");
+    click("成果報酬の料率を決める");
+    const form = new FormData(dialog().querySelector("form")!);
+    expect(form.get("itemName")).toBe("成果報酬");
+    expect(form.get("startOn")).toBe(today);
+    dialog().querySelector<HTMLInputElement>("#rate")!.value = "0";
+    dialog().querySelector<HTMLInputElement>("#baseName")!.value = "手数料";
+    mocks.fee.mockResolvedValue({
+      ok: false,
+      error: "料率を確認",
+      fieldErrors: { rate: "料率を確認" },
+    });
+    await submit();
+    expect(dialog().querySelector("#rate-error")?.textContent).toBe("料率を確認");
+    close();
+
+    render(fee, false);
+    const section = host.querySelector("#成果報酬")!;
+    expect(section.previousElementSibling?.id).toBe("受注");
+    expect(section.textContent).toContain("3%・手数料・2027年1月2日から");
+    expect(section.textContent).toContain("最後の連携 1月2日 3:10");
+    expect(section.textContent).not.toContain("請求書を作る");
+    expect(section.textContent).not.toContain("external-secret");
+    render(fee);
+    const rows = section.querySelectorAll('[role="row"]');
+    expect(rows[1]!.textContent).not.toContain("変更");
+    expect(rows[2]!.querySelector("a")?.getAttribute("href")).toBe("/invoices/draft");
+    expect(rows[2]!.textContent).toContain("取消");
+    expect(rows[2]!.querySelector(".num")?.textContent).toBe("");
+    click("確認済みにする", rows[2]);
+    expect(dialog().textContent).toContain("請求したときの額 46,800 円");
+    expect(dialog().textContent).toContain("今の額 0 円");
+    close();
+    click("変更", rows[2]);
+    expect(dialog().querySelector("#baseAmount, #occurredOn")).toBeNull();
+    expect(dialog().querySelector("#label")).toBeTruthy();
+    close();
+
+    mocks.feeInvoice.mockResolvedValue({ ok: true, data: "new" });
+    click("請求書を作る（2件 93,600円）", section);
+    expect(dialog().textContent).toContain("宛先");
+    await submit();
+    const sent = mocks.feeInvoice.mock.calls.at(-1)![0] as FormData;
+    expect(sent.get("partnerId")).toBe("p");
+    expect(sent.get("resultId")).toBe("all");
+    expect(mocks.push).toHaveBeenCalledWith("/invoices/new/edit");
+    render(fee, true, "p");
+    await interact(() => rows[0]!.querySelector<HTMLButtonElement>("button")!.click());
+    const single = mocks.feeInvoice.mock.calls.at(-1)![0] as FormData;
+    expect(single.get("resultId")).toBe("r");
+    render({ ...fee, results: [row], unbilledCount: 1, unbilledTotal: row.amount });
+    expect(section.textContent).toContain("請求書を作る（1件 46,800円）");
+    expect(section.querySelector('[role="row"]')?.textContent).not.toContain("請求書を作る");
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });
