@@ -805,7 +805,13 @@ export {
   type HoursReport,
   type HoursCalendar,
 } from "./hours-query";
-export { saveDealOrder, saveDealItem, saveDealPlan, deleteDealRecord } from "./deal-orders";
+export {
+  saveDealOrder,
+  saveDealItem,
+  saveDealEdit,
+  saveDealPlan,
+  deleteDealRecord,
+} from "./deal-orders";
 export {
   loadDocumentDeal,
   saveWithDeal,

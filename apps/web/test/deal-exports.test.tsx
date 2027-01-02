@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/pdf/download", () => ({ textResponse: (csv: string) => new Response(csv) }));
 vi.mock("@/lib/authz", () => ({
   authorizeRoute: mocks.auth,
-  selfServiceIdentity: () => ({ email: "owner@example.com" }),
+  selfServiceIdentity: () => ({ id: "u", email: "owner@example.com" }),
 }));
 vi.mock("@/app/customers/hours/actions", () => ({ estimateAction: mocks.estimate }));
 vi.mock("@/app/customers/actions", () => ({}));
@@ -110,7 +110,8 @@ it("各経路で権限と機能を先に確認する", async () => {
 it("粗利の絞り込みと非表示列を引き継ぐ", async () => {
   const csv = await (await profit(request)).text();
   expect(mocks.list).toHaveBeenCalledWith(expect.anything(), {
-    status: "completed",
+    show: "completed",
+    userId: "u",
     assigneeId: "a",
     q: "試作",
     from: "2026-01",
@@ -127,6 +128,20 @@ it("粗利の絞り込みと非表示列を引き継ぐ", async () => {
   );
   mocks.features.mockReturnValue({ dealProfit: true, hours: false });
   expect(await (await profit(request)).text()).not.toMatch(/人件費|工数|時間単価/);
+});
+it("自分の担当のCSVは画面と同じ絞り込みを渡す", async () => {
+  const csv = await (
+    await profit(new Request("https://example.com/export?show=mine&assigneeId=v&q=試作"))
+  ).text();
+  expect(mocks.list).toHaveBeenCalledWith(expect.anything(), {
+    show: "mine",
+    userId: "u",
+    assigneeId: "",
+    q: "試作",
+    from: "",
+    to: "",
+  });
+  expect(csv).toContain("架空商事");
 });
 it("収支の額は画面の合計に一致し、下書きは参考額に分ける", async () => {
   const csv = await (await detail(request, params)).text();

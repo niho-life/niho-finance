@@ -78,7 +78,7 @@ export function UnassignedList({
   }
   return (
     <>
-      <PageHeader title="案件なしの記録" back={{ href: "/customers/profit", label: "粗利" }} />
+      <PageHeader title="案件なしの記録" back={{ href: "/customers/deals", label: "案件" }} />
       <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
         <FormField label="区分" htmlFor="side">
           <Select

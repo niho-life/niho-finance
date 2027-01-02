@@ -59,7 +59,6 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
     queues: expenses.queues.map(({ href }) => href),
     tabs: [
       ...(features.hours ? [routeOwner("customers/hours", registry)!.customerTab!.href] : []),
-      ...(features.dealProfit ? [routeOwner("customers/profit", registry)!.dealProfit!.tab] : []),
       expenses.contracts,
       ...expenseDocumentTabs("payments", features.payables).map(([, , href]) => href),
       ...payroll.sections.map(({ href }) => href),
@@ -83,7 +82,8 @@ describe("使う機能の入口", () => {
   it("顧客の配下は最も長く一致する機能が持つ", () => {
     expect(routeOwner("customers/deals/page.tsx", registry)?.dealProfit).toBeUndefined();
     expect(routeOwner("customers/deals/[id]/page.tsx", registry)?.dealProfit).toBeDefined();
-    expect(routeOwner("customers/profit/actions.ts", registry)?.dealProfit).toBeDefined();
+    expect(routeOwner("customers/profit/actions.ts", registry)?.dealProfit?.DealList).toBeDefined();
+    expect(routeOwner("customers/profit", registry)?.customerTab).toBeUndefined();
   });
   for (const { key, label } of COMPANY_FEATURES) {
     const row = featureEntrances[key];

@@ -13,12 +13,14 @@ export function Attach({
   result,
   cost,
   replacement,
+  onClose,
 }: {
   result: DealProfitDetail;
   cost: boolean;
   replacement?: boolean;
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!onClose);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [q, setQ] = useState("");
@@ -27,7 +29,7 @@ export function Attach({
   const [more, setMore] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const label = replacement ? "代わりの取引を付ける" : cost ? "原価を付ける" : "請求書を付ける";
+  const label = replacement ? "代わりの取引を付ける" : "登録済みから選ぶ";
   const dealId = result.deal.id;
   function startSearch() {
     setLoading(true);
@@ -76,6 +78,7 @@ export function Attach({
     (r) => r.label === "発注書" && r.remaining > 0n && r.status === "送付済み",
   );
   function close() {
+    onClose?.();
     setOpen(false);
     setSelected([]);
     setFrom("");
@@ -87,15 +90,17 @@ export function Attach({
   }
   return (
     <>
-      <Button
-        className="min-h-11"
-        onClick={() => {
-          startSearch();
-          setOpen(true);
-        }}
-      >
-        {label}
-      </Button>
+      {!onClose && (
+        <Button
+          className="min-h-11"
+          onClick={() => {
+            startSearch();
+            setOpen(true);
+          }}
+        >
+          {label}
+        </Button>
+      )}
       {open && (
         <CustomerSheet title={label} close={close} save={attachAction} label="付ける" wide>
           <input type="hidden" name="dealId" value={result.deal.id} />

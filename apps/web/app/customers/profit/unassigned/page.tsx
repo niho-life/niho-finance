@@ -13,7 +13,7 @@ export default async function UnassignedPage({ searchParams }: Query) {
   const { prisma, context } = await customerData();
   if (!context.profit) redirect("/customers/deals");
   const { invoicing, books, payables } = await loadCompanyFeatures();
-  if (!invoicing && !books && !payables) redirect("/customers/profit");
+  if (!invoicing && !books && !payables) redirect("/customers/deals");
   const query = await searchParams;
   const side = query.side === "cost" ? "cost" : "sales";
   const from =

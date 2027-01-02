@@ -25,6 +25,7 @@ import {
   resolveUserAccess,
   roleAtLeast,
 } from "./users";
+import { updateDeal } from "./deals";
 import { invoiceNet } from "./deal-profit";
 
 /**
@@ -133,7 +134,7 @@ const itemSchema = z.object({
 const planSchema = z.object({
   expectedRevision: version.expectedRevision,
   dueOn: optionalDate("納期"),
-  plannedCost: nonNegativeYen("予定の原価", { emptyAs: null }),
+  plannedCost: nonNegativeYen("原価の予算", { emptyAs: null }),
   completedOn: optionalDate("完了日"),
 });
 function checkVersion(row: { revision: number } | null, expected: number) {
@@ -190,6 +191,23 @@ export function saveDealItem(db: Db, dealId: string, input: unknown, options: Ac
     return row;
   });
 }
+export function saveDealEdit(
+  db: Db,
+  dealId: string,
+  fields: Record<string, string>,
+  options: ActorOptions,
+) {
+  // 顧客を先にロックする。案件のロック後に顧客の共有ロックを昇格させない。
+  return runInTransaction(db, async (tx) => {
+    await updateDeal(
+      tx,
+      { ...fields, id: dealId, expectedRevision: Number(fields.dealRevision) },
+      options,
+    );
+    await saveDealPlan(tx, dealId, fields, options);
+  });
+}
+
 export function saveDealPlan(db: Db, dealId: string, input: unknown, options: ActorOptions) {
   return profitWrite(db, dealId, options, async (tx, createdById) => {
     if (input && typeof input === "object" && "hoursRevision" in input) {

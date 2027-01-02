@@ -238,7 +238,7 @@ export function profitNumbers(input: {
   purchase: bigint;
   plannedCost: bigint | null;
   labour?: bigint;
-  plannedLabour?: bigint;
+  plannedLabour?: bigint | null;
   completed: boolean;
   exempt: boolean;
 }) {
@@ -259,9 +259,12 @@ export function profitNumbers(input: {
   const forecastSales = outstanding === null ? null : sales + outstanding;
   const base = input.cost + purchase;
   const planned = input.plannedCost !== null && input.plannedCost > base ? input.plannedCost : base;
-  const forecastCost = completed
-    ? cost
-    : planned + ((input.plannedLabour ?? 0n) > labour ? input.plannedLabour! : labour);
+  const forecastExpenses = completed ? input.cost : planned;
+  const forecastLabour =
+    !completed && (input.plannedLabour ?? 0n) > labour ? input.plannedLabour! : labour;
+  const forecastCost = forecastExpenses + forecastLabour;
+  const budgetLabour = input.plannedLabour ?? null;
+  const budgetCost = input.plannedCost === null ? null : input.plannedCost + (budgetLabour ?? 0n);
   const forecast = forecastSales === null ? null : forecastSales - forecastCost;
   return {
     order,
@@ -273,5 +276,13 @@ export function profitNumbers(input: {
     forecastSales,
     forecastCost,
     forecast,
+    budget: {
+      sales: amount,
+      expenses: input.plannedCost,
+      labour: budgetLabour,
+      cost: budgetCost,
+      gross: amount === null || budgetCost === null ? null : amount - budgetCost,
+    },
+    breakdown: { sales, outstanding, expenses: forecastExpenses, labour: forecastLabour },
   };
 }
