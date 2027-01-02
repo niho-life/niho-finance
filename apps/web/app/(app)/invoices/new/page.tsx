@@ -144,6 +144,13 @@ export default async function NewInvoicePage({ searchParams }: PageProps<"/invoi
     docType = to;
     initial = {
       ...source.values,
+      paymentMethods:
+        to === "invoice" &&
+        source.docType === "quote" &&
+        source.values.paymentMethod &&
+        source.values.paymentMethod !== "cash"
+          ? [source.values.paymentMethod]
+          : source.values.paymentMethods,
       docType: to,
       issueDate: today,
       revenueDate:

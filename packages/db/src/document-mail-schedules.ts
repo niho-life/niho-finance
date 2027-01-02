@@ -183,11 +183,12 @@ export async function cancelDocumentMailSchedule(
   });
 }
 
-export async function claimScheduledDocumentMail(db: Db, now: Date) {
+export async function claimScheduledDocumentMail(db: Db, now: Date, jobStartedAt = now) {
   return runInTransaction(db, async (tx) => {
     const claimed = await tx.$queryRaw<{ id: string }[]>`
       SELECT "id" FROM "document_mail_schedule"
       WHERE "status" = 'pending' AND "scheduled_at" <= ${now}
+      AND ("started_at" IS NULL OR "started_at" < ${jobStartedAt})
       ORDER BY "scheduled_at", "id" LIMIT 1 FOR UPDATE SKIP LOCKED
     `;
     const row = claimed[0];
@@ -207,11 +208,11 @@ export async function finishScheduledDocumentMail(
 ) {
   return runInTransaction(db, async (tx) => {
     const at = new Date();
-    const status = result.sent ? "sent" : "failed";
+    const status = result.sent ? "sent" : result.failure === "card_link" ? "pending" : "failed";
     const failure = result.failure ?? null;
     const updated = await tx.documentMailSchedule.updateMany({
       where: { id: row.id, status: "processing" },
-      data: { status, finishedAt: at, failure },
+      data: { status, finishedAt: status === "pending" ? null : at, failure },
     });
     if (!result.sent) await queueChatEvent(tx, "failure", "mail:" + row.id);
     if (!updated.count) return;

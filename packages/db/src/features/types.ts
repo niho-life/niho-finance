@@ -181,6 +181,11 @@ export interface Feature {
     ): Promise<{ id: string; no: number }>;
   };
   statements?: {
+    syncStripeWallet(
+      db: Db,
+      input: { walletId: string },
+      options: ActorOptions,
+    ): Promise<{ error: string | null; failedCount: number }>;
     cancelDepositAllocation(
       tx: Tx,
       journalEntryId: string,

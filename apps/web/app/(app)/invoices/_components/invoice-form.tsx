@@ -42,6 +42,7 @@ import {
   issueInvoiceAction,
   updateInvoiceDraftAction,
 } from "../actions";
+import { initialPaymentMethods, PaymentMethods, requiredPaymentMethod } from "./payment-methods";
 import { InvoiceLivePreview } from "./invoice-live-preview";
 import { PartnerPicker } from "@/components/partners/partner-picker";
 
@@ -70,6 +71,7 @@ interface FormDraft {
   dueDate: string;
   pricesIncludeTax: boolean;
   note: string;
+  paymentMethods: NonNullable<InvoiceFormOptions["paymentMethods"]>;
   paymentMethod: "bank_transfer" | "direct_debit" | "card" | "cash" | "";
   deliveryDate: string;
   deliveryDeadline: string;
@@ -95,6 +97,7 @@ const HEADER_FIELDS = new Set([
   "pricesIncludeTax",
   "note",
   "paymentMethod",
+  "paymentMethods",
   "deliveryDate",
   "deliveryDeadline",
   "deliveryPlace",
@@ -204,6 +207,7 @@ export function InvoiceForm({
           : initial.dueDate,
       pricesIncludeTax: initial.pricesIncludeTax,
       note: initial.note,
+      paymentMethods: initialPaymentMethods(initial, options, mode.kind === "edit" || !!copiedFrom),
       paymentMethod: initial.paymentMethod,
       deliveryDate: initial.deliveryDate ?? "",
       deliveryDeadline: initial.deliveryDeadline ?? "",
@@ -343,6 +347,7 @@ export function InvoiceForm({
     dueDate: docType === "delivery" ? "" : draft.dueDate,
     pricesIncludeTax: draft.pricesIncludeTax,
     note: draft.note,
+    paymentMethods: isInvoice ? draft.paymentMethods : undefined,
     paymentMethod: draft.paymentMethod,
     deliveryDate: draft.deliveryDate,
     deliveryDeadline: draft.deliveryDeadline,
@@ -389,6 +394,8 @@ export function InvoiceForm({
       : null;
 
   const reviewErrors: Record<string, string> = {};
+  if (isInvoice && !draft.paymentMethods.length)
+    reviewErrors.paymentMethods = requiredPaymentMethod;
   if (!partner?.isActive) reviewErrors.partnerId = "有効な取引先を選んでください";
   if (!issueDate || issueDateHelp)
     reviewErrors.issueDate = issueDateHelp ?? "発行日を入力してください";
@@ -429,7 +436,7 @@ export function InvoiceForm({
   }
 
   function save(thenIssue: boolean) {
-    if (pending) return;
+    if (pending || reviewErrors.paymentMethods) return;
     startTransition(async () => {
       let result;
       if (persistedId) result = await updateInvoiceDraftAction(persistedId, values, selection);
@@ -490,6 +497,7 @@ export function InvoiceForm({
     if (HEADER_FIELDS.has(field)) {
       if (field === "revenueDate") return isInvoice;
       if (field === "dueDate") return dueLabel !== null;
+      if (field === "paymentMethods") return isInvoice;
       if (field === "paymentMethod") return docType !== "delivery";
       if (field === "revenueAccountId" || field === "segmentId") return isInvoice;
       return true;
@@ -695,6 +703,14 @@ export function InvoiceForm({
                 />
               </FormField>
             ) : null}
+            {isInvoice ? (
+              <PaymentMethods
+                value={draft.paymentMethods}
+                cardAvailable={!!options.cardPaymentAvailable}
+                onChange={(paymentMethods) => change({ paymentMethods })}
+                error={fieldError("paymentMethods")}
+              />
+            ) : null}
             <DeliveryFields
               type={docType}
               values={draft}
@@ -837,10 +853,19 @@ export function InvoiceForm({
           />
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={pending}>
+          <Button
+            type="submit"
+            className="min-h-11"
+            disabled={pending || !!reviewErrors.paymentMethods}
+          >
             {pending ? "処理中…" : "下書きを保存"}
           </Button>
-          <Button variant="primary" disabled={pending || revisionUnavailable} onClick={review}>
+          <Button
+            variant="primary"
+            className="min-h-11"
+            disabled={pending || revisionUnavailable || !!reviewErrors.paymentMethods}
+            onClick={review}
+          >
             発行内容を確認
           </Button>
         </div>

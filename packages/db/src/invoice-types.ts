@@ -32,6 +32,7 @@ export interface InvoiceListRow {
   balance: Money | null;
   status: InvoiceStatus;
   sentAt: Date | null;
+  missingCardLink?: boolean;
   sentTo: string | null;
   overdue: boolean;
   overdueDays: number;
