@@ -108,6 +108,7 @@ it("収支に未定の案内・下書き・取消と分け直しを表示する"
   const detail: DealProfitDetail = {
     ...result,
     others: [],
+    partnerId: null,
     deal: { ...deal, order: null, outstanding: null, forecast: null },
     orders: [],
     items: [],
@@ -186,7 +187,15 @@ it("未受注と金額未定を区別し、分かる金額を合計する", () =
   expect(html).toContain("md:grid-cols-2");
   const detail = renderToStaticMarkup(
     <ProfitDetail
-      result={{ ...result, deal: pending, others: [], orders: [], items: [], plan: null }}
+      result={{
+        ...result,
+        deal: pending,
+        others: [],
+        partnerId: null,
+        orders: [],
+        items: [],
+        plan: null,
+      }}
       today={today}
     />,
   );

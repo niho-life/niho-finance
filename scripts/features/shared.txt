@@ -26,6 +26,7 @@ apps/web/components/app-shell/deposited-evidence.tsx
 apps/web/components/app-shell/icons.tsx
 apps/web/components/app-shell/nav-paths.ts
 apps/web/components/app-shell/section-tab-links.tsx
+apps/web/components/deal-options.tsx
 apps/web/components/settings/action-button.tsx
 apps/web/components/settings/company-form.tsx
 apps/web/components/settings/inline.tsx

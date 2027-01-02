@@ -90,6 +90,7 @@ const auditValues = new Set([
   "assigneeId",
   "stageId",
   "customerId",
+  "partnerId",
   "dealId",
   "contactId",
   "amount",
@@ -176,7 +177,7 @@ async function setCustomerDeleted(db: Db, input: unknown, options: ActorOptions,
     checkRevision(before, expectedRevision);
     const row = await tx.customer.update({
       where: { id },
-      data: { ...deletion(deleted ? user.id : null), revision: { increment: 1 } },
+      data: { ...deletion(deleted ? user.id : null), partnerId: null, revision: { increment: 1 } },
     });
     await auditCustomer(tx, options, deleted ? "customer.delete" : "customer.restore", before, row);
     if (!deleted)

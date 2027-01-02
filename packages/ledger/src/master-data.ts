@@ -344,6 +344,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   // 利用者 (23 §4): 追加 / 変更 come from the shared verbs.
   "customer.create": "顧客の追加",
   "customer.update": "顧客の変更",
+  "customer.partner": "顧客の取引先の変更",
   "customer.delete": "顧客の削除",
   "customer.restore": "顧客の復元",
   "customer_contact.create": "連絡先の追加",

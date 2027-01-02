@@ -1,3 +1,4 @@
+import { DocumentDealPanel } from "@/lib/document-deals";
 import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
 import { MoreMenu } from "@/components/ui/more-menu";
@@ -641,6 +642,7 @@ export default async function InvoiceDetailPage({
         books={books}
         receipt={receipts?.current}
       />
+      {detail.docType !== "payment_notice" && <DocumentDealPanel kind="invoice" id={id} />}
       {approval && detail.status === "draft" ? (
         <p className="mb-3 rounded-lg bg-surface-2 p-3 text-sm">
           {approval.status === "pending"

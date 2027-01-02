@@ -11,6 +11,9 @@ import type {
   getCompanyFeatures,
   getCompany,
   canHandleDealProfit,
+  ReadDocumentDeal,
+  SaveWithDeal,
+  DealTarget,
 } from "@niho-finance/db";
 import type { NavItem, NavFeatures, MoreGroup, MoreItem } from "@/components/app-shell/nav-paths";
 import type { loadActions } from "@/lib/actions";
@@ -57,6 +60,9 @@ export interface Feature {
     visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
   };
   dealProfit?: {
+    loadDocumentDeal: ReadDocumentDeal;
+    saveWithDeal: SaveWithDeal;
+    DealPanel: (props: DealTarget) => Promise<ReactNode>;
     visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
     prefix: string;
     tab: string;

@@ -1,6 +1,8 @@
 "use client";
+import { DealField } from "./deal-field";
 
 import type {
+  DocumentDeal,
   InvoiceDraftFormValues,
   InvoiceFormOptions,
   InvoiceLineFormValues,
@@ -114,6 +116,8 @@ function blankLine(key: string): LineDraft {
  * runs); the server computes them again on save and on issue.
  */
 export function InvoiceForm({
+  deal = null,
+  copiedFrom,
   mode,
   docType,
   options,
@@ -125,6 +129,8 @@ export function InvoiceForm({
   listQuery = "",
   completedHref,
 }: {
+  deal?: DocumentDeal | null;
+  copiedFrom?: string;
   mode: InvoiceFormMode;
   docType: InvoiceDocType;
   options: InvoiceFormOptions;
@@ -137,6 +143,10 @@ export function InvoiceForm({
   listQuery?: string;
   completedHref?: string;
 }) {
+  const [savedSelection, setSavedSelection] = useState(deal?.value ?? "");
+  const [selection, setSelection] = useState<string | undefined>(
+    deal?.title ? deal.value : undefined,
+  );
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -422,10 +432,10 @@ export function InvoiceForm({
     if (pending) return;
     startTransition(async () => {
       let result;
-      if (persistedId) result = await updateInvoiceDraftAction(persistedId, values);
+      if (persistedId) result = await updateInvoiceDraftAction(persistedId, values, selection);
       else if (mode.kind === "revision")
-        result = await createQuoteRevisionDraftAction(mode.sourceId, values);
-      else result = await createInvoiceDraftAction(values);
+        result = await createQuoteRevisionDraftAction(mode.sourceId, values, selection);
+      else result = await createInvoiceDraftAction(values, selection, copiedFrom);
       if (!result.ok) {
         setError(result);
         setReviewOpen(false);
@@ -434,6 +444,8 @@ export function InvoiceForm({
       }
 
       setPersistedId(result.data.id);
+      setSavedSelection(selection ?? savedSelection);
+      setSelection(undefined);
       setDirty(false);
       setError(null);
       if (thenIssue) {
@@ -618,6 +630,17 @@ export function InvoiceForm({
                 onChange={(event) => change({ title: event.currentTarget.value })}
               />
             </FormField>
+            <DealField
+              deal={deal}
+              partnerId={draft.partnerId}
+              value={selection ?? savedSelection}
+              copy={!!copiedFrom}
+              delivery={docType === "delivery"}
+              onChange={(value) => {
+                setSelection(value);
+                setDirty(true);
+              }}
+            />
             <FormField
               label="発行日"
               htmlFor={field("issue-date")}

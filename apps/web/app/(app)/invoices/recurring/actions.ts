@@ -1,4 +1,5 @@
 "use server";
+import { saveDocument } from "@/lib/document-deals";
 
 import {
   createRecurringInvoice,
@@ -83,37 +84,49 @@ async function write<T, R>(
 /** 定期請求の追加. */
 export async function createRecurringInvoiceAction(
   values: unknown,
+  dealId?: string,
+  copiedFrom?: string,
 ): Promise<ActionResult<SavedRecurringInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      createRecurringInvoice(
-        prisma(),
-        valuesSchema.parse(values) as RecurringInvoiceInput,
-        await automationOptions(values),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await automationOptions(values);
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        createRecurringInvoice(tx, valuesSchema.parse(values) as RecurringInvoiceInput, options),
+      "recurring",
+      options,
+      dealId,
+      copiedFrom,
+    );
+  }, saved);
 }
 
 /** 定期請求の編集: the drafts and invoices already made never change. */
 export async function updateRecurringInvoiceAction(
   id: string,
   values: unknown,
+  dealId?: string,
 ): Promise<ActionResult<SavedRecurringInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(
-    async () =>
-      updateRecurringInvoice(
-        prisma(),
-        parseId(id),
-        valuesSchema.parse(values) as RecurringInvoiceInput,
-        await automationOptions(values),
-      ),
-    saved,
-  );
+  return write(async () => {
+    const options = await automationOptions(values);
+    return saveDocument(
+      prisma(),
+      (tx) =>
+        updateRecurringInvoice(
+          tx,
+          parseId(id),
+          valuesSchema.parse(values) as RecurringInvoiceInput,
+          options,
+        ),
+      "recurring",
+      options,
+      dealId,
+    );
+  }, saved);
 }
 
 /** 停止: no due dates until it is resumed. */

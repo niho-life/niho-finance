@@ -339,6 +339,7 @@ async function smoke() {
     const fixtures = await prepareSmokeFixtures(storage, booksOff);
     const queries: Record<string, string> = {
       "/customers": "?assigneeId=",
+      "/invoices/new": `?deal=${fixtures.deal}`,
       "/invoices/apply": `?statement=${fixtures.deposit}`,
       "/payables/apply": `?statement=${fixtures.withdrawal}`,
       "/sales/receipts/new": `?entry=${fixtures.sale}`,

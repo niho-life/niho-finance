@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import {
   saveDealOrder,
+  linkCustomerPartner,
   searchDealTargets,
   saveDealItem,
   saveDealPlan,
@@ -30,7 +31,7 @@ async function write(
     await run(await db(), parseId(fields.dealId), fields, { actor: user.email });
     return null;
   });
-  if (result.ok) revalidatePath("/customers", "layout");
+  if (result.ok) revalidatePath("/", "layout");
   return result;
 }
 
@@ -89,4 +90,12 @@ export async function searchDealTargetsAction(
   const denied = await authorizeAction("dealProfit");
   if (denied) return denied;
   return attempt(async () => searchDealTargets(await db(), parseId(dealId), filter));
+}
+
+export async function linkPartnerAction(form: FormData) {
+  const denied = await authorizeAction("dealProfit");
+  if (denied) return denied;
+  return write(form, (db, id, fields, options) =>
+    linkCustomerPartner(db, id, parseId(fields.partnerId), options),
+  );
 }
