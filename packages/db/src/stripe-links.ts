@@ -5,6 +5,7 @@
  * (no key, a Stripe API error) are recorded as a batch with `error` and returned, never thrown.
  */
 import { reconcileInvoiceCardLinks, syncInvoiceCardPayments } from "./invoice-card-payments";
+import { linkStripeRows, readDisputes } from "./stripe-disputes";
 import type { PaymentLinkClient } from "@niho-finance/importers";
 import { queueChatEvent, queueChatFailure } from "./chat";
 import {
@@ -177,6 +178,12 @@ export async function saveStripeAccountLink(
       (await tx.invoiceCardLink.count({ where: { stripeAccountLinkId: current.id } }))
     )
       throw new SettingsError("請求書の支払いページがある口座の接続先は変更できません");
+    if (
+      current &&
+      current.stripeAccountId !== data.stripeAccountId &&
+      (await tx.stripeDispute.count({ where: { stripeAccountLinkId: current.id } }))
+    )
+      throw new SettingsError("チャージバックの記録がある口座の接続先は変更できません");
     if (current === null) {
       const created = await tx.stripeAccountLink.create({
         data: {
@@ -241,6 +248,8 @@ export async function removeStripeAccountLink(
     if (!link) return;
     if (await tx.invoiceCardLink.count({ where: { stripeAccountLinkId: link.id } }))
       throw new SettingsError("請求書の支払いページがある口座の接続は外せません");
+    if (await tx.stripeDispute.count({ where: { stripeAccountLinkId: link.id } }))
+      throw new SettingsError("チャージバックの記録がある口座の接続は外せません");
     await tx.stripeAccountLink.delete({ where: { id: link.id } });
     await appendAuditLog(tx, {
       actor: options.actor,
@@ -430,11 +439,12 @@ export async function syncStripeWallet(
   const cursor = parseSyncCursor(link.syncCursor);
   const createdGte = syncStartOf(cursor, wallet.openingBalanceDate);
   let fetched: { transactions: StripeBalanceTransaction[]; newest: SyncCursor | null };
+  let source: BalanceTransactionSource;
   const requireChargeMetadata =
     !!link.paymentSecretName ||
     (await db.invoiceCardLink.count({ where: { stripeAccountLinkId: link.id } })) > 0;
   try {
-    const source =
+    source =
       options.source ?? createStripeBalanceTransactionSource({ apiKey, requireChargeMetadata });
     fetched = await fetchBalanceTransactions(
       source,
@@ -473,8 +483,13 @@ export async function syncStripeWallet(
     rows.push(...converted.rows);
   }
   const syncCursor = laterCursor(cursor, fetched.newest);
+  const updates = await readDisputes(db, link, source, rows);
   const outcome = await runInTransaction(db, async (tx) => {
     await lockCarriedPeriod(tx, "shared");
+    await tx.$queryRaw`SELECT id FROM stripe_account_link WHERE id = ${link.id} FOR UPDATE`;
+    const current = await tx.stripeAccountLink.findUniqueOrThrow({ where: { id: link.id } });
+    if (current.stripeAccountId !== link.stripeAccountId)
+      throw new SettingsError("Stripe の接続先が変わりました。もう一度同期してください");
     // The overlap re-reads lines the wallet has: a batch is recorded only when something is new
     // (a line or a failure), so the daily sync does not fill the history with 「新規 0」.
     const stored = await storedExternalIds(
@@ -483,6 +498,7 @@ export async function syncStripeWallet(
       rows.map((row) => row.externalId),
     );
     const hasNewLines = rows.some((row) => !stored.has(row.externalId));
+    await linkStripeRows(tx, link, rows, stored, updates, now, options.actor);
 
     let batchId: string | null = null;
     let created: string[] = [];

@@ -1172,6 +1172,7 @@ export {
   listWalletTransactions,
   loadStatementDocuments,
   registerWalletTransaction,
+  offsetCardStatements,
   registerNihoAppSalesStatement,
   applyNihoAppCorrection,
   settleAfterImport,

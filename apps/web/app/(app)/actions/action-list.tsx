@@ -15,6 +15,7 @@ import type { ActionError, ActionResult } from "@/lib/action-types";
 import type { ActionDetailsProps } from "./page";
 import {
   ignoreStatementAction,
+  offsetCardStatementsAction,
   registerStatementAction,
   reopenStatementAction,
   transferStatementAction,
@@ -78,6 +79,11 @@ const PAYMENTS = [
 
 function receiptPaymentHref(item: ActionItem, method: (typeof PAYMENTS)[number]["method"]) {
   return `/record?type=expense&document=${item.documentId}&payment=${method}`;
+}
+
+function stripeHref(stripe: NonNullable<ActionItem["stripe"]>) {
+  const path = stripe.kind === "payment" ? "payments" : "disputes";
+  return `https://dashboard.stripe.com/${encodeURIComponent(stripe.account)}/${path}/${encodeURIComponent(stripe.id)}`;
 }
 
 export function ActionList({
@@ -314,6 +320,19 @@ export function ActionList({
   }
 
   function primary(item: ActionItem, row: ClientStatementRow | undefined) {
+    if (item.offsetId) {
+      const id = item.offsetId;
+      void perform(
+        item,
+        () => offsetCardStatementsAction(id),
+        (data) => remove(item, data.transactionIds),
+      );
+      return;
+    }
+    if (item.stripe && !item.href) {
+      window.open(stripeHref(item.stripe), "_blank", "noopener,noreferrer");
+      return;
+    }
     if (item.calendarId && completeCalendarItem) {
       const id = item.calendarId;
       void perform(
@@ -336,6 +355,10 @@ export function ActionList({
       return;
     }
     if (!row) return;
+    if (item.cardReview) {
+      setDialog({ kind: (row.cardRefund?.lines.length ?? 0) > 1 ? "split" : "edit", row, item });
+      return;
+    }
     if (errors[item.key] && drafts[row.id]) {
       setDialog({ kind: "edit", row, item });
       return;
@@ -490,7 +513,7 @@ export function ActionList({
               !errors[item.key] &&
               settlesImmediately(primaryPlan(row, draft, lookups));
             const label =
-              draft && !item.href && !item.evidence?.length
+              draft && !item.cardReview && !item.href && !item.evidence?.length
                 ? { register: "記録", transfer: "振替", ignore: "無視" }[draft.mode]
                 : item.evidence?.length && !item.documentId
                   ? "候補を確認"
@@ -517,9 +540,11 @@ export function ActionList({
                     ? [
                         {
                           name:
-                            !draft.edited && row.suggestion?.splitTemplate
-                              ? `分割: ${row.suggestion.splitTemplate.name}`
-                              : lookups.accounts.get(draft.accountId)?.name,
+                            !draft.edited && (row.cardRefund?.lines.length ?? 0) > 1
+                              ? "分割: 売上の取消"
+                              : !draft.edited && row.suggestion?.splitTemplate
+                                ? `分割: ${row.suggestion.splitTemplate.name}`
+                                : lookups.accounts.get(draft.accountId)?.name,
                           source:
                             !draft.edited && row.suggestion?.splitTemplate
                               ? "rule"
@@ -567,7 +592,7 @@ export function ActionList({
                                 row,
                               })
                             }
-                            className={`hit-target ${TAG} border-border-2 text-muted hover:text-text ${source === "rule" || draft.edited ? "" : "border-dashed"}`}
+                            className={`hit-target ${TAG} border-border-2 text-muted hover:text-text ${item.cardReview ? "min-h-11" : ""} ${source === "rule" || draft.edited ? "" : "border-dashed"}`}
                           >
                             {name}
                           </button>
@@ -576,6 +601,17 @@ export function ActionList({
                     : null}
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
+                  {item.stripe && (
+                    <a
+                      href={stripeHref(item.stripe)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border-2 px-3 text-[13px] font-bold"
+                    >
+                      {item.stripe.kind === "payment" ? "Stripe で返金する" : item.label}
+                      <span className="sr-only">（新しいタブで開きます）</span>
+                    </a>
+                  )}
                   {item.convertToInvoiceHref ? (
                     <ButtonLink
                       href={workLink(item, item.convertToInvoiceHref)}
@@ -606,11 +642,15 @@ export function ActionList({
                       onNavigate={() => rememberReturn(item)}
                       size="sm"
                       variant="secondary"
-                      className="max-w-full whitespace-normal"
+                      className={
+                        item.stripe
+                          ? "min-h-11 max-w-full whitespace-normal"
+                          : "max-w-full whitespace-normal"
+                      }
                     >
                       {label}
                     </ButtonLink>
-                  ) : !row && !item.calendarId ? (
+                  ) : item.stripe ? null : !row && !item.calendarId && !item.offsetId ? (
                     <span className="text-sm text-muted">{label}</span>
                   ) : (
                     <Button
@@ -618,7 +658,11 @@ export function ActionList({
                       variant={immediate ? "primary" : "secondary"}
                       disabled={busy}
                       onClick={() => primary(item, row)}
-                      className="max-w-full whitespace-normal"
+                      className={
+                        item.offsetId || item.cardReview
+                          ? "min-h-11 max-w-full whitespace-normal"
+                          : "max-w-full whitespace-normal"
+                      }
                     >
                       {label}
                     </Button>

@@ -141,6 +141,16 @@ export function PaymentsSection({
           ))}
         </Table>
       )}
+      {detail.cardAdjustments?.map((line) => (
+        <div
+          key={line.id}
+          className="flex flex-wrap items-center gap-3 border-t border-border py-3 text-sm"
+        >
+          <span className="num">{formatDate(line.date)}</span>
+          <span>{line.label}</span>
+          <span className="num ml-auto">{formatYenDisplay(line.amount)}</span>
+        </div>
+      ))}
     </section>
   );
 }

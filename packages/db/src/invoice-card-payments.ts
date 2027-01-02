@@ -17,7 +17,7 @@ import { Prisma, type Invoice, type WalletTransaction } from "./prisma";
 import { resolveStripeApiKey } from "./stripe-key";
 import { isCommitted, lockSettings, runInTransaction } from "./transaction";
 
-const DUPLICATE = "すでに入金が記録されています。二重に払われていないか確認してください";
+export const DUPLICATE = "すでに入金が記録されています。二重に払われていないか確認してください";
 const CHECK = "請求書と Stripe の口座を確認してください";
 
 export function cardPaymentProblem(input: {

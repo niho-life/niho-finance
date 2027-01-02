@@ -11,8 +11,18 @@ export interface StripeFeeDetail {
   application?: string | null;
 }
 
+export interface StripeDispute {
+  status: string;
+  dueBy: number | null;
+  chargeId: string | null;
+}
+
 export interface StripeBalanceTransaction {
   id: string;
+  chargeId?: string | null;
+  disputeId?: string;
+  disputeStatus?: string;
+  disputeDueBy?: number | null;
   nihoFinanceInvoiceId?: string;
   object: "balance_transaction";
   /** Gross amount. */
@@ -43,6 +53,7 @@ export interface BalanceTransactionPage {
 
 /** Where balance transactions are read from: the Stripe API, or a fixture in tests. */
 export interface BalanceTransactionSource {
+  retrieveDispute?(id: string): Promise<StripeDispute>;
   list(params: {
     createdGte?: number;
     startingAfter?: string;

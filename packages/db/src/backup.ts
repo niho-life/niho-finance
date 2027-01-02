@@ -131,6 +131,7 @@ export const BACKUP_TABLES = [
   { table: "recurring_invoice", model: "RecurringInvoice" },
   { table: "invoice", model: "Invoice" },
   { table: "invoice_card_link", model: "InvoiceCardLink" },
+  { table: "stripe_dispute", model: "StripeDispute" },
   { table: "recurring_invoice_run", model: "RecurringInvoiceRun" },
   { table: "invoice_source", model: "InvoiceSource" },
   { table: "manual_open_trade", model: "ManualOpenTrade" },

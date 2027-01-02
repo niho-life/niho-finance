@@ -306,6 +306,7 @@ export const AUDIT_ACTION_LABELS: Readonly<Record<string, string>> = {
   "wallet.disconnect_bank": "銀行 API の接続を外す",
   "wallet.require_bank_reauth": "銀行 API の再接続が必要",
   "stripe_account_link.create": "Stripe の接続",
+  "stripe_account_link.dispute": "チャージバックの確認",
   "stripe_account_link.update": "Stripe の接続の変更",
   "stripe_account_link.delete": "Stripe の接続を外す",
   "tax_rate_rule.delete": "税率規則の削除",

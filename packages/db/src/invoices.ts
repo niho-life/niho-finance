@@ -1344,6 +1344,7 @@ export interface InvoiceDetail {
   /** The date of the last payment in force, once paid. */
   paidOn: CalendarDate | null;
   payments: InvoicePaymentRow[];
+  cardAdjustments?: { id: string; date: CalendarDate; amount: bigint; label: string }[];
   /** 変換元 */
   source: InvoiceRef | null;
   consolidationSources: InvoiceRef[];
@@ -1817,6 +1818,34 @@ export async function getInvoiceDetail(
     ...overdueOf(row, options.today),
     paidOn: row.status === "paid" ? lastPaid : null,
     payments,
+    cardAdjustments: row.cardLink
+      ? (
+          await db.walletTransaction.findMany({
+            where: {
+              cancelledAt: null,
+              wallet: { stripeAccount: { id: row.cardLink.stripeAccountLinkId } },
+              category: {
+                in: ["refund", "payment_refund", "refund_failure", "dispute", "dispute_reversal"],
+              },
+              raw: { path: ["nihoFinanceInvoiceId"], equals: row.cardLink.metadataId },
+            },
+            select: { id: true, txnDate: true, amount: true, category: true },
+            orderBy: [{ txnDate: "asc" }, { id: "asc" }],
+          })
+        ).map((line) => ({
+          id: line.id,
+          date: fromDbDate(line.txnDate),
+          amount: line.amount,
+          label:
+            line.category === "dispute"
+              ? "チャージバック"
+              : line.category === "dispute_reversal"
+                ? "チャージバックの取消"
+                : line.category === "refund_failure"
+                  ? "返金の失敗"
+                  : "返金",
+        }))
+      : [],
     source: revisionSource ? null : row.sourceInvoice,
     consolidationSources: row.consolidationSources.map(({ source }) => source),
     billing,

@@ -84,7 +84,7 @@ gcp projects get-iam-policy "$GCP_PROJECT" --format='table(bindings.role,binding
 | `NIHO_FINANCE_JOB_SERVICE_ACCOUNT`（画面） | Scheduler のサービスアカウント | — | タスクに付ける OIDC トークンのサービスアカウント（ジョブ側の `NIHO_FINANCE_JOB_SERVICE_ACCOUNT` と同じ値）。3 つとも `scripts/deploy.sh` が入れる |
 | `NIHO_FINANCE_STRIPE_KEY_<NAME>` | Secret | Secret | Stripe の制限付きキー。Secret `niho-finance-stripe-key-<name>` に版があれば `scripts/deploy.sh` が結ぶ（[secrets.md](secrets.md)） |
 
-請求書のカード決済を使う口座では、同じ Stripe アカウントに制限付きキーを 2 本用意します。明細用は Balance transactions と Charges の読み取り、カード決済用は Payment Links の書き込みを許可します。既存の明細用の鍵がある場合はその名前を使います。
+請求書のカード決済を使う口座では、同じ Stripe アカウントに制限付きキーを 2 本用意します。明細用は Balance transactions・Charges・Refunds・Disputes の読み取り、カード決済用は Payment Links の書き込みを許可します。既存の明細用の鍵がある場合はその名前を使います。
 
 1. 明細用は `scripts/set-stripe-key.sh NIHO_FINANCE_STRIPE_KEY_PLATFORM`、カード決済用は `scripts/set-stripe-key.sh NIHO_FINANCE_STRIPE_KEY_PAYMENT` をそれぞれ実行し、端末の非表示入力で対応する鍵を入れます。スクリプトはどちらも同じ形式の制限付きキーとして登録し、再配備します。
 2. 取込の設定で同じ口座に「鍵の名前」と「カード決済の鍵の名前」を登録し、明細を同期します。請求の設定でカード決済が使える状態を確認します。

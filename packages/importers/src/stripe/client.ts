@@ -1,7 +1,15 @@
 import Stripe from "stripe";
 import { INVOICE_METADATA_KEY } from "./payment-link";
 import { sourceIdOf } from "./convert";
-import type { BalanceTransactionSource, StripeBalanceTransaction } from "./types";
+import type { BalanceTransactionSource, StripeBalanceTransaction, StripeDispute } from "./types";
+
+function disputeFields(dispute: Stripe.Dispute): StripeDispute {
+  return {
+    chargeId: sourceIdOf(dispute.charge),
+    status: dispute.status,
+    dueBy: dispute.evidence_details?.due_by || null,
+  };
+}
 
 /**
  * Balance transactions from the Stripe API with the official SDK (12-imports §4.1). The key is a
@@ -19,6 +27,9 @@ export function createStripeBalanceTransactionSource(options: {
   });
   let canExpandSource = true;
   return {
+    async retrieveDispute(id) {
+      return disputeFields(await stripe.disputes.retrieve(id));
+    },
     async list({ createdGte, startingAfter, limit }) {
       const params = {
         limit,
@@ -29,16 +40,24 @@ export function createStripeBalanceTransactionSource(options: {
         ? stripe.balanceTransactions
             .list({ ...params, expand: ["data.source"] })
             .catch((error: unknown) => {
-              if (
-                options.requireChargeMetadata ||
-                !(error instanceof Stripe.errors.StripePermissionError)
-              )
-                throw error;
+              if (!(error instanceof Stripe.errors.StripePermissionError)) throw error;
               canExpandSource = false;
               return stripe.balanceTransactions.list(params);
             })
         : stripe.balanceTransactions.list(params));
-      return { data: page.data.map(toBalanceTransaction), hasMore: page.has_more };
+      // A restricted key can read charges even when expanding a dispute is forbidden.
+      const data = [];
+      for (const bt of page.data) {
+        if (
+          options.requireChargeMetadata &&
+          typeof bt.source === "string" &&
+          ["charge", "payment"].includes(bt.reporting_category)
+        ) {
+          bt.source = await stripe.charges.retrieve(bt.source);
+        }
+        data.push(toBalanceTransaction(bt));
+      }
+      return { data, hasMore: page.has_more };
     },
   };
 }
@@ -46,6 +65,15 @@ export function createStripeBalanceTransactionSource(options: {
 /** Retain only reconciliation IDs from the expanded source. */
 export function toBalanceTransaction(bt: Stripe.BalanceTransaction): StripeBalanceTransaction {
   const source = bt.source;
+  const base = { ...bt, source: sourceIdOf(source) };
+  if (source && typeof source === "object" && source.object === "refund")
+    return { ...base, chargeId: sourceIdOf(source.charge) };
+  if (source && typeof source === "object" && source.object === "dispute") {
+    const { chargeId, status, dueBy } = disputeFields(source);
+    return { ...base, chargeId, disputeId: source.id, disputeStatus: status, disputeDueBy: dueBy };
+  }
+  if (typeof source === "string" && ["dispute", "dispute_reversal"].includes(bt.reporting_category))
+    return { ...base, disputeId: source };
   const id =
     source && typeof source === "object" && source.object === "charge"
       ? source.metadata?.[INVOICE_METADATA_KEY]
@@ -61,5 +89,5 @@ export function toBalanceTransaction(bt: Stripe.BalanceTransaction): StripeBalan
           invoiceId: "invoice" in source ? sourceIdOf(source.invoice) : null,
         }
       : {};
-  return { ...bt, ...aliases, ...invoice, source: sourceIdOf(source) };
+  return { ...base, ...aliases, ...invoice };
 }

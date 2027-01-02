@@ -134,7 +134,7 @@ export function EditDialog({
 
   return (
     <Modal
-      title="登録の内容"
+      title={row.cardRefund ? "売上の取消" : "登録の内容"}
       description={lineSummary(row, thisYear)}
       onClose={onCancel}
       onSubmit={() => {
@@ -171,7 +171,7 @@ export function EditDialog({
               一覧に反映
             </Button>
           ) : null}
-          <Button type="submit" variant="primary">
+          <Button type="submit" variant="primary" className={row.cardRefund ? "min-h-11" : ""}>
             登録
           </Button>
         </>

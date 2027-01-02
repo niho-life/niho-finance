@@ -1,4 +1,7 @@
 import { cardInvoiceId } from "./invoice-card-links";
+import { cardOffset } from "./card-offsets";
+import { isCardRefund } from "./stripe-disputes";
+import { storedRates } from "./invoices";
 import { PENDING_STATEMENT_WORK_WHERE } from "./statement-pending";
 export { PENDING_STATEMENT_WORK_WHERE, countPendingWalletTransactions } from "./statement-pending";
 import {
@@ -383,6 +386,7 @@ async function registerInTransaction(
   data: ParsedRegisterStatement,
   options: StatementWriteOptions,
   entryDate?: CalendarDate,
+  offset = false,
 ): Promise<StatementSettleResult> {
   const row = requireRow(await lockRows(tx, [id]), id);
   assertPending(row);
@@ -431,17 +435,29 @@ async function registerInTransaction(
     }
     const commonSegment = await newEntrySegmentOverride(tx);
     const context = await loadSimpleEntryContext(tx, fiscalYear);
+    const refund = !offset && isCardRefund(row) ? await refundDefaults(tx, row) : null;
     const entry: JournalEntryInput = buildStatementEntry(
       {
         walletId: row.walletId,
         sourceId: row.id,
         txnDate,
         amount: row.amount,
-        salesRefund: hint?.salesRefund,
+        salesRefund: hint?.salesRefund || !!refund,
         description: data.description ?? (cut(row.descriptionRaw) || "明細"),
         partnerId: data.partnerId,
         lines: applyNewEntrySegment(
-          lines.map((line) => prepaidPaymentDetail(line, txnDate, context)),
+          lines.map((line) => {
+            const detail = prepaidPaymentDetail(line, txnDate, context);
+            const original = refund?.lines.find(
+              (item) =>
+                item.accountId === line.accountId &&
+                item.taxCategoryCode === line.taxCategoryCode &&
+                item.amount === line.amount.toString(),
+            );
+            return original?.taxAmount && lines.length === refund?.lines.length
+              ? { ...detail, refundTaxAmount: BigInt(original.taxAmount) }
+              : detail;
+          }),
           commonSegment,
         ),
       },
@@ -771,6 +787,28 @@ export async function registerNihoAppSalesStatement(
       },
     });
     return { entry: posted ? { id: posted.id, no: posted.no } : null, transactionIds: [id] };
+  });
+}
+
+/** Recheck the complete group after taking the statement locks in the usual order. */
+export async function offsetCardStatements(db: Db, id: string, options: ActorOptions) {
+  return runInTransaction(db, async (tx) => {
+    const line = await tx.walletTransaction.findUniqueOrThrow({ where: { id } });
+    const initial = await cardOffset(tx, line);
+    const invalid = new SettingsError("相殺できる明細を確認してください");
+    if (!initial) throw invalid;
+    const locked = await lockRows(tx, initial.ids);
+    const offset = await cardOffset(tx, requireRow(locked, id));
+    if (!offset || offset.ids.length !== locked.size || offset.ids.some((key) => !locked.has(key)))
+      throw invalid;
+    const account = await tx.account.findUniqueOrThrow({ where: { code: offset.code } });
+    const data = registerStatementSchema.parse({
+      partnerId: offset.partnerId,
+      lines: [{ accountId: account.id, taxCategoryCode: "na" }],
+    });
+    for (const key of offset.ids)
+      await registerInTransaction(tx, key, data, options, undefined, true);
+    return { transactionIds: offset.ids };
   });
 }
 
@@ -1552,7 +1590,33 @@ export interface StatementEntrySummary {
   expensePayment: boolean;
 }
 
+async function refundDefaults(db: Db, row: Pick<LockedRow, "raw" | "walletId" | "amount">) {
+  const card = await db.invoiceCardLink.findFirst({
+    where: { metadataId: cardInvoiceId(row.raw)!, stripeAccountLink: { walletId: row.walletId } },
+    include: { invoice: true },
+  });
+  const invoice = card?.invoice;
+  if (!invoice?.revenueAccountId) return null;
+  const full = invoice.total === -row.amount;
+  const rates = storedRates(invoice).filter((rate) => rate.amountInclusive > 0n);
+  return {
+    full,
+    partnerId: invoice.partnerId,
+    lines:
+      rates.length === 1 || full
+        ? rates.map((rate) => ({
+            accountId: invoice.revenueAccountId!,
+            taxCategoryCode: rate.taxCategoryCode,
+            segmentId: invoice.segmentId ?? "",
+            amount: (full ? rate.amountInclusive : -row.amount).toString(),
+            taxAmount: full ? rate.taxAmount.toString() : null,
+          }))
+        : [],
+  };
+}
+
 export interface StatementRow {
+  cardRefund?: Awaited<ReturnType<typeof refundDefaults>>;
   id: string;
   walletId: string;
   walletName: string;
@@ -1716,6 +1780,13 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
     loadNihoAppBankCandidates(db, rows),
   ]);
   const pending = rows.filter((row) => row.status === "pending");
+  const refunds = new Map(
+    await Promise.all(
+      pending
+        .filter(isCardRefund)
+        .map(async (row) => [row.id, await refundDefaults(db, row)] as const),
+    ),
+  );
   const base = pending.length > 0 ? await loadSuggestBase(db) : null;
   // 定期取引の段 (21-cashflow §10.6): on the list only; the settlement on import (§11) never uses it.
   const recurring =
@@ -1793,6 +1864,7 @@ async function toRows(db: Db, rows: readonly ListRow[]): Promise<StatementRow[]>
         : null,
       candidates: isPending ? own.slice(0, CANDIDATE_LIMIT) : [],
       nihoAppHint: nihoAppHint ?? null,
+      cardRefund: refunds.get(row.id) ?? null,
       nihoAppCorrection: corrections.get(row.id) ?? null,
       nihoAppBankCandidates: bankCandidates.get(row.id) ?? [],
       nihoAppBankMatch: bankMatches.get(row.id) ?? null,

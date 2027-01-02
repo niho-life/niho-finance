@@ -1014,8 +1014,27 @@ model StripeAccountLink {
 
   wallet    Wallet            @relation(fields: [walletId], references: [id])
   cardLinks InvoiceCardLink[]
+  disputes  StripeDispute[]
 
   @@map("stripe_account_link")
+}
+
+model StripeDispute {
+  stripeAccountLinkId String    @map("stripe_account_link_id")
+  disputeId           String    @map("dispute_id")
+  chargeId            String?   @map("charge_id")
+  invoiceId           String?   @map("invoice_id")
+  amount              BigInt
+  status              String
+  dueAt               DateTime? @map("due_at") @db.Timestamptz(6)
+  checkedAt           DateTime  @map("checked_at") @db.Timestamptz(6)
+
+  stripeAccountLink StripeAccountLink @relation(fields: [stripeAccountLinkId], references: [id])
+  invoice           Invoice?          @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@id([stripeAccountLinkId, disputeId])
+  @@index([invoiceId])
+  @@map("stripe_dispute")
 }
 
 /// A single checkout for an issued invoice. Its Stripe metadata uses a UUID rather than the invoice ULID.
@@ -1820,6 +1839,7 @@ model Invoice {
   paymentMethods       String[]                  @default([]) @map("payment_methods")
   cardLink             InvoiceCardLink?
   dealFeeResults       DealFeeResult[]
+  disputes             StripeDispute[]
   dealOrders           DealOrder[]
   dealLinks            DealLink[]                @relation("DealInvoice")
   purchaseLinks        DealLink[]                @relation("DealPurchase")
