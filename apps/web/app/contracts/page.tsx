@@ -80,13 +80,14 @@ export default async function ContractsPage({ searchParams }: PageProps<"/contra
           ) : null
         }
       />
-      {company && !deleted && (rows.length || filtered) ? (
+      {company ? (
         <form
-          key={contractsUrl(filters)}
+          key={contractsUrl({ ...filters, deleted: deleted ? "yes" : "" })}
           method="get"
           className="mb-4 flex flex-wrap items-end gap-3"
           aria-label="絞り込み"
         >
+          {deleted ? <input type="hidden" name="deleted" value="yes" /> : null}
           <FormField label="検索" htmlFor="q">
             <Input
               id="q"
@@ -198,14 +199,20 @@ export default async function ContractsPage({ searchParams }: PageProps<"/contra
         <EmptyState
           title={
             deleted
-              ? "削除した契約はありません"
+              ? filtered
+                ? "条件に合う契約はありません"
+                : "削除した契約はありません"
               : filtered
                 ? "条件に合う契約はありません"
-                : "契約はまだ登録されていません"
+                : "表示する契約はありません"
           }
           action={
             filtered ? (
-              <ButtonLink size="sm" href="/contracts" className="max-md:min-h-11">
+              <ButtonLink
+                size="sm"
+                href={deleted ? "/contracts?deleted=yes" : "/contracts"}
+                className="max-md:min-h-11"
+              >
                 絞り込みを外す
               </ButtonLink>
             ) : null
