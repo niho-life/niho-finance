@@ -57,7 +57,7 @@ Prisma CLI と seed 用の `tsx` は migrate コンテナで実行するため�
 
 ### 3.2 認証
 
-Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。自社運用では [27 §7.2](27-platform.md#72-機能の部品) の OpenID Connect・引き継ぎを使い、検証したメールを actor にする。複数の利用者（管理者・経理・閲覧・従業員）が使う。IAP は入口でアカウントを確認し、アプリは DB の有効状態・役割・本人との紐づけで操作と閲覧範囲を制限する（`apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。従業員は会社の Google アカウントで IAP を通る。会社のポリシーで 2 段階認証を必須にする。招待・退職・無効化の運用は [配備手順 §5](../ops/deploy.md) を参照。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
+Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウント（会社のアカウント）だけを通す。アプリは IAP の署名ヘッダー（`x-goog-iap-jwt-assertion`）を検証し、そのメールを actor として記録する（`apps/web/lib/actor.ts`）。ジョブ用サービスは IAP を通さず（IAP は呼び出し元の ID を置き換えるため）、Cloud Run の IAM で Scheduler のサービスアカウントだけを通す。自社運用では [27 §7.2](27-platform.md#72-機能の部品) の OpenID Connect・引き継ぎを使い、検証したメールを actor にする（Cloudflare Access を標準にする設計は [38 §2](38-security.md)）。複数の利用者（管理者・経理・閲覧・従業員）が使う。IAP は入口でアカウントを確認し、アプリは DB の有効状態・役割・本人との紐づけで操作と閲覧範囲を制限する（`apps/web/lib/authz.ts` と `apps/web/proxy.ts`。[23](23-users-and-expenses.md)）。従業員は会社の Google アカウントで IAP を通る。会社のポリシーで 2 段階認証を必須にする。招待・退職・無効化の運用は [配備手順 §5](../ops/deploy.md) を参照。ホーム画面のアプリ（PWA）も同じ IAP を通る。manifest はクッキー付きで取り、iOS は Safari で開く（[10 §1.1](10-settings-and-setup.md)）。
 
 画面のすべての応答に、埋め込みの制限・参照元の扱い・HTTPS の強制などの共通ヘッダーを `apps/web/next.config.ts` の 1 か所で付ける（値と理由は[決定](../decisions/2026-12-25-security-response-headers.md)）。
 

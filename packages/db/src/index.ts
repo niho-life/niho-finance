@@ -547,6 +547,7 @@ export {
   attachReceiptPdf,
   getInvoiceReceipts,
   getReceiptPdfData,
+  receiptAmount,
   getReceiptPdfDataById,
   getSaleReceiptCandidate,
   listSaleReceiptCandidates,
@@ -1667,6 +1668,12 @@ export { stopOwnChanges, syncOwnChanges } from "./own-changes";
 export * from "./integration-requests";
 export * from "./external-references";
 export { payrollEntryWhere } from "./payroll-privacy";
+export {
+  applyInvoiceAdvance,
+  refundInvoiceAdvance,
+  listAvailableAdvances,
+  advanceStates,
+} from "./invoices";
 export { lockInvoice, lockInvoiceForWrite } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";

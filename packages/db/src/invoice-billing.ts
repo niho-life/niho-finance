@@ -207,6 +207,7 @@ export async function loadBillingCapacity(
   const consumers = await db.invoice.findMany({
     where: {
       docType: "invoice",
+      advance: false,
       status: { not: "void" },
       ...(excludeId ? { id: { not: excludeId } } : {}),
       OR: [

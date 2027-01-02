@@ -4,6 +4,7 @@ import { addDays, dateParts, lastDayOfMonth, type CalendarDate } from "@niho-fin
 
 export const SALES_TYPES = [
   ["invoice", "請求書"],
+  ["advance", "前受金"],
   ["quote", "見積書"],
   ["delivery", "納品書"],
   ["receipt", "領収書"],
@@ -24,6 +25,14 @@ export const SALES_QUEUES = {
     ["paid", "入金済み"],
     ALL,
   ],
+  advance: [
+    DRAFT,
+    ["unsent", "未送付"],
+    ["receivable", "入金待ち"],
+    ["remaining", "残りあり"],
+    ["paid", "済み"],
+    ALL,
+  ],
   quote: [DRAFT, UNSENT, ["awaiting-reply", "回答待ち"], ["ordered", "受注済み"], ALL],
   delivery: [DRAFT, UNSENT, ["awaiting-invoice", "請求待ち"], ["billed", "請求済み"], ALL],
   receipt: [UNSENT, ["sent", "送付済み"], ALL],
@@ -32,6 +41,7 @@ export const SALES_QUEUES = {
 
 export const DEFAULT_SALES_QUEUE: Record<SalesTab, Queue> = {
   invoice: "receivable",
+  advance: "remaining",
   quote: "awaiting-reply",
   delivery: "awaiting-invoice",
   receipt: "all",
