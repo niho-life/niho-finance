@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  symlinkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,6 +52,51 @@ function fixture(t) {
   const file = join(cwd, ".env");
   return { run, file, env: () => parseEnv(readFileSync(file, "utf8")) };
 }
+
+test("配る版と戻す版のどちらかが違えば控えを取る", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "feature-backup-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const script = read("backup.sh")
+    .replaceAll("/own", "./own")
+    .split("pending() {")[1]
+    .split("\n}")[0];
+  const check = () =>
+    execFileSync(
+      "bash",
+      [
+        "-c",
+        `sql() { if [[ "$1" == *own_release* ]]; then echo active; else echo migration; fi; }
+    find() { echo migration; }
+    stat() { wc -c < "$3"; }
+    sha256sum() { cat "$1"; }
+    pending() {${script}
+    }
+    pending; echo $?`,
+      ],
+      { cwd, encoding: "utf8" },
+    ).trim();
+  mkdirSync(join(cwd, "own-dist/current"), { recursive: true });
+  mkdirSync(join(cwd, "own/first"), { recursive: true });
+  symlinkSync("first", join(cwd, "own/current"));
+  const put = (name, value) => writeFileSync(join(cwd, name, "current/manifest.json"), value);
+  assert.equal(check(), "1");
+  put("own-dist", "active");
+  put("own", "active");
+  assert.equal(check(), "1");
+  put("own", "other");
+  assert.equal(check(), "0");
+  put("own", "active");
+  put("own-dist", "other");
+  assert.equal(check(), "0");
+  put("own-dist", "x".repeat(1048577));
+  assert.equal(check(), "1");
+  rmSync(join(cwd, "own-dist/current/manifest.json"));
+  symlinkSync("../../own/first/manifest.json", join(cwd, "own-dist/current/manifest.json"));
+  put("own", "other");
+  assert.equal(check(), "0");
+  rmSync(join(cwd, "own/current/manifest.json"));
+  assert.equal(check(), "1");
+});
 
 test("local defaults, private secrets and repeated setup", (t) => {
   const { run, file, env } = fixture(t);

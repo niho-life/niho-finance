@@ -1,7 +1,8 @@
 import { review } from "../../../apps/web/lib/own/approval.ts";
+import { checkOwnSnapshot } from "../src/own-backup.ts";
 import { newId } from "../src/ids.ts";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, lstatSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { Client } from "pg";
 import { finance, validateManifest, recordedTables } from "../../../apps/web/lib/own/contract.ts";
@@ -73,11 +74,7 @@ async function setup(client, password) {
   `);
 }
 
-export async function migrate(dir) {
-  const bytes = readFileSync(join(dir, "manifest.json"));
-  if (bytes.length > 1024 * 1024) throw new Error("own: manifest too large");
-  const hash = createHash("sha256").update(bytes).digest("hex");
-  const raw = JSON.parse(bytes);
+async function withMigration(run) {
   const url = requireDatabaseUrl();
   const own = process.env.OWN_DATABASE_URL;
   if (!own) throw new Error("Check OWN_DATABASE_URL");
@@ -99,6 +96,22 @@ export async function migrate(dir) {
     await client.connect();
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock(hashtext('own.migration'))");
+    await run(client, password);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+export async function migrate(dir) {
+  const bytes = readFileSync(join(dir, "manifest.json"));
+  if (bytes.length > 1024 * 1024) throw new Error("own: manifest too large");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const raw = JSON.parse(bytes);
+  await withMigration(async (client, password) => {
     const legacy = await client.query("SELECT to_regclass('own.own_migration') AS name");
     if (legacy.rows[0].name) {
       const { rowCount } = await client.query("SELECT 1 FROM own.own_migration LIMIT 1");
@@ -148,12 +161,76 @@ export async function migrate(dir) {
           [newId(), hash],
         );
     }
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw error;
-  } finally {
-    await client.end();
+  });
+}
+
+export async function restoreOwnTables(snapshot) {
+  const releases = snapshot.tables.own_release;
+  const invalid = () => new Error("会社専用の表と版の記録を確認してください");
+  if (
+    !Array.isArray(releases) ||
+    !releases.every(
+      (row) =>
+        typeof row.hash === "string" &&
+        /^[0-9a-f]{64}$/.test(row.hash) &&
+        typeof row.applied_at === "string" &&
+        Number.isFinite(Date.parse(row.applied_at)),
+    )
+  )
+    throw invalid();
+  const sorted = [...releases].sort(
+    (a, b) => Date.parse(a.applied_at) - Date.parse(b.applied_at) || a.hash.localeCompare(b.hash),
+  );
+  const versions = sorted.map((row) => recordedTables(row.manifest));
+  await withMigration(async (client, password) => {
+    const {
+      rows: [state],
+    } = await client.query(`SELECT EXISTS (SELECT FROM public.own_release) AS existing,
+      EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname='own' AND c.relkind IN ('r','p','v','m','f')) AS tables`);
+    if (state.existing) {
+      const { rowCount } = await client.query(
+        `WITH incoming AS (
+        SELECT * FROM jsonb_populate_recordset(NULL::public.own_release,$1::jsonb)
+      )
+      (SELECT * FROM public.own_release EXCEPT ALL SELECT * FROM incoming)
+      UNION ALL
+      (SELECT * FROM incoming EXCEPT ALL SELECT * FROM public.own_release)`,
+        [JSON.stringify(sorted)],
+      );
+      if (rowCount) throw invalid();
+    } else {
+      if (state.tables) throw invalid();
+      await setup(client, password);
+      const history = [];
+      for (const [index, row] of sorted.entries()) {
+        const tables = versions[index];
+        await applyTables(client, history, tables);
+        history.push(tables);
+        await client.query(
+          "INSERT INTO public.own_release SELECT * FROM jsonb_populate_record(NULL::public.own_release,$1::jsonb)",
+          [row],
+        );
+      }
+      const active = sorted.findIndex((row) => row.active);
+      if (active !== sorted.length - 1) await applyTables(client, history, versions[active] ?? {});
+    }
+    const {
+      rows: [{ data }],
+    } = await client.query("SELECT public.own_snapshot() AS data");
+    checkOwnSnapshot(data, snapshot.own);
+  });
+}
+
+export function installedHash() {
+  const dir = resolve(process.env.NIHO_FINANCE_OWN_DIR || join(root, "apps/web/.own/dist"));
+  try {
+    const file = join(dir, "manifest.json");
+    const stat = lstatSync(file);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return null;
+    return createHash("sha256").update(readFileSync(file)).digest("hex");
+  } catch {
+    return null;
   }
 }
 

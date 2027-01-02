@@ -158,7 +158,7 @@ it("本体が案内する失敗と、会社の画面に任せる失敗を分け�
   const call = { type: "api", number: 1, path: "/visits", method: "GET" } as const;
   const send = () => callApi(call, [call], "test", new AbortController().signal);
   const login = "ログインし直してください";
-  const changed = "新しい版に切り替わりました";
+  const changed = "新しい版に切り替わりました。再読み込みすると、入力中の内容は消えます";
   const redirect = { type: "opaqueredirect", status: 0 } as Response;
   const release = { headers: { "X-Own-Release": "changed" } };
   for (const [response, status, notice] of [
@@ -174,8 +174,33 @@ it("本体が案内する失敗と、会社の画面に任せる失敗を分け�
   }
   fetch.mockRejectedValueOnce(new Error());
   expect(await send()).toEqual({ reply: { number: 1, status: 0, body: null } });
+  for (const [response, status] of [
+    [new Response('{"id":'), 0],
+    [Response.json(null), 200],
+    [new Response("<p>", { status: 500 }), 500],
+  ] as const) {
+    fetch.mockResolvedValueOnce(response);
+    expect(await send()).toEqual({ reply: { number: 1, status, body: null } });
+  }
   fetch.mockResolvedValueOnce(new Response("<p>", { status: 502 }));
   expect(await send()).toEqual({ reply: { number: 1, status: 502, body: null } });
+});
+it("本文を待つ間も30秒で通信を打ち切る", async () => {
+  vi.useFakeTimers();
+  const call = { type: "api", number: 1, path: "/visits", method: "GET" } as const;
+  const fetch = vi.fn<typeof globalThis.fetch>();
+  vi.stubGlobal("fetch", fetch);
+  fetch.mockImplementation((_url, options) => {
+    const body = new ReadableStream({
+      start(stream) {
+        options!.signal!.addEventListener("abort", () => stream.error(new Error()));
+      },
+    });
+    return Promise.resolve(new Response(body));
+  });
+  const result = callApi(call, [call], "test", new AbortController().signal);
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(await result).toEqual({ reply: { number: 1, status: 0, body: null } });
 });
 it("API の呼び出しは 4 件ずつ送る", async () => {
   const sent: { number: number }[] = [];
@@ -183,14 +208,15 @@ it("API の呼び出しは 4 件ずつ送る", async () => {
     postMessage: (data: string) => sent.push(JSON.parse(data) as { number: number }),
   } as unknown as MessagePort;
   connectFrame(port);
-  const results = Promise.all(Array.from({ length: 10 }, () => ownApi.get("/visits")));
-  for (let done = 0; done < 10; done++) {
-    await vi.waitFor(() => expect(sent.length).toBe(Math.min(10, done + 4)));
+  const results = Promise.all(Array.from({ length: 54 }, () => ownApi.get("/visits")));
+  await expect(ownApi.get("/visits")).rejects.toThrow("処理できませんでした");
+  for (let done = 0; done < 54; done++) {
+    await vi.waitFor(() => expect(sent.length).toBe(Math.min(54, done + 4)));
     port.onmessage!(
       new MessageEvent("message", { data: { ...sent[done], status: 200, body: done } }),
     );
   }
-  expect(await results).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  expect(await results).toEqual(Array.from({ length: 54 }, (_, i) => i));
 });
 it("ログインが切れても枠を残し、決まりに反する知らせで枠を閉じる", async () => {
   const fetch = vi.fn<typeof globalThis.fetch>();
@@ -236,7 +262,12 @@ it("ログインが切れても枠を残し、決まりに反する知らせで�
     port.postMessage(JSON.stringify({ type: "api", number, ...route }));
   fetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
   ask(1);
-  await shows("ログインし直してください再読み込みする");
+  await shows("ログインし直してください別のタブでログインする");
+  expect(host.querySelector("a")).toMatchObject({
+    href: location.href,
+    target: "_blank",
+    rel: "noopener",
+  });
   expect(host.querySelector("iframe")).toBe(frame);
   fetch.mockResolvedValueOnce(Response.json([]));
   ask(2);

@@ -1,3 +1,4 @@
+import { requestKey } from "./protocol";
 import { z } from "zod";
 import type { Route } from "./contract";
 import type { Destination } from "./web";
@@ -21,12 +22,7 @@ const message = z.union([
     method: z.literal("POST"),
     path,
     input: z.json(),
-    key: z
-      .string()
-      .min(1)
-      .max(200)
-      .regex(/^[!-~]+$/)
-      .optional(),
+    key: requestKey,
   }),
   z.strictObject({
     type: z.literal("open"),
@@ -76,30 +72,37 @@ export async function callApi(
   const headers = new Headers({ "X-Own-Release": hash });
   if (call.method === "POST") {
     headers.set("Content-Type", "application/json");
-    if (call.key) headers.set("Idempotency-Key", call.key);
+    headers.set("Idempotency-Key", call.key);
   }
   const answer = (status: number, body: unknown, notice?: string) => ({
     reply: { number: call.number, status, body },
     notice,
   });
   const refuse = (status: number, notice: string) => answer(status, { detail: notice }, notice);
-  let response;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    response = await fetch("/api/own" + call.path, {
+    const response = await fetch("/api/own" + call.path, {
       method: call.method,
       headers,
-      signal,
+      signal: AbortSignal.any([signal, controller.signal]),
       redirect: "manual",
       cache: "no-store",
       ...(call.method === "POST" && { body: JSON.stringify(call.input) }),
     });
+    // The entrances answer an expired sign-in with 401 or with a redirect to another site.
+    if (response.status === 401 || response.type === "opaqueredirect")
+      return refuse(401, "ログインし直してください");
+    if (response.status === 409 && response.headers.get("X-Own-Release") === "changed")
+      return refuse(409, "新しい版に切り替わりました。再読み込みすると、入力中の内容は消えます");
+    const body: unknown = await response.json().catch(() => undefined);
+    // A success that was not read to its end is no success. The same key tells it on the next try.
+    return body === undefined
+      ? answer(response.ok ? 0 : response.status, null)
+      : answer(response.status, body);
   } catch {
     return answer(0, null);
+  } finally {
+    clearTimeout(timer);
   }
-  // The entrances answer an expired sign-in with 401 or with a redirect to another site.
-  if (response.status === 401 || response.type === "opaqueredirect")
-    return refuse(401, "ログインし直してください");
-  if (response.status === 409 && response.headers.get("X-Own-Release") === "changed")
-    return refuse(409, "新しい版に切り替わりました");
-  return answer(response.status, await response.json().catch(() => null));
 }

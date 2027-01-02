@@ -9,6 +9,7 @@ import {
   type Db,
 } from "@niho-finance/db";
 import type { OperationUser } from "@niho-finance/api";
+import { ownApproval, release } from "./declaration";
 import { valid, type Items, type Target, type Stored } from "./items";
 const forbidden = () => new ApiError("insufficient_scope", "この操作を行う権限がありません");
 const invalid = () => new ApiError("invalid_request", "追加の項目を確かめてください");
@@ -98,5 +99,31 @@ export async function ownValues(
         fields.filter((f) => Object.hasOwn(values, f.key)).map((f) => [f.key, values[f.key]]),
       ),
     };
+  });
+}
+
+export async function saveOwnValues(
+  db: Db,
+  hash: string,
+  user: OperationUser,
+  on: Target,
+  id: string,
+  patch: unknown,
+) {
+  return runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(hashtext('own.migration'))::text`;
+    const own = release();
+    if (!own || own.hash !== hash || !(await ownApproval(tx, hash)))
+      return { error: "新しい版に切り替わりました。画面を開き直してください" };
+    const { values } = await ownValues(
+      tx,
+      own.manifest.items,
+      user,
+      AbortSignal.timeout(15000),
+      on,
+      id,
+      patch,
+    );
+    return { values: values as Stored };
   });
 }

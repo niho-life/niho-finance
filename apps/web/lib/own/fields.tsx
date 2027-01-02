@@ -5,12 +5,14 @@ import { Input, Select, FormField } from "@/components/ui/form";
 import { display, valid, type Item, type Stored, type Target } from "./items";
 import { saveItems } from "./save";
 export function Fields({
+  hash,
   on,
   id,
   fields,
   initial,
   editable,
 }: {
+  hash: string;
   on: Target;
   id: string;
   fields: readonly Item[];
@@ -42,7 +44,7 @@ export function Fields({
               patch[field.key] = value;
           }
           start(async () => {
-            const result = await saveItems(on, id, patch);
+            const result = await saveItems(hash, on, id, patch);
             if ("values" in result && result.values) setValues(result.values);
             setMessage(result.error ?? "保存しました");
           });

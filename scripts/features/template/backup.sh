@@ -56,12 +56,16 @@ pending() {
   if [[ -z "$table" ]]; then return 0; fi
   applied=$(sql "SELECT migration_name FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name") || return 2
   if [[ "$files" != "$applied" ]]; then return 0; fi
-  local manifest=/own-dist/current/manifest.json
-  if [[ ! -f "$manifest" || -L "$manifest" || -L /own-dist/current ]]; then return 1; fi
-  if [[ $(stat -c %s "$manifest") -gt 1048576 ]]; then return 1; fi
-  files=$(sha256sum "$manifest" | cut -d' ' -f1)
-  applied=$(sql "SELECT hash FROM public.own_release WHERE active AND hash='$files'") || return 2
-  [[ "$files" != "$applied" ]]
+  local manifest
+  applied=$(sql "SELECT hash FROM public.own_release WHERE active") || return 2
+  for manifest in /own-dist/current/manifest.json /own/current/manifest.json; do
+    if [[ ! -f "$manifest" || -L "$manifest" ]]; then continue; fi
+    if [[ "$manifest" == /own-dist/* && -L /own-dist/current ]]; then continue; fi
+    if [[ $(stat -c %s "$manifest") -gt 1048576 ]]; then continue; fi
+    files=$(sha256sum "$manifest" | cut -d' ' -f1)
+    if [[ "$files" != "$applied" ]]; then return 0; fi
+  done
+  return 1
 }
 
 migrate() {

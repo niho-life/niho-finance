@@ -13,7 +13,7 @@ const register = defineOwnApi({
     await call("partners.get", { id: input.partnerId });
     const [visit] = await sql<{ id: string }>`
       INSERT INTO visits (partner_id, visited_on, memo, request_key)
-      VALUES (${input.partnerId}, ${input.on}, ${input.memo}, ${key ?? null})
+      VALUES (${input.partnerId}, ${input.on}, ${input.memo}, ${key})
       ON CONFLICT (request_key) DO UPDATE SET request_key=excluded.request_key
       RETURNING id
     `;
@@ -64,12 +64,11 @@ export default defineOwn({
         partner_id: { type: "text" },
         visited_on: { type: "date" },
         memo: { type: "text" },
-        change_id: { type: "text", null: true },
-        request_key: { type: "text", null: true },
+        request_key: { type: "text" },
         amount: { type: "bigint", null: true },
       },
       key: ["id"],
-      unique: [["change_id"], ["request_key"]],
+      unique: [["request_key"]],
       index: [["partner_id", "visited_on", "id"]],
     },
   },
@@ -87,9 +86,9 @@ export default defineOwn({
       allow: ["invoices.get", "own:write"],
       run: async ({ call, sql, today }, change) => {
         const invoice = await call("invoices.get", { id: change.entityId });
-        await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, change_id)
+        await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, request_key)
  VALUES (${invoice.partnerId},${today()},'完済後の訪問予定',${invoice.total},${change.id})
- ON CONFLICT (change_id) DO NOTHING`;
+ ON CONFLICT (request_key) DO NOTHING`;
       },
     },
   },

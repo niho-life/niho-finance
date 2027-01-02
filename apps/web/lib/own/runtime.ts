@@ -6,7 +6,7 @@ import {
 } from "@niho-finance/api";
 import { todayInJapan, type Db, type OwnSend } from "@niho-finance/db";
 import { ownApproval, type Release } from "./declaration";
-import { executeOwn } from "./exchange";
+import { executeOwn, OwnPaused } from "./exchange";
 import { ownValues } from "./values";
 import type { Run } from "./protocol";
 import type { Manifest } from "./contract";
@@ -27,6 +27,7 @@ export function runOwn(
   const user = context.kind === "api" ? context.user : changeUser(context.payroll);
   return executeOwn({
     path: own.path,
+    approval: () => ownApproval(db, own.hash),
     allow,
     deadline,
     request: {
@@ -72,9 +73,8 @@ export function runOwn(
 
 export function sendOwn(db: Db, own: Release): OwnSend {
   return async (change) => {
-    if (!(await ownApproval(db, own.hash))) return "paused";
     const handler = own.manifest.changes[change.name as keyof Manifest["changes"]];
-    if (!handler) return "excluded";
+    if (!handler) return (await ownApproval(db, own.hash)) ? "excluded" : "paused";
     try {
       await runOwn(
         db,
@@ -87,7 +87,7 @@ export function sendOwn(db: Db, own: Release): OwnSend {
       );
       return "done";
     } catch (error) {
-      if (error instanceof Error && error.message === "release") return "paused";
+      if (error instanceof OwnPaused) return "paused";
       return error instanceof Error && error.message === "timeout" ? "timeout" : "failed";
     }
   };

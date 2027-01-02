@@ -1,5 +1,5 @@
 import { tryToParsePath } from "next/dist/lib/try-to-parse-path";
-import { checkEmbedOrigins, embedOrigins, frameHeaders } from "../lib/embed";
+import { checkEmbedOrigins, embedOrigins, frameHeaders, isOwnView } from "../lib/embed";
 import { resolveNavigation } from "../lib/navigation-routes";
 import { readdirSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +35,13 @@ describe("security headers", () => {
       "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
       "Strict-Transport-Security": "max-age=31536000",
     });
+  });
+  it("専用の画面の道と枠の nonce を正規化して判定する", () => {
+    for (const path of ["/own/pdf", "/own/files", "/own/pdf/", "/own/%70df"])
+      expect(frameHeaders(path, [], page)).toEqual(frameHeaders("/", [], page));
+    const path = "/own-view/" + "a".repeat(64) + "/";
+    expect(isOwnView(path)).toBe(true);
+    expect(frameHeaders(path, [], page)["Content-Security-Policy"]).toContain("nonce-test");
   });
   it("専用の枠は単独で開いても同じ制限を使う", () => {
     expect(frameHeaders("/own-view/id", [], page)).toEqual({

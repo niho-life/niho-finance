@@ -12,8 +12,7 @@ export async function readOwnSnapshot(db: Db) {
 function quote(name: string) {
   return '"' + name.replaceAll('"', '""') + '"';
 }
-export async function restoreOwnSnapshot(tx: Tx, snapshot: OwnSnapshot) {
-  const current = await readOwnSnapshot(tx);
+export function checkOwnSnapshot(current: OwnSnapshot, snapshot: OwnSnapshot) {
   if (
     current.shape !== snapshot.shape ||
     JSON.stringify(current.releases) !== JSON.stringify(snapshot.releases) ||
@@ -22,6 +21,9 @@ export async function restoreOwnSnapshot(tx: Tx, snapshot: OwnSnapshot) {
     Object.values(current.tables).some((rows) => rows.length)
   )
     throw new Error("会社専用の表と移行を確認してください");
+}
+export async function restoreOwnSnapshot(tx: Tx, snapshot: OwnSnapshot) {
+  checkOwnSnapshot(await readOwnSnapshot(tx), snapshot);
   await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
   for (const [name, rows] of Object.entries(snapshot.tables)) {
     const table = "own." + quote(name);

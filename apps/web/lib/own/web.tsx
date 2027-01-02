@@ -49,6 +49,7 @@ export function connectFrame(port: MessagePort) {
 }
 async function send(message: { path: string; method: string; input?: unknown; key?: string }) {
   if (!channel) throw new Error();
+  if (waiting.length >= 50) throw new Error();
   if (running === 4) await new Promise<void>((next) => waiting.push(next));
   else running++;
   try {
@@ -88,7 +89,7 @@ export const ownApi = {
     const search = new URLSearchParams(query).toString();
     return request<T>(path + (search ? "?" + search : ""), "GET");
   },
-  post<T>(path: string, input: unknown, options?: { key: string }) {
-    return request<T>(path, "POST", input, options?.key);
+  post<T>(path: string, input: unknown, options: { key: string }) {
+    return request<T>(path, "POST", input, options.key);
   },
 };

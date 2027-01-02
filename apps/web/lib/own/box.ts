@@ -82,7 +82,7 @@ export function connect(socket: Socket) {
     return;
   }
   socket.on("error", () => socket.destroy());
-  if (waiting.length < 8) waiting.push(socket);
+  if (waiting.length < 2) waiting.push(socket);
   else socket.destroy();
 }
 function free() {

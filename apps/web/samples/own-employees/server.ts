@@ -14,11 +14,12 @@ const register = defineOwnApi({
     name: z.string().trim().min(1).max(500),
     expiresOn: z.iso.date(),
   }),
-  run: async ({ call, sql }, input) => {
+  run: async ({ call, sql }, input, key) => {
     await call("employees.get", { id: input.employeeId });
     const [training] = await sql<{ id: string }>`
-      INSERT INTO trainings (employee_id, trained_on, name, expires_on)
-      VALUES (${input.employeeId}, ${input.on}, ${input.name}, ${input.expiresOn})
+      INSERT INTO trainings (employee_id, trained_on, name, expires_on, request_key)
+      VALUES (${input.employeeId}, ${input.on}, ${input.name}, ${input.expiresOn}, ${key})
+      ON CONFLICT (request_key) DO UPDATE SET request_key=excluded.request_key
       RETURNING id
     `;
     return { id: training!.id };
@@ -65,8 +66,10 @@ export default defineOwn({
         trained_on: { type: "date" },
         name: { type: "text" },
         expires_on: { type: "date" },
+        request_key: { type: "text" },
       },
       key: ["id"],
+      unique: [["request_key"]],
       index: [["employee_id", "trained_on", "id"]],
     },
     closings: {

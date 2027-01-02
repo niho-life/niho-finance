@@ -5,6 +5,12 @@ import own from "./server";
 test("従業員を確認して研修を登録し、一覧に出す", async () => {
   const calls: string[] = [];
   const sql = (parts: TemplateStringsArray, ...values: unknown[]) => {
+    if (parts[0]!.trim().startsWith("INSERT")) {
+      expect(parts.join("?")).toMatch(
+        /ON CONFLICT \(request_key\) DO UPDATE SET request_key=excluded.request_key\s+RETURNING id/,
+      );
+      expect(values.at(-1)).toBe("retry");
+    }
     calls.push(parts.join("?").trim().split(" ")[0]!);
     if (values[0] !== "employee-1") throw new Error("Wrong employee");
     return Promise.resolve([{ id: "training-1" }]);
@@ -25,8 +31,9 @@ test("従業員を確認して研修を登録し、一覧に出す", async () =>
     expiresOn: "2028-01-01",
   };
   expect(register!.input.safeParse({ ...input, on: "2027-02-30" }).success).toBe(false);
-  const result = await register!.run(finance, register!.input.parse(input));
-  const trainings = await list!.run(finance, list!.input.parse({ employeeId: input.employeeId }));
+  if (register?.method !== "POST" || list?.method !== "GET") throw new Error();
+  const result = await register.run(finance, register.input.parse(input), "retry");
+  const trainings = await list.run(finance, list.input.parse({ employeeId: input.employeeId }));
   expect(result).toEqual({ id: "training-1" });
   expect(trainings).toEqual({ items: [{ id: "training-1" }] });
   expect(calls).toEqual(["employees.get", "INSERT", "SELECT"]);

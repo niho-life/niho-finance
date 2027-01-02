@@ -1,6 +1,6 @@
 import { createConnection, type Socket } from "node:net";
-import { ApiError, toApiError } from "@niho-finance/api";
-import { ownSql } from "@niho-finance/db/own";
+import { ApiError, toApiError, OPERATION_GROUPS } from "@niho-finance/api";
+import { ownSql, CommitUnknown } from "@niho-finance/db/own";
 import {
   ask,
   encode,
@@ -17,6 +17,7 @@ import { logEvent } from "../log";
 
 type Task = {
   path: string;
+  approval: () => Promise<boolean | null>;
   connect?: () => Socket;
   request: Omit<Run, "contract" | "remaining">;
   allow: readonly string[];
@@ -33,27 +34,35 @@ const parallel = 4;
 const queue: Pending[] = [];
 let active = 0;
 const timeout = () => new Error("timeout");
-function schedule(task: Task) {
+export class OwnPaused extends Error {}
+function schedule(task: Task, createDb: typeof ownSql) {
   return new Promise<unknown>((resolve, reject) => {
     if (active >= 2 && queue.length >= 8) {
-      reject(new ApiError("rate_limited", "混み合っています。時間をおいてもう一度試してください"));
+      reject(
+        new OwnPaused("busy", {
+          cause: new ApiError(
+            "rate_limited",
+            "混み合っています。時間をおいてもう一度試してください",
+          ),
+        }),
+      );
       return;
     }
     const pending: Pending = {
       expire() {
         const index = queue.indexOf(pending);
         if (index >= 0) queue.splice(index, 1);
-        reject(timeout());
+        reject(new OwnPaused("timeout"));
       },
       start() {
         clearTimeout(timer);
         if (task.deadline <= Date.now()) {
-          reject(timeout());
+          reject(new OwnPaused("timeout"));
           queue.shift()?.start();
           return;
         }
         active++;
-        void exchange(task)
+        void exchange(task, createDb)
           .then(resolve, reject)
           .finally(() => {
             active--;
@@ -67,12 +76,18 @@ function schedule(task: Task) {
   });
 }
 
-export async function executeOwn(task: Task) {
+export async function executeOwn(task: Task, createDb = ownSql) {
   const started = Date.now();
   try {
-    return await schedule(task);
+    return await schedule(task, createDb);
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    if (
+      task.request.kind === "api" &&
+      error instanceof OwnPaused &&
+      error.cause instanceof ApiError
+    )
+      throw error.cause;
     const kind =
       error instanceof Error &&
       ["timeout", "release", "protocol", "commit_unknown"].includes(error.message)
@@ -88,12 +103,12 @@ export async function executeOwn(task: Task) {
   }
 }
 
-function exchange(task: Task) {
+function exchange(task: Task, createDb: typeof ownSql) {
   const controller = new AbortController();
   const { signal } = controller;
   const write = task.allow.includes("own:write");
-  const db = ownSql(signal, task.deadline, write);
-  const socket = task.connect?.() ?? createConnection(task.path);
+  const db = createDb(signal, task.deadline, write);
+
   const lines = new Lines(resultLimit);
   let number = 0;
   let pending = 0;
@@ -113,7 +128,7 @@ function exchange(task: Task) {
       case "rollback":
       case "commit":
         if (!write && !task.allow.includes("own:read")) throw forbidden();
-        if (message.action === "sql") return db.sql(message.text, message.values);
+        if (message.action === "sql") return db.sql(message.text, message.values, message.number);
         await db[message.action]();
         return null;
       case "call":
@@ -138,43 +153,34 @@ function exchange(task: Task) {
       clearTimeout(timer);
       if (terminal) void db.close()?.catch(() => {});
       controller.abort();
-      socket.destroy();
+      socket?.destroy();
       return true;
     }
     function fail(error: Error) {
       const unknown = db.committing;
       if (!finish()) return;
-      reject(unknown ? new Error("commit_unknown") : error);
+      if (unknown) reject(new Error("commit_unknown"));
+      else if (sent || error instanceof OwnPaused) reject(error);
+      else reject(new OwnPaused(error.message));
     }
     const protocol = () => fail(new Error("protocol"));
-    socket.on("error", () => fail(new Error("connection")));
-    socket.on("close", () => fail(new Error("connection")));
-    socket.on("connect", () => {
-      try {
-        if (remaining() <= 0) return fail(timeout());
-        socket.write(encode({ ...task.request, type: "run", contract: 2, remaining: remaining() }));
-        sent = true;
-      } catch {
-        protocol();
-      }
-    });
-    socket.on("end", () => {
-      try {
-        lines.finish();
-        if (!terminal || remaining() <= 0)
-          return fail(remaining() <= 0 ? timeout() : new Error("connection"));
-        if (!finish()) return;
-        if (terminal.type === "done") resolve(terminal.value);
-        else
-          reject(
-            terminal.kind === "api"
-              ? problemError(terminal.error, ApiError)
-              : new Error(terminal.kind),
-          );
-      } catch {
-        protocol();
-      }
-    });
+    let socket: Socket;
+    async function start() {
+      await db.open(() => fail(new Error("connection")));
+      if (finished || remaining() <= 0) return fail(timeout());
+      const approved = await task.approval();
+      if (finished || remaining() <= 0) return fail(timeout());
+      if (approved === null) return fail(new OwnPaused("release"));
+      if (!approved)
+        return fail(
+          new OwnPaused("approval", {
+            cause: new ApiError("insufficient_scope", "管理者の承認を待っています"),
+          }),
+        );
+      socket = task.connect?.() ?? createConnection(task.path);
+      listen();
+    }
+    void start().catch(() => fail(new OwnPaused("connection")));
     function next() {
       while (waiting.length && running < parallel && socket.writableLength <= MB) {
         running++;
@@ -188,6 +194,7 @@ function exchange(task: Task) {
         const response = await perform(message).then(
           (value) => ({ value: value ?? null }),
           (error) => {
+            if (error instanceof CommitUnknown) throw error;
             const api = toApiError(error);
             if (!api) throw new Error("error");
             return { error: issue(api) };
@@ -204,13 +211,27 @@ function exchange(task: Task) {
           (action === "begin" && "error" in response)
         )
           transaction = false;
-        socket.write(encode({ type: "answer", number: message.number, ...response }));
+        let line: string;
+        try {
+          line = encode({ type: "answer", number: message.number, ...response });
+        } catch (error) {
+          if (
+            "value" in response &&
+            (action === "values.set" ||
+              (action === "call" &&
+                OPERATION_GROUPS.some((group) =>
+                  group.operations.some((op) => op.name === message.name && op.method !== "GET"),
+                )))
+          )
+            throw new CommitUnknown();
+          throw error;
+        }
+        socket.write(line);
         next();
-      } catch {
-        fail(new Error("error"));
+      } catch (error) {
+        fail(new Error(error instanceof CommitUnknown ? "commit_unknown" : "error"));
       }
     }
-    socket.on("drain", next);
     function receive(raw: unknown, size: number) {
       if (!sent || finished || terminal || remaining() <= 0) throw new Error();
       if (raw && typeof raw === "object" && "type" in raw && raw.type === "ask") {
@@ -231,12 +252,47 @@ function exchange(task: Task) {
       terminal = result.parse(raw);
       if (terminal.type === "failed" && size > MB) throw new Error();
     }
-    socket.on("data", (chunk) => {
-      try {
-        lines.push(chunk, receive);
-      } catch {
-        protocol();
-      }
-    });
+    function listen() {
+      socket.on("error", () => fail(new Error("connection")));
+      socket.on("close", () => fail(new Error("connection")));
+      socket.on("connect", () => {
+        try {
+          if (remaining() <= 0) return fail(timeout());
+          socket.write(
+            encode({ ...task.request, type: "run", contract: 2, remaining: remaining() }),
+          );
+          sent = true;
+        } catch {
+          protocol();
+        }
+      });
+      socket.on("end", () => {
+        try {
+          lines.finish();
+          if (!terminal || remaining() <= 0)
+            return fail(remaining() <= 0 ? timeout() : new Error("connection"));
+          if (!finish()) return;
+          if (terminal.type === "done") resolve(terminal.value);
+          else
+            reject(
+              terminal.kind === "api"
+                ? problemError(terminal.error, ApiError)
+                : terminal.kind === "release"
+                  ? new OwnPaused("release")
+                  : new Error(terminal.kind),
+            );
+        } catch {
+          protocol();
+        }
+      });
+      socket.on("drain", next);
+      socket.on("data", (chunk) => {
+        try {
+          lines.push(chunk, receive);
+        } catch {
+          protocol();
+        }
+      });
+    }
   });
 }

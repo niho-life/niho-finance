@@ -1,6 +1,6 @@
 import { getPrismaClient, ownTarget, canHandlePayroll } from "@niho-finance/db";
 import { currentUser } from "../authz";
-import { declaration } from "./declaration";
+import { approvedRelease, type Release } from "./declaration";
 import { allowed, publicUser, frameConfig } from "./access";
 import { ownValues } from "./values";
 import type { Card } from "./server";
@@ -8,12 +8,15 @@ import type { Target, Stored, Item } from "./items";
 import { Fields } from "./fields";
 import { OwnFrame } from "./boundary";
 export function OwnDetail({ on, id }: { on: Target; id: string }) {
-  const fields = declaration.items[on];
-  const card = declaration.cards.find((c) => c.on === on);
+  const own = approvedRelease();
+  if (!own) return null;
+  const fields = own.manifest.items[on];
+  const card = own.manifest.cards.find((c) => c.on === on);
   if (!fields?.length && !card) return null;
-  return <Detail on={on} id={id} fields={fields} card={card} />;
+  return <Detail own={own} on={on} id={id} fields={fields} card={card} />;
 }
 async function Detail({
+  own,
   on,
   id,
   fields,
@@ -21,6 +24,7 @@ async function Detail({
 }: {
   on: Target;
   id: string;
+  own: Release;
   fields?: readonly Item[];
   card?: Card;
 }) {
@@ -32,7 +36,7 @@ async function Detail({
   if (!fields?.length && !allowed(user, card?.access)) return null;
   const db = getPrismaClient();
   const data = fields?.length
-    ? await ownValues(db, declaration.items, user, AbortSignal.timeout(15000), on, id).catch(
+    ? await ownValues(db, own.manifest.items, user, AbortSignal.timeout(15000), on, id).catch(
         () => null,
       )
     : null;
@@ -46,6 +50,7 @@ async function Detail({
     <>
       {data && fields && (
         <Fields
+          hash={own.hash}
           key={id}
           on={on}
           id={id}

@@ -564,6 +564,7 @@ packages/db/prisma/migrations/20270103130000_686_own_release/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts
+packages/db/scripts/own-migrate.d.mts
 packages/db/scripts/own-migrate.mjs
 packages/db/scripts/own-publish.mjs
 packages/db/scripts/own-tables.mjs

@@ -1,6 +1,7 @@
 // Requires features: invoicing
 import type * as OwnDeclaration from "../lib/own/declaration";
 import { describe, it, expect, vi, beforeEach, afterEach, expectTypeOf } from "vitest";
+import { OwnPaused } from "../lib/own/exchange";
 import { GET, POST } from "../app/api/own/[...path]/route";
 import { ApiError, type Finance, type OperationOutput } from "#finance/server";
 
@@ -60,7 +61,7 @@ function post(body: unknown, headers: Record<string, string> = {}) {
   return POST(
     new Request(url + "notes", {
       method: "POST",
-      headers: { "content-type": "application/json", ...headers },
+      headers: { "content-type": "application/json", "Idempotency-Key": "retry", ...headers },
       body: JSON.stringify(body),
     }),
   );
@@ -80,6 +81,30 @@ afterEach(() => {
 });
 
 describe("own", () => {
+  it("キーが無いか不正な書き込みを実行前に断る", async () => {
+    for (const key of [null, "", "a b", "a".repeat(201), "é"]) {
+      const response = await POST(
+        new Request(url + "notes", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(key === null ? {} : { "Idempotency-Key": key }),
+          },
+          body: '{"note":"a"}',
+        }),
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(run).not.toHaveBeenCalled();
+    await GET(new Request(url + "notes", { headers: { "Idempotency-Key": "unused" } }));
+    expect(run.mock.calls[0]?.[5]).toMatchObject({ key: null });
+  });
+  it("実行を待つ間に版が変わったら開き直しを知らせる", async () => {
+    run.mockRejectedValueOnce(new OwnPaused("release"));
+    const response = await post({ note: "a" });
+    expect(response.status).toBe(409);
+    expect(response.headers.get("X-Own-Release")).toBe("changed");
+  });
   it("承認を待つ間は実行しない", async () => {
     vi.mocked(getPrismaClient).mockReturnValue({
       ownRelease: { findFirst: vi.fn().mockResolvedValue({ approvedAt: null }) },

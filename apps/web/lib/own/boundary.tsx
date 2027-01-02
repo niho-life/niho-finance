@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { callApi, destination, height, parseMessage } from "./frame";
 import type { frameConfig } from "./access";
 import type { PageProps, CardProps } from "./web";
@@ -36,7 +36,7 @@ export function OwnFrame({ title, ...view }: View & { title: string }) {
 function Frame({ initial, title }: { initial: string; title: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [failed, setFailed] = useState(false);
-  const [notice, setNotice] = useState<string>();
+  const [notice, setNotice] = useState<{ text: string; status: number }>();
   const [size, setSize] = useState(80);
   useEffect(() => {
     const { config, ...view } = JSON.parse(initial) as View;
@@ -101,7 +101,8 @@ function Frame({ initial, title }: { initial: string; title: string }) {
       );
       pending--;
       if (controller.signal.aborted) return;
-      setNotice(notice);
+      if (notice) setNotice({ text: notice, status: reply.status });
+      else if (reply.status >= 200 && reply.status < 300) setNotice(undefined);
       port.postMessage(reply);
     }
     async function reloadChanged() {
@@ -128,8 +129,14 @@ function Frame({ initial, title }: { initial: string; title: string }) {
     <>
       {notice && (
         <div role="alert" className="mb-3 flex flex-wrap items-center gap-3">
-          <p>{notice}</p>
-          {reload}
+          <p>{notice.text}</p>
+          {notice.status === 401 ? (
+            <a href={location.href} target="_blank" rel="noopener" className={buttonClass()}>
+              別のタブでログインする
+            </a>
+          ) : (
+            reload
+          )}
         </div>
       )}
       <iframe

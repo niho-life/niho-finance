@@ -28,6 +28,10 @@ DATABASE_URL="postgresql://niho:niho_dev_password@localhost:5433/niho_finance_re
 DATABASE_URL="postgresql://niho:niho_dev_password@localhost:5433/niho_finance_restore?schema=public" npm -C apps/web run dev -- -p 3316
 ```
 
+会社専用の部分がある控えは、手順 3 で移行の権限を持つ `DATABASE_URL` と、同じ復元先の `OWN_DATABASE_URL` を設定します。接続の条件は `own:migrate` と同じです。控えの版の記録を適用順に読み、表と権限を戻してから帳簿を戻します。過去の配布物は不要です。
+
+表と版の記録まで戻した後に止まった場合は、同じ控えで手順 3 をやり直せます。手元の宣言が控えの版と違う場合や無い場合は、復元後に案内が出ます。次の `own:migrate` で使う版を確認してください。
+
 - `db:restore` は空の DB（会社・仕訳・監査ログが 0 件）にしか入れない。
 - 仕訳は台帳のガードを通して入れる（仕訳と行を同じトランザクションで、取消は登録後に取消の列だけを更新）。復元後も登録済みの仕訳は書き換えられない。
 - 引き継ぎを使う場合は、復元後の利用再開前に画面と自社システムの両方で共有秘密 `NIHO_FINANCE_HANDOFF_SECRET` を取り替える。

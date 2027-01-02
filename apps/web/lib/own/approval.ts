@@ -4,6 +4,7 @@ import {
   canHandlePayroll,
   lockSettings,
   runInTransaction,
+  syncOwnChanges,
   type Db,
 } from "@niho-finance/db";
 import { validateManifest, type Manifest } from "./contract";
@@ -102,7 +103,10 @@ export async function pendingReview(db: Db, hash: string) {
     select: { hash: true },
   }));
   const { manifest } = validateManifest(current.manifest, pastPayroll);
-  return review(manifest, (previous?.approvedRows as Row[] | null) ?? null, pastPayroll);
+  return {
+    ...review(manifest, (previous?.approvedRows as Row[] | null) ?? null, pastPayroll),
+    changes: manifest.changes,
+  };
 }
 
 export async function approveOwn(db: Db, hash: string, digest: string, actor: string) {
@@ -120,6 +124,7 @@ export async function approveOwn(db: Db, hash: string, digest: string, actor: st
       where: { hash },
       data: { approvedAt, approvedBy: actor, approvedRows: pending.rows },
     });
+    await syncOwnChanges(tx, pending.changes, hash);
     await appendAuditLog(tx, {
       actor,
       action: "own.approve",

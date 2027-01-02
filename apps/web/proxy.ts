@@ -9,7 +9,7 @@ import {
 import { NextResponse, type NextRequest } from "next/server";
 import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
-import { embedOrigins, frameHeaders } from "@/lib/embed";
+import { embedOrigins, frameHeaders, isOwnView } from "@/lib/embed";
 import { appEnv } from "@/lib/env";
 import { canSignOut, signInMethods } from "@/lib/sign-in/config";
 import { logEvent } from "@/lib/log";
@@ -64,7 +64,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const response = await authenticate(request, methods, (target?: URL) => {
     const shown = target?.pathname ?? path;
     if (target) policy = frameHeaders(shown, origins, screen);
-    if (shown.startsWith("/own-view/")) headers.set("x-own-nonce", screen.nonce);
+    if (isOwnView(shown)) headers.set("x-own-nonce", screen.nonce);
     headers.set("Content-Security-Policy", policy["Content-Security-Policy"]!);
     return { headers };
   });
