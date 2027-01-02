@@ -27,6 +27,7 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   attendance_correction_requested: "承認待ちの勤怠修正",
   attendance_correction_approved: "承認された勤怠修正",
   attendance_correction_returned: "差し戻された勤怠修正",
+  contract_deadline: "期限の近い契約",
   workflow_requested: "承認待ちの稟議・届出",
   workflow_approved: "承認された稟議・届出",
   workflow_returned: "差し戻された稟議・届出",
@@ -61,6 +62,8 @@ function notificationTarget(
   if (kind === "onboarding_requested" || kind === "onboarding_returned") return payroll.onboarding;
   if (kind === "customer_tasks_due") return notifications.customers.tasks;
   if (kind === "user_invited") return common.home;
+  if (kind === "contract_deadline")
+    return single ? notifications.contracts.detail : notifications.contracts.list;
   if (kind.startsWith("workflow_"))
     return single ? notifications.workflow.detail : notifications.workflow.list;
   if (paymentRequest) return single ? expenses.payment : expenses.expenses;
@@ -126,10 +129,18 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
     });
     let outcome: keyof typeof counts = "skipped";
     const payroll = features.find((feature) => feature.payrollNotices)?.payrollNotices;
-    const notices = delivery.kind.startsWith("workflow_")
+    const restricted =
+      delivery.kind.startsWith("workflow_") || delivery.kind === "contract_deadline";
+    const notices = restricted
       ? await features
-          .find((f) => f.workflowNotices)
-          ?.workflowNotices?.(prisma, delivery.recipientId, delivery.kind, delivery.resourceIds)
+          .find((f) => f.noticeKind?.(delivery.kind))
+          ?.visibleNotices?.(
+            prisma,
+            delivery.recipientId,
+            delivery.kind,
+            delivery.resourceIds,
+            delivery.id,
+          )
       : undefined;
     const resources =
       delivery.kind === "payroll_published"
@@ -141,7 +152,7 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
           )
         : delivery.kind === "labor_notice_issued"
           ? await payroll?.activeLaborNoticeIds(prisma, delivery.recipientId, delivery.resourceIds)
-          : delivery.kind.startsWith("workflow_")
+          : restricted
             ? notices?.map((n) => n.id)
             : delivery.resourceIds;
     if (recipient && resources && resources.length > 0) {
