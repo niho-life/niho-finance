@@ -43,6 +43,18 @@ void test("web entries include shared routes once and only selected pages", () =
   }
   assert.ok(!files.some((file) => file.includes("/expenses/")));
   assert.throws(() => selectedFeatures(["../attendance"]));
+  assert.deepEqual(selectedFeatures(["customers"]), ["customers", "deal-profit", "hours"]);
+  assert.deepEqual(selectedFeatures(["attendance", "customers"]), [
+    "attendance",
+    "customers",
+    "deal-profit",
+    "hours",
+  ]);
+  assert.ok(
+    entries(selectedFeatures(["customers"])).some((file) =>
+      file.endsWith("customers/profit/export/route.ts"),
+    ),
+  );
   const customers = entries(["customers"]);
   assert.ok(customers.some((file) => file.endsWith("customers/deals/page.tsx")));
   assert.ok(
@@ -131,6 +143,8 @@ void test("attendance operations and shared employees", () => {
       "employees",
       "expenses",
       "payroll",
+      "deals",
+      "hours",
       "changes",
     ],
   );

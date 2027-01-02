@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import type { DealProfitDetail } from "@niho-finance/db";
+import type { DealProfitDetail, searchDealTargets } from "@niho-finance/db";
 import { formatDate, formatAmountDisplay as yen } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
@@ -8,7 +8,7 @@ import { CustomerSheet } from "../fields";
 import { Meta } from "./numbers";
 import { attachAction, searchDealTargetsAction } from "./actions";
 
-type Row = DealProfitDetail["rows"][number];
+type Row = Awaited<ReturnType<typeof searchDealTargets>>["rows"][number];
 export function Attach({
   result,
   cost,

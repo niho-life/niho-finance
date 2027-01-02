@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { features } from "@/features";
 import { loadCompanyFeatures } from "@/lib/data";
 import { getDealProfit } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
@@ -16,7 +17,8 @@ export default async function DealProfitPage({
   const { id } = await params;
   const result = await getDealProfit(prisma, id);
   if (!result) notFound();
-  const { invoicing, payables } = await loadCompanyFeatures();
+  const { invoicing, payables, books } = await loadCompanyFeatures();
+  if (!invoicing) result.quotes = [];
   const { quote } = await searchParams;
   const quoteId = result.quotes.find(
     (q) => q.id === quote && !result.orders.some((o) => o.quoteId === quote),
@@ -24,6 +26,7 @@ export default async function DealProfitPage({
   const documents =
     invoicing || payables
       ? {
+          PartnerPicker: features.find((f) => f.PartnerPicker)?.PartnerPicker,
           invoicing,
           payables,
           partnerId: result.partnerId,
@@ -37,6 +40,12 @@ export default async function DealProfitPage({
         }
       : undefined;
   return (
-    <ProfitDetail result={result} today={context.today} quoteId={quoteId} documents={documents} />
+    <ProfitDetail
+      canAttach={invoicing || books || payables}
+      result={result}
+      today={context.today}
+      quoteId={quoteId}
+      documents={documents}
+    />
   );
 }

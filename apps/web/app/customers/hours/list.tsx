@@ -256,8 +256,9 @@ export function HoursList({
             formatHours(p.project),
             formatHours(p.internal),
             formatHours(p.total),
-            p.worked === null ? "—" : formatHours(p.worked),
-            p.missing?.length ?? "—",
+            ...(data.attendance
+              ? [p.worked === null ? "—" : formatHours(p.worked), p.missing?.length ?? "—"]
+              : []),
           ],
         })),
         ...data.unregistered.map((p) => ({
@@ -316,7 +317,13 @@ export function HoursList({
         labels={
           deals
             ? ["案件", "顧客", "時間", "予定の工数", "人件費（円）", "工数の対象"]
-            : ["利用者", "案件の合計", "社内業務の合計", "合計", "勤務時間", "未入力の日"]
+            : [
+                "利用者",
+                "案件の合計",
+                "社内業務の合計",
+                "合計",
+                ...(data.attendance ? ["勤務時間", "未入力の日"] : []),
+              ]
         }
         rows={rows}
       />

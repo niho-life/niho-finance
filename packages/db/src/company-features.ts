@@ -180,7 +180,11 @@ export function startingFeatures(): Partial<Record<Feature["column"], boolean>> 
   if (available.length === COMPANY_FEATURES.length) return {};
   return Object.fromEntries(
     available
-      .filter((feature) => !("foundation" in feature) && !requiredFeature(feature))
+      .filter(
+        (feature) =>
+          !("foundation" in feature) &&
+          (!requiredFeature(feature) || feature.key === "hours" || feature.key === "dealProfit"),
+      )
       .map(({ column }) => [column, true]),
   );
 }

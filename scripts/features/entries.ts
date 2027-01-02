@@ -75,12 +75,13 @@ foundation.push(
   resolve(app, "../instrumentation.ts"),
 );
 
-export const names = ["attendance", "expenses", "invoicing", "payroll"];
+export const names = ["attendance", "expenses", "invoicing", "payroll", "customers"];
 export function selectedFeatures(requested: string[]) {
   if (!requested.length || requested.some((name) => !names.includes(name)))
     throw new Error("Choose: " + names.join(", "));
   const selected = [...new Set(requested)].sort();
-  return selected.some((name) => name !== "attendance")
+  if (selected.includes("customers")) selected.push("deal-profit", "hours");
+  return selected.some((name) => ["expenses", "invoicing", "payroll"].includes(name))
     ? [...selected, "journal-export"]
     : selected;
 }

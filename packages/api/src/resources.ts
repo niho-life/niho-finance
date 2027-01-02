@@ -87,3 +87,19 @@ export const partnersResource = {
   read: "partners:read",
   write: "partners:write",
 } satisfies ScopeResource & { order: number };
+export const dealsResource = {
+  order: 11,
+  resource: "deals",
+  label: "案件の収支",
+  contents: "原価に人件費は含みません",
+  read: "deals:read",
+  write: "deals:write",
+} satisfies ScopeResource & { order: number };
+export const hoursResource = {
+  order: 12,
+  resource: "hours",
+  label: "工数",
+  contents: null,
+  read: "hours:read",
+  write: "hours:write",
+} satisfies ScopeResource & { order: number };

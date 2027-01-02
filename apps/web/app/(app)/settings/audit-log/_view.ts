@@ -1,3 +1,4 @@
+import { DEAL_EXPORT_LABELS } from "@niho-finance/db";
 import {
   AUDIT_LOG_VIEWS,
   integrationActorNames,
@@ -146,7 +147,9 @@ export async function presentAuditRows(
       at,
       actor,
       action,
-      target,
+      row.action === "export.download" && typeof data.kind === "string"
+        ? (DEAL_EXPORT_LABELS[data.kind] ?? target)
+        : target,
       row.reason ?? (row.before === null && row.after === null ? "—" : "変更内容を開く"),
     ];
   });

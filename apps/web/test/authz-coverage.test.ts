@@ -78,6 +78,9 @@ const VIEWER_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 
 /** The argument of `authorizeRoute` per route (23 §3.2); `/api/health` and `/api/jobs/*` are not users'. */
 const ROUTE_GUARDS: Readonly<Record<string, string>> = {
+  "customers/profit/export/route.ts": '"dealProfit", { registerFirstOwner: false }',
+  "customers/deals/[id]/export/route.ts": '"dealProfit", { registerFirstOwner: false }',
+  "customers/hours/export/route.ts": '"hours", { registerFirstOwner: false }',
   "(app)/payables/transfers/[id]/file/route.ts": '"accountant"',
   "me/expenses/settlements/[paymentId]/csv/route.ts": '"employee"',
   "me/expenses/settlements/[paymentId]/pdf/route.ts": '"employee"',
@@ -297,7 +300,7 @@ describe("Server Actions authorize first (23 §3.1)", () => {
             owners === "all" || owners?.includes(label)
               ? '"owner"'
               : name === "customers/hours/actions.ts"
-                ? label === "rateAction" || label === "previewAction"
+                ? label === "rateAction" || label === "previewAction" || label === "estimateAction"
                   ? '"hourRate"'
                   : '"hours"'
                 : name === "customers/profit/actions.ts"

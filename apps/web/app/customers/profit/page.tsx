@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { listDealProfit } from "@niho-finance/db";
-import { isCalendarDate } from "@niho-finance/ledger";
+import { profitFilter } from "./filter";
+import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../data";
 import { type Query } from "../view";
@@ -11,15 +12,17 @@ export default async function ProfitPage({ searchParams }: Query) {
   await requirePageRole("dealProfit");
   const { prisma, context } = await customerData();
   if (!context.profit) redirect("/customers/deals");
+  const { invoicing, books, payables } = await loadCompanyFeatures();
   const query = await searchParams;
-  const month = (value?: string) => (value && isCalendarDate(value + "-01") ? value : "");
-  const filter = {
-    status: query.status === "all" || query.status === "completed" ? query.status : "open",
-    assigneeId: query.assigneeId ?? "",
-    q: query.q ?? "",
-    from: month(query.from),
-    to: month(query.to),
-  };
+  const filter = profitFilter(query);
   const result = await listDealProfit(prisma, filter);
-  return <ProfitList context={context} result={result} filter={filter} page={query.page} />;
+  return (
+    <ProfitList
+      canAttach={invoicing || books || payables}
+      context={context}
+      result={result}
+      filter={filter}
+      page={query.page}
+    />
+  );
 }

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   answerIntegrationRequest,
   canHandlePayroll,
+  canHandleDealProfit,
   roleAtLeast,
   OWN_INTEGRATION_ID,
   type UserRole,
@@ -63,6 +64,7 @@ export interface OperationUser {
   email: string;
   role: UserRole;
   payrollAccess?: boolean;
+  customerAccess?: boolean;
   payrollOnly?: boolean;
   change?: boolean;
 }
@@ -225,7 +227,9 @@ async function authorize(
     const permitted =
       operation.access === "payroll"
         ? canHandlePayroll(user)
-        : roleAtLeast(user.role, operation.access);
+        : operation.access === "dealProfit"
+          ? canHandleDealProfit(user)
+          : roleAtLeast(user.role, operation.access);
     if (!permitted || user.payrollOnly || user.role === "employee")
       throw new ApiError("insufficient_scope", "この操作を行う権限がありません");
     return;

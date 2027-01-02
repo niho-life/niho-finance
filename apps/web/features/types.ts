@@ -34,6 +34,14 @@ export type PartnerBookProps = {
 };
 
 export interface Feature {
+  PartnerPicker?: ComponentType<{
+    id: string;
+    partners: readonly { id: string; name: string; isActive: boolean }[];
+    selectedId: string;
+    freeName: string;
+    onSelect: (id: string) => void;
+    onCreated: (partner: { id: string; name: string; isActive: boolean }) => void;
+  }>;
   partnerBookDetails?: (
     props: PartnerBookProps,
   ) => Promise<{ before: ReactNode; after: ReactNode }>;

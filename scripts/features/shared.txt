@@ -28,6 +28,8 @@ apps/web/components/app-shell/nav-paths.ts
 apps/web/components/app-shell/section-tab-links.tsx
 apps/web/components/deal-options.tsx
 apps/web/components/entry-deal.tsx
+apps/web/components/partners/actions.ts
+apps/web/components/partners/partner-picker.tsx
 apps/web/components/settings/action-button.tsx
 apps/web/components/settings/company-form.tsx
 apps/web/components/settings/inline.tsx
@@ -40,6 +42,7 @@ apps/web/components/ui/form.tsx
 apps/web/components/ui/info-button.tsx
 apps/web/components/ui/modal-dialog.ts
 apps/web/components/ui/money-input.tsx
+apps/web/components/ui/more-menu.tsx
 apps/web/components/ui/page-header.tsx
 apps/web/components/ui/pagination.tsx
 apps/web/components/ui/sheet.tsx
@@ -153,6 +156,7 @@ packages/db/src/external-references.ts
 packages/db/src/features/external-api.ts
 packages/db/src/features/index.ts
 packages/db/src/ids.ts
+packages/db/src/integrations.ts
 packages/db/src/invoice-pdfs.ts
 packages/db/src/notifications.ts
 packages/db/src/own-backup.ts

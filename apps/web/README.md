@@ -30,6 +30,9 @@ NIHO finance の画面（Next.js App Router・Tailwind 4）。画面の仕様は
 | `/imports/<batchId>` | 取込の結果（新規 / 重複 / 失敗・失敗行・警告） |
 | `/imports/wallets/<walletId>` | 取込の設定（CSV の取込形式と汎用の列対応、Stripe の接続） |
 | `/settings/export` | 書き出しとバックアップ（freee・弥生・beancount・証憑一式・バックアップ・最近の書き出し） |
+| `/customers/profit/export` | 粗利の一覧の絞り込みに合わせた CSV |
+| `/customers/deals/[id]/export` | 案件ごとの収支の CSV |
+| `/customers/hours/export?month=YYYY-MM` | 全員の工数の月別 CSV |
 | `/settings/export/download` | 上の書き出し（GET の route handler。`kind=freee / yayoi / beancount / documents / backup`） |
 | `/reports` | 報告。`/reports/trial-balance` へ redirect |
 | `/reports/trial-balance` ・ `monthly` ・ `segments` ・ `cash` ・ `journal` ・ `ledger` | 試算表・月次推移・セグメント損益・現預金・仕訳帳・総勘定元帳。条件は検索パラメータ（`fy` `period` `from` `to` `segment`、仕訳帳は `status` `page`、総勘定元帳は `account` `sub`） |

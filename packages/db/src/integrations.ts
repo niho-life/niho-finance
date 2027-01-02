@@ -42,6 +42,12 @@ const integrationActiveSchema = z.object({
 
 const ACTOR_PREFIX = "integration:";
 
+export function isIntegrationActor(actor: string) {
+  return (
+    actor.startsWith(ACTOR_PREFIX) && actor.length > ACTOR_PREFIX.length && !actor.includes("@")
+  );
+}
+
 export function integrationActor(id: string): string {
   return `${ACTOR_PREFIX}${id}`;
 }
@@ -53,7 +59,7 @@ export async function integrationActorNames(
 ): Promise<Record<string, string>> {
   const ids = new Set(
     actors
-      .filter((actor) => actor.startsWith(ACTOR_PREFIX))
+      .filter((actor) => isIntegrationActor(actor))
       .map((actor) => actor.slice(ACTOR_PREFIX.length)),
   );
   if (ids.size === 0) return {};

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { loadDocumentDeal, searchDealTargets } from "@niho-finance/db";
 import { addMonthsClamped, isCalendarDate } from "@niho-finance/ledger";
+import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../../data";
 import { customerUrl, type Query } from "../../view";
@@ -11,6 +12,8 @@ export default async function UnassignedPage({ searchParams }: Query) {
   await requirePageRole("dealProfit");
   const { prisma, context } = await customerData();
   if (!context.profit) redirect("/customers/deals");
+  const { invoicing, books, payables } = await loadCompanyFeatures();
+  if (!invoicing && !books && !payables) redirect("/customers/profit");
   const query = await searchParams;
   const side = query.side === "cost" ? "cost" : "sales";
   const from =

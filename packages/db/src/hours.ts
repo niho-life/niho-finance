@@ -5,7 +5,9 @@ import { dateParts, lastDayOfMonth } from "@niho-finance/ledger";
 import { appendAuditLog, appendAuditLogs, type Db, type AuditEntry } from "./audit";
 import type { ActorOptions } from "./actor-types";
 import { fromDbDate, fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
-import { SettingsError } from "./errors";
+import { isIntegrationActor } from "./integrations";
+import { features } from "./features";
+import { RevisionConflict, SettingsError } from "./errors";
 import { newId } from "./ids";
 import { runInTransaction, type Tx } from "./transaction";
 import { requiredText, requiredDate, positiveYen } from "./schema-fields";
@@ -60,7 +62,7 @@ export async function listHourTargets(db: Db, options: ActorOptions) {
 }
 const daySchema = z.object({
   date: requiredDate("日付"),
-  expectedRevision: revision,
+  expectedRevision: revision.optional(),
   rows: z.array(
     z
       .object({
@@ -81,10 +83,22 @@ export type WorkHoursInput = z.input<typeof saveSchema>;
 export function workKey(row: { dealId?: string | null; categoryId?: string | null }) {
   return row.dealId ? "d:" + row.dealId : "c:" + row.categoryId;
 }
-export function saveWorkHours(db: Db, input: unknown, options: ActorOptions) {
+export function saveWorkHours(
+  db: Db,
+  input: unknown,
+  options: ActorOptions & { replaceDay?: true },
+) {
   return runInTransaction(db, async (tx) => {
-    const { user, closed } = await lock(tx, options, false, false);
-    const { days, userId = user.id, reason } = saveSchema.parse(input);
+    const { days, userId: targetId, reason } = saveSchema.parse(input);
+    const integration = isIntegrationActor(options.actor);
+    if (integration && !targetId) throw new SettingsError("利用者を指定してください");
+    const email = integration
+      ? (await tx.user.findUnique({ where: { id: targetId! }, select: { email: true } }))?.email
+      : options.actor;
+    if (!email) throw new SettingsError("利用者が見つかりません");
+    const { user, closed } = await lock(tx, { actor: email }, false, false);
+    const userId = targetId ?? user.id;
+    if (integration && userId !== user.id) throw new SettingsError("利用者が見つかりません");
     if (userId !== user.id) {
       if (user.role !== "owner" || !reason)
         throw new SettingsError("代理修正には管理者権限と理由が必要です");
@@ -121,9 +135,16 @@ export function saveWorkHours(db: Db, input: unknown, options: ActorOptions) {
       { work_date: Date; revision: number }[]
     >`SELECT work_date,revision FROM work_hour_day WHERE user_id=${userId} AND work_date IN (${Prisma.join(workDates)}) ORDER BY work_date FOR UPDATE`;
     const byDate = new Map(versions.map((v) => [fromDbDate(v.work_date), v.revision]));
-    for (const day of days)
-      if (byDate.get(day.date) !== day.expectedRevision)
-        throw new SettingsError(day.date + " の工数が変更されました。画面を読み込み直してください");
+    for (const day of days) {
+      const current = byDate.get(day.date)!;
+      if (
+        ((!integration && !options.replaceDay) || day.expectedRevision !== undefined) &&
+        current !== day.expectedRevision
+      )
+        throw new RevisionConflict(
+          day.date + " の工数が変更されました。画面を読み込み直してください",
+        );
+    }
     const [existing, deals, categories] = await Promise.all([
       tx.workHour.findMany({ where: { userId, workDate: { in: workDates } } }),
       hourDeals(tx),
@@ -186,7 +207,7 @@ export function saveWorkHours(db: Db, input: unknown, options: ActorOptions) {
           where: { userId_workDate: { userId, workDate } },
           data: { revision: { increment: 1 } },
         });
-        byDate.set(day.date, day.expectedRevision + 1);
+        byDate.set(day.date, byDate.get(day.date)! + 1);
       }
     }
     if (audit.length) await appendAuditLogs(tx, audit);
@@ -388,6 +409,13 @@ const rateSchema = z.union([
     amount: positiveYen("時間単価").refine((n) => n <= 2n ** 63n - 1n, "単価が大きすぎます"),
   }),
 ]);
+export async function estimateHourRate(db: Db, options: ActorOptions) {
+  const { user } = await hoursAccess(db, options, true);
+  if (!canSetHourRate(user))
+    throw new SettingsError("時間単価の変更には顧客と給与の権限が必要です");
+  return (await features.find((f) => f.payAverage)?.payAverage?.(db)) ?? null;
+}
+
 async function rateChange(db: Db, input: unknown, options: ActorOptions, write = false) {
   const { user, closed } = write
     ? await lock(db, options, true)

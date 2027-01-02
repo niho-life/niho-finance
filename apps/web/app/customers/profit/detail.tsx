@@ -5,7 +5,8 @@ import { useState, type ReactNode } from "react";
 import type { DealProfitDetail } from "@niho-finance/db";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
-import { Button } from "@/components/ui/button";
+import { referenceOnly } from "./record";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Table, TableRow } from "@/components/ui/table";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { CustomerSheet, Remove, Revision } from "../fields";
@@ -19,7 +20,13 @@ import { LinkActions } from "./link-actions";
 type Result = DealProfitDetail;
 type Order = Result["orders"][number];
 type Item = Result["items"][number];
-type Props = { result: Result; today: string; quoteId?: string; documents?: DocumentOptions };
+type Props = {
+  canAttach?: boolean;
+  result: Result;
+  today: string;
+  quoteId?: string;
+  documents?: DocumentOptions;
+};
 const columns = "minmax(0,1fr) 9rem 15rem";
 function Field({
   name,
@@ -331,7 +338,7 @@ function Line({
     </TableRow>
   );
 }
-function Actual({ result, today, kind }: Props & { kind: "sales" | "cost" }) {
+function Actual({ result, today, kind, canAttach = true }: Props & { kind: "sales" | "cost" }) {
   const cost = kind === "cost";
   const rows = result.rows.filter((r) => r.mixed || r.purchase === cost);
   const items = result.items.filter((i) => i.kind === kind);
@@ -340,7 +347,7 @@ function Actual({ result, today, kind }: Props & { kind: "sales" | "cost" }) {
       title={cost ? "原価" : "売上"}
       actions={
         <>
-          <Attach result={result} cost={cost} />
+          {canAttach && <Attach result={result} cost={cost} />}
           <ItemEditor result={result} today={today} kind={kind} />
         </>
       }
@@ -386,18 +393,16 @@ function Actual({ result, today, kind }: Props & { kind: "sales" | "cost" }) {
           value={
             row.label === "発注書" ? (
               <>発注残 {yen(row.remaining)}</>
-            ) : row.kind === "recurring" ||
-              row.label === "見積書" ||
-              row.label === "納品書" ||
-              row.status === "下書き" ||
-              row.status === "承認待ち" ? (
+            ) : referenceOnly(row) ? (
               "—"
             ) : (
               yen(cost ? row.cost : row.sales)
             )
           }
         >
-          {row.status === "取消済み" && <Attach result={result} cost={cost} replacement />}
+          {canAttach && row.status === "取消済み" && (
+            <Attach result={result} cost={cost} replacement />
+          )}
           <LinkActions dealId={result.deal.id} others={result.others} row={row} />
         </Line>
       ))}
@@ -420,7 +425,7 @@ function Actual({ result, today, kind }: Props & { kind: "sales" | "cost" }) {
     </Section>
   );
 }
-export function ProfitDetail({ result, today, quoteId, documents }: Props) {
+export function ProfitDetail({ result, today, quoteId, documents, canAttach }: Props) {
   const { deal, orders, plan } = result;
   const late = !deal.completed && deal.due && deal.due < today;
   return (
@@ -445,6 +450,12 @@ export function ProfitDetail({ result, today, quoteId, documents }: Props) {
         }
         actions={
           <>
+            <a
+              className={buttonClass()}
+              href={"/customers/deals/" + encodeURIComponent(deal.id) + "/export"}
+            >
+              CSV を書き出す
+            </a>
             <OrderEditor result={result} today={today} quoteId={quoteId} />
             {documents && (
               <CreateDocument dealId={deal.id} customer={deal.customer.name} options={documents} />
@@ -516,8 +527,8 @@ export function ProfitDetail({ result, today, quoteId, documents }: Props) {
             </p>
           )}
         </Section>
-        <Actual result={result} today={today} kind="sales" />
-        <Actual result={result} today={today} kind="cost" />
+        <Actual canAttach={canAttach} result={result} today={today} kind="sales" />
+        <Actual canAttach={canAttach} result={result} today={today} kind="cost" />
         <Section title="予定" actions={<PlanEditor result={result} today={today} />}>
           <Line title="納期" value={formatDate(deal.due)}>
             {deal.completed && "完了 " + formatDate(day(plan?.completedOn ?? null))}

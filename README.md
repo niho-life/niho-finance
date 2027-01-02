@@ -70,3 +70,7 @@ NIHO が保有するコード・文書は all rights reserved です。閲覧・
 画面のサーバーの `NIHO_FINANCE_EMBED_ORIGINS` に親の origin を空白区切りで指定します。例は `https://portal.example.co.jp` です。HTTPS の origin だけを指定し、末尾の / は付けません。開発時は `http://localhost:3000` も使えます。空なら同一 origin のみです。
 
 セッションは SameSite=Lax のため、`https://kintai.example.co.jp` を同じドメインの下の親から開きます。別ドメインの親からはリンクで開きます。OpenID Connect の画面は枠内で開けないため、埋め込みには[引き継ぎ](docs/integration/sign-in.md)を使います。
+
+## 機能別のアプリ
+
+`npm run features:build -- customers` で顧客・案件、受注・粗利、工数を含むアプリを書き出します。ほかの選択肢は `attendance`（勤怠）、`expenses`（経費）、`invoicing`（請求）、`payroll`（給与）です。

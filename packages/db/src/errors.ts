@@ -24,3 +24,5 @@ export function isUniqueViolation(error: unknown): boolean {
     (error as { code?: unknown }).code === "P2002"
   );
 }
+
+export class RevisionConflict extends SettingsError {}
