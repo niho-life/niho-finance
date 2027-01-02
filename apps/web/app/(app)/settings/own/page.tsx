@@ -1,7 +1,7 @@
 import { PageHeader } from "@/components/ui/page-header";
 import { notFound } from "next/navigation";
 import { requirePageRole } from "@/lib/authz";
-import { manifest } from "@/.own/runtime";
+import { release } from "@/lib/own/declaration";
 import { formatDateTime } from "@/lib/format";
 import { getPrismaClient, webhookHistory } from "@niho-finance/db";
 import { DeliveryRows } from "../integrations/[id]/webhook-panel";
@@ -11,6 +11,7 @@ export const metadata = { title: "会社専用の部分" };
 
 export default async function OwnSettings() {
   await requirePageRole("owner");
+  const manifest = release()?.manifest;
   if (!manifest) notFound();
   const { rows, stoppedCount } = await webhookHistory(getPrismaClient(), "own");
   return (

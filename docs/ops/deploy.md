@@ -123,7 +123,7 @@ scripts/deploy.sh --no-build # いま動いているイメージのまま配備�
 
 ジョブが未作成または停止中の場合、配備は手順 4 で終了します。初回配備で Cloud Run が起動した後は `scripts/gcp-bootstrap.sh access` で作成します。既存環境でジョブを追加・再開するときは `scripts/gcp-bootstrap.sh scheduler` を実行し、`scripts/deploy.sh --no-build` で確認できます。
 
-会社専用の部分を配備する場合は `apps/web/own/` をビルド元に置き、先に `scripts/gcp-bootstrap.sh resources` で専用の秘密を用意します。移行ロールにはロールの作成、DB と public の権限の変更、own の作成が必要です。DB の所有者が別の場合は、所有者が先に PUBLIC の public 利用権と DB の CREATE・TEMPORARY を取り消し、移行ロールと本体のアプリに必要な権限を明示しておきます。移行ジョブは番号を検査し、本体の移行と権限付与の後に専用の移行を行います。
+預かりでの会社専用の部分の配備は #588 で扱います。
 
 Cloud Build のソースアーカイブはファイル権限を保持するため、migrate イメージは実行ユーザー `node` が `/app/scripts/db` を読めるよう Dockerfile で権限を正規化し、`migrate.sh` と `grants.sql` の読取可否を build 時に確認する。
 

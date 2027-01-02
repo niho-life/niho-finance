@@ -1,7 +1,7 @@
 // Requires features: books
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Client } from "pg";
@@ -14,8 +14,8 @@ import {
   findByExternalId,
 } from "../src/index.ts";
 import { ownValues } from "../../../apps/web/lib/own/values.ts";
-import { sendOwn } from "../../../apps/web/lib/own/changes.ts";
-import { defineOwn } from "../../../apps/web/lib/own/server.ts";
+import { runOwn, sendOwn } from "../../../apps/web/lib/own/runtime.ts";
+import { testBox } from "../../../apps/web/scripts/own/test-box.mjs";
 import { externalApi } from "../src/features/external-api.ts";
 import { restoreOwnSnapshot } from "../src/own-backup.ts";
 import {
@@ -44,18 +44,18 @@ test("own: migrations, privileges and user operations", async (t) => {
     await db.$disconnect();
     rmSync(dir, { recursive: true, force: true });
   });
-  cpSync(resolve("apps/web/samples/own"), dir, { recursive: true });
-  const file = (name) => join(dir, "migrations", name);
+  const sample = await testBox(t, resolve("apps/web/samples/own"));
+  const file = join(dir, "manifest.json");
+  const install = async (tables, version) => {
+    writeFileSync(file, JSON.stringify({ ...sample.manifest, version, tables }));
+    await migrate(dir);
+  };
   const role = "niho_finance_own";
   const before = await countActiveIntegrations(db);
-  await migrate(dir);
-  await migrate(dir);
+  await migrate(sample.dist);
+  await migrate(sample.dist);
   await client.connect();
-  const rows = await db.$queryRaw`SELECT number, name FROM own.own_migration ORDER BY number`;
-  assert.deepEqual(rows, [
-    { number: 1, name: "0001_visits.sql" },
-    { number: 2, name: "0002_plans.sql" },
-  ]);
+  assert.equal(await db.ownRelease.count(), 1);
   assert.equal(
     (await client.query("SELECT current_user AS login, current_schema() AS schema")).rows[0].login,
     role,
@@ -79,44 +79,88 @@ test("own: migrations, privileges and user operations", async (t) => {
     "ALTER TABLE visits ADD COLUMN forbidden text",
     "CREATE FUNCTION forbidden() RETURNS int LANGUAGE sql AS 'SELECT 1'",
     "COPY visits TO PROGRAM 'true'",
-    "DELETE FROM own.own_migration",
+    "DELETE FROM public.own_release",
   ])
     await assert.rejects(client.query(statement), statement);
   await client.query("RESET ROLE");
   assert.equal((await client.query("SELECT current_user AS login")).rows[0].login, role);
   await assert.rejects(client.query("SELECT * FROM public.integration"));
-  const sql = ownSql(AbortSignal.timeout(15000));
+  const session = (write = true, ms = 15000) => {
+    const controller = new AbortController();
+    const deadline = Date.now() + ms;
+    const sql = ownSql(controller.signal, deadline, write);
+    t.after(() => sql.close());
+    return sql;
+  };
+  const sql = session();
   const memo = "visit 'test'";
-  await sql`INSERT INTO visits (partner_id,visited_on,memo) VALUES ('partner-1',current_date,${memo})`;
-  assert.deepEqual(await sql`SELECT memo FROM visits`, [{ memo }]);
-  await assert.rejects(
-    sql.transaction(async (query) => {
-      await query`DELETE FROM visits`;
-      throw new Error("rollback");
-    }),
+  await sql.sql(
+    "INSERT INTO visits (partner_id,visited_on,memo) VALUES ('partner-1',current_date,$1)",
+    [memo],
   );
-  assert.deepEqual(await sql`SELECT memo FROM visits`, [{ memo }]);
-  await assert.rejects(sql`SELECT * FROM public.integration`);
-  await assert.rejects(sql("SELECT * FROM visits"), TypeError);
-  await assert.rejects(sql`SELECT 1; SELECT 2`);
-  await assert.rejects(sql`RESET ROLE`, TypeError);
-  await assert.rejects(sql`SELECT pg_sleep(6)`, { code: "57014" });
-  writeFileSync(file("0003_extra.sql"), "CREATE TABLE extra(id int); SELECT 1/0;");
-  await assert.rejects(migrate(dir));
-  assert.deepEqual(await db.$queryRaw`SELECT to_regclass('own.extra')::text AS name`, [
-    { name: null },
-  ]);
-  writeFileSync(file("0003_extra.sql"), "CREATE TABLE extra(id int REFERENCES visits(id));");
-  await assert.rejects(migrate(dir));
-  writeFileSync(file("0003_extra.sql"), "CREATE TABLE extra(id int);");
-  await migrate(dir);
-  assert.deepEqual(await db.$queryRaw`SELECT number FROM own.own_migration ORDER BY number`, [
-    { number: 1 },
-    { number: 2 },
-    { number: 3 },
-  ]);
-  writeFileSync(file("0001_visits.sql"), "SELECT 1");
-  await assert.rejects(migrate(dir), /changed/);
+  assert.deepEqual(await sql.sql("SELECT memo FROM visits", []), [{ memo }]);
+  await sql.begin();
+  await sql.sql("DELETE FROM visits", []);
+  await sql.rollback();
+  assert.deepEqual(await sql.sql("SELECT memo FROM visits", []), [{ memo }]);
+  await assert.rejects(sql.sql("SELECT * FROM public.integration", []));
+  await assert.rejects(sql.sql("SELECT 1; SELECT 2", []));
+  await assert.rejects(sql.sql("RESET ROLE", []));
+  await assert.rejects(sql.sql("SELECT $1", [{}]));
+  const readonly = session(false);
+  await readonly.begin();
+  await assert.rejects(readonly.sql("SELECT set_config('transaction_read_only','off',true)", []));
+  await assert.rejects(readonly.sql("DELETE FROM visits", []));
+  await readonly.rollback();
+  await assert.rejects(
+    readonly.sql("WITH deleted AS (DELETE FROM visits RETURNING id) SELECT * FROM deleted", []),
+  );
+  await readonly.close();
+  assert.equal((await sql.sql("SELECT * FROM generate_series(1,10000)", [])).length, 10000);
+  await assert.rejects(sql.sql("SELECT * FROM generate_series(1,10001)", []));
+  await assert.rejects(sql.sql("SELECT 1", []));
+  await assert.rejects(session().sql("SELECT repeat('x',1048576)", []));
+  const slow = session(true, 1000);
+  const beforeSleep = Date.now();
+  await assert.rejects(slow.sql("SELECT set_config('statement_timeout','0',true),pg_sleep(8)", []));
+  assert.ok(Date.now() - beforeSleep < 5000);
+  const tables = structuredClone(sample.manifest.tables);
+  tables.select = {
+    columns: {
+      order: { type: "text", default: "a'b" },
+      visit: { type: "uuid", references: { table: "visits" }, null: true },
+    },
+    key: ["order"],
+  };
+  tables.visits.columns.memo.null = true;
+  tables.visits.columns.note = { type: "text", null: true };
+  tables.visits.index.push(["note"]);
+  await install(tables, "2");
+  await client.query('INSERT INTO "select" DEFAULT VALUES');
+  assert.equal((await client.query('SELECT "order" FROM "select"')).rows[0].order, "a'b");
+  const removed = structuredClone(tables);
+  delete removed.select;
+  delete removed.visits.columns.note;
+  removed.visits.index.pop();
+  await install(removed, "3");
+  await assert.rejects(client.query('SELECT * FROM "select"'));
+  await assert.rejects(client.query("SELECT note FROM visits"));
+  const wrong = structuredClone(tables);
+  wrong.visits.columns.note.type = "integer";
+  await assert.rejects(install(wrong, "4"));
+  wrong.visits.columns.note.type = "text";
+  wrong.visits.columns.added = { type: "text" };
+  await assert.rejects(install(wrong, "4"));
+  assert.equal(await db.ownRelease.count(), 3);
+  await install(tables, "5");
+  assert.equal((await client.query('SELECT "order" FROM "select"')).rows[0].order, "a'b");
+  await db.$executeRaw`ALTER TABLE own.visits ALTER COLUMN note TYPE bigint USING note::bigint`;
+  await assert.rejects(install(tables, "6"));
+  await db.$executeRaw`ALTER TABLE own.visits ALTER COLUMN note TYPE text`;
+  await db.$executeRaw`CREATE TABLE own.own_migration (number integer)`;
+  await db.$executeRaw`INSERT INTO own.own_migration VALUES(1)`;
+  await assert.rejects(install(tables, "6"), /番号 1/);
+  await db.$executeRaw`DROP TABLE own.own_migration`;
   assert.equal(await getIntegration(db, "own"), null);
   assert.equal(
     (await listIntegrations(db)).some((row) => row.id === "own"),
@@ -169,6 +213,8 @@ test("own: migrations, privileges and user operations", async (t) => {
   await assert.rejects(save({ area: "東" }), { code: "insufficient_scope" });
 
   const { snapshot } = await exportBackup(db);
+  assert.equal(snapshot.tables.own_release.length, 4);
+  assert.equal(snapshot.own.releases.length, 4);
   assert.deepEqual(snapshot.tables.own_value.find((row) => row.target_id === id).values, {
     area: "西",
   });
@@ -176,7 +222,10 @@ test("own: migrations, privileges and user operations", async (t) => {
   const rollback = new Error("rollback");
   await assert.rejects(
     db.$transaction(async (tx) => {
+      await tx.$executeRaw`DELETE FROM own."select"`;
       await tx.$executeRaw`DELETE FROM own.visits`;
+      await assert.rejects(restoreOwnSnapshot(tx, { ...snapshot.own, shape: "bad" }));
+      await assert.rejects(restoreOwnSnapshot(tx, { ...snapshot.own, releases: [] }));
       await restoreOwnSnapshot(tx, snapshot.own);
       assert.deepEqual(await tx.$queryRaw`SELECT memo FROM own.visits`, [{ memo }]);
       throw rollback;
@@ -198,23 +247,56 @@ test("own: migrations, privileges and user operations", async (t) => {
   };
   const without = await event();
   assert.equal(await db.changeEvent.count({ where: { entityId: without } }), 0);
-  const own = defineOwn({
-    changes: {
-      "entry.posted": {
-        allow: ["partners.create"],
-        run: async (finance) => {
-          await finance.call(
-            "partners.create",
-            { kind: "customer", name: "架空の再試行先" },
-            { key: "register" },
-          );
-          throw new Error("failed");
-        },
+  const source = join(dir, "changes");
+  mkdirSync(source);
+  writeFileSync(join(source, "finance.json"), '{"version":"6","contract":2}');
+  const handler = async (failure) => {
+    writeFileSync(
+      join(source, "server.ts"),
+      `import {defineOwn,defineOwnApi} from "#finance/server";
+      import {z} from "zod";
+      const create=defineOwnApi({method:"POST",path:"/create",access:"viewer",allow:["partners.create"],input:z.strictObject({}),run:async ({call})=>call("partners.create",{kind:"customer",name:"架空の取引先"},{key:"other"})});
+      const write=defineOwnApi({method:"GET",path:"/read",access:"payroll",allow:["own:read"],input:z.strictObject({}),run:async ({sql})=>sql\`DELETE FROM visits\`});
+      export default defineOwn({api:[create,write],changes:{
+        "entry.posted":{allow:["partners.create"],run:async finance=>{
+          const result=await finance.call("partners.create",{kind:"customer",name:"架空の再試行先"},{key:"register"});
+          if(!result.id || ${failure})throw new Error();
+        }},
+        "payroll.confirmed":{allow:[],payroll:true,run:async()=>{}}
+      }});`,
+    );
+    return testBox(t, source);
+  };
+  let own = await handler(true);
+  const callBox = (name, role, key) =>
+    runOwn(
+      db,
+      own,
+      name,
+      {},
+      own.manifest.api.find((a) => a.method + " " + a.path === name).allow,
+      {
+        kind: "api",
+        user: { email: actor, role },
+        identity: { id: "u", name: null, role },
+        key,
       },
-      "payroll.confirmed": { allow: [], payroll: true, run: async () => {} },
-    },
+      Date.now() + 15000,
+    );
+  await assert.rejects(callBox("POST /create", "viewer", "trusted"), {
+    code: "insufficient_scope",
   });
-  await Promise.all([syncOwnChanges(db, own.changes), syncOwnChanges(db, own.changes)]);
+  const created = await callBox("POST /create", "accountant", null);
+  assert.deepEqual(await callBox("POST /create", "accountant", null), created);
+  assert.equal(await db.partner.count({ where: { name: "架空の取引先" } }), 1);
+  await assert.rejects(callBox("GET /read", "owner", null));
+  assert.equal((await client.query("SELECT count(*)::int AS n FROM visits")).rows[0].n, 1);
+  await migrate(own.dist);
+  await assert.rejects(migrate(sample.dist), /payroll/);
+  await Promise.all([
+    syncOwnChanges(db, own.manifest.changes),
+    syncOwnChanges(db, own.manifest.changes),
+  ]);
   assert.equal(await db.webhookEndpoint.count({ where: { integrationId: "own" } }), 1);
   const hidden = await event("payroll");
   assert.equal(await db.changeEvent.count({ where: { entityId: hidden } }), 0);
@@ -249,14 +331,7 @@ test("own: migrations, privileges and user operations", async (t) => {
   assert.equal(await actions("accountant"), undefined);
   await eraseIntegrationResponses(db, new Date(Date.now() + 31 * 86400000));
   await retryWebhook(db, "own", actor);
-  own.changes["entry.posted"].run = async (finance) => {
-    const result = await finance.call(
-      "partners.create",
-      { kind: "customer", name: "架空の再試行先" },
-      { key: "register" },
-    );
-    assert.ok(result.id);
-  };
+  own = await handler(false);
   assert.equal(await send(), "done");
   assert.equal(await db.partner.count({ where: { name: "架空の再試行先" } }), 1);
   assert.equal((await webhookHistory(db, "own")).stoppedCount, 0);

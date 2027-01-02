@@ -11,7 +11,11 @@ const db = vi.hoisted(() => ({
 vi.mock("@niho-finance/db", () => db);
 const ownSend = vi.hoisted(() => vi.fn());
 const own = vi.hoisted(() => ({ present: true }));
-vi.mock("@/.own/runtime", () => ({ sender: () => (own.present ? ownSend : undefined) }));
+vi.mock("@/lib/own/declaration", () => ({
+  release: () => (own.present ? {} : undefined),
+  ownInvalid: () => false,
+}));
+vi.mock("@/lib/own/runtime", () => ({ sendOwn: () => ownSend }));
 const context = () => ({
   prisma: {} as JobContext["prisma"],
   today: "2027-01-01" as const,

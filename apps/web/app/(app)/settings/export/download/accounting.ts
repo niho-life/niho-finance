@@ -1,10 +1,10 @@
-import { manifest } from "@/.own/runtime";
 import { payrollVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   booksEnabled,
   getSetupProgress,
   loadBackupSource,
+  OWN_INTEGRATION_ID,
   readOwnSnapshot,
   loadDocumentsForArchive,
   loadReportSource,
@@ -123,7 +123,7 @@ export async function accountingDownload(request: Request): Promise<Response> {
 
   if (kind === "backup") {
     const now = new Date();
-    const source = manifest
+    const source = (await prisma.integration.count({ where: { id: OWN_INTEGRATION_ID } }))
       ? await prisma.$transaction(
           async (tx) => ({
             ...(await loadBackupSource(tx)),

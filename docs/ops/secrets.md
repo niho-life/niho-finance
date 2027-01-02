@@ -15,7 +15,7 @@
 
 ### 会社専用の部分
 
-`apps/web/own/` がある場合だけ、`scripts/gcp-bootstrap.sh resources` で `niho-finance-own-database-url` を用意します。画面と移行ジョブには `OWN_DATABASE_URL` として渡します。更新時は英数字の新しいパスワードで URL の版を足し、移行を含む配備を行います。
+預かりでの会社専用の部分の配備は #588 で扱います。
 
 ## 2. 発行
 

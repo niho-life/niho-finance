@@ -1658,6 +1658,7 @@ export * from "./integrations";
 export * from "./webhooks";
 export { readOwnSnapshot } from "./own-backup";
 export { ownTarget } from "./own-target";
+export { webhookNames, type OwnSend } from "./webhooks";
 export { stopOwnChanges, syncOwnChanges } from "./own-changes";
 export * from "./integration-requests";
 export * from "./external-references";

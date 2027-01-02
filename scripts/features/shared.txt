@@ -1,4 +1,3 @@
-apps/web/.own/runtime.ts
 apps/web/app/(app)/_home/home-metric.tsx
 apps/web/app/(app)/actions/action-row.tsx
 apps/web/app/(app)/actions/row-format.ts
@@ -82,6 +81,9 @@ apps/web/lib/jobs/run.ts
 apps/web/lib/log.ts
 apps/web/lib/mail/index.ts
 apps/web/lib/mail/smtp.ts
+apps/web/lib/own/contract.ts
+apps/web/lib/own/declaration.ts
+apps/web/lib/own/items.ts
 apps/web/lib/own/problem.ts
 apps/web/lib/pdf/download.ts
 apps/web/lib/pdf/font.ts
@@ -113,7 +115,9 @@ packages/api/src/features/index.ts
 packages/api/src/fields.ts
 packages/api/src/operation.ts
 packages/api/src/operations/books.ts
+packages/api/src/operations/changes.ts
 packages/api/src/operations/employees.ts
+packages/api/src/operations/index.ts
 packages/api/src/resources.ts
 packages/db/src/api-usage.ts
 packages/db/src/attendance-closing.ts

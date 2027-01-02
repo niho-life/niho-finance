@@ -16,3 +16,4 @@ scripts/deploy.env
 .wrangler
 tmp
 apps/web/.own/
+apps/web/own/

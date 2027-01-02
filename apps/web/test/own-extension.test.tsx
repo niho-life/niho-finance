@@ -4,11 +4,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ownApi, OwnApiError } from "#finance/web";
-import { defineOwn, type Access, type Finance } from "#finance/server";
+import { type Access } from "#finance/server";
 import { valid, display, validateItems, type Item } from "../lib/own/items";
 import { allowed } from "../lib/own/access";
 import { ownValues } from "../lib/own/values";
-import { sendOwn } from "../lib/own/changes";
+
 import { OwnView } from "../lib/own/boundary";
 import { runChangeOperation } from "@niho-finance/api";
 import type { Db } from "@niho-finance/db";
@@ -145,50 +145,11 @@ it("本体が描き直しても、専用の画面の入力が残る", async () =
     await Promise.resolve();
   });
 });
-const db = {} as Db;
-const change = {
-  id: "event",
-  name: "invoice.paid",
-  entity: "invoice",
-  entityId: "i",
-  relatedId: null,
-  occurredAt: "2027-01-01T00:00:00Z",
-};
 it("許可していない操作と給与を断る", async () => {
   const signal = new AbortController().signal;
   for (const name of ["partners.get", "payroll.get"]) {
     await expect(
-      runChangeOperation(db, ["payroll.get"], false, "e", name, {}, null, signal),
+      runChangeOperation({} as Db, ["payroll.get"], false, "e", name, {}, null, signal),
     ).rejects.toMatchObject({ code: "insufficient_scope" });
   }
-});
-it("時間切れの後はすべての入口を閉じる", async () => {
-  vi.useFakeTimers();
-  const saved: Omit<Finance, "user">[] = [];
-  const own = defineOwn({
-    changes: {
-      "invoice.paid": {
-        allow: ["invoices.get"],
-        run: async (finance) => {
-          expect(finance.user).toBeNull();
-          saved.push(finance as Omit<Finance, "user">);
-          await new Promise(() => {});
-        },
-      },
-    },
-  });
-  const result = sendOwn(db, own)(change);
-  await vi.advanceTimersByTimeAsync(20000);
-  expect(await result).toBe("timeout");
-  const finance = saved[0]!;
-  await expect(finance.call("invoices.get", { id: "i" })).rejects.toMatchObject({
-    name: "AbortError",
-  });
-  await expect(finance.sql`SELECT 1`).rejects.toMatchObject({ name: "AbortError" });
-  const values = finance.values as unknown as {
-    get: (on: string, id: string) => Promise<unknown>;
-    set: (on: string, id: string, patch: object) => Promise<unknown>;
-  };
-  await expect(values.get("partner", "p")).rejects.toMatchObject({ name: "AbortError" });
-  await expect(values.set("partner", "p", {})).rejects.toMatchObject({ name: "AbortError" });
 });

@@ -126,19 +126,6 @@ resources() {
     unset password
   fi
 
-  if [[ -d apps/web/own ]]; then
-    local own_secret=niho-finance-own-database-url
-    ensure_secret "$own_secret"
-    if ! secret_has_version "$own_secret"; then
-      password="$(gen_password)"
-      printf 'postgresql://niho_finance_own:%s@localhost/niho_finance?host=/cloudsql/%s' "$password" "$CONNECTION" \
-        | gcp secrets versions add "$own_secret" --data-file=- > /dev/null
-      unset password
-    fi
-    gcp secrets add-iam-policy-binding "$own_secret" \
-      --member "serviceAccount:$RUNNER_SA_EMAIL" --role roles/secretmanager.secretAccessor > /dev/null
-  fi
-
   log "SMTP password secret"
   ensure_secret "$SECRET_SMTP_PASSWORD"
   if ! secret_has_version "$SECRET_SMTP_PASSWORD"; then

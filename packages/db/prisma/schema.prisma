@@ -2265,6 +2265,18 @@ model ChangeCursor {
   @@map("change_cursor")
 }
 
+model OwnRelease {
+  hash         String    @id
+  manifest     Json
+  appliedAt    DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)
+  approvedRows Json?     @map("approved_rows")
+  approvedBy   String?   @map("approved_by")
+  approvedAt   DateTime? @map("approved_at") @db.Timestamptz(6)
+  payroll      Boolean
+
+  @@map("own_release")
+}
+
 model OwnValue {
   target   String
   targetId String @map("target_id")

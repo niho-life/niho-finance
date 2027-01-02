@@ -1,46 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { Client } from "pg";
-import { checkContract } from "../../../apps/web/lib/own/contract.ts";
+import { finance, validateManifest } from "../../../apps/web/lib/own/contract.ts";
 import { requireDatabaseUrl, describeDatabaseUrl, assertNihoFinanceDatabase } from "../src/env.ts";
+import { applyTables } from "./own-tables.mjs";
 
 const root = resolve(import.meta.dirname, "../../..");
-export function migrations(dir) {
-  const folder = join(dir, "migrations");
-  if (!existsSync(folder)) return [];
-  return readdirSync(folder)
-    .filter((name) => name.endsWith(".sql"))
-    .sort()
-    .map((name, index) => {
-      if (!/^\d{4}_[a-zA-Z0-9_-]+\.sql$/.test(name) || Number(name.slice(0, 4)) !== index + 1)
-        throw new Error(`own: ${name}: number the migrations from 0001 without a gap`);
-      const sql = readFileSync(join(folder, name), "utf8");
-      if (
-        !sql.trim() ||
-        /(?:^|;)\s*(begin|commit|rollback|end|abort|savepoint|start transaction)\b/i.test(sql)
-      )
-        throw new Error(`own: ${name}: empty, or has BEGIN / COMMIT / ROLLBACK`);
-      return {
-        number: index + 1,
-        name,
-        sql,
-        sha256: createHash("sha256").update(sql).digest("hex"),
-      };
-    });
-}
-
-async function transaction(client, run) {
-  await client.query("BEGIN");
-  try {
-    await run();
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  }
-}
-
 async function setup(client, password) {
   const {
     rows: [{ datname: name }],
@@ -62,10 +28,6 @@ async function setup(client, password) {
     CREATE SCHEMA IF NOT EXISTS own;
     REVOKE ALL ON SCHEMA own FROM PUBLIC,niho_finance_own;
     GRANT USAGE ON SCHEMA own TO niho_finance_own;
-    CREATE TABLE IF NOT EXISTS own.own_migration (
-      number integer PRIMARY KEY, name text NOT NULL, sha256 text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now()
-    );
-    REVOKE ALL ON own.own_migration FROM niho_finance_own;
     CREATE OR REPLACE FUNCTION public.own_snapshot() RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $snapshot$
     DECLARE
@@ -74,13 +36,20 @@ async function setup(client, password) {
       content jsonb;
     BEGIN
       FOR item IN SELECT relname FROM pg_class WHERE relnamespace='own'::regnamespace
-        AND relkind IN ('r','p') AND NOT relispartition AND relname <> 'own_migration'
+        AND relkind IN ('r','p') AND NOT relispartition
       LOOP
         EXECUTE format('SELECT coalesce(jsonb_agg(row_to_json(t)::text ORDER BY row_to_json(t)::text),''[]''::jsonb) FROM own.%I t',item.relname) INTO content;
         data := data || jsonb_build_object(item.relname,content);
       END LOOP;
-      RETURN jsonb_build_object('tables',data,'migrations',
-        (SELECT jsonb_agg(sha256 ORDER BY number) FROM own.own_migration));
+      RETURN jsonb_build_object('tables',data,'releases',
+        (SELECT jsonb_agg(hash ORDER BY hash) FROM public.own_release),
+        'shape',(SELECT jsonb_agg(jsonb_build_array(c.relname,a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,
+            pg_get_expr(d.adbin,d.adrelid),
+            (SELECT jsonb_agg(pg_get_constraintdef(k.oid) ORDER BY pg_get_constraintdef(k.oid)) FROM pg_constraint k WHERE k.conrelid=c.oid),
+            (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid=c.oid))
+          ORDER BY c.relname,a.attname)::text FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid
+          LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+          WHERE c.relnamespace='own'::regnamespace AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped));
     END $snapshot$;
     REVOKE ALL ON FUNCTION public.own_snapshot() FROM PUBLIC;
     DO $$ BEGIN
@@ -103,8 +72,10 @@ async function setup(client, password) {
 }
 
 export async function migrate(dir) {
-  checkContract(JSON.parse(readFileSync(join(dir, "finance.json"), "utf8")));
-  const files = migrations(dir);
+  const bytes = readFileSync(join(dir, "manifest.json"));
+  if (bytes.length > 1024 * 1024) throw new Error("own: manifest too large");
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const raw = JSON.parse(bytes);
   const url = requireDatabaseUrl();
   const own = process.env.OWN_DATABASE_URL;
   if (!own) throw new Error("Check OWN_DATABASE_URL");
@@ -124,60 +95,65 @@ export async function migrate(dir) {
   const client = new Client({ connectionString: url });
   try {
     await client.connect();
-    await client.query("SELECT pg_advisory_lock(hashtext('own.migration'))");
-    await transaction(client, async () => {
-      await setup(client, password);
-      const { rows } = await client.query(
-        "SELECT number,name,sha256 FROM own.own_migration ORDER BY number",
-      );
-      for (const [index, row] of rows.entries()) {
-        const file = files[index];
-        if (
-          !file ||
-          row.number !== file.number ||
-          row.name !== file.name ||
-          row.sha256 !== file.sha256
-        )
-          throw new Error(`own: ${row.name}: changed or removed after it was applied`);
-      }
-      files.splice(0, rows.length);
-    });
-    for (const file of files) {
-      await transaction(client, async () => {
-        await client.query("SET LOCAL search_path=own");
-        await client.query(file.sql);
-        await client.query(
-          "GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA own TO niho_finance_own; REVOKE ALL ON own.own_migration FROM niho_finance_own; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA own TO niho_finance_own",
-        );
-        await client.query("INSERT INTO own.own_migration(number,name,sha256) VALUES ($1,$2,$3)", [
-          file.number,
-          file.name,
-          file.sha256,
-        ]);
-      }).catch((error) => {
-        throw new Error(`own: ${file.name}: ${error.message}`);
-      });
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('own.migration'))");
+    const legacy = await client.query("SELECT to_regclass('own.own_migration') AS name");
+    if (legacy.rows[0].name) {
+      const { rowCount } = await client.query("SELECT 1 FROM own.own_migration LIMIT 1");
+      if (rowCount) throw new Error("own: 番号 1 の移行記録がある DB は使えません");
+      await client.query("DROP TABLE own.own_migration");
     }
+    const { rows } = await client.query(
+      "SELECT manifest,payroll FROM public.own_release ORDER BY applied_at,hash",
+    );
+    const { manifest, payroll } = validateManifest(
+      raw,
+      rows.some((row) => row.payroll),
+    );
+    await setup(client, password);
+    await applyTables(
+      client,
+      rows.map((row) => validateManifest(row.manifest).manifest.tables),
+      manifest.tables,
+    );
+    await client.query(
+      "INSERT INTO public.own_release(hash,manifest,payroll,applied_at) VALUES($1,$2,$3,clock_timestamp()) ON CONFLICT(hash) DO NOTHING",
+      [hash, manifest, payroll],
+    );
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
   } finally {
     await client.end();
   }
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const dir = resolve(root, process.env.OWN_DIR || "apps/web/own");
-  if (existsSync(dir) || process.env.OWN_DIR) {
-    try {
-      checkContract(JSON.parse(readFileSync(join(dir, "finance.json"), "utf8")));
-    } catch (error) {
-      console.error(
-        error.message.startsWith("own contract ") ? error.message : "own: check finance.json",
+  try {
+    const source = resolve(root, process.env.OWN_DIR || "apps/web/own");
+    const dir = resolve(process.env.NIHO_FINANCE_OWN_DIR || join(root, "apps/web/.own/dist"));
+    if (existsSync(source) || process.env.OWN_DIR) {
+      const info = finance.safeParse(
+        JSON.parse(readFileSync(join(source, "finance.json"), "utf8")),
       );
-      process.exit(1);
+      if (!info.success) throw new Error("own: finance.json の番号は 2 が必要です");
+      if (!process.env.NIHO_FINANCE_OWN_DIR && !process.argv.includes("--check")) {
+        const { link } = await import("../../../apps/web/scripts/own/link.mjs");
+        await link(source);
+      }
     }
-    if (!process.argv.includes("--check"))
-      await migrate(dir).catch((error) => {
-        console.error(error.message);
-        process.exitCode = 1;
-      });
+    if (existsSync(join(dir, "manifest.json")) || process.env.NIHO_FINANCE_OWN_DIR) {
+      if (process.argv.includes("--check"))
+        validateManifest(JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")));
+      else await migrate(dir);
+    }
+  } catch (error) {
+    console.error(
+      error.message.startsWith("own:")
+        ? error.message.split("\n")[0]
+        : "own: 表・宣言・接続設定を確認してください",
+    );
+    process.exitCode = 1;
   }
 }

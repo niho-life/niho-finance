@@ -1,5 +1,5 @@
 import { claimWebhook, deliverWebhook, queueWebhooks, stopOwnChanges } from "@niho-finance/db";
-import { sender } from "@/.own/runtime";
+import { release, ownInvalid } from "@/lib/own/declaration";
 import { sendWebhook } from "./webhook-transport";
 import type { JobContext } from "./run";
 
@@ -11,7 +11,12 @@ export async function webhooksJob({ prisma, startedAt }: JobContext) {
   let failed = 0;
   let claimed = 0;
   let internalError = false;
-  const sendOwn = sender(prisma);
+  const own = release();
+  const sendOwn = own
+    ? (await import("@/lib/own/runtime")).sendOwn(prisma, own)
+    : ownInvalid()
+      ? () => Promise.resolve("failed")
+      : undefined;
   try {
     if (!sendOwn) await stopOwnChanges(prisma);
     if (!(await queueWebhooks(prisma))) return { sent, failed };

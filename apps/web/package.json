@@ -13,7 +13,7 @@
     "prebuild": "npm --prefix ../.. run own:link",
     "pretypecheck": "npm --prefix ../.. run own:link",
     "pretest:unit": "npm --prefix ../.. run own:link",
-    "dev": "next dev",
+    "dev": "node --import tsx scripts/own/dev.mjs",
     "build": "next build",
     "postbuild": "node scripts/own/bundle.mjs",
     "start": "next start",

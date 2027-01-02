@@ -3,6 +3,7 @@ import { z } from "zod";
 
 const employeeId = z.string().min(1);
 const register = defineOwnApi({
+  allow: ["employees.get", "own:write"],
   method: "POST",
   path: "/trainings",
   access: "accountant",
@@ -24,6 +25,7 @@ const register = defineOwnApi({
 });
 
 const list = defineOwnApi({
+  allow: ["own:read"],
   method: "GET",
   path: "/trainings",
   access: "accountant",
@@ -38,6 +40,7 @@ const list = defineOwnApi({
 });
 
 const closings = defineOwnApi({
+  allow: ["own:read"],
   method: "GET",
   path: "/closings",
   access: "accountant",
@@ -50,11 +53,28 @@ const closings = defineOwnApi({
 });
 
 export default defineOwn({
+  tables: {
+    trainings: {
+      columns: {
+        id: { type: "uuid", default: "uuid" },
+        employee_id: { type: "text" },
+        trained_on: { type: "date" },
+        name: { type: "text" },
+        expires_on: { type: "date" },
+      },
+      key: ["id"],
+      index: [["employee_id", "trained_on", "id"]],
+    },
+    closings: {
+      columns: { change_id: { type: "text" }, month: { type: "text" } },
+      key: ["change_id"],
+    },
+  },
   api: [register, list, closings],
   pages: [{ path: "/closings", title: "勤怠の締め履歴", access: "accountant", nav: true }],
   changes: {
     "attendance.closed": {
-      allow: [],
+      allow: ["own:write"],
       run: async ({ sql }, change) => {
         await sql`INSERT INTO closings (change_id, month) VALUES (${change.id}, ${change.entityId})
           ON CONFLICT (change_id) DO NOTHING`;

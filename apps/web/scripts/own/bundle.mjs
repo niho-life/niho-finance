@@ -14,5 +14,22 @@ export function checkBundle(folder) {
       throw new Error("own: server code in " + file);
   }
 }
-if (fileURLToPath(import.meta.url) === process.argv[1])
+export function checkServer(folder) {
+  const files = readdirSync(folder, { recursive: true }).filter((file) =>
+    /\.[cm]?js$|\.map$|\.nft\.json$/.test(file),
+  );
+  if (!files.length) throw new Error("own: missing server bundles");
+  for (const file of files) {
+    const code = readFileSync(join(folder, file), "utf8");
+    if (
+      /(?:\.own\/(?:source\/)?|(?:samples\/)?own(?:-employees)?\/)server\.ts|\.own\/dist\/server\.mjs|#finance\/server/.test(
+        code,
+      )
+    )
+      throw new Error("own: company server in " + file);
+  }
+}
+if (fileURLToPath(import.meta.url) === process.argv[1]) {
   checkBundle(resolve(import.meta.dirname, "../../.next/static/chunks"));
+  checkServer(resolve(import.meta.dirname, "../../.next/server"));
+}

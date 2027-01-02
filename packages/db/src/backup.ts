@@ -182,6 +182,7 @@ export const BACKUP_TABLES = [
   { table: "employee_work_terms", model: "EmployeeWorkTerms" },
   { table: "integration", model: "Integration" },
   { table: "own_value", model: "OwnValue" },
+  { table: "own_release", model: "OwnRelease" },
   { table: "attendance_punch", model: "AttendancePunch" },
   { table: "special_leave_type", model: "SpecialLeaveType" },
   { table: "leave_grant", model: "LeaveGrant" },
@@ -637,9 +638,30 @@ export async function restoreBackupSnapshot(
   const rows = readSnapshotTables(snapshot, specs);
   return db.$transaction(async (tx) => {
     if (snapshot.own) {
+      await restoreOwnSnapshot(tx, snapshot.own);
+      const existing = await tx.ownRelease.findMany({
+        select: { hash: true, manifest: true, payroll: true },
+      });
+      const incoming = rows.get("own_release") ?? [];
+      if (
+        existing.length !== incoming.length ||
+        existing.some(
+          (current) =>
+            !incoming.some(
+              (row) =>
+                row.hash === current.hash &&
+                row.payroll === current.payroll &&
+                JSON.stringify(row.manifest) === JSON.stringify(current.manifest),
+            ),
+        )
+      )
+        throw new Error("会社専用の版を確認してください");
       await tx.integration.deleteMany({ where: { id: "own", createdBy: "own", isActive: false } });
     }
-    await assertEmptyDatabase(tx, specs);
+    await assertEmptyDatabase(
+      tx,
+      specs.filter((spec) => !snapshot.own || spec.table !== "own_release"),
+    );
     await tx.changeEvent.deleteMany();
     await tx.changeCursor.update({
       where: { id: 1 },
@@ -649,6 +671,13 @@ export async function restoreBackupSnapshot(
     for (const spec of specs) {
       const tableRows = rows.get(spec.table) ?? [];
       tables[spec.table] = tableRows.length;
+      if (spec.table === "own_release" && snapshot.own) {
+        for (const row of tableRows) {
+          const { hash, manifest: _, payroll: __, ...data } = row;
+          await delegateOf(tx, spec.model).update({ where: { hash }, data });
+        }
+        continue;
+      }
       if (spec.table === "journal_line") continue; // inserted with their entries
       if (spec.table === "journal_entry") {
         await restoreJournal(tx, spec, tableRows, rows.get("journal_line") ?? []);
@@ -657,7 +686,6 @@ export async function restoreBackupSnapshot(
       await insertRows(tx, spec.model, orderBySelfReferences(spec, tableRows));
     }
     if (snapshot.own) {
-      await restoreOwnSnapshot(tx, snapshot.own);
       await tx.integration.update({ where: { id: "own" }, data: { isActive: false, scopes: [] } });
     }
     await tx.wallet.updateMany({

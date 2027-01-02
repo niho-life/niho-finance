@@ -1,19 +1,19 @@
-import { ApiError, readJsonObject, runUserOperation, toApiError } from "@niho-finance/api";
-import { getPrismaClient, todayInJapan } from "@niho-finance/db";
-import { ownSql } from "@niho-finance/db/own";
+import { ApiError, readJsonObject } from "@niho-finance/api";
+import { getPrismaClient } from "@niho-finance/db";
+import { release } from "./declaration";
+
+import type { Route } from "./contract";
+import type { Run } from "./protocol";
 import { authorize, currentUser, ForbiddenError } from "../authz";
 import { assertSameOrigin } from "../documents/origin";
 import { appEnv } from "../env";
 import { logEvent } from "../log";
-import own from "@/.own/server";
-import type { Declaration } from "./server";
-import { valuesFor } from "./values";
 import { allowed } from "./access";
 import { ownDenial, problem } from "./problem";
-import type { Finance, OwnApi, OperationName, OperationOutput } from "./server";
-
 function requestInput(request: Request) {
   const url = new URL(request.url);
+  if (Buffer.byteLength(url.search) > 1024 * 1024)
+    throw new ApiError("payload_too_large", "入力は 1 MB までにしてください");
   const query = Array.from(url.searchParams);
   if (request.method === "GET") {
     if (new Set(query.map(([name]) => name)).size !== query.length)
@@ -32,59 +32,27 @@ function requestInput(request: Request) {
   return readJsonObject(request, 1);
 }
 
-async function execute(request: Request, api: OwnApi, signal: AbortSignal) {
+async function prepare(request: Request, api: Route, deadline: number) {
   const user = await currentUser();
   if (user.state === "unregistered" || user.payrollOnly) throw new ForbiddenError("unregistered");
   const access = api.access ?? "owner";
   if (!allowed(user, access)) throw new ForbiddenError("unregistered");
   await authorize(access, { registerFirstOwner: false });
-  signal.throwIfAborted();
-  const raw = await requestInput(request);
-  const parsed = await api.input.safeParseAsync(raw).catch(() => {
-    throw new Error("Invalid own schema");
-  });
-  if (!parsed.success) throw new ApiError("invalid_request", "入力を確かめてください");
-  signal.throwIfAborted();
+  const input = (await requestInput(request)) as Run["input"];
+  if (Date.now() >= deadline) throw new Error();
   const db = getPrismaClient();
   if (request.method !== "GET" && user.state === "first_owner") await authorize(access);
   const id =
     user.id ??
     (await db.user.findUnique({ where: { email: user.email }, select: { id: true } }))?.id;
   if (!id) throw new ForbiddenError("unregistered");
-  const finance: Finance = {
-    user: { id, name: user.name, role: user.role },
-    today: () => todayInJapan(),
-    call: async <Name extends OperationName>(
-      name: Name,
-      input: unknown,
-      options?: { key: string },
-    ) => {
-      signal.throwIfAborted();
-      try {
-        return (await runUserOperation(db, user, name, input, options?.key ?? null, signal))
-          .body as OperationOutput<Name>;
-      } catch (error) {
-        throw toApiError(error) ?? error;
-      }
-    },
-    sql: ownSql(signal),
-    values: valuesFor(db, (own as Partial<Declaration>).items ?? {}, user, signal),
-  };
-  signal.throwIfAborted();
-  try {
-    const body = await api.run(
-      finance,
-      parsed.data,
-      request.headers.get("Idempotency-Key") ?? undefined,
-    );
-    return Response.json(body, { headers: { "cache-control": "no-store" } });
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
-    throw error instanceof TypeError ? new TypeError() : new Error();
-  }
+  const own = release();
+  if (!own || !own.manifest.api.includes(api)) throw new Error();
+  return { own, db, input, user, id };
 }
-
-export async function handleOwn(request: Request, apis: readonly OwnApi[]) {
+export async function handleOwn(request: Request) {
+  const deadline = Date.now() + 15000;
+  const apis = release()?.manifest.api ?? [];
   const path = new URL(request.url).pathname.slice("/api/own".length);
   const routes = apis.filter((api) => api.path === path);
   if (!routes.length) return problem(new ApiError("not_found", "この API はありません"));
@@ -99,34 +67,47 @@ export async function handleOwn(request: Request, apis: readonly OwnApi[]) {
       ),
       405,
     );
-  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let prepared = false;
   try {
-    const deadline = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        controller.abort();
-        reject(new Error("Timeout"));
-      }, 15000);
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), Math.max(0, deadline - Date.now()));
     });
-    return await Promise.race([execute(request, api, controller.signal), deadline]);
+    const { own, db, input, user, id } = await Promise.race([
+      prepare(request, api, deadline),
+      timeout,
+    ]);
+    clearTimeout(timer);
+    const { runOwn } = await import("./runtime");
+    prepared = true;
+    const body = await runOwn(
+      db,
+      own,
+      api.method + " " + api.path,
+      input,
+      api.allow,
+      {
+        kind: "api",
+        user,
+        identity: { id, name: user.name, role: user.role },
+        key: request.headers.get("Idempotency-Key"),
+      },
+      deadline,
+    );
+    return Response.json(body, { headers: { "cache-control": "no-store" } });
   } catch (error) {
     if (error instanceof ForbiddenError) return ownDenial(403);
     if (error instanceof ApiError) return problem(error);
-    logEvent("ERROR", "own.failed", {
-      operation: api.method + " " + api.path,
-      kind: controller.signal.aborted
-        ? "Timeout"
-        : error instanceof TypeError
-          ? "TypeError"
-          : error instanceof Error
-            ? "Error"
-            : typeof error,
-    });
+    // `executeOwn` logs its own failures.
+    if (!prepared)
+      logEvent("ERROR", "own.failed", {
+        operation: api.method + " " + api.path,
+        kind: error instanceof Error && error.message === "timeout" ? "timeout" : "error",
+      });
     return problem(
       new ApiError("internal_error", "処理できませんでした。時間をおいてもう一度試してください"),
     );
   } finally {
     clearTimeout(timer);
-    controller.abort();
   }
 }

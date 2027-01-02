@@ -65,10 +65,8 @@ pending() {
   applied=$(sql "SELECT migration_name FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name") || return 2
   if [[ "$files" != "$applied" ]]; then return 0; fi
   if [[ ! -f /app/apps/web/own/finance.json ]]; then return 1; fi
-  table=$(sql "SELECT to_regclass('own.own_migration')") || return 2
-  if [[ -z "$table" ]]; then return 0; fi
-  files=$(find /app/apps/web/own -path '*/migrations/*.sql' -printf '%f\n' | sort)
-  applied=$(sql "SELECT name FROM own.own_migration ORDER BY number") || return 2
+  files=$(sha256sum /app/apps/web/.own/dist/manifest.json | cut -d' ' -f1)
+  applied=$(sql "SELECT hash FROM public.own_release WHERE hash='$files'") || return 2
   [[ "$files" != "$applied" ]]
 }
 

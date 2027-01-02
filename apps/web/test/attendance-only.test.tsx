@@ -1,3 +1,4 @@
+import type * as OwnDeclaration from "../lib/own/declaration";
 import { attendance as uiAttendance } from "@/features/attendance";
 vi.mock("@/features", () => ({
   get features() {
@@ -28,8 +29,10 @@ import { runScheduledTick } from "@/lib/jobs/tick";
 import { type PrismaClient } from "@niho-finance/db";
 
 const own = vi.hoisted(() => ({ manifest: null as { version: string; contract: number } | null }));
-vi.mock("@/.own/runtime", () => own);
-vi.mock("@/.own/server", () => ({ default: { api: [] } }));
+vi.mock("@/lib/own/declaration", async (original) => ({
+  ...(await original<typeof OwnDeclaration>()),
+  release: () => own,
+}));
 
 vi.mock("@/lib/data", () => ({
   db: () => ({}),
@@ -145,7 +148,7 @@ it("使う機能と設定の項目を絞る", async () => {
 });
 
 it("会社専用の部分があるときは設定から処理結果を開ける", async () => {
-  own.manifest = { version: "1.0.0", contract: 1 };
+  own.manifest = { version: "1.0.0", contract: 2 };
   try {
     const html = renderToStaticMarkup(await Settings());
     expect(html).toContain('href="/settings/own"');

@@ -87,10 +87,16 @@ export function sources(features: readonly string[]) {
     "packages/db/scripts/own-migrate.mjs",
     "packages/db/test/support/global-setup.ts",
     "apps/web/scripts/own/link.mjs",
+    "apps/web/scripts/own/dev.mjs",
     "apps/web/scripts/own/link.test.mjs",
+    "apps/web/scripts/own/box.test.mjs",
+    ...(features.includes("invoicing")
+      ? ["apps/web/test/own-hostile/server.ts", "apps/web/test/own-hostile/finance.json"]
+      : []),
     "apps/web/lib/own/server.ts",
     "apps/web/lib/own/web.tsx",
-    "apps/web/lib/own/changes.ts",
+    "apps/web/lib/own/worker.ts",
+    "apps/web/lib/own/box.ts",
     "apps/web/lib/own/detail.tsx",
     "eslint.config.mjs",
   ];
