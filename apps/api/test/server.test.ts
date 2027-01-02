@@ -1,6 +1,6 @@
 import { request as httpRequest, type IncomingMessage, type Server } from "node:http";
 import { Duplex, PassThrough } from "node:stream";
-import { createRequestHandler, type RequestRecord } from "@niho-finance/api";
+import { createRequestHandler, OPERATION_GROUPS, type RequestRecord } from "@niho-finance/api";
 import type { Db } from "@niho-finance/db";
 import { generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,6 +13,14 @@ const noDatabase = new Proxy({} as Db, {
     throw new Error("The database must not be used");
   },
 });
+
+const withoutKey = [
+  ["GET", "/api/health", 200],
+  ["GET", "/api/v1/openapi.json", 200],
+  ...OPERATION_GROUPS.flatMap(({ operations }) =>
+    operations.map(({ method, path }) => [method, "/api/v1" + path, 401] as const),
+  ),
+] as const;
 
 describe("API のサーバー", () => {
   let server: Server;
@@ -54,6 +62,12 @@ describe("API のサーバー", () => {
       },
     );
   }
+
+  it.each(withoutKey)("キーなしの %s %s は %i", async (method, path, status) => {
+    const answer = await send(method, path.replace(/\{\w+\}/g, "example"));
+    expect(answer.status).toBe(status);
+    if (status === 401) expect(JSON.parse(answer.text)).toMatchObject({ code: "invalid_key" });
+  });
 
   it("チームだけなら健康確認以外は 404", async () => {
     server.close();

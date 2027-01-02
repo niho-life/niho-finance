@@ -856,10 +856,12 @@ async function checkAccess() {
     }
     assert.equal((await open()).status, 401);
     assert.equal((await open({ "Cf-Access-Authenticated-User-Email": owner })).status, 401);
-    assert.equal((await open({}, "/api/v1/openapi.json")).status, 404);
+    for (const path of ["/api/v1", "/api/v1/openapi.json", "/api/jobs", "/api/jobs/tick"]) {
+      assert.deepEqual(await open({}, path), { status: 404, text: "" }, path);
+    }
     const headers = { "Cf-Access-Jwt-Assertion": assertion };
     const wrongHost = await open({ ...headers, host: "other.example.com" });
-    assert.doesNotMatch(wrongHost.text, /架空 花子|<title>勤怠/);
+    assert.equal(wrongHost.text, "");
     const page = await open(headers);
     assert.equal(page.status, 200);
     assert.match(page.text, /架空 花子/);
@@ -1090,7 +1092,21 @@ async function verify() {
   await startLoaded(first);
   checkIsolation();
   sample();
-  assert.equal((await http("/api/jobs/tick", {}, "")).status, 404);
+  for (const [method, path, status] of [
+    ["GET", "/api/v1/openapi.json", 200],
+    ["GET", "/api/v1/changes/latest", 401],
+    ["GET", "/api/jobs", 404],
+    ["POST", "/api/jobs/tick", 404],
+    ["GET", "/api/health", 200],
+  ]) {
+    const result = await http(path, {}, undefined, method);
+    assert.equal(result.status, status, path);
+    if (status === 404) assert.equal(result.text, "", path);
+    if (path === "/api/v1/openapi.json") assert.ok(JSON.parse(result.text).openapi);
+    if (path === "/api/v1/changes/latest")
+      assert.equal(JSON.parse(result.text).code, "invalid_key");
+    if (path === "/api/health") assert.equal(JSON.parse(result.text).service, "web");
+  }
   compose(
     "exec",
     "-T",
