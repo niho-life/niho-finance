@@ -6,7 +6,7 @@ import { RateLimit } from "./rate-limit";
 const READS_PER_HOUR = 60;
 const UNKNOWN_PER_MINUTE = 20;
 
-/** `/calendar/<key>.ics` (38-calendar §2). Whatever is wrong with the key, the answer is the same 404. */
+/** `/calendar/<key>.ics` (39-calendar §2). Whatever is wrong with the key, the answer is the same 404. */
 export const calendarRoute: PublicRoute = {
   name: "calendar.read",
   path: "/calendar/",
