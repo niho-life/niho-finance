@@ -16,6 +16,7 @@ certs
 **/Thumbs.db
 **/desktop.ini
 apps/web/.own
+apps/web/test/own-hostile
 packages/db/src/generated
 *.tar
 *.tar.*

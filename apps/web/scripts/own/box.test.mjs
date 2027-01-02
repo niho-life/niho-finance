@@ -101,6 +101,7 @@ hostileTest("異常終了と権限の拒否の後も次の要求を処理する"
     "large",
     "oversized",
     "spawn",
+    "grandchild",
     "write",
     "call",
     "values",

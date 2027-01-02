@@ -35,7 +35,7 @@ vi.mock("../lib/own/declaration", async (original) => {
     { method: "GET", path: "/notes", access: "viewer", allow: [] },
     { method: "GET", path: "/salary", access: "payroll", allow: [] },
   ];
-  const own = { manifest: { api } };
+  const own = { manifest: { api }, hash: "test" };
   return { ...(await original<typeof OwnDeclaration>()), release: () => own };
 });
 vi.mock("../lib/actor", async (original) => ({
@@ -69,7 +69,9 @@ function post(body: unknown, headers: Record<string, string> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(actor).mockResolvedValue(email);
-  vi.mocked(getPrismaClient).mockReturnValue({} as ReturnType<typeof getPrismaClient>);
+  vi.mocked(getPrismaClient).mockReturnValue({
+    ownRelease: { findFirst: vi.fn().mockResolvedValue({ approvedAt: new Date() }) },
+  } as unknown as ReturnType<typeof getPrismaClient>);
   login("owner");
 });
 afterEach(() => {
@@ -78,6 +80,14 @@ afterEach(() => {
 });
 
 describe("own", () => {
+  it("承認を待つ間は実行しない", async () => {
+    vi.mocked(getPrismaClient).mockReturnValue({
+      ownRelease: { findFirst: vi.fn().mockResolvedValue({ approvedAt: null }) },
+    } as unknown as ReturnType<typeof getPrismaClient>);
+    const response = await post({ note: "test" });
+    expect(await response.json()).toMatchObject({ detail: "管理者の承認を待っています" });
+    expect(run).not.toHaveBeenCalled();
+  });
   it("操作名から入出力とキーの要否が決まる", () => {
     const check = (_call: Finance["call"]) => {
       type Read = Parameters<typeof _call<"partners.get">>;

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 const employeeId = z.string().min(1);
 const register = defineOwnApi({
+  title: "研修の登録",
   allow: ["employees.get", "own:write"],
   method: "POST",
   path: "/trainings",
@@ -25,6 +26,7 @@ const register = defineOwnApi({
 });
 
 const list = defineOwnApi({
+  title: "研修の一覧",
   allow: ["own:read"],
   method: "GET",
   path: "/trainings",
@@ -40,6 +42,7 @@ const list = defineOwnApi({
 });
 
 const closings = defineOwnApi({
+  title: "勤怠の締め履歴",
   allow: ["own:read"],
   method: "GET",
   path: "/closings",
@@ -55,6 +58,7 @@ const closings = defineOwnApi({
 export default defineOwn({
   tables: {
     trainings: {
+      title: "研修",
       columns: {
         id: { type: "uuid", default: "uuid" },
         employee_id: { type: "text" },
@@ -66,6 +70,7 @@ export default defineOwn({
       index: [["employee_id", "trained_on", "id"]],
     },
     closings: {
+      title: "勤怠の締め履歴",
       columns: { change_id: { type: "text" }, month: { type: "text" } },
       key: ["change_id"],
     },

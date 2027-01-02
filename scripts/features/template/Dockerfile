@@ -33,6 +33,7 @@ COPY packages/db/prisma/migrations/ ./packages/db/prisma/migrations/
 COPY --from=build /app/scripts/db ./scripts/db
 COPY --from=build /app/apps/web/lib/own/contract.ts ./apps/web/lib/own/contract.ts
 COPY --from=build /app/apps/web/lib/own/items.ts ./apps/web/lib/own/items.ts
+COPY --from=build /app/apps/web/lib/own/approval.ts ./apps/web/lib/own/approval.ts
 COPY --from=build /app/apps/web/.own/ ./apps/web/.own/
 COPY --from=build /own-data/ ./apps/web/own/
 COPY --from=build /runtime.tar /runtime.tar

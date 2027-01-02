@@ -131,6 +131,7 @@ Caddy が自動で証明書を取り、サーバーで HTTPS の通信を復号�
 2. 専用の表・API・画面・変化の処理を足すときは `apps/web/own/` に置きます。見本と手順は `apps/web/samples/` にあります。
 3. AI に頼むときは [AGENTS.md](apps/web/samples/AGENTS.md) と必要なソースだけを渡します。
 4. `docker compose up -d --build` を実行します。
+5. 「設定 › 会社専用の部分」で承認内容を確認し、「承認して使い始める」を押します。
 
 ### 手元の PC で作ってサーバーへ運ぶ
 

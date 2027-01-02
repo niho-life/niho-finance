@@ -27,6 +27,7 @@ REVOKE DELETE, TRUNCATE ON document_timestamp FROM niho_finance_app;
 -- A request sent again must find the first one, however late: only its answer is erased (UPDATE).
 REVOKE DELETE, TRUNCATE ON webhook_endpoint, webhook_delivery FROM niho_finance_app;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON own_release FROM niho_finance_app;
+GRANT UPDATE (approved_rows, approved_by, approved_at) ON own_release TO niho_finance_app;
 REVOKE DELETE, TRUNCATE ON integration_request FROM niho_finance_app;
 -- The daily export records the last applied migration; nothing else touches this table.
 REVOKE ALL ON _prisma_migrations FROM niho_finance_app;

@@ -1,3 +1,5 @@
+import { review } from "../../../apps/web/lib/own/approval.ts";
+import { newId } from "../src/ids.ts";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
@@ -104,7 +106,7 @@ export async function migrate(dir) {
       await client.query("DROP TABLE own.own_migration");
     }
     const { rows } = await client.query(
-      "SELECT manifest,payroll FROM public.own_release ORDER BY applied_at,hash",
+      "SELECT hash,manifest,payroll,active FROM public.own_release ORDER BY applied_at,hash",
     );
     const { manifest, payroll } = validateManifest(
       raw,
@@ -116,10 +118,36 @@ export async function migrate(dir) {
       rows.map((row) => validateManifest(row.manifest).manifest.tables),
       manifest.tables,
     );
-    await client.query(
-      "INSERT INTO public.own_release(hash,manifest,payroll,applied_at) VALUES($1,$2,$3,clock_timestamp()) ON CONFLICT(hash) DO NOTHING",
-      [hash, manifest, payroll],
-    );
+    if (!rows.some((row) => row.active && row.hash === hash)) {
+      const {
+        rows: [previous],
+      } = await client.query(
+        "SELECT approved_rows FROM public.own_release WHERE approved_at IS NOT NULL ORDER BY approved_at DESC,hash DESC LIMIT 1",
+      );
+      const decision = review(
+        manifest,
+        previous?.approved_rows ?? null,
+        rows.some((row) => row.payroll),
+      );
+      const approved = decision.required ? null : JSON.stringify(decision.rows);
+      await client.query("UPDATE public.own_release SET active=false WHERE active");
+      await client.query(
+        `
+        INSERT INTO public.own_release(hash,manifest,payroll,applied_at,active,approved_rows,approved_at)
+        VALUES($1,$2,$3,clock_timestamp(),true,$4,CASE WHEN $4::jsonb IS NOT NULL THEN clock_timestamp() END)
+        ON CONFLICT(hash) DO UPDATE SET active=true,applied_at=excluded.applied_at,
+        approved_rows=excluded.approved_rows,approved_at=excluded.approved_at,approved_by=NULL`,
+        [hash, manifest, payroll, approved],
+      );
+      if (approved)
+        await client.query(
+          `
+        INSERT INTO public.audit_log(id,actor,action,entity,entity_id,after)
+        SELECT $1,'system','own.approve','own_release',hash,jsonb_build_object('rows',approved_rows,'approvedAt',approved_at)
+        FROM public.own_release WHERE hash=$2`,
+          [newId(), hash],
+        );
+    }
     await client.query("COMMIT");
   } catch (error) {
     await client.query("ROLLBACK").catch(() => {});

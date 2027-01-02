@@ -1,6 +1,6 @@
 import { ApiError, readJsonObject } from "@niho-finance/api";
 import { getPrismaClient } from "@niho-finance/db";
-import { release } from "./declaration";
+import { release, enableOwn, ownApproval } from "./declaration";
 
 import type { Route } from "./contract";
 import type { Run } from "./protocol";
@@ -38,16 +38,20 @@ async function prepare(request: Request, api: Route, deadline: number) {
   const access = api.access ?? "owner";
   if (!allowed(user, access)) throw new ForbiddenError("unregistered");
   await authorize(access, { registerFirstOwner: false });
+  const own = release();
+  if (!own || !own.manifest.api.includes(api)) throw new Error();
+  const db = getPrismaClient();
+  const approved = await ownApproval(db, own.hash);
+  if (approved === null) throw new Error();
+  if (!approved) throw new ApiError("insufficient_scope", "管理者の承認を待っています");
+  enableOwn(own.hash);
   const input = (await requestInput(request)) as Run["input"];
   if (Date.now() >= deadline) throw new Error();
-  const db = getPrismaClient();
   if (request.method !== "GET" && user.state === "first_owner") await authorize(access);
   const id =
     user.id ??
     (await db.user.findUnique({ where: { email: user.email }, select: { id: true } }))?.id;
   if (!id) throw new ForbiddenError("unregistered");
-  const own = release();
-  if (!own || !own.manifest.api.includes(api)) throw new Error();
   return { own, db, input, user, id };
 }
 export async function handleOwn(request: Request) {

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkBundle, checkServer } from "./bundle.mjs";
 import { link } from "./link.mjs";
+import { inspect } from "../../../../packages/db/scripts/own-publish.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "finance-own-"));
@@ -27,6 +28,27 @@ function fixture(t) {
   );
   return dir;
 }
+
+test("配る版のファイルとハッシュを検査する", async (t) => {
+  const dir = fixture(t);
+  const out = join(dir, "../linked");
+  await link(dir, false, out);
+  const dist = join(out, "dist");
+  const { files, hash } = inspect(dist);
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  for (const name of ["server.mjs", "box.mjs"]) {
+    const path = join(dist, name);
+    writeFileSync(path, "changed");
+    assert.throws(() => inspect(dist), /ハッシュ/);
+    writeFileSync(path, files[name]);
+  }
+  const manifest = join(dist, "manifest.json");
+  writeFileSync(manifest, Buffer.alloc(1024 * 1024 + 1));
+  assert.throws(() => inspect(dist), /大きさ/);
+  rmSync(manifest);
+  symlinkSync(join(dir, "finance.json"), manifest);
+  assert.throws(() => inspect(dist), /ファイル/);
+});
 
 test("空の宣言と別の場所の入口", async (t) => {
   const dir = fixture(t);

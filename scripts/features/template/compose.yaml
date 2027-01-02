@@ -43,7 +43,7 @@ services:
     healthcheck:
       test: ["CMD", "node", "--check", "setup.mjs"]
 
-  # Only this one-shot service can change ownership of the two named volumes.
+  # Only this one-shot service can change ownership of the named volumes.
   prepare:
     <<: *security
     image: node:22-bookworm-slim
@@ -69,6 +69,7 @@ services:
     volumes:
       - releases:/releases
       - documents:/storage
+      - own:/own
     entrypoint:
       - bash
       - -ec
@@ -90,7 +91,11 @@ services:
             [[ "$$OWNER" == 1 && "$$OIDC" == 111 && "$$HANDOFF" == 11 ]] || missing ;;
           *) missing ;;
         esac
-        chown "$$FINANCE_UID:$$FINANCE_GID" /releases /storage
+        if [[ $$FINANCE_UID -eq 61086 || $$FINANCE_GID -eq 61086 ]]; then
+          echo '会社専用の処理と利用者番号が重なっています' >&2
+          exit 1
+        fi
+        chown "$$FINANCE_UID:$$FINANCE_GID" /releases /storage /own
 
   db:
     <<: *service
@@ -135,6 +140,7 @@ services:
     volumes:
       - ./backups:/backups
       - ./apps/web:/source:ro
+      - own:/own
       - releases:/releases
       - documents:/storage
     tmpfs:
@@ -144,6 +150,30 @@ services:
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "db"]
 
+  own:
+    <<: *service
+    image: node:22-bookworm-slim
+    network_mode: none
+    user: "61086:61086"
+    pids_limit: 128
+    mem_limit: 384m
+    cpus: 1
+    volumes:
+      - own:/own:ro
+      - socket:/sock
+    environment:
+      NODE_ENV: production
+      NIHO_FINANCE_OWN_CONTAINER: "1"
+      NIHO_FINANCE_OWN_SOCKET: /sock/box.sock
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        while [ ! -f /own/current/box.mjs ]; do sleep 1; done
+        exec node /own/current/box.mjs
+    healthcheck:
+      test: ["CMD-SHELL", "test ! -f /own/current/box.mjs || test -S /sock/box.sock"]
+
   app:
     <<: *runtime
     networks: [front, db]
@@ -151,11 +181,15 @@ services:
     pids_limit: 256
     volumes:
       - releases:/releases:ro
+      - own:/own:ro
+      - socket:/sock:ro
       - documents:/storage
       - ./certs:/certs:ro
     tmpfs: ["/tmp:size=64m,mode=1777"]
     environment:
       NODE_ENV: production
+      NIHO_FINANCE_OWN_DIR: /own/current
+      NIHO_FINANCE_OWN_SOCKET: /sock/box.sock
       NEXT_TELEMETRY_DISABLED: "1"
       CHECKPOINT_DISABLE: "1"
       NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
@@ -357,4 +391,11 @@ networks:
 volumes:
   postgres:
   releases:
+  own:
+  socket:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,uid=61086,gid=61086,mode=0755"
   documents:

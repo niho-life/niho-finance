@@ -17,7 +17,7 @@ tables: {
 
 ## API
 
-`server.ts` の `defineOwnApi` で方法・道・権限・入力を決める。権限の既定は管理者。使う物を `allow: ["partners.get", "own:write"]` のように列挙する。GET は読み取りだけ。書き込みの `call` は同じ登録に同じキーを使う。専用 SQL は別の取引で、値はテンプレートに渡す。
+`server.ts` の `defineOwnApi` で方法・道・権限・入力を決める。API と表の `title` には、管理者が承認の画面で読む題を書く。権限の既定は管理者。使う物を `allow: ["partners.get", "own:write"]` のように列挙する。GET は読み取りだけ。書き込みの `call` は同じ登録に同じキーを使う。専用 SQL は別の取引で、値はテンプレートに渡す。
 
 ```ts
     await call("partners.get", { id: input.partnerId });

@@ -15,6 +15,23 @@ export const externalApi = {
   },
   async *actions(db, today, options) {
     if (options.commentRole !== "owner") return;
+    const pending = await db.ownRelease.findFirst({
+      where: { active: true, approvedAt: null },
+      select: { hash: true },
+    });
+    if (pending)
+      yield [
+        {
+          key: "own:approval",
+          category: "record",
+          kind: "problem",
+          date: today,
+          title: "会社専用の部分",
+          status: "承認待ち",
+          label: "承認内容を確認する",
+          href: "/settings/own",
+        },
+      ];
     const endpoints = await db.$queryRaw<{ integrationId: string; name: string }[]>`
       SELECT e.integration_id AS "integrationId", i.name
       FROM webhook_endpoint e JOIN integration i ON i.id=e.integration_id

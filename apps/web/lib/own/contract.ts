@@ -50,6 +50,7 @@ const column = z.strictObject({
 const tables = z.record(
   name,
   z.strictObject({
+    title: label.optional(),
     columns: z.record(name, column),
     key: columns.optional(),
     unique: z.array(columns).max(64).optional(),
@@ -61,10 +62,15 @@ export type Column = z.infer<typeof column>;
 export const finance = z.strictObject({ contract: z.literal(2), version: label });
 const schema = finance.extend({
   serverSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  boxSha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   api: z
     .array(
       z.strictObject({
         path,
+        title: label.optional(),
         access,
         method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
         allow,

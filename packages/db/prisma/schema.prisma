@@ -2266,6 +2266,7 @@ model ChangeCursor {
 }
 
 model OwnRelease {
+  active       Boolean   @default(false)
   hash         String    @id
   manifest     Json
   appliedAt    DateTime  @default(now()) @map("applied_at") @db.Timestamptz(6)

@@ -9,7 +9,7 @@ set -euo pipefail
 root=${1:-/app}
 cd "$root/packages/db"
 prisma="$root/node_modules/.bin/prisma" # called directly: the image has no npm / npx
-if [[ -f "$root/apps/web/own/finance.json" || -n "${NIHO_FINANCE_OWN_DIR:-}" ]]; then
+if [[ "${2:-}" != --core-only && ( -f "$root/apps/web/own/finance.json" || -n "${NIHO_FINANCE_OWN_DIR:-}" ) ]]; then
   node --import tsx scripts/own-migrate.mjs --check
 fi
 echo "[migrate] prisma migrate deploy"
@@ -40,7 +40,7 @@ fi
 
 echo "[migrate] grants"
 "$prisma" db execute --file "$root/scripts/db/grants.sql"
-if [[ -f "$root/apps/web/own/finance.json" || -n "${NIHO_FINANCE_OWN_DIR:-}" ]]; then
+if [[ "${2:-}" != --core-only && ( -f "$root/apps/web/own/finance.json" || -n "${NIHO_FINANCE_OWN_DIR:-}" ) ]]; then
   NIHO_FINANCE_OWN_DIR="${NIHO_FINANCE_OWN_DIR:-$root/apps/web/.own/dist}" node --import tsx scripts/own-migrate.mjs
 fi
 echo "[migrate] done"

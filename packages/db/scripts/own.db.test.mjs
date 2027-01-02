@@ -13,6 +13,8 @@ import {
   issueIntegrationKey,
   findByExternalId,
 } from "../src/index.ts";
+import { approveOwn, pendingReview } from "../../../apps/web/lib/own/approval.ts";
+import { eraseChanges } from "../src/changes.ts";
 import { ownValues } from "../../../apps/web/lib/own/values.ts";
 import { runOwn, sendOwn } from "../../../apps/web/lib/own/runtime.ts";
 import { testBox } from "../../../apps/web/scripts/own/test-box.mjs";
@@ -54,6 +56,23 @@ test("own: migrations, privileges and user operations", async (t) => {
   const before = await countActiveIntegrations(db);
   await migrate(sample.dist);
   await migrate(sample.dist);
+  const owner = await db.user.create({
+    data: { id: newId(), email: "approval@example.test", role: "owner" },
+  });
+  const approve = async (hash) => {
+    const pending = await pendingReview(db, hash);
+    assert.ok(pending);
+    assert.equal(await approveOwn(db, hash, "0".repeat(64), owner.email), false);
+    assert.equal(await approveOwn(db, hash, pending.digest, owner.email), true);
+    assert.equal(await approveOwn(db, hash, pending.digest, owner.email), false);
+    const log = await db.auditLog.findFirstOrThrow({
+      where: { action: "own.approve", entityId: hash },
+    });
+    assert.equal(log.actor, owner.email);
+    assert.deepEqual(log.after.rows, pending.rows);
+    assert.ok(log.after.approvedAt);
+  };
+  await approve(sample.hash);
   await client.connect();
   assert.equal(await db.ownRelease.count(), 1);
   assert.equal(
@@ -136,6 +155,9 @@ test("own: migrations, privileges and user operations", async (t) => {
   tables.visits.columns.note = { type: "text", null: true };
   tables.visits.index.push(["note"]);
   await install(tables, "2");
+  const second = await db.ownRelease.findFirstOrThrow({ where: { active: true } });
+  const stale = await pendingReview(db, second.hash);
+  assert.ok(stale);
   await client.query('INSERT INTO "select" DEFAULT VALUES');
   assert.equal((await client.query('SELECT "order" FROM "select"')).rows[0].order, "a'b");
   const removed = structuredClone(tables);
@@ -143,6 +165,10 @@ test("own: migrations, privileges and user operations", async (t) => {
   delete removed.visits.columns.note;
   removed.visits.index.pop();
   await install(removed, "3");
+  assert.equal(await approveOwn(db, second.hash, stale.digest, owner.email), false);
+  const reduced = await db.ownRelease.findFirstOrThrow({ where: { active: true } });
+  assert.ok(reduced.approvedAt);
+  assert.equal(reduced.approvedBy, null);
   await assert.rejects(client.query('SELECT * FROM "select"'));
   await assert.rejects(client.query("SELECT note FROM visits"));
   const wrong = structuredClone(tables);
@@ -292,16 +318,40 @@ test("own: migrations, privileges and user operations", async (t) => {
   await assert.rejects(callBox("GET /read", "owner", null));
   assert.equal((await client.query("SELECT count(*)::int AS n FROM visits")).rows[0].n, 1);
   await migrate(own.dist);
+  assert.equal((await pendingReview(db, own.hash)).payroll, true);
+  assert.equal(
+    await approveOwn(
+      db,
+      own.hash,
+      (await pendingReview(db, own.hash)).digest,
+      "absent@example.test",
+    ),
+    false,
+  );
   await assert.rejects(migrate(sample.dist), /payroll/);
   await Promise.all([
-    syncOwnChanges(db, own.manifest.changes),
-    syncOwnChanges(db, own.manifest.changes),
+    syncOwnChanges(db, own.manifest.changes, own.hash),
+    syncOwnChanges(db, own.manifest.changes, own.hash),
   ]);
   assert.equal(await db.webhookEndpoint.count({ where: { integrationId: "own" } }), 1);
   const hidden = await event("payroll");
   assert.equal(await db.changeEvent.count({ where: { entityId: hidden } }), 0);
-  await event();
+  const waiting = await event();
   await queueWebhooks(db);
+  assert.equal(await claimWebhook(db, new Date()), undefined);
+  const pendingActions = (
+    await externalApi.actions(db, "2027-01-01", { commentRole: "owner" }).next()
+  ).value;
+  assert.equal(pendingActions.find((item) => item.key === "own:approval").status, "承認待ち");
+  await eraseChanges(db, new Date(Date.now() + 31 * 86400000));
+  assert.equal(await db.changeEvent.count({ where: { entityId: waiting } }), 0);
+  assert.equal(
+    await db.webhookDelivery.count({
+      where: { endpointId: "own", entityId: waiting, state: "waiting", attempts: 0 },
+    }),
+    1,
+  );
+  await approve(own.hash);
   const send = async () => {
     const claim = await claimWebhook(db, new Date());
     assert.equal(claim.endpointId, "own");
@@ -332,9 +382,12 @@ test("own: migrations, privileges and user operations", async (t) => {
   await eraseIntegrationResponses(db, new Date(Date.now() + 31 * 86400000));
   await retryWebhook(db, "own", actor);
   own = await handler(false);
+  await migrate(own.dist);
+  assert.ok((await db.ownRelease.findUniqueOrThrow({ where: { hash: own.hash } })).approvedAt);
   assert.equal(await send(), "done");
   assert.equal(await db.partner.count({ where: { name: "架空の再試行先" } }), 1);
   assert.equal((await webhookHistory(db, "own")).stoppedCount, 0);
+  await db.ownRelease.updateMany({ where: { active: true }, data: { active: false } });
   await stopOwnChanges(db);
   assert.equal(
     (await db.webhookEndpoint.findUniqueOrThrow({ where: { integrationId: "own" } })).enabled,

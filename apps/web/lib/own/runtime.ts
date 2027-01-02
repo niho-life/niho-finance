@@ -5,7 +5,7 @@ import {
   type OperationUser,
 } from "@niho-finance/api";
 import { todayInJapan, type Db, type OwnSend } from "@niho-finance/db";
-import type { Release } from "./declaration";
+import { ownApproval, type Release } from "./declaration";
 import { executeOwn } from "./exchange";
 import { ownValues } from "./values";
 import type { Run } from "./protocol";
@@ -72,6 +72,7 @@ export function runOwn(
 
 export function sendOwn(db: Db, own: Release): OwnSend {
   return async (change) => {
+    if (!(await ownApproval(db, own.hash))) return "paused";
     const handler = own.manifest.changes[change.name as keyof Manifest["changes"]];
     if (!handler) return "excluded";
     try {
@@ -86,6 +87,7 @@ export function sendOwn(db: Db, own: Release): OwnSend {
       );
       return "done";
     } catch (error) {
+      if (error instanceof Error && error.message === "release") return "paused";
       return error instanceof Error && error.message === "timeout" ? "timeout" : "failed";
     }
   };

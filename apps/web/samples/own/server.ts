@@ -3,6 +3,7 @@ import { z } from "zod";
 
 const partnerId = z.string().min(1);
 const register = defineOwnApi({
+  title: "訪問の登録",
   allow: ["partners.get", "own:write"],
   method: "POST",
   path: "/visits",
@@ -21,6 +22,7 @@ const register = defineOwnApi({
 });
 
 const list = defineOwnApi({
+  title: "訪問の一覧",
   allow: ["own:read"],
   method: "GET",
   path: "/visits",
@@ -36,6 +38,7 @@ const list = defineOwnApi({
 });
 
 const partners = defineOwnApi({
+  title: "取引先の一覧",
   allow: ["partners.list"],
   method: "GET",
   path: "/partners",
@@ -49,6 +52,7 @@ const partners = defineOwnApi({
 export default defineOwn({
   tables: {
     visits: {
+      title: "訪問の記録",
       columns: {
         id: { type: "uuid", default: "uuid" },
         partner_id: { type: "text" },

@@ -83,15 +83,16 @@ export function build(dir, output) {
     },
   );
   if (child.status !== 0) throw new Error("own: server.ts の宣言を確認してください");
+  const box = buildSync({ ...options, entryPoints: [join(lib, "box.ts")] });
   const { manifest } = validateManifest({
     ...JSON.parse(child.output[3]),
     ...info.data,
     serverSha256: createHash("sha256").update(bytes).digest("hex"),
+    boxSha256: createHash("sha256").update(box.outputFiles[0].contents).digest("hex"),
   });
   const json = JSON.stringify(manifest);
 
   writeFileSync(join(output, "manifest.json"), json);
-  const box = buildSync({ ...options, entryPoints: [join(lib, "box.ts")] });
   writeFileSync(join(output, "box.mjs"), box.outputFiles[0].contents);
   return manifest;
 }

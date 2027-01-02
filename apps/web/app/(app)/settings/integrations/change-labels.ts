@@ -1,0 +1,16 @@
+export const changeLabels: Record<string, string> = {
+  "partner.created": "取引先登録",
+  "partner.updated": "取引先変更",
+  "entry.posted": "仕訳登録",
+  "entry.voided": "仕訳取消",
+  "invoice.issued": "請求書発行",
+  "invoice.voided": "請求書取消",
+  "invoice.payment_recorded": "入金登録",
+  "invoice.paid": "完済",
+  "invoice.payment_cancelled": "入金取消",
+  "payable.registered": "支払予定登録",
+  "payable.paid": "支払登録",
+  "attendance.closed": "勤怠締め",
+  "payroll.confirmed": "給与確定",
+  test: "試験送信",
+};

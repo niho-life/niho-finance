@@ -9,6 +9,7 @@ import {
   lstatSync,
   unlinkSync,
   readdirSync,
+  readlinkSync,
 } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
@@ -195,6 +196,18 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   if (!windows && existsSync(path)) {
     if (!lstatSync(path).isSocket()) throw new Error("socket required");
     unlinkSync(path);
+  }
+  if (contained) {
+    const link = "/own/current";
+    const version = current;
+    setInterval(() => {
+      try {
+        if (readlinkSync(link) === version) return;
+      } catch {
+        /* removed */
+      }
+      process.exit(0);
+    }, 1000);
   }
   const server = createServer(connect);
   server.listen(path, () => {

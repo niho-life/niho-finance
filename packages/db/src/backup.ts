@@ -672,6 +672,7 @@ export async function restoreBackupSnapshot(
       const tableRows = rows.get(spec.table) ?? [];
       tables[spec.table] = tableRows.length;
       if (spec.table === "own_release" && snapshot.own) {
+        await tx.ownRelease.updateMany({ where: { active: true }, data: { active: false } });
         for (const row of tableRows) {
           const { hash, manifest: _, payroll: __, ...data } = row;
           await delegateOf(tx, spec.model).update({ where: { hash }, data });

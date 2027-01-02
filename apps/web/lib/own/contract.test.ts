@@ -1,5 +1,6 @@
 // Requires features: payroll invoicing
 import { expect, it } from "vitest";
+import { review } from "./approval";
 import { validateManifest } from "./contract";
 
 const base = {
@@ -84,4 +85,36 @@ it("現在と過去の給与の権限を検査する", () => {
     validateManifest({ ...base, api, pages: [{ ...page, access }], cards: [{ ...card, access }] })
       .payroll,
   ).toBe(true);
+});
+
+it("承認済みの行との差分を使い、縮小・順序変更と追加を区別する", () => {
+  const api = { ...read, access: "accountant", allow: ["own:read", "partners.get"] };
+  const manifest = validateManifest({
+    ...base,
+    api: [api],
+    pages: [page],
+    cards: [card],
+    changes: { "invoice.paid": { allow: [] } },
+  }).manifest;
+  const first = review(manifest, null, false);
+  expect(first.required).toBe(true);
+  const next = (patch: object) =>
+    review(validateManifest({ ...manifest, ...patch }).manifest, first.rows, false);
+  expect(next({ version: "2", api: [{ ...api, allow: [...api.allow].reverse() }] }).rows).toEqual(
+    first.rows,
+  );
+  expect(
+    next({ api: [{ ...api, access: "owner", allow: ["own:read"] }], pages: [] }).required,
+  ).toBe(false);
+  expect(next({ api: [{ ...api, access: "viewer" }] }).required).toBe(true);
+  expect(next({ api: [{ ...api, path: "/other" }] }).required).toBe(true);
+  expect(next({ api: [{ ...api, allow: [...api.allow, "partners.list"] }] }).added).toHaveLength(1);
+  expect(next({ tables: { visits: table } }).required).toBe(true);
+  expect(
+    next({ items: { partner: [{ key: "area", label: "地域", type: "text" }] } }).required,
+  ).toBe(true);
+  expect(next({ pages: [{ ...page, access: "employee" }] }).required).toBe(true);
+  expect(next({ cards: [{ ...card, access: "viewer" }] }).required).toBe(true);
+  expect(next({ changes: { "partner.created": { allow: [] } } }).required).toBe(true);
+  expect(review(validateManifest(base).manifest, null, false).required).toBe(true);
 });

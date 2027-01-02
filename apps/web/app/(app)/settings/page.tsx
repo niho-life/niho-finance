@@ -16,7 +16,7 @@ import { currentUser } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 
 import { CHAT_SERVICES } from "./chat/services";
-import { release } from "@/lib/own/declaration";
+import { release, ownError } from "@/lib/own/declaration";
 import { featureSettings } from "./feature-settings";
 
 export const metadata: Metadata = { title: "設定" };
@@ -50,8 +50,14 @@ export default async function SettingsPage() {
     ...(visible.customers
       ? [{ label: "案件のフェーズ", href: visible.customers, summary: "名前・並び順" }]
       : []),
-    ...(manifest && user.state !== "unregistered" && user.role === "owner"
-      ? [{ label: "会社専用の部分", href: "/settings/own", summary: manifest.version }]
+    ...((manifest || ownError()) && user.state !== "unregistered" && user.role === "owner"
+      ? [
+          {
+            label: "会社専用の部分",
+            href: "/settings/own",
+            summary: manifest?.version ?? "処理停止",
+          },
+        ]
       : []),
     {
       label: "使う機能",

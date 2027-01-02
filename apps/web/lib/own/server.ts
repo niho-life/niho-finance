@@ -71,6 +71,7 @@ export interface OwnApi<Input = unknown, A extends Allow = Allow> {
   allow: readonly A[];
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: `/${string}`;
+  title?: string;
   access?: Access;
   input: z.ZodType<Input>;
   run: (finance: Finance<A>, input: Input, key?: string) => Promise<unknown>;
