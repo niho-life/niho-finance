@@ -7,6 +7,7 @@ import {
   SALES_TAX_CATEGORY_CODES,
   type SalesTaxCategoryCode,
 } from "@niho-finance/ledger";
+import { features } from "./features";
 import { orderRecords, orderLines } from "./order-documents";
 import { visibleCustomer } from "./customers";
 import { customerPartnerId } from "./deal-profit";
@@ -31,6 +32,7 @@ export async function orderFormOptions(db: Db, partnerId: string | null) {
   return {
     taxCategories: categories.map((c) => ({ ...c, code: c.code as SalesTaxCategoryCode })),
     taxRules,
+    items: await features.find((f) => f.invoiceItems)?.invoiceItems?.(db),
     rounding: partner?.invoiceRounding ?? company?.invoiceRounding ?? "truncate",
   };
 }

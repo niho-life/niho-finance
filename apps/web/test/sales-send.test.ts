@@ -1,3 +1,4 @@
+import { readFile } from "../app/(app)/invoices/_lib/evidence";
 import type * as InvoiceDb from "@niho-finance/db";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,6 +8,7 @@ import {
 
 const fakes = vi.hoisted(() => ({
   ensureInvoiceCardLink: vi.fn(),
+  ensureInvoicePageUrl: vi.fn(),
   saveIssuedPdf: vi.fn(),
   renderInvoicePdf: vi.fn(),
   getInvoiceDetail: vi.fn(),
@@ -15,12 +17,19 @@ const fakes = vi.hoisted(() => ({
   matchDocumentMailAttachments: vi.fn(),
   invoicePdfBytes: vi.fn(),
   sendMail: vi.fn(),
+  startCustomerDelivery: vi.fn(),
+  finishCustomerDelivery: vi.fn(),
+  customerReplyTo: vi.fn(),
 }));
 
 vi.mock("@niho-finance/db", async (load) => ({
   ...(await load<typeof InvoiceDb>()),
   getInvoiceDetail: fakes.getInvoiceDetail,
+  startCustomerDelivery: fakes.startCustomerDelivery,
+  finishCustomerDelivery: fakes.finishCustomerDelivery,
+  customerReplyTo: fakes.customerReplyTo,
   ensureInvoiceCardLink: fakes.ensureInvoiceCardLink,
+  ensureInvoicePageUrl: fakes.ensureInvoicePageUrl,
   saveIssuedPdf: fakes.saveIssuedPdf,
   reserveInvoiceMail: fakes.reserveInvoiceMail,
   finishInvoiceMail: fakes.finishInvoiceMail,
@@ -30,6 +39,7 @@ vi.mock("@niho-finance/storage/save", () => ({ prepareDocument: vi.fn() }));
 vi.mock("../app/(app)/invoices/_lib/issued-pdf", () => ({
   invoicePdfBytes: fakes.invoicePdfBytes,
 }));
+vi.mock("../lib/env", () => ({ appEnv: () => ({ NIHO_FINANCE_MAIL: "smtp" }) }));
 vi.mock("../lib/mail", () => ({ sendMail: fakes.sendMail }));
 vi.mock("../lib/pdf/invoice", () => ({
   toInvoicePdfData: (detail: unknown) => detail,
@@ -37,7 +47,7 @@ vi.mock("../lib/pdf/invoice", () => ({
   invoicePdfFileNames: () => ({ utf8FileName: "発行した請求書.pdf" }),
 }));
 
-const db = {} as InvoiceDb.Db;
+const db = { $connect: vi.fn() } as unknown as InvoiceDb.Db;
 const review: InvoiceMailReview = {
   key: "57cbdd86-5ae1-4d55-8d36-45d178b457af",
   pdfDocumentId: "issued-pdf",
@@ -49,6 +59,9 @@ const send = (id = "invoice-a") => deliverReviewedInvoiceMail(db, id, review, ma
 
 beforeEach(() => {
   vi.resetAllMocks();
+  fakes.startCustomerDelivery.mockResolvedValue(review.key);
+  fakes.finishCustomerDelivery.mockResolvedValue(undefined);
+  fakes.customerReplyTo.mockResolvedValue("reply@example.test");
   fakes.getInvoiceDetail.mockResolvedValue({
     pdfDocumentId: "issued-pdf",
   } satisfies Partial<InvoiceDb.InvoiceDetail>);
@@ -60,6 +73,57 @@ beforeEach(() => {
 });
 
 describe("売上の書類ごとの送付", () => {
+  const pageMail = { ...mail, text: "お支払いの状況と領収書: {{受取ページのURL}}" };
+  const pageDetail = {
+    pdfDocumentId: "issued-pdf",
+    invoicePage: { created: true, stopped: false, lastOpenedAt: null },
+  };
+
+  it("resolves the receiving page only at delivery and keeps the PDF", async () => {
+    const url = "https://page.example.invalid/i/fictional";
+    fakes.getInvoiceDetail.mockResolvedValue(pageDetail);
+    fakes.ensureInvoicePageUrl.mockResolvedValue(url);
+    expect(await deliverReviewedInvoiceMail(db, "invoice-a", review, pageMail, actor)).toEqual({
+      status: "sent",
+    });
+    expect(fakes.ensureInvoicePageUrl).toHaveBeenCalledWith(db, "invoice-a", {
+      ...actor,
+      readFile,
+    });
+    expect(fakes.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "お支払いの状況と領収書: " + url,
+        attachments: [expect.objectContaining({ contentType: "application/pdf" })],
+      }),
+    );
+  });
+
+  it("stops a stale or unavailable page before reservation and allows mail without the marker", async () => {
+    fakes.ensureInvoicePageUrl.mockRejectedValue(new Error("unavailable"));
+    for (const invoicePage of [
+      null,
+      { created: true, stopped: true, lastOpenedAt: null },
+      pageDetail.invoicePage,
+    ]) {
+      fakes.getInvoiceDetail.mockResolvedValue({ ...pageDetail, invoicePage });
+      expect(
+        await deliverReviewedInvoiceMail(db, "invoice-a", review, pageMail, actor),
+      ).toMatchObject({
+        status: "retryable",
+        pageFailure: true,
+        message: invoicePage
+          ? "受取ページの URL を作り直すか、本文の「{{受取ページのURL}}」を消してください"
+          : "本文の「{{受取ページのURL}}」を消してください",
+      });
+    }
+    expect(fakes.ensureInvoicePageUrl).toHaveBeenCalledTimes(1);
+    expect(fakes.reserveInvoiceMail).not.toHaveBeenCalled();
+    expect(fakes.sendMail).not.toHaveBeenCalled();
+    expect(await send()).toEqual({ status: "sent" });
+    expect(fakes.ensureInvoicePageUrl).toHaveBeenCalledTimes(1);
+    expect(fakes.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: mail.text }));
+  });
+
   it("stops before mail reservation and retries with the saved PDF and final URL", async () => {
     const detail = {
       paymentMethods: ["card"],
@@ -100,6 +164,24 @@ describe("売上の書類ごとの送付", () => {
     expect(fakes.sendMail).toHaveBeenCalledWith(expect.objectContaining({ text: url }));
   });
 
+  it("omits an empty reply address and stops before SMTP in a transaction", async () => {
+    fakes.customerReplyTo.mockResolvedValueOnce(null);
+    expect(await send()).toEqual({ status: "sent" });
+    expect(fakes.sendMail.mock.calls[0]?.[0]).not.toHaveProperty("replyTo");
+    fakes.sendMail.mockClear();
+    const tx = { $transaction: vi.fn() } as unknown as InvoiceDb.Db;
+    expect(await deliverReviewedInvoiceMail(tx, "invoice-a", review, mail, actor)).toMatchObject({
+      status: "retryable",
+    });
+    expect(fakes.sendMail).not.toHaveBeenCalled();
+  });
+
+  it("keeps SMTP success when the delivery record fails", async () => {
+    fakes.finishCustomerDelivery.mockRejectedValueOnce(new Error("record error"));
+    expect(await send()).toEqual({ status: "sent" });
+    expect(fakes.finishInvoiceMail).toHaveBeenCalledTimes(1);
+  });
+
   it("reserves before SMTP and uses the reviewed message and issued PDF", async () => {
     expect(await send()).toEqual({ status: "sent" });
     expect(fakes.reserveInvoiceMail).toHaveBeenCalledWith(
@@ -112,6 +194,8 @@ describe("売上の書類ごとの送付", () => {
       ...mail,
       trackDelivery: true,
       prefixSubject: false,
+      replyTo: "reply@example.test",
+      headers: { "X-Delivery-Id": review.key },
       attachments: [
         {
           filename: "発行した請求書.pdf",
@@ -122,6 +206,16 @@ describe("売上の書類ごとの送付", () => {
     });
     expect(fakes.reserveInvoiceMail.mock.invocationCallOrder[0]).toBeLessThan(
       fakes.sendMail.mock.invocationCallOrder[0]!,
+    );
+    expect(fakes.startCustomerDelivery.mock.invocationCallOrder[0]).toBeLessThan(
+      fakes.sendMail.mock.invocationCallOrder[0]!,
+    );
+    expect(fakes.finishCustomerDelivery).toHaveBeenCalledWith(
+      db,
+      { invoiceId: "invoice-a" },
+      review.key,
+      "fake",
+      actor,
     );
     expect(fakes.finishInvoiceMail).toHaveBeenCalledWith(
       db,

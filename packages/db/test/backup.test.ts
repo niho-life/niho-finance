@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { BACKUP_TABLES, backupTableSpecs, WITHHELD_COLUMNS } from "../src/backup";
 import { backupModels } from "../src/generated/backup/models";
 
-const liveOnly = new Set(["ChangeEvent", "ChangeCursor", "WebhookEndpoint", "WebhookDelivery"]);
+const liveOnly = new Set([
+  "ChangeEvent",
+  "ChangeCursor",
+  "WebhookEndpoint",
+  "WebhookDelivery",
+  "InvoicePage",
+  "InvoicePageReceiptRequest",
+]);
 
 describe("BACKUP_TABLES", () => {
   it("lists every Prisma model except live feed and delivery state once, under its table name", () => {

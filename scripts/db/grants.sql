@@ -19,6 +19,7 @@ REVOKE DELETE, TRUNCATE ON workflow_form, workflow_request, workflow_step, workf
 REVOKE DELETE, TRUNCATE ON contract FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON work_category, work_hour, work_hour_day, hour_rate, deal_hours FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON deal_order, deal_link, deal_item, deal_plan, deal_fee, deal_fee_result FROM niho_finance_app;
+REVOKE DELETE, TRUNCATE ON customer_mail_delivery FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON customer, customer_contact, customer_record, customer_import, customer_import_fill, customer_merge, customer_distinct FROM niho_finance_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON deal_stage_change FROM niho_finance_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM niho_finance_app;
@@ -28,6 +29,8 @@ REVOKE DELETE, TRUNCATE ON document FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON document_timestamp FROM niho_finance_app;
 -- A request sent again must find the first one, however late: only its answer is erased (UPDATE).
 REVOKE DELETE, TRUNCATE ON webhook_endpoint, webhook_delivery FROM niho_finance_app;
+REVOKE DELETE, TRUNCATE ON invoice_item FROM niho_finance_app;
+REVOKE DELETE, TRUNCATE ON invoice_page, invoice_page_receipt_request FROM niho_finance_app;
 REVOKE DELETE, TRUNCATE ON integration_request FROM niho_finance_app;
 -- The daily export records the last applied migration; nothing else touches this table.
 REVOKE ALL ON _prisma_migrations FROM niho_finance_app;

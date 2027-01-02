@@ -31,7 +31,12 @@ export { rowNumberOf } from "./csv/rows";
 export { sha256Hex } from "./hash";
 export * from "./stripe/payment-link";
 export { createStripeBalanceTransactionSource } from "./stripe/client";
-export { convertBalanceTransaction, STRIPE_CATEGORY_LABELS } from "./stripe/convert";
+export type { StripeDispute } from "./stripe/types";
+export {
+  calendarDateOfUnix,
+  convertBalanceTransaction,
+  STRIPE_CATEGORY_LABELS,
+} from "./stripe/convert";
 export { fetchBalanceTransactions, parseSyncCursor, type SyncCursor } from "./stripe/fetch";
 export type {
   BalanceTransactionPage,

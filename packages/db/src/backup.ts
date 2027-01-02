@@ -129,8 +129,10 @@ export const BACKUP_TABLES = [
   { table: "deposit_allocation", model: "DepositAllocation" },
   { table: "niho_app_record", model: "NihoAppRecord" },
   { table: "recurring_invoice", model: "RecurringInvoice" },
+  { table: "invoice_item", model: "InvoiceItem" },
   { table: "invoice", model: "Invoice" },
   { table: "invoice_card_link", model: "InvoiceCardLink" },
+  { table: "stripe_dispute", model: "StripeDispute" },
   { table: "recurring_invoice_run", model: "RecurringInvoiceRun" },
   { table: "invoice_source", model: "InvoiceSource" },
   { table: "manual_open_trade", model: "ManualOpenTrade" },
@@ -139,6 +141,7 @@ export const BACKUP_TABLES = [
   { table: "receipt", model: "Receipt" },
   { table: "api_receipt_draft", model: "ApiReceiptDraft" },
   { table: "receipt_delivery", model: "ReceiptDelivery" },
+  { table: "customer_mail_delivery", model: "CustomerMailDelivery" },
   { table: "document_mail_attachment", model: "DocumentMailAttachment" },
   { table: "document_mail_schedule", model: "DocumentMailSchedule" },
   { table: "document_link", model: "DocumentLink" },
@@ -288,6 +291,8 @@ export function backupTableSpecs(): BackupTableSpec[] {
   models.delete("ChangeCursor");
   models.delete("WebhookEndpoint");
   models.delete("WebhookDelivery");
+  models.delete("InvoicePage");
+  models.delete("InvoicePageReceiptRequest");
   const listed = new Set<string>(BACKUP_TABLES.map((entry) => entry.model));
   const unlisted = [...models.keys()].filter((name) => !listed.has(name));
   if (unlisted.length > 0) {

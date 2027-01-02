@@ -8,6 +8,7 @@ import {
   isReservedAccount,
   OUTPUT_TAX_ACCOUNT_CODE,
   splitTaxInclusive,
+  splitRecordedTax,
   walletAccountIdsOf,
   type EntryAccount,
   type EntryWallet,
@@ -31,6 +32,8 @@ export interface StatementEntryLineInput {
   /** Tax-inclusive, > 0. */
   amount: Money;
   taxCategoryCode: string;
+  /** Tax already rounded by the issued invoice for a full refund. */
+  refundTaxAmount?: Money;
   segmentId: string | null;
   /** Blank → the entry's partner. */
   partnerId: string | null;
@@ -243,14 +246,18 @@ export function buildStatementEntry(
           lineDirection === "in" ? "売上の税区分を選んでください" : "仕入の税区分を選んでください",
         field: field("taxCategoryCode"),
       });
-    taxTotals[lineDirection] += split.taxLineAmount;
+    const recorded =
+      input.salesRefund && line.refundTaxAmount !== undefined
+        ? splitRecordedTax(line.amount, line.refundTaxAmount, context.accountingMethod)
+        : split;
+    taxTotals[lineDirection] += recorded.taxLineAmount;
     accountLines.push({
       side: lineSide,
       accountId: account.id,
       subAccountId: line.subAccountId ?? null,
-      amount: split.amount,
+      amount: recorded.amount,
       taxCategoryCode: line.taxCategoryCode,
-      taxAmount: split.taxAmount,
+      taxAmount: recorded.taxAmount,
       segmentId: line.segmentId,
       partnerId: line.partnerId ?? input.partnerId,
       description: line.description,

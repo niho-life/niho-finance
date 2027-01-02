@@ -157,15 +157,18 @@ function PendingChips({
         {draft.ignoredReason ? `無視（${draft.ignoredReason}）` : "無視"}
       </span>,
     );
-  } else if (!draft.edited && suggestion?.splitTemplate) {
+  } else if (
+    !draft.edited &&
+    (suggestion?.splitTemplate || (row.cardRefund?.lines.length ?? 0) > 1)
+  ) {
     chips.push(
       <button
         type="button"
         key="split"
-        className={chipClass("rule", false)}
+        className={`${chipClass("rule", false)} ${row.cardRefund ? "min-h-11" : ""}`}
         onClick={() => handlers.onPrimary(row)}
       >
-        分割: {suggestion.splitTemplate.name}
+        分割: {suggestion?.splitTemplate?.name ?? "売上の取消"}
       </button>,
     );
   } else {

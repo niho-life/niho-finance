@@ -16,6 +16,10 @@ import { ZodError } from "zod";
 import { createHash, randomBytes } from "node:crypto";
 import {
   attachInvoicePdf,
+  saveInvoiceItem,
+  previousInvoiceItems,
+  registerPreviousInvoiceItems,
+  createRecurringInvoice,
   applyInvoiceAdvance,
   refundInvoiceAdvance,
   decidePartnerDuplicate,
@@ -3409,6 +3413,76 @@ describe.skipIf(!hasTestDatabase)("invoicing (請求)", () => {
         buildConsumptionTaxSummary(await loadFinancialStatementsSource(prisma), exclusiveYear.id)
           .sales,
       ).toEqual(beforeTax.sales);
+    });
+  });
+
+  it("品目に写した値を変えても発行済み・下書き・定期請求の明細は変わらない", async () => {
+    const name = "架空の作業 " + newId();
+    const line = { ...FIXTURE_LINES[0]!, name, unitPrice: "120" };
+    const lines = [
+      line,
+      line,
+      { ...line, name: name + "値引き", unitPrice: "-5" },
+      { ...line, name: name + "追加" },
+    ];
+    const document = await issued({ docType: "quote", lines });
+    const draft = await createInvoiceDraft(prisma, draftInput({ lines: [line] }), options);
+    const recurring = await createRecurringInvoice(
+      prisma,
+      {
+        name,
+        partnerId,
+        title: name,
+        pricesIncludeTax: false,
+        note: "",
+        revenueAccountId: "",
+        segmentId: "",
+        lines: [line],
+        frequency: "monthly",
+        issueDay: "1",
+        targetMonthOffset: "0",
+        dueMonths: "1",
+        dueDay: "31",
+        startDate: "2051-06-01",
+        endDate: "",
+      },
+      options,
+    );
+    const snapshot = async () => [
+      await prisma.invoice.findMany({
+        where: { id: { in: [document.id, draft.id] } },
+        select: { lines: true },
+        orderBy: { id: "asc" },
+      }),
+      await prisma.recurringInvoice.findUniqueOrThrow({
+        where: { id: recurring.id },
+        select: { lines: true },
+      }),
+    ];
+    const before = await snapshot();
+    const candidates = (await previousInvoiceItems(prisma)).filter((row) =>
+      row.name.startsWith(name),
+    );
+    expect(candidates).toMatchObject([
+      { name, count: 2, unitPrice: "120" },
+      { name: name + "追加", count: 1 },
+    ]);
+    expect(
+      await registerPreviousInvoiceItems(
+        prisma,
+        candidates.map((row) => row.name),
+        actor,
+      ),
+    ).toBe(2);
+    const item = await prisma.invoiceItem.findFirstOrThrow({ where: { name } });
+    await saveInvoiceItem(prisma, { unitPrice: "250" }, actor, item.id);
+    expect(await snapshot()).toEqual(before);
+    expect((await loadInvoiceFormOptions(prisma)).items).toContainEqual(
+      expect.objectContaining({ name, unitPrice: "250" }),
+    );
+    await prisma.recurringInvoice.update({
+      where: { id: recurring.id },
+      data: { isActive: false },
     });
   });
 });

@@ -855,6 +855,9 @@ export function InvoiceForm({
               compact
               allowTextLines
               itemSuggestions={options.itemSuggestions}
+              items={options.items}
+              taxRules={options.taxRules}
+              supplier={docType === "purchase_order" || docType === "payment_notice"}
               controls={
                 <>
                   {priceControls}

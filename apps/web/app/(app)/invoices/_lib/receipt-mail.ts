@@ -6,7 +6,7 @@ import {
   type Db,
   type invoiceMailSchema,
 } from "@niho-finance/db";
-import { sendMail } from "@/lib/mail";
+import { sendCustomerMail } from "./customer-mail";
 import { receiptPdfFileNames } from "@/lib/pdf/receipt";
 import { extraMailFiles, type ScheduledDelivery } from "./extra-mail-files";
 import { receiptPdfBytes } from "./issued-receipt-pdf";
@@ -20,6 +20,7 @@ export async function deliverReceiptMail(
     pdfDocumentId: string | null;
     attachmentIds?: string[];
     schedule?: ScheduledDelivery;
+    retryId?: string;
   },
   mail: ReturnType<typeof invoiceMailSchema.parse>,
   actor: string,
@@ -37,6 +38,7 @@ export async function deliverReceiptMail(
   if (!files) return { status: "unavailable" };
   const reserve = await reserveReceiptMail(db, id, review.key, {
     actor,
+    retryId: review.retryId,
     pdfDocumentId: review.pdfDocumentId,
     to: mail.to.join(", "),
     attachmentIds: review.schedule ? undefined : files.map(({ id }) => id),
@@ -61,22 +63,26 @@ export async function deliverReceiptMail(
     return finish("failed", { status: "retryable", message: "PDF を用意できませんでした" });
   }
   try {
-    const sent = await sendMail({
-      to: mail.to,
-      cc: mail.cc,
-      subject: mail.subject,
-      text: mail.text,
-      prefixSubject: false,
-      trackDelivery: true,
-      attachments: [
-        {
-          filename: receiptPdfFileNames(detail).utf8FileName,
-          content,
-          contentType: "application/pdf",
-        },
-        ...extra,
-      ],
-    });
+    const sent = await sendCustomerMail(
+      db,
+      { receiptId: id },
+      {
+        to: mail.to,
+        cc: mail.cc,
+        subject: mail.subject,
+        text: mail.text,
+        attachments: [
+          {
+            filename: receiptPdfFileNames(detail).utf8FileName,
+            content,
+            contentType: "application/pdf",
+          },
+          ...extra,
+        ],
+      },
+      actor,
+      review.key,
+    );
     if (!sent.ok) {
       if (sent.deliveryFailure === "before_smtp" || sent.deliveryFailure === "smtp_rejected") {
         return finish("failed", {

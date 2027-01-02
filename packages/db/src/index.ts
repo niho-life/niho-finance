@@ -778,6 +778,7 @@ export * from "./customer-import";
 export * from "./customer-export";
 export * from "./customer-merge";
 export * from "./customer-erase";
+export * from "./customer-mail-delivery";
 export * from "./customer-mail";
 export { customerImportName } from "./audit-labels";
 export {
@@ -1054,7 +1055,13 @@ export {
   type YearEndWalletRow,
   type YearEndYearRef,
 } from "./year-end";
-export { lockSettings, runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
+export {
+  isCommitted,
+  lockSettings,
+  runInTransaction,
+  TRANSACTION_OPTIONS,
+  type Tx,
+} from "./transaction";
 export {
   countUsers,
   createUser,
@@ -1182,6 +1189,7 @@ export {
   listWalletTransactions,
   loadStatementDocuments,
   registerWalletTransaction,
+  offsetCardStatements,
   registerNihoAppSalesStatement,
   applyNihoAppCorrection,
   settleAfterImport,
@@ -1673,6 +1681,7 @@ export { stopOwnChanges, syncOwnChanges } from "./own-changes";
 export * from "./integration-requests";
 export * from "./external-references";
 export { payrollEntryWhere } from "./payroll-privacy";
+export * from "./invoice-items";
 export {
   applyInvoiceAdvance,
   refundInvoiceAdvance,
@@ -1682,6 +1691,7 @@ export {
 export { lockInvoice, lockInvoiceForWrite } from "./invoices";
 export * from "./invoice-payment-settings";
 export * from "./invoice-card-links";
+export * from "./invoice-pages";
 export * from "./invoice-card-payments";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
