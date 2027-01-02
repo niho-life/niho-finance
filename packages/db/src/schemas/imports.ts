@@ -224,6 +224,15 @@ export const stripeAccountLinkInputSchema = z.object({
     }
     return ok(text);
   }),
+  paymentSecretName: z
+    .string()
+    .trim()
+    .transform((value) => value || null)
+    .refine(
+      (value) => value === null || STRIPE_KEY_NAME_PATTERN.test(value),
+      "カード決済の鍵の名前を確認してください",
+    )
+    .nullish(),
   secretName: fromText("鍵の名前", (text) => {
     if (text === "") return problem("鍵の名前を入力してください");
     if (STRIPE_KEY_PATTERN.test(text)) {

@@ -146,6 +146,7 @@ describe.skipIf(!hasTestDatabase)("Stripe connections and sync", () => {
       walletName: "Stripe platform",
       stripeAccountId: "acct_FICTIONALPF01",
       secretName: MISSING_KEY,
+      paymentSecretName: null,
       keyConfigured: false,
       syncCursor: null,
       lastSyncedAt: null,
