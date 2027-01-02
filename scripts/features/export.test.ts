@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { check, resolveConfig } from "prettier";
+import ts from "typescript";
 import { inspect } from "./build.ts";
 import { entries, root, selectedFeatures } from "./entries.ts";
 import { externalHosts } from "./hosts.ts";
 import { registries } from "./graph.ts";
 import { pruneLock } from "./lock.ts";
-import { registry, selectTests, sampleDirs } from "./sources.ts";
+import { registry, selectTests, sampleDirs, visitSample } from "./sources.ts";
 import { attendance } from "../../packages/api/src/features/attendance.ts";
 import { payroll } from "../../packages/api/src/features/payroll.ts";
 import { OPERATION_GROUPS } from "../../packages/api/src/operations/index.ts";
@@ -164,6 +166,18 @@ void test("samples depend on the available reads", () => {
     "apps/web/samples/own",
     "apps/web/samples/own-employees",
   ]);
+});
+
+void test("a sample stays formatted without the parts of other features", async () => {
+  const file = join(root, "apps/web/samples/own/server.ts");
+  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
+  const options = { ...(await resolveConfig(file)), filepath: file };
+  for (const invoices of [true, false])
+    for (const customers of [true, false]) {
+      const sample = visitSample(source, true, invoices, customers);
+      assert.equal(sample.includes("industry"), customers);
+      assert(await check(sample, options));
+    }
 });
 
 void test("collects URL hosts, document links and literal service names", () => {

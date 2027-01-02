@@ -78,7 +78,7 @@ export function visitSample(
           source.text.slice(0, items.initializer.getStart(source)) +
           "{" +
           kept.map((f) => f.getFullText(source)).join(",") +
-          "}" +
+          ",\n  }" +
           source.text.slice(items.initializer.end);
         return visitSample(
           ts.createSourceFile(source.fileName, text, ts.ScriptTarget.Latest),

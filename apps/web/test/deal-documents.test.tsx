@@ -1,4 +1,5 @@
 // Requires features: customers deal-profit invoicing
+import type { ComponentProps, ReactElement } from "react";
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { it, expect, vi, beforeEach } from "vitest";
 import type * as DbModule from "@niho-finance/db";
@@ -214,8 +215,12 @@ it("見積書を指定して受注追加を開く", async () => {
     params: Promise.resolve({ id: "b" }),
     searchParams: Promise.resolve({ quote: "q" }),
   });
-  expect(page.props).toMatchObject({ quoteId: "q" });
-  const html = render(<ProfitDetail {...page.props} />);
+  const { children } = page.props as {
+    children: [ReactElement<ComponentProps<typeof ProfitDetail>>];
+  };
+  const { props } = children[0];
+  expect(props).toMatchObject({ quoteId: "q" });
+  const html = render(<ProfitDetail {...props} />);
   expect(html).toContain('name="quoteId"');
   expect(html).toMatch(/<option[^>]*value="q"[^>]*selected/);
   expect(html).toContain("見積書を作る");
