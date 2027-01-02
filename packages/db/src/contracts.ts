@@ -9,9 +9,12 @@ import {
   CONTRACT_KIND_LABELS,
   CONTRACT_STATE_LABELS,
   contractDeadline,
+  sameTerms,
+  settledAtEntry,
   type ContractKind,
   type ContractRenewal,
   type ContractAmountUnit,
+  type ContractDates,
   type ContractState,
   type ContractTerm,
 } from "./contract-rules";
@@ -73,7 +76,7 @@ export type ContractDecision =
 
 type Choice = { id: string; name: string };
 
-type Dates = ReturnType<typeof contractDeadline> & { stateLabel: string };
+type Dates = Omit<ContractDates, "settles"> & { stateLabel: string };
 
 export type ContractRow = Dates & {
   id: string;
@@ -138,7 +141,7 @@ export async function saveContract(
   id: string | null,
   input: ContractInput,
   user: ExpenseReportActor,
-  options: { expectedRevision?: number | undefined; documentIds: string[] },
+  options: { expectedRevision?: number | undefined; documentIds: string[]; today: CalendarDate },
 ): Promise<{ id: string; revision: number }> {
   return save(db, id, input, user, options);
 }
@@ -238,16 +241,27 @@ async function visibility(
   return accounting(user) ? {} : { assigneeId: user.id, deletedAt: null };
 }
 
-function dates(row: Contract, today: CalendarDate) {
-  const term: ContractTerm = {
+function termOf(
+  row: Pick<
+    Contract,
+    "startsOn" | "endsOn" | "renewal" | "renewMonths" | "noticeValue" | "noticeUnit"
+  > &
+    Partial<Pick<Contract, "confirmedThrough" | "endedOn">>,
+): ContractTerm {
+  return {
+    startsOn: fromDbDateOrNull(row.startsOn),
     endsOn: fromDbDateOrNull(row.endsOn),
     renewal: row.renewal as ContractRenewal,
     renewMonths: row.renewMonths,
     noticeValue: row.noticeValue,
     noticeUnit: row.noticeUnit as ContractTerm["noticeUnit"],
-    confirmedThrough: fromDbDateOrNull(row.confirmedThrough),
-    endedOn: fromDbDateOrNull(row.endedOn),
+    confirmedThrough: fromDbDateOrNull(row.confirmedThrough ?? null),
+    endedOn: fromDbDateOrNull(row.endedOn ?? null),
   };
+}
+
+function dates(row: Contract, today: CalendarDate) {
+  const term = termOf(row);
   const result = contractDeadline(term, today);
   return { ...term, ...result, stateLabel: CONTRACT_STATE_LABELS[result.state] };
 }
@@ -401,7 +415,9 @@ async function contractRows(
     )
     .sort(
       (a, b) =>
-        (a.row.deadline ?? "~").localeCompare(b.row.deadline ?? "~") ||
+        // A contract without a deadline comes after the others.
+        (a.row.deadline ?? "9").localeCompare(b.row.deadline ?? "9") ||
+        (a.row.periodEnd ?? "9").localeCompare(b.row.periodEnd ?? "9") ||
         a.row.id.localeCompare(b.row.id),
     );
 }
@@ -453,7 +469,6 @@ async function detail(
     counterparty: partner?.name ?? row.counterparty ?? "",
     kind: row.kind as ContractKind,
     agreedOn: fromDbDateOrNull(row.agreedOn),
-    startsOn: fromDbDateOrNull(row.startsOn),
     ...dates(row, today),
     amount: row.amount,
     amountUnit: row.amountUnit as ContractAmountUnit | null,
@@ -508,7 +523,7 @@ const inputSchema = z.object({
   endsOn: optionalDate("終わり"),
   renewal: enumField("更新の形", ["auto", "none", "open"]),
   renewMonths: optionalIntegerInRange("更新の期間", 1, 120),
-  noticeValue: optionalIntegerInRange("解約の申し出", 0, 2147483647),
+  noticeValue: optionalIntegerInRange("解約の申し出", 0, 999),
   noticeUnit: optionalEnumField("解約の申し出の単位", ["month", "day"]),
   amount: optionalNonNegativeYen("金額"),
   amountUnit: optionalEnumField("金額の単位", ["month", "year", "once"]),
@@ -626,7 +641,7 @@ async function save(
   id: string | null,
   input: ContractInput,
   user: ExpenseReportActor,
-  options: { expectedRevision?: number | undefined; documentIds: string[] },
+  options: { expectedRevision?: number | undefined; documentIds: string[]; today: CalendarDate },
 ) {
   return runInTransaction(db, async (tx) => {
     const visible = await writeAccess(tx, user);
@@ -673,23 +688,21 @@ async function save(
         { actor: user.email },
       );
     }
-    const reset =
-      before &&
-      (before.renewal !== data.renewal ||
-        before.endsOn?.getTime() !== data.endsOn?.getTime() ||
-        before.renewMonths !== data.renewMonths ||
-        before.noticeValue !== data.noticeValue ||
-        before.noticeUnit !== data.noticeUnit);
+    const term = termOf(data);
+    const settled = settledAtEntry(term, options.today);
+    const confirmedThrough = settled && toDbDate(settled);
     const row = before
       ? await tx.contract.update({
           where: { id: before.id },
           data: {
             ...data,
             revision: { increment: 1 },
-            ...(reset ? { confirmedThrough: null } : {}),
+            ...(sameTerms(termOf(before), term) ? {} : { confirmedThrough }),
           },
         })
-      : await tx.contract.create({ data: { ...data, id: newId(), createdById: user.id } });
+      : await tx.contract.create({
+          data: { ...data, confirmedThrough, id: newId(), createdById: user.id },
+        });
     if (before) await tx.contractDocument.deleteMany({ where: { contractId: row.id } });
     const documents = ids.map((documentId, position) => ({
       contractId: row.id,
@@ -724,14 +737,9 @@ async function decide(
       if (row.endedOn) throw invalid();
       switch (decision.type) {
         case "continue": {
-          const { periodEnd } = dates(row, today);
-          if (
-            row.renewal !== "auto" ||
-            !periodEnd ||
-            (row.confirmedThrough && fromDbDate(row.confirmedThrough) >= periodEnd)
-          )
-            throw invalid();
-          patch.confirmedThrough = toDbDate(periodEnd);
+          const { state, settles } = dates(row, today);
+          if (state !== "review" || !settles) throw invalid();
+          patch.confirmedThrough = toDbDate(settles);
           break;
         }
         case "extend": {

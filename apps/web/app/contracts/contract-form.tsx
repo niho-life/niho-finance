@@ -5,9 +5,12 @@ import {
   CONTRACT_KIND_LABELS,
   CONTRACT_RENEWAL_LABELS,
   contractDeadline,
+  sameTerms,
+  settledAtEntry,
   type ContractAmountUnit,
   type ContractKind,
   type ContractRenewal,
+  type ContractTerm,
 } from "@niho-finance/db/contract-rules";
 import { formatYenInput, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -76,6 +79,7 @@ export function ContractForm({
   const [partnerId, setPartnerId] = useState(contract?.partnerId ?? "");
   const [name, setName] = useState(contract?.counterparty ?? "");
   const [renewal, setRenewal] = useState<ContractRenewal>(contract?.renewal ?? "auto");
+  const [startsOn, setStartsOn] = useState<string>(contract?.startsOn ?? "");
   const [endsOn, setEndsOn] = useState<string>(contract?.endsOn ?? "");
   const [months, setMonths] = useState(String(contract?.renewMonths ?? 12));
   const [notice, setNotice] = useState(contract?.noticeValue ? String(contract.noticeValue) : "");
@@ -83,21 +87,19 @@ export function ContractForm({
 
   const errors = error?.fieldErrors ?? {};
   const field = (key: string) => `${prefix}-${key}`;
-  const deadline =
-    renewal !== "open" && isCalendarDate(endsOn) && (renewal === "none" || whole(months))
-      ? contractDeadline(
-          {
-            endsOn,
-            renewal,
-            renewMonths: renewal === "auto" ? whole(months) : null,
-            noticeValue: renewal === "auto" ? whole(notice) : null,
-            noticeUnit: renewal === "auto" && whole(notice) ? noticeUnit : null,
-            confirmedThrough: contract?.confirmedThrough ?? null,
-            endedOn: null,
-          },
-          today,
-        ).deadline
-      : null;
+  const auto = renewal === "auto";
+  const term: ContractTerm = {
+    startsOn: isCalendarDate(startsOn) ? startsOn : null,
+    endsOn: renewal !== "open" && isCalendarDate(endsOn) ? endsOn : null,
+    renewal,
+    renewMonths: auto ? whole(months) : null,
+    noticeValue: auto ? whole(notice) : null,
+    noticeUnit: auto && whole(notice) ? noticeUnit : null,
+    confirmedThrough: contract?.confirmedThrough ?? null,
+    endedOn: contract?.endedOn ?? null,
+  };
+  if (!contract || !sameTerms(contract, term)) term.confirmedThrough = settledAtEntry(term, today);
+  const deadline = auto && !term.renewMonths ? null : contractDeadline(term, today).deadline;
 
   return (
     <form
@@ -214,7 +216,8 @@ export function ContractForm({
               id={field("startsOn")}
               name="startsOn"
               type="date"
-              defaultValue={contract?.startsOn ?? ""}
+              value={startsOn}
+              onChange={(event) => setStartsOn(event.currentTarget.value)}
               className="max-md:min-h-11"
             />
           </FormField>

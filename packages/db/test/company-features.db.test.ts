@@ -306,7 +306,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         expect(await getCompanyFeatures(tx)).toMatchObject({
           customers: true,
           workflow: true,
-          contracts: false,
+          contracts: true,
           dealProfit: false,
           hours: false,
           invoicing: true,

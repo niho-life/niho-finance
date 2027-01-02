@@ -501,7 +501,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       null,
       { title: "架空の契約", partnerId: vendor.id, renewal: "open", assigneeId: staff.id },
       owner,
-      { documentIds: [] },
+      { documentIds: [], today: todayInJapan() },
     );
     await setCompanyFeature(db, "workflow", true, options);
     const form = await saveWorkflowForm(

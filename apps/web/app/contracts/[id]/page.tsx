@@ -3,7 +3,6 @@ import { CONTRACT_KIND_LABELS, CONTRACT_RENEWAL_LABELS } from "@niho-finance/db/
 import { addDays, addMonthsClamped, isPreviewableMime } from "@niho-finance/ledger";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import type { ReactNode } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db } from "@/lib/data";
@@ -65,7 +64,7 @@ export default async function ContractPage({ params, searchParams }: PageProps<"
     renewal === "auto" && noticeValue && noticeUnit
       ? `${noticeValue}${noticeUnit === "month" ? " か月前" : " 日前"}まで`
       : null;
-  const rows: [string, ReactNode][] = [
+  const rows: [string, string | null | undefined][] = [
     ["相手", contract.counterparty],
     [
       "期間",
@@ -95,8 +94,12 @@ export default async function ContractPage({ params, searchParams }: PageProps<"
   const [heading, date] = endedOn
     ? [contract.state === "ended" ? "終わった日" : "終わる日", endedOn]
     : [
-        renewal === "none" ? "契約の終わり" : notice ? "解約の申し出の期限" : "期間の終わり",
-        contract.deadline,
+        renewal === "none"
+          ? "契約の終わり"
+          : notice && contract.deadline
+            ? "解約の申し出の期限"
+            : "期間の終わり",
+        contract.deadline ?? contract.periodEnd,
       ];
 
   return (

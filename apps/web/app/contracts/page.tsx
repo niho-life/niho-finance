@@ -167,7 +167,7 @@ export default async function ContractsPage({ searchParams }: PageProps<"/contra
                 {formatDate(row.periodEnd)}
               </Td>
               <Td className="num max-md:text-right">
-                {row.deadline && row.state !== "ended" ? (
+                {row.deadline ? (
                   <span
                     className={row.state === "review" && row.deadline < today ? "text-danger" : ""}
                   >

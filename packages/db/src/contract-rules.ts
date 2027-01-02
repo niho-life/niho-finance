@@ -48,6 +48,7 @@ export const CONTRACT_STATE_LABELS: Record<ContractState, string> = {
 };
 
 export type ContractTerm = {
+  startsOn: CalendarDate | null;
   endsOn: CalendarDate | null;
   renewal: ContractRenewal;
   renewMonths: number | null;
@@ -57,37 +58,70 @@ export type ContractTerm = {
   endedOn: CalendarDate | null;
 };
 
-export function contractDeadline(
-  term: ContractTerm,
-  today: CalendarDate,
-): { periodEnd: CalendarDate | null; deadline: CalendarDate | null; state: ContractState } {
-  const { endsOn, renewal, renewMonths, noticeValue, noticeUnit, confirmedThrough, endedOn } = term;
-  let periodEnd = endsOn;
-  let deadline = endsOn;
-  if (renewal === "auto" && endsOn && renewMonths && renewMonths > 0) {
-    const start = addDays(endsOn, 1);
-    const a = dateParts(start);
-    const b = dateParts(today);
-    const months = (b.year - a.year) * 12 + b.month - a.month;
-    let n = Math.max(0, Math.floor(months / renewMonths));
-    const end = (index: number) => addDays(addMonthsClamped(start, renewMonths * index), -1);
-    periodEnd = end(n);
-    if (periodEnd < today) periodEnd = end(++n);
-    const target = confirmedThrough && confirmedThrough >= periodEnd ? end(n + 1) : periodEnd;
-    deadline = target;
-    if (noticeValue !== null && noticeUnit) {
-      deadline =
-        noticeUnit === "day"
-          ? addDays(target, -noticeValue)
-          : addDays(addMonthsClamped(addDays(target, 1), -noticeValue), -1);
-    }
+export type ContractDates = {
+  /** The end of the period that runs today. */
+  periodEnd: CalendarDate | null;
+  deadline: CalendarDate | null;
+  /** The end of the period the deadline is about: 「続ける」 confirms up to here. */
+  settles: CalendarDate | null;
+  state: ContractState;
+};
+
+/** A contract that renews more often than this is not asked about at every renewal. */
+const ASKED_MONTHS = 3;
+
+export function contractDeadline(term: ContractTerm, today: CalendarDate): ContractDates {
+  const { startsOn, endsOn, renewal, renewMonths, confirmedThrough, endedOn } = term;
+  if (endedOn) {
+    const state = endedOn < today ? "ended" : "ending";
+    return { periodEnd: endedOn, deadline: null, settles: null, state };
   }
-  const state = endedOn
-    ? endedOn < today
-      ? "ended"
-      : "ending"
-    : deadline && addDays(deadline, -30) <= today
-      ? "review"
-      : "active";
-  return { periodEnd, deadline, state };
+  const review = (deadline: CalendarDate) =>
+    addDays(deadline, -30) <= today ? ("review" as const) : ("active" as const);
+  if (!endsOn) return { periodEnd: null, deadline: null, settles: null, state: "active" };
+  if (renewal !== "auto" || !renewMonths || renewMonths < 1)
+    return { periodEnd: endsOn, deadline: endsOn, settles: null, state: review(endsOn) };
+
+  // Months are counted from the day after the end, so that a February end stays one.
+  const next = addDays(endsOn, 1);
+  const end = (index: number) => addDays(addMonthsClamped(next, renewMonths * index), -1);
+  const [a, b] = [dateParts(next), dateParts(today)];
+  const months = (b.year - a.year) * 12 + b.month - a.month;
+  let index = Math.max(0, Math.floor(months / renewMonths));
+  if (end(index) < today) index += 1;
+  const periodEnd = end(index);
+  while (confirmedThrough && end(index) <= confirmedThrough) index += 1;
+  const settles = end(index);
+
+  const longFirst = startsOn !== null && addMonthsClamped(startsOn, ASKED_MONTHS) <= next;
+  if (renewMonths < ASKED_MONTHS && !(index === 0 && longFirst))
+    return { periodEnd, deadline: null, settles: null, state: "active" };
+  const { noticeValue, noticeUnit } = term;
+  const deadline =
+    noticeValue === null || !noticeUnit
+      ? settles
+      : noticeUnit === "day"
+        ? addDays(settles, -noticeValue)
+        : addDays(addMonthsClamped(addDays(settles, 1), -noticeValue), -1);
+  return { periodEnd, deadline, settles, state: review(deadline) };
+}
+
+/**
+ * What is settled when the terms are entered: a period whose deadline has passed renews whatever is
+ * decided now, so that the first question is about the next one.
+ */
+export function settledAtEntry(term: ContractTerm, today: CalendarDate): CalendarDate | null {
+  let confirmedThrough: CalendarDate | null = null;
+  for (;;) {
+    const { deadline, settles } = contractDeadline({ ...term, confirmedThrough }, today);
+    if (!deadline || !settles || deadline >= today) return confirmedThrough;
+    confirmedThrough = settles;
+  }
+}
+
+/** Whether the terms that set the deadline are the same: what was confirmed then still holds. */
+export function sameTerms(a: ContractTerm, b: ContractTerm): boolean {
+  return (["endsOn", "renewal", "renewMonths", "noticeValue", "noticeUnit"] as const).every(
+    (key) => a[key] === b[key],
+  );
 }

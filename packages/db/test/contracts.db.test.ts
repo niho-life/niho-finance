@@ -69,7 +69,7 @@ async function setup(db: Db) {
       )
     ).document.id;
   const documentId = await makeDocument();
-  const saved = await saveContract(db, null, input, owner, { documentIds: [documentId] });
+  const saved = await saveContract(db, null, input, owner, { documentIds: [documentId], today });
   return {
     db,
     owner,
@@ -119,9 +119,15 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
           });
         else expect(detail).toBeNull();
         if (!edit) {
-          await expect(saveContract(db, null, input, actor, { documentIds: [] })).rejects.toThrow();
           await expect(
-            saveContract(db, id, input, actor, { expectedRevision: revision, documentIds: [] }),
+            saveContract(db, null, input, actor, { documentIds: [], today }),
+          ).rejects.toThrow();
+          await expect(
+            saveContract(db, id, input, actor, {
+              expectedRevision: revision,
+              documentIds: [],
+              today,
+            }),
           ).rejects.toThrow();
         }
         if (!visible)
@@ -134,9 +140,10 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
       const updated = await saveContract(db, id, input, accountant, {
         expectedRevision: revision,
         documentIds: [documentId],
+        today,
       });
       await expect(
-        saveContract(db, id, input, owner, { expectedRevision: revision, documentIds: [] }),
+        saveContract(db, id, input, owner, { expectedRevision: revision, documentIds: [], today }),
       ).rejects.toThrow("読み込み直して");
       await expect(
         decideContract(db, id, { type: "continue" }, staff, revision, today),
@@ -188,7 +195,7 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
       const discarded = await makeDocument(true);
       await discardStagedDocument(db, discarded, options);
       await expect(
-        saveContract(db, null, input, owner, { documentIds: [discarded] }),
+        saveContract(db, null, input, owner, { documentIds: [discarded], today }),
       ).rejects.toThrow("有効な証憑");
       const second = await makeDocument(true);
       const next = await saveContract(
@@ -196,7 +203,7 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
         saved.id,
         { ...input, amount: 0n, counterparty: "変更後", agreedOn: today },
         owner,
-        { expectedRevision: saved.revision, documentIds: [second, documentId] },
+        { expectedRevision: saved.revision, documentIds: [second, documentId], today },
       );
       expect(await db.document.findUnique({ where: { id: documentId } })).toMatchObject({
         amount: 1200n,
@@ -210,13 +217,56 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
       await saveContract(db, saved.id, input, owner, {
         expectedRevision: next.revision,
         documentIds: [],
+        today,
       });
       expect(await check()).toBe(1);
       await expect(discardStagedDocument(db, second, options)).rejects.toThrow("保管");
       await disable();
       await expect(
-        saveContract(db, null, input, owner, { documentIds: [documentId] }),
+        saveContract(db, null, input, owner, { documentIds: [documentId], today }),
       ).rejects.toThrow("有効な証憑");
+    }));
+  it("登録したときに過ぎている期限は確認済みにし、条件を変えるまで保つ", () =>
+    fixture(async ({ db, owner, input }) => {
+      const notice: ContractInput = { ...input, noticeValue: 2, noticeUnit: "month" };
+      const { id, revision } = await saveContract(db, null, notice, owner, {
+        documentIds: [],
+        today,
+      });
+      const at = () => getContract(db, id, owner, today);
+      expect(await at()).toMatchObject({
+        state: "active",
+        confirmedThrough: "2027-01-31",
+        deadline: "2027-11-30",
+      });
+      await saveContract(db, id, { ...notice, title: "変更後" }, owner, {
+        expectedRevision: revision,
+        documentIds: [],
+        today: "2026-11-01",
+      });
+      expect((await at())?.confirmedThrough).toBe("2027-01-31");
+      await saveContract(db, id, { ...notice, noticeUnit: "day" }, owner, {
+        expectedRevision: revision + 1,
+        documentIds: [],
+        today,
+      });
+      expect(await at()).toMatchObject({
+        state: "review",
+        confirmedThrough: null,
+        deadline: "2027-01-29",
+      });
+      await decideContract(db, id, { type: "continue" }, owner, revision + 2, today);
+      expect(await at()).toMatchObject({ state: "active", confirmedThrough: "2027-01-31" });
+      await expect(
+        decideContract(db, id, { type: "continue" }, owner, revision + 3, today),
+      ).rejects.toThrow("契約の状態");
+    }));
+  it("期限のない契約を後ろに並べる", () =>
+    fixture(async ({ db, owner, saved, input }) => {
+      const terms: ContractInput = { ...input, endsOn: null, renewal: "open", renewMonths: null };
+      const open = await saveContract(db, null, terms, owner, { documentIds: [], today });
+      const ids = (await listContracts(db, owner, {}, today)).map((row) => row.id);
+      expect(ids.indexOf(open.id)).toBeGreaterThan(ids.indexOf(saved.id));
     }));
   it("取引先の統合をたどり、業務委託の契約は経理以上にだけ並べる", () =>
     fixture(async ({ db, owner, accountant, staff, input }) => {
@@ -230,7 +280,7 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
         null,
         { ...input, partnerId: a.id, counterparty: null },
         owner,
-        { documentIds: [] },
+        { documentIds: [], today },
       );
       const id = newId();
       await db.serviceContract.create({
@@ -296,6 +346,7 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
       ]);
       const unassigned = await saveContract(db, null, { ...input, assigneeId: null }, owner, {
         documentIds: [],
+        today,
       });
       await run("2027-01-25");
       expect((await events(unassigned.id))[0]?.recipientId).toBe(owner.id);
@@ -304,7 +355,7 @@ describe.skipIf(!hasTestDatabase)("契約書", () => {
         null,
         { ...input, renewal: "none", renewMonths: null },
         owner,
-        { documentIds: [] },
+        { documentIds: [], today },
       );
       await run("2027-01-25");
       expect((await events(fixed.id))[0]?.eventKey).toMatch(/:7$/);

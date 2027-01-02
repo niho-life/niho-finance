@@ -42,7 +42,7 @@ exports[`本体の画面 > 帳簿あり 1`] = `
     {
       "feature": "contracts",
       "href": "/contracts",
-      "key": "link",
+      "key": "contracts",
       "label": "契約書",
     },
     {
@@ -173,7 +173,7 @@ exports[`本体の画面 > 帳簿なし 1`] = `
     {
       "feature": "contracts",
       "href": "/contracts",
-      "key": "link",
+      "key": "contracts",
       "label": "契約書",
     },
     {

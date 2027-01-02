@@ -28,7 +28,11 @@ export async function saveContractAction(
       id === null ? null : parseId(id),
       formValues(form) as ContractInput,
       await selfServiceIdentity(),
-      { expectedRevision: revision, documentIds: form.getAll("documentId").map(parseId) },
+      {
+        expectedRevision: revision,
+        documentIds: form.getAll("documentId").map(parseId),
+        today: todayInJapan(),
+      },
     );
     revalidatePath("/", "layout");
     return result;

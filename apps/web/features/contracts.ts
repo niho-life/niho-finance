@@ -12,7 +12,7 @@ const link = { href: "/contracts", label: "契約書" };
 export const contracts: Feature = {
   routes: ["contracts"],
   nav: {
-    main: [{ ...link, key: "link", feature: "contracts" }],
+    main: [{ ...link, key: "contracts", feature: "contracts" }],
     more: {
       key: "contracts",
       label: "契約書",
