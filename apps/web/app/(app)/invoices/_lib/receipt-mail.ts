@@ -81,6 +81,7 @@ export async function deliverReceiptMail(
         ],
       },
       actor,
+      review.key,
     );
     if (!sent.ok) {
       if (sent.deliveryFailure === "before_smtp" || sent.deliveryFailure === "smtp_rejected") {
