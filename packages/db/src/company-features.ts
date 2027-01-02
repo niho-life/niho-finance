@@ -88,6 +88,13 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: false,
   },
   {
+    key: "workflow",
+    column: "workflowEnabled",
+    label: "稟議・届出",
+    contents: "会社で決めた様式の申請と承認",
+    initial: false,
+  },
+  {
     key: "paidLeave",
     column: "paidLeaveEnabled",
     label: "有給休暇",
