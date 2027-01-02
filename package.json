@@ -2,7 +2,7 @@
   "name": "niho-finance",
   "version": "0.1.0",
   "private": true,
-  "description": "NIHO finance: double-entry ledger, imports and reports for a small company",
+  "description": "NIHO Office: accounting, invoicing, expenses, attendance, payroll and customers for a small company",
   "workspaces": [
     "apps/*",
     "packages/*"

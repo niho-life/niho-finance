@@ -1,7 +1,7 @@
 {
   "displayName": "niho-finance: job failed",
   "documentation": {
-    "content": "A scheduled job of NIHO finance finished with ok=false. Open the jobs service's logs and docs/ops/deploy.md §6.",
+    "content": "A scheduled job of NIHO Office finished with ok=false. Open the jobs service's logs and docs/ops/deploy.md §6.",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",

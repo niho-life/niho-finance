@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "NIHO finance",
-  "short_name": "NIHO finance",
-  "description": "会社の帳簿・明細・証憑",
+  "name": "NIHO Office",
+  "short_name": "NIHO Office",
+  "description": "会社の基幹システム（会計・請求・経費・勤怠・給与・顧客）",
   "lang": "ja",
   "dir": "ltr",
   "start_url": "/",

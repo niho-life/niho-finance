@@ -1,6 +1,6 @@
 # apps/web
 
-NIHO finance の画面（Next.js App Router・Tailwind 4）。画面の仕様は [`docs/design/10-settings-and-setup.md`](../../docs/design/10-settings-and-setup.md)（S2）、[`docs/design/11-transactions.md`](../../docs/design/11-transactions.md)（S3）、[`docs/design/13-documents.md`](../../docs/design/13-documents.md)（S6）と [`docs/design/05-ui-ux.md`](../../docs/design/05-ui-ux.md)、見た目は [`docs/design/mock/v1.html`](../../docs/design/mock/v1.html) が正です。
+NIHO Office の画面（Next.js App Router・Tailwind 4）。画面の仕様は [`docs/design/10-settings-and-setup.md`](../../docs/design/10-settings-and-setup.md)（S2）、[`docs/design/11-transactions.md`](../../docs/design/11-transactions.md)（S3）、[`docs/design/13-documents.md`](../../docs/design/13-documents.md)（S6）と [`docs/design/05-ui-ux.md`](../../docs/design/05-ui-ux.md)、見た目は [`docs/design/mock/v1.html`](../../docs/design/mock/v1.html) が正です。
 
 ## ルート
 
@@ -57,7 +57,7 @@ NIHO finance の画面（Next.js App Router・Tailwind 4）。画面の仕様は
 - `components/settings/inline.tsx`: 一覧の中の直接編集（TextCell / SelectCell / CheckboxCell と `useRowSave`）。blur・Enter・変更で保存し、行の右端に「保存中 / 保存済み / エラー（理由）」を出す。Escape で保存済みの値に戻す。
 - `components/app-shell/`: 左ナビ（PC。768〜1023px は細い列）と下タブ（スマホ）。群と並びの正は `nav-items.ts` で、10 §1 の表と単体テストで照合する。
 - 色と字は `app/globals.css` のトークン（`bg-surface`、`text-muted`、`border-border` など）。
-- `lib/mail/`: メール送信（`sendMail`。件名に `[NIHO finance] ` を前置、本文はプレーンテキスト）。`NIHO_FINANCE_MAIL=log` はログに出すだけ、`smtp` は送る。失敗は throw せず `{ ok: false, error }`。
+- `lib/mail/`: メール送信（`sendMail`。件名に `[NIHO Office] ` を前置、本文はプレーンテキスト）。`NIHO_FINANCE_MAIL=log` はログに出すだけ、`smtp` は送る。失敗は throw せず `{ ok: false, error }`。
 - `lib/jobs/run.ts`: ジョブの共通入口（`runJob`）。`NIHO_FINANCE_SERVICE=jobs` 以外は 404、結果は `job.finished` の 1 行のログと 200 / 500（throw しない）。ジョブの書き込みの actor は `system`。
 
 ## Server Action の約束

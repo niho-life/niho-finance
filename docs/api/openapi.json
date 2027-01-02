@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "NIHO finance API",
+    "title": "NIHO Office API",
     "version": "1"
   },
   "servers": [

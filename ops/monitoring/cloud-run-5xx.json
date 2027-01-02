@@ -1,7 +1,7 @@
 {
   "displayName": "niho-finance: 5xx responses",
   "documentation": {
-    "content": "The NIHO finance screens (web service) answered 5xx. Open the service's logs and docs/ops/deploy.md §8. Job failures (jobs service) alert through 'job failed' instead.",
+    "content": "The NIHO Office screens (web service) answered 5xx. Open the service's logs and docs/ops/deploy.md §8. Job failures (jobs service) alert through 'job failed' instead.",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",

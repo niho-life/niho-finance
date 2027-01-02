@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# NIHO finance on Cloud Run. Built by Cloud Build (cloudbuild.yaml) into two images from this file:
+# NIHO Office on Cloud Run. Built by Cloud Build (cloudbuild.yaml) into two images from this file:
 #   runtime  — the web app and the jobs service (`node apps/web/server.js`, Next.js standalone), and
 #              the API (`node apps/api/server.mjs`, one file) for a company that deploys it
 #   migrate  — `prisma migrate deploy` + scripts/db/grants.sql (Cloud Run job, run before each deploy)

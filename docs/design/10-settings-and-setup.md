@@ -48,7 +48,7 @@
 追加の手順は [mobile.md](../ops/mobile.md) に書きます。
 
 - **マニフェスト** `public/app.webmanifest`（静的ファイル。`GET /app.webmanifest`）
-  - 名前は「NIHO finance」、`lang: "ja"`。`id`・`start_url`・`scope` は `/`（ホーム）。
+  - 名前は「NIHO Office」、`lang: "ja"`。`id`・`start_url`・`scope` は `/`（ホーム）。
   - 背景色とテーマ色は白 `#ffffff`（D14）。
   - アイコンは `public/icons/icon.svg` のがま口から生成する。ブラウザのタブとマニフェストの `any` に使う PNG（192px・512px）は透明地。maskable（512px）は白地で、323px に縮小した原本を中央に置き、がま口全体を安全域の円に収める。
 - **表示**: `display: "browser"` と `display_override: ["standalone"]`

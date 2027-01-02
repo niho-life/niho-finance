@@ -1,6 +1,6 @@
 # API
 
-自社の基幹システムなどから NIHO finance を読み書きします。操作と項目の一覧は [openapi.json](openapi.json)（動いている API の `GET /api/v1/openapi.json` でも取れます）、設計は [27 §5](../design/27-platform.md) です。API のサーバーの作り方は [配備 §11](../ops/deploy.md#11-api)、手元で試すときは `npm run dev:api` です。
+自社の基幹システムなどから NIHO Office を読み書きします。操作と項目の一覧は [openapi.json](openapi.json)（動いている API の `GET /api/v1/openapi.json` でも取れます）、設計は [27 §5](../design/27-platform.md) です。API のサーバーの作り方は [配備 §11](../ops/deploy.md#11-api)、手元で試すときは `npm run dev:api` です。
 
 ## 1. キーを作る
 
