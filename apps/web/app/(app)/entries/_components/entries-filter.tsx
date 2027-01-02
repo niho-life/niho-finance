@@ -21,6 +21,9 @@ export interface FilterValues {
   partner: string;
   segment: string;
   tag: string;
+  minimum: string;
+  maximum: string;
+  evidence: string;
   status: EntryStatusFilter;
   q: string;
 }
@@ -133,6 +136,8 @@ export function EntriesFilter({
     values.partner,
     values.segment,
     values.tag,
+    values.minimum || values.maximum,
+    values.evidence,
     values.status !== "posted",
   ].filter(Boolean).length;
   const select = (
@@ -155,7 +160,12 @@ export function EntriesFilter({
   );
 
   return (
-    <Form action="/entries" role="search" aria-label="取引の絞り込み" className="mb-4">
+    <Form
+      action="/entries"
+      role="search"
+      aria-label="取引の絞り込み"
+      className="mb-4 [&_.control]:min-h-11"
+    >
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-[140px_150px_150px_repeat(2,minmax(0,1fr))]">
         <PeriodFields values={values} presets={presets} />
         <label className="col-span-2 flex min-w-0 flex-col gap-1 md:col-span-1 lg:col-span-1">
@@ -170,7 +180,7 @@ export function EntriesFilter({
         </label>
       </div>
       <details open={count > 0} className="mt-3 text-sm">
-        <summary className="cursor-pointer text-muted">
+        <summary className="min-h-11 cursor-pointer leading-[44px] text-muted">
           絞り込み{count ? `（${count}）` : ""}
         </summary>
         <div className="mt-2 grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-5">
@@ -197,16 +207,44 @@ export function EntriesFilter({
               ))}
             </select>
           </label>
+          {(["minimum", "maximum"] as const).map((name) => (
+            <label key={name} className="flex min-w-0 flex-col gap-1">
+              <span className="text-[12px] font-bold text-muted">
+                金額（円）{name === "minimum" ? "以上" : "以下"}
+              </span>
+              <input
+                name={name}
+                inputMode="numeric"
+                defaultValue={values[name]}
+                className="control tabular-nums"
+                pattern="[0-9０-９,，]*"
+                title="数字で入力してください"
+                onInvalid={(event) =>
+                  event.currentTarget.setCustomValidity("数字で入力してください")
+                }
+                onInput={(event) => event.currentTarget.setCustomValidity("")}
+              />
+            </label>
+          ))}
+          {select(
+            "evidence",
+            "証憑",
+            [
+              { value: "present", label: "あり" },
+              { value: "missing", label: "なし" },
+            ],
+            "すべて",
+          )}
         </div>
       </details>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button type="submit" size="sm">
+        <Button type="submit" size="sm" className="min-h-11">
           絞り込む
         </Button>
         {filtered ? (
           <Link
             href="/entries"
-            className="text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
+            className="flex min-h-11 items-center text-[13px] font-bold text-muted underline underline-offset-4 hover:text-text"
           >
             絞り込みを外す
           </Link>
