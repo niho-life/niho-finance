@@ -62,6 +62,8 @@ const nextConfig: NextConfig = {
     "pdfjs-dist",
   ],
   poweredByHeader: false,
+  // Every picture is shown as stored, so the optimizer (`/_next/image`) is not served.
+  images: { unoptimized: true },
   // Preserve the router's origin for internal rewrites, including explicit loopback bind addresses.
   skipProxyUrlNormalize: true,
   // `next dev` would otherwise write apps/web/AGENTS.md when it detects an AI agent;
