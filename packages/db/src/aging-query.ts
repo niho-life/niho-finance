@@ -71,7 +71,11 @@ export async function loadAgingReport(
     }),
     side === "receivable"
       ? db.invoice.findMany({
-          where: { docType: "invoice", journalEntry: { entryDate: { lte: toDbDate(asOf) } } },
+          where: {
+            docType: "invoice",
+            advance: false,
+            journalEntry: { entryDate: { lte: toDbDate(asOf) } },
+          },
           select: {
             id: true,
             number: true,
@@ -126,10 +130,12 @@ export async function loadAgingReport(
           billingTerms(row.partner, billing),
         ),
       href: `/sales/invoices/${row.id}`,
-      payments: readPayments(row.payments).map((payment) => ({
-        entryId: payment.applicationEntryId ?? payment.journalEntryId,
-        amount: BigInt(payment.amount) + BigInt(payment.fee),
-      })),
+      payments: readPayments(row.payments)
+        .filter((p) => p.kind !== "refund")
+        .map((payment) => ({
+          entryId: payment.applicationEntryId ?? payment.journalEntryId,
+          amount: BigInt(payment.amount) + BigInt(payment.fee),
+        })),
     });
   }
   return buildAgingReport(source, side, asOf, [...debts, ...payableTrades]);

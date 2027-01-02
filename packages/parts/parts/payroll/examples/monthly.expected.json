@@ -1,6 +1,6 @@
 {
   "part": "payroll",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "operation": "monthly",
   "result": {
     "grossPay": 312000,
@@ -20,7 +20,34 @@
       "pension": 29280,
       "total": 45520
     },
-    "employmentInsurance": 1560
+    "employmentInsurance": 1560,
+    "deductionLines": [
+      {
+        "key": "health",
+        "name": "健康保険（介護・支援金を含む）",
+        "amount": 16240
+      },
+      {
+        "key": "pension",
+        "name": "厚生年金",
+        "amount": 29280
+      },
+      {
+        "key": "employmentInsurance",
+        "name": "雇用保険",
+        "amount": 1560
+      },
+      {
+        "key": "incomeTax",
+        "name": "所得税",
+        "amount": 4590
+      },
+      {
+        "key": "residentTax",
+        "name": "住民税",
+        "amount": 14200
+      }
+    ]
   },
   "basis": [
     {

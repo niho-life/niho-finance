@@ -9,6 +9,7 @@ import type { ActionItem } from "../action-center";
 import type { Feature } from "./types";
 
 import { hourDeals } from "../open-deals";
+import { orderDocuments } from "../order-documents";
 import { lockProfitWrite } from "../deal-orders";
 import { readProfitSources } from "../deal-profit";
 import type { Db } from "../audit";
@@ -25,6 +26,7 @@ async function enabled(db: Db) {
 }
 export const dealProfit: Feature = {
   keys: ["dealProfit"],
+  orderDocuments,
   async customerEraseCounts(db, { dealIds }) {
     const where = { dealId: { in: dealIds } };
     const [orders, items, links] = await Promise.all([
@@ -54,6 +56,11 @@ export const dealProfit: Feature = {
       where,
       data: { title: "消去済みの案件", orderNumber: null, note: null, revision },
     });
+    if (dealIds.length)
+      await tx.$executeRaw`UPDATE deal_order SET lines = (
+        SELECT jsonb_agg(jsonb_set(line, '{name}', '"（消去済み）"') ORDER BY n)
+        FROM jsonb_array_elements(lines) WITH ORDINALITY AS t(line, n)
+      ) WHERE lines IS NOT NULL AND deal_id IN (${Prisma.join(dealIds)})`;
     await tx.dealItem.updateMany({ where, data: { description: "（消去済み）", revision } });
     const ids = [
       ...dealIds,

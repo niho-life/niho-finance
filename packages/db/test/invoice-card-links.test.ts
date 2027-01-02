@@ -10,7 +10,7 @@ import {
   listSales,
   type Db,
 } from "../src";
-import { invoicePaymentInstructions } from "@niho-finance/ledger";
+import { invoiceCardAmount, invoicePaymentInstructions } from "@niho-finance/ledger";
 import { invoicePaymentMethodsSchema } from "../src/schemas/invoicing";
 
 it("checks payment methods and the inclusive limits in yen", () => {
@@ -21,6 +21,16 @@ it("checks payment methods and the inclusive limits in yen", () => {
   const invoice = { docType: "invoice" as const, paymentMethods: ["card"] };
   expect(needsInvoiceCardLink(invoice, null)).toBe(true);
   expect(needsInvoiceCardLink(invoice, { skippedAt: new Date(), url: null })).toBe(false);
+  // What the 前受金 leave to pay, not the total, and nothing at all when they cover it.
+  expect(invoiceCardAmount(1100000n, [{ amount: "330000" }])).toBe(770000n);
+  expect(invoiceCardAmount(1100000n, [])).toBe(1100000n);
+  for (const [amount, card] of [
+    ["330000", true],
+    ["1100000", false],
+  ] as const)
+    expect(
+      invoicePaymentInstructions({ ...invoice, total: 1100000n, advances: [{ amount }] }).card,
+    ).toBe(card);
   expect(invoicePaymentInstructions({ ...invoice, paymentMethods: [] })).toMatchObject({
     legacy: true,
     bank: true,

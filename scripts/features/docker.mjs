@@ -1152,6 +1152,8 @@ async function verify() {
     "-e",
     'require("node:fs").writeFileSync("/storage/documents/sample", "sample evidence")',
   );
+  // It restarts by itself within a minute of a new release, which would cut off the snapshot.
+  compose("restart", "backup");
   const prior = backups();
   compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
   const snapshot = backups().find((name) => !prior.includes(name));
