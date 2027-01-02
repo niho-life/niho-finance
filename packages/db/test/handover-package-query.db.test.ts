@@ -135,7 +135,7 @@ describe.skipIf(!hasTestDatabase)("handover package queries", () => {
 
     const rows = await prisma.auditLog.findMany({
       where: { action: HANDOVER_PACKAGE_AUDIT_ACTION, entityId: requestId },
-      orderBy: { at: "asc" },
+      orderBy: [{ at: "asc" }, { id: "asc" }],
     });
     expect(rows.map((row) => (row.after as { phase: string }).phase)).toEqual([
       "requested",
