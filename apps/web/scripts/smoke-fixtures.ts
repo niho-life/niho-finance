@@ -39,6 +39,7 @@ import {
   setCompanyFeature,
   savePreapprovalRequest,
   saveWorkflowForm,
+  saveContract,
   saveWorkflowRequest,
   transitionWorkflowRequest,
   WORKFLOW_TEMPLATES,
@@ -494,6 +495,14 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       startsOn: "2026-12-08",
       workOn: "2026-12-13",
     });
+    await setCompanyFeature(db, "contracts", true, options);
+    const agreement = await saveContract(
+      db,
+      null,
+      { title: "架空の契約", partnerId: vendor.id, renewal: "open", assigneeId: staff.id },
+      owner,
+      { documentIds: [], today: todayInJapan() },
+    );
     await setCompanyFeature(db, "workflow", true, options);
     const form = await saveWorkflowForm(
       db,
@@ -585,6 +594,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       payable: payable?.openTradeId ?? newId(),
       personal,
       workflow: workflow.id,
+      agreement: agreement.id,
       form: form.id,
       preapproval: preapproval.id,
       receipt: receipt.id,

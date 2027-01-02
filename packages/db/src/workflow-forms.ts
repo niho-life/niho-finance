@@ -5,10 +5,9 @@ import { appendAuditLog, changedFields, toAuditJson } from "./audit";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
-import { userDisplayName } from "./users";
-import { todayInJapan, toDbDate } from "./dates";
+import { eligibleUser, userDisplayName } from "./users";
 import { WORKFLOW_FIELD_KINDS, workflowAmount } from "./workflow-rules";
-import type { Prisma, WorkflowForm } from "./prisma";
+import type { WorkflowForm } from "./prisma";
 
 const label = z.string().trim().min(1, "名前を入力してください").max(200);
 const schema = z.object({
@@ -75,19 +74,7 @@ export function formInput(row: WorkflowForm): WorkflowFormInput {
   return { name, description, fields, steps, attachment, accountantVisible } as WorkflowFormInput;
 }
 
-export const eligibleUser = (): Prisma.UserWhereInput => ({
-  isActive: true,
-  role: { not: "viewer" },
-  OR: [
-    { employee: null },
-    {
-      employee: {
-        isActive: true,
-        OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(todayInJapan()) } }],
-      },
-    },
-  ],
-});
+export { eligibleUser } from "./users";
 
 export async function workflowEnabled(db: Db) {
   return Boolean(
