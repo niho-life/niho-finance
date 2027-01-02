@@ -60,8 +60,8 @@ describe("app.webmanifest", () => {
   it("opens ホーム in a standalone window on Chrome and in Safari on iOS", () => {
     expect(manifest).toMatchObject({
       id: "/",
-      name: "NIHO finance",
-      short_name: "NIHO finance",
+      name: "NIHO Office",
+      short_name: "NIHO Office",
       lang: "ja",
       start_url: "/",
       scope: "/",

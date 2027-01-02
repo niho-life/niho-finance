@@ -1,4 +1,4 @@
-# NIHO finance agent contract
+# NIHO Office agent contract
 
 - オーナー向けの報告・PR・Issue は日本語。識別子・コード・ログは英語。
 - 判断順は Q（帳簿の正しさとオーナーの運用体験）> D（開発・運用の速さ）> C（コスト）。会計の正しさを速さのために削らない。

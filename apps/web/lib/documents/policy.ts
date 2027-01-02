@@ -8,7 +8,7 @@
 /** Version of the text; stored with the effective date when the policy is put in force. */
 import { DEFAULT_BRAND_NAME } from "@niho-finance/ledger";
 
-export const POLICY_VERSION = "2026-10";
+export const POLICY_VERSION = "2027-01";
 
 export const POLICY_TITLE = "電子取引データの訂正及び削除の防止に関する事務処理規程";
 
