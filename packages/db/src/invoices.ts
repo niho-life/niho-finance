@@ -42,6 +42,7 @@ import {
   CUSTOMER_DOCUMENT_TYPES,
   INVOICE_DOC_TYPE_LABELS,
   invoiceBalance,
+  invoiceCardAmount,
   invoiceChecklist,
   invoiceNumberPrefix,
   invoiceRateLabel,
@@ -142,6 +143,7 @@ export { updateInvoiceBuildingName } from "./invoice-building";
 import { billingSettingsSchema, type BillingSettingsInput } from "./schemas/payables";
 import {
   afterInvoiceChange,
+  cardAmountOf,
   cardInvoiceId,
   initializeInvoiceCardLink,
   markCardPaid,
@@ -1785,7 +1787,8 @@ export async function getInvoiceDetail(
           .join(" / ");
     if (row.paymentMethods.includes("card")) {
       cardPaymentProblem = (await invoicePaymentSettings(db)).reason;
-      amountProblem = cardAmountProblem(totals.total);
+      const due = invoiceCardAmount(totals.total, readAdvances(row.advances));
+      amountProblem = due === null ? null : cardAmountProblem(due);
       issueProblem = amountProblem ?? cardPaymentProblem ?? issueProblem;
     }
     if (revisionSource && !canReviseQuote(revisionSource)) issueProblem = QUOTE_REVISION_BLOCKED;
@@ -3500,10 +3503,11 @@ export async function issueInvoice(
     }
 
     let stripeAccountLinkId: string | null = null;
-    if (docType === "invoice" && current.paymentMethods.includes("card")) {
+    const cardDue = cardAmountOf({ total: totals.total, advances: current.advances });
+    if (docType === "invoice" && current.paymentMethods.includes("card") && cardDue !== null) {
       await lockSettings(tx, "company");
       const settings = await invoicePaymentSettings(tx, options.api);
-      const problem = cardAmountProblem(totals.total) ?? settings.reason;
+      const problem = cardAmountProblem(cardDue) ?? settings.reason;
       if (problem) throw new SettingsError(problem, { field: "paymentMethods" });
       stripeAccountLinkId = settings.stripeAccountLinkId;
     }
@@ -3604,6 +3608,10 @@ export async function issueInvoice(
           journalEntryId,
           revenueAccountId,
           invoiceRounding,
+          // Nothing is left to pay, so there is no page to offer (18 §22.4).
+          ...(cardDue === null
+            ? { paymentMethods: current.paymentMethods.filter((method) => method !== "card") }
+            : {}),
           ...calculated,
         },
       });
@@ -3615,7 +3623,8 @@ export async function issueInvoice(
       }
       throw error;
     }
-    if (stripeAccountLinkId) await initializeInvoiceCardLink(tx, row, stripeAccountLinkId);
+    if (stripeAccountLinkId && cardDue !== null)
+      await initializeInvoiceCardLink(tx, row, stripeAccountLinkId, cardDue);
     await appendAuditLog(tx, {
       actor: options.actor,
       action: "invoice.issue",
@@ -4277,7 +4286,7 @@ export async function applyInvoiceAdvance(
   options: ActorOptions & { today?: CalendarDate },
 ) {
   const data = advanceApplicationSchema.parse(input);
-  return runInTransaction(db, async (tx) => {
+  const change = runInTransaction(db, async (tx) => {
     await lockSettings(tx, "partners");
     const connection = await invoiceConnection(tx, id);
     await orderHook()?.lock(tx, connection);
@@ -4286,6 +4295,7 @@ export async function applyInvoiceAdvance(
       await settleAdvance(tx, current!, { ...data, kind: "advance", printed: false }, options),
     );
   });
+  return afterInvoiceChange(db, id, options, change);
 }
 
 export async function refundInvoiceAdvance(

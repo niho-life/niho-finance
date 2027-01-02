@@ -1,7 +1,7 @@
 import type { InvoiceBankAccount, InvoiceRateRow } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
-  CARD_PAYMENT_NOTE,
+  cardPaymentNote,
   CARD_URL_PREVIEW,
   invoicePaymentInstructions,
   formatYen,
@@ -387,7 +387,7 @@ export function InvoiceDocument({
           ) : detail.status === "draft" ? (
             CARD_URL_PREVIEW
           ) : null}
-          <p>{CARD_PAYMENT_NOTE}</p>
+          <p>{cardPaymentNote(detail.advances)}</p>
         </section>
       ) : null}
       {methods.directDebit ? <p className="mt-4 text-[13px]">お支払方法: 口座振替</p> : null}

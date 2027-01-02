@@ -1,8 +1,9 @@
 import type { InvoiceDetail } from "@niho-finance/db";
 import {
   BANK_ACCOUNT_TYPE_LABELS,
-  CARD_PAYMENT_NOTE,
+  cardPaymentNote,
   CARD_URL_TOKEN,
+  invoiceCardAmount,
   invoicePaymentInstructions,
   dateParts,
   formatYen,
@@ -115,7 +116,11 @@ function paymentInstructions(invoice: InvoiceMailSource, includeCard: boolean) {
     if (bank.note) facts.push(bank.note);
   }
   if (methods.card && includeCard && !invoice.cardPaymentSkipped)
-    facts.push("カードでのお支払い", invoice.cardPaymentUrl ?? CARD_URL_TOKEN, CARD_PAYMENT_NOTE);
+    facts.push(
+      "カードでのお支払い",
+      invoice.cardPaymentUrl ?? CARD_URL_TOKEN,
+      cardPaymentNote(invoice.advances),
+    );
   if (methods.directDebit) facts.push("お支払方法: 口座振替");
   return facts;
 }
@@ -203,7 +208,7 @@ export function buildInvoiceReminderDraft(
       `未入金額：¥ ${formatYen(invoice.balance ?? 0n)}`,
       ...paymentInstructions(
         invoice,
-        invoice.balance === invoice.total &&
+        invoice.balance === invoiceCardAmount(invoice.total, invoice.advances) &&
           !!invoice.cardPaymentUrl &&
           !!invoice.cardPaymentActive &&
           !invoice.cardPaymentPaid,

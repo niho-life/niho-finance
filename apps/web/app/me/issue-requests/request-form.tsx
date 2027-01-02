@@ -107,7 +107,7 @@ export function IssueRequestForm({
       className="max-w-3xl space-y-4 rounded-card border border-border bg-surface p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        if (type === "invoice" && !advance && !paymentMethods.length) return;
+        if (type === "invoice" && !paymentMethods.length) return;
         const data = Object.fromEntries(new FormData(event.currentTarget));
         const source = typeof data.source === "string" ? data.source.split(":") : [];
         const input =
@@ -124,7 +124,7 @@ export function IssueRequestForm({
                   ...values,
                   ...data,
                   advance,
-                  ...(type === "invoice" && !advance ? { paymentMethods } : {}),
+                  ...(type === "invoice" ? { paymentMethods } : {}),
                   pricesIncludeTax: advance || data.pricesIncludeTax === "on",
                   lines: lines.map(({ key: _key, ...line }) => line),
                 };
@@ -253,7 +253,7 @@ export function IssueRequestForm({
               />
             </FormField>
           ) : null}
-          {type === "invoice" && !advance ? (
+          {type === "invoice" ? (
             <PaymentMethods
               value={paymentMethods}
               onChange={setPaymentMethods}

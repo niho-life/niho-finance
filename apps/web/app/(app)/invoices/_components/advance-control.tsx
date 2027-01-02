@@ -78,11 +78,16 @@ export function AdvanceControl({ model }: { model: AdvanceControlModel }) {
           : { paidOn, amount, advanceInvoiceId: sourceId },
       );
       if (!result.ok) {
-        setError(result);
+        if (result.refresh) {
+          setOpen(false);
+          toast(result.error);
+          router.refresh();
+        } else setError(result);
         return;
       }
       setOpen(false);
-      toast(refund ? "返金を登録しました" : "前受金を充てました");
+      const notice = result.notice ? `。${result.notice}` : "";
+      toast((refund ? "返金を登録しました" : "前受金を充てました") + notice);
       router.refresh();
     });
   }
