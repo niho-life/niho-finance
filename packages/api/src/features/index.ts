@@ -4,6 +4,7 @@ import { expenses } from "./expenses";
 import { attendance } from "./attendance";
 import { payroll } from "./payroll";
 import { dealProfit } from "./deal-profit";
+import { workflow } from "./workflow";
 import { hours } from "./hours";
 export const features = [
   books,
@@ -13,4 +14,5 @@ export const features = [
   payroll,
   dealProfit,
   hours,
+  workflow,
 ] as const;
