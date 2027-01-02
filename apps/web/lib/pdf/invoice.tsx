@@ -2,6 +2,9 @@ import type { InvoiceBankAccount, InvoiceDetail, InvoiceRateRow } from "@niho-fi
 import {
   DEFAULT_BRAND_NAME,
   BANK_ACCOUNT_TYPE_LABELS,
+  CARD_PAYMENT_NOTE,
+  CARD_URL_PREVIEW,
+  invoicePaymentInstructions,
   dateParts,
   displayDate,
   formatYen,
@@ -12,7 +15,7 @@ import {
   type InvoiceDocType,
   formatUnitPrice,
 } from "@niho-finance/ledger";
-import { Document, Image, Page, Text, View } from "@react-pdf/renderer";
+import { Document, Image, Link, Page, Text, View } from "@react-pdf/renderer";
 import { createElement, type ReactNode } from "react";
 import { recipientAddressee } from "../recipient-addressee";
 import { japaneseLineBreaks } from "./font";
@@ -38,6 +41,9 @@ export type InvoicePdfData = Pick<
   | "pricesIncludeTax"
   | "note"
   | "paymentMethod"
+  | "paymentMethods"
+  | "cardPaymentUrl"
+  | "cardPaymentSkipped"
   | "issuer"
   | "recipient"
   | "qualified"
@@ -65,6 +71,9 @@ export function toInvoicePdfData(detail: InvoiceDetail): InvoicePdfData {
     pricesIncludeTax: detail.pricesIncludeTax,
     note: detail.note,
     paymentMethod: detail.paymentMethod,
+    paymentMethods: detail.paymentMethods,
+    cardPaymentUrl: detail.cardPaymentUrl,
+    cardPaymentSkipped: detail.cardPaymentSkipped,
     supplierDetails: detail.supplierDetails,
     deliveryDate: detail.deliveryDate,
     deliveryDeadline: detail.deliveryDeadline,
@@ -278,7 +287,7 @@ export function RateRows({
   );
 }
 
-function BankAccount({ account }: { account: InvoiceBankAccount }) {
+function BankAccount({ account, legacy }: { account: InvoiceBankAccount; legacy: boolean }) {
   const first = [
     account.bankName,
     account.branchName,
@@ -287,7 +296,7 @@ function BankAccount({ account }: { account: InvoiceBankAccount }) {
   ].filter(Boolean);
   return (
     <View wrap={false} style={{ marginTop: 10 }}>
-      <Text style={pdfStyles.heading}>振込先</Text>
+      <Text style={pdfStyles.heading}>{legacy ? "振込先" : "お振込先"}</Text>
       {first.length > 0 ? <Text>{first.join(" ")}</Text> : null}
       {account.accountHolder ? <Text>口座名義 {account.accountHolder}</Text> : null}
       {account.note ? <Small muted>{account.note}</Small> : null}
@@ -324,6 +333,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
   const dueLabel = INVOICE_DUE_DATE_LABELS[invoice.docType];
   const number = invoiceNumberLabel(invoice.number);
   const { issuer, recipient } = invoice;
+  const methods = invoicePaymentInstructions(invoice);
   const dated = invoice.lines.some((line) => line.date !== null);
 
   return (
@@ -477,8 +487,8 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
           </View>
         </View>
 
-        {invoice.docType === "invoice" && issuer.bankAccount ? (
-          <BankAccount account={issuer.bankAccount} />
+        {methods.bank && issuer.bankAccount ? (
+          <BankAccount account={issuer.bankAccount} legacy={methods.legacy} />
         ) : null}
         {invoice.docType === "delivery" && invoice.deliveryDate ? (
           <Small>納品日 {japaneseDate(invoice.deliveryDate)}</Small>
@@ -510,7 +520,21 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
             </Text>
           </View>
         ) : null}
-        {invoice.paymentMethod ? (
+        {methods.card ? (
+          <View wrap={false} style={{ marginTop: 10 }}>
+            <Text style={pdfStyles.heading}>カードでのお支払い</Text>
+            {invoice.cardPaymentUrl ? (
+              <Link src={invoice.cardPaymentUrl}>
+                {invoice.cardPaymentUrl.replace(/(.{48})(?=.)/gu, "$1\n")}
+              </Link>
+            ) : invoice.status === "draft" ? (
+              <Text>{CARD_URL_PREVIEW}</Text>
+            ) : null}
+            <Text>{CARD_PAYMENT_NOTE}</Text>
+          </View>
+        ) : null}
+        {methods.directDebit ? <Text style={{ marginTop: 10 }}>お支払方法: 口座振替</Text> : null}
+        {methods.legacy && invoice.paymentMethod ? (
           <View wrap={false} style={{ marginTop: 10 }}>
             <Text>お支払方法: {PAYMENT_METHOD_LABELS[invoice.paymentMethod]}</Text>
           </View>

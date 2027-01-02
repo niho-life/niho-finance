@@ -69,7 +69,7 @@ export function DeliveryFields({
           </FormField>
         </>
       ) : null}
-      {type !== "delivery" ? (
+      {type !== "delivery" && type !== "invoice" ? (
         <FormField
           label="お支払方法（書類に記載）"
           htmlFor={`${id}-method`}

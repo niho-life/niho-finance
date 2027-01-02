@@ -178,7 +178,7 @@ defineOperation({
 | 1 | 科目・税区分・セグメント・口座・会計期間 | 一覧 | `settings:read` |
 | 1 | 取引先 | 一覧・1 件・登録・変更・先方の番号で登録か変更 | `partners:read` `partners:write` |
 | 1 | 取引 | 一覧・1 件・収入か支出の登録・伝票の登録・取消 | `entries:read` `entries:write` |
-| 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録 | `invoices:read` `invoices:write` |
+| 1 | 請求書 | 一覧・1 件・下書き・発行・入金の記録・請求書の無効化 | `invoices:read` `invoices:write` |
 | 1 | 試算表 | 期間を指定して読む | `reports:read` |
 | 2 | 証憑 | 預ける・一覧・1 件・原本と請求書・領収書の控えの取得 | `documents:read` `documents:write` |
 | 2 | 支払予定 | 一覧・1 件・登録（預けた証憑が要る）・支払の記録 | `payables:read` `payables:write` |
@@ -196,6 +196,7 @@ defineOperation({
 - `payroll:read` の無い連携先から給与に関わる取引の取消を求められたら、状態にかかわらず同じ文で断る。
 - `reports:read` だけで給与に関わる科目の合計も画面と同じ額で読める。内訳と摘要は出ない。
 - 証憑を指定した収入・支出は画面と同じ検査を通し、証憑の日付・金額・取引先・メモを更新して紐づける。
+- POST /invoices/{id}/void は請求書を理由（reason）付きで無効にする。入金の記録と無効化は取引の前にカードの入金を確認し、支払済みなら 409 conflict を返す（[18 §22.5](18-invoicing.md)）。
 - 請求書類の下書きは行の金額と合計を円の整数で 15 桁以内に収める。領収書の下書きの形を変えるときは移行で直す。
 - 発行した控えは新しいキーで PDF を保存し、短い取引で発行元をロックして控えが無ければ証憑を登録して紐づける。ジョブは発行から 2 分以上たった未保管の請求書類と領収書から無作為に最大 20 件を選ぶ。
 - GET /employees は attendance:read または employees:read で読める。先方の番号と更新時刻で絞れる。GET /employees/{id} とログインのメールの返却には employees:read が必要。POST /employees、PATCH /employees/{id}、PUT /employees/external/{externalId} は employees:write が必要。取引先と同じ §5.3・§5.4 の規則で、先方の番号が未登録なら作り、登録済みなら送った項目だけを直す。
