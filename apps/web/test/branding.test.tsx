@@ -105,12 +105,12 @@ describe("表示", () => {
     company.findFirst.mockResolvedValueOnce(null);
     const { getBranding } = await import("@niho-finance/db");
     const defaults = await getBranding({ company } as unknown as Db.Db);
-    expect(defaults).toEqual({ name: "NIHO finance", logo: null, color: "#4b9e5e" });
+    expect(defaults).toEqual({ name: "NIHO Office", logo: null, color: "#4b9e5e" });
     const html = renderToStaticMarkup(
       SignInFrame({ title: "ログイン", branding: defaults, children: null }),
     );
     expect(html).toContain("/icons/icon.svg");
-    expect(html).toContain("NIHO finance");
+    expect(html).toContain("NIHO Office");
   });
   it("画像を検査し、PNG で配る", async () => {
     expect(await normalizeBrandLogo(new File([], "undefined"))).toBeUndefined();
