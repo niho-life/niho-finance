@@ -36,6 +36,15 @@ export function CalendarControls({
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const has = (...sources: CalendarSource[]) =>
+    sources.some((source) => available.includes(source));
+  const names = [
+    has("tasks") && "顧客",
+    has("contracts", "deadlines") && "契約",
+    has("deadlines") && "届出",
+  ]
+    .filter(Boolean)
+    .join("・");
   const shown = feed ? feed.sources.filter((source) => available.includes(source)) : [];
 
   function open(next: Panel) {
@@ -120,10 +129,12 @@ export function CalendarControls({
                 {shown.map((source) => CALENDAR_SOURCE_LABELS[source]).join("・") || "なし"}
               </dd>
             </div>
-            <div className="grid grid-cols-[6em_minmax(0,1fr)] py-3">
-              <dt className="text-muted">題の名前</dt>
-              <dd>{feed.withNames ? "入れる" : "入れない"}</dd>
-            </div>
+            {names ? (
+              <div className="grid grid-cols-[6em_minmax(0,1fr)] py-3">
+                <dt className="text-muted">題の名前</dt>
+                <dd>{feed.withNames ? "入れる" : "入れない"}</dd>
+              </div>
+            ) : null}
             <div className="grid grid-cols-[6em_minmax(0,1fr)] py-3">
               <dt className="text-muted">最後の読込</dt>
               <dd className="num">{feed.lastReadAt ?? "—"}</dd>
@@ -188,15 +199,17 @@ export function CalendarControls({
                 />
               ))}
             </fieldset>
-            <div className="border-t border-border pt-3">
-              <Checkbox
-                id={`${id}-names`}
-                name="withNames"
-                defaultChecked={feed?.withNames ?? false}
-                className="min-h-11"
-                label="題に顧客・契約・届出の名前を入れる"
-              />
-            </div>
+            {names ? (
+              <div className="border-t border-border pt-3">
+                <Checkbox
+                  id={`${id}-names`}
+                  name="withNames"
+                  defaultChecked={feed?.withNames ?? false}
+                  className="min-h-11"
+                  label={`題に${names}の名前を入れる`}
+                />
+              </div>
+            ) : null}
             {error ? (
               <p role="alert" className="text-sm text-danger">
                 {error}
