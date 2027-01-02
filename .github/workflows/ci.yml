@@ -5,9 +5,11 @@ on:
     branches: [main, "release/*"]
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
+    types: [checks_requested]
 
 concurrency:
-  # A push uses its own group, so even a pending main run survives the next merge.
+  # A push or a merge group uses its own group, so even a pending run survives the next one.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -103,7 +105,7 @@ jobs:
           persist-credentials: false
       - name: Check migration history
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: node scripts/ci/check-migrations.mjs "$BASE_SHA" "$GITHUB_SHA"
       - uses: actions/setup-node@v7
         with:
@@ -127,7 +129,7 @@ jobs:
 
   pr-base:
     name: pr-base
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -178,7 +180,7 @@ jobs:
           persist-credentials: false
       - id: changes
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
             ! git diff --quiet "$BASE" HEAD -- packages/db/prisma/migrations; then
@@ -191,7 +193,7 @@ jobs:
           cache: npm
       - if: steps.changes.outputs.run == 'true'
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           DATABASE_URL: postgresql://niho_finance_migrate:niho_ci_password@localhost:5432/niho_finance_upgrade
         run: |
           current="v$(node -p 'require("./package.json").version')"
@@ -213,7 +215,7 @@ jobs:
           fetch-depth: 0
       - id: changes
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: |
           if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
             ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml ':(glob)**/features/**' ':(glob)**/package.json' \
@@ -281,12 +283,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - run: npm ci
-      - run: npm run features:build -- attendance
-      - run: sudo "$(command -v node)" scripts/release/docker.mjs
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
+            ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml scripts/release scripts/features; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.run == 'true'
+        run: |
+          npm ci
+          npm run features:build -- attendance
+          sudo "$(command -v node)" scripts/release/docker.mjs
 
   image:
     name: image (docker build, shellcheck)

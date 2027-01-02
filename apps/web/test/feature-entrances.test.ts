@@ -61,6 +61,7 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
     ],
     queues: expenses.queues.map(({ href }) => href),
     tabs: [
+      ...(features.dealProfit ? ["/customers/orders"] : []),
       ...(features.hours ? [routeOwner("customers/hours", registry)!.customerTab!.href] : []),
       expenses.contracts,
       ...expenseDocumentTabs("payments", features.payables).map(([, , href]) => href),
@@ -110,7 +111,7 @@ describe("使う機能の入口", () => {
     expect(routeOwner("customers/deals/page.tsx", registry)?.dealProfit).toBeUndefined();
     expect(routeOwner("customers/deals/[id]/page.tsx", registry)?.dealProfit).toBeDefined();
     expect(routeOwner("customers/profit/actions.ts", registry)?.dealProfit?.DealList).toBeDefined();
-    expect(routeOwner("customers/profit", registry)?.customerTab).toBeUndefined();
+    expect(routeOwner("customers/profit", registry)?.customerTab?.key).toBe("orders");
   });
   for (const { key, label } of COMPANY_FEATURES) {
     const row = featureEntrances[key];

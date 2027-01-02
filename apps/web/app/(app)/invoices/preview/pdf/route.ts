@@ -72,6 +72,13 @@ export async function POST(request: Request) {
     const invoice = draftDocument(
       {
         docType: input.docType,
+        advance: input.advance,
+        advances: input.advances?.map((a) => ({
+          invoiceId: a.invoiceId,
+          number: a.number ?? "",
+          name: a.name ?? "",
+          amount: String(a.amount),
+        })),
         recipientContactName: input.recipientContactName,
         recipientHonorific: input.recipientHonorific ?? "company",
         title: input.title,

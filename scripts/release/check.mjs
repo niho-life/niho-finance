@@ -115,6 +115,7 @@ function check() {
   checkJobs(jobs.jobs, sha, [
     ...required,
     "upgrade",
+    "release-update",
     ...sets
       .slice(0, -1)
       .concat("contracts")
