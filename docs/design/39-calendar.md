@@ -1,4 +1,4 @@
-# 38. カレンダー連携
+# 39. カレンダー連携
 
 状態: 設計（[#646](https://github.com/niho-life/niho-office/issues/646)、親 [#649](https://github.com/niho-life/niho-office/issues/649)）
 
