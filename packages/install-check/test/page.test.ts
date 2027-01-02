@@ -38,6 +38,7 @@ const raw = JSON.stringify({
   memoryMiB: 3911,
   freeDiskMiB: 51200,
   clock: "synced",
+  updates: "active",
   registry: "reachable",
   url: "ok",
   issuer: "ok",

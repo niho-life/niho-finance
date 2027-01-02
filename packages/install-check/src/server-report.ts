@@ -21,6 +21,7 @@ const fields = {
   memoryMiB: count,
   freeDiskMiB: count,
   clock: oneOf("synced", "unsynced", "unknown"),
+  updates: oneOf("active", "unknown"),
   registry: oneOf("reachable", "unreachable", "unknown"),
   url: oneOf("ok", "dns", "tls", "no_answer", "not_checked"),
   issuer: oneOf("ok", "failed", "not_checked"),
@@ -50,6 +51,8 @@ export function parseServerReport(
   if (new TextEncoder().encode(input).length > 8192) return { ok: false };
   try {
     const report: unknown = JSON.parse(input);
+    if (report && typeof report === "object" && !Object.hasOwn(report, "updates"))
+      Object.assign(report, { updates: "unknown" });
     if (isReport(report)) return { ok: true, report };
   } catch {
     return { ok: false };

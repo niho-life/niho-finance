@@ -6,6 +6,17 @@ export PGOPTIONS="-c timezone=Asia/Tokyo"
 cd /backups
 exec 9>.lock
 
+lock() {
+  if [[ ${NIHO_UPDATE_LOCK:-} == held ]]; then
+    # The host holds .lock across the whole switch, including these one-shot containers.
+    if flock -n 9; then exit 1; fi
+  else
+    flock 9
+  fi
+  exec 8>.operation
+  flock 8
+}
+
 sql() {
   psql -X -qAt -v ON_ERROR_STOP=1 -c "$1"
 }
@@ -73,15 +84,17 @@ migrate() {
   log=$(mktemp)
   trap 'rm -f "$log"' EXIT
   trap 'echo "移行失敗 控え $name 理由 $reason" >&2' ERR
-  flock 9
-  if pending; then
+  lock
+  if [[ ${NIHO_UPDATE_LOCK:-} == held ]]; then
+    name=保存済み
+  elif pending; then
     reason="控えの作成"
     dump before
   else
     [[ $? == 1 ]]
   fi
   reason="本体の移行・権限"
-  if ! bash /app/scripts/db/migrate.sh /app --core-only >"$log" 2>&1; then
+  if [[ ${1:-} != rollback ]] && ! bash /app/scripts/db/migrate.sh /app --core-only >"$log" 2>&1; then
     code=$(grep -oE 'P[0-9]{4}' "$log" | head -1 || :)
     if [[ -n "$code" ]]; then reason="$reason ($code)"; fi
     echo "移行失敗 控え $name 理由 $reason" >&2
@@ -115,7 +128,7 @@ restore() {
     echo "backups にある控えの名前を確認してください" >&2
     exit 1
   }
-  flock 9
+  lock
   export PGDATABASE=postgres
   createdb niho_finance_restore
   trap 'dropdb --if-exists niho_finance_restore' EXIT
@@ -142,8 +155,9 @@ restore() {
 
 case "$1" in
   daily) daily ;;
-  snapshot) flock 9; dump before ;;
+  snapshot) lock; dump before ;;
   migrate) migrate ;;
+  rollback) [[ ${NIHO_UPDATE_LOCK:-} == held ]] && migrate rollback ;;
   restore) restore "${2:-}" ;;
   *) exit 1 ;;
 esac

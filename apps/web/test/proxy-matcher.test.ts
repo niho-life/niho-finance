@@ -99,7 +99,9 @@ describe("proxy を通らない道", () => {
     expect(Buffer.from(await response.arrayBuffer())).toEqual(image);
   });
 
-  it.each(jobs)("$name はトークンなしと誤ったトークンを断る", async ({ name, load }) => {
+  // The first load of a job brings in most of the application.
+  const options = { timeout: 30_000 };
+  it.each(jobs)("$name はトークンなしと誤ったトークンを断る", options, async ({ name, load }) => {
     vi.stubEnv("NIHO_FINANCE_SERVICE", "jobs");
     vi.stubEnv("NIHO_FINANCE_JOB_AUDIENCE", "https://example.test");
     vi.stubEnv("NIHO_FINANCE_JOB_SERVICE_ACCOUNT", "jobs@example.test");

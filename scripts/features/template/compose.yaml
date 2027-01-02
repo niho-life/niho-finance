@@ -38,10 +38,10 @@ services:
     profiles: [tools]
     restart: "no"
     working_dir: /project
-    volumes: [".:/project"]
-    entrypoint: ["node", "setup.mjs"]
+    volumes: [".:/project", "./setup.mjs:/setup.mjs:ro"]
+    entrypoint: ["node", "/setup.mjs"]
     healthcheck:
-      test: ["CMD", "node", "--check", "setup.mjs"]
+      test: ["CMD", "node", "--check", "/setup.mjs"]
 
   # Only this one-shot service can change ownership of the named volumes.
   prepare:

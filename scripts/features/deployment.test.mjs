@@ -333,7 +333,7 @@ test("compose limits each service to its declared networks, environment, mounts 
   assert.deepEqual(config.networks, { front: {}, db: { internal: true }, outside: {} });
   const limits = {
     // Network, environment names, mounts (including :ro), tmpfs, added capability.
-    setup: ["front", "", ".:/project", "", ""],
+    setup: ["front", "", ".:/project ./setup.mjs:/setup.mjs:ro", "", ""],
     prepare: [
       "none",
       "FINANCE_UID FINANCE_GID MODE LOGIN APP_ENV REQUIRED OWNER ACCESS BIND_ADDRESS CADDY_SITE DOMAIN OIDC HANDOFF",

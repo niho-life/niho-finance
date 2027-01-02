@@ -41,6 +41,7 @@ beforeEach(() => {
  echo "private-host 99999999 1 $blocks 12% /"`,
   );
   mock("timedatectl", 'echo "$CLOCK"');
+  mock("systemctl", '[ "$1" = is-active ] && [ "$UPDATES" = yes ]');
   mock(
     "docker",
     String.raw`
@@ -85,6 +86,7 @@ function run(args: string[] = [], env: Record<string, string> = {}, status = 0) 
     env: {
       PATH: dir,
       CLOCK: "yes",
+      UPDATES: "yes",
       DOCKER: "ok",
       COMPOSE: "v2.27.1",
       NPM: "200",
@@ -119,6 +121,7 @@ it("Docker のメモリと保存先、HTTP 401、時計を読む", () => {
     memoryMiB: 3912,
     freeDiskMiB: 51200,
     clock: "synced",
+    updates: "active",
     registry: "reachable",
     url: "not_checked",
     issuer: "not_checked",
@@ -141,6 +144,7 @@ it("Compose の有無と版、保存先の失敗、時計の状態を確認す�
   expect(diagnose({ COMPOSE: "1.0.0" }).composeMajor).toBe(1);
   unlinkSync(join(dir, "timedatectl"));
   expect(diagnose().clock).toBe("unknown");
+  expect(diagnose({ UPDATES: "no" }).updates).toBe("unknown");
 });
 it("両方の配布先に届く必要がある", () => {
   expect(diagnose({ NPM: "000" }).registry).toBe("unreachable");

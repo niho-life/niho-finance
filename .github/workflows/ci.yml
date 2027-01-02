@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/*"]
   pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
@@ -36,6 +36,7 @@ jobs:
         run: node scripts/ci/check-next-advisories.mjs
       - run: npm run check
       - run: node --test scripts/ci/*.test.mjs
+      - run: node --test scripts/release/*.test.mjs
       - name: Company API with and without a declaration
         run: |
           npm run own:check
@@ -278,6 +279,28 @@ jobs:
       - name: Independent company environments
         run: npm -C apps/web run test:companies
 
+  release-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
+            ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml scripts/release scripts/features; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changes.outputs.run == 'true'
+        run: |
+          npm ci
+          npm run features:build -- attendance
+          sudo "$(command -v node)" scripts/release/docker.mjs
+
   image:
     name: image (docker build, shellcheck)
     runs-on: ubuntu-latest
@@ -286,7 +309,7 @@ jobs:
       - uses: actions/checkout@v7
       # The deploy scripts run on the owner's Mac (no GCP credentials here): lint them only.
       - name: shellcheck (scripts)
-        run: shellcheck -x scripts/*.sh scripts/db/*.sh
+        run: shellcheck -x scripts/*.sh scripts/db/*.sh scripts/features/template/update/*.sh
       # The images Cloud Build makes on deploy (Dockerfile targets); nothing is pushed.
       - name: docker build (runtime)
         run: docker build --target runtime --tag niho-finance:ci .

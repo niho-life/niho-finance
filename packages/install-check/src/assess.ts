@@ -191,6 +191,18 @@ function serverFindings(report: ServerReport, signIn: Answers["signIn"]): Findin
           ),
     ),
     finding(
+      "updates",
+      "OS の自動更新",
+      report.updates === "active"
+        ? decision("ready", "自動更新のタイマーが動いています。")
+        : decision(
+            "unknown",
+            "自動更新を確認できませんでした。",
+            "server",
+            "OS の自動更新を確認する",
+          ),
+    ),
+    finding(
       "registry",
       "外への通信",
       answer(report.registry, {
