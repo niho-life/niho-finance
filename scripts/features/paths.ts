@@ -117,6 +117,7 @@ const optional = [
   ["app/forbidden/page.tsx", "/books", "帳簿の閲覧者"],
   ["app/me/page.tsx", "/me/onboarding", "給与の入社手続き"],
   ["app/me/onboarding/page.tsx", "/me/expenses", "経費が入のときの申請"],
+  ["app/me/requests/[id]/page.tsx", "/me/expenses", "経費の申請が入のときの本人の一覧"],
   ["app/me/expenses/page.tsx", "/me/issue-requests", "請求の発行申請"],
   ["components/settings/company-form.tsx", "/settings/fiscal-years", "帳簿の会計期間"],
   ["components/app-shell/deposited-evidence.tsx", "/documents/[id]", "帳簿の登録済み証憑"],

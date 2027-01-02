@@ -83,3 +83,20 @@ it("朝のメールは件数を件名にだけ入れる", () => {
       (features.some((f) => f.routes?.includes("customers")) ? "/customers" : "/me"),
   );
 });
+it("稟議・届出の通知は1件なら詳細、複数なら一覧を開く", () => {
+  const base = "https://fictional.example";
+  const workflow = features.some((feature) => feature.applications);
+  for (const kind of [
+    "workflow_requested",
+    "workflow_returned",
+    "workflow_approved",
+    "workflow_rejected",
+  ] as const) {
+    expect(notificationMessage(kind, ["one"], base).text).toContain(
+      workflow ? "/me/requests/one" : "/me",
+    );
+    expect(notificationMessage(kind, ["one", "two"], base).text).toContain(
+      workflow ? "/me/requests" : "/me",
+    );
+  }
+});

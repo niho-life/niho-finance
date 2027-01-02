@@ -70,6 +70,10 @@ void test("web entries include shared routes once and only selected pages", () =
     ),
   );
   assert.ok(!customers.some((file) => file.includes("/hours/")));
+  const workflow = entries(selectedFeatures(["workflow"]));
+  assert.ok(workflow.some((file) => file.endsWith("me/requests/[id]/pdf/route.ts")));
+  assert.ok(workflow.some((file) => file.endsWith("settings/request-forms/page.tsx")));
+  assert.ok(!workflow.some((file) => file.includes("/me/expenses/")));
   const hours = entries(["hours"]);
   assert.ok(hours.some((file) => file.endsWith("me/hours/page.tsx")));
   assert.ok(hours.some((file) => file.endsWith("customers/hours/settings/page.tsx")));
