@@ -181,6 +181,7 @@ export function canonicalNavigationRewrite(url: URL): URL | null {
           "breakdown",
           "cash",
           "cashflow",
+          "receipts",
           "journal",
           "ledger",
           "aging",

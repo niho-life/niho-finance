@@ -7,7 +7,7 @@ export function ReportSelect({
   groups,
   current,
   label = "報告の種類",
-  className = "min-h-9 w-full",
+  className = "min-h-11 w-full",
 }: {
   groups: { label: string; entries: { href: string; label: string }[] }[];
   current: string;

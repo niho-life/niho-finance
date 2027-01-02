@@ -13,6 +13,7 @@ export * from "./monthly";
 export * from "./segments";
 export * from "./breakdown";
 export * from "./cash";
+export * from "./receipts";
 export * from "./cashflow-forecast";
 export * from "./cashflow-monthly";
 export * from "./cash-plan";
