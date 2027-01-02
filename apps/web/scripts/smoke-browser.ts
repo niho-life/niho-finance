@@ -357,6 +357,6 @@ export async function checkBrowser(
     socket?.close();
     chrome.kill();
     await stopped;
-    await rm(profile, { recursive: true, force: true });
+    await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 }

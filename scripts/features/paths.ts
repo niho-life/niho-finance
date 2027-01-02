@@ -166,7 +166,7 @@ const optional = [
   ["packages/api/src/http.ts", "/api/v1", "別の API サーバの共通接頭辞"],
   ["packages/api/src/openapi.ts", "/api/v1", "別の API サーバの仕様書"],
 ] as const;
-const exceptions = new Map(
+const exceptions = new Map<string, string>(
   optional.flatMap(([file, paths, reason]) =>
     paths.split(" ").map((path) => [`${file} ${path}`, reason] as const),
   ),
