@@ -35,6 +35,7 @@ export function InvoiceIssueReview({
   token,
   allowed,
   defaults,
+  replyTo,
   attachments,
   children,
 }: {
@@ -42,6 +43,7 @@ export function InvoiceIssueReview({
   token: string;
   allowed: boolean;
   defaults: InvoiceMailDraft;
+  replyTo?: string | null;
   attachments: { id: string; filename: string }[];
   children: ReactNode;
 }) {
@@ -105,6 +107,7 @@ export function InvoiceIssueReview({
         <div className="min-w-0">{children}</div>
         <div className="flex min-w-0 flex-col gap-3">
           <h3 className="text-sm font-bold">メール送付</h3>
+          {replyTo ? <p className="break-words text-sm">返信先 {replyTo}</p> : null}
           {attachments.length ? (
             <p className="text-sm break-words">
               添付 {attachments.map(({ filename }) => filename).join("、")}

@@ -775,6 +775,7 @@ export * from "./customer-import";
 export * from "./customer-export";
 export * from "./customer-merge";
 export * from "./customer-erase";
+export * from "./customer-mail-delivery";
 export * from "./customer-mail";
 export { customerImportName } from "./audit-labels";
 export {
@@ -1046,7 +1047,13 @@ export {
   type YearEndWalletRow,
   type YearEndYearRef,
 } from "./year-end";
-export { lockSettings, runInTransaction, TRANSACTION_OPTIONS, type Tx } from "./transaction";
+export {
+  isCommitted,
+  lockSettings,
+  runInTransaction,
+  TRANSACTION_OPTIONS,
+  type Tx,
+} from "./transaction";
 export {
   countUsers,
   createUser,

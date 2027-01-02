@@ -312,6 +312,7 @@ model Company {
   /// First month of the fiscal year (決算月 + 1, e.g. 4 for a March close)
   fiscalYearStartMonth          Int                @map("fiscal_year_start_month")
   /// Bank account printed on invoices (v2)
+  customerReplyTo               String?            @map("customer_reply_to")
   bankAccountForInvoice         Json?              @map("bank_account_for_invoice")
   billingClosingDay             Int                @default(31) @map("billing_closing_day")
   billingDueMonths              Int                @default(1) @map("billing_due_months")
@@ -1928,7 +1929,8 @@ model Invoice {
 
   mailAttachments DocumentMailAttachment[]
 
-  mailSchedules DocumentMailSchedule[]
+  mailSchedules          DocumentMailSchedule[]
+  customerMailDeliveries CustomerMailDelivery[]
 
   issueApproval          DocumentIssueApproval?  @relation("InvoiceIssueApproval")
   receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalInvoice")
@@ -2095,7 +2097,8 @@ model Receipt {
 
   mailAttachments DocumentMailAttachment[]
 
-  mailSchedules DocumentMailSchedule[]
+  mailSchedules          DocumentMailSchedule[]
+  customerMailDeliveries CustomerMailDelivery[]
 
   issueApproval DocumentIssueApproval? @relation("IssuedReceiptApproval")
 
@@ -3836,6 +3839,28 @@ enum DocumentMailScheduleStatus {
   canceled
 
   @@map("document_mail_schedule_status")
+}
+
+model CustomerMailDelivery {
+  id         String    @id @db.Uuid
+  invoiceId  String?   @map("invoice_id")
+  receiptId  String?   @map("receipt_id")
+  messageId  String?   @unique @map("message_id")
+  to         String[]
+  cc         String[]
+  sentAt     DateTime? @map("sent_at") @db.Timestamptz(6)
+  failedAt   DateTime? @map("failed_at") @db.Timestamptz(6)
+  failedTo   String[]  @map("failed_to")
+  reasons    String[]
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  receipt Receipt? @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([receiptId])
+  @@index([failedAt])
+  @@map("customer_mail_delivery")
 }
 
 model DocumentMailSchedule {

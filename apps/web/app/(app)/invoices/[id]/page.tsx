@@ -5,6 +5,8 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   canResolveInvoiceMailAttempt,
+  customerReplyTo,
+  customerMailReturns,
   CARD_LINK_ERROR,
   getInvoiceDetail,
   tradeOrigin,
@@ -38,6 +40,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { MailReturn } from "../_components/mail-return";
 import { MailAttachments } from "../_components/mail-attachments";
 import { shouldRemind } from "../_lib/mail-draft";
 import { ScheduleControls } from "../../sales/send/schedule-controls";
@@ -48,6 +51,7 @@ import { InvoiceIssueReview } from "../_components/invoice-issue-review";
 import { InvoiceHistory } from "../_components/invoice-history";
 import {
   InvoiceOperations,
+  MailButton,
   InvoiceIssueButton,
   InvoiceMailOperation,
   InvoiceMarkSentOperation,
@@ -320,7 +324,11 @@ export default async function InvoiceDetailPage({
   const orderRemaining = detail.total - orderPayments.reduce((sum, row) => sum + row.amount, 0n);
   const planOrder =
     books && detail.docType === "purchase_order" && detail.status === "sent" && orderRemaining > 0n;
-  const history = await loadInvoiceHistory(prisma, id);
+  const [history, replyTo, returns] = await Promise.all([
+    loadInvoiceHistory(prisma, id),
+    customerReplyTo(prisma),
+    customerMailReturns(prisma, { invoiceId: id }),
+  ]);
   const { actions } = detail;
   const name = documentName(detail);
   const issued = detail.issuedAt !== null;
@@ -437,6 +445,7 @@ export default async function InvoiceDetailPage({
         ? null
         : {
             ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail, preset)),
+            replyTo,
             attachmentName: invoicePdfFileNames(detail).utf8FileName,
             attachments: attachmentFiles,
           },
@@ -619,6 +628,20 @@ export default async function InvoiceDetailPage({
           </>
         }
       />
+      {returns.map((notice) => (
+        <MailReturn key={notice.id} notice={notice} id={id}>
+          {operations.mail && !operations.mailAttempt ? (
+            <MailButton
+              model={{ ...operations, remind: false }}
+              // They never got the document: send it again, not a reminder.
+              mail={{ ...operations.mail, ...buildInvoiceMailDraft(detail, preset) }}
+              sent
+              primary
+              correctAddress
+            />
+          ) : null}
+        </MailReturn>
+      ))}
       {recoverCard ? (
         <p role="alert" className="mb-3 text-sm font-bold text-danger">
           {CARD_LINK_ERROR}
@@ -714,6 +737,7 @@ export default async function InvoiceDetailPage({
             invoiceId={detail.id}
             token={reviewToken}
             allowed={actions.canIssue}
+            replyTo={replyTo}
             defaults={buildInvoiceMailDraft(detail, preset)}
             attachments={attachmentFiles}
           >

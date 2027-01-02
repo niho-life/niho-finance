@@ -140,6 +140,7 @@ export const BACKUP_TABLES = [
   { table: "receipt", model: "Receipt" },
   { table: "api_receipt_draft", model: "ApiReceiptDraft" },
   { table: "receipt_delivery", model: "ReceiptDelivery" },
+  { table: "customer_mail_delivery", model: "CustomerMailDelivery" },
   { table: "document_mail_attachment", model: "DocumentMailAttachment" },
   { table: "document_mail_schedule", model: "DocumentMailSchedule" },
   { table: "document_link", model: "DocumentLink" },

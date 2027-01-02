@@ -71,6 +71,7 @@ export interface InvoiceOperationsModel {
     cc?: string;
     subject: string;
     text: string;
+    replyTo?: string | null;
     attachmentName: string;
     attachments: { id: string; filename: string }[];
   } | null;
@@ -253,13 +254,15 @@ function SendButton({ model }: { model: InvoiceOperationsModel }) {
  * the PDF attached. A mail that went out records 送付済み; in development (`NIHO_FINANCE_MAIL=log`)
  * it is only logged and nothing is recorded.
  */
-function MailButton({
+export function MailButton({
+  correctAddress = false,
   model,
   mail,
   sent,
   primary,
 }: {
   model: InvoiceOperationsModel;
+  correctAddress?: boolean;
   mail: NonNullable<InvoiceOperationsModel["mail"]>;
   sent: boolean;
   primary: boolean;
@@ -278,13 +281,20 @@ function MailButton({
     <>
       <Button
         size="sm"
+        className="min-h-11"
         variant={primary ? "primary" : "secondary"}
         onClick={() => {
           setKey(crypto.randomUUID());
           dialog.show();
         }}
       >
-        {model.remind ? "催促のメールを送る" : sent ? "メールで再送" : "メールで送付"}
+        {correctAddress
+          ? "宛先を直して送る"
+          : model.remind
+            ? "催促のメールを送る"
+            : sent
+              ? "メールで再送"
+              : "メールで送付"}
       </Button>
       <ConfirmDialog
         open={dialog.open}
@@ -292,6 +302,7 @@ function MailButton({
           model.remind ? `${model.name} の入金を催促します` : `${model.name} をメールで送付します`
         }
         confirmLabel="送付"
+        buttonClassName="min-h-11"
         pending={dialog.pending}
         error={formLevelErrors(dialog.error, (field) => fields.has(field)).join(" / ") || null}
         onCancel={dialog.close}
@@ -321,6 +332,7 @@ function MailButton({
         }
       >
         <div className="flex flex-col gap-3">
+          {mail.replyTo ? <p className="break-words text-sm">返信先 {mail.replyTo}</p> : null}
           {mail.attachments.length ? (
             <p className="text-sm break-words">
               添付 {mail.attachments.map(({ filename }) => filename).join("、")}

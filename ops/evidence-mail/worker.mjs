@@ -1,4 +1,5 @@
 import PostalMime from "postal-mime";
+import { readDeliveryReport } from "./delivery-report.ts";
 import { authenticatedFrom, classifyEnvelope } from "./policy.ts";
 
 // Keep the receiver's raw MIME limit aligned with the app's DOCUMENT_MAX_BYTES.
@@ -40,6 +41,7 @@ export default {
       {
         recipient,
         from,
+        contentType: mail.headers.find(({ key }) => key === "content-type")?.value,
         subject: mail.subject ?? "",
         text: mail.text,
         html: mail.html,
@@ -77,9 +79,20 @@ export default {
       }
       return;
     }
-    const id = Array.from(await digest(raw), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    let payload = raw;
+    if (route.kind === "delivery") {
+      const report = readDeliveryReport(new Uint8Array(raw));
+      if (!report || !report.recipients.some(({ action }) => action === "failed")) {
+        console.info("customer_mail_ignored", { count: 1 });
+        return;
+      }
+      payload = new TextEncoder().encode(JSON.stringify(report));
+    }
+    const id = Array.from(await digest(payload), (byte) => byte.toString(16).padStart(2, "0")).join(
+      "",
+    );
     const prefix = route.kind === "verification" ? "verification/" : "pending/";
-    await env.INBOX.put(prefix + id, raw, {
+    await env.INBOX.put(prefix + id, payload, {
       customMetadata: { kind: route.kind },
       onlyIf: { etagDoesNotMatch: "*" },
     });
@@ -108,6 +121,10 @@ export default {
       if (!object) return new Response(null, { status: 404, headers: NO_STORE });
       const attempts = Number(object.customMetadata?.attempts ?? "0") + 1;
       const metadata = { ...object.customMetadata, attempts: String(attempts) };
+      if (attempts >= MAX_ATTEMPTS && metadata.kind === "delivery") {
+        await env.INBOX.delete(pendingKey);
+        return Response.json({ quarantined: false }, { headers: NO_STORE });
+      }
       if (attempts >= MAX_ATTEMPTS) {
         await env.INBOX.put("failed/" + key, object.body, { customMetadata: metadata });
         await env.INBOX.delete(pendingKey);
