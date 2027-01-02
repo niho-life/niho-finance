@@ -9,7 +9,7 @@ import { appendAuditLog, type Db } from "./audit";
 import { SettingsError } from "./errors";
 import type { Invoice, InvoiceCardLink } from "./prisma";
 import { resolveStripeApiKey } from "./stripe-key";
-import { runInTransaction, type Tx } from "./transaction";
+import { isCommitted, runInTransaction, type Tx } from "./transaction";
 
 export const CARD_LINK_ERROR = "カードの支払いページを作れませんでした";
 
@@ -67,8 +67,10 @@ export async function markCardPaid(tx: Tx, invoiceId: string, actor: string) {
 }
 
 type Options = { actor: string; sdk?: PaymentLinkClient };
-type Link = InvoiceCardLink & { invoice: Invoice };
-function desired(link: Link) {
+type LinkState = Pick<InvoiceCardLink, "paidAt" | "skippedAt"> & {
+  invoice: Pick<Invoice, "status" | "payments">;
+};
+function desired(link: LinkState) {
   const payments = link.invoice.payments;
   const hasPayment =
     Array.isArray(payments) &&
@@ -111,7 +113,7 @@ export async function syncInvoiceCardLink(
   options: Options,
   create = false,
 ): Promise<boolean> {
-  if (!("$transaction" in db)) throw new Error("Card links require a committed invoice");
+  if (!isCommitted(db)) throw new Error("Card links require a committed invoice");
   const work = await claim(db, invoiceId, create);
   if ("ready" in work) return work.ready === true;
   const { link, active, claimedAt } = work;
@@ -215,9 +217,44 @@ export async function afterInvoiceChange<T>(
   change: Promise<T>,
 ) {
   const result = await change;
-  if ("$transaction" in db) {
+  if (isCommitted(db)) {
     // The ledger is already committed. A later sync retries an interrupted update.
     await syncInvoiceCardLink(db, id, options).catch(() => false);
   }
   return result;
+}
+
+/**
+ * 18-invoicing §22.4: the API has no Stripe key, so a payment or a void made there, or one that
+ * could not reach Stripe, leaves the page as it was. The job that holds the key puts it right.
+ * A missing permission or a refusal waits for the daily sync.
+ */
+export async function syncChangedInvoiceCardLinks(db: Db, options: Options) {
+  const links = await db.invoiceCardLink.findMany({
+    where: {
+      paymentLinkId: { not: null },
+      skippedAt: null,
+      AND: [
+        { OR: [{ failure: null }, { failure: "network" }] },
+        {
+          OR: [{ active: true }, { paidAt: null, invoice: { status: { in: ["issued", "sent"] } } }],
+        },
+      ],
+    },
+    select: {
+      invoiceId: true,
+      active: true,
+      paidAt: true,
+      skippedAt: true,
+      invoice: { select: { status: true, payments: true } },
+    },
+  });
+  let synced = 0,
+    failed = 0;
+  for (const link of links) {
+    if (link.active === desired(link)) continue;
+    if (await syncInvoiceCardLink(db, link.invoiceId, options).catch(() => false)) synced++;
+    else failed++;
+  }
+  return { synced, failed };
 }

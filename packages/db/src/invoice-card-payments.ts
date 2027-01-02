@@ -14,7 +14,8 @@ import {
   recordInvoicePayment,
 } from "./invoices";
 import { Prisma, type Invoice, type WalletTransaction } from "./prisma";
-import { lockSettings, runInTransaction } from "./transaction";
+import { resolveStripeApiKey } from "./stripe-key";
+import { isCommitted, lockSettings, runInTransaction } from "./transaction";
 
 const DUPLICATE = "すでに入金が記録されています。二重に払われていないか確認してください";
 const CHECK = "請求書と Stripe の口座を確認してください";
@@ -99,7 +100,7 @@ export async function syncInvoiceCardPayments(
   walletId: string,
   options: { actor: string; sdk?: PaymentLinkClient },
 ) {
-  if (!("$transaction" in db)) throw new Error("Card payments require committed statements");
+  if (!isCommitted(db)) throw new Error("Card payments require committed statements");
   const pending = await db.walletTransaction.findMany({
     where: {
       walletId,
@@ -169,7 +170,7 @@ const cardSelect = {
   active: true,
   paidAt: true,
   metadataId: true,
-  stripeAccountLink: { select: { walletId: true } },
+  stripeAccountLink: { select: { walletId: true, secretName: true } },
   invoice: { select: { payments: true } },
 } as const;
 
@@ -215,6 +216,7 @@ export async function checkInvoiceCardPayment(
   });
   const wallets = new Set<string>();
   const targets: string[] = [];
+  let missingKey = false;
   for (const link of links) {
     if (options.walletTransactionId) {
       const selected = await db.walletTransaction.findFirst({
@@ -228,15 +230,17 @@ export async function checkInvoiceCardPayment(
       if (status === "unpaid") continue;
       return status;
     }
-    wallets.add(link.stripeAccountLink.walletId);
+    // The API runs without the key: a sync there would only leave a false error on the wallet.
+    if (resolveStripeApiKey(link.stripeAccountLink.secretName) === null) missingKey = true;
+    else wallets.add(link.stripeAccountLink.walletId);
     targets.push(link.invoiceId);
   }
   if (!targets.length) return "unpaid";
-  if (!("$transaction" in db)) throw new Error("Card checks require a committed invoice");
+  if (!isCommitted(db)) throw new Error("Card checks require a committed invoice");
 
   const check = async (): Promise<InvoiceCardCheck> => {
     const statements = requireStatements();
-    let failed = false;
+    let failed = missingKey;
     for (const walletId of wallets) {
       const outcome = await statements.syncStripeWallet(db, { walletId }, options);
       if (outcome.error || outcome.failedCount) failed = true;

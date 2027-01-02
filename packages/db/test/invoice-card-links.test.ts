@@ -85,9 +85,19 @@ it("only accepts an unpaid invoice and never reopens a consumed card session", (
 });
 
 it("uses one wallet sync for a batch, with a deadline and explicit failure handling", async () => {
-  const link = { invoiceId: "one", paidAt: null, stripeAccountLink: { walletId: "stripe" } };
+  const secretName = "NIHO_FINANCE_STRIPE_TEST_BATCH";
+  vi.stubEnv(secretName, "fake-read");
+  const link = {
+    invoiceId: "one",
+    paidAt: null,
+    stripeAccountLink: { walletId: "stripe", secretName },
+  };
   const findMany = vi.fn().mockResolvedValue([link, { ...link, invoiceId: "two" }]);
-  const db = { $transaction: vi.fn(), invoiceCardLink: { findMany } } as unknown as Db;
+  const db = {
+    $connect: vi.fn(),
+    $transaction: vi.fn(),
+    invoiceCardLink: { findMany },
+  } as unknown as Db;
   const sync = vi.spyOn(requireStatements(), "syncStripeWallet");
   const check = () =>
     checkInvoiceCardPayment(db, ["one", "two"], { actor: "system", timeoutMs: 50 });
@@ -104,6 +114,7 @@ it("uses one wallet sync for a batch, with a deadline and explicit failure handl
     expect(await check()).toBe("unknown");
   } finally {
     sync.mockRestore();
+    vi.unstubAllEnvs();
   }
 });
 

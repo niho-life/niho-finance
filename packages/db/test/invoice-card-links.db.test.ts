@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   CARD_LINK_ERROR,
   checkInvoiceCardPayment,
+  syncChangedInvoiceCardLinks,
+  runInTransaction,
   createInvoiceDraft,
   issueInvoice,
   ensureInvoiceCardLink,
@@ -206,6 +208,46 @@ describe.skipIf(!hasTestDatabase)("card links and statement settlement", () => {
     expect(
       readPayments((await db.invoice.findUniqueOrThrow({ where: { id } })).payments),
     ).toHaveLength(1);
+  });
+
+  it("closes a page after a payment or void made without the Stripe key", async () => {
+    const [paid, voided, open] = [await issue(), await issue(), await issue()];
+    await syncChangedInvoiceCardLinks(db, options);
+    update.mockClear();
+    // The API passes its own transaction, and holds no key.
+    await runInTransaction(db, (tx) =>
+      recordInvoicePayment(tx, paid, { paidOn: date, amount: "500", walletId: bankId }, options),
+    );
+    await runInTransaction(db, (tx) => voidInvoice(tx, voided, { reason: "重複" }, options));
+    expect(update).not.toHaveBeenCalled();
+    const fail = (invoiceId: string, failure: string) =>
+      db.invoiceCardLink.update({ where: { invoiceId }, data: { failure } });
+    await fail(paid, "network");
+    await fail(voided, "permission");
+    expect(await syncChangedInvoiceCardLinks(db, options)).toEqual({ synced: 1, failed: 0 });
+    expect((await link(voided)).active).toBe(true);
+    await fail(voided, "network");
+    expect(await syncChangedInvoiceCardLinks(db, options)).toEqual({ synced: 1, failed: 0 });
+    expect((await link(paid)).active).toBe(false);
+    expect((await link(voided)).active).toBe(false);
+    expect((await link(open)).active).toBe(true);
+    update.mockClear();
+    expect(await syncChangedInvoiceCardLinks(db, options)).toEqual({ synced: 0, failed: 0 });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("does not record a failed sync where the key is not installed", async () => {
+    const id = await issue();
+    const failures = () => db.importBatch.count({ where: { walletId, error: { not: null } } });
+    const before = await failures();
+    vi.stubEnv("NIHO_FINANCE_STRIPE_TEST_READ", "");
+    try {
+      expect(await checkInvoiceCardPayment(db, id, options)).toBe("unknown");
+    } finally {
+      vi.stubEnv("NIHO_FINANCE_STRIPE_TEST_READ", "fake-read");
+    }
+    expect(await failures()).toBe(before);
+    expect((await link(id)).failure).toBeNull();
   });
 
   it("distinguishes unavailable checks from programming errors", async () => {

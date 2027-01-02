@@ -33,7 +33,7 @@ import {
 } from "./manual-trades";
 import { cancelDepositAllocation } from "./statement-deposits";
 import type { ActorOptions } from "./journal";
-import { lockSettings, runInTransaction } from "./transaction";
+import { isCommitted, lockSettings, runInTransaction } from "./transaction";
 
 const id = z.string().min(1).max(64);
 const yen = z
@@ -259,7 +259,7 @@ export async function reconcileIncomingDeposit(
     );
     return { groupId, remaining: deposit.remaining - bankAmount, remembered };
   });
-  if ("$transaction" in db) {
+  if (isCommitted(db)) {
     const { syncInvoiceCardLink } = await import("./invoice-card-links");
     for (const row of data.allocations) {
       if (row.kind === "invoice") await syncInvoiceCardLink(db, row.id, options).catch(() => false);
