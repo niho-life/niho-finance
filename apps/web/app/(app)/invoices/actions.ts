@@ -117,13 +117,22 @@ function savedReceipt(receipt: ReceiptView, pdfDocumentId = receipt.pdfDocumentI
 const PDF_NOT_SAVED =
   "PDF を証憑に保存できませんでした。もう一度試してください。続くときは 設定 › 証憑の規程 の保存先を確かめてください";
 
-export async function settleAdvanceAction(id: string, kind: "advance" | "refund", values: unknown) {
+export async function settleAdvanceAction(
+  id: string,
+  kind: "advance" | "refund",
+  values: unknown,
+): Promise<InvoiceActionResult<SavedInvoice>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
-  return write(async () => {
+  return checkedInvoiceAction(async (check) => {
+    const invoiceId = parseId(id);
+    const options = await by();
+    if (kind === "advance") await check(invoiceId, options);
     const settle = kind === "refund" ? refundInvoiceAdvance : applyInvoiceAdvance;
-    return settle(prisma(), parseId(id), values, await by());
-  }, saved);
+    const record = await settle(prisma(), invoiceId, values, options);
+    revalidatePath("/", "layout");
+    return saved(record);
+  });
 }
 
 function saved(record: InvoiceRecord): SavedInvoice {

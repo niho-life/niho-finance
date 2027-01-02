@@ -19,6 +19,7 @@ import {
   loadReportSource,
   loadTrialBalance,
   loadWalletStatus,
+  loadReceiptPending,
   newId,
   recordExport,
   registerDocument,
@@ -90,6 +91,33 @@ describe.skipIf(!hasTestDatabase)("reports queries (seeded book)", () => {
     for (const wallet of position.wallets) {
       expect(cash.wallets.find((row) => row.walletId === wallet.id)?.balance).toBe(wallet.balance);
     }
+  });
+
+  it("counts pending payment lines on both inclusive dates only", async () => {
+    await rolledBack(prisma, async (tx) => {
+      const wallet = await tx.wallet.findFirstOrThrow({
+        where: { kind: "stripe", isActive: true },
+      });
+      const range = { from: "2027-01-01", to: "2027-01-31" } as const;
+      const before = await loadReceiptPending(tx, range);
+      for (const date of ["2026-12-31", range.from, range.to, "2027-02-01"] as const) {
+        await tx.walletTransaction.create({
+          data: {
+            id: newId(),
+            walletId: wallet.id,
+            txnDate: toDbDate(date),
+            descriptionRaw: "架空決済",
+            amount: 100n,
+            externalId: newId(),
+          },
+        });
+      }
+      const count = before.find((r) => r.walletId === wallet.id)?.pendingCount ?? 0;
+      expect(await loadReceiptPending(tx, range)).toContainEqual({
+        walletId: wallet.id,
+        pendingCount: count + 2,
+      });
+    });
   });
 
   it("describes the wallets' statements", async () => {

@@ -2,7 +2,7 @@ import type { InvoiceBankAccount, InvoiceDetail, InvoiceRateRow } from "@niho-fi
 import {
   DEFAULT_BRAND_NAME,
   BANK_ACCOUNT_TYPE_LABELS,
-  CARD_PAYMENT_NOTE,
+  cardPaymentNote,
   CARD_URL_PREVIEW,
   invoicePaymentInstructions,
   dateParts,
@@ -569,7 +569,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
             ) : invoice.status === "draft" ? (
               <Text>{CARD_URL_PREVIEW}</Text>
             ) : null}
-            <Text>{CARD_PAYMENT_NOTE}</Text>
+            <Text>{cardPaymentNote(invoice.advances)}</Text>
           </View>
         ) : null}
         {methods.directDebit ? <Text style={{ marginTop: 10 }}>お支払方法: 口座振替</Text> : null}
