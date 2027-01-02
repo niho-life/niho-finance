@@ -137,6 +137,7 @@ Cloud Run の IAP（Identity-Aware Proxy）直接統合で Google アカウン�
 ## 7. CI と配備
 
 - CI（GitHub Actions、公開リポ）: typecheck、lint、unit、`prisma validate`、ゴールデンテスト。秘密は使わない。
+- 依存ライブラリは、`npm audit` と、Next.js の提供元の告知との照合で調べ、修正版より古ければ CI を落とす（[決定](../decisions/2027-01-02-next-advisories.md)）。
 - 配備: v1 は Mac から `scripts/deploy.sh`（Cloud Build でイメージを作り、Cloud Run ジョブで `prisma migrate deploy`、`gcloud run deploy` で 2 サービス。手順は `docs/ops/deploy.md`）。公開リポの Actions に GCP の権限を持たせない。配備の記録は `docs/ops/deploy-log.md` ではなく Cloud Run のリビジョン履歴で足りる。
 - migration は expand → contract（列の削除は配備の 1 つ後）。
 

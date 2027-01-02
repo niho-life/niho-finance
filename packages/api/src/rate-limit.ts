@@ -28,4 +28,13 @@ export class RateLimit {
   add(key: string): void {
     this.#counts.set(key, (this.#counts.get(key) ?? 0) + 1);
   }
+
+  /** Release a reservation only in the window in which it was made. */
+  remove(key: string, at: Date): void {
+    const elapsed = at.getTime() - this.#windowStart;
+    if (elapsed < 0 || elapsed >= this.windowMs) return;
+    const count = this.#counts.get(key) ?? 0;
+    if (count <= 1) this.#counts.delete(key);
+    else this.#counts.set(key, count - 1);
+  }
 }
