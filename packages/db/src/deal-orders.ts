@@ -91,7 +91,8 @@ export function profitWrite<T>(
   });
 }
 
-type Entity = "deal_order" | "deal_item" | "deal_plan" | "deal_link";
+type Entity =
+  "deal_order" | "deal_item" | "deal_plan" | "deal_link" | "deal_fee" | "deal_fee_result";
 export async function auditProfit(
   tx: Tx,
   actor: string,
@@ -109,7 +110,17 @@ export async function auditProfit(
       Object.entries(row)
         .filter(
           ([k]) =>
-            !["title", "description", "note", "orderNumber", "createdAt", "revision"].includes(k),
+            ![
+              "title",
+              "description",
+              "note",
+              "orderNumber",
+              "baseName",
+              "itemName",
+              "label",
+              "createdAt",
+              "revision",
+            ].includes(k),
         )
         .map(([k, v]) => [
           k,
@@ -190,7 +201,7 @@ const planSchema = z.object({
   plannedCost: nonNegativeYen("原価の予算", { emptyAs: null }),
   completedOn: optionalDate("完了日"),
 });
-function checkVersion(row: { revision: number } | null, expected: number) {
+export function checkVersion(row: { revision: number } | null, expected: number) {
   if ((row?.revision ?? 0) !== expected) throw new RevisionConflict("画面を読み込み直してください");
 }
 async function calculateOrder(

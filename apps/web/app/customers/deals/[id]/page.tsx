@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { features } from "@/features";
 import { loadCompanyFeatures } from "@/lib/data";
-import { getDealProfit, listDealStages } from "@niho-finance/db";
+import { getDealFee, getDealProfit, listDealStages } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../../data";
 import { ProfitDetail } from "../../profit/detail";
@@ -18,11 +18,12 @@ export default async function DealProfitPage({
   const { invoicing, payables, books } = await loadCompanyFeatures();
   const view = features.find((f) => f.billingView)?.billingView;
   const read = invoicing && features.find((f) => f.dealBilling)?.dealBilling;
-  const [{ result, billing }, stages] = await Promise.all([
+  const [{ result, billing }, stages, fee] = await Promise.all([
     read && view
       ? read(prisma, id, view)
       : getDealProfit(prisma, id).then((result) => ({ result, billing: null })),
     listDealStages(prisma),
+    getDealFee(prisma, id),
   ]);
   if (!result) notFound();
   if (!invoicing) result.quotes = [];
@@ -53,6 +54,7 @@ export default async function DealProfitPage({
       canAttachCost={books || payables}
       result={result}
       billing={billing}
+      fee={fee}
       today={context.today}
       documents={documents}
     />

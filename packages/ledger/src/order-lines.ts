@@ -100,6 +100,30 @@ export function orderQuantities(progress: OrderProgress, type: "delivery" | "inv
   }));
 }
 export type OrderQuantity = ReturnType<typeof orderQuantities>[number];
+/**
+ * 受注につながる納品書の行から、請求の残りまでの数量を取り、`remaining` を減らす。受注に無い行（送料など）は
+ * 数量で残りを数えられないので、`extras` のときだけ、そのまま取る（31 §2.2）。
+ */
+export function takeOrderLines<
+  T extends { kind: "amount" | "text"; orderLineId?: string; quantity: string },
+>(lines: readonly T[], remaining: Map<string, bigint>, extras: boolean) {
+  let partial = false;
+  const taken = lines.flatMap((line) => {
+    if (line.kind === "text") return [line];
+    if (!line.orderLineId) {
+      if (!extras) partial = true;
+      return extras ? [line] : [];
+    }
+    const limit = remaining.get(line.orderLineId) ?? 0n;
+    const quantity = parseQuantity(line.quantity) ?? 0n;
+    const take = quantity < limit ? quantity : limit;
+    if (take < quantity) partial = true;
+    if (take <= 0n) return [];
+    remaining.set(line.orderLineId, limit - take);
+    return [{ ...line, quantity: formatQuantity(take) }];
+  });
+  return { lines: taken, partial, ordered: taken.some((line) => line.orderLineId) };
+}
 export function orderPercentage(row: OrderQuantity, percentage: string) {
   if (!/^(?:[1-9][0-9]?|100)$/.test(percentage)) return null;
   const quantity = ((parseQuantity(row.ordered) ?? 0n) * BigInt(percentage)) / 100n;

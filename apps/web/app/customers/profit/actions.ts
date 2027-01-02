@@ -11,13 +11,20 @@ import {
   attachDealTargets,
   detachDealTarget,
   divideDealTarget,
+  saveDealFee,
+  removeDealFee,
+  saveDealFeeResult,
+  deleteDealFeeResult,
+  confirmDealFeeResult,
+  createDealFeeInvoice,
+  runInTransaction,
   type Db,
 } from "@niho-finance/db";
 import { authorizeAction, selfServiceIdentity } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { attempt, formValues, parseId } from "@/lib/action-result";
 
-async function write(
+async function write<T = null>(
   form: FormData,
   run: (
     db: Db,
@@ -25,12 +32,13 @@ async function write(
     fields: Record<string, string>,
     options: { actor: string },
   ) => Promise<unknown>,
+  returnData?: (value: unknown) => T,
 ) {
   const result = await attempt(async () => {
     const user = await selfServiceIdentity();
     const fields = formValues(form);
-    await run(await db(), parseId(fields.dealId), fields, { actor: user.email });
-    return null;
+    const value = await run(await db(), parseId(fields.dealId), fields, { actor: user.email });
+    return returnData ? returnData(value) : null;
   });
   if (result.ok) revalidatePath("/", "layout");
   return result;
@@ -139,4 +147,45 @@ export async function customerPartnerAction(form: FormData) {
   });
   if (result.ok) revalidatePath("/", "layout");
   return result;
+}
+
+export async function feeAction(form: FormData) {
+  const denied = await authorizeAction("dealProfit");
+  if (denied) return denied;
+  return write(form, (db, id, fields, options) => {
+    if (fields.remove === "yes") return removeDealFee(db, id, fields, options);
+    fields.rate = fields.rate?.normalize("NFKC") ?? "";
+    return saveDealFee(db, id, fields, options);
+  });
+}
+
+export async function feeResultAction(form: FormData) {
+  const denied = await authorizeAction("dealProfit");
+  if (denied) return denied;
+  return write(form, (db, id, fields, options) =>
+    fields.remove === "yes"
+      ? deleteDealFeeResult(db, id, fields, options)
+      : saveDealFeeResult(db, id, fields, options),
+  );
+}
+
+export async function confirmFeeAction(form: FormData) {
+  const denied = await authorizeAction("dealProfit");
+  if (denied) return denied;
+  return write(form, confirmDealFeeResult);
+}
+
+export async function feeInvoiceAction(form: FormData) {
+  const denied = await authorizeAction("dealProfit");
+  if (denied) return denied;
+  return write(
+    form,
+    (db, id, fields, options) =>
+      runInTransaction(db, async (tx) => {
+        if (fields.partnerId) await linkCustomerPartner(tx, id, parseId(fields.partnerId), options);
+        const ids = fields.resultId === "all" ? "all" : [parseId(fields.resultId)];
+        return createDealFeeInvoice(tx, id, ids, options);
+      }),
+    parseId,
+  );
 }

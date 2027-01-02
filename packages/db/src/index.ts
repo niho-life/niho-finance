@@ -242,6 +242,7 @@ export {
   type JournalEntryFilters,
   type JournalEntryListRow,
   type JournalEntryPage,
+  type JournalEntryTotals,
 } from "./entries";
 export { lockFiscalYearOn } from "./entries";
 export { ensureFiscalYears, updateExternalTax } from "./settings";
@@ -368,6 +369,7 @@ export {
   checkDraftAmounts,
   loadDepositCandidates,
   loadInvoiceDraftInput,
+  orderInvoiceLines,
   partialBillingLines,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
@@ -815,6 +817,19 @@ export {
   saveDealPlan,
   deleteDealRecord,
 } from "./deal-orders";
+export {
+  dealFeeAmount,
+  dealFeeState,
+  parseDealFeeRate,
+  saveDealFee,
+  removeDealFee,
+  saveDealFeeResult,
+  deleteDealFeeResult,
+  confirmDealFeeResult,
+  receiveDealFeeResults,
+  createDealFeeInvoice,
+  getDealFee,
+} from "./deal-fees";
 export {
   loadDocumentDeal,
   saveWithDeal,

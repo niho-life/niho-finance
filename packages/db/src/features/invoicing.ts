@@ -3,15 +3,46 @@ import { deliveryActions } from "./delivery-actions";
 import { trialBalancesForBackup } from "../backup-trial-balance";
 import { seedAccounting } from "../seed-accounting";
 import { billingDocuments } from "../sales";
-import { listActionInvoices } from "../invoices";
+import {
+  listActionInvoices,
+  defaultInvoiceTaxCategory,
+  insertInvoiceDraft,
+  loadBillingSettings,
+  billingTerms,
+  requireInvoicePartner,
+} from "../invoices";
+import { invoiceDraftSchema } from "../schemas/invoicing";
+import { listDocumentPresets } from "../document-presets";
+import { SettingsError } from "../errors";
 import { listDueRecurringInvoices } from "../recurring-invoices";
-import { INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
+import { defaultDueDate, INVOICE_DOC_TYPE_LABELS } from "@niho-finance/ledger";
 import { fromDbDate } from "../dates";
 import type { ActionItem } from "../action-center";
 import type { Feature } from "./types";
 import { accountingSetup } from "./accounting-setup";
 export const invoicing: Feature = {
   keys: ["invoicing"],
+  async draftInvoice(tx, input, options) {
+    const partner = await requireInvoicePartner(tx, input.partnerId);
+    const terms = billingTerms(partner, await loadBillingSettings(tx));
+    const due = defaultDueDate("invoice", input.revenueDate, terms);
+    const dueDate =
+      due && due < input.issueDate ? defaultDueDate("invoice", input.issueDate, terms) : due;
+    const parsed = invoiceDraftSchema.safeParse({
+      ...input,
+      docType: "invoice",
+      dueDate,
+      pricesIncludeTax: false,
+      note: (await listDocumentPresets(tx)).invoice?.note ?? null,
+      lines: input.lines.map((line) => ({
+        ...line,
+        quantity: "1",
+        taxCategoryCode: defaultInvoiceTaxCategory,
+      })),
+    });
+    if (!parsed.success) throw new SettingsError(parsed.error.issues[0]!.message);
+    return insertInvoiceDraft(tx, parsed.data, options);
+  },
   partnerInvoices: (db, partnerId) => db.invoice.count({ where: { partnerId } }),
   invoices: listActionInvoices,
   billingDocuments,

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import type { Feature } from "@/features/types";
 import { FormField, Select } from "@/components/ui/form";
 import { CustomerSheet, Revision } from "../fields";
-import { customerPartnerAction, linkPartnerAction } from "./actions";
+import { customerPartnerAction, feeInvoiceAction, linkPartnerAction } from "./actions";
 
 export type DocumentOptions = {
   PartnerPicker?: Feature["PartnerPicker"];
@@ -47,7 +47,11 @@ export function DocumentSheet({
   close,
   type,
   orderId,
-}: Props & { orderId?: string } & { close: () => void; type: DocumentType | "partner" }) {
+  feeResultId,
+}: Props & { orderId?: string; feeResultId?: string } & {
+  close: () => void;
+  type: DocumentType | "partner";
+}) {
   const router = useRouter();
   const { PartnerPicker, customerRow, deals } = options;
   const [selected, setSelected] = useState(
@@ -62,25 +66,42 @@ export function DocumentSheet({
   );
   const purchase = type === "purchase_order";
   return (
-    <CustomerSheet
+    <CustomerSheet<string | null>
       title={
         type === "partner"
           ? "請求先"
           : (type === "recurring" ? "定期請求" : documents[type]) + "を作る"
       }
-      label={type === "partner" ? (unlink ? "請求先を外す" : "請求先を保存") : "作成へ進む"}
+      label={
+        type === "partner"
+          ? unlink
+            ? "請求先を外す"
+            : "請求先を保存"
+          : feeResultId
+            ? "請求書を作る"
+            : "作成へ進む"
+      }
+      errorFields={["partnerId"]}
       close={close}
       save={async (form) => {
         if (unlink) return customerPartnerAction(form);
-        if (purchase || (partnerId && partnerId === options.partnerId))
+        if (purchase || (!feeResultId && partnerId && partnerId === options.partnerId))
           return { ok: true, data: null };
-        if (!partnerId) return { ok: false, error: "宛先を選んでください", fieldErrors: {} };
+        if (!partnerId) {
+          const error = "宛先を選んでください";
+          return { ok: false, error, fieldErrors: { partnerId: error } };
+        }
+        if (feeResultId) {
+          form.set("resultId", feeResultId);
+          return feeInvoiceAction(form);
+        }
         return customerRow ? customerPartnerAction(form) : linkPartnerAction(form);
       }}
-      onSuccess={() => {
+      onSuccess={(id) => {
         if (type === "partner") return;
         close();
-        openDocument(router, type, { dealId: selected, customerId: customerRow?.id, orderId });
+        if (id) router.push("/invoices/" + id + "/edit");
+        else openDocument(router, type, { dealId: selected, customerId: customerRow?.id, orderId });
         return false;
       }}
     >

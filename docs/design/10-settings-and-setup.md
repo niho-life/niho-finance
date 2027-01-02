@@ -50,7 +50,7 @@
 - **マニフェスト** `public/app.webmanifest`（静的ファイル。`GET /app.webmanifest`）
   - 名前は「NIHO Office」、`lang: "ja"`。`id`・`start_url`・`scope` は `/`（ホーム）。
   - 背景色とテーマ色は白 `#ffffff`（D14）。
-  - アイコンは `public/icons/icon.svg` のがま口から生成する。ブラウザのタブとマニフェストの `any` に使う PNG（192px・512px）は透明地。maskable（512px）は白地で、323px に縮小した原本を中央に置き、がま口全体を安全域の円に収める。
+  - アイコンは `public/icons/icon.svg` の平屋の事務所から生成する（[2027-01-02 の決定](../decisions/2027-01-02-niho-office-logo.md)）。ブラウザのタブとマニフェストの `any` に使う PNG（192px・512px）は透明地。maskable（512px）は白地で、323px に縮小した原本を中央に置き、建物全体を安全域の円に収める。
 - **表示**: `display: "browser"` と `display_override: ["standalone"]`
   - Chrome（Android・PC）は `display_override` を読み、standalone の窓で開く。
   - iOS の Safari は `display_override` を読まない。`browser` なので Safari のタブで開く。理由は下の IAP の項。
@@ -243,7 +243,7 @@ CSV では振込先以外の取引先情報を出し入れする。取込の前�
 | --- | --- | --- | --- |
 | 請求書・見積書 | 見積書・納品書・請求書・領収書、入金待ち | オン | 下書き・未入金 |
 | 顧客・案件 | 顧客の台帳、対応の記録、次の予定、案件（[30](30-customers.md)） | オフ | 未完了の予定・進行中の案件 |
-| 受注・粗利 | 案件ごとの受注・原価・粗利・受注残（[31](31-deal-profit.md)）。顧客・案件が要る | オフ | 受注残のある案件 |
+| 受注・粗利 | 案件ごとの受注・原価・粗利・受注残（[31](31-deal-profit.md)）、成果報酬（[33](33-success-fee.md)）。顧客・案件が要る | オフ | 受注残のある案件 |
 | 工数 | 案件ごとの時間の記録、人件費（[32](32-hours.md)）。顧客・案件が要る | オフ | — |
 | 支払予定・振込 | 受領した請求書、発注書・支払通知書、業務委託の契約 | オン | 未払 |
 | 経費の申請 | 従業員の立替精算・支払依頼と承認 | オン | 承認待ち・差戻し・未払 |
