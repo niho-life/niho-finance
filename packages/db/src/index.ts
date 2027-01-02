@@ -813,6 +813,19 @@ export {
   deleteDealRecord,
 } from "./deal-orders";
 export {
+  dealFeeAmount,
+  dealFeeState,
+  parseDealFeeRate,
+  saveDealFee,
+  removeDealFee,
+  saveDealFeeResult,
+  deleteDealFeeResult,
+  confirmDealFeeResult,
+  receiveDealFeeResults,
+  createDealFeeInvoice,
+  getDealFee,
+} from "./deal-fees";
+export {
   loadDocumentDeal,
   saveWithDeal,
   getTargetDeals,

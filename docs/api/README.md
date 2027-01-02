@@ -275,6 +275,37 @@ hours = call("/hours?from=2027-01-01&to=2027-01-31")["items"]
 
 ほかのシステムで付けた工数は、`hours:write` で `PUT /hours/days` に 1 人の 1 日分をまとめて送ります。その日の記録は、送った内容に入れ替わります。確定した月は変えられません。
 
+### 成果報酬の成果を送る
+
+`deals:write` で、`from` 以後に確定した成果の全部を毎回送ります。1 回に 1,000 件までです。先方の番号は案件内で一意にし、目印には種類と番号だけを書きます。氏名などの個人情報は入れないでください。金額は税抜の円です。
+
+前回までの成果のうち、期間内で今回の一覧から消えたものは取り消されます。全件を取り消すときは `results: []` を送ります。内容を変えた送信には新しいキーを使い、通信失敗時の再送には同じキーを使います。
+
+```sh
+curl -sS -X PUT "$FINANCE_URL/api/v1/deals/$DEAL_ID/fee-results" \
+  -H "Authorization: Bearer $FINANCE_KEY" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: fee-example-001' \
+  -d '{"from":"2027-01-01","results":[{"externalId":"case-1024","occurredOn":"2027-01-20","label":"購入 No.1024","baseAmount":1560000}]}'
+```
+
+上の PHP の `put` を使う例です。
+
+```php
+$result = put('/deals/' . rawurlencode(getenv('DEAL_ID')) . '/fee-results', 'fee-example-001', [
+    'from' => '2027-01-01',
+    'results' => [[
+        'externalId' => 'case-1024',
+        'occurredOn' => '2027-01-20',
+        'label' => '購入 No.1024',
+        'baseAmount' => 1560000,
+    ]],
+]);
+echo $result['added'], PHP_EOL;
+```
+
+応答の `added`、`updated`、`cancelled`、`restored`、`outOfRange`、`unchanged` は追加・変更・取消・取消の撤回・設定期間外・変更なしの件数です。自動で下書きを作ると `invoiceId` にその ID が入り、作らなければ `null` です。
+
 ### 試算表を表計算に取り込む
 
 `reports:read` だけで給与に関わる科目の合計も画面と同じ額で読めます。内訳と摘要は出ません。
