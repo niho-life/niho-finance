@@ -101,7 +101,10 @@ function bundle(set, arch, current) {
   writeFileSync("assets/" + build.bundle.sha256 + ".tar", bytes);
   return build.bundle;
 }
-function previous(root, now) {
+// An expired list still has to lead to the next one, so it is read as of its own date.
+export const resume = (root, input) =>
+  catalog(root, input, Date.parse(JSON.parse(input.releases).issued));
+function previous(root) {
   const releases = api("releases?per_page=100").filter((r) => !r.draft && !r.prerelease);
   if (!releases.length) {
     requireThat(process.env.RELEASE_FIRST === "yes", "first");
@@ -117,7 +120,7 @@ function previous(root, now) {
       input[name + (ext === "sig" ? "Sig" : "")] = readFileSync("previous/" + file);
     }
   }
-  const result = catalog(root, input, now);
+  const result = resume(root, input);
   requireThat(result.list.releases.some((r) => "v" + r.version === tag));
   return { ...result, tag };
 }
@@ -158,7 +161,7 @@ function save(files) {
 function refresh(now) {
   requireThat(process.env.GITHUB_REF === "refs/heads/main", "approval");
   const creds = credentials(process.env, "refresh", now);
-  const old = previous(creds.root, now);
+  const old = previous(creds.root);
   requireThat(old.tag);
   gh(
     "release",
@@ -170,7 +173,7 @@ function refresh(now) {
 }
 function publish(mode, now) {
   const creds = credentials(process.env, releaseInfo().version, now);
-  const old = previous(creds.root, now);
+  const old = previous(creds.root);
   const entry = plan(old);
   if (mode === "gate") return;
   gh("run", "download", process.env.GITHUB_RUN_ID, "--pattern", "build-*", "--dir", "builds");

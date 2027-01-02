@@ -108,7 +108,7 @@ prune() {
 snapshot() {
   local line
   line=$(compose "$1" run --no-deps --rm -T -e NIHO_UPDATE_LOCK=held \
-    --entrypoint bash backup /releases/current/backup.sh snapshot) || return 1
+    --entrypoint bash backup /releases/current/backup.sh snapshot </dev/null) || return 1
   [[ $line =~ ([0-9]{8}-[0-9]{6}-before-[0-9]+\.dump)$ ]] || return 1
   printf '%s\n' "${BASH_REMATCH[1]}"
 }
@@ -116,9 +116,9 @@ snapshot() {
 switch() {
   local ver=$1 action=$2 services service
   services=$(compose "$ver" config --services)
-  compose "$ver" run --rm --no-deps -T prepare >/dev/null
+  compose "$ver" run --rm --no-deps -T prepare </dev/null >/dev/null
   compose "$ver" up -d --no-deps --pull never --no-build --wait --wait-timeout 120 db
-  compose "$ver" run --no-deps --rm -T -e NIHO_UPDATE_LOCK=held --entrypoint bash migrate /backup.sh "$action" >/dev/null
+  compose "$ver" run --no-deps --rm -T -e NIHO_UPDATE_LOCK=held --entrypoint bash migrate /backup.sh "$action" </dev/null >/dev/null
   local -a start=()
   for service in $services; do
     case $service in
@@ -132,7 +132,7 @@ switch() {
 
 healthy() {
   local ver=$1
-  compose "$ver" exec -T app node /releases/current/jobs.mjs health >/dev/null
+  compose "$ver" exec -T app node /releases/current/jobs.mjs health </dev/null >/dev/null
   running "$ver"
 }
 
@@ -146,7 +146,7 @@ recover() {
       復元)
         compose "$old" stop
         compose "$old" up -d --no-deps --pull never --no-build --wait --wait-timeout 120 db
-        compose "$old" run --rm -T --no-deps -e NIHO_UPDATE_LOCK=held restore "$backup" >/dev/null ;;
+        compose "$old" run --rm -T --no-deps -e NIHO_UPDATE_LOCK=held restore "$backup" </dev/null >/dev/null ;;
       維持) ;;
       *) fail "復旧の選択が必要です。niho-office update を再実行してください。" ;;
     esac

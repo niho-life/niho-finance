@@ -22,7 +22,7 @@ import {
 } from "../features/template/update/format.mjs";
 import { initial, load, save } from "../features/template/update/state.mjs";
 import { destination, redirect } from "../features/template/update/fetch.mjs";
-import { artifact, credentials, signed } from "./publish.mjs";
+import { artifact, credentials, resume, signed } from "./publish.mjs";
 import { checkJobs, releaseInfo, sources } from "./check.mjs";
 import { offline } from "./keys.mjs";
 import { managedCompose, sets } from "./package.mjs";
@@ -192,6 +192,23 @@ test("公開の許可と鍵を検査し、再発行では版の中身を変え�
   );
   assert.deepEqual(result.list.releases, releases.releases);
   assert.equal(result.list.serial, releases.serial + 1);
+
+  const later = now + 100 * day;
+  const yearly = input(document(5, { keys: [key] }, now, 365));
+  rejects("expired", () => read(yearly, later));
+  const renewed = signed(
+    resume(root.publicKey, yearly),
+    releases.releases,
+    { ...creds, keys: yearly.keys, keysSig: yearly.keysSig },
+    later,
+  );
+  assert.equal(JSON.parse(renewed["releases.json"]).serial, releases.serial + 1);
+  rejects("signature", () =>
+    resume(root.publicKey, {
+      ...yearly,
+      releasesSig: signature("keys", yearly.releases, creds.key),
+    }),
+  );
 });
 
 test("更新元は、当てた移行がそのまま残る版だけにする", () => {

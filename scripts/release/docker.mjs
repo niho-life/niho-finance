@@ -64,7 +64,7 @@ function build(tag, extra = "") {
   const image = name + ":" + tag;
   if (extra)
     run("docker", ["build", "--tag", image, "-"], {
-      input: "FROM " + name + ":base\n" + extra + "\n",
+      input: "FROM " + name + ":base\nUSER 0\n" + extra + "\nUSER 1000:1000\n",
     });
   else docker("tag", name + ":base", image);
   docker("push", image);
@@ -85,7 +85,7 @@ function add(version, image, pins, migration) {
   releases.push({
     version,
     security: false,
-    from: releases.length ? { [releases.at(-1).version]: migration } : {},
+    from: Object.fromEntries(releases.map((r) => [r.version, migration])),
     interface: contract,
     notes: "試験",
     sets: { attendance: { amd64: bundle, arm64: bundle } },
@@ -179,8 +179,10 @@ try {
   assert.equal(first.version, "1.0.0");
   assert.match(read(company + "/.env"), /^FINANCE_UID='1000'$/m);
   const admin = (...args) => run("bash", [installed + "/niho-office", "compose", ...args]);
-  admin("run", "--rm", "-T", "own-build");
-  admin("up", "-d", "--wait", "app", "own", "api");
+  const settings = read(company + "/.env");
+  admin("run", "--rm", "-T", "setup", "--yes");
+  assert.equal(read(company + "/.env"), settings);
+  admin("up", "-d");
   add(
     "1.0.1",
     build("next", "RUN echo changed >/tmp/change && tar -rf /runtime.tar -C /tmp change"),
