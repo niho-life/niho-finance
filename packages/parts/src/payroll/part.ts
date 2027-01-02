@@ -5,6 +5,7 @@ import {
   calculateBonus,
   calculatePayroll,
   calculateYearEnd,
+  DEDUCTION_LABELS,
   DEPENDENT_CATEGORIES,
   DISABILITY_KINDS,
   emptyYearEndDeclaration,
@@ -74,6 +75,23 @@ const premiums = ({ health, pension, employeeTotal }: SocialInsurancePremiums) =
   total: employeeTotal,
 });
 
+function deduction(key: keyof typeof DEDUCTION_LABELS, amount: bigint) {
+  return { key, name: DEDUCTION_LABELS[key], amount };
+}
+
+function insuranceAndTaxRows(
+  social: SocialInsurancePremiums,
+  employment: bigint,
+  incomeTax: bigint,
+) {
+  return [
+    deduction("health", social.health.employee),
+    deduction("pension", social.pension.employee),
+    deduction("employmentInsurance", employment),
+    deduction("incomeTax", incomeTax),
+  ];
+}
+
 const monthly = defineOperation({
   name: "monthly",
   title: "1 人の 1 か月の給与",
@@ -103,11 +121,24 @@ const monthly = defineOperation({
       extraPremium: _,
       ...rest
     } = calculatePayroll(input, settings);
+    const adjustment = rest.adjustments.incomeTax + rest.adjustments.socialInsurance;
     return {
       result: {
         ...rest,
         socialInsurance: premiums(socialInsurance),
         employmentInsurance: employmentInsurance?.employee ?? 0n,
+        deductionLines: [
+          ...insuranceAndTaxRows(
+            socialInsurance,
+            employmentInsurance?.employee ?? 0n,
+            rest.incomeTax,
+          ),
+          deduction("residentTax", rest.residentTax),
+          ...(input.postTaxDeductions
+            ? [{ key: "postTaxDeductions", name: "その他の控除", amount: input.postTaxDeductions }]
+            : []),
+          ...(adjustment ? [{ key: "adjustment", name: "調整", amount: adjustment }] : []),
+        ],
       },
       basis: basisOf(Object.values(tables)),
     };
@@ -152,6 +183,11 @@ const bonus = defineOperation({
         },
         socialInsurance: premiums(socialInsurance),
         employmentInsurance: employmentInsurance?.employee ?? 0n,
+        deductionLines: insuranceAndTaxRows(
+          socialInsurance,
+          employmentInsurance?.employee ?? 0n,
+          rest.incomeTax,
+        ),
       },
       basis: basisOf(Object.values(tables)),
     };
@@ -293,7 +329,7 @@ const yearEnd = defineOperation({
 export const payrollPart: Part = {
   name: "payroll",
   title: "給与の計算",
-  version: "1.0.0",
+  version: "1.1.0",
   operations: [monthly, bonus, officeInsurance, yearEnd],
   periods: REGISTERED_TABLES.map(({ id, title, effectiveFrom, effectiveTo }) => ({
     id,

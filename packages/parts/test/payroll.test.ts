@@ -24,6 +24,88 @@ it("adds up to the net pay and names the tables it used", () => {
   expect(basis).toHaveLength(4);
 });
 
+function checkRows(
+  operation: string,
+  input: unknown,
+  extra: { key: string; name: string; amount: number }[],
+) {
+  const output = runOperation(payrollPart, operation, input);
+  if ("error" in output) throw new Error(output.error.message);
+  const result = output.result as {
+    socialInsurance: { health: number; pension: number };
+    employmentInsurance: number;
+    incomeTax: number;
+    totalDeductions: number;
+    deductionLines: { amount: number }[];
+  };
+  expect(result.deductionLines).toEqual([
+    {
+      key: "health",
+      name: "健康保険（介護・支援金を含む）",
+      amount: result.socialInsurance.health,
+    },
+    { key: "pension", name: "厚生年金", amount: result.socialInsurance.pension },
+    { key: "employmentInsurance", name: "雇用保険", amount: result.employmentInsurance },
+    { key: "incomeTax", name: "所得税", amount: result.incomeTax },
+    ...extra,
+  ]);
+  expect(result.deductionLines.reduce((sum, row) => sum + row.amount, 0)).toBe(
+    result.totalDeductions,
+  );
+  return result;
+}
+
+it("keeps zero rows and omits zero extras", () => {
+  const resident = { key: "residentTax", name: "住民税", amount: 0 };
+  checkRows("monthly", monthly, [resident]);
+  const officer = checkRows(
+    "monthly",
+    {
+      ...monthly,
+      worker: "officer",
+      coverage: { ...monthly.coverage, employment: false },
+      postTaxDeductions: 0,
+      adjustments: { incomeTax: 50, socialInsurance: -50 },
+    },
+    [resident],
+  );
+  expect(officer.employmentInsurance).toBe(0);
+});
+
+it("lists the tax before adjustments and adds the two adjustments once", () => {
+  checkRows(
+    "monthly",
+    {
+      ...monthly,
+      residentTax: 12000,
+      postTaxDeductions: 3000,
+      adjustments: { incomeTax: -500, socialInsurance: 200 },
+    },
+    [
+      { key: "residentTax", name: "住民税", amount: 12000 },
+      { key: "postTaxDeductions", name: "その他の控除", amount: 3000 },
+      { key: "adjustment", name: "調整", amount: -300 },
+    ],
+  );
+});
+
+it("lists the four bonus deductions", () => {
+  checkRows(
+    "bonus",
+    {
+      insurance: monthly.insurance,
+      paymentDate: monthly.paymentDate,
+      worker: monthly.worker,
+      coverage: monthly.coverage,
+      taxColumn: monthly.taxColumn,
+      bonus: 300000,
+      previousMonth: null,
+      priorHealthStandardBonus: 0,
+    },
+    [],
+  );
+});
+
 it("refuses a month without a table instead of using another one", () => {
   expect(
     runOperation(payrollPart, "monthly", {
