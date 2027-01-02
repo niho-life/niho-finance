@@ -136,9 +136,16 @@ async function readDeals(
     if (!target.purchase || target.remaining <= 0n) continue;
     const invoice = data.byInvoice.get(target.id)!;
     const partnerId = partnerById.get(invoice.partner.id)?.mergedIntoId ?? invoice.partner.id;
+    const gross = new Map(
+      allocate(target.remainingGross ?? target.remaining, target.split.shares).map((part) => [
+        part.dealId,
+        part.amount,
+      ]),
+    );
     for (const part of allocate(target.remaining, target.split.shares)) {
       deals.get(part.dealId ?? "")?.purchases.push({
         amount: part.amount,
+        cashAmount: gross.get(part.dealId) ?? part.amount,
         due: fromDbDateOrNull(invoice.dueDate),
         partnerId,
       });

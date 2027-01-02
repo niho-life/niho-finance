@@ -32,7 +32,12 @@ export type OutlookDeal = Sale & {
   recurringNet: bigint;
   advance: bigint;
   remainingCost: bigint;
-  purchases: { amount: bigint; due: CalendarDate | null; partnerId: string | null }[];
+  purchases: {
+    amount: bigint;
+    cashAmount?: bigint;
+    due: CalendarDate | null;
+    partnerId: string | null;
+  }[];
 };
 export type OutlookProspect = Sale & { amount: bigint | null };
 export type OutlookRound = {
@@ -145,8 +150,10 @@ export function buildSalesOutlook(input: SalesOutlookInput) {
   const movements: CashPlanMovement[] = [];
   const sales: { partnerId: string; month: string }[] = [];
   const costs: { partnerId: string; month: string }[] = [];
-  const month = (date: CalendarDate | null) =>
-    date && date >= from && date <= through ? date.slice(0, 7) : null;
+  const month = (date: CalendarDate | null) => {
+    const key = date?.slice(0, 7);
+    return key && key >= from.slice(0, 7) && key <= through.slice(0, 7) ? key : null;
+  };
   const profit = (date: CalendarDate, net: bigint, total: bigint) => {
     const year =
       fiscalYears.find((y) => y.startDate <= date && date <= y.endDate) ?? fiscalYears.at(-1);
@@ -183,16 +190,29 @@ export function buildSalesOutlook(input: SalesOutlookInput) {
     });
   }
   const recurringByDeal = new Map<string, Map<string, bigint>>();
+  const advances = new Map(input.deals.map((deal) => [deal.item.id, deal.advance]));
   for (const round of input.rounds) {
     const pastDraft = round.draft && round.date.slice(0, 7) < today.slice(0, 7);
     const date = pastDraft ? today : round.date;
     const due = pastDraft && round.due && round.due < today ? today : round.due;
+    const assigned = round.allocations.reduce((sum, part) => sum + part.amount, 0n);
+    const cashShares = allocateYen(round.total, [
+      ...round.allocations.map((part) => part.amount),
+      positive(round.net - assigned),
+    ]);
+    let cash = round.total;
+    for (const [index, part] of round.allocations.entries()) {
+      const advance = advances.get(part.dealId) ?? 0n;
+      const deduction = min(advance, cashShares[index]!);
+      cash -= deduction;
+      advances.set(part.dealId, advance - deduction);
+    }
     add(
       "recurring",
       { ...round.item, date },
       date,
       due,
-      round.total,
+      cash,
       profit(date, round.net, round.total),
       round.accountId ?? input.salesAccountId,
       round.segmentId,
@@ -208,7 +228,7 @@ export function buildSalesOutlook(input: SalesOutlookInput) {
     }
   }
   for (const deal of input.deals) {
-    let advance = deal.advance;
+    let advance = advances.get(deal.item.id) ?? 0n;
     const parts = splitOrders(deal, input.taxRules, today);
     if (deal.outstanding === null && !deal.orders.length) undated.count++;
     const monthly = recurringByDeal.get(deal.item.id) ?? new Map<string, bigint>();
@@ -264,13 +284,17 @@ export function buildSalesOutlook(input: SalesOutlookInput) {
       const amount = min(rest, purchase.amount);
       if (!amount) continue;
       rest -= amount;
+      const cashAmount =
+        purchase.cashAmount === undefined || purchase.amount === 0n
+          ? amount
+          : (purchase.cashAmount * amount) / purchase.amount;
       const due = purchase.due < today ? today : purchase.due;
       add(
         "orderCost",
         { ...deal.item, date: purchase.due },
         null,
         due,
-        -amount,
+        -cashAmount,
         0n,
         input.costAccountId,
       );
