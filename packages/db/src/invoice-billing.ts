@@ -5,10 +5,17 @@ import type { Invoice } from "./prisma";
 
 export type BillingSource = Pick<
   Invoice,
-  "id" | "docType" | "sourceInvoiceId" | "total" | "pricesIncludeTax" | "subtotalByRate"
->;
+  | "id"
+  | "docType"
+  | "sourceInvoiceId"
+  | "dealOrderId"
+  | "total"
+  | "pricesIncludeTax"
+  | "subtotalByRate"
+> & { lines?: unknown };
 export type BillingAmounts = Pick<Invoice, "total" | "pricesIncludeTax"> & {
   subtotalByRate: unknown;
+  lines?: unknown;
 };
 export type BillingBasis = { source: BillingSource; amount: Money };
 type SourceLink = Pick<Invoice, "id" | "docType" | "sourceInvoiceId">;
@@ -99,6 +106,64 @@ export function invoiceRoundingDifference(
   return target.total - sources.reduce((sum, { source }) => sum + source.total, 0n);
 }
 
+/** 受注の行（`ordered`）か、受注に無い行だけの税込の合計。 */
+function linesTotal(doc: BillingAmounts, ordered: boolean): Money {
+  const sums = new Map<string, bigint>();
+  for (const line of Array.isArray(doc.lines) ? (doc.lines as unknown[]) : []) {
+    if (!line || typeof line !== "object") continue;
+    const { taxCategoryCode, amount, orderLineId } = line as unknown as Record<
+      string,
+      string | undefined
+    >;
+    if (!taxCategoryCode || !amount || !!orderLineId !== ordered) continue;
+    sums.set(taxCategoryCode, (sums.get(taxCategoryCode) ?? 0n) + BigInt(amount));
+  }
+  const rates = doc.subtotalByRate as Record<string, { ratePercent: number }>;
+  let total = 0n;
+  for (const [code, sum] of sums)
+    total += doc.pricesIncludeTax
+      ? sum
+      : sum + (sum * BigInt(rates[code]?.ratePercent ?? 0)) / 100n;
+  return total;
+}
+
+/**
+ * 受注につながる書類は、受注の行の数量で上限を確かめる（31 §2.2）。金額の上限を見るのは、残りの書類の分だけ。
+ * 受注につながる書類に足した行の分と、端数処理を 1 回にまとめた数円の差は、超過に数えない。
+ */
+function withoutOrderLines(
+  target: BillingAmounts,
+  others: readonly BillingBasis[],
+  linked: readonly BillingSource[],
+): Money {
+  const rest = target.total - linesTotal(target, true);
+  const limit = others.reduce((sum, { amount }) => sum + amount, 0n);
+  if (rest <= limit) return rest;
+  const extras = linked.reduce((sum, source) => sum + linesTotal(source, false), 0n);
+  const rates = Object.keys(target.subtotalByRate as object).length;
+  const allowance = extras + BigInt((others.length + linked.length + 1) * rates);
+  return rest - allowance > limit ? rest - allowance : limit;
+}
+
+/** 無効でない請求書を 1 通でも作った書類。 */
+export async function billedSources(db: Db, ids: readonly string[]): Promise<Set<string>> {
+  const sourceId = { in: [...ids] };
+  const invoices = await db.invoice.findMany({
+    where: {
+      docType: "invoice",
+      status: { not: "void" },
+      OR: [{ sourceInvoiceId: sourceId }, { consolidationSources: { some: { sourceId } } }],
+    },
+    select: { sourceInvoiceId: true, consolidationSources: { select: { sourceId: true } } },
+  });
+  return new Set(
+    invoices.flatMap((invoice) => [
+      ...(invoice.sourceInvoiceId ? [invoice.sourceInvoiceId] : []),
+      ...invoice.consolidationSources.map((link) => link.sourceId),
+    ]),
+  );
+}
+
 interface BillingCapacity {
   root: string;
   billed: Money;
@@ -142,6 +207,7 @@ export async function loadBillingCapacity(
   const consumers = await db.invoice.findMany({
     where: {
       docType: "invoice",
+      advance: false,
       status: { not: "void" },
       ...(excludeId ? { id: { not: excludeId } } : {}),
       OR: [
@@ -154,6 +220,7 @@ export async function loadBillingCapacity(
       total: true,
       pricesIncludeTax: true,
       subtotalByRate: true,
+      lines: true,
       consolidationSources: {
         orderBy: { position: "asc" },
         select: {
@@ -164,9 +231,11 @@ export async function loadBillingCapacity(
               id: true,
               docType: true,
               sourceInvoiceId: true,
+              dealOrderId: true,
               total: true,
               pricesIncludeTax: true,
               subtotalByRate: true,
+              lines: true,
             },
           },
         },
@@ -183,12 +252,20 @@ export async function loadBillingCapacity(
   }
   for (const invoice of consumers) {
     if (invoice.sourceInvoiceId) include(invoice.sourceInvoiceId, invoice.total);
-    const links = invoice.consolidationSources;
+    const links = invoice.consolidationSources.filter(({ source }) => !source.dealOrderId);
+    if (!links.length) continue;
     const bases = links.map((link) => ({
       source: link.source,
       amount: link.basisAmount ?? link.source.total,
     }));
-    const charge = invoice.total - invoiceRoundingDifference(bases, invoice);
+    const charge =
+      links.length < invoice.consolidationSources.length
+        ? withoutOrderLines(
+            invoice,
+            bases,
+            invoice.consolidationSources.map((l) => l.source).filter((s) => s.dealOrderId),
+          )
+        : invoice.total - invoiceRoundingDifference(bases, invoice);
     const shares = allocateInvoiceAmount(
       charge,
       bases.map(({ amount }) => amount),
@@ -217,8 +294,17 @@ export async function assertInvoiceBillingCapacity(
   excludeId?: string,
   target?: BillingAmounts,
 ) {
-  if (!sources.length) return;
-  if (target) total -= invoiceRoundingDifference(sources, target);
+  const others = sources.filter(({ source }) => !source.dealOrderId);
+  if (!others.length) return;
+  if (others.length < sources.length) {
+    if (!target) throw new Error("The lines are required when an order is one of the sources");
+    total = withoutOrderLines(
+      target,
+      others,
+      sources.map(({ source }) => source).filter((s) => s.dealOrderId),
+    );
+    sources = others;
+  } else if (target) total -= invoiceRoundingDifference(sources, target);
   const budgets = await loadBillingCapacity(
     db,
     sources.map(({ source }) => source),

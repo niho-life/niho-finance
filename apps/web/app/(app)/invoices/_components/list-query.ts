@@ -49,7 +49,7 @@ export function editInvoiceHref(id: string, listQuery: string, fromList = false)
 }
 
 export function newInvoiceHref(options: {
-  type?: InvoiceDocType;
+  type?: InvoiceDocType | "advance";
   from?: string;
   copy?: string;
   list?: string;
@@ -60,8 +60,12 @@ export function newInvoiceHref(options: {
 }
 
 /** 「請求書 INV-2026-0001」, or 「請求書（下書き）」 before the issue: never the placeholder number. */
-export function documentName(document: { docType: InvoiceDocType; number: string }): string {
-  const type = INVOICE_DOC_TYPE_LABELS[document.docType];
+export function documentName(document: {
+  docType: InvoiceDocType;
+  number: string;
+  advance?: boolean;
+}): string {
+  const type = document.advance ? "請求書（前受金）" : INVOICE_DOC_TYPE_LABELS[document.docType];
   return isDraftInvoiceNumber(document.number)
     ? `${type}（下書き）`
     : `${type} ${invoiceNumberLabel(document.number)}`;

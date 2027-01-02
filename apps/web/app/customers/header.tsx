@@ -10,7 +10,7 @@ export function CustomerHeader({
   context,
   actions,
 }: {
-  current: "tasks" | "list" | "deals" | "hours";
+  current: "tasks" | "list" | "deals" | "hours" | "orders";
   context: Context;
   actions?: ReactNode;
 }) {
@@ -25,7 +25,11 @@ export function CustomerHeader({
     <>
       <PageHeader
         title="顧客・案件"
-        actions={current === "hours" ? actions : (actions ?? <CustomerEditor context={context} />)}
+        actions={
+          current === "hours" || current === "orders"
+            ? actions
+            : (actions ?? <CustomerEditor context={context} />)
+        }
       />
       <nav
         aria-label="顧客・案件"

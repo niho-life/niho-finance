@@ -403,7 +403,10 @@ describe("payroll pages and inline actions", () => {
           ? "hours"
           : name === "customers/stages/page.tsx"
             ? "owner"
-            : name.startsWith("customers/profit/") || name === "customers/deals/[id]/page.tsx"
+            : name.startsWith("customers/orders/") ||
+                name.endsWith("orders/new/page.tsx") ||
+                name.startsWith("customers/profit/") ||
+                name === "customers/deals/[id]/page.tsx"
               ? "dealProfit"
               : "customers";
         expect(page?.body?.statements[0]?.getText(source)).toBe(
@@ -425,7 +428,7 @@ describe("payroll pages and inline actions", () => {
         it(`${name} inline action`, () => {
           const guard = node.statements[1]?.getText(source);
           expect(guard).toMatch(
-            /^(const (?:denied|actor) = )?await authorize(Action)?\("(viewer|accountant|employee|owner|payroll)"\)/,
+            /^(const (?:denied|actor) = )?await authorize(Action)?\("(viewer|accountant|employee|owner|payroll|dealProfit)"\)/,
           );
           if (payroll) expect(guard).toMatch(/"(payroll|owner)"/);
           if (guard?.includes("authorizeAction"))
