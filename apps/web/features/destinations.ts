@@ -1,5 +1,6 @@
 // A detail-only notification needs a resource id. Its list is used for batches.
 export const notifications = {
+  customers: { tasks: "/customers" },
   common: { home: "/me", actions: "/actions", profile: "/me/profile" },
   attendance: {
     attendance: "/me/attendance",

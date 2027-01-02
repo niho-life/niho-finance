@@ -1,7 +1,7 @@
 // Requires features: customers
 import { toCsv } from "@niho-finance/ledger";
 import type { Db } from "./audit";
-import { active, openDeal, pending, userName } from "./customers";
+import { visibleCustomer, active, openDeal, pending, userName } from "./customers";
 import {
   CUSTOMER_KIND_LABELS,
   CUSTOMER_RECORD_KIND_LABELS,
@@ -24,7 +24,7 @@ export const customerExportKinds = {
 export async function customerExport(db: Db, kind: keyof typeof customerExportKinds) {
   if (kind === "records") {
     const records = await db.customerRecord.findMany({
-      where: { ...active, customer: active },
+      where: { ...active, customer: visibleCustomer },
       orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       include: {
         customer: { select: { name: true } },
@@ -51,7 +51,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
   }
   if (kind === "deals") {
     const deals = await db.deal.findMany({
-      where: { ...active, customer: active },
+      where: { ...active, customer: visibleCustomer },
       orderBy: { id: "desc" },
       include: { customer: { select: { name: true } }, stage: true, assignee: userName },
     });
@@ -91,7 +91,7 @@ export async function customerExport(db: Db, kind: keyof typeof customerExportKi
   }
   const [customers, last, next, open] = await Promise.all([
     db.customer.findMany({
-      where: active,
+      where: visibleCustomer,
       orderBy: { id: "asc" },
       include: { assignee: userName, contacts: { where: active, orderBy: { id: "asc" } } },
     }),

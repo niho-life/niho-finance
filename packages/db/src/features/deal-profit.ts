@@ -1,4 +1,5 @@
 // Requires features: deal-profit
+import { Prisma } from "../prisma";
 import { restoreProfitLinks, addDealLink, lockTargets } from "../deal-links";
 import { canHandleDealProfit, resolveUserAccess } from "../users";
 import { dealFeeState } from "../deal-fee-math";
@@ -21,6 +22,45 @@ async function enabled(db: Db) {
 }
 export const dealProfit: Feature = {
   keys: ["dealProfit"],
+  async customerEraseCounts(db, { dealIds }) {
+    const where = { dealId: { in: dealIds } };
+    const [orders, items, links] = await Promise.all([
+      db.dealOrder.count({ where }),
+      db.dealItem.count({ where }),
+      db.dealLink.findMany({
+        where,
+        select: {
+          invoiceId: true,
+          purchaseOrderId: true,
+          recurringInvoiceId: true,
+          journalEntryId: true,
+        },
+      }),
+    ]);
+    const documents = new Set(
+      links.flatMap((l) => [l.invoiceId, l.purchaseOrderId, l.recurringInvoiceId].filter(Boolean)),
+    ).size;
+    const entries = new Set(links.map((l) => l.journalEntryId).filter(Boolean)).size;
+    return { orders, items, documents, entries };
+  },
+  async onCustomerErase(tx, { dealIds }) {
+    const where = { dealId: { in: dealIds } };
+    const revision = { increment: 1 };
+    await tx.dealOrder.updateMany({
+      where,
+      data: { title: "消去済みの案件", orderNumber: null, note: null, revision },
+    });
+    await tx.dealItem.updateMany({ where, data: { description: "（消去済み）", revision } });
+    const ids = [
+      ...dealIds,
+      ...(await tx.dealOrder.findMany({ where, select: { id: true } })).map((r) => r.id),
+      ...(await tx.dealItem.findMany({ where, select: { id: true } })).map((r) => r.id),
+    ];
+    await tx.integrationRequest.updateMany({
+      where: { entityId: { in: ids } },
+      data: { response: Prisma.DbNull },
+    });
+  },
   claimDeals: {
     async list(db) {
       if (!(await enabled(db))) return null;
