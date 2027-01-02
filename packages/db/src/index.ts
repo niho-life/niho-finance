@@ -1717,6 +1717,7 @@ export {
   unlinkLibraryItem,
 } from "./library-customers";
 export * from "./library-write";
+export * from "./library-comments";
 export {
   libraryConfirmationAudience,
   requestLibraryConfirmation,

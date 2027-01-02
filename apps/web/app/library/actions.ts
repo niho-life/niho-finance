@@ -24,6 +24,11 @@ import {
   remindLibraryConfirmation,
   endLibraryConfirmation,
   libraryConfirmationAudience,
+  addLibraryComment,
+  editLibraryComment,
+  deleteLibraryComment,
+  resolveLibraryComment,
+  libraryComments,
   libraryChoices,
   linkLibraryItem,
   openCustomerFolder,
@@ -35,6 +40,7 @@ import {
   removeLibraryFiles,
 } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
+import { COMMENT_MAX, QUOTE_CONTEXT, QUOTE_MAX } from "@niho-finance/db/library-comment-rules";
 import { getLibraryStorage } from "@niho-finance/storage";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -77,6 +83,31 @@ const restoreSchema = z.object({ ids, confirmed });
 const purgeSchema = z.object({ ids });
 const loadAccessSchema = z.object({ ids });
 const itemSchema = z.object({ id });
+const commentContent = {
+  body: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2 * COMMENT_MAX),
+  mentions: z.array(id),
+};
+const commentSchema = z.object({
+  itemId: id,
+  threadId: id.nullish(),
+  ...commentContent,
+  anchor: z
+    .object({
+      quote: z
+        .string()
+        .min(1)
+        .max(2 * QUOTE_MAX),
+      before: z.string().max(2 * QUOTE_CONTEXT),
+      after: z.string().max(2 * QUOTE_CONTEXT),
+    })
+    .nullish(),
+});
+const editCommentSchema = z.object({ id, ...commentContent });
+const resolveCommentSchema = z.object({ id, resolved: z.boolean() });
 const confirmSchema = z.object({ id, versionId: id.nullable(), seq: revision.nullable() });
 const targetSchema = z.union([z.strictObject({ customerId: id }), z.strictObject({ dealId: id })]);
 const linkSchema = z.object({ itemId: id, target: targetSchema });
@@ -278,6 +309,49 @@ export async function endEditAction(body: z.input<typeof editSchema>) {
     await endLibraryEdit(db, user, input.id, input);
     return null;
   });
+}
+
+export async function commentAction(body: z.input<typeof commentSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run((db, user) => addLibraryComment(db, user, commentSchema.parse(body)));
+}
+
+export async function editCommentAction(body: z.input<typeof editCommentSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    await editLibraryComment(db, user, editCommentSchema.parse(body));
+    return null;
+  });
+}
+
+export async function deleteCommentAction(body: z.input<typeof itemSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    await deleteLibraryComment(db, user, itemSchema.parse(body));
+    return null;
+  });
+}
+
+export async function resolveCommentAction(body: z.input<typeof resolveCommentSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    await resolveLibraryComment(db, user, resolveCommentSchema.parse(body));
+    return null;
+  });
+}
+
+export async function loadCommentsAction(body: z.input<typeof itemSchema>) {
+  const denied = await authorizeAction("library");
+  if (denied) return denied;
+  return run(async (db, user) => {
+    const data = await libraryComments(db, user, itemSchema.parse(body).id);
+    if (!data) throw new SettingsError(LIBRARY_MISSING);
+    return data;
+  }, false);
 }
 
 export async function loadAudienceAction(body: z.input<typeof itemSchema>) {

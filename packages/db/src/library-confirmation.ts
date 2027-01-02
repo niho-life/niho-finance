@@ -4,7 +4,7 @@ import { fromDbDateOrNull, toDbDate, todayInJapan } from "./dates";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
 import {
-  effective,
+  libraryReaders,
   libraryInclude,
   libraryScope,
   read,
@@ -14,7 +14,7 @@ import {
   type LibraryIdentity,
 } from "./library";
 import { snapshot } from "./library-body-write";
-import { resolveAccess, type LibraryKind } from "./library-rules";
+import type { LibraryKind } from "./library-rules";
 import {
   audit,
   editable,
@@ -50,13 +50,7 @@ type Request = Prisma.LibraryConfirmationRequestGetPayload<{ include: typeof inc
 const kind = "library_confirmation";
 
 function candidates(ctx: Scope, item: Item, creatorId: string) {
-  const setting = effective(ctx.folders, item);
-  return ctx.people.filter(
-    (p) =>
-      p.id !== creatorId &&
-      p.role !== "viewer" &&
-      resolveAccess(setting, { ...p, active: true, payslipOnly: false }) !== "none",
-  );
+  return libraryReaders(ctx, item).filter((p) => p.id !== creatorId && p.role !== "viewer");
 }
 
 type Recipients = Pick<Request, "targets" | "audience" | "createdById">;
@@ -460,6 +454,35 @@ export async function queueLibraryConfirmations(db: Db, now: Date) {
   });
 }
 
+export async function readLibraryNotices<T>(
+  db: Db,
+  recipientId: string,
+  noticeKind: "library_confirmation" | "library_comment",
+  ids: readonly (string | null)[],
+  deliveryId: string | undefined,
+  load: (ctx: LibraryContext, itemIds: string[], keys: Set<string> | null) => Promise<T[]>,
+) {
+  const user = await db.user.findUnique({
+    where: { id: recipientId },
+    select: { id: true, role: true },
+  });
+  if (!user) return [];
+  return (
+    (await read(db, user, async (ctx) => {
+      const itemIds = ids.filter((id) => id !== null);
+      const notices =
+        deliveryId || noticeKind === "library_comment"
+          ? await ctx.tx.notification.findMany({
+              where: { deliveryId, recipientId, kind: noticeKind, resourceId: { in: itemIds } },
+              select: { eventKey: true },
+            })
+          : null;
+      const keys = notices && new Set(notices.map((n) => n.eventKey.split(":")[1]!));
+      return load(ctx, itemIds, keys);
+    })) ?? []
+  );
+}
+
 export async function visibleLibraryConfirmationNotices(
   db: Db,
   recipientId: string,
@@ -468,30 +491,13 @@ export async function visibleLibraryConfirmationNotices(
   deliveryId?: string,
 ) {
   if (noticeKind !== kind) return [];
-  const user = await db.user.findUnique({
-    where: { id: recipientId },
-    select: { id: true, role: true },
+  return readLibraryNotices(db, recipientId, kind, ids, deliveryId, async (ctx, itemIds, keys) => {
+    const requests = await myPending(ctx, itemIds);
+    return requests
+      .filter((r) => !keys || keys.has(r.id))
+      .map((r) => ({
+        id: r.itemId,
+        detail: r.item.name + (r.dueOn ? "　期限 " + fromDbDateOrNull(r.dueOn) : ""),
+      }));
   });
-  if (!user) return [];
-  return (
-    (await read(db, user, async (ctx) => {
-      const requests = await myPending(
-        ctx,
-        ids.filter((id) => id !== null),
-      );
-      const notices = deliveryId
-        ? await ctx.tx.notification.findMany({
-            where: { deliveryId, recipientId, kind },
-            select: { eventKey: true },
-          })
-        : [];
-      const keys = new Set(notices.map((n) => n.eventKey.split(":")[1]));
-      return requests
-        .filter((r) => !deliveryId || keys.has(r.id))
-        .map((r) => ({
-          id: r.itemId,
-          detail: r.item.name + (r.dueOn ? "　期限 " + fromDbDateOrNull(r.dueOn) : ""),
-        }));
-    })) ?? []
-  );
 }

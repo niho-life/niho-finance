@@ -2,6 +2,7 @@ import {
   queueLibraryConfirmations,
   removeLibraryFiles,
   visibleLibraryConfirmationNotices,
+  visibleLibraryCommentNotices,
 } from "@niho-finance/db";
 import { getLibraryStorage } from "@niho-finance/storage";
 import { CustomerLibrary } from "@/app/library/customer-library";
@@ -14,8 +15,11 @@ export const library: Feature = {
   routes: ["library"],
   notificationPaths: Object.values(notifications.library),
   notify: queueLibraryConfirmations,
-  noticeKind: (kind) => kind === "library_confirmation",
-  visibleNotices: visibleLibraryConfirmationNotices,
+  noticeKind: (kind) => kind === "library_confirmation" || kind === "library_comment",
+  visibleNotices: (db, recipientId, kind, ids, deliveryId) =>
+    kind === "library_comment"
+      ? visibleLibraryCommentNotices(db, recipientId, kind, ids, deliveryId)
+      : visibleLibraryConfirmationNotices(db, recipientId, kind, ids, deliveryId),
   CustomerLibrary,
   libraryStorageReady: () => !!getLibraryStorage(),
   nav: {

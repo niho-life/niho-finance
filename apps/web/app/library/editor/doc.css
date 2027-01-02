@@ -7,6 +7,16 @@
 .library-doc:focus {
   outline: none;
 }
+/* Where a comment is (40-library §13.5). The document itself is not changed. */
+.library-doc * {
+  scroll-margin-top: 96px;
+}
+::highlight(library-comment) {
+  background-color: var(--color-warn-soft);
+}
+::highlight(library-comment-active) {
+  background-color: color-mix(in srgb, var(--color-warn) 45%, transparent);
+}
 .library-doc > * + * {
   margin-top: 0.7em;
 }

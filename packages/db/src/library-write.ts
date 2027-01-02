@@ -419,6 +419,8 @@ export async function purgeItems(
 ) {
   const itemId = { in: items.map((i) => i.id) };
   await ctx.tx.libraryLink.deleteMany({ where: { itemId } });
+  await ctx.tx.libraryComment.deleteMany({ where: { itemId, threadId: { not: null } } });
+  await ctx.tx.libraryComment.deleteMany({ where: { itemId } });
   const files = await ctx.tx.libraryVersion.findMany({
     where: { itemId, storageKey: { not: null } },
     select: { storageKey: true },

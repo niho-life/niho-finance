@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { PageHeader } from "@/components/ui/page-header";
@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { copyAction, restoreVersionAction } from "../actions";
 import { LibrarySheets, type LibraryPanel, type SheetTarget } from "../sheets";
 import { libraryUrl, Restricted } from "../view";
+import { useComments, type CommentsView } from "./comments";
 import {
   ConfirmBar,
   ConfirmHistory,
@@ -26,6 +27,7 @@ export type FrameItem = SheetTarget & {
   restricted: string | null;
   /** null for a link, and while it is written. */
   confirm: ConfirmView | null;
+  comments: CommentsView | null;
 };
 
 export interface FrameVersion {
@@ -82,6 +84,13 @@ export function ItemFrame({
   const { confirm } = item;
   const latest = !shown || shown.current;
   const done = latest ? confirm?.mine?.done : null;
+  const page = useRef<HTMLDivElement>(null);
+  const comments = useComments({
+    itemId: item.id,
+    view: item.comments,
+    page,
+    marked: item.kind === "doc" && latest,
+  });
 
   function copy() {
     startTransition(async () => {
@@ -123,6 +132,7 @@ export function ItemFrame({
         }
         actions={
           <>
+            {comments.button}
             {actions}
             {item.canEdit || item.canCopy ? (
               <MoreMenu closeOnSelect>
@@ -178,9 +188,24 @@ export function ItemFrame({
           </Link>
         </div>
       ) : null}
-      <div className={wide ? "grid gap-6" : "grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]"}>
-        <div className="min-w-0">{children}</div>
-        <div className={`flex flex-col gap-6 text-sm ${wide ? "max-w-md" : ""}`}>
+      <div
+        className={`grid gap-6 ${
+          comments.open
+            ? "lg:grid-cols-[minmax(0,1fr)_20rem]"
+            : wide
+              ? ""
+              : "lg:grid-cols-[minmax(0,1fr)_17rem]"
+        }`}
+      >
+        <div ref={page} className="relative min-w-0">
+          {children}
+          {comments.picker}
+        </div>
+        {comments.panel}
+        {/* The comments take its place at the side. */}
+        <div
+          className={`flex flex-col gap-6 text-sm ${wide ? "max-w-md" : comments.open ? "lg:hidden" : ""}`}
+        >
           {item.note ? <p className="whitespace-pre-wrap break-words">{item.note}</p> : null}
           {aside}
           {confirm?.requests?.length ? (

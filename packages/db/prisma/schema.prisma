@@ -828,6 +828,7 @@ model LibraryItem {
   customer             Customer?                    @relation(fields: [customerId], references: [id], onDelete: Restrict)
   deal                 Deal?                        @relation(fields: [dealId], references: [id], onDelete: Restrict)
   links                LibraryLink[]
+  comments             LibraryComment[]
   confirmationRequests LibraryConfirmationRequest[]
 
   @@index([parentId, deletedAt])
@@ -879,6 +880,34 @@ model LibraryVersion {
   @@unique([itemId, no])
   @@index([storageKey])
   @@map("library_version")
+}
+
+model LibraryComment {
+  id           String           @id
+  itemId       String           @map("item_id")
+  threadId     String?          @map("thread_id")
+  authorId     String           @map("author_id")
+  body         String           @db.VarChar(2000)
+  mentions     String[]         @default([])
+  quote        String?          @db.VarChar(1000)
+  before       String?          @db.VarChar(40)
+  after        String?          @db.VarChar(40)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  editedAt     DateTime?        @map("edited_at") @db.Timestamptz
+  resolvedAt   DateTime?        @map("resolved_at") @db.Timestamptz
+  resolvedById String?          @map("resolved_by_id")
+  deletedAt    DateTime?        @map("deleted_at") @db.Timestamptz
+  deletedById  String?          @map("deleted_by_id")
+  item         LibraryItem      @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  thread       LibraryComment?  @relation("LibraryThread", fields: [threadId], references: [id], onDelete: Restrict)
+  replies      LibraryComment[] @relation("LibraryThread")
+  author       User             @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  resolvedBy   User?            @relation("CommentResolver", fields: [resolvedById], references: [id], onDelete: Restrict)
+  deletedBy    User?            @relation("CommentDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
+
+  @@index([itemId, createdAt])
+  @@index([threadId])
+  @@map("library_comment")
 }
 
 model LibraryConfirmationRequest {
@@ -2783,6 +2812,9 @@ model User {
   endedConfirmationRequests   LibraryConfirmationRequest[] @relation("ConfirmationEnder")
   confirmationTargets         LibraryConfirmationTarget[]
   confirmations               LibraryConfirmation[]
+  authoredComments            LibraryComment[]             @relation("CommentAuthor")
+  resolvedComments            LibraryComment[]             @relation("CommentResolver")
+  deletedComments             LibraryComment[]             @relation("CommentDeleter")
   assignedContracts           Contract[]                   @relation("ContractAssignee")
   createdContracts            Contract[]                   @relation("ContractCreator")
   deletedContracts            Contract[]                   @relation("ContractDeleter")
@@ -3881,6 +3913,7 @@ enum NotificationKind {
   workflow_rejected
   contract_deadline
   library_confirmation
+  library_comment
   preapproval_requested
   preapproval_approved
   preapproval_returned

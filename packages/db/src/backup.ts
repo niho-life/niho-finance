@@ -205,6 +205,7 @@ export const BACKUP_TABLES = [
   { table: "library_confirmation_request", model: "LibraryConfirmationRequest" },
   { table: "library_confirmation_target", model: "LibraryConfirmationTarget" },
   { table: "library_confirmation", model: "LibraryConfirmation" },
+  { table: "library_comment", model: "LibraryComment" },
   { table: "library_member", model: "LibraryMember" },
   { table: "library_pending", model: "LibraryPending" },
   { table: "calendar_feed", model: "CalendarFeed" },

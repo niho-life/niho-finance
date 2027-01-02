@@ -147,6 +147,13 @@ export async function libraryContext(tx: Tx, user: LibraryIdentity, today = toda
 
 export type LibraryContext = NonNullable<Awaited<ReturnType<typeof libraryContext>>>;
 
+export function libraryReaders(ctx: Pick<LibraryContext, "folders" | "people">, item: Item) {
+  const setting = effective(ctx.folders, item);
+  return ctx.people.filter(
+    (p) => resolveAccess(setting, { ...p, active: true, payslipOnly: false }) !== "none",
+  );
+}
+
 export async function read<T>(
   db: Db,
   user: LibraryIdentity,

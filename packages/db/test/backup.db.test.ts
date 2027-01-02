@@ -292,6 +292,7 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
       "library_confirmation_request",
       "library_confirmation_target",
       "library_confirmation",
+      "library_comment",
       "library_member",
       "library_pending",
       "calendar_feed",

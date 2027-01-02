@@ -1,5 +1,6 @@
 import {
   getLibraryItem,
+  libraryComments,
   libraryConfirmations,
   readLibraryBody,
   todayInJapan,
@@ -13,6 +14,7 @@ import { LibraryFolderPage } from "../folder-page";
 import { LibraryTrail } from "../trail";
 import { accessLabel, fileSize } from "../view";
 import { LibraryBody } from "./body";
+import type { CommentsView, CommentView } from "./comments";
 import type { ConfirmView } from "./confirm";
 import type { FrameItem, FrameVersion } from "./frame";
 import { LibraryItem } from "./item";
@@ -21,7 +23,38 @@ import type { VersionView } from "./preview";
 
 export const metadata: Metadata = { title: "資料" };
 
+type Comments = NonNullable<Awaited<ReturnType<typeof libraryComments>>>;
 type Confirmations = NonNullable<Awaited<ReturnType<typeof libraryConfirmations>>>;
+
+function commentsView(
+  { canComment, people, threads }: Comments,
+  target: string | null,
+): CommentsView {
+  const comment = (row: Comments["threads"][number]["replies"][number]): CommentView => ({
+    id: row.id,
+    author: row.author.name,
+    at: formatDateTime(row.createdAt),
+    body: row.body,
+    mentions: row.mentions,
+    edited: row.editedAt !== null,
+    deleted: row.deleted,
+    canEdit: row.canEdit,
+    canDelete: row.canDelete,
+  });
+  return {
+    canComment,
+    people,
+    target,
+    threads: threads.map((thread) => ({
+      ...comment(thread),
+      anchor: thread.anchor,
+      resolved:
+        thread.resolvedAt &&
+        `${formatDateTime(thread.resolvedAt)} ${thread.resolvedBy?.name ?? ""}が解決`,
+      replies: thread.replies.map(comment),
+    })),
+  };
+}
 
 function confirmView(
   { mine, requests }: Confirmations,
@@ -76,9 +109,10 @@ export default async function LibraryItemPage({
     return <LibraryFolderPage folderId={item.id} searchParams={searchParams} />;
   const wanted = typeof query.version === "string" ? query.version : null;
   const written = item.kind === "doc" || item.kind === "sheet";
-  const [body, confirmations] = await Promise.all([
+  const [body, confirmations, comments] = await Promise.all([
     written ? readLibraryBody(await db(), user, id, wanted ?? undefined) : null,
     libraryConfirmations(await db(), user, id),
+    libraryComments(await db(), user, id),
   ]);
   if (written && !body) notFound();
   const current = item.versions.find((row) => row.current) ?? null;
@@ -95,6 +129,9 @@ export default async function LibraryItemPage({
       canSetAccess: item.canSetAccess,
       restricted: accessLabel(item.access),
       confirm: confirmations && confirmView(confirmations, current, body?.seq ?? null),
+      comments:
+        comments &&
+        commentsView(comments, typeof query.comment === "string" ? query.comment : null),
     } satisfies FrameItem,
     folderId: item.path.at(-1)?.id ?? null,
     versions: item.versions.map((row): FrameVersion => ({
