@@ -125,6 +125,12 @@ export function sources(features: readonly string[]) {
     "eslint.config.mjs",
   ];
   const files = new Set(closure(roots, { features, all: true }).keys());
+  // The importers entry point re-exports these from the ledger even when a feature only
+  // consumes another importer export. Keep the ledger exports available in the sliced build.
+  if (files.has(join(root, "packages/importers/src/index.ts"))) {
+    files.add(join(root, "packages/ledger/src/csv-decode.ts"));
+    files.add(join(root, "packages/ledger/src/csv-table.ts"));
+  }
   for (const file of files) {
     if (file.endsWith(".css")) {
       for (const match of read(file).matchAll(/@import\s+(?:url\()?["']([^"']+)["']/g)) {

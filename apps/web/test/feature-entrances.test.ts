@@ -74,6 +74,11 @@ function visibleLinks(key: CompanyFeatureKey, enabled: boolean) {
 }
 
 describe("使う機能の入口", () => {
+  it("契約書のファイルとCSVは同じ機能に属する", () => {
+    expect(routeOwner("contracts/[id]/files/[documentId]/route.ts", registry)).toBe(
+      routeOwner("contracts/export/route.ts", registry),
+    );
+  });
   it("稟議・届出だけを使うときに本人の申請を表示する", () => {
     const access = {
       workflow: true,

@@ -99,6 +99,12 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
       "/me/expenses?new=1": ["/me/preapprovals/"],
     },
   },
+  contracts: {
+    nav: "/contracts",
+    more: ["/contracts"],
+    personal: "/contracts",
+    actions: ["/contracts/new"],
+  },
   workflow: {
     personal: "/me/requests",
     settings: "/settings/request-forms",

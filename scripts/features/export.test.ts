@@ -9,11 +9,20 @@ import { entries, root, selectedFeatures } from "./entries.ts";
 import { externalHosts } from "./hosts.ts";
 import { registries } from "./graph.ts";
 import { pruneLock } from "./lock.ts";
-import { registry, selectTests, sampleDirs, visitSample } from "./sources.ts";
+import { registry, selectTests, sampleDirs, sources, visitSample } from "./sources.ts";
 import { attendance } from "../../packages/api/src/features/attendance.ts";
 import { payroll } from "../../packages/api/src/features/payroll.ts";
 import { OPERATION_GROUPS } from "../../packages/api/src/operations/index.ts";
 import { changeOperations } from "../../packages/api/src/operations/changes.ts";
+
+void test("the contracts build retains the CSV exports used by importers", () => {
+  const { files, rewritten } = sources(selectedFeatures(["contracts"]));
+  const ledger = rewritten.get("packages/ledger/src/index.ts") ?? "";
+  for (const name of ["csv-decode", "csv-table"]) {
+    assert.ok(files.includes("packages/ledger/src/" + name + ".ts"));
+    assert.ok(ledger.includes('from "./' + name + '"'));
+  }
+});
 
 void test("registry order follows the application, not the command line", () => {
   for (const file of registries) {
@@ -70,6 +79,12 @@ void test("web entries include shared routes once and only selected pages", () =
     ),
   );
   assert.ok(!customers.some((file) => file.includes("/hours/")));
+  const contracts = entries(selectedFeatures(["contracts"]));
+  assert.ok(contracts.some((file) => file.endsWith("api/jobs/read-document/route.ts")));
+  for (const step of ["prepare", "upload", "complete"])
+    assert.ok(contracts.some((file) => file.endsWith("api/documents/" + step + "/route.ts")));
+  assert.ok(contracts.some((file) => file.endsWith("contracts/export/route.ts")));
+  assert.ok(contracts.some((file) => file.endsWith("contracts/[id]/files/[documentId]/route.ts")));
   const workflow = entries(selectedFeatures(["workflow"]));
   assert.ok(workflow.some((file) => file.endsWith("me/requests/[id]/pdf/route.ts")));
   assert.ok(workflow.some((file) => file.endsWith("settings/request-forms/page.tsx")));
