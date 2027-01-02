@@ -52,6 +52,8 @@ import { actor } from "@/lib/actor";
 import { csvResponse, pdfResponse } from "@/lib/pdf/download";
 import { renderPdf } from "@/lib/pdf/render";
 import { BudgetPdf } from "../_pdf/budget";
+import { ReceiptsPdf } from "../_pdf/receipts";
+import { loadReceipts } from "./receipts";
 import { CashPdf } from "../_pdf/cash";
 import { CashflowPdf } from "../_pdf/cashflow";
 import { BreakdownPdf } from "../_pdf/breakdown";
@@ -67,7 +69,13 @@ import { TrialBalancePdf } from "../_pdf/trial-balance";
 import { budgetCsvRows } from "./budget-view";
 import { cashPlanViewRows } from "./cash-plan-view";
 import { cashflowPeriodLabel } from "./cashflow-text";
-import { cashCsvRows, monthlyViewCsvRows, segmentsCsvRows, trialBalanceCsvRows } from "./csv-rows";
+import {
+  receiptsCsvRows,
+  cashCsvRows,
+  monthlyViewCsvRows,
+  segmentsCsvRows,
+  trialBalanceCsvRows,
+} from "./csv-rows";
 import { pdfPeriodLabel, segmentName } from "./format";
 import { loadCashflowReport } from "./load-cashflow-report";
 import { buildMonthlyView, monthlyExportBounds } from "./monthly-view";
@@ -148,6 +156,7 @@ async function outputOf(
   period: ReportPeriod,
   params: ReportParams,
   loadStatus: () => ReturnType<typeof loadWalletStatus>,
+  receiptView: Awaited<ReturnType<typeof loadReceipts>> | null,
   today: CalendarDate,
   loadCashflow: (start: CalendarDate, days: number) => Promise<CashflowInputs>,
   loadPlan: () => ReturnType<typeof loadCashPlan>,
@@ -219,6 +228,16 @@ async function outputOf(
         csv: () => breakdownCsvRows(report),
         pdf: (header) => createElement(BreakdownPdf, { report, header: { ...header, subtitle } }),
         segmentId: report.segmentId,
+      };
+    }
+    case "receipts": {
+      if (!receiptView?.rows.length) return null;
+      const view = receiptView;
+      return {
+        name: tab,
+        segmentId: null,
+        csv: () => receiptsCsvRows(view),
+        pdf: (header) => createElement(ReceiptsPdf, { view, header }),
       };
     }
     case "cash": {
@@ -463,8 +482,13 @@ export async function exportReport(request: Request): Promise<Response> {
   });
   const params = parseReportParams(searchParamsRecord(url.searchParams), source);
   const today = todayInJapan();
-  const period = resolveReportPeriod(params.query, source.fiscalYears, today);
-  if (!period) redirect("/settings/fiscal-years");
+  const resolved = resolveReportPeriod(params.query, source.fiscalYears, today);
+  if (!resolved) redirect("/settings/fiscal-years");
+  const receiptView =
+    tab === "receipts"
+      ? await loadReceipts(prisma, source, resolved, today, params.statementComparison === "prior")
+      : null;
+  const period = receiptView?.current ?? resolved;
 
   const output = await outputOf(
     tab,
@@ -472,6 +496,7 @@ export async function exportReport(request: Request): Promise<Response> {
     period,
     params,
     () => loadWalletStatus(prisma, { through: period.to }),
+    receiptView,
     today,
     (start, days) => loadCashflowInputs(prisma, { start, days }),
     () => loadCashPlan(prisma, today, source, 12, visibility),
