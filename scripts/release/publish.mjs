@@ -104,25 +104,46 @@ function bundle(set, arch, current) {
 // An expired list still has to lead to the next one, so it is read as of its own date.
 export const resume = (root, input) =>
   catalog(root, input, Date.parse(JSON.parse(input.releases).issued));
-function previous(root) {
-  const releases = api("releases?per_page=100").filter((r) => !r.draft && !r.prerelease);
-  if (!releases.length) {
+function pages(path) {
+  return JSON.parse(
+    gh("api", "repos/" + repo + "/" + path + "?per_page=100", "--paginate", "--slurp"),
+  ).flat();
+}
+
+export function previous(root, releases = pages("releases"), latest = api, download = gh) {
+  if (!releases.some((r) => !r.draft && !r.prerelease)) {
     requireThat(process.env.RELEASE_FIRST === "yes", "first");
     return { list: { serial: 0, releases: [] } };
   }
-  const tag = api("releases/latest").tag_name;
+  const { tag_name: tag, assets } = latest("releases/latest");
   requireThat(tag.startsWith("v") && version(tag.slice(1)));
+  const serials = assets
+    .filter((asset) => asset.state === "uploaded")
+    .map(({ name }) => Number(/^catalog-([1-9]\d*)\.json$/.exec(name)?.[1]))
+    .filter(Number.isSafeInteger);
+  const serial = Math.max(...serials);
+  requireThat(serial > 0);
+  const file = "catalog-" + serial + ".json";
+  download("release", "download", tag, "--pattern", file, "--dir", "previous");
+  const saved = JSON.parse(readFileSync("previous/" + file));
   const input = {};
   for (const name of ["keys", "releases"]) {
-    for (const ext of ["json", "sig"]) {
-      const file = name + "." + ext;
-      gh("release", "download", tag, "--pattern", file, "--dir", "previous");
-      input[name + (ext === "sig" ? "Sig" : "")] = readFileSync("previous/" + file);
-    }
+    input[name] = Buffer.from(saved[name + ".json"], "base64");
+    input[name + "Sig"] = Buffer.from(saved[name + ".sig"], "base64");
   }
   const result = resume(root, input);
-  requireThat(result.list.releases.some((r) => "v" + r.version === tag));
+  requireThat(
+    result.list.serial === serial && result.list.releases.some((r) => "v" + r.version === tag),
+  );
   return { ...result, tag };
+}
+
+export function clearDraft(tag, releases = pages("releases"), remove = gh) {
+  for (const release of releases) {
+    if (release.tag_name !== tag) continue;
+    requireThat(release.draft === true && Number.isSafeInteger(release.id), "duplicate");
+    remove("api", "--method", "DELETE", "repos/" + repo + "/releases/" + release.id);
+  }
 }
 function plan(old) {
   const info = releaseInfo();
@@ -156,20 +177,30 @@ export function signed(old, releases, credentials, now) {
 }
 function save(files) {
   for (const [name, data] of Object.entries(files)) writeFileSync("assets/" + name, data);
-  return Object.keys(files).map((name) => "assets/" + name);
+  const serial = JSON.parse(files["releases.json"]).serial;
+  const path = "assets/catalog-" + serial + ".json";
+  writeFileSync(
+    path,
+    encode(
+      Object.fromEntries(
+        Object.entries(files).map(([name, bytes]) => [name, bytes.toString("base64")]),
+      ),
+    ),
+  );
+  return [path, ...Object.keys(files).map((name) => "assets/" + name)];
+}
+export function upload(tag, files, send = gh) {
+  const [combined, ...publicFiles] = save(files);
+  // A catalog of this number can only be the rest of an upload that did not finish.
+  send("release", "upload", tag, combined, "--clobber");
+  send("release", "upload", tag, ...publicFiles, "--clobber");
 }
 function refresh(now) {
   requireThat(process.env.GITHUB_REF === "refs/heads/main", "approval");
   const creds = credentials(process.env, "refresh", now);
   const old = previous(creds.root);
   requireThat(old.tag);
-  gh(
-    "release",
-    "upload",
-    old.tag,
-    ...save(signed(old, old.list.releases, creds, now)),
-    "--clobber",
-  );
+  upload(old.tag, signed(old, old.list.releases, creds, now));
 }
 function publish(mode, now) {
   const creds = credentials(process.env, releaseInfo().version, now);
@@ -194,6 +225,7 @@ function publish(mode, now) {
   const files = save(signed(old, releases, creds, now));
   const tag = "v" + entry.version;
   requireThat(api("commits/" + tag).sha === process.env.GITHUB_SHA);
+  clearDraft(tag);
   gh(
     "release",
     "create",

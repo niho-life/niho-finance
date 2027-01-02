@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import {
+  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -48,18 +49,11 @@ function pin(ref) {
   docker("pull", ref);
   const image = registry + "-" + ref.split(":")[0].split("/").at(-1);
   docker("tag", ref, image + ":base");
-  docker("push", image + ":base");
-  const digest = docker(
-    "image",
-    "inspect",
-    "--format",
-    "{{range .RepoDigests}}{{println .}}{{end}}",
-    image + ":base",
-  )
-    .split("\n")
-    .find((s) => s.startsWith(image + "@"));
-  assert.ok(digest);
-  return digest;
+  return image + "@sha256:" + push(image + ":base");
+}
+// The local image can carry the digest of an index, while only this platform is pushed.
+function push(image) {
+  return /digest: sha256:([a-f0-9]{64}) /.exec(docker("push", image))[1];
 }
 function build(tag, extra = "") {
   const image = name + ":" + tag;
@@ -68,11 +62,7 @@ function build(tag, extra = "") {
       input: "FROM " + name + ":base\nUSER 0\n" + extra + "\nUSER 1000:1000\n",
     });
   else docker("tag", name + ":base", image);
-  docker("push", image);
-  return docker("image", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", image)
-    .split("\n")
-    .find((s) => s.startsWith(name + "@sha256:"))
-    .split("@sha256:")[1];
+  return push(image);
 }
 function add(version, image, pins, migration, security = false) {
   const yaml = managedCompose(read(src + "/compose.yaml"), "attendance", image, pins).replaceAll(
@@ -131,6 +121,7 @@ function current() {
   return { version, current: docker("exec", container, "readlink", "/releases/current") };
 }
 try {
+  chmodSync(root, 0o711);
   for (const dir of [company, remote, config]) mkdirSync(dir);
   cpSync("scripts/features/template/update", tools, { recursive: true });
   const format = tools + "/format.mjs";
@@ -178,8 +169,10 @@ try {
   assert.equal(denied.status, 1);
   assert.match(denied.stderr, /指紋が違います/);
   const fingerprint = sha(readFileSync(tools + "/root.pem"));
+  mkdirSync(installed + ".new");
   const first = update(0, fingerprint + "\nlocal\nyes\n", digest);
   assert.equal(first.version, "1.0.0");
+  assert.equal(read(installed + "/owner").trim(), "1000:1000");
   assert.equal(run("systemctl", ["is-enabled", units[1]]), "enabled");
   run("systemctl", ["stop", units[1]]);
   assert.match(read(company + "/.env"), /^FINANCE_UID='1000'$/m);
@@ -197,16 +190,26 @@ try {
   const second = update(0);
   assert.equal(second.version, "1.0.1");
   assert.notEqual(second.current, first.current);
+  const sql = (query) =>
+    admin("exec", "-T", "backup", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", query);
+  const documentPath = "/storage/documents/restore-test";
+  sql("CREATE TABLE restore_test (value text); INSERT INTO restore_test VALUES ('before')");
+  admin("exec", "-T", "app", "sh", "-ec", "echo before > " + documentPath);
   add(
     "1.0.2",
     build(
       "bad",
-      "RUN mkdir packages/db/prisma/migrations/99999999999999_bad && echo 'SELECT 1/0;' >packages/db/prisma/migrations/99999999999999_bad/migration.sql",
+      `RUN printf '%s\\n' 'set -eu' 'psql -X -v ON_ERROR_STOP=1 -c "UPDATE restore_test SET value = upper(value)"' ` +
+        `'echo after > ${documentPath}' 'createdb niho_finance_restore' 'createdb niho_finance_old' ` +
+        "'touch /backups/changed' 'exit 1' > /backup.sh",
     ),
     pins,
     true,
   );
   assert.deepEqual(update(1, "復元\n"), second);
+  assert.ok(readdirSync(company + "/backups").includes("changed"));
+  assert.equal(sql("SELECT value FROM restore_test"), "before");
+  assert.equal(admin("exec", "-T", "app", "cat", documentPath), "before");
   assert.deepEqual(readdirSync(installed + "/releases").sort(), ["1.0.0", "1.0.1", "1.0.2"]);
   add("1.0.3", build("last"), pins, false);
   assert.equal(update(0).version, "1.0.3");

@@ -289,10 +289,11 @@ jobs:
           persist-credentials: false
       - id: changes
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
-          if [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE^{commit}" ||
-            ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml scripts/release scripts/features; then
+          if [[ "$GITHUB_EVENT_NAME" == push ]] || ! git cat-file -e "$BASE^{commit}" ||
+            ! git diff --quiet "$BASE" HEAD -- .github/workflows/ci.yml scripts/release scripts/features \
+              packages/db/prisma packages/db/scripts apps/web/scripts/own; then
             echo 'run=true' >> "$GITHUB_OUTPUT"
           fi
       - if: steps.changes.outputs.run == 'true'

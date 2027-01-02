@@ -70,10 +70,18 @@ export function updateAction(value: UpdateStatus, now = Date.now()) {
   const reason = update ? update.reason : "failed";
   const stale = !update?.checkedAt || now - Date.parse(update.checkedAt) >= 3 * 86400000;
   if (!reason && !stale && !update?.unapplied) return;
+  let label = "sudo niho-office update";
+  if (reason === "configuration") label = "sudo niho-office compose up -d";
+  else if (reason === "expired") label = "配布元へ確認";
+  else if (reason === "failed" || (!reason && stale)) label += " --check";
+  else if (
+    update?.unapplied &&
+    ["manual", "migration", "series", "rollback"].includes(reason ?? "")
+  )
+    label += " " + update.unapplied;
   return {
     title: update?.unapplied ? `安全の更新 ${update.unapplied}` : "安全の更新",
     status: reason ? messages[reason] : stale ? "3日以上未確認" : "未適用",
-    label:
-      reason === "configuration" ? "sudo niho-office compose up -d" : "sudo niho-office update",
+    label,
   };
 }

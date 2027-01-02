@@ -79,13 +79,20 @@ export function plan(list, state, arg) {
   const same = list.releases.find((r) => r.version === current?.version);
   if (same) select(list, set, arch, current, same.version);
   const { target, blocked } = current ? selectAuto(list, state) : {};
-  const entry = auto ? target : select(list, set, arch, current, arg);
+  const entry = auto ? target : select(list, set, arch, current, arg || undefined);
   const notice =
     !auto && target && (!blocked || compare(target.version, blocked.version) > 0)
       ? { version: target.version, reason: "manual" }
       : blocked;
   return [
-    entry ? [entry.version, entry.bundle.sha256, JSON.stringify(entry)].join(" ") : "-",
+    entry
+      ? [
+          entry.version,
+          entry.bundle.sha256,
+          entry.migration ? "yes" : "no",
+          JSON.stringify(entry),
+        ].join(" ")
+      : "-",
     [notice?.version ?? "-", notice?.reason ?? "-"].join(" "),
   ].join("\n");
 }

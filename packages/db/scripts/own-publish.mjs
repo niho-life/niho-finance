@@ -98,17 +98,25 @@ function explain(error) {
   return "会社専用の部分の宣言・表・給与の権限・接続設定を確認してください";
 }
 
+// The box belongs to this release, so the folder of a version changes with either of them.
+function use(root, { files, hash }, box) {
+  return publish(root, hash + "-" + sha(box), { ...files, "box.mjs": box }, hash);
+}
+
+export async function keep(root, boxFile) {
+  const current = join(root, "current");
+  if (!existsSync(join(current, "manifest.json"))) return;
+  await use(root, inspect(join(root, readlinkSync(current)), ["box.mjs"]), readFileSync(boxFile));
+}
+
 export async function install(root, dist, source, boxFile) {
   const current = join(root, "current");
   const problem = join(root, "problem");
   const box = readFileSync(boxFile);
-  // The box belongs to this release, so the folder of a version changes with either of them.
-  const use = ({ files, hash }) =>
-    publish(root, hash + "-" + sha(box), { ...files, "box.mjs": box }, hash);
   let reason;
   try {
     const version = delivered(dist, source);
-    if (version) await use(version);
+    if (version) await use(root, version, box);
     else {
       await deactivate();
       rmSync(current, { force: true });
@@ -122,7 +130,7 @@ export async function install(root, dist, source, boxFile) {
   if (existsSync(join(current, "manifest.json"))) {
     try {
       // The version in use goes on, with the box of this release.
-      await use(inspect(join(root, readlinkSync(current)), ["box.mjs"]));
+      await use(root, inspect(join(root, readlinkSync(current)), ["box.mjs"]), box);
       writeFileSync(problem, reason);
       return;
     } catch (error) {
@@ -134,5 +142,7 @@ export async function install(root, dist, source, boxFile) {
   await publish(root, "error-" + sha(reason), { error: reason });
 }
 
-if (process.argv[1] === import.meta.filename)
-  await install("/own", "/own-dist", "/source/own", "/app/box.mjs");
+if (process.argv[1] === import.meta.filename) {
+  if (process.argv[2] === "keep") await keep("/own", "/app/box.mjs");
+  else await install("/own", "/own-dist", "/source/own", "/app/box.mjs");
+}

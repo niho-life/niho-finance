@@ -80,8 +80,29 @@ it("3日経過・失敗・未適用のどれでも次の操作を1つだけ出�
   expect(updateAction({ ...value, unapplied: "1.2.4", reason: "migration" }, now)).toEqual({
     title: "安全の更新 1.2.4",
     status: "移行を含む更新",
-    label: "sudo niho-office update",
+    label: "sudo niho-office update 1.2.4",
   });
+  for (const reason of [
+    "manual",
+    "series",
+    "rollback",
+    "interrupted",
+    "failed",
+    "expired",
+  ] as const) {
+    const label = updateAction({ ...value, reason, unapplied: "1.2.4" }, now)?.label;
+    expect(label).toBe(
+      {
+        manual: "sudo niho-office update 1.2.4",
+        series: "sudo niho-office update 1.2.4",
+        rollback: "sudo niho-office update 1.2.4",
+        interrupted: "sudo niho-office update",
+        failed: "sudo niho-office update --check",
+        expired: "配布元へ確認",
+      }[reason],
+    );
+  }
+  expect(updateAction(value, boundary)?.label).toBe("sudo niho-office update --check");
   expect(updateAction({ ...value, reason: "configuration" }, boundary)?.label).toBe(
     "sudo niho-office compose up -d",
   );
