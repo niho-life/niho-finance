@@ -388,7 +388,13 @@ function Records({
                 {row.title}
               </Link>
               <Meta
-                items={[formatDate(row.date), row.label, row.number, row.status, row.party?.name]}
+                items={[
+                  formatDate(row.date),
+                  row.label,
+                  row.number,
+                  props.billing?.details[row.id] ? null : row.status,
+                  row.party?.name,
+                ]}
               />
               {props.billing?.details[row.id]}
               {row.linkId && row.needsReview && (

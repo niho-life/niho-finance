@@ -26,9 +26,9 @@ export function BillingControls({ data, selected, PartnerPicker }: BillingContro
           ))}
         </div>
       </ActionMenu>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex w-full flex-wrap items-center gap-2">
         {partner && <span>請求先 {partner.name}</span>}
-        <Button className="min-h-11" onClick={() => setKind("partner")}>
+        <Button size="sm" onClick={() => setKind("partner")}>
           {partner ? "変更" : "請求先を選ぶ"}
         </Button>
       </div>

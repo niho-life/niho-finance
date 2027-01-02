@@ -119,6 +119,8 @@ export type CustomerBilling = {
   deals: { id: string; title: string }[];
   rows: (BillingRow & { deals: string[]; showRecipient: boolean })[];
   recurring: BillingDocuments["recurring"];
+  /** 未請求のある案件。 */
+  unbilled: { id: string; title: string; amount: bigint }[];
   totals: {
     billed: bigint;
     paid: bigint;

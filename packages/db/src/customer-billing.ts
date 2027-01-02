@@ -124,7 +124,7 @@ async function readBilling(data: Sources, tx: Db, scope: Scope): Promise<Custome
         (sales.get(deal.id) ?? 0n) +
         sum(deal.dealItems.filter((i) => i.kind === "sales").map((i) => i.amount)),
     });
-    return amount === null ? [] : [amount];
+    return amount === null ? [] : [{ id: deal.id, title: deal.title, amount }];
   });
   const recurring = dealId
     ? []
@@ -158,7 +158,11 @@ async function readBilling(data: Sources, tx: Db, scope: Scope): Promise<Custome
       .map((d) => ({ id: d.id, title: d.title })),
     rows,
     recurring,
-    totals: { ...billingTotals(rows), unbilled: remaining.length ? sum(remaining) : null },
+    unbilled: remaining.filter((d) => d.amount > 0n),
+    totals: {
+      ...billingTotals(rows),
+      unbilled: remaining.length ? sum(remaining.map((d) => d.amount)) : null,
+    },
   };
 }
 

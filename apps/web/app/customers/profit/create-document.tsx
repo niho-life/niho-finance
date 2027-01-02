@@ -112,6 +112,7 @@ export function DocumentSheet({
             label={type === "partner" ? "請求先" : "宛先"}
             htmlFor="recipient"
             required={!unlink}
+            help={partnerId ? undefined : "欄を押して、取引先を選ぶか追加してください"}
           >
             {PartnerPicker ? (
               <PartnerPicker

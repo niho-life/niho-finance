@@ -71,6 +71,7 @@ const data: CustomerBilling = {
   partners: [{ id: "p", name: "架空の請求先", isActive: true, linkedCustomer: undefined }],
   deals: [],
   recurring: [],
+  unbilled: [],
   rows: [],
   totals: { unpaid: 0n, overdue: 0n, billed: 0n, paid: 0n, unbilled: null },
 };
@@ -108,12 +109,15 @@ it("未入金と期日超過を見出しに出し、行から請求書を開く"
   const html = render({
     ...data,
     rows: [row],
+    unbilled: [{ id: "d", title: "試作", amount: 2200n }],
     totals: { ...data.totals, unpaid: 550n, overdue: 550n, billed: 1100n, paid: 550n },
   });
   expect(html).toContain('href="#customer-billing"');
   expect(html).toContain("期日超過 12 日 · 一部入金");
   expect(html).toContain('href="/invoices/a"');
-  expect(html).toContain("合計 1,100 円");
+  expect(html).toContain("請求額 1,100 円");
+  expect(html).toContain('href="/customers/deals/d"');
+  expect(html).toContain("2,200 円");
 });
 it("入金済みは直近の3件だけ、空なら額を出さない", () => {
   const rows = [1, 2, 3, 4].map((n) => ({

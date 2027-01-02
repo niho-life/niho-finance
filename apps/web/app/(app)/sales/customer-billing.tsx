@@ -23,30 +23,22 @@ export function BillingHeadline({ totals }: { totals: Totals }) {
   );
 }
 
-export function BillingAmounts({ totals, customerId }: { totals: Totals; customerId?: string }) {
-  const unbilled = totals.unbilled === null ? "—" : yen(totals.unbilled) + " 円";
+export function BillingAmounts({ totals }: { totals: Totals }) {
   return (
     <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 [overflow-wrap:anywhere]">
       <div>
         <dt className="text-sm text-muted">未入金</dt>
         <dd className="num font-bold">{yen(totals.unpaid)} 円</dd>
         {totals.overdue > 0n && (
-          <dd className="text-sm text-danger">期日超過 {yen(totals.overdue)} 円</dd>
+          <dd className="text-sm text-danger">
+            期日超過 <span className="num whitespace-nowrap">{yen(totals.overdue)} 円</span>
+          </dd>
         )}
       </div>
       <div>
         <dt className="text-sm text-muted">未請求</dt>
         <dd className="num font-bold">
-          {customerId ? (
-            <Link
-              className="inline-flex min-h-11 items-center text-primary-ink"
-              href={"/customers/orders?show=all&customer=" + encodeURIComponent(customerId)}
-            >
-              {unbilled}
-            </Link>
-          ) : (
-            unbilled
-          )}
+          {totals.unbilled === null ? "—" : yen(totals.unbilled) + " 円"}
         </dd>
       </div>
       <div>
@@ -72,13 +64,15 @@ export function BillingStatus({
 }) {
   return (
     <span className="flex flex-wrap gap-x-2 text-sm text-muted">
-      {row.dueDate && <span>支払期限 {formatDate(row.dueDate)}</span>}
+      {row.dueDate && row.queue !== "paid" && <span>支払期限 {formatDate(row.dueDate)}</span>}
       <span className={row.queue === "overdue" ? "text-danger" : undefined}>
         {statusLabel({ ...row, amount: row.balance }, today)}
       </span>
-      {row.unsent && <span>未送付</span>}
+      {row.unsent && row.balance === row.total && <span>未送付</span>}
       {row.queue === "paid" && row.paidOn && <span>入金日 {formatDate(row.paidOn)}</span>}
-      {showBalance && row.status !== "draft" && <span>残高 {yen(row.balance)} 円</span>}
+      {showBalance
+        ? row.status !== "draft" && <span>残高 {yen(row.balance)} 円</span>
+        : row.balance > 0n && row.balance < row.total && <span>請求額 {yen(row.total)} 円</span>}
     </span>
   );
 }
@@ -109,6 +103,30 @@ function rowHref(row: Row) {
   return "/invoices/" + row.id + (row.status === "draft" && !row.approvalPending ? "/edit" : "");
 }
 
+const rowClass = "grid min-h-11 min-w-0 gap-1 border-t border-border py-3 hover:text-primary-ink";
+function Heading({ title, amount }: { title: string; amount: bigint | null }) {
+  return (
+    <span className="flex justify-between gap-x-3">
+      <span className="min-w-0 font-bold">{title}</span>
+      <span className="num shrink-0 whitespace-nowrap">{yen(amount)} 円</span>
+    </span>
+  );
+}
+
+function Invoice({ row, today }: { row: Row; today: CustomerBilling["today"] }) {
+  const names = [...row.deals, ...(row.showRecipient ? [row.partnerName] : [])];
+  return (
+    <Link href={rowHref(row)} className={rowClass}>
+      <Heading
+        title={[row.number, row.title].filter(Boolean).join(" ") || "請求書"}
+        amount={row.balance > 0n ? row.balance : row.total}
+      />
+      {names.length > 0 && <span className="text-sm text-muted">{names.join("・")}</span>}
+      <BillingStatus row={row} today={today} />
+    </Link>
+  );
+}
+
 export function BillingSection({
   data,
   selected,
@@ -120,7 +138,7 @@ export function BillingSection({
   PartnerPicker: Feature["PartnerPicker"];
   Controls: React.ComponentType<BillingControlsProps>;
 }) {
-  const { customer, partnerId, recurring, totals, today } = data;
+  const { partnerId, recurring, totals, today, unbilled } = data;
   const { rows, more } = visibleRows(data.rows);
   const recipient = partnerId ?? data.rows.find((r) => r.queue === "paid")?.partnerId;
   const empty = !rows.length && !recurring.length && totals.unbilled === null;
@@ -133,36 +151,23 @@ export function BillingSection({
         <h2 className="font-bold">請求と入金（税込）</h2>
         <Controls data={data} selected={selected} PartnerPicker={PartnerPicker} />
       </div>
-      {empty ? (
-        <p className="text-muted">請求はありません</p>
-      ) : (
-        <BillingAmounts totals={totals} customerId={customer.id} />
-      )}
-      {rows.map((row) => (
-        <Link
-          key={row.id}
-          href={rowHref(row)}
-          className="grid min-h-11 min-w-0 gap-1 border-t border-border py-3 hover:text-primary-ink"
-        >
-          <span className="flex flex-wrap justify-between gap-x-2">
-            <span className="min-w-0 font-bold">
-              {[row.number, row.title].filter(Boolean).join(" ") || "請求書"}
-            </span>
-            <span className="num">
-              {yen(row.balance > 0n ? row.balance : row.total)} 円
-              {row.balance > 0n && row.balance < row.total && (
-                <span className="text-sm text-muted">（合計 {yen(row.total)} 円）</span>
-              )}
-            </span>
-          </span>
-          {(row.deals.length > 0 || row.showRecipient) && (
-            <span className="text-sm text-muted">
-              {[...row.deals, ...(row.showRecipient ? [row.partnerName] : [])].join("・")}
-            </span>
-          )}
-          <BillingStatus row={row} today={today} />
+      {empty ? <p className="text-muted">請求はありません</p> : <BillingAmounts totals={totals} />}
+      {rows
+        .filter((row) => priority(row) < 2)
+        .map((row) => (
+          <Invoice key={row.id} row={row} today={today} />
+        ))}
+      {unbilled.map((deal) => (
+        <Link key={deal.id} href={"/customers/deals/" + deal.id} className={rowClass}>
+          <Heading title={deal.title} amount={deal.amount} />
+          <span className="text-sm text-muted">未請求</span>
         </Link>
       ))}
+      {rows
+        .filter((row) => priority(row) >= 2)
+        .map((row) => (
+          <Invoice key={row.id} row={row} today={today} />
+        ))}
       {more && (
         <Link
           className="inline-flex min-h-11 items-center text-primary-ink"
@@ -172,14 +177,10 @@ export function BillingSection({
         </Link>
       )}
       {recurring.map((row) => (
-        <Link
-          key={row.id}
-          className="grid min-h-11 gap-1 border-t border-border py-3"
-          href={"/invoices/recurring/" + row.id}
-        >
-          <span className="font-bold">{row.name}</span>
-          <span>
-            {row.scheduleLabel}・次回 {formatDate(row.nextDate)}・{yen(row.total)} 円
+        <Link key={row.id} className={rowClass} href={"/invoices/recurring/" + row.id}>
+          <Heading title={row.name} amount={row.total} />
+          <span className="text-sm text-muted">
+            定期請求 {row.scheduleLabel}・次回 {formatDate(row.nextDate)}
           </span>
         </Link>
       ))}

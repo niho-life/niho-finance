@@ -124,10 +124,10 @@ export function Detail({
         }
         title={customer.name}
         meta={
-          <>
-            {context.kinds[customer.kind] + "・担当 " + handlerName(customer.assignee)}{" "}
+          <span className="inline-flex flex-wrap items-center gap-x-3">
+            {context.kinds[customer.kind] + "・担当 " + handlerName(customer.assignee)}
             {billing?.headline}
-          </>
+          </span>
         }
         back={{ href: "/customers/list", label: "顧客" }}
       />

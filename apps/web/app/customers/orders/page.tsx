@@ -20,7 +20,6 @@ export default async function Orders({ searchParams }: PageProps<"/customers/ord
   const { context, prisma, invoicing } = await orderData();
   const query = await searchParams;
   const q = typeof query.q === "string" ? query.q : "";
-  const customerId = typeof query.customer === "string" ? query.customer : undefined;
   const assigneeId = typeof query.assigneeId === "string" ? query.assigneeId : "";
   const show = !invoicing
     ? "all"
@@ -28,7 +27,7 @@ export default async function Orders({ searchParams }: PageProps<"/customers/ord
       ? query.show
       : "unbilled";
   const [rows, deals] = await Promise.all([
-    listOrders(prisma, { q, assigneeId, customerId }),
+    listOrders(prisma, { q, assigneeId }),
     listDealProfit(prisma, { show: "all", userId: context.userId }),
   ]);
   const groups = {
@@ -45,7 +44,7 @@ export default async function Orders({ searchParams }: PageProps<"/customers/ord
   const pages = Math.max(1, Math.ceil(visible.length / 50));
   const page = Math.min(pages, pageNumber(typeof query.page === "string" ? query.page : undefined));
   const href = (key: string, page?: number) =>
-    customerUrl("/customers/orders", { show: key, q, assigneeId, page, customer: customerId });
+    customerUrl("/customers/orders", { show: key, q, assigneeId, page });
   return (
     <>
       <CustomerHeader
@@ -77,7 +76,6 @@ export default async function Orders({ searchParams }: PageProps<"/customers/ord
         )}
         <div className="min-w-0">
           <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
-            {customerId && <input type="hidden" name="customer" value={customerId} />}
             <input type="hidden" name="show" value={show} />
             <HandlerField context={context} filter={assigneeId} />
             <FormField label="件名・顧客名・注文番号" htmlFor="q">
