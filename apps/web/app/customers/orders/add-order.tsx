@@ -18,7 +18,10 @@ export function AddOrder({ deals }: { deals: { id: string; label: string }[] }) 
           title="受注の追加"
           label="入力へ進む"
           close={() => setOpen(false)}
-          save={(form) => Promise.resolve({ ok: true as const, data: String(form.get("dealId")) })}
+          save={(form) => {
+            const id = form.get("dealId");
+            return Promise.resolve({ ok: true, data: typeof id === "string" ? id : "" });
+          }}
           onSuccess={(id) => {
             setOpen(false);
             router.push("/customers/deals/" + id + "/orders/new");

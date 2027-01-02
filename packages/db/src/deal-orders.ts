@@ -141,6 +141,8 @@ const version = {
   id: optionalIdField("記録"),
   expectedRevision: z.coerce.number().int().nonnegative().default(0),
 };
+const orderAmount = positiveYen("受注額");
+const orderTax = nonNegativeYen("消費税", { emptyAs: 0n });
 const orderSchema = z.object({
   ...version,
   orderedOn: requiredDate("受注日"),
@@ -300,13 +302,12 @@ export function saveDealOrder(db: Db, dealId: string, input: unknown, options: A
       throw new SettingsError("受注の見積書は変更できません");
 
     // 明細を送らない更新: 額は明細で決まるので変えられない。納期と単価の税は今の明細で計算し直す。
-    if (before?.lines && !sent)
-      for (const [field, value] of Object.entries({ amount, taxAmount }))
-        if (
-          value !== undefined &&
-          String(value) !== String(before[field as "amount" | "taxAmount"])
-        )
-          throw new SettingsError("受注額は明細で変更してください", { field });
+    if (before?.lines && !sent) {
+      if (amount !== undefined && orderAmount.parse(amount) !== before.amount)
+        throw new SettingsError("受注額は明細で変更してください", { field: "amount" });
+      if (taxAmount !== undefined && orderTax.parse(taxAmount) !== before.taxAmount)
+        throw new SettingsError("消費税は明細で変更してください", { field: "taxAmount" });
+    }
     const lines =
       sent ??
       (before?.lines && (dueOn !== undefined || pricesIncludeTax !== undefined)
@@ -327,8 +328,8 @@ export function saveDealOrder(db: Db, dealId: string, input: unknown, options: A
       : before?.lines
         ? { amount: before.amount, taxAmount: before.taxAmount }
         : {
-            amount: positiveYen("受注額").parse(amount),
-            taxAmount: nonNegativeYen("消費税", { emptyAs: 0n }).parse(taxAmount),
+            amount: orderAmount.parse(amount),
+            taxAmount: orderTax.parse(taxAmount),
           };
     if (fields.quoteId && (fields.quoteId !== before?.quoteId || (lines && !before?.lines))) {
       const family = await quoteFamily(tx, fields.quoteId);
