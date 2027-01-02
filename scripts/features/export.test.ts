@@ -21,6 +21,11 @@ void test("registry order follows the application, not the command line", () => 
     assert.match(content, /payroll/);
     assert.equal(content.indexOf("attendance, payroll") >= 0, !file.includes("/db/"));
   }
+  const web = readFileSync(join(root, "apps/web/features/index.ts"), "utf8");
+  assert.match(
+    registry(web, ["customers", "deal-profit", "hours"]),
+    /= \[customers, dealProfit, hours\];/,
+  );
 });
 
 void test("web entries include shared routes once and only selected pages", () => {
