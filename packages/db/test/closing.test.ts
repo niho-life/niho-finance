@@ -158,6 +158,9 @@ describe("transaction schemas", () => {
       segment: null,
       tag: null,
       status: "posted",
+      minimum: null,
+      maximum: null,
+      evidence: null,
       q: null,
       page: 1,
     });

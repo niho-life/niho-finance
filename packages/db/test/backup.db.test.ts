@@ -269,6 +269,13 @@ describe.skipIf(!hasTestDatabase)("backup export and restore", () => {
     expect(snapshot.exportedAt).toBe("2026-11-20T18:00:00.000Z");
     expect(snapshot.migration).toMatch(/^\d{14}_/);
     expect(Object.keys(snapshot.tables)).toEqual(BACKUP_TABLES.map((entry) => entry.table));
+    for (const table of [
+      "workflow_form",
+      "workflow_request",
+      "workflow_step",
+      "workflow_attachment",
+    ])
+      expect(snapshot.tables[table]).toBeDefined();
     const line = snapshot.tables.journal_line?.[0];
     expect(typeof line?.amount).toBe("string");
     expect(line).toHaveProperty("journal_entry_id");

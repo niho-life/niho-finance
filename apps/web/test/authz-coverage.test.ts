@@ -35,6 +35,7 @@ const OWNER_ACTIONS: Readonly<Record<string, readonly string[] | "all">> = {
   "(app)/settings/features/actions.ts": "all",
   "(app)/settings/integrations/actions.ts": "all",
   "(app)/settings/integrations/[id]/webhook-actions.ts": "all",
+  "(app)/settings/request-forms/actions.ts": "all",
   "(app)/settings/requests/actions.ts": ["saveRequestSettingsAction"],
   "(app)/settings/actions.ts": [
     "saveCompanyAction",
@@ -131,6 +132,9 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "(app)/payroll/employees/[id]/retirement/pdf/route.ts": '"payroll"',
   "(app)/payroll/employees/[id]/terms/[version]/route.ts": '"payroll"',
   "me/payslips/terms/[id]/route.ts": '"employee", { allowPayrollOnly: true }',
+  "me/requests/[id]/pdf/route.ts": '"employee"',
+  "me/requests/attachments/[id]/route.ts": '"employee"',
+  "me/requests/export/route.ts": '"accountant", { registerFirstOwner: false }',
   "me/preapprovals/[id]/attachment/route.ts": '"employee"',
   "me/year-end/[year]/files/[id]/route.ts": '"employee"',
   "me/payslips/[id]/pdf/route.ts": '"employee", { allowPayrollOnly: true }',
@@ -245,6 +249,12 @@ const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
   ],
   "me/leave/actions.ts": ["previewLeave", "submitLeave", "reviewLeave", "requestCancellation"],
   "me/attendance/actions.ts": ["punchAction", "requestCorrectionAction", "reviewCorrectionAction"],
+  "me/requests/actions.ts": [
+    "saveRequestAction",
+    "changeRequestAction",
+    "reassignRequestAction",
+    "previewRouteAction",
+  ],
   "me/preapprovals/actions.ts": ["savePreapprovalAction", "changePreapprovalAction"],
   "me/payslips/actions.ts": ["setConsentAction"],
   "me/payslips/terms/actions.ts": ["setNoticeConsentAction"],
@@ -369,6 +379,14 @@ describe("payroll pages and inline actions", () => {
         expect(page?.body?.statements[0]?.getText(source)).toBe(
           'await requirePageRole("accountant");',
         );
+      });
+    }
+    if (name.startsWith("(app)/settings/request-forms/") && name.endsWith("/page.tsx")) {
+      it(name, () => {
+        const page = exportedFunctions(source).find((fn) =>
+          fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword),
+        );
+        expect(page?.body?.statements[0]?.getText(source)).toBe('await requirePageRole("owner");');
       });
     }
     if (name.startsWith("customers/") && name.endsWith("/page.tsx")) {
