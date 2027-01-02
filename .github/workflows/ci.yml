@@ -214,7 +214,7 @@ jobs:
       - if: steps.changes.outputs.run == 'true'
         run: npm run features:build -- ${{ matrix.feature }}
       - if: steps.changes.outputs.run == 'true'
-        run: npm run features:verify -- ${{ matrix.feature }} ${{ matrix.feature == 'attendance' && '--docker' || '' }}
+        run: npm run features:verify -- ${{ matrix.feature }} ${{ contains(fromJSON('["attendance", "customers"]'), matrix.feature) && '--docker' || '' }}
 
   smoke:
     name: smoke
