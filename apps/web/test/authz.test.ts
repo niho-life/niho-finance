@@ -39,6 +39,10 @@ describe("顧客・案件", () => {
             message: "全員の工数を見る権限がありません。管理者に確認してください",
           },
     );
+    expect(proxyDecision(page("/customers/hours/export"), current).kind === "next").toBe(review);
+    expect(proxyDecision(action("/me/hours"), current).kind === "next").toBe(
+      role !== "viewer" && !payrollOnly,
+    );
     expect(proxyDecision(page("/me/hours"), current).kind === "next").toBe(
       role !== "viewer" && !payrollOnly,
     );

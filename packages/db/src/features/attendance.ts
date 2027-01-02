@@ -3,11 +3,19 @@ import { paidLeaveWork } from "../paid-leave";
 import { attendanceActions } from "../attendance-closing";
 import { yearMonthLabel } from "@niho-finance/payroll";
 import { listPendingCorrections } from "../workdays";
-import { type CalendarDate } from "@niho-finance/ledger";
+import { addDays, type CalendarDate } from "@niho-finance/ledger";
 import type { Db } from "../audit";
 import { fromDbDate, toDbDate, todayInJapan } from "../dates";
 import type { ActionItem, ActionOptions } from "../action-center";
-import { employeeSelect, records, employedOn, valueOf } from "../workdays";
+import {
+  employeeSelect,
+  records,
+  employedOn,
+  valueOf,
+  effectiveTerms,
+  scheduledType,
+  settingsOf,
+} from "../workdays";
 import { dayProblems, workedMinutes } from "@niho-finance/payroll";
 import { SettingsError } from "../errors";
 import type { AttendanceDays, AttendanceRange, Feature } from "./types";
@@ -136,7 +144,7 @@ async function openWork(db: Db) {
 
 export async function attendanceDays(
   db: Db,
-  { from, to, employeeId }: AttendanceRange,
+  { from, to, employeeId, schedule }: AttendanceRange,
 ): Promise<AttendanceDays> {
   const start = toDbDate(from),
     end = toDbDate(to);
@@ -187,7 +195,32 @@ export async function attendanceDays(
       minutes: state === "finished" ? workedMinutes(day).worked : null,
     });
   }
-  return { employees: employees.map(({ id, name }) => ({ id, name })), days };
+  const result: AttendanceDays = {
+    employees: employees.map(({ id, name }) => ({ id, name })),
+    days,
+  };
+  if (schedule && employees.length) {
+    const [settings, holidays] = await Promise.all([
+      settingsOf(db),
+      db.companyHoliday.findMany({
+        where: { isActive: true, date: { gte: start, lte: end } },
+        select: { date: true },
+      }),
+    ]);
+    const dates = holidays.map((h) => fromDbDate(h.date));
+    result.schedule = employees.flatMap((employee) => {
+      const terms = effectiveTerms(settings, employee.workTerms);
+      const list = [];
+      for (let date = from; date <= to; date = addDays(date, 1))
+        list.push({
+          employeeId: employee.id,
+          date,
+          scheduled: scheduledType(date, terms, dates) === "workday",
+        });
+      return list;
+    });
+  }
+  return result;
 }
 export const attendance: Feature = {
   attendanceDays,

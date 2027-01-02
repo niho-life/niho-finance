@@ -1,4 +1,4 @@
-import { loadHoursMonth } from "@niho-finance/db";
+import { loadHoursReport } from "@niho-finance/db";
 import { displayDate, formatHours, isCalendarDate, type CalendarDate } from "@niho-finance/ledger";
 import { formatMonth } from "@/lib/format";
 import { notFound, redirect } from "next/navigation";
@@ -19,9 +19,13 @@ export default async function PersonPage({
   const { prisma, context } = await customerData();
   const { month } = await searchParams;
   const { userId } = await params;
-  const data = await loadHoursMonth(
+  const data = await loadHoursReport(
     prisma,
-    month && isCalendarDate(month + "-01") ? month : context.today.slice(0, 7),
+    {
+      unit: "day",
+      userIds: [userId],
+      month: month && isCalendarDate(month + "-01") ? month : context.today.slice(0, 7),
+    },
     { actor: (await selfServiceIdentity()).email },
   );
   const person = data.people.find((p) => p.id === userId);
@@ -36,7 +40,10 @@ export default async function PersonPage({
   return (
     <>
       <CustomerHeader current="hours" context={context} />
-      <ButtonLink className="min-h-11" href={"/customers/hours?month=" + data.month}>
+      <ButtonLink
+        className="min-h-11"
+        href={"/customers/hours?by=person&unit=day&month=" + data.month}
+      >
         一覧に戻る
       </ButtonLink>
       <h2 className="my-4 font-bold">
@@ -95,7 +102,7 @@ export default async function PersonPage({
         );
       })}
       {!dates.length && <p>記録がありません</p>}
-      {person.proxy && (
+      {person.proxy && !dates.some((d) => d <= data.today && (!data.closed || d > data.closed)) && (
         <ButtonLink
           className="min-h-11"
           href={"/me/hours?date=" + data.month + "-01&user=" + encodeURIComponent(userId)}

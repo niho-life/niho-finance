@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   features: vi.fn(),
   estimate: vi.fn(),
   list: vi.fn(),
+  work: vi.fn(),
 }));
 vi.mock("@/lib/pdf/download", () => ({ textResponse: (csv: string) => new Response(csv) }));
 vi.mock("@/lib/authz", () => ({
@@ -72,16 +73,17 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
     ],
     labourMonths: [{ month: "2026-01", cost: 10n }],
   }),
-  readWorkHours: () => [
-    {
-      workDate: new Date("2026-01-01"),
-      user: { name: "担当" },
-      deal: { title: "試作", customer: deal.customer },
-      minutes: 90,
-      note: "@SUM(A1)",
-    },
-  ],
+  readWorkHours: mocks.work,
 }));
+mocks.work.mockReturnValue([
+  {
+    workDate: new Date("2026-01-01"),
+    user: { name: "担当" },
+    deal: { title: "試作", customer: deal.customer },
+    minutes: 90,
+    note: "@SUM(A1)",
+  },
+]);
 const request = new Request(
   "https://example.com/export?month=2026-01&status=completed&assigneeId=a&q=試作&from=2026-01",
 );
@@ -165,6 +167,20 @@ it("工数を分と時分で出し、メモの式を無害化する", async () =
     expect.anything(),
   );
   expect((await hours(new Request("https://example.com/export?month=2026-13"))).status).toBe(400);
+});
+it("工数のCSVは月別の6か月と複数の絞り込みを引き継ぐ", async () => {
+  await hours(
+    new Request("https://example.com/export?month=2026-01&unit=month&user=a&user=b&deal=c&deal=d"),
+  );
+  expect(mocks.work).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      from: "2025-08-01",
+      to: "2026-01-31",
+      userIds: ["a", "b"],
+      dealIds: ["c", "d"],
+    }),
+  );
 });
 it("給与から計算は権限と機能が揃ったときだけ表示し、確認前に額を入力する", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

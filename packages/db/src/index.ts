@@ -789,15 +789,17 @@ export {
   type WorkHoursInput,
 } from "./hours";
 export {
-  loadHoursWeek,
+  loadHoursCalendar,
   readWorkHours,
-  loadHoursMonth,
+  hoursReportRange,
+  type HoursReportQuery,
+  loadHoursReport,
   closingWarnings,
   loadDealHours,
   loadHoursSettings,
   type DealHoursDetail,
-  type HoursMonth,
-  type HoursWeek,
+  type HoursReport,
+  type HoursCalendar,
 } from "./hours-query";
 export { saveDealOrder, saveDealItem, saveDealPlan, deleteDealRecord } from "./deal-orders";
 export {
