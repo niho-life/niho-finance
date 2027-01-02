@@ -5,6 +5,7 @@ import {
   expenseClosedPeriods,
   getPreapprovalSettings,
   expenseReportLines,
+  expenseDealOptions,
   type getExpenseReport,
   listExpenseItems,
   recentExpenseTransport,
@@ -79,6 +80,7 @@ export async function NewExpenseReportForm({
   const approvalContext = approver ? `承認者 ${approver.name ?? "設定済み"}` : "";
   return (
     <ReportEditor
+      deals={cardOnly ? null : await expenseDealOptions(prisma)}
       cardAvailable={cardAvailable}
       cardOnly={cardOnly}
       autoRead={automaticReadingEnabled()}

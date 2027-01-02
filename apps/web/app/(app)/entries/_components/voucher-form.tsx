@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { entryHref } from "../../reports/_lib/links";
 
 import type { EntryCandidates, EntryFormOptions } from "@niho-finance/db";
@@ -247,6 +249,7 @@ function isPlainTab(event: KeyboardEvent<HTMLElement>): boolean {
  * the totals differ; the server rejects an unbalanced entry too.
  */
 export function VoucherForm({
+  deal,
   options,
   candidates,
   today,
@@ -258,6 +261,7 @@ export function VoucherForm({
   mode,
   reportReturn,
 }: {
+  deal?: DocumentDeal | null;
   options: EntryFormOptions;
   /** The recent accounts and partners (11 §4.7); none on 訂正. */
   candidates?: EntryCandidates;
@@ -273,6 +277,7 @@ export function VoucherForm({
   mode: VoucherMode;
   reportReturn?: string | undefined;
 }) {
+  const [dealId, setDealId] = useState("");
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -594,6 +599,7 @@ export function VoucherForm({
         mode.copy?.entryId,
         copyPreview?.previewDate,
         template?.id,
+        draft.kind === "transfer" ? undefined : dealId || undefined,
       );
       if (!result.ok) {
         setError(result);
@@ -606,6 +612,7 @@ export function VoucherForm({
         });
         // The kind and the date stay; the rest starts over from a blank 借方 / 貸方 pair (11 §4.5).
         const lines = blankLines();
+        setDealId("");
         setTemplate(undefined);
         setDraft((current) => ({
           ...current,
@@ -743,6 +750,12 @@ export function VoucherForm({
             <ChoiceOptions choices={partnerChoiceList} recent={recentPartners} />
           </Select>
         </FormField>
+        <DealField
+          deal={draft.kind === "transfer" ? null : deal}
+          partnerId={draft.partnerId}
+          value={dealId}
+          onChange={setDealId}
+        />
         <div className="md:col-span-2">
           <TagsField
             idPrefix={id}

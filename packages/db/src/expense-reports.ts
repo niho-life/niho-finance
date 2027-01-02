@@ -14,6 +14,7 @@ import {
 } from "@niho-finance/ledger";
 import { z } from "zod";
 import { appendAuditLog, toAuditJson, type Db } from "./audit";
+import { features } from "./features";
 import { getCompanyFeatures, newEntrySegmentOverride } from "./company-features";
 import { assertExpenseReceiptSplitAmount, lockAvailableEvidence } from "./entries";
 import { updateDocument } from "./documents";
@@ -59,6 +60,7 @@ export const EXPENSE_REPORT_LABELS: Record<ExpenseReportStatus, string> = {
 const id = z.string().min(1).max(64);
 export const lineSchema = z
   .object({
+    dealId: id.optional(),
     itemId: id,
     spentOn: z.string().refine(isCalendarDate, "利用日を選んでください"),
     amount: z.string().regex(/^[1-9][0-9]{0,8}$/, "金額は正の整数で入力してください"),
@@ -174,6 +176,13 @@ export async function getExpenseReport(db: Db, id: string, actor: ExpenseReportA
   });
 }
 
+export async function expenseDealOptions(db: Db) {
+  return (await features.find((f) => f.claimDeals)?.claimDeals?.list(db)) ?? null;
+}
+export async function expenseDealNames(db: Db, lines: ExpenseReportLine[]) {
+  const ids = lines.flatMap((line) => (line.dealId ? [line.dealId] : []));
+  return (await features.find((f) => f.claimDeals)?.claimDeals?.names(db, ids)) ?? [];
+}
 export function expenseReportLines(lines: Prisma.JsonValue): ExpenseReportLine[] {
   return z.array(lineSchema).parse(lines);
 }
@@ -637,7 +646,19 @@ export async function transitionExpenseReport(
     const stored = expenseReportLines(report.lines);
     const lines =
       action === "submit" ? await prepareLines(tx, stored, undefined, accounting(actor)) : stored;
-    if (action === "submit") data.lines = toAuditJson(lines);
+    if (action === "submit") {
+      if (lines.some((l) => l.dealId)) {
+        const options = await expenseDealOptions(tx);
+        lines.forEach((line, index) => {
+          if (!options) delete line.dealId;
+          else if (line.dealId && !options.some((d) => d.id === line.dealId))
+            throw new SettingsError("案件を選び直してください", {
+              field: "lines." + index + ".dealId",
+            });
+        });
+      }
+      data.lines = toAuditJson(lines);
+    }
     if (
       (action === "submit" || action === "approve") &&
       lines.some(
@@ -723,6 +744,11 @@ export async function transitionExpenseReport(
             : `${month} は締めています。差し戻すか、経理に締めを戻すよう頼んでください`,
         );
       }
+      const claimDeals = features.find((f) => f.claimDeals)?.claimDeals;
+      const dealIds = lines.flatMap((line) => line.dealId ?? []);
+      const dealUserId = dealIds.length
+        ? await claimDeals?.lock(tx, dealIds, actor.email)
+        : undefined;
       await checkReceiptAmounts(tx, lines);
       await lockExternalDocumentNumbers(
         tx,
@@ -756,6 +782,13 @@ export async function transitionExpenseReport(
           undefined,
           { id: report.id, ...(line.transport ? { transport: line.transport } : {}) },
         );
+        if (line.dealId && dealUserId)
+          await claimDeals?.attach(tx, {
+            dealId: line.dealId,
+            entryId: posted.entry.id,
+            actor: actor.email,
+            userId: dealUserId,
+          });
         if (line.taxRate || line.registration || line.distance) line.claimId = posted.claim.id;
       }
       data.lines = toAuditJson(lines);

@@ -1,5 +1,6 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
 import { requireBooks } from "@/lib/books-guard";
 import {
   cancelExpensePayment,
@@ -130,6 +131,7 @@ export async function loadExpenseEvidenceAction(
 export async function submitExpenseClaimAction(
   values: unknown,
   wait?: { id: string; updatedAt: string },
+  dealId?: unknown,
 ): Promise<ActionResult<PostedExpenseEntry>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
@@ -137,14 +139,22 @@ export async function submitExpenseClaimAction(
     async () => {
       const input = valuesSchema.parse(values) as ExpenseClaimSubmitInput;
       const options = await by();
-      return wait === undefined
-        ? (await submitExpenseClaim(prisma(), input, options)).entry
-        : submitExpenseClaimForWait(
-            prisma(),
-            { id: parseId(wait.id), updatedAt: z.iso.datetime().parse(wait.updatedAt) },
-            input,
-            options,
-          );
+      return saveDocument(
+        prisma(),
+        async (tx) => {
+          return wait === undefined
+            ? (await submitExpenseClaim(tx, input, options)).entry
+            : submitExpenseClaimForWait(
+                tx,
+                { id: parseId(wait.id), updatedAt: z.iso.datetime().parse(wait.updatedAt) },
+                input,
+                options,
+              );
+        },
+        "journal",
+        options,
+        dealId,
+      );
     },
     ({ id, no }) => ({ entryId: id, entryNo: no }),
   );

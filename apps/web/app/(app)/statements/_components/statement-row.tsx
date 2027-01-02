@@ -114,8 +114,10 @@ function PendingChips({
   thisYear,
   error,
   handlers,
+  dealName,
 }: {
   row: ClientStatementRow;
+  dealName?: string | undefined;
   draft: RowDraft;
   lookups: Lookups;
   showSegments: boolean;
@@ -213,6 +215,12 @@ function PendingChips({
         />,
       );
   }
+  if (dealName && draft.mode === "register")
+    chips.push(
+      <span key="deal" className={chipClass("edited", false)}>
+        案件 {dealName}
+      </span>,
+    );
   if (amountOf(row) < 0n && !row.hasDocument) {
     chips.push(<NoDocumentChip key="document" row={row} handlers={handlers} />);
   }
@@ -380,8 +388,10 @@ export function StatementRowView({
   error,
   rowRef,
   handlers,
+  dealName,
 }: {
   row: ClientStatementRow;
+  dealName?: string | undefined;
   /** `null` for settled rows. */
   draft: RowDraft | null;
   lookups: Lookups;
@@ -479,6 +489,7 @@ export function StatementRowView({
                   thisYear={thisYear}
                   error={error}
                   handlers={handlers}
+                  dealName={dealName}
                 />
               </span>
               <RowErrors error={error} stored={row.error} />

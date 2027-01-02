@@ -143,7 +143,11 @@ function viewerMayRead(pattern: string) {
 
 function shouldRefuse(role: Role, pattern: string) {
   if (pattern.startsWith("/customers/hours")) return role === "viewer" || role === "employee";
-  if (pattern === "/customers/profit" || pattern === "/customers/deals/[id]")
+  if (
+    pattern === "/customers/profit" ||
+    pattern === "/customers/profit/unassigned" ||
+    pattern === "/customers/deals/[id]"
+  )
     return role === "employee" || role === "viewer";
   if (pattern.startsWith("/customers"))
     return role === "viewer" || (role !== "owner" && pattern === "/customers/stages");

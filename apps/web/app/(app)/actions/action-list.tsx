@@ -1,5 +1,6 @@
 "use client";
 
+import type { DocumentDeal } from "@niho-finance/db";
 import { useBooks } from "@/components/app-shell/books-context";
 import type { ActionItem } from "@niho-finance/db";
 import { type CalendarDate } from "@niho-finance/ledger";
@@ -80,6 +81,7 @@ function receiptPaymentHref(item: ActionItem, method: (typeof PAYMENTS)[number][
 }
 
 export function ActionList({
+  deal,
   rows,
   statements,
   completeCalendarItem,
@@ -93,6 +95,7 @@ export function ActionList({
   previousPageItem,
   empty,
 }: {
+  deal?: DocumentDeal | null;
   rows: readonly ActionItem[];
   completeCalendarItem: ActionDetailsProps["completeCalendarItem"];
   reopenCalendarItem: ActionDetailsProps["reopenCalendarItem"];
@@ -281,7 +284,13 @@ export function ActionList({
     setDrafts((previous) => ({ ...previous, [row.id]: draft }));
     settle(
       item,
-      () => registerStatementAction(row.id, registerInput(row, draft)),
+      () =>
+        registerStatementAction(
+          row.id,
+          registerInput(row, draft),
+          undefined,
+          draft.dealId || undefined,
+        ),
       "明細を登録しました",
     );
   }
@@ -701,6 +710,7 @@ export function ActionList({
       ) : null}
       {dialog?.kind === "edit" && options && lookups ? (
         <EditDialog
+          deal={deal}
           row={dialog.row}
           draft={draftOf(dialog.row)}
           focus={dialog.focus ?? "account"}
@@ -750,14 +760,15 @@ export function ActionList({
       ) : null}
       {dialog?.kind === "split" && options && lookups ? (
         <SplitDialog
+          deal={deal}
           row={dialog.row}
           draft={draftOf(dialog.row)}
           options={options}
           lookups={lookups}
           thisYear={thisYear}
           onCancel={closeDialog}
-          onSubmit={async (input) => {
-            const result = await registerStatementAction(dialog.row.id, input);
+          onSubmit={async (input, dealId) => {
+            const result = await registerStatementAction(dialog.row.id, input, undefined, dealId);
             if (result.ok) {
               const ids = result.data.transactionIds;
               closeDialog();

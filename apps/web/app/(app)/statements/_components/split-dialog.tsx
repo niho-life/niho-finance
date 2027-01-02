@@ -1,4 +1,6 @@
 "use client";
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { ExpenseScheduleFields } from "../../entries/_components/expense-schedule-fields";
 
 import {
@@ -79,6 +81,7 @@ function emptyLine(key: number, segmentId: string): SplitLine {
  * server checks the total again (`lines`) and names the cell of each problem (`lines.<i>.<field>`).
  */
 export function SplitDialog({
+  deal,
   row,
   draft,
   options,
@@ -87,6 +90,7 @@ export function SplitDialog({
   onCancel,
   onSubmit,
 }: {
+  deal?: DocumentDeal | null;
   row: ClientStatementRow;
   draft: RowDraft;
   options: StatementOptions;
@@ -94,8 +98,9 @@ export function SplitDialog({
   thisYear: number;
   onCancel: () => void;
   /** Registers the split; the dialog shows the problems of a failure. */
-  onSubmit: (input: unknown) => Promise<ActionResult<SettledStatement>>;
+  onSubmit: (input: unknown, dealId?: string) => Promise<ActionResult<SettledStatement>>;
 }) {
+  const [dealId, setDealId] = useState(draft.dealId ?? "");
   const id = useId();
   const direction = directionOf(row);
   const wallet = lookups.wallets.get(row.walletId);
@@ -248,22 +253,25 @@ export function SplitDialog({
       onSubmit={() => {
         if (difference !== 0n || !complete) return;
         startTransition(async () => {
-          const result = await onSubmit({
-            description,
-            partnerId,
-            ruleId: templateId && templateId === initial?.id ? ruleIdOf(row, draft) : "",
-            lines: lines.map((line) => ({
-              accountId: line.accountId,
-              schedule: line.schedule,
-              side: line.side,
-              subAccountId: line.subAccountId,
-              amount: line.amount,
-              taxCategoryCode: line.taxCategoryCode,
-              segmentId: line.segmentId,
-              partnerId: line.partnerId,
-              description: line.description,
-            })),
-          });
+          const result = await onSubmit(
+            {
+              description,
+              partnerId,
+              ruleId: templateId && templateId === initial?.id ? ruleIdOf(row, draft) : "",
+              lines: lines.map((line) => ({
+                accountId: line.accountId,
+                schedule: line.schedule,
+                side: line.side,
+                subAccountId: line.subAccountId,
+                amount: line.amount,
+                taxCategoryCode: line.taxCategoryCode,
+                segmentId: line.segmentId,
+                partnerId: line.partnerId,
+                description: line.description,
+              })),
+            },
+            dealId || undefined,
+          );
           if (!result.ok) setError(result);
         });
       }}
@@ -313,6 +321,7 @@ export function SplitDialog({
             ))}
           </Select>
         </FormField>
+        <DealField deal={deal} partnerId={partnerId} value={dealId} onChange={setDealId} />
         <FormField
           label="摘要"
           htmlFor={`${id}-description`}

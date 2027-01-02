@@ -1,3 +1,4 @@
+import { documentDeal } from "@/lib/document-deals";
 import {
   loadEntryFormOptions,
   loadEntryTemplates,
@@ -80,6 +81,7 @@ export async function BooksActions({
         />
       ) : null}
       <ActionList
+        deal={details.length ? await documentDeal(prisma, {}) : null}
         key={actionHref({ ...query, page })}
         rows={rows}
         completeCalendarItem={completeCalendarItem}

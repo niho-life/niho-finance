@@ -16,7 +16,9 @@ import {
   HOURS_ACCESS_MESSAGE,
   resolveUserAccess,
 } from "./users";
-import { isHourTarget, labourCost, monthlyLabour, rateForMonth, parseHours } from "./hours-math";
+import { hourDeals } from "./open-deals";
+export { hourDeals };
+import { labourCost, monthlyLabour, rateForMonth, parseHours } from "./hours-math";
 import type { DealLabour } from "./features/types";
 
 export const disabled = "工数をオンにしてください";
@@ -49,42 +51,6 @@ async function lock(tx: Tx, options: ActorOptions, exclusive: boolean, review = 
   else await tx.$queryRaw`SELECT id FROM company ORDER BY created_at LIMIT 1 FOR SHARE`;
   await tx.$queryRaw`SELECT id FROM app_user WHERE email=${options.actor.trim().toLowerCase()} FOR SHARE`;
   return hoursAccess(tx, options, review);
-}
-export async function hourDeals(db: Db) {
-  const rows = await db.deal.findMany({
-    where: { deletedAt: null, customer: { deletedAt: null } },
-    select: {
-      id: true,
-      title: true,
-      customer: { select: { name: true } },
-      stage: { select: { kind: true } },
-      assigneeId: true,
-      dealOrders: { where: { deletedAt: null }, select: { id: true }, take: 1 },
-      dealPlan: { select: { completedOn: true, deletedAt: true } },
-      dealHours: {
-        select: { isOpen: true, plannedMinutes: true, revision: true, deletedAt: true },
-      },
-    },
-    orderBy: { title: "asc" },
-  });
-  return rows.map((d) => {
-    const plan = d.dealHours?.deletedAt ? null : d.dealHours;
-    const isOpen = plan?.isOpen ?? null;
-    return {
-      id: d.id,
-      title: d.title,
-      customerName: d.customer.name,
-      assigneeId: d.assigneeId,
-      isOpen,
-      plannedMinutes: plan?.plannedMinutes ?? null,
-      revision: d.dealHours?.revision ?? 0,
-      open: isHourTarget(
-        isOpen,
-        d.stage.kind === "won" || d.dealOrders.length > 0,
-        !!d.dealPlan?.completedOn && !d.dealPlan.deletedAt,
-      ),
-    };
-  });
 }
 export async function listHourTargets(db: Db, options: ActorOptions) {
   await hoursAccess(db, options);

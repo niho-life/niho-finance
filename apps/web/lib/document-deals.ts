@@ -38,11 +38,15 @@ export async function saveDocument<T extends { id: string }>(
   options: { actor: string },
   value: unknown,
   copy?: unknown,
+  purchase?: unknown,
 ) {
   const dealId = selection.parse(value);
-  const copiedFrom = selection.parse(copy);
+  const copiedFrom = kind === "journal" ? undefined : selection.parse(copy);
+  const purchaseOrderId = kind === "journal" ? selection.parse(purchase) : undefined;
   const profit = feature();
-  if (dealId !== undefined && !(await visible())) throw new SettingsError("この操作はできません");
+  if ((dealId !== undefined || purchaseOrderId !== undefined) && !(await visible()))
+    throw new SettingsError("この操作はできません");
+  if (purchaseOrderId && !dealId) throw new SettingsError("案件を選んでください");
   if (!profit || (dealId === undefined && !copiedFrom)) return run(db);
-  return profit.saveWithDeal(db, run, { kind, dealId, copiedFrom }, options);
+  return profit.saveWithDeal(db, run, { kind, dealId, copiedFrom, purchaseOrderId }, options);
 }

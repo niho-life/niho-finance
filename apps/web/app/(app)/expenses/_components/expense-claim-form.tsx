@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { BooksLink, useBooks } from "@/components/app-shell/books-context";
 import { NumberedEvidenceFields } from "@/components/ui/numbered-evidence-fields";
 
@@ -136,6 +138,7 @@ function fitsPurchase(code: string | null | undefined): code is string {
  * 提出 posts the accrual on 利用日 and returns to the list.
  */
 export function ExpenseClaimForm({
+  deal,
   claimants,
   defaultClaimantId,
   options,
@@ -152,6 +155,7 @@ export function ExpenseClaimForm({
   lateEvidence,
   nextHref,
 }: {
+  deal?: DocumentDeal | null;
   claimants: readonly ClaimantOption[];
   defaultClaimantId: string;
   options: EntryFormOptions;
@@ -171,6 +175,7 @@ export function ExpenseClaimForm({
   /** 続けて記録: the next document, opened once this one is submitted. */
   nextHref?: string | undefined;
 }) {
+  const [dealId, setDealId] = useState("");
   const id = useId();
   const router = useRouter();
   const toast = useToast();
@@ -471,7 +476,7 @@ export function ExpenseClaimForm({
       const wait = waitResolution
         ? { id: waitResolution.id, updatedAt: waitResolution.updatedAt }
         : undefined;
-      const result = await submitExpenseClaimAction({ ...draft }, wait);
+      const result = await submitExpenseClaimAction({ ...draft }, wait, dealId || undefined);
       if (!result.ok) {
         setError(result);
         return;
@@ -639,6 +644,7 @@ export function ExpenseClaimForm({
             ))}
           </Select>
         </FormField>
+        <DealField deal={deal} partnerId={draft.partnerId} value={dealId} onChange={setDealId} />
       </div>
 
       {waitResolution &&

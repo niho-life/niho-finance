@@ -27,6 +27,7 @@ apps/web/components/app-shell/icons.tsx
 apps/web/components/app-shell/nav-paths.ts
 apps/web/components/app-shell/section-tab-links.tsx
 apps/web/components/deal-options.tsx
+apps/web/components/entry-deal.tsx
 apps/web/components/settings/action-button.tsx
 apps/web/components/settings/company-form.tsx
 apps/web/components/settings/inline.tsx
@@ -59,6 +60,7 @@ apps/web/lib/backup/status.ts
 apps/web/lib/bank-search.ts
 apps/web/lib/books-paths.ts
 apps/web/lib/data.ts
+apps/web/lib/document-deals.ts
 apps/web/lib/documents/reading-wait.ts
 apps/web/lib/documents/split.ts
 apps/web/lib/documents/staging.ts
@@ -67,6 +69,7 @@ apps/web/lib/documents/upload-client.ts
 apps/web/lib/documents/use-reading-states.ts
 apps/web/lib/env.ts
 apps/web/lib/expense-account-choices.ts
+apps/web/lib/feature-route.ts
 apps/web/lib/form-values.ts
 apps/web/lib/format.ts
 apps/web/lib/jobs/auth.ts

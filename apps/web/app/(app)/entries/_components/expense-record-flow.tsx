@@ -1,5 +1,6 @@
 "use client";
 
+import type { DocumentDeal } from "@niho-finance/db";
 import type {
   EntryCandidates,
   ExpenseFormOptions,
@@ -106,6 +107,7 @@ export function EvidencePreview({
 }
 
 export function ExpenseRecordFlow({
+  deal,
   options,
   candidates,
   today,
@@ -121,6 +123,7 @@ export function ExpenseRecordFlow({
   discardedHref,
   assetLimits,
 }: {
+  deal?: DocumentDeal | null;
   options: ExpenseFormOptions;
   candidates: EntryCandidates;
   today: CalendarDate;
@@ -440,6 +443,7 @@ export function ExpenseRecordFlow({
             {method === "employee" ? (
               claimants.length ? (
                 <ExpenseClaimForm
+                  deal={deal}
                   claimants={claimants}
                   defaultClaimantId={defaultClaimantId}
                   options={options.entry}
@@ -464,6 +468,7 @@ export function ExpenseRecordFlow({
             ) : method === "cash" || method === "owner" ? (
               (method === "cash" ? cashWalletId : ownerWalletId) ? (
                 <SimpleEntryForm
+                  deal={deal}
                   key={`${method}:${method === "cash" ? cashWalletId : ownerWalletId}`}
                   type="expense"
                   options={options.entry}
@@ -495,6 +500,7 @@ export function ExpenseRecordFlow({
             ) : method === "company" ? (
               companyWalletId ? (
                 <SimpleEntryForm
+                  deal={deal}
                   key={`company:${companyWalletId}`}
                   type="expense"
                   options={options.entry}
@@ -517,6 +523,7 @@ export function ExpenseRecordFlow({
               ) : null
             ) : (
               <SimpleEntryForm
+                deal={deal}
                 key="unpaid"
                 type="expense"
                 options={options.entry}

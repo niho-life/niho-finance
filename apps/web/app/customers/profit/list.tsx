@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { DealProfitList } from "@niho-finance/db";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form";
 import { Pagination } from "@/components/ui/pagination";
 import { Table, TableRow, TableHead } from "@/components/ui/table";
@@ -122,7 +122,11 @@ export function ProfitList({
   ];
   return (
     <>
-      <CustomerHeader current="profit" context={context} />
+      <CustomerHeader
+        current="profit"
+        context={context}
+        actions={<ButtonLink href="/customers/profit/unassigned">案件なしの記録</ButtonLink>}
+      />
       <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
         <FormField label="状況" htmlFor="status">
           <Select id="status" name="status" defaultValue={filter.status}>

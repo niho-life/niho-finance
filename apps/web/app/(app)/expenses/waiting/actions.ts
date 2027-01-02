@@ -1,5 +1,6 @@
 "use server";
 
+import { saveDocument } from "@/lib/document-deals";
 import { requireBooks } from "@/lib/books-guard";
 import {
   cancelExpenseWait,
@@ -85,19 +86,29 @@ export async function recordExpenseWaitAction(
   method: unknown,
   values: unknown,
   assetDecision?: unknown,
+  dealId?: unknown,
 ): Promise<ActionResult<{ id: string; no: number; openTradeId?: string }>> {
   const denied = await authorizeAction("accountant");
   if (denied) return denied;
   await requireBooks();
   return write(
-    async () =>
-      recordExpenseWait(
+    async () => {
+      const options = await by();
+      return saveDocument(
         getPrismaClient(),
-        { id: parseId(reference.id), updatedAt: z.iso.datetime().parse(reference.updatedAt) },
-        paymentSchema.parse(method),
-        entryValuesSchema.parse(values) as SimpleEntryFormInput,
-        { ...(await by()), assetDecision },
-      ),
+        (tx) =>
+          recordExpenseWait(
+            tx,
+            { id: parseId(reference.id), updatedAt: z.iso.datetime().parse(reference.updatedAt) },
+            paymentSchema.parse(method),
+            entryValuesSchema.parse(values) as SimpleEntryFormInput,
+            { ...options, assetDecision },
+          ),
+        "journal",
+        options,
+        dealId,
+      );
+    },
     ({ id, no, openTradeId }) => ({ id, no, ...(openTradeId ? { openTradeId } : {}) }),
   );
 }

@@ -3,7 +3,7 @@ import { canHandleDealProfit, loadDocumentDeal, saveWithDeal } from "@niho-finan
 import type { Feature } from "./types";
 
 export const dealProfit: Feature = {
-  routes: ["customers/profit", "customers/deals/[id]"],
+  routes: ["customers/profit", "customers/profit/unassigned", "customers/deals/[id]"],
   customerTab: {
     key: "profit",
     feature: "dealProfit",

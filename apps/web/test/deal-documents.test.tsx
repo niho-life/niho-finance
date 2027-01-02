@@ -3,7 +3,7 @@ import { renderToStaticMarkup as render } from "react-dom/server";
 import { it, expect, vi, beforeEach } from "vitest";
 import type * as DbModule from "@niho-finance/db";
 import type { DocumentDeal, DealProfitDetail } from "@niho-finance/db";
-import { DealField } from "@/app/(app)/invoices/_components/deal-field";
+import { DealField } from "@/components/entry-deal";
 import { DocumentSheet, CreateDocument } from "@/app/customers/profit/create-document";
 import { ProfitDetail } from "@/app/customers/profit/detail";
 import { documentDeal, DocumentDealPanel } from "@/lib/document-deals";

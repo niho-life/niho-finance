@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import type { StatementStatusFilter } from "@niho-finance/db";
 import { displayDate } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
@@ -97,6 +99,7 @@ function isTyping(target: EventTarget | null): boolean {
  * Server Actions run one at a time, in order.
  */
 export function StatementsList({
+  deal,
   rows,
   listQuery = "",
   status,
@@ -105,6 +108,7 @@ export function StatementsList({
   thisYear,
   empty,
 }: {
+  deal?: DocumentDeal | null;
   rows: ClientStatementRow[];
   listQuery?: string;
   status: StatementStatusFilter;
@@ -135,6 +139,7 @@ export function StatementsList({
   const [reason, setReason] = useState("");
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [dialogPending, startDialog] = useTransition();
+  const [bulkDeal, setBulkDeal] = useState("");
   const [bulkPending, setBulkPending] = useState(false);
 
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
@@ -217,6 +222,7 @@ export function StatementsList({
   }
 
   function closeDialog(rowId?: string) {
+    setBulkDeal("");
     setDialog(null);
     setReason("");
     setDialogError(null);
@@ -267,7 +273,17 @@ export function StatementsList({
   };
 
   function register(row: ClientStatementRow, draft: RowDraft) {
-    settle(row, () => registerStatementAction(row.id, registerInput(row, draft)), registered);
+    settle(
+      row,
+      () =>
+        registerStatementAction(
+          row.id,
+          registerInput(row, draft),
+          undefined,
+          draft.dealId || undefined,
+        ),
+      registered,
+    );
   }
 
   function transfer(
@@ -517,7 +533,7 @@ export function StatementsList({
       return sign > 0 ? (amount > 0n ? sum + amount : sum) : amount < 0n ? sum - amount : sum;
     }, 0n);
 
-  function runBulk(kind: "register" | "ignore", assignment?: BulkRegistration) {
+  function runBulk(kind: "register" | "ignore", assignment?: BulkRegistration, dealId?: string) {
     if (bulkPending) return;
     const items = assignment
       ? assignment.rows.map((row) => ({ row, plan: { kind: "register" as const } }))
@@ -576,6 +592,7 @@ export function StatementsList({
                 row.id,
                 registerInput(row, assigned, Boolean(assignment)),
                 assignment?.direction,
+                dealId || draft.dealId || undefined,
               );
             }
           } catch {
@@ -866,6 +883,7 @@ export function StatementsList({
                 key={row.id}
                 row={row}
                 draft={row.status === "pending" ? draftOf(row) : null}
+                dealName={deal?.options.find((d) => d.id === drafts[row.id]?.dealId)?.title}
                 lookups={lookups}
                 thisYear={thisYear}
                 current={row.id === current}
@@ -884,6 +902,7 @@ export function StatementsList({
 
       {dialog?.kind === "edit" && dialogRow ? (
         <EditDialog
+          deal={deal}
           row={dialogRow}
           draft={draftOf(dialogRow)}
           focus={dialog.focus}
@@ -939,14 +958,15 @@ export function StatementsList({
 
       {dialog?.kind === "split" && dialogRow ? (
         <SplitDialog
+          deal={deal}
           row={dialogRow}
           draft={dialog.draft}
           options={options}
           lookups={lookups}
           thisYear={thisYear}
           onCancel={() => closeDialog(dialogRow.id)}
-          onSubmit={async (input) => {
-            const result = await registerStatementAction(dialogRow.id, input);
+          onSubmit={async (input, dealId) => {
+            const result = await registerStatementAction(dialogRow.id, input, undefined, dealId);
             if (result.ok) {
               const ids = result.data.transactionIds;
               const next = nextAfter(dialogRow.id, new Set(ids));
@@ -1092,10 +1112,11 @@ export function StatementsList({
 
       {dialog?.kind === "bulkAccount" ? (
         <BulkRegisterSheet
+          deal={deal}
           rows={chosen}
           options={options}
           onClose={closeDialog}
-          onSubmit={(input) => runBulk("register", input)}
+          onSubmit={(input, dealId) => runBulk("register", input, dealId)}
         />
       ) : null}
       <ConfirmDialog
@@ -1106,7 +1127,7 @@ export function StatementsList({
         onCancel={() => {
           if (!bulkPending) closeDialog();
         }}
-        onConfirm={() => runBulk("register")}
+        onConfirm={() => runBulk("register", undefined, bulkDeal || undefined)}
       >
         <p className="num">
           入金 {formatYenDisplay(totalOf(runnable, 1))} 円 / 出金{" "}
@@ -1115,6 +1136,9 @@ export function StatementsList({
         <p className="mt-2 text-[13px] text-muted">
           それぞれの行のチップの内容で、1 件ずつ順に登録します（振替・無視の推定の行はその操作）。
         </p>
+        {runnable.some((item) => item.plan.kind === "register") && (
+          <DealField deal={deal} partnerId="" value={bulkDeal} onChange={setBulkDeal} />
+        )}
         {generalCount > 0 ? (
           <p className="mt-2 text-[13px] text-muted">
             うち {generalCount} 件は一般的な摘要からの候補です

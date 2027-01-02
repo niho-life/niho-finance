@@ -164,6 +164,7 @@ function fareText(transport: ExpenseTransport): string {
 }
 
 export function ReportEditor({
+  deals,
   today,
   types,
   report,
@@ -187,6 +188,7 @@ export function ReportEditor({
   savedNames = {},
 }: {
   today: string;
+  deals?: { id: string; title: string; customer: string }[] | null;
   cardAvailable?: boolean;
   cardOnly?: boolean;
   autoRead?: boolean;
@@ -249,6 +251,7 @@ export function ReportEditor({
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmLineClose, setConfirmLineClose] = useState(false);
   const [lineChanged, setLineChanged] = useState(false);
+  const [dealErrors, setDealErrors] = useState<Record<number, string>>({});
   const readingId =
     line?.uploaded?.ok && line.uploaded.data.reading
       ? line.uploaded.data.id
@@ -631,6 +634,7 @@ export function ReportEditor({
     }
     if (source && !report && !savedId) form.set("preapprovalId", source.id);
     setError(null);
+    setDealErrors({});
     startTransition(async () => {
       const payload: ExpenseReportLine[] = [];
       for (const { receipt, upload, uploaded, touched, applied, key: _key, ...item } of nextLines) {
@@ -668,6 +672,12 @@ export function ReportEditor({
       if (submitting) {
         const approval = await expenseReportAction(id, "submit", "");
         if (!approval.ok) {
+          const errors: Record<number, string> = {};
+          nextLines.forEach((row, index) => {
+            const problem = approval.fieldErrors["lines." + index + ".dealId"];
+            if (problem) errors[row.key] = problem;
+          });
+          setDealErrors(errors);
           setError(`${approval.error}。下書きに保存しました。`);
           return;
         }
@@ -845,6 +855,9 @@ export function ReportEditor({
                         : item.description}
                     </p>
                     <p className="break-words text-xs text-muted">{expenseLineDetails(item)}</p>
+                    {dealErrors[item.key] && (
+                      <p className="text-sm text-danger">{dealErrors[item.key]}</p>
+                    )}
                     {item.receipt || item.documentId ? (
                       <p className="text-xs text-muted">証憑あり</p>
                     ) : null}
@@ -1020,6 +1033,28 @@ export function ReportEditor({
                     required
                   />
                   {suggestion("description")}
+                </FormField>
+              ) : null}
+              {!card && deals && (deals.length > 0 || line.dealId) ? (
+                <FormField label="案件" htmlFor={prefix + "-deal"} error={dealErrors[line.key]}>
+                  <Select
+                    id={prefix + "-deal"}
+                    value={line.dealId ?? ""}
+                    onChange={(e) => {
+                      setDealErrors({ ...dealErrors, [line.key]: "" });
+                      update({ dealId: e.currentTarget.value || undefined });
+                    }}
+                  >
+                    <option value="">なし</option>
+                    {line.dealId && !deals.some((d) => d.id === line.dealId) && (
+                      <option value={line.dealId}>案件を選び直してください</option>
+                    )}
+                    {deals.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.customer} {d.title}
+                      </option>
+                    ))}
+                  </Select>
                 </FormField>
               ) : null}
             </div>

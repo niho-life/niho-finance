@@ -109,6 +109,18 @@ function optionsFor(data: Sources, keep: Set<string>) {
     );
 }
 
+function availableOrders(data: Sources) {
+  return [...data.targets.values()]
+    .filter((t) => t.kind === "invoice" && t.purchase && t.listed && t.remaining > 0n)
+    .map((t) => ({
+      id: t.id,
+      title: t.title,
+      remaining: t.remaining,
+      partnerId: t.party?.id ?? null,
+      dealIds: t.split.shares.map((s) => s.dealId),
+    }));
+}
+
 export function loadDocumentDeal(db: Db, input: DocumentDealInput): Promise<DocumentDeal> {
   return snapshot(
     db,
@@ -143,6 +155,7 @@ export function loadDocumentDeal(db: Db, input: DocumentDealInput): Promise<Docu
           : null;
       return {
         options,
+        ...("orders" in input && input.orders && { orders: availableOrders(data) }),
         value,
         inherited,
         split,
@@ -150,7 +163,7 @@ export function loadDocumentDeal(db: Db, input: DocumentDealInput): Promise<Docu
       };
     },
     [],
-    true,
+    !("orders" in input && input.orders),
   );
 }
 
@@ -163,13 +176,32 @@ export function saveWithDeal<T extends { id: string }>(
   const { kind, dealId, copiedFrom } = input;
   return runInTransaction(db, async (tx) => {
     const copy = dealId === undefined;
+    if (kind === "journal" && !dealId) return run(tx);
     if (copy && !copiedFrom) return run(tx);
-    const userId = await lockProfitWrite(tx, dealId ?? "", options, copy);
+    const userId = await lockProfitWrite(tx, dealId ?? "", options, copy ? "copy" : undefined);
     const result = await run(tx);
     if (!userId) return result;
-    const ref = { kind, id: result.id, amount: null, purchaseOrderId: null };
+    const ref = {
+      kind,
+      id: result.id,
+      amount: null,
+      purchaseOrderId: input.purchaseOrderId ?? null,
+    };
     await lockTargets(tx, [ref]);
-    const data = await readProfitSources(tx, undefined, [], true);
+    const data = await readProfitSources(
+      tx,
+      undefined,
+      kind === "journal" ? [result.id] : [],
+      kind !== "journal",
+    );
+    if (kind === "journal") {
+      const entry = data.entries.find((e) => e.id === result.id);
+      const amounts = entry && entryAmounts(entry.fiscalYear, entry.lines);
+      if (!amounts?.hasSales && !amounts?.hasCost)
+        throw new SettingsError("売上か費用の取引にだけ案件を付けられます");
+      await addDealLink(tx, data, targetOf(data, ref), dealId!, ref, options.actor, userId);
+      return result;
+    }
     const target = data.targets.get(result.id);
     const source = copy && copiedFrom ? data.targets.get(copiedFrom) : undefined;
     if (copy && (!source || !source.split.shares.some((s) => s.dealId) || !target?.candidate))
@@ -241,20 +273,7 @@ export function getTargetDeals(db: Db, ref: DealTarget) {
       });
       const orders =
         ref.kind === "journal" && data.receivedBills.has(id) && target.purchase
-          ? [...data.targets.values()]
-              .filter(
-                (t) =>
-                  t.kind === "invoice" &&
-                  t.purchase &&
-                  t.remaining > 0n &&
-                  t.party?.id === target.party?.id,
-              )
-              .map((t) => ({
-                id: t.id,
-                title: t.title,
-                remaining: t.remaining,
-                dealIds: t.split.shares.map((s) => s.dealId),
-              }))
+          ? availableOrders(data).filter((o) => o.partnerId === (target.party?.id ?? null))
           : [];
       const quoteDealId =
         target.quote && !data.deals.some((d) => d.dealOrders.some((o) => o.quoteId === target.id))

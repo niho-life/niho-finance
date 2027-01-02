@@ -1,5 +1,7 @@
 "use client";
 
+import { DealField } from "@/components/entry-deal";
+import type { DocumentDeal } from "@niho-finance/db";
 import { ACCOUNT_KIND_LABELS } from "@niho-finance/ledger";
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -31,16 +33,19 @@ export interface BulkRegistration {
 }
 
 export function BulkRegisterSheet({
+  deal,
   rows,
   options,
   onClose,
   onSubmit,
 }: {
+  deal?: DocumentDeal | null;
   rows: ClientStatementRow[];
   options: StatementOptions;
   onClose: () => void;
-  onSubmit: (input: BulkRegistration) => void;
+  onSubmit: (input: BulkRegistration, dealId?: string) => void;
 }) {
+  const [dealId, setDealId] = useState("");
   const id = useId();
   const [sign, setSign] = useState<BulkDirection | "">("");
   const [accountId, setAccountId] = useState("");
@@ -115,8 +120,8 @@ export function BulkRegisterSheet({
         className="grid gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (count && accountId && taxCategoryCode)
-            onSubmit({
+          if (count && accountId && taxCategoryCode) {
+            const input = {
               rows: targets,
               direction,
               accountId,
@@ -124,7 +129,10 @@ export function BulkRegisterSheet({
               taxCategoryCode,
               partnerId,
               segmentId,
-            });
+            };
+            if (dealId) onSubmit(input, dealId);
+            else onSubmit(input);
+          }
         }}
       >
         {counts.in && counts.out ? (
@@ -226,6 +234,7 @@ export function BulkRegisterSheet({
             {active(options.partners)}
           </Select>
         </FormField>
+        <DealField deal={deal} partnerId={partnerId} value={dealId} onChange={setDealId} />
         {options.showSegments ? (
           <FormField label="セグメント" htmlFor={`${id}-segment`} required={segmentRequired}>
             <Select
