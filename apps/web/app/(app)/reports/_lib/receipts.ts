@@ -91,13 +91,17 @@ export async function loadReceipts(
                 : "";
             return { label, value: cells[index]!, priorValue, note };
           });
-          const href = r.accountId
-            ? reportHref(
-                "ledger",
-                { ...current, preset: "custom" },
-                { account: r.accountId, sub: r.wallet?.subAccountId },
-              )
-            : undefined;
+          // The ledger of 売掛金 has no page without the wallets that share the account.
+          const shared =
+            !r.wallet && report.rows.some((o) => o.wallet && o.accountId === r.accountId);
+          const href =
+            r.accountId && !shared
+              ? reportHref(
+                  "ledger",
+                  { ...current, preset: "custom" },
+                  { account: r.accountId, sub: r.wallet?.subAccountId },
+                )
+              : undefined;
           const pendingHref =
             r.pendingCount && r.wallet
               ? "/actions/statements?" +

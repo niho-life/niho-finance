@@ -94,6 +94,34 @@ it("matches an other wallet on a liability account and keeps tax-only entries ou
   expect(report.salesTax).toBe(0n);
 });
 
+it("splits the receivable account between invoices and a payment wallet on its sub-account", () => {
+  const source = {
+    ...BOOK,
+    wallets: BOOK.wallets.map((w) =>
+      w.id === "w:stripe"
+        ? { ...w, kind: "other" as const, accountId: "acc:1200", subAccountId: "sub:terminal" }
+        : w,
+    ),
+    entries: [
+      entry(1, [
+        ["1200", 100n],
+        ["4010", -100n],
+      ]),
+      entry(2, [
+        ["1200/terminal", 200n],
+        ["4010", -200n],
+      ]),
+    ],
+  };
+  const report = buildReceiptsReport(source, FY1_YEAR);
+  const closing = (accountId: string, subAccountId?: string) =>
+    buildGeneralLedger(source, FY1_YEAR, { accountId, subAccountId }).closing;
+  const [invoice, terminal] = report.rows;
+  expect(invoice).toMatchObject({ label: "請求書", sales: 100n, closing: 100n });
+  expect(terminal).toMatchObject({ sales: 200n, closing: closing("acc:1200", "sub:terminal") });
+  expect(invoice!.closing + terminal!.closing).toBe(closing("acc:1200"));
+});
+
 it.each(["exclusive", "inclusive", "exempt"])(
   "reconciles %s sales, tax, fees and refunds",
   (method) => {

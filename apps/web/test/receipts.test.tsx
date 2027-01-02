@@ -93,3 +93,30 @@ it("uses the same amounts, prior values and pending labels in the table and CSV"
     ).rows,
   ).toEqual([]);
 });
+
+it("links the invoice row to the ledger only when no payment wallet shares the account", async () => {
+  const receivable = BOOK.accounts.find((a) => a.code === "1200")!.id;
+  const load = (wallets: typeof BOOK.wallets, entries = BOOK.entries) =>
+    loadReceipts(
+      {} as Parameters<typeof loadReceipts>[0],
+      { ...BOOK, wallets, entries },
+      FY1_YEAR,
+      FY1_YEAR.to,
+      false,
+    );
+  const href = async (view: ReturnType<typeof load>) =>
+    (await view).rows.find((row) => row.key === "請求書")!.href;
+  expect(await href(load(BOOK.wallets))).toContain("account=");
+  const sub = "sub:terminal";
+  const sale = BOOK.entries.find((e) => e.lines.some((l) => l.accountId === receivable))!;
+  const shared = BOOK.wallets.map((w) =>
+    w.id === "w:stripe" ? { ...w, accountId: receivable, subAccountId: sub } : w,
+  );
+  const terminal = {
+    ...sale,
+    id: "terminal",
+    no: 9999,
+    lines: sale.lines.map((l) => (l.accountId === receivable ? { ...l, subAccountId: sub } : l)),
+  };
+  expect(await href(load(shared, [...BOOK.entries, terminal]))).toBeUndefined();
+});
