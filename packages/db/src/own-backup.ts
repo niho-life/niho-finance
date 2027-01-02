@@ -34,4 +34,6 @@ export async function restoreOwnSnapshot(tx: Tx, snapshot: OwnSnapshot) {
     );
   }
   await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+  // The rest of the snapshot restores journal entries and their lines together.
+  await tx.$executeRaw`SET CONSTRAINTS ALL DEFERRED`;
 }
