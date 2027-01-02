@@ -6,6 +6,8 @@ import { validateManifest } from "./contract";
 const base = {
   contract: 2,
   serverSha256: "0".repeat(64),
+  viewSha256: "0".repeat(64),
+  sourceSha256: "0".repeat(64),
   version: "1",
   api: [],
   items: {},
@@ -23,6 +25,9 @@ it("厳密な宣言と版の操作を検査する", () => {
     { contract: 1 },
     { unknown: true },
     { serverSha256: "bad" },
+    { viewSha256: "bad" },
+    { sourceSha256: "bad" },
+    { boxSha256: base.serverSha256 },
     { version: "" },
     { api: [{ ...read, extra: 1 }] },
     { api: [read, read] },

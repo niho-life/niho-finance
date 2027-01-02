@@ -84,10 +84,14 @@ try {
   if (docker) {
     const project = join(dir, "compose");
     cpSync(join(dist, name), project, { recursive: true });
-    execFileSync(process.execPath, [join(import.meta.dirname, "docker.mjs"), name], {
-      cwd: project,
-      stdio: "inherit",
-    });
+    execFileSync(
+      process.execPath,
+      ["--import", import.meta.resolve("tsx"), join(import.meta.dirname, "docker.mjs"), name],
+      {
+        cwd: project,
+        stdio: "inherit",
+      },
+    );
   }
 } finally {
   rmSync(dir, { force: true, recursive: true });

@@ -293,7 +293,7 @@ export async function setup(args, input = process.stdin, output = process.stdout
       env.NIHO_FINANCE_IAP_AUDIENCE = "";
       env.NIHO_FINANCE_EMBED_ORIGINS = "";
     }
-    for (const folder of ["backups", "certs", ".caddy"])
+    for (const folder of ["backups", "certs", ".caddy", "own-dist", "apps/web/own"])
       mkdirSync(folder, { recursive: true, mode: 0o700 });
     const file = ".env." + process.pid;
     const content = Object.entries(env)

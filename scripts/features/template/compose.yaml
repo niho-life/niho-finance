@@ -119,6 +119,22 @@ services:
       timeout: 3s
       retries: 30
 
+  own-build:
+    <<: *service
+    profiles: [tools]
+    restart: "no"
+    network_mode: none
+    image: "@IMAGE@"
+    mem_limit: 1024m
+    entrypoint: ["node", "--import", "tsx", "apps/web/scripts/own/link.mjs", "--dist"]
+    volumes:
+      - ./apps/web/own:/source/own:ro
+      - ./own-dist:/own-dist
+    tmpfs:
+      - /var/lib/postgresql/data:ro,size=1m
+    healthcheck:
+      test: ["CMD", "node", "--check", "apps/web/scripts/own/link.mjs"]
+
   migrate:
     <<: *service
     networks: [db]
@@ -139,7 +155,8 @@ services:
       OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
     volumes:
       - ./backups:/backups
-      - ./apps/web:/source:ro
+      - ./apps/web/own:/source/own:ro
+      - ./own-dist:/own-dist:ro
       - own:/own
       - releases:/releases
       - documents:/storage

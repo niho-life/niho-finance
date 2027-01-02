@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { Client } from "pg";
-import { finance, validateManifest } from "../../../apps/web/lib/own/contract.ts";
+import { finance, validateManifest, recordedTables } from "../../../apps/web/lib/own/contract.ts";
 import { requireDatabaseUrl, describeDatabaseUrl, assertNihoFinanceDatabase } from "../src/env.ts";
 import { applyTables } from "./own-tables.mjs";
 
@@ -115,7 +115,7 @@ export async function migrate(dir) {
     await setup(client, password);
     await applyTables(
       client,
-      rows.map((row) => validateManifest(row.manifest).manifest.tables),
+      rows.map((row) => recordedTables(row.manifest)),
       manifest.tables,
     );
     if (!rows.some((row) => row.active && row.hash === hash)) {
@@ -161,7 +161,7 @@ if (process.argv[1] === import.meta.filename) {
   try {
     const source = resolve(root, process.env.OWN_DIR || "apps/web/own");
     const dir = resolve(process.env.NIHO_FINANCE_OWN_DIR || join(root, "apps/web/.own/dist"));
-    if (existsSync(source) || process.env.OWN_DIR) {
+    if (existsSync(join(source, "finance.json")) || process.env.OWN_DIR) {
       const info = finance.safeParse(
         JSON.parse(readFileSync(join(source, "finance.json"), "utf8")),
       );

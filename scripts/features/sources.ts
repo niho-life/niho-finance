@@ -76,6 +76,7 @@ export function sources(features: readonly string[]) {
       ? []
       : ["apps/web/app/(app)/settings/partners/zengin-code.d.ts"]),
     "apps/web/next.config.ts",
+    "apps/web/tsconfig.own.json",
     "apps/web/postcss.config.mjs",
     "apps/web/scripts/static-errors.mjs",
     "apps/api/src/main.ts",
@@ -90,6 +91,7 @@ export function sources(features: readonly string[]) {
     "packages/db/test/support/global-setup.ts",
     "apps/web/scripts/own/link.mjs",
     "apps/web/scripts/own/dev.mjs",
+    "apps/web/scripts/own/frame.tsx",
     "apps/web/scripts/own/link.test.mjs",
     "apps/web/scripts/own/box.test.mjs",
 

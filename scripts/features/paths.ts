@@ -148,6 +148,7 @@ const optional = [
     "配布ファイルの追跡設定",
   ],
   ["proxy.ts", "/api/own/", "会社専用 API の拒否判定"],
+  ["lib/own/frame.ts", "/api/own[id]", "専用の枠の API"],
   ["lib/authz.ts", "/api/ /api/own/", "権限判定の接頭辞"],
   [
     "lib/books-paths.ts",

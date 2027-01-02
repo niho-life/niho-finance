@@ -33,6 +33,7 @@ const dirs = [
   "(app)/settings/integrations",
   "(app)/settings/own",
   "own",
+  "own-view",
   "(app)/settings/export/download",
   "me/profile",
   "(app)/search",

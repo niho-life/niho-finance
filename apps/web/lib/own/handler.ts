@@ -56,7 +56,14 @@ async function prepare(request: Request, api: Route, deadline: number) {
 }
 export async function handleOwn(request: Request) {
   const deadline = Date.now() + 15000;
-  const apis = release()?.manifest.api ?? [];
+  const current = release();
+  const expected = request.headers.get("X-Own-Release");
+  if (expected && current?.hash !== expected)
+    return new Response(null, {
+      status: 409,
+      headers: { "X-Own-Release": "changed", "Cache-Control": "no-store" },
+    });
+  const apis = current?.manifest.api ?? [];
   const path = new URL(request.url).pathname.slice("/api/own".length);
   const routes = apis.filter((api) => api.path === path);
   if (!routes.length) return problem(new ApiError("not_found", "この API はありません"));

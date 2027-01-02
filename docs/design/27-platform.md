@@ -64,7 +64,7 @@ apps/web/own/
 
 - 必ず要るのは `finance.json` と `server.ts` だけ。
 - `package.json` と `node_modules` は置かない。部品は本体の物を使う。
-- 根からの相対パスか絶対パスで `OWN_DIR` を指定できる。`npm run own:link` は検査し、`apps/web/.own/dist/` に `manifest.json`・`server.mjs`・`box.mjs` を作る。画面の入口は `.own/web.tsx`。開発では `npm run dev` が箱も起動し、変更を反映する。
+- 開発では根からの相対パスか絶対パスで `OWN_DIR` を指定できる。`npm run own:link` は検査し、`apps/web/.own/dist/` に `manifest.json`・`server.mjs`・`view.html` と本体の `box.mjs` を作る。`npm run dev` は箱を起動し、保存した画面を枠で描き直す。
 - 宣言には番号・版・サーバーの SHA-256 を含め、宣言のファイルの SHA-256 を版の識別に使う。本体は `NIHO_FINANCE_OWN_DIR` の宣言を起動時に検査し、箱とは `NIHO_FINANCE_OWN_SOCKET` でつなぐ。番号 1 は受け付けない。
 - 架空の見本を `apps/web/samples/` に置く。CI は本体だけと各見本で型・宣言・箱の動作を確かめる。
 
@@ -121,6 +121,7 @@ type Finance = {
 `server.ts` の `defineOwn` に `tables`・`api`・`items`・`pages`・`cards`・`changes` を書く。題名、権限、ナビ、対象はここで決める。画面かカードがあれば `web.tsx` の `defineOwnWeb` に道と対象をキーにした部品をそろえる。型と `own:check` で過不足を断る。画面からの読み込みは間接のものも含めてサーバー用の入口・DB・秘密を除き、ビルド結果も調べる。
 
 - `/own/<path>` は一つの経路で利用者、宣言、権限を確認する。未知の道は 404。画面には残りの道、検索値、利用者（ID・名前・役割・本人の従業員 ID）を、詳細の最後のカードには対象 ID と利用者だけを渡す。データは専用 API から読む。権限は API と同じ。給与で伏せる対象にはカードを出さない。道が重なるときは最も長く一致する宣言を使う。
+- 画面・カードは [38 §3.5](38-security.md#35-画面の側) の枠で描く。親は宣言した API・`openPage` の行き先・高さを確認する。`openPage` は人の操作の直後だけ開く。ログイン切れと版の入れ替わりは枠の上で案内し、枠と入力を残す。
 - `nav: true` は宣言順に設定の前、スマホでは「その他」の末尾に出す。画面とカードは個別に失敗を受け止め、例外文を出さず「表示できませんでした」と再読み込みを出す。
 - `#finance/web` は `defineOwnWeb`、`ownApi.get`・`post`（書き込みのキーは任意。指定したキーは API の第三引数に渡す）、利用者向けの文を持つ一種類の失敗、見本で使う見出し・表・入力欄・ボタン・空の表示・お知らせ・金額と日付の表示を出す。
 
@@ -470,11 +471,13 @@ defineOperation({
 
 #### 会社での導入と更新（#569）
 
-- `scripts/features/template/` から Compose・Dockerfile・Caddyfile・設定・定期実行・控え・除外設定・README を写し、選んだ機能の `start/<機能>.md` を README に挿す。Windows・Mac・Linux とも初回は `docker compose run --rm setup`、配布イメージを `docker load` で読み込んだ後の起動と更新は `docker compose up -d`、現地での再構築は `docker compose up -d --build`、復元は `docker compose run --rm restore <控えの名前>`。ホストでシェルを使わない。
+- `scripts/features/template/` から Compose・Dockerfile・Caddyfile・設定・定期実行・控え・除外設定・README を写し、選んだ機能の `start/<機能>.md` を README に挿す。Windows・Mac・Linux とも初回は `docker compose run --rm setup`、配布イメージを `docker load` で読み込んだ後の起動と更新は `docker compose up -d`、本体を変えた場合の再構築は `docker compose up -d --build`、復元は `docker compose run --rm restore <控えの名前>`。ホストでシェルを使わない。
 - setup と restore は profiles で明示したときだけ実行する。setup は試用（ログインなし、http://localhost、127.0.0.1 限定）と会社利用（ドメイン・初代管理者・Cloudflare Access、Google、Microsoft、他の OpenID Connect、引き継ぎ、または両方）を選ぶ。戻り先を表示し、入力時に検査する。引数と `--yes` も使える。DB の三つのパスワード・定期処理の合言葉・個人情報の鍵・引き継ぎの秘密は英数字の乱数。再設定時は既存値を既定にし、秘密を維持する。持ち主専用の `.env` を Git と build から除く。起動時に prepare が設定と秘密の有無を確認し、欠けたら setup を案内して止める。共有の保存場所の所有者を実行時の UID・GID に合わせる。
 - PostgreSQL 16 は名前付きの保存場所を使う。Access では cloudflared が外向きに接続し、Caddy 2 は localhost の HTTP だけを使う。ほかの会社利用では Caddy が自動で HTTPS にする。`/api/v1` は api プロファイルを使うときだけ API に送り、無効なら 404、`/api/jobs` は 404、ほかは画面。Node 22 の同じ実行環境で画面と API を動かす。常駐サービスは一般利用者、再起動・健全性・メモリ上限を設定する。自社運用の画面は内部で 5 分ごとに自分の tick を呼ぶ。画面での許可は自社運用の明示設定と Google の定期実行設定が無い場合に限り、Cloud Run では jobs 専用とする。Google の定期実行の設定が両方とも無い本番では 32 文字以上の合言葉を定数時間で照合する。証憑は明示したときだけ本番でも local を使える。勤怠だけなら設定不要。
 - 入れ物の権限・書き込み先・通信は [38 §3.1](38-security.md) に従う。画面と API のプロセス数の上限はそれぞれ 256・128。画面の一時ファイルは上限付きの `tmpfs` に置く。
-- migrate は、未適用の本体・専用の移行があれば先に `./backups` に控えを取り、`scripts/db/migrate.sh` で本体の移行と権限を適用する。次に会社専用の部分を、手元の `apps/web/own/` とイメージ内の内容の照合（`.dockerignore` で除くファイルは比べない）、宣言とハッシュの検査、専用の表、版ごとの場所への写しの順に進めて切り替える。専用の部分だけが失敗したら、そこだけを止めて理由を migrate の出力と「会社専用の部分」に出し、本体は新しい版で動かす。最後に本体の実行ファイルを切り替える。本体の移行に失敗したときは旧版を動かしたまま控えの名前と理由を一行で記録する。画面・API・定期実行・控えの処理は版ごとの場所から動き、版が変わると自分で再起動する。その間の要求は Caddy が最大 30 秒待たせる。backup は起動日に控えが無ければすぐ、以後は日本時間の 3 時台に pg_dump を取り、14 日分を残す。
+- migrate は、未適用の本体・専用の移行があれば先に `./backups` に控えを取り、`scripts/db/migrate.sh` で本体の移行と権限を適用する。次に `own-dist/current` の宣言・番号・大きさ・ハッシュを確認し、版ごとの場所に本体の箱と一緒に写す。写しを再検査してから専用の表を移行し、切り替える。検査か移行に失敗したとき、作った後に `apps/web/own/` を変えたときは、使っている版を新しい本体の箱で動かし続け、使っている版が無ければ専用の部分だけを止める。どちらも理由を migrate の出力と「会社専用の部分」に出し、本体は新しい版で動かす。
+- 会社専用の部分は Windows・Mac・Linux 共通で、① `docker compose run --rm own-build`、② `docker compose up -d`、③ 設定で承認の順に更新する。`own-dist/current` を消して起動すると、専用の表を残して利用を止める。
+- 最後に本体の実行ファイルを切り替える。本体の移行に失敗したときは旧版を動かしたまま控えの名前と理由を一行で記録する。画面・API・定期実行・控えの処理は版ごとの場所から動き、版が変わると自分で再起動する。その間の要求は Caddy が最大 30 秒待たせる。backup は起動日に控えが無ければすぐ、以後は日本時間の 3 時台に pg_dump を取り、14 日分を残す。
 - サーバーの外の控え（#599）は既定で切。有効にした会社だけ、常駐の `offsite` を `COMPOSE_PROFILES` で足す。
   - `docker compose run --rm offsite-setup` が置き場（S3 互換。エンドポイント・リージョン・バケット・書き込み用のアクセスキー）を尋ね、試しの 1 件を送って確かめてから `.env` に保存する。送り先は HTTPS だけ。オブジェクトの名前の頭に会社のドメインを付け、1 つのバケットを複数のアプリで使える。「使わない」を選ぶと設定と表示を消す。
   - **サーバーの鍵で、外の控えを消せないことを求める。** 鍵は書き込みだけにし、置き場の側で一定期間は消せない設定を使う。setup が試しの 1 件で、削除と上書きが断られるか（版のある置き場では、版を指定した削除と一覧が断られるか）を試し、通ったら警告して画面にも残す。版のある置き場では、名前が分かると新しい版で前の版を隠せるので、名前を推測できない乱数にし、一覧もできない鍵を求める。サーバーからは控えを消さず、古い控えは置き場の期限に任せる。本文のある要求に `Content-MD5` を付ける（保持の設定がある置き場が求める）。

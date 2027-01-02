@@ -1,12 +1,12 @@
 import { getPrismaClient, ownTarget, canHandlePayroll } from "@niho-finance/db";
 import { currentUser } from "../authz";
 import { declaration } from "./declaration";
-import { allowed, publicUser } from "./access";
+import { allowed, publicUser, frameConfig } from "./access";
 import { ownValues } from "./values";
 import type { Card } from "./server";
 import type { Target, Stored, Item } from "./items";
 import { Fields } from "./fields";
-import { OwnCard } from "./boundary";
+import { OwnFrame } from "./boundary";
 export function OwnDetail({ on, id }: { on: Target; id: string }) {
   const fields = declaration.items[on];
   const card = declaration.cards.find((c) => c.on === on);
@@ -27,6 +27,7 @@ async function Detail({
   const user = await currentUser();
   if (user.state !== "registered" || !allowed(user, "viewer")) return null;
   const identity = publicUser(user);
+  const config = frameConfig(user);
   if (!identity) return null;
   if (!fields?.length && !allowed(user, card?.access)) return null;
   const db = getPrismaClient();
@@ -56,7 +57,15 @@ async function Detail({
       {card && allowed(user, card.access) && (
         <section className="mt-6 space-y-3">
           <h2 className="text-[15px] font-bold">{card.title}</h2>
-          <OwnCard on={on} props={{ id, user: identity }} />
+          {config && (
+            <OwnFrame
+              kind="card"
+              name={on}
+              title={card.title}
+              config={config}
+              props={{ id, user: identity }}
+            />
+          )}
         </section>
       )}
     </>

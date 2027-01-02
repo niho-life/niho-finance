@@ -29,8 +29,14 @@ const list = defineOwnApi({
   access: "accountant",
   input: z.strictObject({ partnerId: partnerId.optional() }),
   run: async ({ sql }, input) => ({
-    items: await sql<{ id: string; on: string; memo: string; amount: string | null }>`
-      SELECT id, visited_on::text AS "on", memo, amount::text FROM visits
+    items: await sql<{
+      id: string;
+      partnerId: string;
+      on: string;
+      memo: string;
+      amount: string | null;
+    }>`
+      SELECT id, partner_id AS "partnerId", visited_on::text AS "on", memo, amount::text FROM visits
       WHERE partner_id = coalesce(${input.partnerId ?? null},partner_id)
       ORDER BY visited_on DESC, id LIMIT 100
     `,

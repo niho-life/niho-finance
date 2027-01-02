@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@source not "../own";
+@source not "../.own";
+@source not "../samples";
 
 /*
  * Tokens (05-ui-ux §3, D14): white base, as simple as possible, Notion / STUDIO as the reference.

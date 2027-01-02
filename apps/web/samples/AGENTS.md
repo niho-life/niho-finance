@@ -64,6 +64,12 @@ await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, change_id)
  ON CONFLICT (change_id) DO NOTHING`;
 ```
 
+## 配布
+
+Windows・Mac・Linux 共通で、① `docker compose run --rm own-build`、② `docker compose up -d`、③ 設定 › 会社専用の部分で承認の順に進める。開発では `npm run dev` が保存のたびに作り直す。
+
+画面は枠で描く。移動は `openPage({to:"partner",id})` を使う。`to` は `partner`・`invoice`・`payable`・`entry`・`own`（`id` は専用の画面の道）で、ボタンを押した処理の中で呼ぶ。枠では location の移動・localStorage・alert・ファイルの保存は使えない。
+
 ## 確かめ方
 
 勤怠だけなら下の手順で `OWN_DIR=apps/web/samples/own-employees` を使う。勤怠の読み取りは `attendance.employees`・`attendance.monthly`、打刻の登録は `attendance.punch` にキーを付けて呼ぶ。勤怠を締めて送信の定期処理を動かすと、`attendance.closed` が変化 ID ごとに締め月を 1 行記録する。ナビの「勤怠の締め履歴」から `/own/closings` を開き、設定の「会社専用の部分」で処理結果を確かめる。

@@ -1,7 +1,16 @@
 // Requires features: books
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Client } from "pg";
@@ -35,6 +44,8 @@ import {
 } from "../src/index.ts";
 import { runUserOperation } from "../../api/src/run.ts";
 import { migrate } from "./own-migrate.mjs";
+import { install } from "./own-publish.mjs";
+import { link } from "../../../apps/web/scripts/own/link.mjs";
 import { ownSql } from "../src/own.ts";
 
 test("own: migrations, privileges and user operations", async (t) => {
@@ -393,4 +404,74 @@ test("own: migrations, privileges and user operations", async (t) => {
     (await db.webhookEndpoint.findUniqueOrThrow({ where: { integrationId: "own" } })).enabled,
     false,
   );
+});
+
+test("own: 配る版の入れ替えと、断ったときの前の版", async (t) => {
+  const db = createPrismaClient();
+  const dir = mkdtempSync(join(tmpdir(), "own-install-"));
+  t.after(async () => {
+    await db.$disconnect();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const path = (name) => join(dir, name);
+  const [root, dist, source, box] = ["root", "dist", "source", "box.mjs"].map(path);
+  mkdirSync(root);
+  writeFileSync(box, "box 1");
+  const run = async () => {
+    await install(root, dist, source, box);
+    const active = await db.ownRelease.findFirst({ where: { active: true } });
+    const problem = join(root, "problem");
+    return {
+      active: active?.hash,
+      current: existsSync(join(root, "current")) ? readlinkSync(join(root, "current")) : undefined,
+      problem: existsSync(problem) ? readFileSync(problem, "utf8") : undefined,
+    };
+  };
+  const write = (version) => {
+    writeFileSync(join(source, "finance.json"), JSON.stringify({ contract: 2, version }));
+    writeFileSync(
+      join(source, "server.ts"),
+      'import {defineOwn} from "#finance/server";export default defineOwn({})',
+    );
+  };
+  const none = { active: undefined, current: undefined, problem: undefined };
+  assert.deepEqual(await run(), none);
+  mkdirSync(source);
+  write("1");
+  assert.deepEqual(await run(), none);
+
+  await link(source, false, dist, true);
+  writeFileSync(join(dist, "current/.DS_Store"), "");
+  const first = await run();
+  assert.equal(first.current.split("-")[0], first.active);
+  assert.equal(first.problem, undefined);
+  assert.equal(readFileSync(join(root, "current/box.mjs"), "utf8"), "box 1");
+
+  write("2");
+  const waiting = await run();
+  assert.match(waiting.problem, /own-build/);
+  assert.deepEqual({ ...waiting, problem: undefined }, first);
+  // The next release brings its own box, and the version in use goes on with it.
+  writeFileSync(box, "box 2");
+  const next = await run();
+  assert.equal(next.active, first.active);
+  assert.match(next.problem, /own-build/);
+  assert.equal(readFileSync(join(root, "current/box.mjs"), "utf8"), "box 2");
+
+  await link(source, false, dist, true);
+  const second = await run();
+  assert.notEqual(second.active, first.active);
+  assert.equal(second.problem, undefined);
+  writeFileSync(join(dist, "current/server.mjs"), "changed");
+  const refused = await run();
+  assert.match(refused.problem, /ハッシュ/);
+  assert.deepEqual({ ...refused, problem: undefined }, second);
+
+  cpSync(dist, path("broken"), { recursive: true });
+  rmSync(dist, { recursive: true });
+  assert.deepEqual(await run(), none);
+  cpSync(path("broken"), dist, { recursive: true });
+  const failed = await run();
+  assert.equal(failed.active, undefined);
+  assert.match(readFileSync(join(root, "current/error"), "utf8"), /ハッシュ/);
 });

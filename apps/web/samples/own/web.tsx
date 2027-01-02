@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import {
   defineOwnWeb,
   ownApi,
+  openPage,
   OwnApiError,
   Button,
   Input,
@@ -19,8 +20,9 @@ import {
   formatYenDisplay,
   type CardProps,
 } from "#finance/web";
-const columns = { columns: "7rem 1fr 7rem", mobileColumns: "1fr 1fr" };
-type Visit = { id: string; on: string; memo: string; amount: string | null };
+const card = { columns: "7rem 1fr 7rem", mobileColumns: "1fr 1fr" };
+const page = { ...card, columns: "7rem 12rem 1fr 7rem" };
+type Visit = { id: string; partnerId: string; on: string; memo: string; amount: string | null };
 function Visits({ partnerId }: { partnerId?: string }) {
   const [items, setItems] = useState<Visit[]>();
   const [partners, setPartners] = useState<{ id: string; name: string }[]>([]);
@@ -52,6 +54,7 @@ function Visits({ partnerId }: { partnerId?: string }) {
       active = false;
     };
   }, [partnerId, revision]);
+  const columns = partnerId ? card : page;
   return (
     <div className="space-y-3">
       {!partnerId && (
@@ -103,12 +106,20 @@ function Visits({ partnerId }: { partnerId?: string }) {
         <Table label="訪問の記録">
           <TableHead {...columns}>
             <Th>訪問日</Th>
+            {!partnerId && <Th>取引先</Th>}
             <Th>記録</Th>
             <Th align="right">金額（円）</Th>
           </TableHead>
           {items.map((item) => (
             <TableRow key={item.id} {...columns}>
               <Td label="訪問日">{formatDate(item.on)}</Td>
+              {!partnerId && (
+                <Td>
+                  <Button onClick={() => openPage({ to: "partner", id: item.partnerId })}>
+                    {partners.find((p) => p.id === item.partnerId)?.name ?? "取引先を開く"}
+                  </Button>
+                </Td>
+              )}
               <Td sm="full" className="break-words">
                 {item.memo}
               </Td>

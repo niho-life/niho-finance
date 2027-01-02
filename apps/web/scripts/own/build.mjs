@@ -4,6 +4,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
+import { renderView } from "./view.mjs";
+import { sourceHash } from "./source.mjs";
 import { finance, validateManifest } from "../../lib/own/contract.ts";
 
 const web = resolve(import.meta.dirname, "../..");
@@ -22,7 +24,12 @@ const options = {
     js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
   },
 };
-export function build(dir, output) {
+export function buildBox(file) {
+  const box = buildSync({ ...options, entryPoints: [join(lib, "box.ts")] });
+  writeFileSync(file, box.outputFiles[0].contents);
+}
+export async function build(dir, output) {
+  const sourceSha256 = sourceHash(dir);
   const info = finance.safeParse(JSON.parse(readFileSync(join(dir, "finance.json"), "utf8")));
   if (!info.success) throw new Error("own: finance.json の番号は 2 が必要です");
   if (existsSync(join(dir, "migrations"))) throw new Error("own: use tables");
@@ -58,6 +65,7 @@ export function build(dir, output) {
   const child = spawnSync(
     process.execPath,
     [
+      ...(output.startsWith("/own-dist/") ? ["--permission", "--allow-fs-read=/own-dist"] : []),
       "--input-type=module",
       "-e",
       `
@@ -83,16 +91,18 @@ export function build(dir, output) {
     },
   );
   if (child.status !== 0) throw new Error("own: server.ts の宣言を確認してください");
-  const box = buildSync({ ...options, entryPoints: [join(lib, "box.ts")] });
+  const view = await renderView(web, dir);
+  if (sourceSha256 !== sourceHash(dir)) throw new Error("own: 作成中に変更されました");
   const { manifest } = validateManifest({
     ...JSON.parse(child.output[3]),
     ...info.data,
     serverSha256: createHash("sha256").update(bytes).digest("hex"),
-    boxSha256: createHash("sha256").update(box.outputFiles[0].contents).digest("hex"),
+    sourceSha256,
+    viewSha256: createHash("sha256").update(view).digest("hex"),
   });
   const json = JSON.stringify(manifest);
 
   writeFileSync(join(output, "manifest.json"), json);
-  writeFileSync(join(output, "box.mjs"), box.outputFiles[0].contents);
+  writeFileSync(join(output, "view.html"), view);
   return manifest;
 }

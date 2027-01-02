@@ -62,10 +62,8 @@ export type Column = z.infer<typeof column>;
 export const finance = z.strictObject({ contract: z.literal(2), version: label });
 const schema = finance.extend({
   serverSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  boxSha256: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+  viewSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  sourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
   api: z
     .array(
       z.strictObject({
@@ -89,6 +87,13 @@ const schema = finance.extend({
   tables,
 });
 export type Manifest = z.infer<typeof schema>;
+
+/** 記録した版の表だけを読む。宣言のほかの所は、本体の版で形が変わる。 */
+export function recordedTables(manifest: { tables?: unknown }) {
+  const recorded = tables.parse(manifest.tables);
+  validateTables(recorded);
+  return recorded;
+}
 export type Route = Manifest["api"][number];
 
 function check(ok: unknown, reason: string): asserts ok {

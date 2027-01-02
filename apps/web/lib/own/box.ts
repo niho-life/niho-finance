@@ -199,7 +199,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   }
   if (contained) {
     const link = "/own/current";
-    const version = current;
+    const version = dir.split("/").at(-1);
     setInterval(() => {
       try {
         if (readlinkSync(link) === version) return;

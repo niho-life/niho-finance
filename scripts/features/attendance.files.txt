@@ -137,6 +137,7 @@ apps/web/app/me/page.tsx
 apps/web/app/me/profile/page.tsx
 apps/web/app/me/shell.tsx
 apps/web/app/not-found.tsx
+apps/web/app/own-view/[hash]/route.ts
 apps/web/app/own/[...path]/page.tsx
 apps/web/app/setup/company-step.tsx
 apps/web/app/setup/layout.tsx
@@ -252,6 +253,7 @@ apps/web/lib/own/detail.tsx
 apps/web/lib/own/exchange.test.ts
 apps/web/lib/own/exchange.ts
 apps/web/lib/own/fields.tsx
+apps/web/lib/own/frame.ts
 apps/web/lib/own/handler.ts
 apps/web/lib/own/items.ts
 apps/web/lib/own/problem.ts
@@ -308,9 +310,12 @@ apps/web/scripts/own/box.test.mjs
 apps/web/scripts/own/build.mjs
 apps/web/scripts/own/bundle.mjs
 apps/web/scripts/own/dev.mjs
+apps/web/scripts/own/frame.tsx
 apps/web/scripts/own/link.mjs
 apps/web/scripts/own/link.test.mjs
+apps/web/scripts/own/source.mjs
 apps/web/scripts/own/test-box.mjs
+apps/web/scripts/own/view.mjs
 apps/web/scripts/static-errors.mjs
 apps/web/test/action-center-view.test.ts
 apps/web/test/actions-page-undo.test.tsx
@@ -332,6 +337,7 @@ apps/web/test/info-button.test.tsx
 apps/web/test/mail.test.ts
 apps/web/test/notification-links.test.ts
 apps/web/test/offline-page.test.ts
+apps/web/test/own-view.test.ts
 apps/web/test/paid-leave.test.tsx
 apps/web/test/proxy-matcher.test.ts
 apps/web/test/pwa-manifest.test.ts
@@ -346,6 +352,7 @@ apps/web/test/storage-config.test.ts
 apps/web/test/support/attendance-export-mocks.ts
 apps/web/test/webhooks-job.test.ts
 apps/web/tsconfig.json
+apps/web/tsconfig.own.json
 apps/web/vitest.config.mts
 backup.sh
 backups/.gitkeep
@@ -559,6 +566,7 @@ packages/db/prisma/seed.ts
 packages/db/scripts/own-migrate.mjs
 packages/db/scripts/own-publish.mjs
 packages/db/scripts/own-tables.mjs
+packages/db/scripts/own-version.mjs
 packages/db/scripts/restore-snapshot.ts
 packages/db/src/action-center.ts
 packages/db/src/actor-types.ts

@@ -102,6 +102,21 @@ export function frameHeaders(
   } catch {
     decoded = "/api";
   }
+  if (
+    !rewritten &&
+    decoded.startsWith("/own-view/") &&
+    typeof policy === "object" &&
+    "nonce" in policy
+  ) {
+    return {
+      "Content-Security-Policy": `sandbox allow-scripts allow-forms; default-src 'none'; script-src 'nonce-${policy.nonce}'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
+      "X-Frame-Options": "SAMEORIGIN",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    };
+  }
   const file = filePath.test(decoded);
   const parents = file ? [] : origins;
   const allowed = directives(

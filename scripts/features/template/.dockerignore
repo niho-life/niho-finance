@@ -21,3 +21,5 @@ packages/db/src/generated
 *.tar
 *.tar.*
 offsite-key.txt
+apps/web/own/
+own-dist/

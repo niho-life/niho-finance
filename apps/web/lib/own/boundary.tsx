@@ -1,82 +1,146 @@
 "use client";
-import { lazy, Suspense, Component, useRef, useEffect, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-
+import { callApi, destination, height, parseMessage } from "./frame";
+import type { frameConfig } from "./access";
 import type { PageProps, CardProps } from "./web";
-class Boundary extends Component<{ children: ReactNode }> {
-  override state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  override render() {
-    return this.state.failed ? (
-      <div role="alert">
-        <p>表示できませんでした</p>
-        <Button onClick={() => location.reload()}>再読み込みする</Button>
-      </div>
-    ) : (
-      this.props.children
-    );
-  }
-}
-// A separate root keeps React's caught errors out of the host's logger and skips server rendering.
-export function OwnView({ children }: { children: ReactNode }) {
-  const host = useRef<HTMLDivElement>(null);
-  const root = useRef<Root>(null);
-  useEffect(() => {
-    // A container takes one root, and effects can run again on the same host.
-    const container = document.createElement("div");
-    host.current!.append(container);
-    const mounted = createRoot(container, {
-      onCaughtError: () => {},
-      onUncaughtError: () => {},
-      onRecoverableError: () => {},
-    });
-    root.current = mounted;
-    return () => {
-      container.remove();
-      queueMicrotask(() => mounted.unmount());
-    };
-  }, []);
-  useEffect(() => {
-    root.current!.render(
-      <Boundary>
-        <Suspense fallback={null}>{children}</Suspense>
-      </Boundary>,
-    );
-  }, [children]);
-  return <div ref={host} />;
-}
-const Page = lazy(async () => {
-  const { default: web } = await import("@/.own/web");
-  return {
-    default: ({ name, props }: { name: string; props: PageProps }) => {
-      const View = web.pages[name as keyof typeof web.pages] as React.ComponentType<PageProps>;
-      return <View {...props} />;
-    },
-  };
-});
-const Card = lazy(async () => {
-  const { default: web } = await import("@/.own/web");
-  return {
-    default: ({ on, props }: { on: string; props: CardProps }) => {
-      const View = web.cards[on as keyof typeof web.cards] as React.ComponentType<CardProps>;
-      return <View {...props} />;
-    },
-  };
-});
-export function OwnPage({ name, props }: { name: string; props: PageProps }) {
-  return (
-    <OwnView key={name}>
-      <Page name={name} props={props} />
-    </OwnView>
+
+type View = { config: NonNullable<ReturnType<typeof frameConfig>>; name: string } & (
+  { kind: "page"; props: PageProps } | { kind: "card"; props: CardProps }
+);
+
+function theme() {
+  const style = getComputedStyle(document.documentElement);
+  return Object.fromEntries(
+    [
+      "--primary",
+      "--primary-ink",
+      "--primary-soft",
+      "--bg",
+      "--surface",
+      "--surface-2",
+      "--text",
+      "--muted",
+      "--border",
+      "--border-2",
+      "color-scheme",
+    ].map((key) => [key, style.getPropertyValue(key)]),
   );
 }
-export function OwnCard({ on, props }: { on: string; props: CardProps }) {
+
+export function OwnFrame({ title, ...view }: View & { title: string }) {
+  const initial = JSON.stringify(view);
+  return <Frame key={initial} initial={initial} title={title} />;
+}
+
+function Frame({ initial, title }: { initial: string; title: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [notice, setNotice] = useState<string>();
+  const [size, setSize] = useState(80);
+  useEffect(() => {
+    const { config, ...view } = JSON.parse(initial) as View;
+    const element = frame.current!;
+    const token = crypto.randomUUID();
+    const url = "/own-view/" + config.hash;
+    const development = process.env.NODE_ENV === "development";
+    const { port1: port, port2 } = new MessageChannel();
+    const controller = new AbortController();
+    let count = 0;
+    let pending = 0;
+    let number = 0;
+    const timeout = setTimeout(fail, 15_000);
+    const reset = setInterval(() => (count = 0), 10_000);
+    const watch = development ? setInterval(() => void reloadChanged(), 1000) : undefined;
+    function stop() {
+      controller.abort();
+      clearTimeout(timeout);
+      clearInterval(reset);
+      clearInterval(watch);
+      window.removeEventListener("message", accept);
+      port.close();
+    }
+    function fail() {
+      if (controller.signal.aborted) return;
+      stop();
+      setFailed(true);
+    }
+    // The port goes once, to the document that this load of the frame started.
+    function accept(event: MessageEvent<{ type?: string; token?: string } | null>) {
+      if (
+        event.source !== element.contentWindow ||
+        event.origin !== "null" ||
+        event.data?.type !== "own-ready" ||
+        event.data.token !== token
+      )
+        return;
+      window.removeEventListener("message", accept);
+      element.contentWindow!.postMessage({ ...view, token, theme: theme() }, "*", [port2]);
+    }
+    async function receive(data: unknown) {
+      if (++count > 1000) throw new Error();
+      const message = parseMessage(data);
+      if (message.type === "height") {
+        clearTimeout(timeout);
+        return setSize(height(message.height));
+      }
+      if (message.type === "open") {
+        const target = destination(message, config.pages);
+        // Only right after someone used the frame.
+        if (navigator.userActivation.isActive && document.activeElement === element)
+          location.assign(target);
+        return;
+      }
+      if (message.number <= number || ++pending > 8) throw new Error();
+      number = message.number;
+      const { reply, notice } = await callApi(
+        message,
+        config.routes,
+        config.hash,
+        controller.signal,
+      );
+      pending--;
+      if (controller.signal.aborted) return;
+      setNotice(notice);
+      port.postMessage(reply);
+    }
+    async function reloadChanged() {
+      const response = await fetch(url, { method: "HEAD", signal: controller.signal }).catch(
+        () => null,
+      );
+      if (response?.status === 404) location.reload();
+    }
+    port.onmessage = ({ data }) => void receive(data).catch(fail);
+    port.onmessageerror = fail;
+    window.addEventListener("message", accept);
+    element.src = url + "#" + token;
+    return stop;
+  }, [initial]);
+  const reload = <Button onClick={() => location.reload()}>再読み込みする</Button>;
+  if (failed)
+    return (
+      <div role="alert">
+        <p>表示できませんでした</p>
+        {reload}
+      </div>
+    );
   return (
-    <OwnView key={props.id}>
-      <Card on={on} props={props} />
-    </OwnView>
+    <>
+      {notice && (
+        <div role="alert" className="mb-3 flex flex-wrap items-center gap-3">
+          <p>{notice}</p>
+          {reload}
+        </div>
+      )}
+      <iframe
+        ref={frame}
+        title={title}
+        sandbox="allow-scripts allow-forms"
+        referrerPolicy="no-referrer"
+        allow=""
+        className="block w-full min-w-0 border-0"
+        style={{ height: size }}
+      />
+    </>
   );
 }

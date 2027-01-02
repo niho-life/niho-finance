@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import {
-  lstatSync,
   chmodSync,
+  existsSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -13,31 +13,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { Client } from "pg";
-import { validateManifest } from "../../../apps/web/lib/own/contract.ts";
 import { requireDatabaseUrl } from "../src/env.ts";
+import { sourceHash } from "../../../apps/web/scripts/own/source.mjs";
 import { migrate } from "./own-migrate.mjs";
+import { inspect, invalid, Refused, sha } from "./own-version.mjs";
 
-const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const limits = { "manifest.json": 1, "server.mjs": 16, "box.mjs": 4 };
-const invalid = "会社専用の部分のファイル・大きさ・宣言・番号・ハッシュを確認してください";
-export function inspect(dir) {
-  if (!lstatSync(dir).isDirectory() || readdirSync(dir).length !== Object.keys(limits).length)
-    throw new Error(invalid);
-  const files = {};
-  for (const [name, mb] of Object.entries(limits)) {
-    const path = join(dir, name);
-    const stat = lstatSync(path);
-    if (!stat.isFile() || !stat.size || stat.size > mb * 1024 * 1024) throw new Error(invalid);
-    files[name] = readFileSync(path);
-  }
-  const manifest = validateManifest(JSON.parse(files["manifest.json"])).manifest;
-  if (
-    sha(files["server.mjs"]) !== manifest.serverSha256 ||
-    sha(files["box.mjs"]) !== manifest.boxSha256
-  )
-    throw new Error("会社専用の処理のハッシュが一致しません");
-  return { files, hash: sha(files["manifest.json"]) };
-}
+const rebuild =
+  "会社専用の部分の変更はまだ使われていません。docker compose run --rm own-build と docker compose up -d を実行してください";
 
 async function deactivate() {
   const client = new Client({ connectionString: requireDatabaseUrl() });
@@ -52,11 +34,14 @@ async function deactivate() {
   }
 }
 
-function publish(root, hash, files) {
+async function publish(root, hash, files, manifestHash) {
   const temporary = mkdtempSync(join(root, "stage-"));
   try {
     for (const [name, bytes] of Object.entries(files))
       writeFileSync(join(temporary, name), bytes, { mode: 0o444 });
+    for (const [name, bytes] of Object.entries(files)) {
+      if (sha(readFileSync(join(temporary, name))) !== sha(bytes)) throw new Refused(invalid);
+    }
     const dest = join(root, hash);
     if (lstatSync(dest, { throwIfNoEntry: false })) {
       if (
@@ -67,12 +52,13 @@ function publish(root, hash, files) {
           return !stat.isFile() || stat.size !== bytes.length || !readFileSync(file).equals(bytes);
         })
       )
-        throw new Error("会社専用の部分の保存済みの版を確認してください");
+        throw new Refused("会社専用の部分の保存済みの版を確認してください");
     } else {
       // The box has a different UID and reads this directory through a read-only mount.
       chmodSync(temporary, 0o755);
       renameSync(temporary, dest);
     }
+    if (manifestHash) await migrate(dest);
     const current = join(root, "current");
     const previous = lstatSync(current, { throwIfNoEntry: false }) ? readlinkSync(current) : null;
     const next = join(root, "next");
@@ -87,40 +73,64 @@ function publish(root, hash, files) {
   }
 }
 
-export async function install(root, dir, source, mismatch = false) {
-  let reason = invalid;
-  try {
-    if (mismatch) {
-      reason =
-        "会社専用の部分がイメージと異なります。docker compose up -d --build で作り直してください";
-      throw new Error(reason);
-    }
-    if (!readdirSync(source).length && !lstatSync(dir, { throwIfNoEntry: false })) {
-      await deactivate();
-      rmSync(join(root, "current"), { force: true });
-      return;
-    }
-    const { files, hash } = inspect(dir);
-    reason = "会社専用の部分の表・給与の権限・接続設定を確認してください";
-    await migrate(dir);
-    reason = "会社専用の部分の保存先を確認してください";
-    publish(root, hash, files);
-  } catch (error) {
-    if (error.message === "会社専用の処理のハッシュが一致しません") reason = error.message;
-    if (error.message.startsWith("own: "))
-      reason =
-        "会社専用の部分の移行に失敗しました（" + error.message.slice(5).split("\n")[0] + "）";
-    console.error(reason);
-    await deactivate();
-    rmSync(join(root, "current"), { force: true });
-    publish(root, "error-" + sha(reason), { error: reason });
+/** The delivered version, or `null` when the company does not use its own part. */
+function delivered(dist, source) {
+  const exists = (path) => lstatSync(path, { throwIfNoEntry: false });
+  const dir = join(dist, "current");
+  if (!exists(dir)) {
+    // own-build stopped while it was switching the folders.
+    if (exists(join(dist, "previous"))) throw new Refused(rebuild);
+    if (exists(source)?.isDirectory() && readdirSync(source).length) console.error(rebuild);
+    return null;
   }
+  const version = inspect(dir);
+  if (!exists(source) || sourceHash(source) !== version.manifest.sourceSha256)
+    throw new Refused(rebuild);
+  return version;
+}
+
+function explain(error) {
+  if (error instanceof Refused) return error.message;
+  if (error.message.startsWith("own: "))
+    return `会社専用の部分の移行に失敗しました（${error.message.slice(5).split("\n")[0]}）`;
+  return "会社専用の部分の宣言・表・給与の権限・接続設定を確認してください";
+}
+
+export async function install(root, dist, source, boxFile) {
+  const current = join(root, "current");
+  const problem = join(root, "problem");
+  const box = readFileSync(boxFile);
+  // The box belongs to this release, so the folder of a version changes with either of them.
+  const use = ({ files, hash }) =>
+    publish(root, hash + "-" + sha(box), { ...files, "box.mjs": box }, hash);
+  let reason;
+  try {
+    const version = delivered(dist, source);
+    if (version) await use(version);
+    else {
+      await deactivate();
+      rmSync(current, { force: true });
+    }
+    rmSync(problem, { force: true });
+    return;
+  } catch (error) {
+    reason = explain(error);
+    console.error(reason);
+  }
+  if (existsSync(join(current, "manifest.json"))) {
+    try {
+      // The version in use goes on, with the box of this release.
+      await use(inspect(join(root, readlinkSync(current)), ["box.mjs"]));
+      writeFileSync(problem, reason);
+      return;
+    } catch (error) {
+      reason = explain(error);
+      console.error(reason);
+    }
+  }
+  await deactivate();
+  await publish(root, "error-" + sha(reason), { error: reason });
 }
 
 if (process.argv[1] === import.meta.filename)
-  await install(
-    "/own",
-    "/app/apps/web/.own/dist",
-    "/app/apps/web/own",
-    process.argv.includes("--mismatch"),
-  );
+  await install("/own", "/own-dist", "/source/own", "/app/box.mjs");

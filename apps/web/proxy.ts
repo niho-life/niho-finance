@@ -52,12 +52,18 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     );
   }
   const headers = new Headers(request.headers);
-  for (const key of ["content-security-policy", "content-security-policy-report-only", "x-nonce"])
+  for (const key of [
+    "content-security-policy",
+    "content-security-policy-report-only",
+    "x-nonce",
+    "x-own-nonce",
+  ])
     headers.delete(key);
   const screen = { nonce: randomBytes(16).toString("base64"), methods, env: process.env };
   let policy = frameHeaders(path, origins, screen);
   const response = await authenticate(request, methods, (rewrite = false) => {
     if (rewrite) policy = frameHeaders(path, origins, screen, true);
+    if (!rewrite && path.startsWith("/own-view/")) headers.set("x-own-nonce", screen.nonce);
     headers.set("Content-Security-Policy", policy["Content-Security-Policy"]!);
     return { headers };
   });

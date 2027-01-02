@@ -72,7 +72,7 @@ export async function initializeOwn() {
   if (shared.ownState) return;
   const state: State = { pastPayroll: false };
   try {
-    if (statSync(file(), { throwIfNoEntry: false }))
+    if (process.env.NODE_ENV === "development" || statSync(file(), { throwIfNoEntry: false }))
       state.validate = (await import("./contract")).validateManifest;
     load(state);
   } catch {
@@ -113,9 +113,17 @@ export function release() {
   }
   return state?.release;
 }
+/** Why a newer version is not in use, while this one goes on. */
+function ownProblem() {
+  const dir = process.env.NIHO_FINANCE_OWN_DIR;
+  const file = dir && resolve(/* turbopackIgnore: true */ dir, "../problem");
+  return file && statSync(file, { throwIfNoEntry: false })?.isFile()
+    ? readFileSync(file, "utf8").trim()
+    : undefined;
+}
 export function ownError() {
   return (
-    shared.ownState?.error ?? (ownInvalid() ? "会社専用の部分を読み込めませんでした" : undefined)
+    shared.ownState?.error ?? (ownInvalid() ? "会社専用の部分を読み込めませんでした" : ownProblem())
   );
 }
 export function enableOwn(hash: string) {

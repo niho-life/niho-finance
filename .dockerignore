@@ -17,3 +17,4 @@ scripts/deploy.env
 tmp
 apps/web/.own/
 apps/web/own/
+own-dist/

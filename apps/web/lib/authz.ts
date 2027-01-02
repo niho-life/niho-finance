@@ -358,7 +358,11 @@ export function proxyDecision(request: ProxyRequest, user: CurrentUser | null): 
       ? { kind: "refuse", status: 403, message: UNREGISTERED_USER_MESSAGE }
       : { kind: "forbidden_page", reason: "unregistered", status: 403 };
   }
-  if (request.pathname.startsWith("/api/own/") || request.pathname.startsWith("/own/"))
+  if (
+    request.pathname.startsWith("/api/own/") ||
+    request.pathname.startsWith("/own/") ||
+    request.pathname.startsWith("/own-view/")
+  )
     return { kind: "next" };
   if (/^\/customers\/hours(?:\/|$)/.test(request.pathname)) {
     if (canReviewHours(user)) return { kind: "next" };

@@ -295,11 +295,12 @@ test("compose limits each service to its declared networks, environment, mounts 
       "/var/run/postgresql:size=1m,mode=1777",
       "",
     ],
+    "own-build": ["none", "", "./apps/web/own:/source/own:ro ./own-dist:/own-dist", unusedData, ""],
     migrate: [
       "db",
       postgres +
         " HOME NIHO_FINANCE_DATABASE_NAME DATABASE_URL NIHO_FINANCE_APP_DATABASE_URL OWN_DATABASE_URL",
-      "./backups:/backups ./apps/web:/source:ro releases:/releases documents:/storage own:/own",
+      "./backups:/backups ./apps/web/own:/source/own:ro ./own-dist:/own-dist:ro releases:/releases documents:/storage own:/own",
       "/tmp:size=64m,mode=1777 " + unusedData,
       "",
     ],
@@ -396,6 +397,8 @@ test("compose limits each service to its declared networks, environment, mounts 
     assert.equal(service.volumes_from, undefined, name);
     assert.equal(service.secrets, undefined, name);
   }
+  assert.deepEqual(services["own-build"].profiles, ["tools"]);
+  assert.equal(services["own-build"].image, services.migrate.image);
   assert.equal(services.own.user, "61086:61086");
   assert.equal(services.own.init, true);
   assert.equal(services.own.mem_limit, "384m");
@@ -455,12 +458,12 @@ test("compose publishes only Caddy and waits for successful migration", () => {
       assert.equal(service.restart, "no");
       continue;
     }
-    assert.equal(service.network_mode, name === "own" ? "none" : undefined);
+    assert.equal(service.network_mode, ["own", "own-build"].includes(name) ? "none" : undefined);
     assert.ok(!service.depends_on?.own);
     assert.ok(service.mem_limit && service.healthcheck && !service.user.startsWith("0"));
     assert.equal(
       service.restart,
-      ["setup", "restore", "migrate", "offsite-setup", "offsite-fetch"].includes(name)
+      ["setup", "own-build", "restore", "migrate", "offsite-setup", "offsite-fetch"].includes(name)
         ? "no"
         : "unless-stopped",
     );

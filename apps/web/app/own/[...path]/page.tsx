@@ -2,9 +2,9 @@ import { PageHeader } from "@/components/ui/page-header";
 import { notFound, redirect } from "next/navigation";
 import { currentUser, requirePageRole } from "@/lib/authz";
 import { declaration } from "@/lib/own/declaration";
-import { publicUser, ownNav } from "@/lib/own/access";
+import { publicUser, ownNav, frameConfig } from "@/lib/own/access";
 import { SelfServiceNav } from "@/app/me/nav";
-import { OwnPage } from "@/lib/own/boundary";
+import { OwnFrame } from "@/lib/own/boundary";
 import { CompanyShell } from "@/components/app-shell/company-shell";
 import { requireSetupReady } from "@/lib/shell";
 
@@ -27,18 +27,24 @@ export default async function CompanyPage({ params, searchParams }: PageProps<"/
   if (!page) notFound();
   await requirePageRole(page.access ?? "owner");
   const identity = publicUser(user);
+  const config = frameConfig(user);
   if (!identity) redirect("/forbidden?reason=unregistered");
   const body = (
     <>
       <PageHeader title={page.title} />
-      <OwnPage
-        name={page.path}
-        props={{
-          path: path.slice(page.path.split("/").length - 1),
-          search: await searchParams,
-          user: identity,
-        }}
-      />
+      {config && (
+        <OwnFrame
+          kind="page"
+          title={page.title}
+          config={config}
+          name={page.path}
+          props={{
+            path: path.slice(page.path.split("/").length - 1),
+            search: await searchParams,
+            user: identity,
+          }}
+        />
+      )}
     </>
   );
   if (user.role === "employee")

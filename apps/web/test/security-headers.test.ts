@@ -35,6 +35,17 @@ describe("security headers", () => {
       "Strict-Transport-Security": "max-age=31536000",
     });
   });
+  it("専用の枠は単独で開いても同じ制限を使う", () => {
+    expect(frameHeaders("/own-view/id", ["https://example.test"], page)).toEqual({
+      "Content-Security-Policy":
+        "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'nonce-test'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    });
+  });
   it("画面の読み込み先と送信先を限定する", () => {
     for (const methods of [
       signInMethods({}),
@@ -105,7 +116,9 @@ describe("security headers", () => {
       // ログインの経路は転送だけを返す。ロゴは next.config.ts が付ける。
       if (kind === "route" && /^\/(?:sign-(?:in|out)|branding)(?:\/|$)/.test(path)) continue;
       const policy = frameHeaders(path, [], page)["Content-Security-Policy"]!;
-      expect(policy.includes("'nonce-test'"), `${kind} ${path}`).toBe(kind === "page");
+      expect(policy.includes("'nonce-test'"), `${kind} ${path}`).toBe(
+        kind === "page" || path === "/own-view/id",
+      );
       count[kind]++;
     }
     expect(count.page).toBeGreaterThan(100);

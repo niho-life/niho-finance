@@ -8,6 +8,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { request } from "node:https";
@@ -164,6 +165,16 @@ async function startLoaded(id, failure) {
     assert.equal(command(["inspect", "--format", "{{.Image}}", container]), id);
     await ready();
   }
+}
+
+async function waitForOwn(cookie) {
+  const hash = compose("exec", "-T", "app", "readlink", "/own/current").split("-")[0];
+  for (let i = 0; i < 60; i++) {
+    const settings = await http("/settings/own", { cookie }).catch(() => null);
+    if (settings?.status === 200 && settings.text.includes(hash)) return settings.text;
+    await sleep(500);
+  }
+  throw new Error("会社専用の版の切り替えを確認できません");
 }
 
 function report(loadedSamples = 0) {
@@ -395,16 +406,22 @@ async function action(cookie, html, name, args) {
 }
 
 async function approve(cookie, path) {
-  const settings = await page("/settings/own", cookie);
+  const settings = await waitForOwn(cookie);
   assert.match(settings, /承認して使い始める/);
   const denied = await http("/api/own/" + path, { cookie });
   assert.equal(denied.status, 403);
   assert.match(denied.text, /管理者の承認を待っています/);
-  const hash = compose("exec", "-T", "app", "readlink", "/own/current");
+  const hash = compose("exec", "-T", "app", "readlink", "/own/current").split("-")[0];
   const digest = settings.replaceAll('\\"', '"').match(/"digest":"([a-f0-9]{64})"/)?.[1];
   assert.ok(digest);
   await action(cookie, settings, "approveOwnAction", [hash, digest]);
   assert.doesNotMatch(await page("/settings/own", cookie), /承認して使い始める/);
+}
+
+async function checkOwnBrowser(cookie, kind) {
+  const script = fileURLToPath(new URL("../../apps/web/scripts/smoke-browser.ts", import.meta.url));
+  const { checkBrowser } = await import(script);
+  await checkBrowser(new URL(origin), [], { cookie, kind });
 }
 
 async function hostile() {
@@ -414,10 +431,12 @@ async function hostile() {
     "apps/web/own",
     { recursive: true },
   );
-  await rebuild();
-  await ready();
+  const image = command(["image", "inspect", "--format", "{{.Id}}", tags.at(-1)]);
+  compose("run", "--rm", "-T", "own-build");
+  await startLoaded(image);
   const cookie = await login(owner);
   await approve(cookie, "test?mode=probe");
+  await checkOwnBrowser(cookie, "probe");
   const run = (mode) => http("/api/own/test?mode=" + mode, { cookie });
   assert.deepEqual(JSON.parse((await run("probe")).text), []);
   for (const mode of ["call", "values", "read"]) assert.equal((await run(mode)).status, 403, mode);
@@ -1036,6 +1055,12 @@ async function verify() {
       assert.equal(result.status, 200, "invoice PDF");
       assert.match(result.headers["content-type"], /^application\/pdf/);
       assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
+      cpSync("apps/web/samples/own", "apps/web/own", { recursive: true });
+      compose("run", "--rm", "-T", "own-build");
+      const image = command(["image", "inspect", "--format", "{{.Id}}", tags.at(-1)]);
+      await startLoaded(image);
+      await approve(cookie, "visits");
+      await checkOwnBrowser(cookie, "visits");
     } else if (feature === "customers") {
       assert.match(await page("/customers/deals/" + id, cookie), /12,345/);
       assert.match(await page("/customers/profit/export", cookie), /架空商店,架空の制作/);
@@ -1122,17 +1147,34 @@ async function verify() {
   cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
   await startLoaded(next);
   await ready();
-  assert.match(
-    await page("/settings/own", await login(owner)),
-    /会社専用の部分がイメージと異なります/,
-  );
+  assert.match(compose("logs", "--no-log-prefix", "migrate"), /docker compose run --rm own-build/);
   assert.equal(release(), updated);
-  await rebuild();
-  await ready();
-  assert.notEqual(release(), updated);
+  compose("run", "--rm", "-T", "own-build");
+  await startLoaded(next);
+  assert.equal(release(), updated);
   const custom = command(["image", "inspect", "--format", "{{.Id}}", tags.at(-1)]);
-  assert.notEqual(custom, next);
+  assert.equal(custom, next);
   const employee = await flow(key);
+  const active = compose("exec", "-T", "app", "readlink", "/own/current");
+  const file = "own-dist/current/server.mjs";
+  const original = read(file);
+  for (const kind of ["hash", "link", "extra"]) {
+    if (kind === "hash") writeFileSync(file, original + " ");
+    if (kind === "link") {
+      rmSync(file);
+      symlinkSync("view.html", file);
+    }
+    if (kind === "extra") writeFileSync("own-dist/current/box.mjs", "extra");
+    await startLoaded(custom);
+    assert.match(compose("logs", "--no-log-prefix", "migrate"), /ハッシュ/);
+    assert.equal(compose("exec", "-T", "app", "readlink", "/own/current"), active);
+    const cookie = await login(owner);
+    assert.match(await page("/attendance", cookie), /勤怠/);
+    assert.ok(JSON.parse(await page("/api/own/closings", cookie)).items);
+    rmSync("own-dist/current/box.mjs", { force: true });
+    rmSync(file);
+    writeFileSync(file, original);
+  }
   compose(
     "exec",
     "-T",

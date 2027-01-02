@@ -4,7 +4,7 @@
 
 - サーバーか PC を 1 台用意します。
 - 作成済みのイメージで使う場合は、メモリ 2 GB・空き 8 GB を用意します。
-- 自分で作り直す場合は、メモリ 4 GB・空き 10 GB を用意します。
+- 本体を作り直す場合は、メモリ 4 GB・空き 10 GB を用意します。
 - 登録する記録と控えの分は別に用意します。
 - Windows と Mac には Docker Desktop を入れて起動します。
 - Linux には Docker Engine（28 以上）と Docker Compose を入れます。
@@ -26,7 +26,7 @@ Linux で自分の番号が 1000 と異なる場合は、初回の setup より�
 6. `docker compose up -d` を実行します。
 7. [http://localhost](http://localhost) を開きます。
 
-自分で作り直す場合は 5 と 6 の代わりに `docker compose up -d --build` を実行します。
+本体を作り直す場合は 5 と 6 の代わりに `docker compose up -d --build` を実行します。
 
 この PC からログインなしで使えます。
 試用には架空の情報を使います。
@@ -55,7 +55,7 @@ Cloudflare は通信の中身を復号できる位置に入ります。
 16. 事業者のファイアウォールで外からの接続を閉じます。
 17. `docker compose run --rm setup check` で公開先とログインの制限を確認します。
 
-自分で作り直す場合は 11 と 12 の代わりに `docker compose up -d --build` を実行します。
+本体を作り直す場合は 11 と 12 の代わりに `docker compose up -d --build` を実行します。
 「ここでは確かめられない」と出た項目は、スマートフォンなど別の回線から確認します。
 サーバーの公開 IP アドレス（IPv6 もあれば両方）を `http://` と `https://` で開き、つながらなければ閉じています。
 API を使う場合は、サービストークンを付けた `/api/v1/openapi.json` が開けることも確認します。
@@ -127,13 +127,26 @@ Caddy が自動で証明書を取り、サーバーで HTTPS の通信を復号�
 
 自社の DB に接続する構成では、`niho_finance` または `niho_finance_*` 以外の名前を使うときに `.env` の `NIHO_FINANCE_DATABASE_NAME` にその名前を指定します。
 
-1. 「設定」で使う機能や利用者を変更します。
-2. 専用の表・API・画面・変化の処理を足すときは `apps/web/own/` に置きます。見本と手順は `apps/web/samples/` にあります。
-3. AI に頼むときは [AGENTS.md](apps/web/samples/AGENTS.md) と必要なソースだけを渡します。
-4. `docker compose up -d --build` を実行します。
-5. 「設定 › 会社専用の部分」で承認内容を確認し、「承認して使い始める」を押します。
+### 会社専用の部分
 
-### 手元の PC で作ってサーバーへ運ぶ
+`apps/web/own/` に置きます。見本と手順は [AGENTS.md](apps/web/samples/AGENTS.md) にあります。Windows・Mac・Linux とも同じ手順です。
+
+1. 専用の部分を作ります。出力は `own-dist/current/` に入ります。本体は作り直しません。
+
+   ```text
+   docker compose run --rm own-build
+   ```
+
+2. `docker compose up -d` を実行します。
+3. 「設定 › 会社専用の部分」で内容を確認し、承認待ちなら「承認して使い始める」を押します。
+
+利用を止めるときは `own-dist/current/` を消して `docker compose up -d` を実行します。専用の表は残ります。
+
+### 本体を変える場合
+
+本体を変更したときは `docker compose up -d --build` で作り直します。
+
+### 本体を手元の PC で作ってサーバーへ運ぶ
 
 1. PC で変更済みの `compose.yaml` のあるフォルダを開きます。
 2. `docker buildx build --platform linux/amd64 -t @IMAGE@ --output type=docker,compression=gzip,force-compression=true,dest=@ARCHIVE@-amd64.tar .` を実行します（ARM のサーバーなら両方の `amd64` を `arm64` に置き換えます）。
@@ -229,7 +242,7 @@ git status
 docker compose up -d --build
 ```
 
-手元の PC で作る場合は、最後の行の代わりに「手元の PC で作ってサーバーへ運ぶ」の手順を使います。
+手元の PC で作る場合は、最後の行の代わりに「本体を手元の PC で作ってサーバーへ運ぶ」の手順を使います。
 
 ## 困ったとき
 
@@ -238,7 +251,7 @@ docker compose up -d --build
 | Linux で書き込めない | `id -u` と `id -g` で自分の番号を確認します。 | 端末で `export FINANCE_UID=$(id -u) FINANCE_GID=$(id -g)` を実行してから setup を実行します。 |
 | 起動できない | `docker compose logs prepare migrate` で理由を確認します。 | Docker を起動してから下の対処を確認します。 |
 | prepare が止まる | `docker compose logs prepare` で setup の案内を確認します。 | 既存の会社は控えの `.env` を戻します。初回は `docker compose run --rm setup` を実行します。 |
-| 専用の部分が異なる | `docker compose logs migrate` を確認します。 | `docker compose up -d --build` で作り直すか、手元の PC で作った版を読み込みます。 |
+| 専用の部分の更新 | `docker compose logs migrate` を確認します。 | `docker compose run --rm own-build` に続けて `docker compose up -d` を実行します。 |
 | 画面が開かない | `docker compose logs proxy` を実行します。 | 80 番と 443 番を使う別のアプリを止めます。 |
 | 証明書が取れない | DNS の接続先を確認します。 | 公開 IP とルーターの設定を直します。 |
 | ログインできない | 戻り先と登録メールを確認します。 | 登録先を直してログインし直します。 |
