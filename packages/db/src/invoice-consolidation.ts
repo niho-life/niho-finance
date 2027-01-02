@@ -2,10 +2,9 @@ import {
   computeInvoiceTotals,
   parseQuantity,
   parseUnitPrice,
-  formatQuantity,
+  takeOrderLines,
   dateParts,
   type CalendarDate,
-  type InvoiceLineAmountInput,
 } from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
 import { fromDbDate, fromDbDateOrNull, todayInJapan } from "./dates";
@@ -19,7 +18,11 @@ import {
   lockInvoiceSources,
   orderHook,
 } from "./invoices";
-import { assertInvoiceBillingCapacity, loadBillingCapacity } from "./invoice-billing";
+import {
+  assertInvoiceBillingCapacity,
+  billedSources,
+  loadBillingCapacity,
+} from "./invoice-billing";
 import type { ActorOptions } from "./journal";
 import { invoiceDraftSchema, type InvoiceDocumentLineFormInput } from "./schemas/invoicing";
 import { runInTransaction } from "./transaction";
@@ -75,6 +78,7 @@ export async function createConsolidatedInvoice(
     const orderIds = rows.flatMap((r) => (r.dealOrderId ? [r.dealOrderId] : []));
     const quantities = (await orderHook()?.quantities(tx, orderIds, "invoice")) ?? [];
     const remaining = new Map(quantities.map((r) => [r.id, parseQuantity(r.remaining) ?? 0n]));
+    const billed = await billedSources(tx, ids);
     if (hasPartial && orderIds.length && !first.pricesIncludeTax)
       throw new SettingsError("単価の税の扱いが同じ書類を選んでください");
 
@@ -92,48 +96,42 @@ export async function createConsolidatedInvoice(
       const start = lines.length;
       lines.push({ kind: "text", date: "", name: heading });
       if (row.dealOrderId) {
-        const taken: InvoiceLineAmountInput[] = [];
-        let partial = false;
-        for (const line of draft.values.lines) {
-          if (line.kind === "text") {
-            lines.push({ kind: "text", date: line.date, name: line.name });
-            continue;
-          }
-          if (!line.orderLineId) {
-            partial = true;
-            continue;
-          }
-          const limit = remaining.get(line.orderLineId) ?? 0n;
-          const quantity = parseQuantity(line.quantity) ?? 0n;
-          const take = quantity < limit ? quantity : limit;
-          if (take < quantity) partial = true;
-          if (take > 0n) {
-            taken.push({
-              quantity: take,
-              unitPrice: parseUnitPrice(line.unitPrice)!,
-              taxCategoryCode: line.taxCategoryCode,
-            });
-            remaining.set(line.orderLineId, limit - take);
-            lines.push({
-              ...line,
-              kind: "amount",
-              date: line.date || day,
-              quantity: formatQuantity(take),
-            });
-          }
-        }
-        if (!taken.length) {
+        const {
+          lines: taken,
+          partial,
+          ordered,
+        } = takeOrderLines(draft.values.lines, remaining, !billed.has(row.id));
+        if (!ordered) {
           lines.splice(start);
           continue;
         }
+        for (const line of taken)
+          lines.push(
+            line.kind === "text"
+              ? { kind: "text", date: line.date, name: line.name }
+              : { ...line, kind: "amount", date: line.date || day },
+          );
         if (partial)
-          amount = computeInvoiceTotals(taken, {
-            issueDate: day,
-            revenueDate: fromDbDateOrNull(row.revenueDate),
-            pricesIncludeTax: row.pricesIncludeTax,
-            rounding: row.invoiceRounding,
-            taxRules: await loadTaxRules(tx),
-          }).total;
+          amount = computeInvoiceTotals(
+            taken.flatMap((line) =>
+              line.kind === "text"
+                ? []
+                : [
+                    {
+                      quantity: parseQuantity(line.quantity)!,
+                      unitPrice: parseUnitPrice(line.unitPrice)!,
+                      taxCategoryCode: line.taxCategoryCode,
+                    },
+                  ],
+            ),
+            {
+              issueDate: day,
+              revenueDate: fromDbDateOrNull(row.revenueDate),
+              pricesIncludeTax: row.pricesIncludeTax,
+              rounding: row.invoiceRounding,
+              taxRules: await loadTaxRules(tx),
+            },
+          ).total;
       } else if (hasPartial) {
         lines.push(...partialBillingLines(storedRates(row), amount, day));
       } else

@@ -3,6 +3,7 @@ import {
   orderProgress,
   orderQuantities,
   orderPercentage,
+  takeOrderLines,
   type OrderDocument,
   type OrderLine,
 } from "../src";
@@ -83,4 +84,26 @@ it("割合を切り捨てて残りまでにする", () => {
   expect(orderPercentage(row, "100")).toBe("0.8");
   expect(orderPercentage(row, "1.1")).toBeNull();
   expect(orderPercentage({ ...row, ordered: "0.01" }, "1")).toBe("0");
+});
+
+it("納品書の行から請求の残りまでを取り、受注に無い行は初めての請求にだけ入れる", () => {
+  const lines = [
+    { kind: "text" as const, quantity: "" },
+    { kind: "amount" as const, orderLineId: "a", quantity: "10" },
+    { kind: "amount" as const, orderLineId: "a", quantity: "2" },
+    { kind: "amount" as const, quantity: "1" },
+  ];
+  const remaining = new Map([["a", 600n]]);
+  expect(takeOrderLines(lines, remaining, false)).toEqual({
+    lines: [lines[0], { ...lines[1], quantity: "6" }],
+    partial: true,
+    ordered: true,
+  });
+  expect(remaining.get("a")).toBe(0n);
+  expect(takeOrderLines(lines, new Map([["a", 1200n]]), true)).toEqual({
+    lines,
+    partial: false,
+    ordered: true,
+  });
+  expect(takeOrderLines(lines, remaining, true).ordered).toBe(false);
 });
