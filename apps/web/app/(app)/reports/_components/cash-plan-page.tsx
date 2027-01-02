@@ -20,7 +20,8 @@ import { SalesOutlookChart } from "./sales-outlook-chart";
 import { CashPlanAdd, CashPlanEdit, OutlookBreakdown } from "./cash-plan-controls";
 import { FreezeBudget } from "./freeze-budget";
 import { CashflowViewTabs } from "./cashflow-view-tabs";
-import { Note } from "./notices";
+import { FiscalLanding } from "./fiscal-landing";
+import { Note, SectionHeading } from "./notices";
 import { ReportSwitch } from "./report-switch";
 import { ReportsFrame } from "./reports-frame";
 import { stickyCell, WideGroupRow, WideHead, WideRow, WideTable } from "./wide-table";
@@ -108,6 +109,7 @@ export async function CashPlanPage({
             />
             {mode === "profit" ? (
               <FreezeBudget
+                customers={features.customers}
                 current={period.fiscalYear.no}
                 years={source.fiscalYears
                   .filter((year) => year.status !== "closed")
@@ -151,6 +153,13 @@ export async function CashPlanPage({
         </>
       }
     >
+      <FiscalLanding
+        data={data}
+        editable={editable}
+        choices={choices}
+        invoicing={features.invoicing}
+        customerDetail={customerDetail}
+      />
       {data.insuranceSettingsMissing ? (
         <p className="text-sm" role="alert">
           給与と採用時の会社負担保険料の予測には設定が必要です。
@@ -164,48 +173,51 @@ export async function CashPlanPage({
         </p>
       ) : null}
       {mode === "cash" ? (
-        <dl className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-10">
-          {[
-            {
-              label: "今日の現預金",
-              value: data.opening,
-              date: formatDate(today),
-              negative: false,
-            },
-            {
-              label: "最低の月末残高",
-              value: data.certainView.lowest?.closing,
-              comparison: data.prospectView.lowest?.closing,
-              date: data.certainView.lowest?.label,
-              negative: (data.certainView.lowest?.closing ?? 0n) < 0n,
-            },
-            {
-              label: "12 か月後の現預金",
-              value: data.certainView.final,
-              comparison: data.prospectView.final,
-              date: view.columns.at(-1)?.label,
-              negative: (data.certainView.final ?? 0n) < 0n,
-            },
-          ].map(({ label, value, date, negative, comparison }) => (
-            <div key={label} className="grid grid-cols-[1fr_auto] items-baseline gap-2 sm:block">
-              <dt className="text-xs text-muted">{label}</dt>
-              <dd
-                className={`num text-[22px] leading-tight font-semibold sm:text-[26px] ${negative ? "text-danger" : ""}`}
-              >
-                {formatAmountDisplay(value)}
-                {value !== null && value !== undefined ? (
-                  <span className="ml-0.5 text-xs">円</span>
-                ) : null}
-              </dd>
-              {data.hasProspects && comparison !== null && comparison !== undefined ? (
-                <dd className="col-span-2 text-xs text-muted">
-                  商談中も入れると {formatAmountDisplay(comparison)} 円
+        <>
+          <SectionHeading>12 か月の資金</SectionHeading>
+          <dl className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-10">
+            {[
+              {
+                label: "今日の現預金",
+                value: data.opening,
+                date: formatDate(today),
+                negative: false,
+              },
+              {
+                label: "最低の月末残高",
+                value: data.certainView.lowest?.closing,
+                comparison: data.prospectView.lowest?.closing,
+                date: data.certainView.lowest?.label,
+                negative: (data.certainView.lowest?.closing ?? 0n) < 0n,
+              },
+              {
+                label: "12 か月後の現預金",
+                value: data.certainView.final,
+                comparison: data.prospectView.final,
+                date: view.columns.at(-1)?.label,
+                negative: (data.certainView.final ?? 0n) < 0n,
+              },
+            ].map(({ label, value, date, negative, comparison }) => (
+              <div key={label} className="grid grid-cols-[1fr_auto] items-baseline gap-2 sm:block">
+                <dt className="text-xs text-muted">{label}</dt>
+                <dd
+                  className={`num text-[18px] leading-tight font-semibold ${negative ? "text-danger" : ""}`}
+                >
+                  {formatAmountDisplay(value)}
+                  {value !== null && value !== undefined ? (
+                    <span className="ml-0.5 text-xs">円</span>
+                  ) : null}
                 </dd>
-              ) : null}
-              {date ? <dd className="hidden text-xs text-muted sm:block">{date}</dd> : null}
-            </div>
-          ))}
-        </dl>
+                {data.hasProspects && comparison !== null && comparison !== undefined ? (
+                  <dd className="col-span-2 text-xs text-muted">
+                    商談中も入れると {formatAmountDisplay(comparison)} 円
+                  </dd>
+                ) : null}
+                {date ? <dd className="hidden text-xs text-muted sm:block">{date}</dd> : null}
+              </div>
+            ))}
+          </dl>
+        </>
       ) : null}
       {mode === "cash" && view.firstNegative ? (
         <p role="alert" className="mb-3 text-sm font-bold text-danger">

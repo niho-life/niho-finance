@@ -144,6 +144,7 @@ describe("今期の着地", () => {
 
   it("前期の現預金を保ち、売上と利益は層をまたぐ予算を優先する", () => {
     const prior = landing({ fiscalYear: FY2, previous: FY1, today: "2027-04-01" });
+    expect(prior.fiscalYear).toEqual({ no: FY2.no, endDate: FY2.endDate });
     expect(prior.state).toBe("ready");
     expect(prior.sales.comparison).toEqual({
       kind: "previous",

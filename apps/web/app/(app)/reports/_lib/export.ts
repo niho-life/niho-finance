@@ -66,6 +66,7 @@ import { MonthlyPdf } from "../_pdf/monthly";
 import { SegmentsPdf } from "../_pdf/segments";
 import { FinancialStatementPdf } from "../_pdf/financial-statement";
 import { TrialBalancePdf } from "../_pdf/trial-balance";
+import { landingTables } from "./fiscal-landing";
 import { budgetCsvRows } from "./budget-view";
 import { loadCompanyFeatures } from "@/lib/data";
 import { CashPlanPdf } from "../_pdf/cash-plan";
@@ -155,6 +156,7 @@ function monthlyOutput(
 export function cashPlanOutput(plan: Plan, mode: CashPlanMode, prospects: boolean): ReportOutput {
   const rows = cashPlanViewRows(plan.view, mode, false, plan.overlaps);
   const months = plan.view.columns.map((month) => month.label);
+  const landing = landingTables(plan.landing, plan.hasProspects);
   const notices = outlookNotices(plan, false).map((notice) => notice.text);
   if (plan.insuranceSettingsMissing)
     notices.unshift("給与と採用時の会社負担保険料は、給与の設定が済むまで含みません");
@@ -163,6 +165,17 @@ export function cashPlanOutput(plan: Plan, mode: CashPlanMode, prospects: boolea
     csv: () => [
       ["収支の見込み", mode === "cash" ? "資金" : "損益"],
       ...(prospects ? [["商談中の案件を含む"]] : []),
+      ...(landing
+        ? [
+            landing.title,
+            landing.columns,
+            ...landing.rows,
+            ...(landing.note ? [[landing.note]] : []),
+            ...(landing.expenses.length
+              ? [["予定に入っていない費用", "月平均"], ...landing.expenses.map((row) => [...row])]
+              : []),
+          ]
+        : []),
       ["項目（円）", ...months],
       ...rows.map((row) => [row.label, ...row.values]),
       ...notices.map((text) => [text]),
@@ -171,7 +184,8 @@ export function cashPlanOutput(plan: Plan, mode: CashPlanMode, prospects: boolea
       [...CASH_PLAN_TRANSFER_COLUMNS],
       ...cashPlanTransferRows(plan),
     ],
-    pdf: (header) => createElement(CashPlanPdf, { header, rows, months, mode, prospects, notices }),
+    pdf: (header) =>
+      createElement(CashPlanPdf, { header, rows, months, mode, prospects, notices, landing }),
     range: { from: plan.start, to: plan.end, label: slashPeriod(plan.start, plan.end) },
   };
 }

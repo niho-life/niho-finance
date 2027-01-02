@@ -265,9 +265,13 @@ function withParams(base: Record<string, string>, extra: ExtraParams): string {
   return params.toString();
 }
 
-/** A tab with the period kept (`fy` `period` `from` `to` `segment`) plus tab parameters. */
-export function reportHref(tab: ReportTab, period: ReportPeriod, extra: ExtraParams = {}): string {
-  return `/reports/${tab}?${withParams(periodSearchParams(period), extra)}`;
+/** A tab with the period kept when supplied (`fy` `period` `from` `to` `segment`) plus tab parameters. */
+export function reportHref(
+  tab: ReportTab,
+  period: ReportPeriod | null,
+  extra: ExtraParams = {},
+): string {
+  return `/reports/${tab}?${withParams(period ? periodSearchParams(period) : {}, extra)}`;
 }
 
 /** The CSV / PDF of a tab with the same conditions (`/reports/export`). */

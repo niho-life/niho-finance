@@ -2,6 +2,7 @@ import { Text } from "@react-pdf/renderer";
 import { ReportDocument } from "@/lib/pdf/document";
 import { PdfCell, PdfRow, PdfTable } from "@/lib/pdf/table";
 import { amountText, type PdfReportHeader } from "./common";
+import type { landingTables } from "../_lib/fiscal-landing";
 import { outlookTitle, type CashPlanViewRow, type CashPlanMode } from "../_lib/cash-plan-view";
 
 export function CashPlanPdf({
@@ -11,6 +12,7 @@ export function CashPlanPdf({
   mode,
   prospects,
   notices,
+  landing,
 }: {
   header: PdfReportHeader;
   rows: CashPlanViewRow[];
@@ -18,6 +20,7 @@ export function CashPlanPdf({
   mode: CashPlanMode;
   prospects: boolean;
   notices: string[];
+  landing: ReturnType<typeof landingTables>;
 }) {
   return (
     <ReportDocument
@@ -26,6 +29,45 @@ export function CashPlanPdf({
       subtitle={prospects ? "商談中の案件を含む" : undefined}
       orientation="landscape"
     >
+      {landing ? (
+        <>
+          <Text>{landing.title.join("　")}</Text>
+          <PdfTable>
+            <PdfRow variant="header">
+              {landing.columns.map((name, index) => (
+                <PdfCell key={name} align={index ? "right" : "left"}>
+                  {name}
+                </PdfCell>
+              ))}
+            </PdfRow>
+            {landing.rows.map(([label, ...values]) => (
+              <PdfRow key={String(label)}>
+                <PdfCell>{label}</PdfCell>
+                {values.map((value, index) => (
+                  <PdfCell key={index} align="right">
+                    {typeof value === "bigint" ? amountText(value) : ""}
+                  </PdfCell>
+                ))}
+              </PdfRow>
+            ))}
+          </PdfTable>
+          {landing.note ? <Text>{landing.note}</Text> : null}
+          {landing.expenses.length ? (
+            <PdfTable>
+              <PdfRow variant="header">
+                <PdfCell>予定に入っていない費用</PdfCell>
+                <PdfCell align="right">月平均</PdfCell>
+              </PdfRow>
+              {landing.expenses.map(([name, average], index) => (
+                <PdfRow key={index}>
+                  <PdfCell>{name}</PdfCell>
+                  <PdfCell align="right">{amountText(average)}</PdfCell>
+                </PdfRow>
+              ))}
+            </PdfTable>
+          ) : null}
+        </>
+      ) : null}
       <PdfTable>
         <PdfRow variant="header" fixed>
           <PdfCell width={142}>項目（円）</PdfCell>

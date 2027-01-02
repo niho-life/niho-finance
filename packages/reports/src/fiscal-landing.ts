@@ -173,6 +173,7 @@ export function buildFiscalLanding(input: FiscalLandingInput) {
       firstTransaction = entry.entryDate;
   }
   return {
+    fiscalYear: { no: fiscalYear.no, endDate: fiscalYear.endDate },
     sales: metric("sales"),
     profit: metric("profit"),
     cash: metric("cash"),

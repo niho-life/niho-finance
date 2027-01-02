@@ -1,4 +1,4 @@
-import { payrollVisibility } from "@/lib/authz";
+import { currentUser, payrollVisibility } from "@/lib/authz";
 import { listCalendarItems, loadReportSource } from "@niho-finance/db";
 
 import {
@@ -8,16 +8,17 @@ import {
   periodSearchParams,
   resolveReportPeriod,
 } from "@niho-finance/reports";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 import { PageHeader } from "@/components/ui/page-header";
-import { db } from "@/lib/data";
+import { db, loadCompanyFeatures } from "@/lib/data";
 import type { loadActions } from "@/lib/actions";
 import type { loadShell } from "@/lib/shell";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
 import { FirstMonthGuide } from "@/app/(app)/_components/first-month-guide";
 import { classifyHomeState } from "@/app/(app)/_home/home-state";
 import { Deadlines } from "./deadlines";
+import { FiscalLandingMetric, ForecastPlaceholder } from "@/app/(app)/_home/fiscal-landing-metric";
 import { HomeMetric } from "@/app/(app)/_home/home-metric";
 import { nextDeadlines } from "@/app/(app)/_home/next-deadlines";
 
@@ -38,6 +39,12 @@ export async function booksHome({
     hasPostedEntries: source.entries.some((entry) => entry.status === "posted"),
     hasActiveWallets,
   });
+  const [features, user] = await Promise.all([loadCompanyFeatures(), currentUser()]);
+  const showForecast =
+    homeState !== "empty" &&
+    features.planning &&
+    user.state !== "unregistered" &&
+    (user.role === "owner" || user.role === "accountant");
   const fiscalYear = fiscalYearOn(source.fiscalYears, today);
   const asOf = fiscalYear && today < fiscalYear.startDate ? fiscalYear.startDate : today;
   const cashPeriod = fiscalYear
@@ -74,7 +81,10 @@ export async function booksHome({
           .join(" · ")}
       />
       {homeState !== "normal" ? <FirstMonthGuide forceOpen /> : null}
-      <section aria-label="状況" className="mb-6 grid gap-3 min-[600px]:grid-cols-3">
+      <section
+        aria-label="状況"
+        className={`mb-6 grid gap-3 ${showForecast ? "min-[600px]:grid-cols-2 min-[1000px]:grid-cols-4" : "min-[600px]:grid-cols-3"}`}
+      >
         {actionMetric}
         {homeState !== "empty" ? (
           <>
@@ -99,6 +109,11 @@ export async function booksHome({
               value={formatAmountDisplay(profit)}
               unit={profit === null ? undefined : "円"}
             />
+            {showForecast ? (
+              <Suspense fallback={<ForecastPlaceholder>計算しています</ForecastPlaceholder>}>
+                <FiscalLandingMetric prisma={prisma} today={today} source={source} />
+              </Suspense>
+            ) : null}
           </>
         ) : null}
       </section>

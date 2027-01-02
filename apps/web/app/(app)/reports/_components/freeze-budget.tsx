@@ -8,8 +8,17 @@ import { useToast } from "@/components/ui/toast";
 import { formatAmountDisplay } from "@/lib/format";
 import { freezeBudgetAction, previewBudgetAction } from "../cashflow/budget-actions";
 
-export function FreezeBudget({ current, years }: { current: number; years: number[] }) {
+export function FreezeBudget({
+  current,
+  years,
+  customers,
+}: {
+  current: number;
+  years: number[];
+  customers: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const [prospects, setProspects] = useState(false);
   const [year, setYear] = useState(current);
   const [preview, setPreview] = useState<{
     signature: string;
@@ -23,18 +32,19 @@ export function FreezeBudget({ current, years }: { current: number; years: numbe
   const close = () => {
     setPreview(undefined);
     setError(undefined);
+    setProspects(false);
     setOpen(false);
   };
   const submit = () =>
     transition(async () => {
       setError(undefined);
       if (!preview) {
-        const result = await previewBudgetAction(year);
+        const result = await previewBudgetAction(year, prospects);
         if (result.ok) setPreview(result.data);
         else setError(result.error);
         return;
       }
-      const result = await freezeBudgetAction(year, preview.signature);
+      const result = await freezeBudgetAction(year, preview.signature, prospects);
       if (!result.ok) {
         setError(result.error);
         setPreview(undefined);
@@ -54,6 +64,7 @@ export function FreezeBudget({ current, years }: { current: number; years: numbe
             <label className="grid gap-1 text-sm">
               会計期間
               <Select
+                disabled={pending}
                 value={year}
                 onChange={(event) => {
                   setYear(Number(event.currentTarget.value));
@@ -67,6 +78,20 @@ export function FreezeBudget({ current, years }: { current: number; years: numbe
                 ))}
               </Select>
             </label>
+            {customers ? (
+              <label className="flex min-h-6 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={prospects}
+                  disabled={pending}
+                  onChange={(event) => {
+                    setProspects(event.currentTarget.checked);
+                    setPreview(undefined);
+                  }}
+                />
+                商談中の案件も入れる
+              </label>
+            ) : null}
             {preview ? (
               <dl className="grid gap-2 border-y border-border py-2">
                 {[

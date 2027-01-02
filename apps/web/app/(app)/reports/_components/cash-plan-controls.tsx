@@ -66,7 +66,44 @@ function Choice({
   );
 }
 
+type PlanInitial = { name: string; amount: string; accountId: string };
+
+export function AddUncoveredExpense({
+  initial,
+  month,
+  choices,
+}: {
+  initial: PlanInitial;
+  month: string;
+  choices: CashPlanChoices;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button
+        size="sm"
+        type="button"
+        variant="secondary"
+        aria-label={initial.name + "を予定に足す"}
+        onClick={() => setOpen(true)}
+      >
+        予定に足す
+      </Button>
+      {open ? (
+        <PlanSheet
+          initial={initial}
+          kind="contract"
+          month={month}
+          choices={choices}
+          close={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  );
+}
+
 function PlanSheet({
+  initial,
   current,
   status,
   overlapMonths,
@@ -75,6 +112,7 @@ function PlanSheet({
   choices,
   close,
 }: {
+  initial?: PlanInitial;
   current?: CashPlanAssumption;
   kind: CashPlanKind;
   month: string;
@@ -158,7 +196,12 @@ function PlanSheet({
         ) : null}
         <input type="hidden" name="kind" value={kind} />
         <Field label="名前">
-          <Input name="name" required maxLength={100} defaultValue={current?.name} />
+          <Input
+            name="name"
+            required
+            maxLength={100}
+            defaultValue={current?.name ?? initial?.name}
+          />
         </Field>
         <Field label={kind === "once" ? "金額（円）" : "毎月の額（円）"}>
           <Input
@@ -166,7 +209,7 @@ function PlanSheet({
             required
             inputMode="numeric"
             pattern="[0-9]+"
-            defaultValue={current?.amount.toString()}
+            defaultValue={current?.amount.toString() ?? initial?.amount}
           />
         </Field>
         <Field label="開始月">
@@ -231,7 +274,7 @@ function PlanSheet({
             <Choice
               label="科目"
               name="accountId"
-              value={current?.accountId}
+              value={current?.accountId ?? initial?.accountId}
               options={choices.accounts}
             />
             {choices.showSegments ? (

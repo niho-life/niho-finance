@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 
 export function HomeMetric({
@@ -11,7 +12,7 @@ export function HomeMetric({
   label: string;
   value: string;
   unit?: string | undefined;
-  detail?: string;
+  detail?: ReactNode;
 }) {
   return (
     <Link
