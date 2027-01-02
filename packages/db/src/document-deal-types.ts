@@ -10,6 +10,7 @@ export type DocumentDealInput =
   | { from: string }
   | { copy: string }
   | { dealId: string }
+  | { customerId: string }
   | { orders: true }
   | Record<string, never>;
 export type SaveDealInput = {

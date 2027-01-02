@@ -1,3 +1,9 @@
+import {
+  BillingSection,
+  BillingAmounts,
+  BillingHeadline,
+  BillingStatus,
+} from "@/app/(app)/sales/customer-billing";
 import { PartnerPicker } from "@/components/partners/partner-picker";
 import { SupplierDocumentsPage } from "@/app/(app)/expenses/_components/supplier-documents-page";
 import { ExpenseDocumentTabs } from "@/app/(app)/expenses/_components/expense-document-tabs";
@@ -13,6 +19,12 @@ import type { Feature } from "./types";
 import { invoicePdfsJob } from "./invoice-pdfs";
 export const invoicing: Feature = {
   PartnerPicker,
+  billingView: {
+    Section: BillingSection,
+    Amounts: BillingAmounts,
+    Headline: BillingHeadline,
+    Status: BillingStatus,
+  },
   supplierDocuments: { SupplierDocumentsPage, ExpenseDocumentTabs, NewPurchasePayablePage },
   hasIssueRequestEntry,
   actionCategories: ["sales"],

@@ -71,7 +71,11 @@ function literal(node: ts.Node): string | undefined {
 // These are links controlled by a declaration or an existing books-only view.
 // Keep exceptions specific to both source and target. A new use in another file is checked.
 const optional = [
-  ["app/customers/profit/create-document.tsx", "/invoices/new", "請求書か発注書を使う場合だけ表示"],
+  [
+    "app/customers/profit/create-document.tsx",
+    "/invoices/new /invoices/recurring/new",
+    "請求書か発注書を使う場合だけ表示",
+  ],
   ["app/(app)/invoices/[id]/page.tsx", "/customers/orders/[id]", "受注を見られる場合だけ表示"],
   ["app/(app)/invoices/new/page.tsx", "/customers/orders/[id]", "受注からの作成時だけ戻る"],
   ["app/customers/orders/[id]/actions.tsx", "/invoices/new", "請求が入のときだけ作成"],
