@@ -2,7 +2,7 @@
 
 ## 保護ルールの有効化
 
-オーナーが、追加した CI が main 向けのPRで一度すべて成功したことを確認してから、リポジトリの Settings › Rules › Rulesets で [main 用のルールセット](../../.github/main-ci-ruleset.json) をインポートし、有効化する。名前は `niho-finance main CI`。直接・強制 push を禁止し、GitHub Actions の `check`、`db`、`image`、`pr-base`、`smoke` の成功を要求する。 GitHub CLI から登録する場合は、既存の同名ルールを確認した上で次を使う。
+オーナーが、追加した CI が main 向けのPRで一度すべて成功したことを確認してから、リポジトリの Settings › Rules › Rulesets で [main 用のルールセット](../../.github/main-ci-ruleset.json) をインポートし、有効化する。名前は `niho-finance main CI`。直接・強制 push を禁止し、GitHub Actions の `check`、`db`、`image`、`pr-base`、`release-update`、`smoke` の成功を要求する。 GitHub CLI から登録する場合は、既存の同名ルールを確認した上で次を使う。
 
 ```sh
 ghN api repos/niho-life/niho-finance/rulesets --method POST --input .github/main-ci-ruleset.json

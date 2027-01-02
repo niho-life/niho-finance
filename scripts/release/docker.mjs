@@ -1,0 +1,225 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { generateKeyPairSync } from "node:crypto";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import {
+  catalog,
+  contract,
+  document,
+  encode,
+  files,
+  publicKey,
+  sha,
+  signature,
+} from "../features/template/update/format.mjs";
+import { load } from "../features/template/update/state.mjs";
+import { managedCompose } from "./package.mjs";
+
+const root = mkdtempSync(join(tmpdir(), "release-ci-"));
+const company = root + "/company",
+  tools = root + "/tools",
+  remote = root + "/remote";
+const run = (name, args, opts = {}) =>
+  execFileSync(name, args, { encoding: "utf8", ...opts }).trim();
+const docker = (...args) => run("docker", args);
+const registry = "localhost:5000/office";
+const name = registry + "-attendance";
+const src = resolve("dist/features/attendance");
+const read = (file) => readFileSync(file, "utf8");
+const rootKey = generateKeyPairSync("ed25519"),
+  signer = generateKeyPairSync("ed25519");
+const installed = root + "/installed";
+const releases = [];
+const now = Date.now();
+const config = join(root, "config");
+const write = (file, data) => writeFileSync(file, data);
+function pin(ref) {
+  docker("pull", ref);
+  const image = registry + "-" + ref.split(":")[0].split("/").at(-1);
+  docker("tag", ref, image + ":base");
+  docker("push", image + ":base");
+  const digest = docker(
+    "image",
+    "inspect",
+    "--format",
+    "{{range .RepoDigests}}{{println .}}{{end}}",
+    image + ":base",
+  )
+    .split("\n")
+    .find((s) => s.startsWith(image + "@"));
+  assert.ok(digest);
+  return digest;
+}
+function build(tag, extra = "") {
+  const image = name + ":" + tag;
+  if (extra)
+    run("docker", ["build", "--tag", image, "-"], {
+      input: "FROM " + name + ":base\n" + extra + "\n",
+    });
+  else docker("tag", name + ":base", image);
+  docker("push", image);
+  return docker("image", "inspect", "--format", "{{range .RepoDigests}}{{println .}}{{end}}", image)
+    .split("\n")
+    .find((s) => s.startsWith(name + "@sha256:"))
+    .split("@sha256:")[1];
+}
+function add(version, image, pins, migration) {
+  const yaml = managedCompose(read(src + "/compose.yaml"), "attendance", image, pins).replaceAll(
+    "ghcr.io/niho-life/niho-office",
+    registry,
+  );
+  write(config + "/compose.yaml", yaml);
+  const bytes = execFileSync("tar", ["--format=ustar", "-cf", "-", ...files], { cwd: config });
+  const bundle = { sha256: sha(bytes), size: bytes.length, image };
+  write(remote + "/" + bundle.sha256 + ".tar", bytes);
+  releases.push({
+    version,
+    security: false,
+    from: releases.length ? { [releases.at(-1).version]: migration } : {},
+    interface: contract,
+    notes: "試験",
+    sets: { attendance: { amd64: bundle, arm64: bundle } },
+  });
+  const keys = encode(document(1, { keys: [publicKey(signer.publicKey).toString("base64")] }, now));
+  const list = encode(document(releases.length, { releases }, now));
+  const input = {
+    keys,
+    keysSig: signature("keys", keys, rootKey.privateKey),
+    releases: list,
+    releasesSig: signature("releases", list, signer.privateKey),
+  };
+  catalog(rootKey.publicKey, input, Date.now());
+  for (const kind of ["keys", "releases"]) {
+    write(remote + "/" + kind + ".json", input[kind]);
+    write(remote + "/" + kind + ".sig", input[kind + "Sig"]);
+  }
+}
+function update(expected, answer = "", install = false) {
+  const args = install
+    ? [tools + "/install.sh", company, "attendance", tools + "/root.pem", install]
+    : [installed + "/niho-office", "update"];
+  const result = spawnSync("bash", args, { input: answer, encoding: "utf8" });
+  assert.equal(result.status, expected, result.stderr);
+  if (expected) assert.match(result.stderr, /前の版に戻しました/);
+  const state = load(installed + "/state");
+  assert.equal(state.pending, null);
+  const version = state.current.version;
+  const container = docker(
+    "ps",
+    "-q",
+    "--filter",
+    "label=com.docker.compose.project=niho-office",
+    "--filter",
+    "label=com.docker.compose.service=app",
+  );
+  assert.ok(container);
+  docker("exec", container, "node", "/releases/current/jobs.mjs", "health");
+  const current = docker("exec", container, "readlink", "/releases/current");
+  return { version, current };
+}
+try {
+  for (const dir of [company, remote, config]) mkdirSync(dir);
+  cpSync("scripts/features/template/update", tools, { recursive: true });
+  const format = tools + "/format.mjs";
+  write(
+    format,
+    read(format).replace(
+      'const registry = "ghcr.io/" + repo',
+      'const registry = "' + registry + '"',
+    ),
+  );
+  write(tools + "/root.pem", rootKey.publicKey.export({ type: "spki", format: "pem" }));
+  // Keep the installation, registry and system checks local to the disposable runner.
+  for (const file of ["install.sh", "update.sh"]) {
+    const path = tools + "/" + file;
+    write(
+      path,
+      read(path)
+        .replaceAll("/opt/niho-office", installed)
+        .replaceAll("/usr/local/bin/niho-office", root + "/command")
+        .replaceAll("ghcr.io/niho-life/niho-office-node", registry + "-node")
+        .replace("timedatectl show -p NTPSynchronized --value", "echo yes")
+        .replace(
+          "systemctl is-active --quiet apt-daily-upgrade.timer dnf-automatic-install.timer",
+          "true",
+        )
+        .replace('isolated "$node" node /tools/fetch.mjs "$1"', 'cat "' + remote + '/$1"'),
+    );
+  }
+  write(company + "/compose.yaml", "invalid");
+  write(company + "/Caddyfile", "invalid");
+  write(company + "/backup.sh", "invalid");
+  run("chown", ["-R", "1000:1000", company]);
+  for (const file of files) cpSync(src + "/" + file, config + "/" + file);
+  docker("run", "-d", "--name", "release-registry", "-p", "127.0.0.1:5000:5000", "registry:2");
+  const pins = Object.fromEntries(
+    ["node:22-bookworm-slim", "postgres:16", "caddy:2", "cloudflare/cloudflared:2026.12.2"].map(
+      (ref) => [ref, pin(ref)],
+    ),
+  );
+  docker("build", "-t", name + ":base", src);
+  add("1.0.0", build("first"), pins, false);
+  const digest = pins["node:22-bookworm-slim"].split("@sha256:")[1];
+  const args = [tools + "/install.sh", company, "attendance", tools + "/root.pem", digest];
+  const denied = spawnSync("bash", args, { input: "はい\n", encoding: "utf8" });
+  assert.equal(denied.status, 1);
+  assert.match(denied.stderr, /指紋が違います/);
+  const fingerprint = sha(readFileSync(tools + "/root.pem"));
+  const first = update(0, fingerprint + "\nlocal\nyes\n", digest);
+  assert.equal(first.version, "1.0.0");
+  assert.match(read(company + "/.env"), /^FINANCE_UID='1000'$/m);
+  const admin = (...args) => run("bash", [installed + "/niho-office", "compose", ...args]);
+  admin("run", "--rm", "-T", "own-build");
+  admin("up", "-d", "--wait", "app", "own", "api");
+  add(
+    "1.0.1",
+    build("next", "RUN echo changed >/tmp/change && tar -rf /runtime.tar -C /tmp change"),
+    pins,
+    false,
+  );
+  const second = update(0);
+  assert.equal(second.version, "1.0.1");
+  assert.notEqual(second.current, first.current);
+  add(
+    "1.0.2",
+    build(
+      "bad",
+      "RUN mkdir packages/db/prisma/migrations/99999999999999_bad && echo 'SELECT 1/0;' >packages/db/prisma/migrations/99999999999999_bad/migration.sql",
+    ),
+    pins,
+    true,
+  );
+  assert.deepEqual(update(1, "復元\n"), second);
+  assert.deepEqual(readdirSync(installed + "/releases").sort(), ["1.0.0", "1.0.1", "1.0.2"]);
+  add("1.0.3", build("last"), pins, false);
+  assert.equal(update(0).version, "1.0.3");
+  assert.deepEqual(readdirSync(installed + "/releases").sort(), ["1.0.1", "1.0.3"]);
+} finally {
+  const cleanup = (...args) => spawnSync("docker", args);
+  cleanup(
+    "compose",
+    "--project-name",
+    "niho-office",
+    "--project-directory",
+    company,
+    "--env-file",
+    company + "/.env",
+    "-f",
+    config + "/compose.yaml",
+    "down",
+    "-v",
+    "--remove-orphans",
+  );
+  cleanup("rm", "-f", "release-registry");
+  rmSync(root, { recursive: true, force: true });
+}

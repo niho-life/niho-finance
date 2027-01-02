@@ -74,6 +74,11 @@ case "$sync" in
   *) clock=unknown ;;
 esac
 
+updates=unknown
+if systemctl is-active --quiet apt-daily-upgrade.timer dnf-automatic-install.timer; then
+  updates=active
+fi
+
 request() {
   curl -q --globoff --max-time 10 --proto '=https' -sS "$@"
 }
@@ -109,5 +114,5 @@ if command -v curl >/dev/null; then
   fi
 fi
 
-printf '{"tool":"niho-install-check","schema":1,"os":"%s","arch":"%s","docker":"%s","composeMajor":%s,"memoryMiB":%s,"freeDiskMiB":%s,"clock":"%s","registry":"%s","url":"%s","issuer":"%s"}\n' \
-  "$os" "$arch" "$docker" "$compose" "$memory" "$disk" "$clock" "$registry" "$certificate" "$discovery"
+printf '{"tool":"niho-install-check","schema":1,"os":"%s","arch":"%s","docker":"%s","composeMajor":%s,"memoryMiB":%s,"freeDiskMiB":%s,"clock":"%s","updates":"%s","registry":"%s","url":"%s","issuer":"%s"}\n' \
+  "$os" "$arch" "$docker" "$compose" "$memory" "$disk" "$clock" "$updates" "$registry" "$certificate" "$discovery"

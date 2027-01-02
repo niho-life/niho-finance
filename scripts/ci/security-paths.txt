@@ -39,6 +39,8 @@ scripts/features/deployment.test.mjs
 scripts/features/docker.mjs
 scripts/features/image.mjs
 scripts/features/template/**
+scripts/release/**
+packages/install-check/server/check-server.sh
 scripts/features/template/.dockerignore
 scripts/check-network.sh
 scripts/deploy.sh

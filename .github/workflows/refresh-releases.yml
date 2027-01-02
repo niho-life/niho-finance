@@ -1,0 +1,33 @@
+name: Refresh signed catalog
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: signed-releases
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Check out main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz --strip-components=1
+      - name: Renew signed catalog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ALLOWED: ${{ vars.RELEASE_ALLOWED }}
+          ROOT_PUBLIC: ${{ vars.ROOT_PUBLIC }}
+          RELEASE_KEYS: ${{ vars.RELEASE_KEYS }}
+          RELEASE_KEYS_SIG: ${{ vars.RELEASE_KEYS_SIG }}
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: node scripts/release/publish.mjs refresh

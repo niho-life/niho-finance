@@ -5,7 +5,7 @@
   "bypass_actors": [],
   "conditions": {
     "ref_name": {
-      "include": ["refs/heads/main"],
+      "include": ["refs/heads/main", "refs/heads/release/*"],
       "exclude": []
     }
   },
@@ -31,6 +31,7 @@
           { "context": "db (migrate, test:db, seed)", "integration_id": 15368 },
           { "context": "image (docker build, shellcheck)", "integration_id": 15368 },
           { "context": "pr-base", "integration_id": 15368 },
+          { "context": "release-update", "integration_id": 15368 },
           { "context": "smoke", "integration_id": 15368 }
         ]
       }

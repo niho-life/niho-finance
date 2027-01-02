@@ -1,0 +1,157 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+concurrency:
+  group: signed-releases
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.check.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/check.mjs
+
+  gate:
+    needs: check
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - name: Check publication approval and signing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ALLOWED: ${{ vars.RELEASE_ALLOWED }}
+          RELEASE_FIRST: ${{ vars.RELEASE_FIRST }}
+          RELEASE_SECURITY: ${{ vars.RELEASE_SECURITY }}
+          ROOT_PUBLIC: ${{ vars.ROOT_PUBLIC }}
+          RELEASE_KEYS: ${{ vars.RELEASE_KEYS }}
+          RELEASE_KEYS_SIG: ${{ vars.RELEASE_KEYS_SIG }}
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: |
+          set -o pipefail
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz --strip-components=1
+          node scripts/release/publish.mjs gate
+
+  base:
+    needs: gate
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          node scripts/release/package.mjs base "$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pins-${{ matrix.arch }}
+          path: pins.json
+          if-no-files-found: error
+
+  build:
+    needs: [check, gate, base]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.check.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: npm ci
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: pins-${{ matrix.arch }}
+      - env:
+          SET: ${{ matrix.set }}
+        run: |
+          IFS=- read -ra features <<< "$SET"
+          npm run features:build -- "${features[@]}"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SET: ${{ matrix.set }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          node scripts/release/package.mjs "$SET" "$ARCH"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-name: ${{ steps.image.outputs.image }}
+          subject-digest: ${{ steps.image.outputs.digest }}
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: bundle/build.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: build-${{ matrix.set }}-${{ matrix.arch }}
+          path: |
+            bundle/build.json
+            bundle/config.tar
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+      packages: read
+      attestations: read
+    steps:
+      - name: Check out the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" | tar -xz --strip-components=1
+      - name: Verify attestations and sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ALLOWED: ${{ vars.RELEASE_ALLOWED }}
+          RELEASE_FIRST: ${{ vars.RELEASE_FIRST }}
+          RELEASE_SECURITY: ${{ vars.RELEASE_SECURITY }}
+          ROOT_PUBLIC: ${{ vars.ROOT_PUBLIC }}
+          RELEASE_KEYS: ${{ vars.RELEASE_KEYS }}
+          RELEASE_KEYS_SIG: ${{ vars.RELEASE_KEYS_SIG }}
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: node scripts/release/publish.mjs publish

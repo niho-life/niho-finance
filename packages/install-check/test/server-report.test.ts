@@ -11,6 +11,7 @@ const report: ServerReport = {
   memoryMiB: 3911,
   freeDiskMiB: 51200,
   clock: "synced",
+  updates: "active",
   registry: "reachable",
   url: "not_checked",
   issuer: "not_checked",
@@ -31,10 +32,18 @@ it("UTF-8 の 8 KiB を境に検査する", () => {
 });
 it("欠けたキーをすべて断る", () => {
   for (const key of Object.keys(report)) {
+    if (key === "updates") continue;
     const missing: Record<string, unknown> = { ...report };
     delete missing[key];
     expect(parseServerReport(JSON.stringify(missing)).ok).toBe(false);
   }
+});
+it("以前の診断では自動更新を要確認にする", () => {
+  const { updates: _updates, ...previous } = report;
+  expect(parseServerReport(JSON.stringify(previous))).toEqual({
+    ok: true,
+    report: { ...previous, updates: "unknown" },
+  });
 });
 it("別の道具、知らないキー、型と値の外れを断る", () => {
   const invalid = [

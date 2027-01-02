@@ -11,6 +11,7 @@ const report: ServerReport = {
   memoryMiB: 3700,
   freeDiskMiB: 10240,
   clock: "synced",
+  updates: "active",
   registry: "reachable",
   url: "ok",
   issuer: "ok",
@@ -387,7 +388,7 @@ it("最も重い判定を選ぶ", () => {
   expect(assess({ ...answers, url: "no", data: "api", place: "shared" }, report).overall).toBe(
     "blocked",
   );
-  expect(assess(answers, report).findings.filter((f) => f.status === "ready")).toHaveLength(12);
+  expect(assess(answers, report).findings.filter((f) => f.status === "ready")).toHaveLength(13);
 });
 it("自社の作業があり、直す人がいないときだけ案内する", () => {
   for (const engineer of ["inside", "vendor", "none", undefined] as const) {
