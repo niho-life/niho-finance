@@ -1,3 +1,5 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig } from "vitest/config";
 // Explicit extensions: Vite's native config loader (its future default) needs them.
 import { resolveTestDatabase } from "./test/support/database.ts";
@@ -9,14 +11,25 @@ import { resolveTestDatabase } from "./test/support/database.ts";
 // same database, one file at a time.
 const database = resolveTestDatabase();
 
-export default defineConfig({
+// An app of one feature has no API tests.
+const files = ["test", "../api/test", "../../apps/api/test"]
+  .filter((dir) => existsSync(resolve(import.meta.dirname, dir)))
+  .flatMap((dir) =>
+    readdirSync(resolve(import.meta.dirname, dir), { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".db.test.ts"))
+      .map((file) => dir + "/" + file),
+  );
+// Loading the modules again for each file took longer than the tests. Only the files that replace
+// modules need their own copy.
+const mocking = files.filter((file) =>
+  /\bvi\.(mock|doMock)\(/.test(readFileSync(resolve(import.meta.dirname, file), "utf8")),
+);
+const project = (name: string, include: string[], isolate: boolean, groupOrder: number) => ({
   test: {
-    include: [
-      "test/**/*.db.test.ts",
-      "../api/test/**/*.db.test.ts",
-      "../../apps/api/test/**/*.db.test.ts",
-    ],
-    globalSetup: ["test/support/global-setup.ts"],
+    name,
+    include,
+    isolate,
+    sequence: { groupOrder },
     fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 120_000,
@@ -28,5 +41,21 @@ export default defineConfig({
           NIHO_FINANCE_RESTORE_DATABASE_URL: database.restoreUrl,
         }
       : {},
+  },
+});
+
+export default defineConfig({
+  test: {
+    globalSetup: ["test/support/global-setup.ts"],
+    fileParallelism: false,
+    projects: [
+      project(
+        "db",
+        files.filter((file) => !mocking.includes(file)),
+        false,
+        0,
+      ),
+      project("db-mock", mocking, true, 1),
+    ].filter(({ test }) => test.include.length > 0),
   },
 });
