@@ -3,7 +3,6 @@ import Link from "next/link";
 import type { CustomerBilling } from "@niho-finance/db";
 import type { Feature, BillingControlsProps, CustomerBillingView } from "@/features/types";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
-import { salesHref } from "@/lib/sales-query";
 import { statusLabel } from "@/lib/sales-status";
 type Totals = CustomerBilling["totals"];
 type Row = CustomerBilling["rows"][number];
@@ -117,8 +116,7 @@ export function BillingSection({
   PartnerPicker: Feature["PartnerPicker"];
   Controls: React.ComponentType<BillingControlsProps>;
 }) {
-  const { partnerId, recurring, totals, today, unbilled, rows, more } = data;
-  const recipient = partnerId ?? rows.find((r) => r.queue === "paid")?.partnerId;
+  const { recurring, totals, today, unbilled, rows, remaining } = data;
   const empty = !rows.length && !recurring.length && totals.unbilled === null;
   return (
     <section
@@ -144,13 +142,15 @@ export function BillingSection({
         .map((row) => (
           <Invoice key={row.id} row={row} today={today} />
         ))}
-      {more && (
-        <Link
-          className="inline-flex min-h-11 items-center text-primary-ink"
-          href={salesHref({ type: "invoice", queue: "all", period: "all", partner: recipient })}
-        >
-          すべての請求書
-        </Link>
+      {remaining.length > 0 && (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-primary-ink">
+            すべての請求書
+          </summary>
+          {remaining.map((row) => (
+            <Invoice key={row.id} row={row} today={today} />
+          ))}
+        </details>
       )}
       {recurring.map((row) => (
         <Link key={row.id} className={rowClass} href={"/invoices/recurring/" + row.id}>

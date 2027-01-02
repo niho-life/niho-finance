@@ -76,5 +76,6 @@ export function listedRows<T extends BillingRow>(all: T[]) {
   });
   const paid = sorted.findIndex((row) => row.queue === "paid");
   const rows = paid < 0 ? sorted : sorted.slice(0, paid + 3);
-  return { rows, more: sorted.length > rows.length };
+  const remaining = sorted.slice(rows.length);
+  return { rows, remaining, more: remaining.length > 0 };
 }

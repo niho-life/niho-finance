@@ -87,7 +87,7 @@ it("期日超過、入金待ち、下書き、入金済みの新しい3件の順
   });
   const paidOn: CalendarDate[] = ["2026-08-01", "2026-11-01", "2026-10-01", "2026-09-01"];
   const paid = paidOn.map((day, i) => row("paid" + i, "paid", "2026-12-01", day));
-  const { rows, more } = listedRows([
+  const { rows, remaining, more } = listedRows([
     ...paid,
     row("draft", "draft", "2026-07-31"),
     row("later", "receivable", "2027-02-28"),
@@ -106,5 +106,6 @@ it("期日超過、入金待ち、下書き、入金済みの新しい3件の順
     "paid3",
   ]);
   expect(more).toBe(true);
+  expect(remaining.map((r) => r.id)).toEqual(["paid0"]);
   expect(listedRows([row("draft", "draft", "2026-07-31")]).more).toBe(false);
 });

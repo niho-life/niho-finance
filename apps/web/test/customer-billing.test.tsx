@@ -74,6 +74,7 @@ const data: CustomerBillingView = {
   unbilled: [],
   more: false,
   rows: [],
+  remaining: [],
   totals: { unpaid: 0n, overdue: 0n, billed: 0n, paid: 0n, unbilled: null },
 };
 const row: CustomerBillingView["rows"][number] = {
@@ -106,6 +107,18 @@ const render = (value: CustomerBillingView) =>
       />
     </>,
   );
+
+it("過去の請求書も顧客に配分した額と宛先を保って開ける", () => {
+  const html = render({
+    ...data,
+    remaining: [{ ...row, id: "older", queue: "paid", showRecipient: true }],
+    more: true,
+  });
+  expect(html).toContain("すべての請求書");
+  expect(html).toContain('href="/invoices/older"');
+  expect(html).toContain("架空の請求先");
+  expect(html).toContain("試作");
+});
 it("未入金と期日超過を見出しに出し、行から請求書を開く", () => {
   const html = render({
     ...data,
@@ -132,12 +145,13 @@ it("入金済みの行には入金日を出し、空なら額を出さない", (
   const html = render({
     ...data,
     rows,
+    remaining: [{ ...rows[0]!, id: "older" }],
     more: true,
     totals: { ...data.totals, paid: 4400n, billed: 4400n },
   });
   expect(html).not.toContain('href="#customer-billing"');
   expect(html).toContain("入金日 2026/12/01");
-  expect(html.match(/href="\/invoices\//gu)).toHaveLength(3);
+  expect(html.match(/href="\/invoices\//gu)).toHaveLength(4);
   expect(html).toContain("すべての請求書");
   expect(render(data)).toContain("請求はありません");
   expect(render(data)).not.toContain("未入金");

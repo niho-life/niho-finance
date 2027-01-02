@@ -36,9 +36,10 @@ export type PartnerBookProps = {
   aliases: readonly { id: string; name: string }[];
 };
 
-/** 顧客の画面に出す分。入金済みは新しい 3 件だけを持つ。 */
+/** 顧客の画面に出す分。古い入金済みは展開して表示する。 */
 export type CustomerBillingView = Omit<CustomerBilling, "unbilled"> & {
   more: boolean;
+  remaining: CustomerBilling["rows"];
   unbilled: { id: string; title: string; amount: bigint; href: string }[];
 };
 export type BillingControlsProps = {
