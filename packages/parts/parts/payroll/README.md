@@ -48,8 +48,21 @@ const pay = calculatePayroll(
 
 表に無い日付は `UNSUPPORTED_PERIOD` で断る。結果の `basis` に、使った表と期間が入る。
 
+## 版を入れ替える
+
+新しい版のフォルダで、自社の見本を前の版と比べる。
+
+```sh
+node compare.js ../payroll-1.0.0 ../samples
+```
+
+見本は `samples/<操作>/` に置く入力の JSON（例: `samples/monthly/employee-2026-12.json`）。氏名は入れない。終了コード 0 なら、今までの結果が同じなので、そのまま入れ替えてよい。1 なら違う所を表示するので、人が確かめる。見本が無いときと呼び方の誤りは 2。
+
+新しい年の表が入ったことも確かめるなら、その年の日付の見本を足しておく。
+
 ## 決まり
 
+- `monthly` と `bonus` の `deductionLines` は、明細に並べる控除の行。`name` と `amount` をそのまま並べる。合計は `totalDeductions` と同じ。種類が増えることがあるので、行の数を決め打ちしない。0 円の行もある。
 - `bonus` は `priorHealthStandardBonus` に同じ年度（4 月〜）の、免除された月も含めた標準賞与額の合計を前回分まで入力する。初回は 0 を渡す。
 - 同じ月に 2 回以上賞与を払うときは合わせて 1 回で計算する。
 - `year-end` で対象外（`eligible: false`）なら `settlement` は `null`。

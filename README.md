@@ -22,6 +22,7 @@
 ```
 apps/web           Next.js（画面・API route・ジョブの入口）
 apps/api           自社の他のシステムから呼ぶ API のサーバー（呼び方は [docs/api](docs/api/README.md)）
+apps/calc          給与の計算だけを受ける API のサーバー。何も保存しない（[apps/calc/README.md](apps/calc/README.md)）
 packages/ledger    複式簿記のコア（仕訳の検証・残高と試算表・税計算・取消・連番）。DB やフレームワークに依存しない
 packages/importers 銀行・カードの CSV パーサと Stripe 同期（S4 で実装）
 packages/reports   試算表・月次推移・決算書・各種エクスポート（S7 で実装）

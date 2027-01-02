@@ -1,6 +1,7 @@
 import type { PaymentLinkClient } from "@niho-finance/importers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
+  applyInvoiceAdvance,
   CARD_LINK_ERROR,
   checkInvoiceCardPayment,
   syncChangedInvoiceCardLinks,
@@ -390,6 +391,78 @@ describe.skipIf(!hasTestDatabase)("card links and statement settlement", () => {
     expect((await link(id)).active).toBe(false);
     await sync();
     expect((await link(id)).active).toBe(false);
+  });
+
+  it("asks only for what the advances leave, and stops when one is applied later", async () => {
+    const line = (unitPrice: string) => [
+      { name: "作業", quantity: "1", unitPrice, taxCategoryCode: "sales_10" },
+    ];
+    const open = async (overrides: Partial<InvoiceDraftInput>) => {
+      const input = { issueDate: "2051-06-02", ...overrides };
+      const row = await issueInvoice(db, (await draft(input)).id, options);
+      await ensureInvoiceCardLink(db, row.id, options);
+      return row;
+    };
+    const charge = async (invoiceId: string, externalId: string, amount: number) =>
+      syncStripeWallet(
+        db,
+        { walletId },
+        {
+          ...options,
+          source: new FakeBalanceTransactionSource([
+            balanceTransaction({
+              id: externalId,
+              amount,
+              fee: 12,
+              created: jst("2051-06-03T10:00"),
+              nihoFinanceInvoiceId: (await link(invoiceId)).metadataId,
+            }),
+          ]),
+          afterImport: async (tx, batch) => {
+            await settleImportedWalletTransactions(tx, batch.transactionIds, options);
+          },
+        },
+      );
+    const detail = (id: string) => getInvoiceDetail(db, id, { today: "2051-06-30" });
+
+    const source = await open({ advance: true, lines: line("1000") });
+    expect(await link(source.id)).toMatchObject({ amount: 1000n, active: true });
+    await charge(source.id, "txn_advance", 1000);
+    expect(await detail(source.id)).toMatchObject({ status: "paid", advanceRemaining: 1000n });
+    const [payment] = readPayments(
+      (await db.invoice.findUniqueOrThrow({ where: { id: source.id } })).payments,
+    );
+    const posted = await db.journalLine.findMany({
+      where: { journalEntryId: payment!.journalEntryId, side: "credit" },
+      select: { amount: true, account: { select: { code: true } } },
+    });
+    expect(posted).toEqual([{ amount: 1000n, account: { code: "2200" } }]);
+
+    const advances = (amount: string) => [{ invoiceId: source.id, amount }];
+    const target = await open({ lines: line("900"), advances: advances("400") });
+    expect(create.mock.lastCall![0]).toMatchObject({
+      line_items: [{ price_data: { unit_amount: 500 } }],
+    });
+    expect(await link(target.id)).toMatchObject({ amount: 500n, active: true });
+    await charge(target.id, "txn_target", 500);
+    expect(await detail(target.id)).toMatchObject({ status: "paid", balance: 0n });
+
+    const later = await open({ lines: line("900") });
+    expect(await link(later.id)).toMatchObject({ amount: 900n, active: true });
+    await applyInvoiceAdvance(
+      db,
+      later.id,
+      { advanceInvoiceId: source.id, amount: "100", paidOn: "2051-06-04" },
+      { ...options, today: "2051-06-30" },
+    );
+    expect((await link(later.id)).active).toBe(false);
+
+    const covered = await open({ lines: line("500"), advances: advances("500") });
+    expect(await detail(covered.id)).toMatchObject({
+      status: "paid",
+      paymentMethods: ["bank_transfer"],
+    });
+    expect(await db.invoiceCardLink.count({ where: { invoiceId: covered.id } })).toBe(0);
   });
 
   it("retries only the card preparation step on the next automatic run", async () => {
