@@ -98,6 +98,14 @@ export interface PayrollAdjustments {
   socialInsurance: Money;
 }
 
+export const DEDUCTION_LABELS = {
+  health: "健康保険（介護・支援金を含む）",
+  pension: "厚生年金",
+  employmentInsurance: "雇用保険",
+  incomeTax: "所得税",
+  residentTax: "住民税",
+} as const;
+
 export interface PayrollResult {
   /** 総支給額 = 課税 + 非課税. */
   grossPay: Money;

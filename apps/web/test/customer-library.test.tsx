@@ -75,7 +75,7 @@ function render(list: readonly CustomerLibraryRow[], folderId: string | null = n
 const settle = (run: () => void) =>
   act(async () => {
     run();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.resolve();
   });
 const button = (label: string) =>
   [...host.querySelectorAll("button")].find(
@@ -149,6 +149,15 @@ it("ほかの場所の資料を選んで付け、付けた物だけを外せる"
   render(rows.slice(0, 2));
   act(() => button("追加").click());
   await settle(() => button("資料を選ぶ").click());
+  await vi.waitFor(
+    async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(host.querySelectorAll("ul[aria-label=資料] button")).toHaveLength(2);
+    },
+    { timeout: 5000 },
+  );
   const choices = [...host.querySelectorAll<HTMLButtonElement>("ul[aria-label=資料] button")];
   expect(choices.map((item) => item.disabled)).toEqual([true, false]);
   await settle(() => choices[1]!.click());

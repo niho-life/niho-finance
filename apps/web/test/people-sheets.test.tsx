@@ -108,7 +108,7 @@ it("手続きだけなら閉じたまま、依頼の登録後に URL を渡す",
         ]}
         initialId="person"
         appUrl=""
-        iap={false}
+        entrance={undefined}
         mailMode="log"
       />,
     ),

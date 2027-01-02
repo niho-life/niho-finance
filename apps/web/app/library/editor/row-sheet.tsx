@@ -151,7 +151,7 @@ function Cell({
       rows={column.type === "text" ? 2 : 1}
       inputMode={column.type === "number" ? "decimal" : undefined}
       defaultValue={value}
-      onBlur={(event) => onValue(event.currentTarget.value)}
+      onChange={(event) => onValue(event.currentTarget.value)}
       className="control min-h-11"
     />
   );

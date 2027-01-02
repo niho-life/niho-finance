@@ -23,6 +23,8 @@ const environmentSchema = z.object({
   NIHO_FINANCE_SERVICE: z.preprocess(unsetIfBlank, z.enum(["web", "jobs"]).default("web")),
   /** Audience of the IAP signed header (`/projects/<number>/locations/<region>/services/<name>`). */
   NIHO_FINANCE_IAP_AUDIENCE: optionalText,
+  NIHO_FINANCE_ACCESS_TEAM: optionalText,
+  NIHO_FINANCE_ACCESS_AUDIENCE: optionalText,
   NIHO_FINANCE_OIDC_ISSUER: optionalText,
   NIHO_FINANCE_OIDC_CLIENT_ID: optionalText,
   NIHO_FINANCE_OIDC_CLIENT_SECRET: optionalText,

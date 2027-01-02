@@ -2,7 +2,8 @@ import { request as httpRequest, type IncomingMessage, type Server } from "node:
 import { Duplex, PassThrough } from "node:stream";
 import { createRequestHandler, type RequestRecord } from "@niho-finance/api";
 import { readCalendarFeed, type Db } from "@niho-finance/db";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { generateKeyPair, SignJWT } from "jose";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readEnv } from "../src/env";
 import { createApiServer, forwardedAddress, socketAddress } from "../src/server";
 
@@ -22,13 +23,13 @@ describe("API のサーバー", () => {
   let server: Server;
   const records: RequestRecord[] = [];
 
-  beforeAll(() => {
+  beforeEach(() => {
     server = createApiServer(
       createRequestHandler({ db: noDatabase, onAnswer: (record) => records.push(record) }),
       socketAddress,
     );
   });
-  afterAll(() => server.close());
+  afterEach(() => server.close());
 
   // Exercise both HTTP parsers without requiring a listening socket.
   function createConnection() {
@@ -86,6 +87,60 @@ describe("API のサーバー", () => {
     expect(response).toEqual({ status: 404, text: "", type: undefined });
     expect(await send("GET", "/calendar/bad.ics")).toEqual(response);
     expect(JSON.stringify(records)).not.toContain(key);
+  });
+
+  it("チームだけなら健康確認以外は 404", async () => {
+    server.close();
+    server = createApiServer(
+      createRequestHandler({ db: noDatabase, access: false }),
+      socketAddress,
+    );
+    expect((await send("GET", "/api/health")).status).toBe(200);
+    const feed = "/calendar/" + "A".repeat(43) + ".ics";
+    for (const path of ["/", "/api/v1/openapi.json", "/api/v1/changes/latest", feed])
+      expect((await send("GET", path)).status).toBe(404);
+    for (const path of ["/api/v1/changes/latest", "/mcp", "/oauth/token"])
+      expect((await send("POST", path)).status).toBe(404);
+  });
+
+  it("署名を先に確かめ、キーの誤りと同じ応答を返す", async () => {
+    const team = "example-team";
+    const audience = "a".repeat(64);
+    const { privateKey, publicKey } = await generateKeyPair("RS256");
+    const access = { team, audience, getKey: () => publicKey };
+    server.close();
+    server = createApiServer(createRequestHandler({ db: noDatabase, access }), socketAddress);
+    const path = "/api/v1/openapi.json";
+    const claims = {
+      iss: "https://example-team.cloudflareaccess.com",
+      type: "app",
+      common_name: "test",
+      aud: audience,
+    };
+    const signed = async (changes = {}) => ({
+      "Cf-Access-Jwt-Assertion": await new SignJWT({ ...claims, ...changes })
+        .setProtectedHeader({ alg: "RS256" })
+        .setIssuedAt()
+        .setExpirationTime("5m")
+        .sign(privateKey),
+    });
+    const valid = await signed();
+    expect((await send("GET", path, valid)).status).toBe(200);
+    const denied = await send("GET", "/api/v1/changes/latest", valid);
+    expect(denied.status).toBe(401);
+    expect(await send("GET", "/calendar/" + "A".repeat(43) + ".ics")).toEqual(denied);
+    expect(await send("POST", "/mcp")).toEqual(denied);
+    expect(JSON.parse(denied.text)).toMatchObject({ code: "invalid_key" });
+    for (const headers of [
+      {},
+      await signed({ aud: "b".repeat(64) }),
+      await signed({ email: "owner@example.com" }),
+    ]) {
+      expect(await send("GET", path, headers)).toEqual(denied);
+      expect(
+        await send("GET", "/api/v1/changes/latest", { ...headers, authorization: "Bearer demo" }),
+      ).toEqual(denied);
+    }
   });
 
   it("/api/health は DB を使わずに答える", async () => {
@@ -157,6 +212,21 @@ describe("環境変数", () => {
       port: 8080,
       onCloudRun: false,
     });
+  });
+
+  it("Access の設定を起動時に検査する", () => {
+    const team = "example-team";
+    const audience = "a".repeat(64);
+    const env = { DATABASE_URL, NIHO_FINANCE_ACCESS_TEAM: team };
+    expect(readEnv(env).access).toBe(false);
+    expect(readEnv({ ...env, NIHO_FINANCE_ACCESS_API_AUDIENCE: audience }).access).toEqual({
+      team,
+      audience,
+    });
+    expect(readEnv({ DATABASE_URL }).access).toBeUndefined();
+    expect(() => readEnv({ DATABASE_URL, NIHO_FINANCE_ACCESS_API_AUDIENCE: audience })).toThrow();
+    expect(() => readEnv({ ...env, NIHO_FINANCE_ACCESS_TEAM: "-team" })).toThrow();
+    expect(() => readEnv({ ...env, NIHO_FINANCE_ACCESS_API_AUDIENCE: "invalid" })).toThrow();
   });
 
   it("足りない・おかしい値では起動しない", () => {

@@ -19,7 +19,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { appEnv } from "@/lib/env";
-import { signInMethods } from "@/lib/sign-in/config";
+import { canSignOut, signInMethods } from "@/lib/sign-in/config";
 import { currentUser } from "@/lib/authz";
 import { loadNavigationFeatures } from "@/lib/data";
 
@@ -141,7 +141,7 @@ export default async function MorePage() {
           {ownNav(user).map((item) => (
             <MoreRow key={item.href} item={{ ...item, summary: "" }} />
           ))}
-          {signInMethods(appEnv()).kind === "session" ? (
+          {canSignOut(signInMethods(appEnv())) ? (
             <li>
               <SignOutButton placement="more" />
             </li>

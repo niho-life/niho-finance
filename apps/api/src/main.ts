@@ -21,6 +21,7 @@ const server = createApiServer(
     db,
     apiOrigin: env.apiOrigin,
     appUrl: env.appUrl,
+    access: env.access,
     onAnswer: (record) => log(record.status >= 500 ? "ERROR" : "INFO", { event: "api", ...record }),
   }),
   env.onCloudRun ? forwardedAddress : socketAddress,

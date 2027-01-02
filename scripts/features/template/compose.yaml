@@ -1,4 +1,10 @@
+x-security: &security
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  read_only: true
+
 x-service: &service
+  <<: *security
   restart: unless-stopped
   user: "${FINANCE_UID:-1000}:${FINANCE_GID:-1000}"
   mem_limit: 256m
@@ -16,10 +22,6 @@ x-runtime: &runtime
   depends_on:
     migrate:
       condition: service_completed_successfully
-  volumes:
-    - releases:/releases
-    - documents:/storage
-    - ./certs:/certs:ro
   command: ["node", "/releases/current/jobs.mjs"]
   healthcheck:
     test: ["CMD", "node", "/releases/current/jobs.mjs", "health"]
@@ -28,25 +30,10 @@ x-runtime: &runtime
     retries: 6
     start_period: 20s
 
-x-app-env: &app-env
-  NODE_ENV: production
-  NEXT_TELEMETRY_DISABLED: "1"
-  CHECKPOINT_DISABLE: "1"
-  NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
-  NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS: ${NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS:-}
-  NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
-  HOSTNAME: 0.0.0.0
-  PORT: "8080"
-  DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
-  NIHO_FINANCE_ENV: ${NIHO_FINANCE_ENV:-}
-  NIHO_FINANCE_PERSONAL_DATA_KEYS: ${NIHO_FINANCE_PERSONAL_DATA_KEYS:-}
-  NIHO_FINANCE_STORAGE: local
-  NIHO_FINANCE_STORAGE_DIR: /storage/documents
-  NIHO_FINANCE_UPLOAD_SECRET: ${NIHO_FINANCE_UPLOAD_SECRET:-}
-
 services:
   setup:
     <<: *service
+    networks: [front]
     image: node:22-bookworm-slim
     profiles: [tools]
     restart: "no"
@@ -58,10 +45,10 @@ services:
 
   # Only this one-shot service can change ownership of the two named volumes.
   prepare:
+    <<: *security
     image: node:22-bookworm-slim
     restart: "no"
     user: "0:0"
-    cap_drop: [ALL]
     cap_add: [CHOWN]
     network_mode: none
     mem_limit: 64m
@@ -73,6 +60,10 @@ services:
       APP_ENV: ${NIHO_FINANCE_ENV:-}
       REQUIRED: "${DB_PASSWORD:+1}${APP_PASSWORD:+1}${OWN_PASSWORD:+1}${NIHO_FINANCE_JOB_TOKEN:+1}${NIHO_FINANCE_PERSONAL_DATA_KEYS:+1}${HANDOFF_KEY:+1}${NIHO_FINANCE_UPLOAD_SECRET:+1}${NIHO_FINANCE_APP_URL:+1}"
       OWNER: ${NIHO_FINANCE_FIRST_OWNER:+1}
+      ACCESS: "${NIHO_FINANCE_ACCESS_TEAM:+1}${NIHO_FINANCE_ACCESS_AUDIENCE:+1}${TUNNEL_TOKEN:+1}"
+      BIND_ADDRESS: ${BIND_ADDRESS:-127.0.0.1}
+      CADDY_SITE: ${CADDY_SITE:-}
+      DOMAIN: ${DOMAIN:-}
       OIDC: "${NIHO_FINANCE_OIDC_ISSUER:+1}${NIHO_FINANCE_OIDC_CLIENT_ID:+1}${NIHO_FINANCE_OIDC_CLIENT_SECRET:+1}"
       HANDOFF: "${NIHO_FINANCE_HANDOFF_SYSTEM_URL:+1}${NIHO_FINANCE_HANDOFF_SECRET:+1}"
     volumes:
@@ -89,6 +80,9 @@ services:
         [[ "$$REQUIRED" == 11111111 ]] || missing
         case "$$MODE:$$APP_ENV:$$LOGIN" in
           local:local:) ;;
+          company:prod:cloudflare)
+            [[ "$$OWNER" == 1 && "$$ACCESS" == 111 && "$$BIND_ADDRESS" == 127.0.0.1 &&
+               "$$CADDY_SITE" == "http://$$DOMAIN" ]] || missing ;;
           company:prod:handoff) [[ "$$OWNER" == 1 && "$$HANDOFF" == 11 ]] || missing ;;
           company:prod:google|company:prod:microsoft|company:prod:oidc)
             [[ "$$OWNER" == 1 && "$$OIDC" == 111 ]] || missing ;;
@@ -100,6 +94,7 @@ services:
 
   db:
     <<: *service
+    networks: [db]
     depends_on:
       prepare:
         condition: service_completed_successfully
@@ -111,6 +106,7 @@ services:
       POSTGRES_DB: niho_finance
       POSTGRES_PASSWORD: ${DB_PASSWORD:-}
     volumes: ["postgres:/var/lib/postgresql/data"]
+    tmpfs: ["/var/run/postgresql:size=1m,mode=1777"]
     healthcheck:
       test:
         ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "niho_finance_migrate", "-d", "niho_finance"]
@@ -120,6 +116,7 @@ services:
 
   migrate:
     <<: *service
+    networks: [db]
     restart: "no"
     mem_limit: 1024m
     image: "@IMAGE@"
@@ -130,6 +127,7 @@ services:
         condition: service_healthy
     environment:
       <<: *postgres
+      HOME: /tmp
       NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
       DATABASE_URL: postgresql://niho_finance_migrate:${DB_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
@@ -139,14 +137,38 @@ services:
       - ./apps/web:/source:ro
       - releases:/releases
       - documents:/storage
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      # Mask the postgres image's implicit writable volume in non-DB services.
+      - /var/lib/postgresql/data:ro,size=1m
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "db"]
 
   app:
     <<: *runtime
+    networks: [front, db]
     mem_limit: 768m
+    pids_limit: 256
+    volumes:
+      - releases:/releases:ro
+      - documents:/storage
+      - ./certs:/certs:ro
+    tmpfs: ["/tmp:size=64m,mode=1777"]
     environment:
-      <<: *app-env
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      CHECKPOINT_DISABLE: "1"
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+      NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS: ${NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS:-}
+      NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
+      HOSTNAME: 0.0.0.0
+      PORT: "8080"
+      DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
+      NIHO_FINANCE_ENV: ${NIHO_FINANCE_ENV:-}
+      NIHO_FINANCE_PERSONAL_DATA_KEYS: ${NIHO_FINANCE_PERSONAL_DATA_KEYS:-}
+      NIHO_FINANCE_STORAGE: local
+      NIHO_FINANCE_STORAGE_DIR: /storage/documents
+      NIHO_FINANCE_UPLOAD_SECRET: ${NIHO_FINANCE_UPLOAD_SECRET:-}
       NODE_OPTIONS: --max-old-space-size=384
       NIHO_FINANCE_SELF_HOSTED_TICK: "1"
       NIHO_FINANCE_JOB_TOKEN: ${NIHO_FINANCE_JOB_TOKEN:-}
@@ -155,8 +177,9 @@ services:
       OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
       NIHO_FINANCE_API_ORIGIN: ${NIHO_FINANCE_API_ORIGIN:-}
-      NIHO_FINANCE_ACCESS_TEAM: ${NIHO_FINANCE_ACCESS_TEAM:-}
       NIHO_FINANCE_FIRST_OWNER: ${NIHO_FINANCE_FIRST_OWNER:-}
+      NIHO_FINANCE_ACCESS_TEAM: ${NIHO_FINANCE_ACCESS_TEAM:-}
+      NIHO_FINANCE_ACCESS_AUDIENCE: ${NIHO_FINANCE_ACCESS_AUDIENCE:-}
       NIHO_FINANCE_OIDC_ISSUER: ${NIHO_FINANCE_OIDC_ISSUER:-}
       NIHO_FINANCE_OIDC_CLIENT_ID: ${NIHO_FINANCE_OIDC_CLIENT_ID:-}
       NIHO_FINANCE_OIDC_CLIENT_SECRET: ${NIHO_FINANCE_OIDC_CLIENT_SECRET:-}
@@ -167,17 +190,32 @@ services:
 
   api:
     <<: *runtime
+    networks: [front, db]
+    profiles: [api]
     mem_limit: 512m
+    pids_limit: 128
+    volumes:
+      - releases:/releases:ro
+      - documents:/storage
+      - ./certs:/certs:ro
     environment:
-      <<: *app-env
+      NODE_ENV: production
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
+      NIHO_FINANCE_DATABASE_NAME: ${NIHO_FINANCE_DATABASE_NAME:-}
+      DATABASE_URL: postgresql://niho_finance_app:${APP_PASSWORD:-}@db/niho_finance
+      NIHO_FINANCE_ENV: ${NIHO_FINANCE_ENV:-}
+      NIHO_FINANCE_STORAGE: local
+      NIHO_FINANCE_STORAGE_DIR: /storage/documents
       SERVICE: api
       NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
       NIHO_FINANCE_API_ORIGIN: ${NIHO_FINANCE_API_ORIGIN:-}
       NIHO_FINANCE_ACCESS_TEAM: ${NIHO_FINANCE_ACCESS_TEAM:-}
+      NIHO_FINANCE_ACCESS_API_AUDIENCE: ${NIHO_FINANCE_ACCESS_API_AUDIENCE:-}
       NODE_OPTIONS: --max-old-space-size=256
 
   backup:
     <<: *service
+    networks: [db]
     image: postgres:16
     depends_on:
       migrate:
@@ -187,6 +225,9 @@ services:
       - ./backups:/backups
       - documents:/storage
       - releases:/releases:ro
+    tmpfs:
+      - /tmp:size=1m,mode=1777
+      - /var/lib/postgresql/data:ro,size=1m
     entrypoint: ["bash", "/releases/current/backup.sh", "daily"]
     healthcheck:
       test: ["CMD", "test", "-f", "/tmp/backup-ok"]
@@ -197,6 +238,7 @@ services:
 
   offsite:
     <<: *runtime
+    networks: [outside]
     profiles: [offsite]
     mem_limit: 192m
     environment:
@@ -208,6 +250,7 @@ services:
       - .:/project:ro
       - releases:/releases:ro
       - ./certs:/certs:ro
+    tmpfs: ["/tmp:size=1m,mode=1777"]
     command: ["node", "/releases/current/offsite.mjs", "send"]
     healthcheck:
       test: ["CMD", "node", "/releases/current/offsite.mjs", "health"]
@@ -217,6 +260,7 @@ services:
 
   offsite-fetch: &offsite-tool
     <<: *service
+    networks: [outside]
     image: "@IMAGE@"
     profiles: [tools]
     restart: "no"
@@ -224,6 +268,7 @@ services:
     environment:
       NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
     volumes: [".:/project", "./backups:/backups", "./certs:/certs:ro"]
+    tmpfs: ["/var/lib/postgresql/data:ro,size=1m"]
     entrypoint: ["node", "/offsite.mjs", "fetch"]
     healthcheck:
       test: ["CMD", "node", "--check", "/offsite.mjs"]
@@ -238,6 +283,7 @@ services:
 
   restore:
     <<: *service
+    networks: [db]
     image: postgres:16
     profiles: [tools]
     restart: "no"
@@ -249,12 +295,34 @@ services:
       - ./backups:/backups
       - documents:/storage
       - ./backup.sh:/backup.sh:ro
+    tmpfs: ["/var/lib/postgresql/data:ro,size=1m"]
     entrypoint: ["bash", "/backup.sh", "restore"]
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "db"]
 
+  cloudflared:
+    <<: *service
+    networks: [front]
+    image: cloudflare/cloudflared:2026.12.2
+    profiles: [cloudflare]
+    depends_on:
+      proxy:
+        condition: service_healthy
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
   proxy:
     <<: *service
+    networks: [front]
+    # The Caddy binary carries this file capability for ports 80 and 443.
+    cap_add: [NET_BIND_SERVICE]
     image: caddy:2
     depends_on:
       prepare:
@@ -264,7 +332,9 @@ services:
     labels:
       caddyfile: "@CADDYFILE@"
     environment:
-      SITE: ${NIHO_FINANCE_APP_URL:-http://localhost}
+      SITE: ${CADDY_SITE:-${NIHO_FINANCE_APP_URL:-http://localhost}}
+      DOMAIN: ${DOMAIN:-localhost}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       XDG_DATA_HOME: /state
       XDG_CONFIG_HOME: /state
     ports:
@@ -273,11 +343,19 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./.caddy:/state
+    # Caddy uses /state for both XDG directories. Mask the image's default volumes.
+    tmpfs: ["/data:ro,size=1m", "/config:ro,size=1m"]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2016/health"]
       interval: 15s
       timeout: 5s
       retries: 4
+
+networks:
+  front: {}
+  db:
+    internal: true
+  outside: {}
 
 volumes:
   postgres:

@@ -21,7 +21,7 @@
     "features:verify": "node --import tsx scripts/features/verify.ts",
     "features:check": "node --import tsx --test scripts/features/*.test.ts scripts/features/*.test.mjs && node --import tsx scripts/features/check.ts",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "lint": "eslint apps/api && eslint apps/web && eslint packages/api && eslint packages/db && eslint packages/importers && eslint packages/install-check && eslint packages/ledger && eslint packages/office && eslint packages/offsite && eslint packages/parts && eslint packages/payroll && eslint packages/reader && eslint packages/reports && eslint packages/storage && eslint scripts ops eslint.config.mjs && prettier --check .",
+    "lint": "eslint apps/api && eslint apps/calc && eslint apps/web && eslint packages/api && eslint packages/db && eslint packages/importers && eslint packages/install-check && eslint packages/ledger && eslint packages/office && eslint packages/offsite && eslint packages/parts && eslint packages/payroll && eslint packages/reader && eslint packages/reports && eslint packages/storage && eslint scripts ops eslint.config.mjs && prettier --check .",
     "format": "prettier --write .",
     "parts:build": "npm -C packages/parts run build --",
     "parts:verify": "npm -C packages/parts run verify --",
