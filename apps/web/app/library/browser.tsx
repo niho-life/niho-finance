@@ -70,8 +70,9 @@ export function LibraryBrowser({
   const [sending, setSending] = useState<readonly Sending[]>([]);
   const [dragging, setDragging] = useState(false);
   const folderId = folder?.id ?? null;
-  const chosen = rows.filter((row) => row.canEdit && selected.includes(row.id));
+  const chosen = rows.filter((row) => (row.canEdit || row.canCopy) && selected.includes(row.id));
   const one = chosen.length === 1 ? chosen[0]! : null;
+  const canChange = chosen.every((row) => row.canEdit);
   const busy = sending.some((item) => !item.error);
 
   async function add(list: readonly File[]) {
@@ -114,9 +115,12 @@ export function LibraryBrowser({
   }
 
   function toggle(rowId: string) {
-    setSelected((list) =>
-      list.includes(rowId) ? list.filter((item) => item !== rowId) : [...list, rowId],
-    );
+    setSelected((list) => {
+      if (list.includes(rowId)) return list.filter((item) => item !== rowId);
+      const row = rows.find((item) => item.id === rowId);
+      if (!row?.canEdit || chosen.some((item) => !item.canEdit)) return [rowId];
+      return [...list, rowId];
+    });
   }
 
   const choose = (
@@ -240,7 +244,7 @@ export function LibraryBrowser({
           {rows.map((row) => (
             <TableRow key={row.id} {...COLUMNS} aria-selected={selected.includes(row.id)}>
               <Td>
-                {row.canEdit ? (
+                {row.canEdit || row.canCopy ? (
                   <input
                     type="checkbox"
                     aria-label={`${row.name}を選ぶ`}
@@ -277,27 +281,33 @@ export function LibraryBrowser({
           <span className="num mr-2 font-bold" id={`${id}-count`}>
             {chosen.length} 件
           </span>
-          {one ? (
+          {one?.canEdit ? (
             <Button size="sm" onClick={() => setSheet({ type: "edit", item: one })}>
               名前と説明
             </Button>
           ) : null}
-          <Button size="sm" onClick={() => setSheet({ type: "move", items: chosen })}>
-            移動
-          </Button>
-          {chosen.every((row) => row.canSetAccess) ? (
-            <Button size="sm" onClick={() => setSheet({ type: "access", items: chosen })}>
-              閲覧権限
-            </Button>
+          {canChange ? (
+            <>
+              <Button size="sm" onClick={() => setSheet({ type: "move", items: chosen })}>
+                移動
+              </Button>
+              {chosen.every((row) => row.canSetAccess) ? (
+                <Button size="sm" onClick={() => setSheet({ type: "access", items: chosen })}>
+                  閲覧権限
+                </Button>
+              ) : null}
+            </>
           ) : null}
           {one?.canCopy ? (
             <Button size="sm" onClick={() => void copy()}>
               複製
             </Button>
           ) : null}
-          <Button size="sm" onClick={() => setSheet({ type: "trash", items: chosen })}>
-            ゴミ箱に入れる
-          </Button>
+          {canChange ? (
+            <Button size="sm" onClick={() => setSheet({ type: "trash", items: chosen })}>
+              ゴミ箱に入れる
+            </Button>
+          ) : null}
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected([])}>
             選択を外す
           </Button>

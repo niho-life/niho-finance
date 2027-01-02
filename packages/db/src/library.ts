@@ -403,22 +403,33 @@ export async function listLibraryTrash(db: Db, user: LibraryIdentity, page: numb
       const where = Prisma.sql`FROM library_item i WHERE i.deleted_at IS NOT NULL AND i.purged_at IS NULL AND ${scopeSql(ctx.actor, true)}`;
       const [count] = await ctx.tx.$queryRaw<
         { total: number }[]
-      >`SELECT count(*)::int AS total ${where} AND i.trash_root_id=i.id`;
+      >`SELECT count(*)::int AS total ${where}`;
       const total = count?.total ?? 0;
       const offset = Math.min(total, Math.max(0, page - 1) * LIBRARY_PAGE_SIZE);
       const roots = await ctx.tx.$queryRaw<
         { id: string }[]
-      >`SELECT i.id ${where} AND i.trash_root_id=i.id ORDER BY i.deleted_at DESC,i.id LIMIT ${LIBRARY_PAGE_SIZE} OFFSET ${offset}`;
+      >`SELECT i.id ${where} ORDER BY i.deleted_at DESC,i.trash_root_id,i.id LIMIT ${LIBRARY_PAGE_SIZE} OFFSET ${offset}`;
       const ids = roots.map((i) => i.id);
       const selected = await ctx.tx.libraryItem.findMany({
         where: { id: { in: ids } },
         include: libraryInclude,
         orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
       });
-      const inside = ids.length
+      const folders = selected.filter((item) => item.kind === "folder").map((item) => item.id);
+      const inside = folders.length
         ? await ctx.tx.$queryRaw<
             { id: string; count: number }[]
-          >`SELECT i.trash_root_id AS id,count(*)::int AS count ${where} AND i.trash_root_id IN (${Prisma.join(ids)}) AND i.id<>i.trash_root_id GROUP BY i.trash_root_id`
+          >`WITH RECURSIVE tree(ancestor,id,trash_root_id) AS (
+              SELECT id,id,trash_root_id FROM library_item WHERE id IN (${Prisma.join(folders)})
+              UNION ALL
+              SELECT tree.ancestor,i.id,i.trash_root_id FROM library_item i
+              JOIN tree ON i.parent_id=tree.id AND i.trash_root_id=tree.trash_root_id
+              WHERE i.deleted_at IS NOT NULL AND i.purged_at IS NULL
+            )
+            SELECT tree.ancestor AS id,count(*)::int AS count FROM tree
+            JOIN library_item i ON i.id=tree.id
+            WHERE i.id<>tree.ancestor AND ${scopeSql(ctx.actor, true)}
+            GROUP BY tree.ancestor`
         : [];
       const files = await versions(ctx.tx, selected);
       return {
