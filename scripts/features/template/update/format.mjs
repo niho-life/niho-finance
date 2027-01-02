@@ -175,6 +175,27 @@ export function select(list, set, arch, current, requested) {
   }
   return { version: entry.version, bundle, migration };
 }
+export function selectAuto(list, { set, arch, current, failed }) {
+  const releases = list.releases
+    .filter((r) => r.security && compare(r.version, current.version) > 0)
+    .sort((a, b) => compare(b.version, a.version));
+  const series = (v) => v.split(".").slice(0, 2).join(".");
+  let blocked = null;
+  for (const r of releases) {
+    const from = r.from[current.version];
+    let reason;
+    if (series(r.version) !== series(current.version)) reason = "series";
+    else if (failed && series(failed) === series(r.version) && compare(r.version, failed) <= 0)
+      reason = "rollback";
+    else if (r.interface !== contract) reason = "interface";
+    else if (!r.sets[set]?.[arch]) reason = "feature";
+    else if (from === undefined) reason = "source";
+    else if (from !== false) reason = "migration";
+    else return { target: select(list, set, arch, current, r.version), blocked };
+    blocked ??= { version: r.version, reason };
+  }
+  return { target: null, blocked };
+}
 export function checkTar(bytes, bundle) {
   requireThat(bytes.length === bundle.size && sha(bytes) === bundle.sha256, "hash");
 }

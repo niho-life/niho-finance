@@ -12,6 +12,20 @@ import {
 import { expenseEvidenceDetails } from "../src/document-expenses";
 import { documentsShareRecordedTransaction, type ReadingProposal } from "../src/reading";
 
+it("管理者の要対応に安全の更新を1件だけ集計する", async () => {
+  const db = { chatSettings: { findFirst: () => null } } as unknown as Db;
+  const update = { title: "安全の更新", status: "未適用", label: "sudo niho-office update" };
+  const actions = (commentRole: "owner" | "accountant" | "viewer") =>
+    collectActions([], db, "2027-01-02", { commentRole, update });
+  const result = await actions("owner");
+  expect(result.total).toBe(1);
+  expect(result.counts.record).toBe(1);
+  expect(result.items[0]).toMatchObject(update);
+  expect(result.items[0]?.href).toBeUndefined();
+  expect((await actions("accountant")).total).toBe(0);
+  expect((await actions("viewer")).total).toBe(0);
+});
+
 it("管理者にだけ36時間を過ぎた外の控えを知らせる", async () => {
   const db = { chatSettings: { findFirst: () => null } } as unknown as Db;
   const offsiteLastAt = "2027-01-01T00:00:00Z";

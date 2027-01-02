@@ -1,0 +1,12 @@
+[Unit]
+Description=NIHO Office nightly security updates
+
+[Timer]
+# 02:00 in Japan. Many servers keep their clock in UTC.
+OnCalendar=*-*-* 17:00:00 UTC
+RandomizedDelaySec=119min
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

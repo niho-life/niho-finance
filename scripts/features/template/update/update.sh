@@ -33,6 +33,29 @@ state() {
     ${input[@]+"${input[@]}"} "$node" node /tools/state.mjs /state "$@"
 }
 
+publish() {
+  local owner
+  owner=$(stat -c %u:%g "$company") || return 1
+  [[ $owner != 0:* ]] || return 1
+  isolated --network=none --user "$owner" \
+    --mount type=volume,src=niho-office_documents,dst=/storage,volume-nocopy \
+    "$node" node /tools/state.mjs /storage/status publish "$@"
+}
+
+finish() {
+  local result=$? status current checked applied
+  trap - EXIT ERR
+  rm -rf -- "$stage"
+  status=$(state read) || exit 1
+  read -r _ _ current _ _ _ checked applied <<< "$status"
+  if [[ $result == 0 ]]; then issue=$notice; fi
+  # One night without a connection keeps the last result. The screen warns after three days.
+  if [[ $current != - && -n $issue ]]; then
+    publish "$current" "$checked" "$applied" "$unapplied" "$issue" || fail "更新結果を保存できません。保存先を確認してください。"
+  fi
+  exit "$result"
+}
+
 compose() {
   local config=$root/releases/$1
   shift
@@ -47,14 +70,18 @@ space() {
 }
 
 running() {
-  local ver=$1 id image actual expected service ids services
+  local ver=$1 id image actual expected service ids services hashes label
   services=$(compose "$ver" config --services) || return 1
-  ids=$(compose "$ver" ps -q)
+  if [[ ${2:-} == yes ]]; then hashes=$(compose "$ver" config --hash '*') || return 1; fi
+  ids=$(compose "$ver" ps -q) || return 1
   [[ -n $ids ]] || return 1
   local active=" "
   for id in $ids; do
-    read -r service image actual < <(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}} {{.Image}}' "$id")
+    read -r service image actual label < <(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}} {{.Config.Image}} {{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}}' "$id")
     [[ $service =~ ^[a-z]+$ && $image =~ @sha256:[a-f0-9]{64}$ ]] || return 1
+    if [[ ${2:-} == yes ]]; then
+      [[ $label =~ ^[a-f0-9]{64}$ ]] && grep -qxF "$service $label" <<< "$hashes" || return 1
+    fi
     expected=$(awk -v service="$service" '
       {value=$2; gsub(/"/,"",value)}
       /^[a-z]/ {section=$1}
@@ -140,6 +167,10 @@ recover() {
   local old=$1 migration=$2 backup=$3 answer
   verify active
   if [[ $migration == yes ]]; then
+    if [[ $auto == yes ]]; then
+      issue=interrupted
+      fail "移行を含む更新が途中です。niho-office update で復旧方法を選んでください。"
+    fi
     printf '移行前の控え %s から DB と証憑を戻しますか？ 復元する場合は「復元」、続ける場合は「維持」と入力してください。\n' "$backup" >&3
     read -r answer
     case $answer in
@@ -154,6 +185,7 @@ recover() {
   switch "$old" rollback
   healthy "$old"
   state abort
+  issue=rollback
 }
 
 checkpoint() { :; }
@@ -175,8 +207,9 @@ setup_company() {
 }
 
 reason() {
+  issue=failed
   case $(cat "$stage/error") in
-    expired) fail "最新か確かめられません。新しい一覧の公開を確認してください。" ;;
+    expired) issue=expired; fail "最新か確かめられません。新しい一覧の公開を確認してください。" ;;
     clock|date) fail "時刻が合いません。時刻合わせを確認してください。" ;;
     rollback|equivocation) fail "一覧の番号と内容が一致しません。配布元の一覧を確認してください。" ;;
     signature|key) fail "署名を確認できません。根の公開鍵を確認してください。" ;;
@@ -191,16 +224,27 @@ reason() {
 
 update() {
   local requested='' check=no file status _set arch current pending migration backup target hash entry need
+  auto=no
+  if [[ ${1:-} == --auto ]]; then
+    [[ $# == 1 ]] || fail "自動更新は niho-office update --auto で実行してください。"
+    auto=yes
+    shift
+  fi
   if [[ ${1:-} == --check ]]; then check=yes; shift; fi
   [[ $# -le 1 ]] || fail "引数が多すぎます。niho-office update [版] を使ってください。"
   requested=${1:-}
   [[ -z $requested || $requested =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "版の形が違います。X.Y.Z で指定してください。"
   rm -rf -- "$root"/.stage.*
   stage=$(mktemp -d "$root/.stage.XXXXXXXX")
-  trap 'rm -rf -- "$stage"' EXIT
+  issue=''
+  unapplied=-
+  notice=-
+  trap finish EXIT
   status=$(state read) || fail "更新記録を読めません。管理者に記録の復旧を依頼してください。"
-  read -r _set arch current pending migration backup <<< "$status"
+  read -r _set arch current pending migration backup _ _ <<< "$status"
   if [[ $pending != - ]]; then
+    unapplied=$pending
+    issue=interrupted
     [[ $check == no ]] || fail "更新が途中です。niho-office update を実行してください。"
     recover "$current" "$migration" "$backup"
     fail "前の版に戻しました。更新の原因を確認してください。"
@@ -214,15 +258,25 @@ update() {
     fetch_file "$file" > "$stage/$file" || fail "一覧を取れません。GitHub への接続を確認してください。"
   done
   verify catalog > "$stage/seen" 2>"$stage/error" || reason
-  state seen < "$stage/seen"
+  state seen catalog < "$stage/seen"
+  if [[ $auto == yes ]]; then requested=--auto; fi
   verify select "$requested" > "$stage/plan" 2>"$stage/error" || reason
-  read -r target hash entry < "$stage/plan"
+  {
+    read -r target hash entry
+    read -r unapplied notice
+  } < "$stage/plan"
+  issue=failed
+  if [[ $auto == yes && $target != - && $unapplied == - ]]; then unapplied=$target; fi
   checkpoint verified
   if [[ $current != - ]]; then
     [[ -f $company/.env ]] || fail "会社の設定がありません。.env を控えから戻してください。"
     verify active 2>"$stage/error" || reason
-    running "$current" || fail "動いている物が導入した版と違います。niho-office compose up -d を実行してから、やり直してください。"
+    if ! running "$current" "$auto"; then
+      issue=configuration
+      fail "動いている物が導入した版と違います。niho-office compose up -d を実行してから、やり直してください。"
+    fi
   fi
+  if [[ $target == - ]]; then printf '確認済み %s\n' "$current"; return; fi
   need=4
   if [[ $current == - ]]; then need=8; fi
   space "$need" || fail "空き容量が足りません。$need GB 以上を確保してください。"
@@ -268,12 +322,21 @@ rollback() {
   trap 'fail "復旧が途中です。niho-office update を再実行してください。"' ERR
   local status pending migration backup
   status=$(state read)
-  read -r _ _ _ pending migration backup <<< "$status"
+  read -r _ _ _ pending migration backup _ _ <<< "$status"
   if [[ $pending != - ]]; then
     recover "$1" "$migration" "$backup"
     fail "更新に失敗し、前の版に戻しました。更新の原因を確認してください。"
   fi
   fail "更新の記録を確認してください。"
+}
+
+lock() {
+  exec 9<"$company/backups/.lock"
+  if [[ ${1:-} == update && ${2:-} == --auto ]]; then
+    flock -w 1800 9 || fail "控えか更新が進行中です。次の夜に確認します。"
+  else
+    flock -n 9 || fail "控えか更新が進行中です。終わってから再実行してください。"
+  fi
 }
 
 main() {
@@ -287,8 +350,7 @@ main() {
     [[ -e $company/$dir && ! -L $company/$dir ]] || fail "会社の設定が違います。会社のフォルダを確認してください。"
   done
   [[ ! -L $company/.env && -f $company/backups/.lock ]] || fail "会社の設定が違います。.env と控えの場所を確認してください。"
-  exec 9<"$company/backups/.lock"
-  flock -n 9 || fail "控えか更新が進行中です。終わってから再実行してください。"
+  lock "$@"
   case ${1:-} in
     update) shift; update "$@" ;;
     compose)

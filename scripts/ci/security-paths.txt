@@ -16,6 +16,7 @@ apps/web/lib/env.ts
 apps/web/lib/jobs/auth.ts
 apps/web/lib/own/**
 apps/web/lib/sign-in/**
+apps/web/lib/update-status.ts
 apps/web/scripts/own/**
 apps/web/test/own-hostile/**
 apps/web/test/proxy-matcher.test.ts

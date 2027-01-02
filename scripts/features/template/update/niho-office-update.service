@@ -1,0 +1,21 @@
+[Unit]
+Description=NIHO Office security updates
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/niho-office/niho-office update --auto
+UMask=0077
+ProtectSystem=strict
+ReadWritePaths=/opt/niho-office
+ProtectHome=read-only
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+RestrictSUIDSGID=true

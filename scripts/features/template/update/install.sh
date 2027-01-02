@@ -57,5 +57,9 @@ fi
 docker run --rm --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges \
   --mount "type=bind,src=$root/tools,dst=/tools,readonly" --mount "type=bind,src=$root/state,dst=/state" \
   "$node" node /tools/state.mjs /state init "$set" "$arch"
+# The timer comes first, so that a failed first update is not left without the nightly check.
+install -m 644 "$src/"niho-office-update.{service,timer} /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now niho-office-update.timer
 ln -s "$root/niho-office" /usr/local/bin/niho-office
 exec "$root/niho-office" update 2>&3

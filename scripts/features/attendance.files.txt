@@ -74,6 +74,7 @@ apps/web/app/(app)/settings/company/branding-actions.ts
 apps/web/app/(app)/settings/company/branding-form.tsx
 apps/web/app/(app)/settings/company/company-details.tsx
 apps/web/app/(app)/settings/company/page.tsx
+apps/web/app/(app)/settings/company/version.tsx
 apps/web/app/(app)/settings/export/_components/daily-backups.tsx
 apps/web/app/(app)/settings/export/download/route.ts
 apps/web/app/(app)/settings/export/page.tsx
@@ -288,6 +289,7 @@ apps/web/lib/sign-in/oidc.ts
 apps/web/lib/sign-in/session.ts
 apps/web/lib/startup.ts
 apps/web/lib/timestamp/config.ts
+apps/web/lib/update-status.ts
 apps/web/lib/use-draft-navigation.ts
 apps/web/next.config.ts
 apps/web/package.json
@@ -350,6 +352,7 @@ apps/web/test/sign-in-oidc.test.ts
 apps/web/test/startup.test.ts
 apps/web/test/storage-config.test.ts
 apps/web/test/support/attendance-export-mocks.ts
+apps/web/test/update-status.test.tsx
 apps/web/test/webhooks-job.test.ts
 apps/web/tsconfig.json
 apps/web/tsconfig.own.json

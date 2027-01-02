@@ -16,6 +16,7 @@ import {
   publicKey,
   repo,
   select,
+  selectAuto,
   sha,
   signature,
   verifyKeys,
@@ -142,6 +143,48 @@ test("機能・更新元・つなぎ口・移行・設定一式を照らす", ()
   assert.equal(pick({ ...entry, from: { "1.2.2": true } }).migration, true);
   rejects("hash", () => checkTar(Buffer.from("changed"), bundle));
   rejects("hash", () => checkTar(Buffer.from("archive"), { ...bundle, size: 6 }));
+});
+
+test("自動更新は安全・同じ系統・移行なし・同じつなぎ口がそろったときだけ選ぶ", () => {
+  const current = { version: "1.2.2", bundle, migration: false };
+  const state = { ...initial("attendance", "amd64"), current };
+  for (const security of [false, true])
+    for (const version of ["1.2.3", "1.3.0", "2.2.3"])
+      for (const migration of [false, true, undefined])
+        for (const number of [contract, contract + 1]) {
+          const from = migration === undefined ? {} : { [current.version]: migration };
+          const row = { ...entry, security, version, from, interface: number };
+          const { target, blocked } = selectAuto({ releases: [row] }, state);
+          const eligible =
+            security && version === "1.2.3" && migration === false && number === contract;
+          assert.equal(target?.version, eligible ? version : undefined);
+          assert.equal(blocked?.version, security && !eligible ? version : undefined);
+        }
+  const choose = (row) => selectAuto({ releases: [{ ...entry, ...row }] }, state);
+  for (const [change, reason] of [
+    [{ version: "1.3.0" }, "series"],
+    [{ from: {} }, "source"],
+    [{ from: { "1.2.2": true } }, "migration"],
+    [{ interface: 1 }, "interface"],
+    [{ sets: { expenses: entry.sets.attendance } }, "feature"],
+  ])
+    assert.equal(choose(change).blocked.reason, reason);
+  for (const version of ["1.2.1", "1.2.2"])
+    assert.deepEqual(choose({ version }), { target: null, blocked: null });
+  const list = {
+    releases: [
+      { ...entry, version: "1.2.9" },
+      { ...entry, version: "1.2.11", security: false },
+      { ...entry, version: "1.2.12", from: {} },
+      { ...entry, version: "1.2.10" },
+    ],
+  };
+  assert.deepEqual(selectAuto(list, state), {
+    target: { version: "1.2.10", bundle, migration: false },
+    blocked: { version: "1.2.12", reason: "source" },
+  });
+  assert.equal(selectAuto(list, { ...state, failed: "1.2.10" }).target, null);
+  assert.equal(selectAuto(list, { ...state, failed: "1.3.0" }).target.version, "1.2.10");
 });
 
 test("記録の破損や消失で初期化しない", (t) => {
@@ -286,6 +329,7 @@ test("公開用の構成は会社の設定と署名したファイルだけを�
   );
   const config = managedCompose(source, "attendance", bundle.image, pins);
   const { services } = yaml(config);
+  assert.equal(services.app.environment.NIHO_FINANCE_MANAGED_UPDATE, "1");
   const dir = mkdtempSync(join(tmpdir(), "package-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "compose.yaml"), config);

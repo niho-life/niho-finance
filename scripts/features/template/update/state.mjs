@@ -1,6 +1,7 @@
 import {
   closeSync,
   fsyncSync,
+  mkdirSync,
   openSync,
   readFileSync,
   renameSync,
@@ -9,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import {
+  compare,
   encode,
   fields,
   hash,
@@ -26,6 +28,9 @@ export const initial = (set, arch) => ({
   current: null,
   pending: null,
   previous: null,
+  failed: null,
+  checkedAt: null,
+  appliedAt: null,
 });
 const validEntry = (entry) => {
   fields(entry, ["version", "bundle", "migration"]);
@@ -39,7 +44,22 @@ export function parseState(bytes) {
     fields(data, ["state", "checksum"]);
     const { state } = data;
     requireThat(sha(encode(state)) === data.checksum && encode(data).equals(bytes));
-    fields(state, ["set", "arch", "seen", "current", "pending", "previous"]);
+    fields(state, [
+      "set",
+      "arch",
+      "seen",
+      "current",
+      "pending",
+      "previous",
+      "failed",
+      "checkedAt",
+      "appliedAt",
+    ]);
+    requireThat(state.failed === null || version(state.failed));
+    for (const value of [state.checkedAt, state.appliedAt])
+      requireThat(
+        value === null || (typeof value === "string" && new Date(value).toISOString() === value),
+      );
     requireThat(feature(state.set) && ["amd64", "arm64"].includes(state.arch));
     const { seen, current, pending, previous } = state;
     if (seen !== null) {
@@ -98,10 +118,25 @@ export function load(dir) {
     requireThat(false, "state");
   }
 }
+function publish(dir, args) {
+  const [version, checkedAt, appliedAt, pending, problem] = args.map((v) => (v === "-" ? null : v));
+  const unapplied = pending && compare(pending, version) > 0 ? pending : null;
+  const reason = pending && !unapplied ? null : problem;
+  const temp = dir + "/update.json.tmp";
+  mkdirSync(dir, { recursive: true });
+  rmSync(temp, { recursive: true, force: true });
+  writeFileSync(temp, encode({ version, checkedAt, appliedAt, unapplied, reason }), {
+    flag: "wx",
+    mode: 0o600,
+  });
+  renameSync(temp, dir + "/update.json");
+}
 if (process.argv[1] === import.meta.filename) {
   try {
     const [dir, action, ...args] = process.argv.slice(2);
-    if (action === "init") {
+    if (action === "publish") {
+      publish(dir, args);
+    } else if (action === "init") {
       const [set, arch] = args;
       save(dir, initial(set, arch));
     } else {
@@ -115,6 +150,8 @@ if (process.argv[1] === import.meta.filename) {
             state.pending?.target.version ?? "-",
             state.pending?.target.migration ? "yes" : "no",
             state.pending?.backup ?? "-",
+            state.checkedAt ?? "-",
+            state.appliedAt ?? "-",
           ].join(" "),
         );
       } else {
@@ -133,6 +170,7 @@ if (process.argv[1] === import.meta.filename) {
             }
           }
           state.seen = next;
+          if (target === "catalog") state.checkedAt = new Date().toISOString();
         } else if (action === "begin") {
           requireThat(!state.pending);
           state.pending = { target: JSON.parse(target), backup };
@@ -141,8 +179,11 @@ if (process.argv[1] === import.meta.filename) {
           state.previous = state.current;
           state.current = next;
           state.pending = null;
+          if (state.failed && compare(next.version, state.failed) >= 0) state.failed = null;
+          state.appliedAt = new Date().toISOString();
         } else if (action === "abort") {
           requireThat(state.pending);
+          state.failed = state.pending.target.version;
           state.pending = null;
         } else requireThat(false);
         save(dir, state);

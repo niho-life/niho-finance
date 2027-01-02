@@ -9,7 +9,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import {
@@ -25,7 +24,9 @@ import {
 import { load } from "../features/template/update/state.mjs";
 import { managedCompose } from "./package.mjs";
 
-const root = mkdtempSync(join(tmpdir(), "release-ci-"));
+// The nightly service has its own /tmp, so the installation must be somewhere else.
+const root = mkdtempSync("/srv/release-ci-");
+const units = ["service", "timer"].map((kind) => "niho-office-update." + kind);
 const company = root + "/company",
   tools = root + "/tools",
   remote = root + "/remote";
@@ -73,7 +74,7 @@ function build(tag, extra = "") {
     .find((s) => s.startsWith(name + "@sha256:"))
     .split("@sha256:")[1];
 }
-function add(version, image, pins, migration) {
+function add(version, image, pins, migration, security = false) {
   const yaml = managedCompose(read(src + "/compose.yaml"), "attendance", image, pins).replaceAll(
     "ghcr.io/niho-life/niho-office",
     registry,
@@ -84,7 +85,7 @@ function add(version, image, pins, migration) {
   write(remote + "/" + bundle.sha256 + ".tar", bytes);
   releases.push({
     version,
-    security: false,
+    security,
     from: Object.fromEntries(releases.map((r) => [r.version, migration])),
     interface: contract,
     notes: "試験",
@@ -111,6 +112,9 @@ function update(expected, answer = "", install = false) {
   const result = spawnSync("bash", args, { input: answer, encoding: "utf8" });
   assert.equal(result.status, expected, result.stderr);
   if (expected) assert.match(result.stderr, /前の版に戻しました/);
+  return current();
+}
+function current() {
   const state = load(installed + "/state");
   assert.equal(state.pending, null);
   const version = state.current.version;
@@ -124,8 +128,7 @@ function update(expected, answer = "", install = false) {
   );
   assert.ok(container);
   docker("exec", container, "node", "/releases/current/jobs.mjs", "health");
-  const current = docker("exec", container, "readlink", "/releases/current");
-  return { version, current };
+  return { version, current: docker("exec", container, "readlink", "/releases/current") };
 }
 try {
   for (const dir of [company, remote, config]) mkdirSync(dir);
@@ -140,7 +143,7 @@ try {
   );
   write(tools + "/root.pem", rootKey.publicKey.export({ type: "spki", format: "pem" }));
   // Keep the installation, registry and system checks local to the disposable runner.
-  for (const file of ["install.sh", "update.sh"]) {
+  for (const file of ["install.sh", "update.sh", ...units]) {
     const path = tools + "/" + file;
     write(
       path,
@@ -177,6 +180,8 @@ try {
   const fingerprint = sha(readFileSync(tools + "/root.pem"));
   const first = update(0, fingerprint + "\nlocal\nyes\n", digest);
   assert.equal(first.version, "1.0.0");
+  assert.equal(run("systemctl", ["is-enabled", units[1]]), "enabled");
+  run("systemctl", ["stop", units[1]]);
   assert.match(read(company + "/.env"), /^FINANCE_UID='1000'$/m);
   const admin = (...args) => run("bash", [installed + "/niho-office", "compose", ...args]);
   const settings = read(company + "/.env");
@@ -206,6 +211,30 @@ try {
   add("1.0.3", build("last"), pins, false);
   assert.equal(update(0).version, "1.0.3");
   assert.deepEqual(readdirSync(installed + "/releases").sort(), ["1.0.1", "1.0.3"]);
+  add(
+    "1.0.4",
+    build("security", "RUN echo fixed >/tmp/fix && tar -rf /runtime.tar -C /tmp fix"),
+    pins,
+    false,
+    true,
+  );
+  const night = spawnSync("systemctl", ["start", units[0]]);
+  const log = run("journalctl", ["--unit", units[0], "--no-pager", "--output", "cat"]);
+  assert.equal(night.status, 0, log);
+  assert.equal(current().version, "1.0.4", log);
+  const result = JSON.parse(admin("exec", "-T", "app", "cat", "/storage/status/update.json"));
+  const { checkedAt, appliedAt } = load(installed + "/state");
+  assert.deepEqual(result, {
+    version: "1.0.4",
+    checkedAt,
+    appliedAt,
+    unapplied: null,
+    reason: null,
+  });
+  assert.equal(
+    admin("exec", "-T", "app", "stat", "-c", "%u:%g", "/storage/status/update.json"),
+    "1000:1000",
+  );
 } finally {
   const cleanup = (...args) => spawnSync("docker", args);
   cleanup(
@@ -223,5 +252,7 @@ try {
     "--remove-orphans",
   );
   cleanup("rm", "-f", "release-registry");
+  spawnSync("systemctl", ["disable", "--now", ...units]);
+  for (const unit of units) rmSync("/etc/systemd/system/" + unit, { force: true });
   rmSync(root, { recursive: true, force: true });
 }

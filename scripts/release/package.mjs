@@ -53,6 +53,10 @@ export function managedCompose(source, set, image, pins) {
   let yaml = source
     .replace(/^ {4}build:\n {6}context: \.\n/m, "")
     .replace(
+      "NIHO_FINANCE_BACKUP_STATUS_DIR: /storage/status",
+      'NIHO_FINANCE_BACKUP_STATUS_DIR: /storage/status\n      NIHO_FINANCE_MANAGED_UPDATE: "1"',
+    )
+    .replace(
       /image: "niho-finance-[^"]+"/g,
       'image: "' + registry + "-" + set + "@sha256:" + image + '"',
     )

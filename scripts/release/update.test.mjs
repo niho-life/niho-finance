@@ -30,11 +30,19 @@ checkpoint() {
  if [[ $kill == "$1" ]]; then kill -KILL "$$"; fi
 }
 state() { node "$tools/state.mjs" "$root/state" "$@"; }
-fetch_file() { echo "get:$1" >> "$root/log"; echo fixture; }
+publish() { node "$tools/state.mjs" "$root" publish "$@"; }
+fetch_file() { echo "get:$1" >> "$root/log"; [[ $failure != fetch ]] || return 1; echo fixture; }
 verify() {
  case $1 in
- keys|catalog) echo "$seen" ;;
- select) echo "1.0.1 $digest $plan" ;;
+ keys|catalog)
+ if [[ $1 == catalog && $failure == expired ]]; then echo expired >&2; return 1; fi
+ echo "$seen" ;;
+ select)
+ node --input-type=module -e '
+ import { plan } from "./scripts/features/template/update/verify.mjs";
+ import { load } from "./scripts/features/template/update/state.mjs";
+ console.log(plan({releases: JSON.parse(process.env.list)}, load(process.env.root + "/state"), process.argv[1]));
+ ' -- "$2" ;;
  staged) cat "$root/tar" ;;
  active) echo "active" >> "$root/log" ;;
  esac
@@ -44,7 +52,7 @@ sync() { :; }
 docker() {
  case $1 in
  pull) echo pull >> "$root/log"; [[ $failure != pull ]] ;;
- inspect) echo "app node@sha256:$digest sha256:$digest" ;;
+ inspect) echo "app node@sha256:$digest sha256:$digest $configHash" ;;
  image) echo "sha256:$digest" ;;
  esac
 }
@@ -53,6 +61,7 @@ compose() {
  shift
  case "$*" in
  "config --services") echo app ;;
+ "config --hash *") echo "app $digest" ;;
  "ps -q") echo container ;;
  *"config --images") echo "node@sha256:$digest" ;;
  *"snapshot") echo snapshot >> "$root/log"; [[ $failure != snapshot ]] || return 1; echo "控え $dump" ;;
@@ -64,8 +73,17 @@ compose() {
  *"restore "*) echo "restore:$ver" >> "$root/log" ;;
  esac
 }
+flock() { echo "lock:$*" >> "$root/log"; [[ $failure != busy ]]; }
+lock update "$@"
 update "$@"
 `;
+const release = (version, migration = false) => ({
+  version,
+  security: true,
+  interface: 2,
+  from: { "1.0.0": migration, "1.0.1": migration },
+  sets: { attendance: { amd64: target.bundle } },
+});
 function run(t, migration = false) {
   const root = mkdtempSync(join(tmpdir(), "update-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -77,12 +95,15 @@ function run(t, migration = false) {
     tools,
     kill: "",
     failure: "",
-    plan: JSON.stringify({ ...target, migration }),
+    list: JSON.stringify([release("1.0.1", migration)]),
+    configHash: target.bundle.sha256,
     digest: target.bundle.sha256,
     dump: backup,
     seen: JSON.stringify(seen),
   };
-  for (const dir of ["state", "releases/1.0.0"]) mkdirSync(join(root, dir), { recursive: true });
+  for (const dir of ["state", "backups", "releases/1.0.0"])
+    mkdirSync(join(root, dir), { recursive: true });
+  writeFileSync(join(root, "backups/.lock"), "");
   writeFileSync(
     join(root, "releases/1.0.0/compose.yaml"),
     'x-runtime:\n  image: "node@sha256:' + env.digest + '"\n',
@@ -107,6 +128,8 @@ function run(t, migration = false) {
   };
   return {
     invoke,
+    result: () => JSON.parse(read("update.json")),
+    overwrite: (body) => writeFileSync(join(root, "update.json"), body),
     active: () => read("active"),
     log: () => read("log").split("\n"),
     state: () => load(join(root, "state")),
@@ -129,6 +152,7 @@ test("確認、取得、控え、切り替え、起動確認の順で確定す�
   assert.deepEqual(
     f.log().filter((line) => !line.startsWith("get:")),
     [
+      "lock:-n 9",
       "verified",
       "active",
       "space",
@@ -195,6 +219,126 @@ test("移行後の復旧は控えを示し、管理者が選んだときだけ�
   assert.equal(f.invoke([], {}, "復元\n").status, 1);
   assert.ok(f.log().includes("restore:1.0.0"));
   assert.equal(f.active(), previous.version);
+});
+
+test("自動更新で戻した版は再試行せず、次の版を当てる", (t) => {
+  const f = run(t);
+  const auto = (options) => f.invoke(["--auto"], options);
+  assert.equal(auto({ failure: "health" }).status, 1);
+  assert.equal(f.active(), previous.version);
+  assert.equal(f.state().failed, target.version);
+  assert.equal(f.result().reason, "rollback");
+  assert.equal(f.result().unapplied, target.version);
+  f.overwrite('{"version":"1.0.1","reason":null}');
+  assert.equal(auto().status, 0);
+  assert.equal(f.log().filter((line) => line === "snapshot").length, 1);
+  assert.equal(f.result().reason, "rollback");
+  assert.equal(auto({ list: JSON.stringify([release("1.0.1"), release("1.0.2")]) }).status, 0);
+  assert.equal(f.active(), "1.0.2");
+  const { checkedAt, appliedAt, failed } = f.state();
+  assert.equal(failed, null);
+  assert.ok(checkedAt && appliedAt);
+  assert.deepEqual(f.result(), {
+    version: "1.0.2",
+    checkedAt,
+    appliedAt,
+    unapplied: null,
+    reason: null,
+  });
+});
+test("期限切れの一覧では最終確認日を進めず、失敗の種類を残す", (t) => {
+  const f = run(t);
+  assert.equal(f.invoke(["--check"]).status, 0);
+  const checkedAt = f.state().checkedAt;
+  assert.ok(checkedAt);
+  const result = f.invoke(["--auto"], { failure: "expired" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /最新か確かめられません/);
+  assert.equal(f.result().checkedAt, checkedAt);
+  assert.equal(f.result().reason, "expired");
+  assert.ok(!f.log().includes("pull"));
+});
+test("取りに行けない夜は前の結果を残す", (t) => {
+  const f = run(t, true);
+  assert.equal(f.invoke(["--auto"]).status, 0);
+  const last = f.result();
+  assert.equal(last.reason, "migration");
+  assert.equal(f.invoke(["--auto"], { failure: "fetch" }).status, 1);
+  assert.deepEqual(f.result(), last);
+});
+test("戻した版を手で指定して当てられる", (t) => {
+  const f = run(t);
+  assert.equal(f.invoke(["--auto"], { failure: "health" }).status, 1);
+  assert.equal(f.invoke([target.version]).status, 0);
+  assert.equal(f.state().failed, null);
+  assert.equal(f.result().unapplied, null);
+});
+test("移行のある版は知らせ、構成の違いがあれば控えの前で止まる", (t) => {
+  const f = run(t, true);
+  assert.equal(f.invoke(["--auto"]).status, 0);
+  assert.equal(f.result().reason, "migration");
+  assert.equal(f.result().unapplied, target.version);
+  for (const label of ["", "f".repeat(64)]) {
+    assert.equal(
+      f.invoke(["--auto"], { configHash: label, list: JSON.stringify([release("1.0.1")]) }).status,
+      1,
+    );
+    assert.equal(f.result().reason, "configuration");
+  }
+  assert.ok(!f.log().includes("pull"));
+  assert.ok(!f.log().includes("snapshot"));
+});
+for (const migration of [true, false]) {
+  test("途中で停止した更新を自動で確認する（移行 " + migration + "）", (t) => {
+    const f = run(t, migration);
+    assert.equal(f.invoke([], { kill: "switched" }).signal, "SIGKILL");
+    const result = f.invoke(["--auto"], {}, "復元\n");
+    assert.equal(result.status, 1);
+    assert.ok(!f.log().includes("restore:1.0.0"));
+    assert.equal(f.result().reason, migration ? "interrupted" : "rollback");
+    assert.equal(f.active(), migration ? target.version : previous.version);
+    assert.equal(Boolean(f.state().pending), migration);
+    assert.equal(f.state().failed, migration ? null : target.version);
+  });
+}
+test("控えと手動更新と同じ鍵を使い、待ち切れない夜は次に回す", (t) => {
+  const f = run(t);
+  assert.equal(f.invoke(["--auto"], { failure: "busy" }).status, 1);
+  assert.equal(f.invoke([], { failure: "busy" }).status, 1);
+  assert.deepEqual(f.log(), ["lock:-w 1800 9", "lock:-n 9"]);
+  assert.equal(f.state().checkedAt, null);
+  assert.equal(f.invoke(["--auto"]).status, 0);
+  assert.equal(f.active(), target.version);
+});
+test("画面への書き出しは実行用利用者の status だけに絞る", (t) => {
+  const { call } = tool(
+    t,
+    String.raw`
+stat() { echo 1000:1000; }
+docker() { echo "$@"; }
+node=fixture
+company=$root
+publish 1.0.1 - - - -`,
+  );
+  const result = call();
+  assert.equal(result.status, 0);
+  for (const option of [
+    "--network=none",
+    "--read-only",
+    "--cap-drop=ALL",
+    "--user 1000:1000",
+    "src=niho-office_documents,dst=/storage",
+    "state.mjs /storage/status publish",
+  ])
+    assert.ok(result.stdout.includes(option));
+  assert.doesNotMatch(result.stdout, /--env|\/state,|\/project|\.env/);
+});
+test("毎晩のタイマーは取り逃しを補い、更新の書き込み先を絞る", () => {
+  const read = (name) => readFileSync(join(tools, "niho-office-update." + name), "utf8");
+  assert.match(read("timer"), /OnCalendar=\*-\*-\* 17:00:00 UTC\nRandomizedDelaySec=119min/);
+  assert.match(read("timer"), /Persistent=true/);
+  assert.match(read("service"), /ExecStart=\/opt\/niho-office\/niho-office update --auto/);
+  assert.match(read("service"), /ProtectSystem=strict\nReadWritePaths=\/opt\/niho-office\n/);
 });
 
 function tool(t, script) {

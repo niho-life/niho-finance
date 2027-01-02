@@ -10,6 +10,8 @@ import { SettingsNavigation } from "@/components/settings/settings-form";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { toCompanyFormValues } from "@/lib/form-values";
 import { saveCompanyAction } from "../features/actions";
+import { readUpdateStatus } from "@/lib/update-status";
+import { Version } from "./version";
 export const metadata = { title: "会社情報" };
 export default async function CompanySettingsPage() {
   const [company, user] = await Promise.all([getCompany(await db()), currentUser()]);
@@ -18,9 +20,7 @@ export default async function CompanySettingsPage() {
     user.state !== "unregistered" && user.role === "owner" && company ? await loadBranding() : null;
   const display = branding && <BrandingForm initial={branding} />;
   const Settings = features.find((feature) => feature.CompanySettings)?.CompanySettings;
-  const version = (
-    <p className="mt-4 text-sm text-muted">バージョン {process.env.NIHO_FINANCE_VERSION}</p>
-  );
+  const version = <Version status={await readUpdateStatus()} />;
   if (Settings)
     return (
       <SettingsNavigation>
