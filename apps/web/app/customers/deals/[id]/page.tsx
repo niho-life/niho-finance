@@ -4,6 +4,7 @@ import { loadCompanyFeatures } from "@/lib/data";
 import { getDealFee, getDealProfit, listDealStages } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../../data";
+import { OwnDetail } from "@/lib/own/detail";
 import { ProfitDetail } from "../../profit/detail";
 
 export const metadata = { title: "案件の収支" };
@@ -65,6 +66,9 @@ export default async function DealProfitPage({
       {detail}
     </fieldset>
   ) : (
-    detail
+    <>
+      {detail}
+      <OwnDetail on="deal" id={id} />
+    </>
   );
 }

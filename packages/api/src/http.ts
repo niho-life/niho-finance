@@ -34,11 +34,16 @@ export type RequestHandler = (request: Request, source: string) => Promise<Respo
 interface Route {
   operation: Operation;
   pattern: RegExp;
+  priority: string;
 }
 
 const ROUTES: readonly Route[] = OPERATION_GROUPS.flatMap((group) => group.operations).map(
   (operation) => ({
     operation,
+    priority: operation.path
+      .split("/")
+      .map((part) => (part.startsWith("{") ? "0" : "1"))
+      .join(""),
     pattern: new RegExp(
       `^${API_BASE_PATH}${operation.path.replace(/\{(\w+)\}/g, "(?<$1>[^/]+)")}$`,
     ),
@@ -118,7 +123,12 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
       record.operation = "openapi";
       return answer(200, openApiDocument());
     }
-    const matches = ROUTES.filter((route) => route.pattern.test(url.pathname));
+    const candidates = ROUTES.filter((route) => route.pattern.test(url.pathname));
+    const priority = candidates.reduce(
+      (best, route) => (route.priority > best ? route.priority : best),
+      "",
+    );
+    const matches = candidates.filter((route) => route.priority === priority);
     if (matches.length === 0) return answer(404, null);
     const route = matches.find(({ operation }) => operation.method === request.method);
     if (!route) {

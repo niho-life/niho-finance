@@ -5,6 +5,10 @@ import type { Db } from "./audit";
 
 const entities = {
   partner: "partner",
+  customer: "customer",
+  customer_record: "customer_record",
+  customer_task: "customer_task",
+  deal: "deal",
   invoice: "invoice",
   entry: "journal_entry",
   payable: "payable",

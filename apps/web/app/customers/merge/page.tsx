@@ -1,3 +1,4 @@
+import { declaration } from "@/lib/own/declaration";
 import { redirect } from "next/navigation";
 import { previewCustomerMerge, SettingsError } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
@@ -13,15 +14,17 @@ export default async function MergePage({ searchParams }: Query) {
   const { prisma, context } = await customerData();
   const { a, b, source } = await searchParams;
   if (!a || !b || typeof a !== "string" || typeof b !== "string") redirect(list.href);
-  const preview = await previewCustomerMerge(prisma, a, b).catch((error) => {
-    if (error instanceof SettingsError) redirect(list.href);
-    throw error;
-  });
+  const preview = await previewCustomerMerge(prisma, a, b, declaration.items.customer).catch(
+    (error) => {
+      if (error instanceof SettingsError) redirect(list.href);
+      throw error;
+    },
+  );
   const back = source === "detail" ? { href: "/customers/" + a, label: preview.a.name } : list;
   return (
     <>
       <PageHeader title={metadata.title} back={back} />
-      <Compare preview={preview} kinds={context.kinds} />
+      <Compare fields={declaration.items.customer ?? []} preview={preview} kinds={context.kinds} />
     </>
   );
 }

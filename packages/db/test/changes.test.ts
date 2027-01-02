@@ -202,3 +202,83 @@ describe("監査から変化へ", () => {
     );
   });
 });
+
+describe("顧客の変化", () => {
+  const events = {
+    customer: {
+      create: "created",
+      update: "updated",
+      delete: "deleted",
+      restore: "updated",
+      erase: "erased",
+      "merge.undo": "updated",
+    },
+    customer_record: { create: "created", update: "updated", delete: "deleted" },
+    customer_task: {
+      create: "created",
+      update: "updated",
+      delete: "deleted",
+      complete: "completed",
+      reopen: "updated",
+    },
+    deal: {
+      create: "created",
+      update: "updated",
+      delete: "deleted",
+      restore: "updated",
+      stage: "stage_changed",
+    },
+  };
+  for (const [entity, verbs] of Object.entries(events))
+    for (const [verb, suffix] of Object.entries(verbs)) {
+      it(entity + "." + verb, () => {
+        const row = {
+          actor: "system",
+          entity,
+          entityId: "row",
+          action: entity + "." + verb,
+          after: { customerId: "customer", name: "架空商店", content: "架空の相談" },
+        };
+        expect(changeOf(row)).toEqual([
+          {
+            name: entity + "." + suffix,
+            entity,
+            entityId: "row",
+            relatedId: entity === "customer" ? null : "customer",
+            restricted: false,
+          },
+        ]);
+        for (const action of ["own.values", "external_id.set"])
+          expect(changeOf({ ...row, action })).toEqual([]);
+      });
+    }
+  it("連絡先と統合は顧客の ID だけを知らせる", () => {
+    for (const action of [
+      "customer_contact.create",
+      "customer_contact.update",
+      "customer_contact.delete",
+    ]) {
+      expect(
+        changeOf({
+          actor: "system",
+          entity: "customer_contact",
+          entityId: "contact",
+          action,
+          after: { customerId: "a" },
+        }),
+      ).toMatchObject([{ name: "customer.updated", entityId: "a" }]);
+    }
+    const row = {
+      actor: "system",
+      entity: "customer",
+      action: "customer.merge",
+      after: { intoId: "a" },
+    };
+    expect(changeOf({ ...row, entityId: "b" })).toMatchObject([
+      { name: "customer.merged", relatedId: "a" },
+    ]);
+    expect(changeOf({ ...row, entityId: "a" })).toMatchObject([
+      { name: "customer.updated", relatedId: null },
+    ]);
+  });
+});

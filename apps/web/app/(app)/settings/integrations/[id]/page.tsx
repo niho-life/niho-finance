@@ -18,7 +18,8 @@ export default async function IntegrationPage({
   params,
 }: PageProps<"/settings/integrations/[id]">) {
   await requirePageRole("owner");
-  if (!(await loadCompanyFeatures()).externalApi) redirect("/settings/features");
+  const features = await loadCompanyFeatures();
+  if (!features.externalApi) redirect("/settings/features");
   const integration = await getIntegration(await db(), (await params).id);
   if (!integration) notFound();
   const history = await webhookHistory(await db(), integration.id);
@@ -40,7 +41,7 @@ export default async function IntegrationPage({
         key={integration.id}
         id={integration.id}
         active={integration.isActive}
-        names={webhookNames}
+        names={webhookNames.filter((name) => features.customers || !/^(customer|deal)/.test(name))}
         endpoint={history.endpoint}
         stoppedCount={history.stoppedCount}
         rows={history.rows.map((row) => ({

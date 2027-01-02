@@ -111,6 +111,7 @@ export function EraseDialog({
     ["原価の内容", c.items],
     ["工数のメモ", c.hours],
     ["統合の前の値", c.merges],
+    ["追加の項目", c.own],
     ["取り込みで補った値", c.fills],
   ];
   const keep = [

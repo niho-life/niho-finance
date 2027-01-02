@@ -22,6 +22,8 @@ const details = {
   invoice: ["invoices", "sales/receipts"],
   payable: ["payables"],
   entry: ["entries"],
+  customer: ["customers"],
+  deal: ["customers/deals", "customers"],
 };
 
 function check(dir, folder, graph) {
@@ -154,7 +156,8 @@ function checkWeb(dir, graph) {
   for (const on of new Set([...(server.items ?? []), ...(server.cards ?? [])])) {
     if (!Object.hasOwn(details, on)) throw new Error("own: invalid target " + on);
     const routes = details[on].map((path) => path + "/[id]");
-    if (!routes.some((route) => existsSync(join(web, "app/(app)", route, "page.tsx"))))
+    const app = on === "customer" || on === "deal" ? "app" : "app/(app)";
+    if (!routes.some((route) => existsSync(join(web, app, route, "page.tsx"))))
       throw new Error(`own: ${on} の詳細画面がありません（/${routes.join(" または /")}）`);
   }
 }

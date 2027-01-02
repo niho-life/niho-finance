@@ -2413,12 +2413,16 @@ model Integration {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  webhook    WebhookEndpoint?
-  keys       IntegrationKey[]
-  requests   IntegrationRequest[]
-  references ExternalReference[]
-  punches    AttendancePunch[]
-  days       AttendanceDay[]
+  webhook      WebhookEndpoint?
+  keys         IntegrationKey[]
+  requests     IntegrationRequest[]
+  references   ExternalReference[]
+  punches      AttendancePunch[]
+  days         AttendanceDay[]
+  records      CustomerRecord[]
+  versions     CustomerRecordVersion[]
+  tasks        CustomerTask[]
+  stageChanges DealStageChange[]
 
   @@map("integration")
 }
@@ -4660,8 +4664,8 @@ model Customer {
   partnerId      String?            @unique @map("partner_id")
   revision       Int                @default(1)
   createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy      User               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  createdById    String             @map("created_by_id")
+  createdBy      User?              @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById    String?            @map("created_by_id")
   updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(6)
   deletedBy      User?              @relation("CustomerDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
@@ -4709,27 +4713,29 @@ model CustomerContact {
 }
 
 model CustomerRecord {
-  id          String                  @id
-  customer    Customer                @relation("CustomerRecordCustomer", fields: [customerId], references: [id], onDelete: Restrict)
-  customerId  String                  @map("customer_id")
-  deal        Deal?                   @relation("CustomerRecordDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
-  dealId      String?                 @map("deal_id")
-  contact     CustomerContact?        @relation("CustomerRecordContact", fields: [contactId, customerId], references: [id, customerId], onDelete: Restrict)
-  contactId   String?                 @map("contact_id")
-  kind        CustomerRecordKind
-  occurredAt  DateTime                @map("occurred_at") @db.Timestamptz(6)
-  content     String
+  id            String                  @id
+  customer      Customer                @relation("CustomerRecordCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId    String                  @map("customer_id")
+  deal          Deal?                   @relation("CustomerRecordDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
+  dealId        String?                 @map("deal_id")
+  contact       CustomerContact?        @relation("CustomerRecordContact", fields: [contactId, customerId], references: [id, customerId], onDelete: Restrict)
+  contactId     String?                 @map("contact_id")
+  kind          CustomerRecordKind
+  occurredAt    DateTime                @map("occurred_at") @db.Timestamptz(6)
+  content       String
   /// Normalized `content` for the search (30 §2.1).
-  searchText  String                  @map("search_text")
-  revision    Int                     @default(1)
-  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy   User                    @relation("CustomerRecordCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  createdById String                  @map("created_by_id")
-  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt   DateTime?               @map("deleted_at") @db.Timestamptz(6)
-  deletedBy   User?                   @relation("CustomerRecordDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
-  deletedById String?                 @map("deleted_by_id")
-  versions    CustomerRecordVersion[] @relation("CustomerRecordVersionRecord")
+  searchText    String                  @map("search_text")
+  revision      Int                     @default(1)
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     User?                   @relation("CustomerRecordCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  integrationId String?                 @map("integration_id")
+  integration   Integration?            @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+  createdById   String?                 @map("created_by_id")
+  updatedAt     DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime?               @map("deleted_at") @db.Timestamptz(6)
+  deletedBy     User?                   @relation("CustomerRecordDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById   String?                 @map("deleted_by_id")
+  versions      CustomerRecordVersion[] @relation("CustomerRecordVersionRecord")
 
   importId String?         @map("import_id")
   batch    CustomerImport? @relation(fields: [importId], references: [id], onDelete: Restrict)
@@ -4740,41 +4746,45 @@ model CustomerRecord {
 }
 
 model CustomerRecordVersion {
-  id         String             @id
-  record     CustomerRecord     @relation("CustomerRecordVersionRecord", fields: [recordId], references: [id], onDelete: Restrict)
-  recordId   String             @map("record_id")
-  kind       CustomerRecordKind
-  occurredAt DateTime           @map("occurred_at") @db.Timestamptz(6)
-  content    String
-  editedAt   DateTime           @map("edited_at") @db.Timestamptz(6)
-  editedBy   User               @relation("CustomerRecordVersionEditedBy", fields: [editedById], references: [id], onDelete: Restrict)
-  editedById String             @map("edited_by_id")
+  id            String             @id
+  record        CustomerRecord     @relation("CustomerRecordVersionRecord", fields: [recordId], references: [id], onDelete: Restrict)
+  recordId      String             @map("record_id")
+  kind          CustomerRecordKind
+  occurredAt    DateTime           @map("occurred_at") @db.Timestamptz(6)
+  content       String
+  editedAt      DateTime           @map("edited_at") @db.Timestamptz(6)
+  editedBy      User?              @relation("CustomerRecordVersionEditedBy", fields: [editedById], references: [id], onDelete: Restrict)
+  integrationId String?            @map("integration_id")
+  integration   Integration?       @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+  editedById    String?            @map("edited_by_id")
 
   @@index([recordId, editedAt])
   @@map("customer_record_version")
 }
 
 model CustomerTask {
-  id          String    @id
-  customer    Customer  @relation("CustomerTaskCustomer", fields: [customerId], references: [id], onDelete: Restrict)
-  customerId  String    @map("customer_id")
-  deal        Deal?     @relation("CustomerTaskDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
-  dealId      String?   @map("deal_id")
-  content     String
-  dueOn       DateTime  @map("due_on") @db.Date
-  assignee    User      @relation("CustomerTaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  assigneeId  String    @map("assignee_id")
-  doneAt      DateTime? @map("done_at") @db.Timestamptz(6)
-  doneBy      User?     @relation("CustomerTaskDoneBy", fields: [doneById], references: [id], onDelete: Restrict)
-  doneById    String?   @map("done_by_id")
-  revision    Int       @default(1)
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy   User      @relation("CustomerTaskCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  createdById String    @map("created_by_id")
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
-  deletedBy   User?     @relation("CustomerTaskDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
-  deletedById String?   @map("deleted_by_id")
+  id            String       @id
+  customer      Customer     @relation("CustomerTaskCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId    String       @map("customer_id")
+  deal          Deal?        @relation("CustomerTaskDeal", fields: [dealId, customerId], references: [id, customerId], onDelete: Restrict)
+  dealId        String?      @map("deal_id")
+  content       String
+  dueOn         DateTime     @map("due_on") @db.Date
+  assignee      User         @relation("CustomerTaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId    String       @map("assignee_id")
+  doneAt        DateTime?    @map("done_at") @db.Timestamptz(6)
+  doneBy        User?        @relation("CustomerTaskDoneBy", fields: [doneById], references: [id], onDelete: Restrict)
+  doneById      String?      @map("done_by_id")
+  revision      Int          @default(1)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     User?        @relation("CustomerTaskCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  integrationId String?      @map("integration_id")
+  integration   Integration? @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+  createdById   String?      @map("created_by_id")
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  deletedBy     User?        @relation("CustomerTaskDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById   String?      @map("deleted_by_id")
 
   @@index([assigneeId, doneAt, dueOn])
   @@index([customerId, doneAt, dueOn])
@@ -4806,8 +4816,8 @@ model Deal {
   memo           String?
   revision       Int               @default(1)
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy      User              @relation("DealCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  createdById    String            @map("created_by_id")
+  createdBy      User?             @relation("DealCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById    String?           @map("created_by_id")
   updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt      DateTime?         @map("deleted_at") @db.Timestamptz(6)
   deletedBy      User?             @relation("DealDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
@@ -4836,16 +4846,18 @@ model DealStage {
 }
 
 model DealStageChange {
-  id          String     @id
-  deal        Deal       @relation("DealStageChangeDeal", fields: [dealId], references: [id], onDelete: Restrict)
-  dealId      String     @map("deal_id")
-  fromStage   DealStage? @relation("DealStageChangeFromStage", fields: [fromStageId], references: [id], onDelete: Restrict)
-  fromStageId String?    @map("from_stage_id")
-  toStage     DealStage  @relation("DealStageChangeToStage", fields: [toStageId], references: [id], onDelete: Restrict)
-  toStageId   String     @map("to_stage_id")
-  changedAt   DateTime   @map("changed_at") @db.Timestamptz(6)
-  changedBy   User       @relation("DealStageChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
-  changedById String     @map("changed_by_id")
+  id            String       @id
+  deal          Deal         @relation("DealStageChangeDeal", fields: [dealId], references: [id], onDelete: Restrict)
+  dealId        String       @map("deal_id")
+  fromStage     DealStage?   @relation("DealStageChangeFromStage", fields: [fromStageId], references: [id], onDelete: Restrict)
+  fromStageId   String?      @map("from_stage_id")
+  toStage       DealStage    @relation("DealStageChangeToStage", fields: [toStageId], references: [id], onDelete: Restrict)
+  toStageId     String       @map("to_stage_id")
+  changedAt     DateTime     @map("changed_at") @db.Timestamptz(6)
+  changedBy     User?        @relation("DealStageChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+  integrationId String?      @map("integration_id")
+  integration   Integration? @relation(fields: [integrationId], references: [id], onDelete: Restrict)
+  changedById   String?      @map("changed_by_id")
 
   @@index([dealId, changedAt, id])
   @@map("deal_stage_change")

@@ -3,6 +3,7 @@ import { invoicing } from "./invoicing";
 import { expenses } from "./expenses";
 import { attendance } from "./attendance";
 import { payroll } from "./payroll";
+import { customers } from "./customers";
 import { dealProfit } from "./deal-profit";
 import { workflow } from "./workflow";
 import { contracts } from "./contracts";
@@ -13,6 +14,7 @@ export const features = [
   expenses,
   attendance,
   payroll,
+  customers,
   dealProfit,
   hours,
   workflow,

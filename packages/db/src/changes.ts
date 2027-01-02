@@ -6,6 +6,10 @@ import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 export const readScopes = {
   partner: "partners:read",
+  customer: "customers:read",
+  customer_record: "customers:read",
+  customer_task: "customers:read",
+  deal: "customers:read",
   journal_entry: "entries:read",
   invoice: "invoices:read",
   payable: "payables:read",
@@ -22,6 +26,22 @@ function isChangeEntity(entity: string): entity is keyof typeof readScopes {
 export const webhookNames = [
   "partner.created",
   "partner.updated",
+  "customer.created",
+  "customer.updated",
+  "customer.deleted",
+  "customer.merged",
+  "customer.erased",
+  "customer_record.created",
+  "customer_record.updated",
+  "customer_record.deleted",
+  "customer_task.created",
+  "customer_task.updated",
+  "customer_task.completed",
+  "customer_task.deleted",
+  "deal.created",
+  "deal.updated",
+  "deal.stage_changed",
+  "deal.deleted",
   "entry.posted",
   "entry.voided",
   "invoice.issued",
@@ -53,9 +73,29 @@ function record(value: unknown): Record<string, unknown> {
 /** 27-platform §6. A final payment produces two notices from one audit row. */
 export function changeOf(entry: AuditEntry): Change[] {
   const { entity, entityId, action } = entry;
-  if (!entityId || !isChangeEntity(entity)) return [];
+  if (!entityId) return [];
   const before = record(entry.before);
   const after = record(entry.after);
+  if (entity === "customer_contact") {
+    const id = after.customerId;
+    if (
+      typeof id !== "string" ||
+      !["customer_contact.create", "customer_contact.update", "customer_contact.delete"].includes(
+        action,
+      )
+    )
+      return [];
+    return [
+      {
+        name: "customer.updated",
+        entity: "customer",
+        entityId: id,
+        relatedId: null,
+        restricted: false,
+      },
+    ];
+  }
+  if (!isChangeEntity(entity)) return [];
   const restricted =
     (entity === "journal_entry" || entity === "payable") &&
     (before.sourceKind === "payroll" || after.sourceKind === "payroll");
@@ -67,6 +107,36 @@ export function changeOf(entry: AuditEntry): Change[] {
     restricted,
   });
 
+  if (
+    entity === "customer" ||
+    entity === "customer_record" ||
+    entity === "customer_task" ||
+    entity === "deal"
+  ) {
+    if (entity === "customer" && action === "customer.merge") {
+      if (after.intoId === entityId) return [event("customer.updated")];
+      if (typeof after.intoId === "string")
+        return [event("customer.merged", entityId, after.intoId)];
+      return [];
+    }
+    const related = entity === "customer" ? null : after.customerId;
+    if (related !== null && typeof related !== "string") return [];
+    const verb = action.slice(entity.length + 1);
+    if (!action.startsWith(entity + ".")) return [];
+    const suffix = {
+      create: "created",
+      update: "updated",
+      delete: "deleted",
+      restore: "updated",
+      reopen: "updated",
+      complete: "completed",
+      stage: "stage_changed",
+      erase: "erased",
+      "merge.undo": "updated",
+    }[verb];
+    const name = webhookNames.find((n) => n === entity + "." + suffix);
+    return name ? [event(name, entityId, related)] : [];
+  }
   if (entity === "payable" && typeof after.entryId === "string" && after.entryId) {
     if (action === "payable.register")
       return [event("payable.registered", entityId, after.entryId)];
@@ -186,17 +256,17 @@ export async function writeAuditWithChanges(
         )
     ), superseded AS (
       DELETE FROM change_event
-      WHERE transaction_id = pg_current_xact_id() AND name = 'partner.updated'
-        AND entity_id IN (SELECT "entityId" FROM eligible WHERE name = 'partner.created')
+      WHERE transaction_id = pg_current_xact_id() AND (name, entity_id) IN
+        (SELECT entity || '.updated', "entityId" FROM eligible WHERE name = entity || '.created')
     )
     INSERT INTO change_event (id, name, entity, entity_id, related_id, restricted)
     SELECT id, name, entity, "entityId", "relatedId", restricted
     FROM eligible AS candidate
-    WHERE name <> 'partner.updated' OR NOT EXISTS (
+    WHERE name <> candidate.entity || '.updated' OR NOT EXISTS (
       SELECT 1 FROM change_event
-      WHERE transaction_id = pg_current_xact_id() AND name = 'partner.created' AND entity_id = candidate."entityId"
+      WHERE transaction_id = pg_current_xact_id() AND name = candidate.entity || '.created' AND entity_id = candidate."entityId"
       UNION ALL
-      SELECT 1 FROM eligible WHERE name = 'partner.created' AND "entityId" = candidate."entityId"
+      SELECT 1 FROM eligible WHERE name = candidate.entity || '.created' AND "entityId" = candidate."entityId"
     )
     ON CONFLICT (transaction_id, name, entity_id) DO NOTHING
   `;
@@ -272,6 +342,15 @@ export function canReadChange(row: { entity: string; restricted: boolean }, scop
   );
 }
 
+export function customerAliases(db: Db, ids: string[]) {
+  if (!ids.length) return [];
+  return db.$queryRaw<{ id: string; target: string }[]>`
+    WITH RECURSIVE aliases AS (
+      SELECT id, merged_into_id AS target FROM customer WHERE merged_into_id=ANY(${ids}::text[])
+      UNION SELECT c.id, a.target FROM customer c JOIN aliases a ON c.merged_into_id=a.id
+    ) SELECT id,target FROM aliases ORDER BY id`;
+}
+
 export async function changeData(
   tx: Tx,
   integrationId: string,
@@ -285,13 +364,21 @@ export async function changeData(
         orderBy: { id: "asc" },
       })
     : [];
+  const customers = await customerAliases(
+    tx,
+    visible.filter((r) => r.entity === "customer").map((r) => r.entityId),
+  );
   const references = visible.length
     ? await tx.externalReference.findMany({
         where: {
           integrationId,
           removedAt: null,
           entityId: {
-            in: [...visible.map((row) => row.entityId), ...aliases.map((row) => row.id)],
+            in: [
+              ...visible.map((row) => row.entityId),
+              ...aliases.map((row) => row.id),
+              ...customers.map((row) => row.id),
+            ],
           },
         },
         select: { entity: true, entityId: true, externalId: true },
@@ -304,6 +391,10 @@ export async function changeData(
     const number = numbers.get(`partner:${alias.id}`);
     const target = `partner:${alias.mergedIntoId}`;
     if (number && !numbers.has(target)) numbers.set(target, number);
+  }
+  for (const { id, target } of customers) {
+    const number = numbers.get(`customer:${id}`);
+    if (number && !numbers.has(`customer:${target}`)) numbers.set(`customer:${target}`, number);
   }
   return visible.map(({ id, name, entity, entityId, relatedId, createdAt }) => ({
     id,

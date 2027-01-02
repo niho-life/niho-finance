@@ -5,7 +5,7 @@ import { appendAuditLogs, type AuditEntry, type Db } from "./audit";
 import {
   active,
   visibleCustomer,
-  customerActor,
+  customerUser,
   customerAuditFields,
   customerSearchText,
   deletion,
@@ -55,7 +55,7 @@ type RecordData = {
 };
 type Existing = Customer & {
   contacts: CustomerContact[];
-  records: { content: string; occurredAt: Date }[];
+  records?: { content: string; occurredAt: Date }[];
 };
 type Change<T> = { before?: T; after: T; fill: Record<string, string> };
 type Target = {
@@ -66,7 +66,7 @@ type Target = {
   contents: Set<string>;
   dated: Set<string>;
 };
-function target(row: ImportRow, existing?: Existing): Target {
+export function target(row: ImportRow, existing?: Existing): Target {
   const customer: CustomerData = existing
     ? {
         id: existing.id,
@@ -144,7 +144,7 @@ function fill<T extends object, K extends keyof T & string>(
   }
   return changed;
 }
-function addRow(state: Target, row: ImportRow, now: Date) {
+export function addRow(state: Target, row: ImportRow, now: Date) {
   const unused: string[] = [];
   const phone = state.customer.after.phone;
   let { customer, contact: person } = row;
@@ -188,7 +188,7 @@ function addRow(state: Target, row: ImportRow, now: Date) {
     state.contents.add(record.content);
     state.dated.add(record.occurredAt.getTime() + ":" + record.content);
   }
-  return { changed, unused };
+  return { changed, unused, contactId };
 }
 
 function groups(rows: ImportRow[]) {
@@ -223,7 +223,14 @@ function groups(rows: ImportRow[]) {
   }
   return new Map(rows.map((row) => [row.number, root(row.number)]));
 }
-function matches(customers: Existing[]) {
+export function intakeTags(row: ImportRow) {
+  return [
+    "名前:" + customerNameKey(row.customer.name),
+    ...keys(row.customer),
+    ...keys(row.contact ?? { phone: null, mobile: null, email: null }),
+  ];
+}
+export function matches(customers: Existing[]) {
   const index = new Map<string, Existing[]>();
   for (const existing of customers) {
     const tags = [
@@ -238,11 +245,7 @@ function matches(customers: Existing[]) {
     }
   }
   return (row: ImportRow) => {
-    const tags = [
-      "名前:" + customerNameKey(row.customer.name),
-      ...keys(row.customer),
-      ...keys(row.contact ?? { phone: null, mobile: null, email: null }),
-    ];
+    const tags = intakeTags(row);
     const candidates = new Map<Existing, Set<string>>();
     for (const tag of tags)
       for (const customer of index.get(tag) ?? []) {
@@ -369,7 +372,7 @@ function audit(
 async function writeUpdates(tx: Tx, customers: CustomerData[], contacts: ContactData[]) {
   if (customers.length)
     await tx.$executeRaw`
- UPDATE customer c SET name_kana=u."nameKana", phone=u.phone, mobile=u.mobile, email=u.email, address=u.address, source=u.source, memo=u.memo, assignee_id=u."assigneeId", search_text=u."searchText", revision=c.revision+1, updated_at=now()
+ UPDATE customer c SET name_kana=u."nameKana", phone=u.phone, mobile=u.mobile, email=u.email, address=u.address, source=u.source, memo=u.memo, assignee_id=u."assigneeId", search_text=u."searchText", revision=c.revision+1, updated_at=clock_timestamp()
  FROM jsonb_to_recordset(${JSON.stringify(customers)}::jsonb) AS u(id text,"nameKana" text,phone text,mobile text,email text,address text,source text,memo text,"assigneeId" text,"searchText" text)
  WHERE c.id=u.id`;
   if (contacts.length)
@@ -378,11 +381,11 @@ async function writeUpdates(tx: Tx, customers: CustomerData[], contacts: Contact
  FROM jsonb_to_recordset(${JSON.stringify(contacts)}::jsonb) AS u(id text,"nameKana" text,phone text,mobile text,email text,role text)
  WHERE c.id=u.id`;
 }
-async function insert(
+export async function insertCustomerRows(
   tx: Tx,
   targets: Target[],
-  importId: string,
-  createdById: string,
+  importId: string | null,
+  createdById: string | null,
   actor: string,
   logs: AuditEntry[],
 ) {
@@ -406,7 +409,7 @@ async function insert(
       if (!before) customers.push({ ...after, importId, createdById });
       else {
         updates.push(after);
-        if (Object.keys(fill).length)
+        if (importId && Object.keys(fill).length)
           fills.push({ id: newId(), importId, customerId, values: fill });
       }
       logs.push(audit(actor, "customer", after, before));
@@ -415,13 +418,14 @@ async function insert(
       const contact = change.after;
       if (change.before) {
         contactUpdates.push(contact);
-        fills.push({
-          id: newId(),
-          importId,
-          customerId,
-          contactId: contact.id,
-          values: change.fill,
-        });
+        if (importId)
+          fills.push({
+            id: newId(),
+            importId,
+            customerId,
+            contactId: contact.id,
+            values: change.fill,
+          });
       } else contacts.push({ ...contact, importId });
       logs.push(audit(actor, "customer_contact", contact, change.before));
     }
@@ -449,7 +453,7 @@ export async function importCustomers(
   options: ActorOptions,
 ) {
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options);
+    const user = await customerUser(tx, options);
     await lockSettings(tx, "customerImport");
     await tx.$queryRaw`SELECT id FROM customer WHERE deleted_at IS NULL AND erased_at IS NULL ORDER BY id FOR UPDATE`;
     const { token, choices = {}, ...table } = input;
@@ -487,7 +491,7 @@ export async function importCustomers(
     await tx.customerImport.create({
       data: { id, fileName: input.fileName ?? null, createdById: user.id, ...counts },
     });
-    await insert(tx, [...targets.values()], id, user.id, options.actor, [
+    await insertCustomerRows(tx, [...targets.values()], id, user.id, options.actor, [
       {
         actor: options.actor,
         entity: "customer_import",
@@ -573,7 +577,7 @@ function clearFill<T extends object>(
 }
 export async function undoCustomerImport(db: Db, id: string, options: ActorOptions) {
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options);
+    const user = await customerUser(tx, options);
     await lockSettings(tx, "customerImport");
     await tx.$queryRaw`SELECT id FROM customer ORDER BY id FOR UPDATE`;
     const { batch, removed, kept, appended } = await undoPlan(tx, id);

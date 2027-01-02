@@ -1,10 +1,10 @@
-import { getPrismaClient, ownTarget, canHandlePayroll } from "@niho-finance/db";
+import { getPrismaClient, ownTarget, canHandlePayroll, canHandleCustomers } from "@niho-finance/db";
 import { currentUser } from "../authz";
 import { declaration } from "./declaration";
 import { allowed, publicUser } from "./access";
 import { ownValues } from "./values";
 import type { Card } from "./server";
-import type { Target, Stored, Item } from "./items";
+import { customerTarget, type Target, type Stored, type Item } from "./items";
 import { Fields } from "./fields";
 import { OwnCard } from "./boundary";
 export function OwnDetail({ on, id }: { on: Target; id: string }) {
@@ -25,7 +25,11 @@ async function Detail({
   card?: Card;
 }) {
   const user = await currentUser();
-  if (user.state !== "registered" || !allowed(user, "viewer")) return null;
+  if (
+    user.state !== "registered" ||
+    !(customerTarget(on) ? canHandleCustomers(user) : allowed(user, "viewer"))
+  )
+    return null;
   const identity = publicUser(user);
   if (!identity) return null;
   if (!fields?.length && !allowed(user, card?.access)) return null;

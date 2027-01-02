@@ -4,7 +4,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { EraseButton } from "../erase";
 import { MergeSearch } from "./merge";
 import { ProfitLink } from "../profit-link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -61,6 +61,8 @@ export function Detail({
   customer,
   selected,
   only,
+  ownCustomer,
+  ownDeal,
   task,
   stages,
   history,
@@ -72,6 +74,8 @@ export function Detail({
   customer: Customer;
   selected: string;
   only?: { id: string; title: string };
+  ownCustomer: ReactNode;
+  ownDeal: ReactNode;
   task?: Customer["tasks"][number];
   stages: Stage[];
   history: HistoryData;
@@ -133,7 +137,7 @@ export function Detail({
       />
       <ContactLinks row={customer} />
       {customer.memo && <p className="mb-4 whitespace-pre-wrap">{customer.memo}</p>}
-      <div className="grid min-w-0 items-start gap-6 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid min-w-0 items-start gap-6 md:grid-rows-[auto_1fr] md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <RecordForm
           key={saved}
           context={context}
@@ -148,125 +152,171 @@ export function Detail({
             show(only?.id === chosen ? chosen : undefined, "all", "");
           }}
         />
-        <div className="grid min-w-0 gap-6">
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-bold">次の予定</h2>
-              <Button size="sm" onClick={() => setEditing("new")}>
-                予定を追加
-              </Button>
-            </div>
-            {customer.tasks.map((t) => (
-              <div key={t.id} className="grid gap-1 border-b border-border py-2">
-                <span className={dueColor(day(t.dueOn), context.today)}>
-                  {formatDate(day(t.dueOn))} {t.content}
-                </span>
-                <span className="text-sm text-muted">
-                  {t.deal?.title} {handlerName(t.assignee)}
-                </span>
-                <TaskControls task={t} addNext={setNext}>
-                  <Button size="sm" onClick={() => setEditing(t)}>
-                    変更
-                  </Button>
-                  <Remove name="予定" row={t} remove={taskAction} />
-                </TaskControls>
-              </div>
-            ))}
-            {editing && (
-              <TaskEditor
-                context={context}
-                target={{
-                  customerId: customer.id,
-                  dealId: edit ? edit.dealId : chosen || null,
-                  assignee: edit?.assignee ?? current?.assignee ?? customer.assignee,
-                }}
-                deals={customer.deals}
-                task={edit}
-                close={() => setEditing(null)}
-              />
-            )}
-            {next && (
-              <TaskEditor
-                context={context}
-                target={next}
-                deals={customer.deals}
-                close={() => setNext(null)}
-              />
-            )}
-          </section>
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-bold">案件</h2>
-              <DealEditor context={context} stages={stages} customerId={customer.id} />
-            </div>
-            {customer.deals.map((d) => (
-              <article key={d.id} className="grid min-w-0 gap-2 border-b border-border py-3">
-                <button
-                  className="min-h-11 text-left font-bold hover:text-primary-ink aria-pressed:text-primary-ink aria-pressed:underline"
-                  type="button"
-                  aria-pressed={only?.id === d.id}
-                  onClick={() => {
-                    if (only?.id !== d.id) setChosen(d.id);
-                    show(only?.id === d.id ? undefined : d.id, kind);
-                  }}
-                >
-                  {d.title}
-                </button>
-                <div className="text-sm">
-                  {d.amount === null ? "未定" : formatYenDisplay(d.amount)}{" "}
-                  {handlerName(d.assignee)}
-                </div>
-                {d.expectedOn && (
-                  <div className="text-sm">受注予定日 {formatDate(day(d.expectedOn))}</div>
-                )}
-                {d.closedOn && (
-                  <div className="text-sm">
-                    決まった日 {formatDate(day(d.closedOn))}{" "}
-                    {d.lossReason && context.reasons[d.lossReason]} {d.lossNote}
-                  </div>
-                )}
-                {d.memo && <p className="whitespace-pre-wrap text-sm">{d.memo}</p>}
-                <StageSelect context={context} stages={stages} deal={d} />
-                <div className="flex flex-wrap gap-2">
-                  <ProfitLink context={context} id={d.id} />
-                  <DealEditor context={context} deal={d} stages={stages} />
-                  {context.owner && (
-                    <Remove
-                      name="案件"
-                      remove={deleteDealAction}
-                      row={d}
-                      onSuccess={() => {
-                        if (d.id === chosen) setChosen("");
-                        if (d.id === only?.id) show(undefined, kind);
-                      }}
-                    />
-                  )}
-                </div>
-              </article>
-            ))}
-            {context.owner && removed.length > 0 && (
-              <>
-                <Button onClick={() => setDeleted(!deleted)} aria-expanded={deleted}>
-                  削除済み
+        {/* One column of its own: a long list of deals must not push the history down. */}
+        <div className="contents md:row-span-2 md:grid md:min-w-0 md:gap-6">
+          <div className="grid min-w-0 gap-6">
+            <section>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold">次の予定</h2>
+                <Button size="sm" onClick={() => setEditing("new")}>
+                  予定を追加
                 </Button>
-                {deleted &&
-                  removed.map((d) => (
-                    <div key={d.id} className="flex flex-wrap items-center justify-between gap-2">
-                      {d.title}
-                      <Restore row={d} restore={restoreDealAction} />
+              </div>
+              {customer.tasks.map((t) => (
+                <div key={t.id} className="grid gap-1 border-b border-border py-2">
+                  <span className={dueColor(day(t.dueOn), context.today)}>
+                    {formatDate(day(t.dueOn))} {t.content}
+                  </span>
+                  <span className="text-sm text-muted">
+                    {t.deal?.title} {handlerName(t.assignee)}
+                  </span>
+                  <TaskControls task={t} addNext={setNext}>
+                    <Button size="sm" onClick={() => setEditing(t)}>
+                      変更
+                    </Button>
+                    <Remove name="予定" row={t} remove={taskAction} />
+                  </TaskControls>
+                </div>
+              ))}
+              {editing && (
+                <TaskEditor
+                  context={context}
+                  target={{
+                    customerId: customer.id,
+                    dealId: edit ? edit.dealId : chosen || null,
+                    assignee: edit?.assignee ?? current?.assignee ?? customer.assignee,
+                  }}
+                  deals={customer.deals}
+                  task={edit}
+                  close={() => setEditing(null)}
+                />
+              )}
+              {next && (
+                <TaskEditor
+                  context={context}
+                  target={next}
+                  deals={customer.deals}
+                  close={() => setNext(null)}
+                />
+              )}
+            </section>
+            <section>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold">案件</h2>
+                <DealEditor context={context} stages={stages} customerId={customer.id} />
+              </div>
+              {customer.deals.map((d) => (
+                <article
+                  key={d.id}
+                  className="grid min-w-0 gap-2 border-b border-border py-3 *:mt-0"
+                >
+                  <button
+                    className="min-h-11 text-left font-bold hover:text-primary-ink aria-pressed:text-primary-ink aria-pressed:underline"
+                    type="button"
+                    aria-pressed={only?.id === d.id}
+                    onClick={() => {
+                      if (only?.id !== d.id) setChosen(d.id);
+                      show(only?.id === d.id ? undefined : d.id, kind);
+                    }}
+                  >
+                    {d.title}
+                  </button>
+                  <div className="text-sm">
+                    {d.amount === null ? "未定" : formatYenDisplay(d.amount)}{" "}
+                    {handlerName(d.assignee)}
+                  </div>
+                  {d.expectedOn && (
+                    <div className="text-sm">受注予定日 {formatDate(day(d.expectedOn))}</div>
+                  )}
+                  {d.closedOn && (
+                    <div className="text-sm">
+                      決まった日 {formatDate(day(d.closedOn))}{" "}
+                      {d.lossReason && context.reasons[d.lossReason]} {d.lossNote}
                     </div>
-                  ))}
-              </>
+                  )}
+                  {d.memo && <p className="whitespace-pre-wrap text-sm">{d.memo}</p>}
+                  <StageSelect context={context} stages={stages} deal={d} />
+                  <div className="flex flex-wrap gap-2">
+                    <ProfitLink context={context} id={d.id} />
+                    <DealEditor context={context} deal={d} stages={stages} />
+                    {context.owner && (
+                      <Remove
+                        name="案件"
+                        remove={deleteDealAction}
+                        row={d}
+                        onSuccess={() => {
+                          if (d.id === chosen) setChosen("");
+                          if (d.id === only?.id) show(undefined, kind);
+                        }}
+                      />
+                    )}
+                  </div>
+                  {only?.id === d.id && ownDeal}
+                </article>
+              ))}
+              {context.owner && removed.length > 0 && (
+                <>
+                  <Button onClick={() => setDeleted(!deleted)} aria-expanded={deleted}>
+                    削除済み
+                  </Button>
+                  {deleted &&
+                    removed.map((d) => (
+                      <div key={d.id} className="flex flex-wrap items-center justify-between gap-2">
+                        {d.title}
+                        <Restore row={d} restore={restoreDealAction} />
+                      </div>
+                    ))}
+                </>
+              )}
+            </section>
+            {billing && (
+              <billing.Section
+                data={billing.data}
+                Controls={billing.Controls}
+                selected={chosen}
+                PartnerPicker={billing.PartnerPicker}
+              />
             )}
-          </section>
-          {billing && (
-            <billing.Section
-              data={billing.data}
-              Controls={billing.Controls}
-              selected={chosen}
-              PartnerPicker={billing.PartnerPicker}
-            />
-          )}
+          </div>
+          <div className="order-last grid min-w-0 gap-6 *:mt-0 md:order-none">
+            <section>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold">連絡先</h2>
+                <ContactEditor customerId={customer.id} />
+              </div>
+              {customer.contacts.map((c) => (
+                <div key={c.id} className="border-b border-border py-3">
+                  <strong>{c.name}</strong> {c.nameKana} {c.role}
+                  <ContactLinks row={c} />
+                  <div className="flex gap-2">
+                    <ContactEditor customerId={customer.id} contact={c} />
+                    <Remove name="連絡先" customerId={customer.id} row={c} remove={contactAction} />
+                  </div>
+                </div>
+              ))}
+            </section>
+            <section>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-bold">基本の情報</h2>
+                <CustomerEditor context={context} customer={customer} />
+              </div>
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 py-3 text-sm">
+                {(
+                  [
+                    ["ふりがな", customer.nameKana],
+                    ["住所", customer.address],
+                    ["きっかけ", customer.source],
+                  ] as const
+                ).map(([label, value]) => (
+                  <div key={label} className="contents">
+                    <dt className="text-muted">{label}</dt>
+                    <dd>{value || "—"}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+            {ownCustomer}
+          </div>
         </div>
         <History
           key={(only?.id ?? "") + kind + saved + history.rows[0]?.id}
@@ -278,44 +328,6 @@ export function Detail({
           filter={(value) => show(only?.id, value)}
           showAll={() => show(undefined, kind)}
         />
-        <div className="grid min-w-0 gap-6">
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-bold">連絡先</h2>
-              <ContactEditor customerId={customer.id} />
-            </div>
-            {customer.contacts.map((c) => (
-              <div key={c.id} className="border-b border-border py-3">
-                <strong>{c.name}</strong> {c.nameKana} {c.role}
-                <ContactLinks row={c} />
-                <div className="flex gap-2">
-                  <ContactEditor customerId={customer.id} contact={c} />
-                  <Remove name="連絡先" customerId={customer.id} row={c} remove={contactAction} />
-                </div>
-              </div>
-            ))}
-          </section>
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-bold">基本の情報</h2>
-              <CustomerEditor context={context} customer={customer} />
-            </div>
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 py-3 text-sm">
-              {(
-                [
-                  ["ふりがな", customer.nameKana],
-                  ["住所", customer.address],
-                  ["きっかけ", customer.source],
-                ] as const
-              ).map(([label, value]) => (
-                <div key={label} className="contents">
-                  <dt className="text-muted">{label}</dt>
-                  <dd>{value || "—"}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        </div>
       </div>
     </>
   );

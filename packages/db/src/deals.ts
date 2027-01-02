@@ -17,6 +17,8 @@ import {
   checkRevision,
   customerActor,
   deletion,
+  restored,
+  customerUser,
   isUnchanged,
   lockCustomer,
   pending,
@@ -129,10 +131,18 @@ async function recordStage(
   dealId: string,
   fromStageId: string | null,
   toStageId: string,
-  changedById: string,
+  user: Awaited<ReturnType<typeof customerActor>>,
 ) {
   await tx.dealStageChange.create({
-    data: { id: newId(), dealId, fromStageId, toStageId, changedAt: new Date(), changedById },
+    data: {
+      id: newId(),
+      dealId,
+      fromStageId,
+      toStageId,
+      changedAt: new Date(),
+      changedById: user.id,
+      integrationId: user.integrationId,
+    },
   });
 }
 
@@ -160,7 +170,7 @@ export function createDeal(db: Db, customerId: string, input: unknown, options: 
         createdById: user.id,
       },
     });
-    await recordStage(tx, row.id, null, stage.id, user.id);
+    await recordStage(tx, row.id, null, stage.id, user);
     await auditCustomer(tx, options, "deal.create", undefined, row);
     return row;
   });
@@ -218,7 +228,7 @@ export function changeDealStage(db: Db, input: unknown, options: ActorOptions) {
       where: { id },
       data: { ...change, revision: { increment: 1 } },
     });
-    if (moved) await recordStage(tx, id, before.stageId, stage.id, user.id);
+    if (moved) await recordStage(tx, id, before.stageId, stage.id, user);
     await auditCustomer(tx, options, moved ? "deal.stage" : "deal.update", before, row);
     return row;
   });
@@ -227,7 +237,7 @@ export function changeDealStage(db: Db, input: unknown, options: ActorOptions) {
 async function setDealDeleted(db: Db, input: unknown, options: ActorOptions, deleted: boolean) {
   const { id, expectedRevision } = customerRevision.parse(input);
   return runInTransaction(db, async (tx) => {
-    const user = await customerActor(tx, options, true);
+    const user = await customerUser(tx, options, true);
     const before = await readDeal(tx, id, expectedRevision, !deleted);
     if (!deleted) {
       await lockStages(tx);
@@ -236,7 +246,7 @@ async function setDealDeleted(db: Db, input: unknown, options: ActorOptions, del
     }
     const row = await tx.deal.update({
       where: { id },
-      data: { ...deletion(deleted ? user.id : null), revision: { increment: 1 } },
+      data: { ...(deleted ? deletion(user.id) : restored), revision: { increment: 1 } },
     });
     await auditCustomer(tx, options, deleted ? "deal.delete" : "deal.restore", before, row);
     if (!deleted)

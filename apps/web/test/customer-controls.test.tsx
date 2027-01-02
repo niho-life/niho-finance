@@ -476,3 +476,38 @@ it("消去は名前が一致するまで押せず、本人へのメールに会�
   expect(body).toContain(preview.company);
   expect(body.split("\n").length).toBeLessThanOrEqual(4);
 });
+
+it("統合で追加の項目に同じ選択欄を使い、チェックの無も表示する", async () => {
+  const base = {
+    name: "架空商店",
+    kind: "company",
+    _count: { records: 0, tasks: 0, deals: 0, contacts: 0 },
+    assignee: null,
+    partner: null,
+  };
+  const rows = ["a", "b"].map((id, i) => ({
+    ...base,
+    id,
+    createdAt: new Date(i),
+    updatedAt: new Date(i),
+  }));
+  const fields = [{ key: "flag", label: "確認", type: "check" }] as const;
+  const db = {
+    customer: { findMany: () => Promise.resolve(rows) },
+    ownValue: {
+      findMany: () =>
+        Promise.resolve([
+          { targetId: "a", values: { flag: false } },
+          { targetId: "b", values: { flag: true } },
+        ]),
+    },
+  };
+  const preview = await previewCustomerMerge(db as never, "a", "b", fields);
+  act(() => root.render(<Compare preview={preview} kinds={context.kinds} fields={fields} />));
+  const choices = host.querySelectorAll<HTMLInputElement>('input[name="own.flag"]');
+  expect(choices).toHaveLength(2);
+  expect(choices[1]!.checked).toBe(true);
+  act(() => choices[0]!.click());
+  expect(choices[0]!.checked).toBe(true);
+  expect(host.textContent).toContain("無");
+});

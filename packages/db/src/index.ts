@@ -771,9 +771,20 @@ export {
 export * from "./schema-fields";
 export * from "./company-schema";
 export * from "./user-schemas";
+export { customerAliases } from "./changes";
 export * from "./customer-schemas";
 export * from "./customer-import-read";
-export * from "./customer-import";
+export {
+  keys,
+  previewCustomerImport,
+  importCustomers,
+  listCustomerImports,
+  previewUndoCustomerImport,
+  undoCustomerImport,
+  type ImportChoice,
+  type ImportPreview,
+} from "./customer-import";
+export { customerIntake } from "./customer-intake";
 export * from "./customer-export";
 export * from "./customer-merge";
 export * from "./customer-erase";
@@ -853,6 +864,11 @@ export { orderInput, listOrders, orderFormOptions, orderLines } from "./order-vi
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
 export {
   listCustomerHandlers,
+  customerHandlerId,
+  lockCustomer,
+  active,
+  visibleCustomer,
+  userName,
   listCustomers,
   listDeletedCustomers,
   listDeletedDeals,
@@ -1094,7 +1110,7 @@ export {
   type UserRecord,
   type UserRole,
 } from "./users";
-export type { Prisma, PrismaClient } from "./prisma";
+export { Prisma, type PrismaClient } from "./prisma";
 export {
   DEAL_EXPORT_LABELS,
   EXPORT_AUDIT_ACTION,

@@ -1,9 +1,9 @@
-// Requires features: books invoicing expenses attendance payroll deal-profit hours
+// Requires features: books invoicing expenses attendance payroll customers deal-profit hours
 /** What every operation must keep, whoever adds the next one. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { isScope, openApiDocument, SCOPE_RESOURCES } from "../src";
+import { createRequestHandler, isScope, openApiDocument, SCOPE_RESOURCES } from "../src";
 import { ERROR_STATUS } from "../src/errors";
 import { scopesOf } from "../src/operation";
 import { OPERATION_GROUPS } from "../src/operations";
@@ -53,10 +53,29 @@ describe("操作の一覧", () => {
       "employees",
       "expenses",
       "payroll",
+      "customers",
       "deals",
       "hours",
       "changes",
     ]);
+  });
+
+  it("固定の顧客経路を優先して Allow を返す", async () => {
+    const handle = createRequestHandler({ db: {} as never });
+    for (const [path, allow] of [
+      ["/customers/records", "GET, POST"],
+      ["/customers/intake", "POST"],
+      ["/customers/stages", "GET"],
+      ["/customers/deals/external/stage", "PUT"],
+      ["/customers/records/contacts", "GET, PATCH"],
+    ]) {
+      const response = await handle(
+        new Request("https://example.com/api/v1" + path, { method: "DELETE" }),
+        "test",
+      );
+      expect(response.status).toBe(405);
+      expect(response.headers.get("Allow")).toBe(allow);
+    }
   });
 
   it("名前と経路が重ならない", () => {
@@ -98,6 +117,7 @@ describe("操作の一覧", () => {
       ["employees:read", "employees:write"],
       ["expenses:read", null],
       ["payroll:read", null],
+      ["customers:read", "customers:write"],
       ["deals:read", "deals:write"],
       ["hours:read", "hours:write"],
     ]);

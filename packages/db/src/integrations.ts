@@ -48,6 +48,10 @@ export function isIntegrationActor(actor: string) {
   );
 }
 
+export function integrationIdOf(actor: string) {
+  return isIntegrationActor(actor) ? actor.slice(ACTOR_PREFIX.length) : null;
+}
+
 export function integrationActor(id: string): string {
   return `${ACTOR_PREFIX}${id}`;
 }
@@ -58,9 +62,7 @@ export async function integrationActorNames(
   actors: readonly string[],
 ): Promise<Record<string, string>> {
   const ids = new Set(
-    actors
-      .filter((actor) => isIntegrationActor(actor))
-      .map((actor) => actor.slice(ACTOR_PREFIX.length)),
+    actors.filter((actor) => isIntegrationActor(actor)).map((actor) => integrationIdOf(actor)!),
   );
   if (ids.size === 0) return {};
   const rows = await db.integration.findMany({

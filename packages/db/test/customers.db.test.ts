@@ -27,6 +27,9 @@ import {
   customerExport,
   listCustomerImports,
   changeDealStage,
+  completeCustomerTask,
+  reopenCustomerTask,
+  syncOwnChanges,
   countOpenFeatureWork,
   createCustomer,
   createCustomerContact,
@@ -64,6 +67,8 @@ import {
   updateCustomerRecord,
   updateUser,
 } from "../src";
+import { matches } from "../src/customer-import";
+import { intakeCandidates } from "../src/customer-intake";
 import type { Tx } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -1246,4 +1251,133 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       ]),
     );
   });
+});
+
+describe.skipIf(!hasTestDatabase)("連携先と追加の項目", () => {
+  it("連携先を書き込みに残し、本人の記録だけを直す", () =>
+    withCustomers(async (tx, userId) => {
+      const actor = { actor: "integration:own" };
+      await syncOwnChanges(tx, {});
+      const c = await createCustomer(tx, customer, actor);
+      expect(c.createdById).toBeNull();
+      const deal = await createDeal(tx, c.id, { title: "架空案件" }, actor);
+      expect(deal.createdById).toBeNull();
+      expect(
+        await tx.dealStageChange.findFirstOrThrow({ where: { dealId: deal.id } }),
+      ).toMatchObject({ changedById: null, integrationId: "own" });
+      const record = await saveCustomerRecord(
+        tx,
+        { customerId: c.id, content: "架空の相談", recordedById: userId },
+        actor,
+      );
+      expect(record).toMatchObject({ createdById: userId, integrationId: "own" });
+      const edited = await updateCustomerRecord(
+        tx,
+        { ...revision(record), content: "架空の訂正" },
+        actor,
+      );
+      expect(
+        await tx.customerRecordVersion.findFirstOrThrow({ where: { recordId: record.id } }),
+      ).toMatchObject({ editedById: null, integrationId: "own" });
+      const human = await saveCustomerRecord(
+        tx,
+        { customerId: c.id, content: "架空の相談" },
+        owner,
+      );
+      await expect(deleteCustomerRecord(tx, revision(human), actor)).rejects.toThrow("管理者");
+      expect((await deleteCustomerRecord(tx, revision(edited), actor)).deletedAt).not.toBeNull();
+      await expect(deleteCustomer(tx, revision(c), actor)).rejects.toThrow("管理者");
+      const task = await createCustomerTask(
+        tx,
+        c.id,
+        { content: "架空の予定", assigneeId: userId, dueOn: "2027-01-01" },
+        actor,
+      );
+      const done = await completeCustomerTask(tx, revision(task), actor);
+      expect(done).toMatchObject({ integrationId: "own", doneById: null });
+      expect(await reopenCustomerTask(tx, revision(done), actor)).toMatchObject({
+        integrationId: null,
+        doneAt: null,
+      });
+    }));
+  it("統合の選択・未宣言の値・取消後の変更を保つ", () =>
+    withCustomers(async (tx) => {
+      const a = await createCustomer(tx, customer, owner);
+      const b = await createCustomer(tx, customer, owner);
+      const preview = await previewCustomerMerge(tx, a.id, b.id);
+      const into = preview.intoId === a.id ? a : b;
+      const from = into === a ? b : a;
+      const fields = [
+        { key: "area", label: "地域" },
+        { key: "flag", label: "確認" },
+      ];
+      await tx.ownValue.createMany({
+        data: [
+          { target: "customer", targetId: into.id, values: { area: "東", hidden: "先" } },
+          {
+            target: "customer",
+            targetId: from.id,
+            values: { area: "西", flag: false, hidden: "後", extra: "追加" },
+          },
+        ],
+      });
+      const chosen = await previewCustomerMerge(tx, into.id, from.id, fields);
+      expect(chosen.own.map((r) => r.status)).toEqual(["食い違う", "片方だけ"]);
+      const merged = await mergeCustomers(
+        tx,
+        { a: revision(into), b: revision(from), choices: { "own.area": "b" } },
+        owner,
+        fields,
+      );
+      const where = { target_targetId: { target: "customer", targetId: into.id } };
+      expect((await tx.ownValue.findUniqueOrThrow({ where })).values).toEqual({
+        area: "西",
+        hidden: "先",
+        extra: "追加",
+        flag: false,
+      });
+      await tx.ownValue.update({
+        where,
+        data: { values: { area: "西", hidden: "先", extra: "追加", flag: true } },
+      });
+      await undoCustomerMerge(tx, merged.id, owner);
+      expect((await tx.ownValue.findUniqueOrThrow({ where })).values).toEqual({
+        area: "東",
+        hidden: "先",
+        flag: true,
+      });
+    }));
+  it("受付候補と全件の一致判定を比べる", () =>
+    withCustomers(async (tx) => {
+      const name = "架空商店" + newId();
+      const c = await createCustomer(
+        tx,
+        { ...customer, name: name.slice(0, 2) + "株式会社" + name.slice(2) },
+        owner,
+      );
+      await createCustomerContact(
+        tx,
+        c.id,
+        { name: "架空の窓口", email: "contact@example.com" },
+        owner,
+      );
+      const all = await tx.customer.findMany({
+        where: { deletedAt: null, erasedAt: null },
+        include: { contacts: { where: { deletedAt: null } } },
+      });
+      for (const kind of ["company", "person"] as const) {
+        const input = {
+          number: 1,
+          customer: { ...c, name, kind },
+          contact: { ...c, name: "架空の窓口", email: "contact@example.com", role: null },
+          records: [],
+          reason: null,
+          notices: [],
+        };
+        const full = matches(all)(input);
+        const selected = matches(await intakeCandidates(tx, input))(input);
+        expect(selected.existing?.id).toBe(full.existing?.id);
+        expect(selected.relation).toBe(full.relation);
+      }
+    }));
 });

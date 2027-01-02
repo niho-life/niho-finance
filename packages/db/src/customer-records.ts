@@ -30,6 +30,7 @@ import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { newestMerge } from "./customer-merge";
 import { changeDealStage } from "./deals";
 import { SettingsError } from "./errors";
+import { integrationIdOf } from "./integrations";
 import { newId } from "./ids";
 import { runInTransaction, type Tx } from "./transaction";
 
@@ -51,7 +52,7 @@ async function insertRecord(
   tx: Tx,
   customerId: string,
   data: z.output<typeof customerRecordSchema>,
-  createdById: string,
+  createdById: string | null,
   options: ActorOptions,
 ) {
   await checkLinks(tx, customerId, data);
@@ -60,6 +61,7 @@ async function insertRecord(
       ...data,
       customerId,
       createdById,
+      integrationId: integrationIdOf(options.actor),
       id: newId(),
       searchText: normalizeCustomerText(data.content),
     },
@@ -88,12 +90,17 @@ export function createCustomer(db: Db, input: unknown, options: ActorOptions) {
 }
 
 export function saveCustomerRecord(db: Db, input: unknown, options: ActorOptions) {
-  const { customerId, nextTask, stageChange, completeTask, ...data } =
+  const { customerId, nextTask, stageChange, completeTask, recordedById, ...data } =
     saveCustomerRecordSchema.parse(input);
   return runInTransaction(db, async (tx) => {
     const user = await customerActor(tx, options);
     await lockCustomer(tx, customerId);
-    const row = await insertRecord(tx, customerId, data, user.id, options);
+    if (recordedById !== undefined) {
+      if (!user.integrationId && user.id !== recordedById)
+        throw new SettingsError("本人を記入者にしてください");
+      await checkAssignee(tx, recordedById);
+    }
+    const row = await insertRecord(tx, customerId, data, recordedById ?? user.id, options);
     if (nextTask)
       await insertTask(
         tx,
@@ -131,7 +138,10 @@ async function editRecord(db: Db, input: unknown, options: ActorOptions, remove:
     const before = await tx.customerRecord.findUniqueOrThrow({ where: { id } });
     checkRevision(before, expectedRevision);
     if (before.deletedAt) throw new SettingsError("対応の記録が見つかりません");
-    if (user.role !== "owner" && before.createdById !== user.id)
+    const own = user.integrationId
+      ? before.integrationId === user.integrationId
+      : before.createdById === user.id;
+    if (user.role !== "owner" && !own)
       throw new SettingsError("ほかの人の記録を変更・削除できるのは管理者だけです");
     if (data && isUnchanged(before, data)) return before;
     if (data) {
@@ -145,6 +155,7 @@ async function editRecord(db: Db, input: unknown, options: ActorOptions, remove:
           content: before.content,
           editedAt: new Date(),
           editedById: user.id,
+          integrationId: user.integrationId,
         },
       });
     }
@@ -179,7 +190,7 @@ async function insertTask(
   tx: Tx,
   customerId: string,
   data: z.output<typeof customerTaskSchema>,
-  createdById: string,
+  createdById: string | null,
   options: ActorOptions,
 ) {
   await checkDeal(tx, customerId, data.dealId);
@@ -236,8 +247,12 @@ async function editTask(
       where: { id },
       data: {
         ...change,
-        ...(action === "complete" && { doneAt: new Date(), doneById: user.id }),
-        ...(action === "reopen" && { doneAt: null, doneById: null }),
+        ...(action === "complete" && {
+          doneAt: new Date(),
+          doneById: user.id,
+          integrationId: user.integrationId,
+        }),
+        ...(action === "reopen" && { doneAt: null, doneById: null, integrationId: null }),
         ...(action === "delete" && deletion(user.id)),
         revision: { increment: 1 },
       },
@@ -344,11 +359,12 @@ export async function listCustomerHistory(
           take: 51,
           include: {
             createdBy: userName,
+            integration: { select: { name: true } },
             contact: { select: { name: true } },
             deal: { select: { title: true } },
             versions: {
               orderBy: [{ editedAt: "desc" }, { id: "desc" }],
-              include: { editedBy: userName },
+              include: { editedBy: userName, integration: { select: { name: true } } },
             },
           },
         }),
@@ -371,6 +387,7 @@ export async function listCustomerHistory(
             fromStage: true,
             toStage: true,
             changedBy: userName,
+            integration: { select: { name: true } },
           },
         }),
     kind === "record"
@@ -379,7 +396,11 @@ export async function listCustomerHistory(
           where: { ...where, ...active, doneAt: { not: null }, ...older("doneAt") },
           orderBy: [{ doneAt: "desc" }, { id: "desc" }],
           take: 51,
-          include: { doneBy: userName, deal: { select: { title: true } } },
+          include: {
+            doneBy: userName,
+            integration: { select: { name: true } },
+            deal: { select: { title: true } },
+          },
         }),
     kind === "record" || dealId
       ? []

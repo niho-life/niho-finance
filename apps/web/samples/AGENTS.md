@@ -40,6 +40,8 @@ items: {
 },
 ```
 
+顧客は `items.customer`、案件は `items.deal` に書く。顧客を扱える人が読み書きでき、値は顧客・案件の CSV にも出る。
+
 ## 画面
 
 `server.ts` の `pages` と `cards` に題名と権限を書く。対応する部品を `web.tsx` に置く。

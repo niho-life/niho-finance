@@ -15,6 +15,7 @@ import {
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../data";
 import { selectDeal, type Query } from "../view";
+import { OwnDetail } from "@/lib/own/detail";
 import { Detail } from "./detail";
 
 export const metadata = { title: "顧客の詳細" };
@@ -90,6 +91,8 @@ export default async function CustomerPage({
       customer={customer}
       selected={selected}
       only={only}
+      ownCustomer={<OwnDetail on="customer" id={customer.id} />}
+      ownDeal={only && !context.profit ? <OwnDetail on="deal" id={only.id} /> : null}
       task={task}
       stages={stages}
       history={history}

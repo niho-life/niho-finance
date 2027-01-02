@@ -1,4 +1,5 @@
 "use client";
+import { display as displayValue, type Item } from "@/lib/own/items";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -10,13 +11,28 @@ import { mergeAction, undoMergeAction } from "../actions";
 import { day, handlerName } from "../view";
 
 type Preview = Awaited<ReturnType<typeof previewCustomerMerge>>;
-type Field = Preview["rows"][number]["key"];
+type Field = Preview["rows"][number]["key"] | `own.${string}`;
 const sides = ["a", "b"] as const;
 const other = { a: "b", b: "a" } as const;
 const grid = "grid gap-2 border-b border-border py-3 md:grid-cols-[7rem_1fr_1fr] md:gap-3";
 
-export function Compare({ preview, kinds }: { preview: Preview; kinds: Record<string, string> }) {
-  const { a, b, rows, initial } = preview;
+// An unchecked box (false) is a value too.
+const filled = (value: unknown) => value !== undefined && value !== null && value !== "";
+
+export function Compare({
+  preview,
+  kinds,
+  fields = [],
+}: {
+  preview: Preview;
+  kinds: Record<string, string>;
+  fields?: readonly Item[];
+}) {
+  const { a, b, initial } = preview;
+  const rows = [
+    ...preview.rows,
+    ...preview.own.map((row) => ({ ...row, key: row.key as `own.${string}` })),
+  ];
   const router = useRouter();
   const toast = useToast();
   const { pending, track, status } = useRowStatus();
@@ -25,12 +41,17 @@ export function Compare({ preview, kinds }: { preview: Preview; kinds: Record<st
     Object.fromEntries(conflicts.map(({ key }) => [key, initial])),
   );
   function display(side: "a" | "b", key: Field) {
+    if (key.startsWith("own.")) {
+      const field = fields.find((f) => "own." + f.key === key)!;
+      const row = preview.own.find((r) => r.key === key)!;
+      return displayValue(field, side === "a" ? row.left : row.right);
+    }
     const customer = preview[side];
     if (key === "name" && customer.nameKana) return customer.name + "（" + customer.nameKana + "）";
     if (key === "kind") return kinds[customer.kind];
     if (key === "assigneeId") return handlerName(customer.assignee);
     if (key === "partnerId") return customer.partner?.name ?? "";
-    return customer[key] ?? "";
+    return (customer[key as keyof typeof customer] as string) ?? "";
   }
   // The name, phone and mail that are not chosen stay as a contact (30 §10).
   const left = (["phone", "mobile", "email"] as const).flatMap((key) =>
@@ -84,7 +105,7 @@ export function Compare({ preview, kinds }: { preview: Preview; kinds: Record<st
           </div>
         )}
         {rows
-          .filter((row) => row.left || row.right)
+          .filter((row) => filled(row.left) || filled(row.right))
           .map(({ key, label, status, left }) => (
             <div key={key} role="row" className={grid}>
               <strong role="rowheader" className="text-sm">
@@ -110,7 +131,7 @@ export function Compare({ preview, kinds }: { preview: Preview; kinds: Record<st
                 ))
               ) : (
                 <div role="cell" aria-colspan={2} className="whitespace-pre-wrap md:col-span-2">
-                  {status === "連結" ? preview.memo : display(left ? "a" : "b", key)}
+                  {status === "連結" ? preview.memo : display(filled(left) ? "a" : "b", key)}
                 </div>
               )}
             </div>

@@ -2,8 +2,11 @@
 import { useId, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Select, FormField } from "@/components/ui/form";
-import { display, valid, type Item, type Stored, type Target } from "./items";
+import { customerTarget, display, valid, type Item, type Stored, type Target } from "./items";
 import { saveItems } from "./save";
+// One screen can show both.
+const titles: Partial<Record<Target, string>> = { customer: "顧客の項目", deal: "案件の項目" };
+
 export function Fields({
   on,
   id,
@@ -23,7 +26,7 @@ export function Fields({
   const [pending, start] = useTransition();
   return (
     <section className="mt-6 space-y-3">
-      <h2 className="text-[15px] font-bold">追加の項目</h2>
+      <h2 className="text-[15px] font-bold">{titles[on] ?? "追加の項目"}</h2>
       <form
         className="space-y-3"
         onSubmit={(event) => {
@@ -48,7 +51,7 @@ export function Fields({
           });
         }}
       >
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className={on === "customer" ? "grid gap-3" : "grid gap-3 sm:grid-cols-2"}>
           {fields.map((field) => {
             const value = Object.hasOwn(values, field.key) ? values[field.key] : undefined;
             const key = prefix + field.key;
@@ -99,7 +102,11 @@ export function Fields({
           })}
         </div>
         {editable && (
-          <Button type="submit" variant="primary" disabled={pending}>
+          <Button
+            type="submit"
+            variant={customerTarget(on) ? "secondary" : "primary"}
+            disabled={pending}
+          >
             {pending ? "保存中" : "保存する"}
           </Button>
         )}

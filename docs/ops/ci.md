@@ -1,5 +1,9 @@
 # CI と main の保護
 
+## 検査の実行時間
+
+`check` は各構成の書き出し検証も実行する。複数の PR が同時に動くと検証の終盤で 20 分を超えることがあるため、上限を 45 分とする。
+
 ## main の保護
 
 [main 用のルールセット](../../.github/main-ci-ruleset.json)で、次を守る。名前は `niho-finance main CI`。
@@ -62,6 +66,8 @@ ghN api "repos/niho-life/niho-office/rulesets/$id" --method PUT --input .github/
 - 公開 API の互換は、検査するコミットの土台（`HEAD^1`。PR では検査を始めた時点の main、キューでは一つ前のコミット）と比べる。後から main に入った変更とは比べない。手元では `origin/main` と比べる。
 - 依存ライブラリは `npm audit` で調べる。Next.js は、共通の脆弱性データベースへの登録を待たずに気づけるよう、提供元のリポジトリの告知と `package-lock.json` の版も照らす（`scripts/ci/check-next-advisories.mjs`）。修正版が出ているのに古いときだけ落ちるので、その版へ更新する。
 - 土台のPRが閉じたときは、子PRの base を main に変更し、CIを実行する。main 以外を base とするPRでは、CI開始時にGitHub APIで土台の状態を照合する。土台が閉じると、完了済みの成功を残さないよう、子PRの `pr-base` を再実行する。再実行の完了前や古いPRに対しては、マージ前に土台の状態を確認する。
+
+機能別アプリの配布検証では、版の切り替えに伴うバックアップサービスの再起動中は、起動を待ってから控えを作成する。バックアップ処理自体の失敗は検証の失敗として扱う。
 - 煙テストは `niho_finance_ci_smoke` という名前のローカルDBにだけ架空データを登録する。 `npm run db:migrate`、`npm run db:seed`、`npm -C apps/web run build` をこのDBに対して実行してから、`npm -C apps/web run test:smoke` を実行する。動的ページを追加したときは、対応する架空データを煙テストに足す。
 - 公開データの許可リストは、値とファイルの組のハッシュを記録する。Gitleaks の検出は、確認済みの架空テスト入力の行全体とパスの組だけを許す。許可リストの追加は、値の出所と架空であることをレビューする。
 - 機能別のアプリの検査（`feature-app`）は、PR とマージキューでは動かさない。Actions の `feature-apps` を手動で始める（[決定記録](../decisions/2027-01-03-feature-app-manual.md)）。

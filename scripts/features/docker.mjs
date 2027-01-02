@@ -262,6 +262,24 @@ async function ready(run = compose) {
   throw new Error("Health check failed: " + last);
 }
 
+async function takeBackupSnapshot() {
+  // The daily backup service restarts when the active release changes.
+  // Wait for that restart before requesting a snapshot.
+  for (let attempt = 0; attempt < 90; attempt++) {
+    try {
+      compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+      return;
+    } catch (error) {
+      const detail = String(error.stderr ?? "");
+      if (!/not running|restarting|is not ready/i.test(detail) || attempt === 89) {
+        console.error(detail);
+        throw error;
+      }
+    }
+    await sleep(1000);
+  }
+}
+
 function fixture(source) {
   return command(
     [
@@ -637,7 +655,7 @@ async function fetchOffsite(snapshot) {
   rmSync(scratch + "/offsite-key.txt");
   command(["rm", "-f", storage]);
   serving = false;
-  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  await takeBackupSnapshot();
   compose("restart", "offsite");
   await waitOffsite((state) => state.failure === "unreachable" && !state.keyOnServer);
   await ready();
@@ -949,9 +967,10 @@ async function verify() {
     // 受注・粗利と工数は、設定を変えなくても使える。
     const customers = `
       const customer = await db.createCustomer(book, { name: "架空商店", kind: "company" }, options);
+      await db.saveCustomerRecord(book, {customerId:customer.id, content:"架空の問い合わせ"}, options);
       const deal = await db.createDeal(book, customer.id, { title: "架空の制作" }, options);
       await db.saveDealOrder(book, deal.id, { title: "受注", orderedOn: db.todayInJapan(), amount: "12345" }, options);
-      console.log(deal.id);
+      console.log(customer.id + ":" + deal.id);
     `;
     const id = fixture(`
       await db.registerFirstOwner(book, options.actor, options);
@@ -981,7 +1000,9 @@ async function verify() {
       assert.match(result.headers["content-type"], /^application\/pdf/);
       assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
     } else if (feature === "customers") {
-      assert.match(await page("/customers/deals/" + id, cookie), /12,345/);
+      const [customerId, dealId] = id.split(":");
+      assert.match(await page("/customers/" + customerId, cookie), /架空の問い合わせ/);
+      assert.match(await page("/customers/deals/" + dealId, cookie), /12,345/);
       assert.match(await page("/customers/profit/export", cookie), /架空商店,架空の制作/);
       assert.match(await page("/customers/hours", cookie), /<title>工数/);
     } else {
@@ -1083,7 +1104,7 @@ async function verify() {
   // It restarts by itself within a minute of a new release, which would cut off the snapshot.
   compose("restart", "backup");
   const prior = backups();
-  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  await takeBackupSnapshot();
   const snapshot = backups().find((name) => !prior.includes(name));
   assert.ok(snapshot);
   await api(key, "employees", { ...employee, name: "架空 太郎" });

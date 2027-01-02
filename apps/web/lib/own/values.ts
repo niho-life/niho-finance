@@ -2,6 +2,7 @@ import { ApiError } from "@niho-finance/api";
 import {
   appendAuditLog,
   canHandlePayroll,
+  canHandleCustomers,
   roleAtLeast,
   ownTarget,
   runInTransaction,
@@ -9,7 +10,7 @@ import {
   type Db,
 } from "@niho-finance/db";
 import type { OperationUser } from "@niho-finance/api";
-import { valid, type Items, type Target, type Stored } from "./items";
+import { customerTarget, valid, type Items, type Target, type Stored } from "./items";
 import type { Finance, Values, DeclaredTarget } from "./server";
 const forbidden = () => new ApiError("insufficient_scope", "この操作を行う権限がありません");
 const invalid = () => new ApiError("invalid_request", "追加の項目を確かめてください");
@@ -26,13 +27,19 @@ export async function ownValues(
   const fields = Object.hasOwn(items, on) ? items[on] : undefined;
   if (!fields?.length || typeof id !== "string" || !id) throw invalid();
   const write = patch !== undefined;
-  const editor = roleAtLeast(user.role, "accountant");
-  if (user.payrollOnly || user.role === "employee" || (!editor && (write || on !== "entry")))
+  const customer = customerTarget(on);
+  const editor = customer ? canHandleCustomers(user) : roleAtLeast(user.role, "accountant");
+  if (
+    user.payrollOnly ||
+    (!customer && user.role === "employee") ||
+    (!editor && (write || on !== "entry"))
+  )
     throw forbidden();
   return runInTransaction(db, async (tx) => {
     signal.throwIfAborted();
     const features = await getCompanyFeatures(tx);
     if (
+      (customer && !features.customers) ||
       (on === "invoice" && !features.invoicing) ||
       (on === "payable" && !features.payables) ||
       (on === "entry" && !features.books)
@@ -87,8 +94,7 @@ export async function ownValues(
           entity: on === "entry" ? "journal_entry" : on,
           entityId: id,
           action: "own.values",
-          before,
-          after,
+          ...(customer ? { after: { changedFields: Object.keys(after) } } : { before, after }),
         });
         signal.throwIfAborted();
       }
