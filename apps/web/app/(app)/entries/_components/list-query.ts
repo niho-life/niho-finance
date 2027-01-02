@@ -7,6 +7,11 @@ export function entriesQuery(filters: Partial<EntriesFilter>): string {
     const value = filters[key];
     if (value) params.set(key, value);
   }
+  for (const key of ["minimum", "maximum"] as const) {
+    const value = filters[key];
+    if (value !== null && value !== undefined) params.set(key, value.toString());
+  }
+  if (filters.evidence) params.set("evidence", filters.evidence);
   if (filters.status && filters.status !== "posted") params.set("status", filters.status);
   if (filters.page && filters.page > 1) params.set("page", String(filters.page));
   return params.toString();
@@ -20,6 +25,9 @@ const LIST_KEYS = new Set([
   "segment",
   "tag",
   "status",
+  "minimum",
+  "maximum",
+  "evidence",
   "q",
   "page",
 ]);
