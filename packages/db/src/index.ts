@@ -1673,6 +1673,7 @@ export * from "./external-references";
 export { payrollEntryWhere } from "./payroll-privacy";
 export * from "./invoice-payment-settings";
 export * from "./invoice-card-links";
+export * from "./invoice-pages";
 export * from "./invoice-card-payments";
 export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";

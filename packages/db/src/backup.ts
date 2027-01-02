@@ -284,6 +284,8 @@ export function backupTableSpecs(): BackupTableSpec[] {
   models.delete("ChangeCursor");
   models.delete("WebhookEndpoint");
   models.delete("WebhookDelivery");
+  models.delete("InvoicePage");
+  models.delete("InvoicePageReceiptRequest");
   const listed = new Set<string>(BACKUP_TABLES.map((entry) => entry.model));
   const unlisted = [...models.keys()].filter((name) => !listed.has(name));
   if (unlisted.length > 0) {

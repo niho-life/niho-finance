@@ -224,6 +224,30 @@ export const invoicing: Feature = {
         href: "/sales/invoices/recurring/due",
       });
     }
+    if (process.env.NIHO_FINANCE_PAGE_URL) {
+      const failed = await db.invoicePageReceiptRequest.findMany({
+        where: {
+          state: "failed",
+          page: { invoice: { status: "paid", receipts: { none: { voidedAt: null } } } },
+        },
+        select: {
+          requestedAt: true,
+          invoiceId: true,
+          page: { select: { invoice: { select: { number: true } } } },
+        },
+      });
+      for (const row of failed)
+        items.push({
+          key: `invoice-page-receipt:${row.invoiceId}`,
+          category: "sales",
+          kind: "invoice",
+          date: fromDbDate(row.requestedAt),
+          title: row.page.invoice.number,
+          status: "領収書の依頼を確認",
+          label: "請求書を開く",
+          href: `/invoices/${row.invoiceId}`,
+        });
+    }
     if (options.expenseApprovalActorId) {
       const pendingIssues = await db.documentIssueApproval.findMany({
         where: { approverId: options.expenseApprovalActorId, status: "pending" },
