@@ -266,12 +266,15 @@ function write(
     if ("earlier" in result) return replay(operation, claim, result.earlier);
     signal?.throwIfAborted();
     const body = checkedOutput(operation, await operation.run(tx, input, context, prepared)) as {
-      id: string;
+      id?: string;
     };
+    const entityId = operation.entityIdFrom ? input[operation.entityIdFrom] : body.id;
+    if (typeof entityId !== "string")
+      throw new TypeError(`Missing entity id for ${operation.name}`);
     signal?.throwIfAborted();
     await answerIntegrationRequest(tx, result.claimed, {
       entity: operation.entity,
-      entityId: body.id,
+      entityId,
       status: operation.status,
       response: body,
     });

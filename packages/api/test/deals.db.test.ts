@@ -1,6 +1,7 @@
 // Requires features: customers deal-profit hours invoicing
 import { describe, expect, it } from "vitest";
 import {
+  saveDealFee,
   createIntegration,
   issueIntegrationKey,
   setCompanyFeature,
@@ -120,6 +121,54 @@ describe.skipIf(!hasTestDatabase)("案件と工数のAPI", () => {
       ]);
       expect(JSON.stringify(result.body)).not.toMatch(/人件費|時間単価|labour|hourRate/);
       expect((await api.call("GET", "/hours?from=2026-01-01&to=2026-03-04")).status).toBe(400);
+    }));
+  it("成果の受け取りは書き込み権限と全件の入力を検査する", () =>
+    fixture(async ({ api, tx, deal }) => {
+      const path = "/deals/" + deal.id + "/fee-results";
+      const readOnly = await createIntegration(
+        tx,
+        { name: "架空の閲覧先", scopes: ["deals:read"] },
+        owner,
+      );
+      const key = await issueIntegrationKey(tx, readOnly, owner);
+      expect((await api.call("PUT", path, { key, body: {} })).body.code).toBe("insufficient_scope");
+      await saveDealFee(
+        tx,
+        deal.id,
+        { rate: "3", baseName: "手数料", startOn: "2026-01-01" },
+        owner,
+      );
+      const row = { externalId: "case-1", occurredOn: "2026-01-02", baseAmount: 1000 };
+      const send = (results: unknown[]) =>
+        api.call("PUT", path, { body: { from: "2026-01-01", results } });
+      for (const results of [
+        [row, { ...row, externalId: "case-2", baseAmount: 0 }],
+        [{ ...row, baseAmount: 1.5 }],
+        [{ ...row, name: "余分な項目" }],
+        [{ ...row, externalId: "" }],
+        Array(1001).fill(row),
+      ])
+        expect((await send(results)).status).toBe(400);
+      for (const results of [
+        [row, row],
+        [{ ...row, occurredOn: "2025-12-31" }],
+        [{ ...row, occurredOn: "2099-01-01" }],
+      ])
+        expect((await send(results)).status).toBe(422);
+      expect(await tx.dealFeeResult.count({ where: { dealId: deal.id } })).toBe(0);
+      const request = { once: "fee-results-1", body: { from: "2026-01-01", results: [row] } };
+      const first = await api.call("PUT", path, request);
+      expect((await api.call("PUT", path, request)).body).toEqual(first.body);
+      expect(first.body).toEqual({
+        added: 1,
+        updated: 0,
+        cancelled: 0,
+        restored: 0,
+        outOfRange: 0,
+        unchanged: 0,
+        invoiceId: null,
+      });
+      expect((await send([])).body).toMatchObject({ cancelled: 1 });
     }));
   it("権限と機能を入力より先に確認する", () =>
     fixture(async ({ api, tx }) => {

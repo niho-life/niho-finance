@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { features } from "@/features";
 import { loadCompanyFeatures } from "@/lib/data";
-import { getDealProfit, listDealStages } from "@niho-finance/db";
+import { getDealFee, getDealProfit, listDealStages } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../../data";
 import { OwnDetail } from "@/lib/own/detail";
@@ -16,7 +16,11 @@ export default async function DealProfitPage({
   const { prisma, context } = await customerData();
   if (!context.profit) redirect("/customers/deals");
   const { id } = await params;
-  const [result, stages] = await Promise.all([getDealProfit(prisma, id), listDealStages(prisma)]);
+  const [result, stages, fee] = await Promise.all([
+    getDealProfit(prisma, id),
+    listDealStages(prisma),
+    getDealFee(prisma, id),
+  ]);
   if (!result) notFound();
   const { invoicing, payables, books } = await loadCompanyFeatures();
   if (!invoicing) result.quotes = [];
@@ -47,6 +51,7 @@ export default async function DealProfitPage({
       canAttach={invoicing || books || payables}
       canAttachCost={books || payables}
       result={result}
+      fee={fee}
       today={context.today}
       quoteId={quoteId}
       documents={documents}
