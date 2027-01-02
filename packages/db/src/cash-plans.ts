@@ -479,7 +479,12 @@ async function readCashPlan(
   );
   const manual = remainingAssumptionMovements(planned, matchingLines, source, today);
   const byId = new Map(matchingLines.map((line) => [line.id, line]));
-  const overlaps = new Set<string>();
+  const overlaps = new Map<string, Set<string>>();
+  function overlap(key: string, month: string) {
+    const months = overlaps.get(key) ?? new Set<string>();
+    months.add(month);
+    overlaps.set(key, months);
+  }
   for (const move of planned) {
     const line = byId.get(move.assumptionId ?? "");
     if (
@@ -489,7 +494,7 @@ async function readCashPlan(
         (sale) => sale.partnerId === line.partnerId && sale.month === move.profitMonth,
       )
     )
-      overlaps.add(line.id);
+      overlap(move.key, move.profitMonth!);
   }
   for (const payment of inputs.contractPayments ?? []) {
     if (
@@ -498,19 +503,16 @@ async function readCashPlan(
         (cost) => cost.partnerId === payment.partnerId && cost.month === payment.dueOn.slice(0, 7),
       )
     )
-      overlaps.add(payment.contractId);
+      overlap(`contract:${payment.contractId}`, payment.dueOn.slice(0, 7));
   }
   for (const item of inputs.recurring) {
     if (!item.isActive || item.amount >= 0n || !item.partnerId) continue;
     const dates = recurringOccurrences(item, { after: today, through: end });
-    if (
-      outlook.costs.some(
-        (cost) =>
-          cost.partnerId === item.partnerId &&
-          dates.some((date) => date.slice(0, 7) === cost.month),
-      )
-    )
-      overlaps.add(item.id);
+    for (const date of dates) {
+      const month = date.slice(0, 7);
+      if (outlook.costs.some((cost) => cost.partnerId === item.partnerId && cost.month === month))
+        overlap(`recurring:${item.name}`, month);
+    }
   }
   const excludedReceipts = { count: 0, amount: 0n };
   for (const note of forecast.notes) {
@@ -550,7 +552,7 @@ async function readCashPlan(
     prospectsWithoutDate: outlook.prospectsWithoutDate,
     recurringInvoiceOverlap: outlook.recurringInvoiceOverlap,
     hasProspects: outlook.hasProspects,
-    overlaps: [...overlaps],
+    overlaps: Object.fromEntries([...overlaps].map(([key, months]) => [key, [...months].sort()])),
     excludedReceipts,
     start,
     end,

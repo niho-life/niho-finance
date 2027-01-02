@@ -1,4 +1,4 @@
-import { payrollVisibility } from "@/lib/authz";
+import { payrollVisibility, customerVisibility } from "@/lib/authz";
 import {
   getPrismaClient,
   getSetupProgress,
@@ -67,7 +67,9 @@ import { SegmentsPdf } from "../_pdf/segments";
 import { FinancialStatementPdf } from "../_pdf/financial-statement";
 import { TrialBalancePdf } from "../_pdf/trial-balance";
 import { budgetCsvRows } from "./budget-view";
-import { cashPlanViewRows } from "./cash-plan-view";
+import { loadCompanyFeatures } from "@/lib/data";
+import { CashPlanPdf } from "../_pdf/cash-plan";
+import { cashPlanViewRows, outlookNotices, type CashPlanMode, type Plan } from "./cash-plan-view";
 import { cashflowPeriodLabel } from "./cashflow-text";
 import {
   receiptsCsvRows,
@@ -147,6 +149,29 @@ function monthlyOutput(
         header: view.statement === "balance-sheet" ? { ...header, subtitle: undefined } : header,
       }),
     segmentId: view.report.period.segmentId,
+  };
+}
+
+export function cashPlanOutput(plan: Plan, mode: CashPlanMode, prospects: boolean): ReportOutput {
+  const rows = cashPlanViewRows(plan.view, mode, false, plan.overlaps);
+  const months = plan.view.columns.map((month) => month.label);
+  const notices = outlookNotices(plan, false).map((notice) => notice.text);
+  if (plan.insuranceSettingsMissing)
+    notices.unshift("給与と採用時の会社負担保険料は、給与の設定が済むまで含みません");
+  return {
+    name: `cash-plan-${mode}`,
+    csv: () => [
+      ["収支の見込み", mode === "cash" ? "資金" : "損益"],
+      ...(prospects ? [["商談中の案件を含む"]] : []),
+      ["項目（円）", ...months],
+      ...rows.map((row) => [row.label, ...row.values]),
+      [],
+      [...CASH_PLAN_TRANSFER_COLUMNS],
+      ...cashPlanTransferRows(plan),
+      ...notices.map((text) => [text]),
+    ],
+    pdf: (header) => createElement(CashPlanPdf, { header, rows, months, mode, prospects, notices }),
+    range: { from: plan.start, to: plan.end, label: slashPeriod(plan.start, plan.end) },
   };
 }
 
@@ -266,26 +291,7 @@ async function outputOf(
         };
       }
       if (params.cashPlan) {
-        const [plan, visibility] = await Promise.all([loadPlan(), payrollVisibility()]);
-        const readOnly = !visibility.payrollDetail;
-        return {
-          name: `cash-plan-${params.cashPlanMode}`,
-          csv: () => [
-            ["資金計画", params.cashPlanMode === "cash" ? "資金" : "損益"],
-            ...(plan.insuranceSettingsMissing
-              ? [["給与と採用時の会社負担保険料は、給与の設定が済むまで含みません"]]
-              : []),
-            ["項目（円）", ...plan.view.columns.map((month) => month.label)],
-            ...cashPlanViewRows(plan.view, params.cashPlanMode, readOnly).map((row) => [
-              row.label,
-              ...row.values,
-            ]),
-            [],
-            [...CASH_PLAN_TRANSFER_COLUMNS],
-            ...cashPlanTransferRows(plan),
-          ],
-          range: { from: plan.start, to: plan.end, label: slashPeriod(plan.start, plan.end) },
-        };
+        return cashPlanOutput(await loadPlan(), params.cashPlanMode, params.prospects);
       }
       // Always the start (today) and 90 days; written even without rows (the start row).
       const start = forecastStartDate(source.fiscalYears, today);
@@ -481,6 +487,8 @@ export async function exportReport(request: Request): Promise<Response> {
     evidenceCandidates: tab === "journal" && url.searchParams.get("review") === "missing",
   });
   const params = parseReportParams(searchParamsRecord(url.searchParams), source);
+  const customers = params.cashPlan && (await loadCompanyFeatures()).customers;
+  params.prospects = customers && params.prospects;
   const today = todayInJapan();
   const resolved = resolveReportPeriod(params.query, source.fiscalYears, today);
   if (!resolved) redirect("/settings/fiscal-years");
@@ -499,7 +507,12 @@ export async function exportReport(request: Request): Promise<Response> {
     receiptView,
     today,
     (start, days) => loadCashflowInputs(prisma, { start, days }),
-    () => loadCashPlan(prisma, today, source, 12, visibility),
+    async () =>
+      loadCashPlan(prisma, today, source, 12, {
+        ...visibility,
+        ...(await customerVisibility(customers)),
+        prospects: params.prospects,
+      }),
     () => loadFrozenBudget(prisma, period.fiscalYear.id),
     () => loadSegmentAllocation(prisma, period.fiscalYear.id),
   );

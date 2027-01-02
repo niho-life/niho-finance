@@ -6,6 +6,7 @@ import {
   getPrismaClient,
   todayInJapan,
   updateRecurringItem,
+  setRecurringItemCountSeparately,
   type RecurringItemCreateInput,
   type RecurringItemSettings,
 } from "@niho-finance/db";
@@ -53,6 +54,7 @@ const RECURRING_FIELDS = [
   "taxCategoryCode",
   "note",
   "paidByPayroll",
+  "countSeparately",
 ] as const;
 
 /** The saved item as the cells show it (金額 positive with grouping, 入出金 separately). */
@@ -74,6 +76,7 @@ function recurringValues(item: RecurringItemSettings): RowValues {
     taxCategoryCode: item.taxCategoryCode ?? "",
     note: item.note ?? "",
     paidByPayroll: item.paidByPayroll,
+    countSeparately: item.countSeparately ?? false,
   };
 }
 
@@ -118,6 +121,13 @@ export async function updateRecurringItemAction(
   await requireBooks();
   return write(async () => {
     const { id: itemId, ...fields } = inlinePatch(id, patch, RECURRING_FIELDS);
+    if (fields.countSeparately !== undefined)
+      return setRecurringItemCountSeparately(
+        prisma(),
+        itemId,
+        parseBoolean(fields.countSeparately),
+        await by(),
+      );
     return updateRecurringItem(prisma(), itemId, fields, await by());
   }, recurringValues);
 }

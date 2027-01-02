@@ -32,7 +32,7 @@ export default async function RecurringPage() {
   const accounts = await listAccountOptions(prisma);
   const partners = await listPartners(prisma);
   const segments = await listSegments(prisma);
-  const { segments: showSegments, payroll } = await loadCompanyFeatures();
+  const { segments: showSegments, payroll, planning, invoicing } = await loadCompanyFeatures();
   const taxOptions = await listTaxCategoryOptions(prisma);
   // 予定日の登録 n 件 (21 §10.4) and each item's 登録した取引 for its sheet (§10.8).
   const dueCount = await countDueRecurringOccurrences(prisma, today);
@@ -81,6 +81,7 @@ export default async function RecurringPage() {
     note: item.note,
     isActive: item.isActive,
     paidByPayroll: item.paidByPayroll,
+    countSeparately: planning && invoicing ? (item.countSeparately ?? false) : undefined,
     ended: item.endDate !== null && item.endDate < today,
   }));
 

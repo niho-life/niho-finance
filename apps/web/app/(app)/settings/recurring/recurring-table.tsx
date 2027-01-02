@@ -58,6 +58,7 @@ export interface RecurringRow {
   partnerId: string | null;
   segmentId: string | null;
   paidByPayroll: boolean;
+  countSeparately?: boolean;
   taxCategoryCode: string | null;
   note: string | null;
   isActive: boolean;
@@ -506,6 +507,15 @@ function RecurringSheet({
       <SheetField label="終了日">{cell.endDate}</SheetField>
       <SheetField label="取引先">{cell.partner}</SheetField>
       {showSegments ? <SheetField label="セグメント">{cell.segment}</SheetField> : null}
+      {item.countSeparately !== undefined && item.partnerId && item.direction === "deposit" ? (
+        <SheetField label="定期請求と別に数える">
+          <CheckboxCell
+            label="定期請求と別に数える"
+            checked={item.countSeparately}
+            onCommit={(value) => row.commit("countSeparately", value)}
+          />
+        </SheetField>
+      ) : null}
       <SheetField label="税区分">{cell.taxCategory}</SheetField>
       <SheetField label="給与で払う">
         <CheckboxCell

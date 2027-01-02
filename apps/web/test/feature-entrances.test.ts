@@ -183,7 +183,7 @@ describe("使う機能の入口", () => {
 
   it("巡回では実際のリンクだけを読み、期間などの条件が付いてもタブを見分ける", () => {
     const links = pageLinks(`<link href="/sales"><script>const x = '<a href="/payroll">'</script>
-      <a href="/reports/cashflow?fy=1&amp;view=plan">計画</a><a href='/sales?queue=receivable'>入金待ち</a>`);
+      <a href="/reports/cashflow?fy=1&amp;view=plan">収支の見込み</a><a href='/sales?queue=receivable'>入金待ち</a>`);
     expect([...links]).toEqual(["/reports/cashflow?fy=1&view=plan", "/sales?queue=receivable"]);
     expect(matchesEntrance([...links][0]!, "/reports/cashflow?view=plan")).toBe(true);
     expect(matchesEntrance([...links][1]!, "/sales")).toBe(false);

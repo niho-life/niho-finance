@@ -7,8 +7,10 @@ import { loadCompanyFeatures } from "@/lib/data";
 export async function CashflowViewTabs({
   period,
   view,
+  planParams,
 }: {
   period: ReportPeriod;
+  planParams?: { mode: string; prospects?: string };
   view: "actual" | "plan" | "budget";
 }) {
   const { planning } = await loadCompanyFeatures();
@@ -19,7 +21,10 @@ export async function CashflowViewTabs({
       label="資金繰りの見方"
       choices={tabs.map(({ value, label }) => ({
         label,
-        href: reportHref("cashflow", period, { view: value }),
+        href: reportHref("cashflow", period, {
+          view: value,
+          ...(value === "plan" ? planParams : {}),
+        }),
         current: value === view,
       }))}
     />
@@ -29,7 +34,7 @@ export async function CashflowViewTabs({
 export function cashflowViews(view: "actual" | "plan" | "budget", planning: boolean) {
   const views = [
     { value: "actual", label: "実績と予定" },
-    { value: "plan", label: "計画" },
+    { value: "plan", label: "収支の見込み" },
     { value: "budget", label: "予実" },
   ] as const;
   return views.filter(({ value }) => planning || value === "actual" || value === view);

@@ -1,6 +1,7 @@
 import { listDealStages } from "@niho-finance/db";
 import { requirePageRole } from "@/lib/authz";
 import { PageHeader } from "@/components/ui/page-header";
+import { loadCompanyFeatures } from "@/lib/data";
 import { customerData } from "../data";
 import { StageSettings } from "./settings";
 
@@ -11,7 +12,11 @@ export default async function StagesPage() {
   return (
     <>
       <PageHeader title="案件のフェーズ" back={{ href: "/settings", label: "設定" }} />
-      <StageSettings stages={await listDealStages(prisma, true)} context={context} />
+      <StageSettings
+        planning={(await loadCompanyFeatures()).planning}
+        stages={await listDealStages(prisma, true)}
+        context={context}
+      />
     </>
   );
 }

@@ -34,7 +34,15 @@ function StageName({ stage, label }: { stage?: Stage; label: string }) {
     </form>
   );
 }
-export function StageSettings({ stages, context }: { stages: Stage[]; context: Context }) {
+export function StageSettings({
+  stages,
+  context,
+  planning,
+}: {
+  stages: Stage[];
+  context: Context;
+  planning: boolean;
+}) {
   const { pending, track, status } = useRowStatus();
   function move(index: number, direction: number) {
     const ids = stages.map((s) => s.id);
@@ -61,6 +69,22 @@ export function StageSettings({ stages, context }: { stages: Stage[]; context: C
           <Button disabled={pending || index === stages.length - 1} onClick={() => move(index, 1)}>
             下へ
           </Button>
+          {planning && stage.isActive && stage.kind === "open" && (
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={stage.inOutlook}
+                disabled={pending}
+                onChange={(event) => {
+                  const form = new FormData();
+                  form.set("id", stage.id);
+                  form.set("inOutlook", String(event.currentTarget.checked));
+                  void track(() => stageSettingsAction(form));
+                }}
+              />
+              見込みに入れる
+            </label>
+          )}
           {stage.kind === "open" && (
             <Button
               disabled={pending}

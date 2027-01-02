@@ -25,6 +25,7 @@ import {
   setRecurringItemCountSeparately,
   settleCashPlanLine,
 } from "../src";
+import { featureColumns } from "../src/company-features";
 import type { Tx } from "../src/transaction";
 import { hasTestDatabase } from "./support/database";
 import { testPrisma } from "./support/prisma";
@@ -181,6 +182,103 @@ describe.skipIf(!hasTestDatabase)("収支の見込み", () => {
         );
         expect(await sales()).toBe(initial);
       }
+    }));
+  it("前受金の請求、入金、充当の各段で現預金と入金の合計を保つ", () =>
+    scenario(async ({ tx, deal, partner, wallet, read }) => {
+      const order = await saveDealOrder(
+        tx,
+        deal.id,
+        {
+          title,
+          orderedOn: day,
+          dueOn: day,
+          lines: [
+            {
+              kind: "amount",
+              name: "制作",
+              unit: "式",
+              quantity: "1",
+              unitPrice: "1000000",
+              taxCategoryCode: "sales_10",
+            },
+          ],
+        },
+        owner,
+      );
+      const base = await read();
+      const incoming = (plan: typeof base) =>
+        plan.opening + plan.view.columns.reduce((sum, col) => sum + col.cashIn, 0n);
+      const expected = incoming(base);
+      const draft = {
+        docType: "invoice" as const,
+        partnerId: partner.id,
+        title,
+        issueDate: day,
+        dueDate: "2042-06-30",
+        note: "",
+        revenueAccountId: "",
+        segmentId: "",
+        sourceInvoiceId: "",
+        lines: [
+          {
+            kind: "amount" as const,
+            name: "着手金",
+            date: "",
+            quantity: "1",
+            unit: "式",
+            unitPrice: "330000",
+            taxCategoryCode: "sales_10",
+          },
+        ],
+        pricesIncludeTax: true,
+      };
+      const advance = await issueInvoice(
+        tx,
+        (await createInvoiceDraft(tx, { ...draft, advance: true }, owner)).id,
+        owner,
+      );
+      await attachDealTargets(tx, deal.id, [{ kind: "invoice", id: advance.id }], owner);
+      const unpaid = await read();
+      expect(unpaid.view.movements.find((move) => move.layer === "order")?.amount).toBe(770_000n);
+      expect(incoming(unpaid)).toBe(expected);
+      await recordInvoicePayment(
+        tx,
+        advance.id,
+        { paidOn: day, amount: "330000", walletId: wallet.id },
+        owner,
+      );
+      expect(incoming(await read())).toBe(expected);
+      const delivery = await createInvoiceDraft(
+        tx,
+        {
+          ...draft,
+          dealOrderId: order.id,
+          pricesIncludeTax: false,
+          lines: [
+            {
+              ...draft.lines[0]!,
+              name: "制作",
+              unitPrice: "1000000",
+              orderLineId: orderLines(order.lines)[0]!.id,
+            },
+          ],
+          advances: [{ invoiceId: advance.id, amount: "330000" }],
+        },
+        owner,
+      );
+      await issueInvoice(tx, delivery.id, owner);
+      expect(incoming(await read())).toBe(expected);
+      expect(expected - base.opening).toBe(1_100_000n);
+    }));
+  it("全機能が切で手入力が無いときは切替によらず同じ", () =>
+    scenario(async ({ tx, read }) => {
+      await tx.company.updateMany({
+        data: Object.fromEntries(Object.keys(featureColumns).map((key) => [key, false])),
+      });
+      const off = await read();
+      expect(off.lines).toEqual([]);
+      expect(off.view.movements.every((move) => !move.layer)).toBe(true);
+      expect((await read(true)).view).toEqual(off.view);
     }));
   it("前月の下書きを今月に置き、受注残からも引く", () =>
     scenario(async ({ tx, deal, partner, read }) => {

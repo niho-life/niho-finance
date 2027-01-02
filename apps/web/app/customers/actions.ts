@@ -39,6 +39,7 @@ import {
   renameDealStage,
   reorderDealStages,
   setDealStageActive,
+  setDealStageInOutlook,
   runInTransaction,
   type Tx,
 } from "@niho-finance/db";
@@ -269,6 +270,13 @@ export async function stageSettingsAction(form: FormData) {
     const fields = formValues(form);
     if (fields.order) await reorderDealStages(tx, form.getAll("order").map(parseId), options);
     else if (!fields.id) await createDealStage(tx, fields.name, options);
+    else if (fields.inOutlook !== undefined)
+      await setDealStageInOutlook(
+        tx,
+        parseId(fields.id),
+        z.enum(["true", "false"]).parse(fields.inOutlook) === "true",
+        options,
+      );
     else if (fields.active !== undefined)
       await setDealStageActive(
         tx,

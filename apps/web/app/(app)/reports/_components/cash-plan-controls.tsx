@@ -17,8 +17,14 @@ import {
   importCashPlanAction,
   previewCashPlanImportAction,
   saveCashPlanLineAction,
+  settleCashPlanLineAction,
 } from "../cashflow/plan-actions";
 
+import type { BreakdownItem, lineStatus } from "../_lib/cash-plan-view";
+import { formatAmountDisplay, formatDate } from "@/lib/format";
+import Link from "next/link";
+
+type LineDetails = { status?: ReturnType<typeof lineStatus>; overlapMonths?: string[] };
 export interface CashPlanChoices {
   accounts: readonly { id: string; name: string }[];
   partners: readonly { id: string; name: string }[];
@@ -62,6 +68,8 @@ function Choice({
 
 function PlanSheet({
   current,
+  status,
+  overlapMonths,
   kind,
   month,
   choices,
@@ -72,7 +80,7 @@ function PlanSheet({
   month: string;
   choices: CashPlanChoices;
   close: () => void;
-}) {
+} & LineDetails) {
   const [error, setError] = useState<string>();
   const [pending, transition] = useTransition();
   const router = useRouter();
@@ -114,6 +122,40 @@ function PlanSheet({
   return (
     <Sheet open title={CASH_PLAN_KIND_LABELS[kind]} onClose={close}>
       <form className="grid gap-3" onSubmit={save}>
+        {overlapMonths?.length ? (
+          <p className="text-sm text-muted">
+            {overlapMonths.map((key) => key.replace("-", "/")).join("・")}{" "}
+            に、同じ取引先の受注か定期請求があります
+          </p>
+        ) : null}
+        {status && current ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {status.actual !== null ? (
+              <span>この科目の今月の実績 {formatAmountDisplay(status.actual)} 円</span>
+            ) : null}
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={pending}
+              onClick={() =>
+                transition(async () => {
+                  setError(undefined);
+                  const result = await settleCashPlanLineAction(
+                    current.id,
+                    status.updatedAt,
+                    !status.settled,
+                  );
+                  if (!result.ok) return setError(result.error);
+                  close();
+                  router.refresh();
+                  toast(status.settled ? "済みを取り消しました" : "今月分を済みにしました");
+                })
+              }
+            >
+              {status.settled ? "済みを取り消す" : "今月分は済みにする"}
+            </Button>
+          </div>
+        ) : null}
         <input type="hidden" name="kind" value={kind} />
         <Field label="名前">
           <Input name="name" required maxLength={100} defaultValue={current?.name} />
@@ -265,7 +307,7 @@ function ImportSheet({ close }: { close: () => void }) {
       }
       close();
       router.refresh();
-      toast("計画の行を取り込みました");
+      toast("収支の見込みの行を取り込みました");
     });
   return (
     <Sheet open onClose={close} title="表計算から貼り付ける">
@@ -353,10 +395,12 @@ export function CashPlanAdd({
 export function CashPlanEdit({
   line,
   choices,
+  status,
+  overlapMonths,
 }: {
   line: CashPlanAssumption;
   choices: CashPlanChoices;
-}) {
+} & LineDetails) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -371,10 +415,71 @@ export function CashPlanEdit({
         <PlanSheet
           kind={line.kind}
           current={line}
+          status={status}
+          overlapMonths={overlapMonths}
           month={line.startMonth}
           choices={choices}
           close={() => setOpen(false)}
         />
+      ) : null}
+    </>
+  );
+}
+
+export function OutlookBreakdown({ label, items }: { label: string; items: BreakdownItem[] }) {
+  const [open, setOpen] = useState(false);
+  if (!items.length)
+    return (
+      <>
+        {label}
+        <span className="block text-xs text-muted">顧客を扱う人が内訳を見られます</span>
+      </>
+    );
+  const months = [...new Set(items.map((item) => item.month))].sort();
+  return (
+    <>
+      <button
+        type="button"
+        className="min-h-6 text-left underline underline-offset-4"
+        onClick={() => setOpen(true)}
+      >
+        {label}
+      </button>
+      {open ? (
+        <Sheet open title={label} onClose={() => setOpen(false)}>
+          {months.map((month) => {
+            const rows = items.filter((item) => item.month === month);
+            return (
+              <section key={month} className="mb-5 text-sm">
+                <h3 className="flex justify-between gap-2 font-bold">
+                  {month.replace("-", "/")}
+                  <span>
+                    小計 {formatAmountDisplay(rows.reduce((sum, row) => sum + row.amount, 0n))} 円
+                  </span>
+                </h3>
+                {rows.map((item, i) => (
+                  <div
+                    key={i}
+                    className="grid grid-cols-[1fr_auto] gap-2 border-b border-border py-2"
+                  >
+                    <div>
+                      <Link className="inline-flex min-h-6 break-words underline" href={item.href}>
+                        {item.label}
+                      </Link>
+                      <p className="text-xs text-muted">
+                        {item.counterparty} {formatDate(item.date)}
+                      </p>
+                      {item.note === "overdue" ? (
+                        <p className="text-xs text-muted">納期を過ぎています</p>
+                      ) : null}
+                    </div>
+                    <span className="num">{formatAmountDisplay(item.amount)} 円</span>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        </Sheet>
       ) : null}
     </>
   );

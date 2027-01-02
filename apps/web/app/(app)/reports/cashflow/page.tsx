@@ -77,6 +77,7 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
         period={period}
         today={today}
         mode={params.cashPlanMode}
+        prospects={params.prospects && features.customers}
       />
     );
 
@@ -124,7 +125,7 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
                   href={reportHref("cashflow", period, { view: "plan" })}
                   className="font-semibold underline underline-offset-4"
                 >
-                  計画で見る
+                  収支の見込みで見る
                 </Link>
               </p>
             ) : null}
@@ -139,7 +140,7 @@ export default async function CashflowPage({ searchParams }: PageProps<"/reports
             月ごと
             <InfoButton label="月ごと">
               実績は現預金の仕訳から、予定は入金待ちの請求・支払予定・定期取引・給与・納付の期限から集計します。
-              {features.planning ? "見込みの入出金は「計画」で足せます。" : null}
+              {features.planning ? "見込みの入出金は「収支の見込み」で足せます。" : null}
             </InfoButton>
           </SectionHeading>
           <MonthlyCashflowTable report={monthly} />
