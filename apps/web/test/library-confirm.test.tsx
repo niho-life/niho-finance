@@ -82,11 +82,16 @@ afterEach(() => {
 
 const button = (label: string) =>
   [...host.querySelectorAll("button")].find((node) => node.textContent === label);
-const press = (label: string) => act(async () => button(label)!.click());
+const settle = (run: () => void) =>
+  act(async () => {
+    run();
+    await Promise.resolve();
+  });
+const press = (label: string) => settle(() => button(label)!.click());
 
 async function open(panel: ConfirmPanel, confirm = view) {
   const onPanel = vi.fn();
-  await act(async () =>
+  await settle(() =>
     root.render(<ConfirmSheet item={item} confirm={confirm} panel={panel} onPanel={onPanel} />),
   );
   return onPanel;
@@ -94,7 +99,7 @@ async function open(panel: ConfirmPanel, confirm = view) {
 
 it("見ている版を確認し、内容が新しければ理由を出して読み直す", async () => {
   mocks.confirmAction.mockResolvedValue({ ok: false, error: "内容が新しくなりました" });
-  await act(async () => root.render(<ConfirmBar itemId="item" confirm={view} />));
+  await settle(() => root.render(<ConfirmBar itemId="item" confirm={view} />));
   expect(host.textContent).toContain("期限 2027/01/20");
   await press("確認しました");
   expect(mocks.confirmAction).toHaveBeenCalledWith({ id: "item", versionId: "version" });
@@ -104,7 +109,7 @@ it("見ている版を確認し、内容が新しければ理由を出して読�
 
 it("確認した後と、求められていない人には出さない", async () => {
   for (const mine of [null, { ...view.mine!, done: "1 版 · 2027/01/10 14:05" }]) {
-    await act(async () => root.render(<ConfirmBar itemId="item" confirm={{ ...view, mine }} />));
+    await settle(() => root.render(<ConfirmBar itemId="item" confirm={{ ...view, mine }} />));
     expect(host.textContent).toBe("");
   }
 });
@@ -151,7 +156,7 @@ it("進み具合から、知らせ直し・求め直し・終了ができる", a
   await press("依頼を終える");
   expect(host.textContent).toContain("未確認の人が 1 人います。");
   expect(mocks.endConfirmationAction).not.toHaveBeenCalled();
-  await act(async () =>
+  await settle(() =>
     [...host.querySelectorAll("button")]
       .filter((node) => node.textContent === "依頼を終える")
       .at(-1)!
