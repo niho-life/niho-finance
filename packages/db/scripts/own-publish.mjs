@@ -54,7 +54,12 @@ async function publish(root, hash, files, manifestHash) {
         Object.entries(files).some(([name, bytes]) => {
           const file = join(dest, name);
           const stat = lstatSync(file);
-          return !stat.isFile() || stat.size !== bytes.length || !readFileSync(file).equals(bytes);
+          return (
+            !stat.isFile() ||
+            stat.nlink !== 1 ||
+            stat.size !== bytes.length ||
+            !readFileSync(file).equals(bytes)
+          );
         })
       )
         throw new Refused("会社専用の部分の保存済みの版を確認してください");
