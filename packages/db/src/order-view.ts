@@ -37,6 +37,28 @@ export async function orderFormOptions(db: Db, partnerId: string | null) {
   };
 }
 
+export function unbilledOrderTotals(
+  { order, progress }: Awaited<ReturnType<typeof orderRecords>>[number],
+  rules: Awaited<ReturnType<typeof loadTaxRules>>,
+  rounding: Parameters<typeof computeInvoiceTotals>[1]["rounding"],
+) {
+  const inputs = progress.rows
+    .filter((r) => r.ordered > r.billed)
+    .map((r) => ({
+      quantity: r.ordered - r.billed,
+      unitPrice: parseUnitPrice(r.line.unitPrice)!,
+      taxCategoryCode: r.line.taxCategoryCode,
+    }));
+  return inputs.length
+    ? computeInvoiceTotals(inputs, {
+        issueDate: fromDbDate(order.dueOn ?? order.orderedOn),
+        pricesIncludeTax: order.pricesIncludeTax,
+        rounding,
+        taxRules: rules,
+      })
+    : null;
+}
+
 export async function listOrders(
   db: Db,
   filter: {
@@ -113,26 +135,13 @@ export async function listOrders(
   return orders.flatMap((order) => {
     const record = recordsById.get(order.id);
     if (!record) return [];
-    const { progress } = record;
-    const inputs = progress.rows
-      .filter((r) => r.ordered > r.billed)
-      .map((r) => ({
-        quantity: r.ordered - r.billed,
-        unitPrice: parseUnitPrice(r.line.unitPrice)!,
-        taxCategoryCode: r.line.taxCategoryCode,
-      }));
-    const totals = inputs.length
-      ? computeInvoiceTotals(inputs, {
-          issueDate: fromDbDate(order.dueOn ?? order.orderedOn),
-          pricesIncludeTax: order.pricesIncludeTax,
-          rounding:
-            (order.deal.customer.partner?.mergedInto ?? order.deal.customer.partner)
-              ?.invoiceRounding ??
-            company?.invoiceRounding ??
-            "truncate",
-          taxRules: rules,
-        })
-      : null;
+    const totals = unbilledOrderTotals(
+      record,
+      rules,
+      (order.deal.customer.partner?.mergedInto ?? order.deal.customer.partner)?.invoiceRounding ??
+        company?.invoiceRounding ??
+        "truncate",
+    );
     const balance = totals
       ? exempt
         ? totals.total

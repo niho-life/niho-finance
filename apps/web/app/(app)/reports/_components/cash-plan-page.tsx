@@ -1,5 +1,5 @@
-import { payrollVisibility } from "@/lib/authz";
-import { loadCashPlan } from "@niho-finance/db";
+import { payrollVisibility, customerVisibility } from "@/lib/authz";
+import { loadCashPlan, loadFrozenBudget } from "@niho-finance/db";
 import type { CalendarDate } from "@niho-finance/ledger";
 import { type ReportPeriod, type ReportSource } from "@niho-finance/reports";
 import Link from "next/link";
@@ -7,9 +7,17 @@ import { Td } from "@/components/ui/table";
 import { currentUser } from "@/lib/authz";
 import { loadCompanyFeatures } from "@/lib/data";
 import { formatAmountDisplay, formatDate } from "@/lib/format";
-import { cashPlanViewRows, type CashPlanMode } from "../_lib/cash-plan-view";
+import {
+  cashPlanViewRows,
+  outlookParams,
+  outlookTitle,
+  outlookNotices,
+  lineStatus,
+  type CashPlanMode,
+} from "../_lib/cash-plan-view";
 import { reportHref } from "../_lib/query";
-import { CashPlanAdd, CashPlanEdit } from "./cash-plan-controls";
+import { SalesOutlookChart } from "./sales-outlook-chart";
+import { CashPlanAdd, CashPlanEdit, OutlookBreakdown } from "./cash-plan-controls";
 import { FreezeBudget } from "./freeze-budget";
 import { CashflowViewTabs } from "./cashflow-view-tabs";
 import { Note } from "./notices";
@@ -23,20 +31,49 @@ export async function CashPlanPage({
   period,
   today,
   mode,
+  prospects,
 }: {
   prisma: Parameters<typeof loadCashPlan>[0];
   source: ReportSource;
   period: ReportPeriod;
   today: CalendarDate;
   mode: CashPlanMode;
+  prospects: boolean;
 }) {
-  const visibility = await payrollVisibility();
-  const [data, user, features] = await Promise.all([
-    loadCashPlan(prisma, today, source, 12, visibility),
+  const [visibility, user, features] = await Promise.all([
+    payrollVisibility(),
     currentUser(),
     loadCompanyFeatures(),
   ]);
-  const editable = user.state !== "unregistered" && user.role !== "viewer";
+  const { customerDetail } = await customerVisibility(features.customers);
+  const data = await loadCashPlan(prisma, today, source, 12, {
+    ...visibility,
+    customerDetail,
+    prospects,
+  });
+  const editable =
+    user.state !== "unregistered" && (user.role === "owner" || user.role === "accountant");
+  const params = outlookParams(mode, prospects);
+  const notices = outlookNotices(data, customerDetail);
+  const budget =
+    mode === "profit"
+      ? (
+          await Promise.all(
+            source.fiscalYears
+              .filter((year) => year.startDate <= data.end && year.endDate >= data.start)
+              .map(async (year) => {
+                const lines = await loadFrozenBudget(prisma, year.id);
+                if (!lines.length) return [];
+                return [
+                  ...lines,
+                  ...data.view.columns
+                    .filter((column) => column.to >= year.startDate && column.from <= year.endDate)
+                    .map((column) => ({ month: column.key, accountId: null })),
+                ];
+              }),
+          )
+        ).flat()
+      : [];
   const choices = {
     accounts: data.source.accounts
       .filter((item) => item.isActive && (item.kind === "expense" || item.kind === "revenue"))
@@ -48,7 +85,7 @@ export async function CashPlanPage({
     showSegments: features.segments,
   };
   const { view } = data;
-  const rows = cashPlanViewRows(view, mode, !visibility.payrollDetail);
+  const rows = cashPlanViewRows(view, mode, !visibility.payrollDetail, data.overlaps);
   const lines = new Map(data.lines.map((line) => [line.id, line]));
   const css = `var(--plan-label-width) repeat(${view.columns.length}, minmax(7rem,1fr))`;
   const firstPlan = view.columns.findIndex((column) => !column.actual && column.closing !== null);
@@ -60,7 +97,7 @@ export async function CashPlanPage({
       conditions={false}
       meta=""
       exportable
-      exportParams={{ view: "plan", mode }}
+      exportParams={params}
       headerActions={
         editable ? (
           <>
@@ -82,19 +119,35 @@ export async function CashPlanPage({
       }
       leadingControls={
         <>
-          <CashflowViewTabs view="plan" period={period} />
+          <CashflowViewTabs view="plan" period={period} planParams={params} />
           <span className="text-xs text-muted">
             {data.start.slice(0, 7).replace("-", "/")} – {data.end.slice(0, 7).replace("-", "/")}
             （12 か月） · 起点 今日
           </span>
           <ReportSwitch
-            label="計画の見方"
+            label="収支の見込みの見方"
             choices={(["cash", "profit"] as const).map((value) => ({
               label: value === "cash" ? "資金" : "損益",
-              href: reportHref("cashflow", period, { view: "plan", mode: value }),
+              href: reportHref("cashflow", period, outlookParams(value, prospects)),
               current: value === mode,
             }))}
           />
+          {features.customers ? (
+            <Link
+              role="switch"
+              aria-checked={prospects}
+              href={reportHref("cashflow", period, outlookParams(mode, !prospects))}
+              className="flex min-h-11 items-center gap-2 text-sm"
+            >
+              <span
+                aria-hidden="true"
+                className={`flex w-9 rounded-full p-1 ${prospects ? "justify-end bg-primary" : "bg-muted"}`}
+              >
+                <span className="size-3 rounded-full bg-surface" />
+              </span>
+              商談中も入れる
+            </Link>
+          ) : null}
         </>
       }
     >
@@ -121,18 +174,20 @@ export async function CashPlanPage({
             },
             {
               label: "最低の月末残高",
-              value: view.lowest?.closing,
-              date: view.lowest?.label,
-              negative: (view.lowest?.closing ?? 0n) < 0n,
+              value: data.certainView.lowest?.closing,
+              comparison: data.prospectView.lowest?.closing,
+              date: data.certainView.lowest?.label,
+              negative: (data.certainView.lowest?.closing ?? 0n) < 0n,
             },
             {
-              label: "計画の最終残高",
-              value: view.final,
+              label: "12 か月後の現預金",
+              value: data.certainView.final,
+              comparison: data.prospectView.final,
               date: view.columns.at(-1)?.label,
-              negative: (view.final ?? 0n) < 0n,
+              negative: (data.certainView.final ?? 0n) < 0n,
             },
-          ].map(({ label, value, date, negative }) => (
-            <div key={label} className="flex items-baseline justify-between gap-2 sm:block">
+          ].map(({ label, value, date, negative, comparison }) => (
+            <div key={label} className="grid grid-cols-[1fr_auto] items-baseline gap-2 sm:block">
               <dt className="text-xs text-muted">{label}</dt>
               <dd
                 className={`num text-[22px] leading-tight font-semibold sm:text-[26px] ${negative ? "text-danger" : ""}`}
@@ -142,6 +197,11 @@ export async function CashPlanPage({
                   <span className="ml-0.5 text-xs">円</span>
                 ) : null}
               </dd>
+              {data.hasProspects && comparison !== null && comparison !== undefined ? (
+                <dd className="col-span-2 text-xs text-muted">
+                  商談中も入れると {formatAmountDisplay(comparison)} 円
+                </dd>
+              ) : null}
               {date ? <dd className="hidden text-xs text-muted sm:block">{date}</dd> : null}
             </div>
           ))}
@@ -159,11 +219,22 @@ export async function CashPlanPage({
       {data.contractOverlap.length > 0 ? (
         <Note>契約の予定を使用 · {data.contractOverlap.join("、")}</Note>
       ) : null}
+      {mode === "profit" ? (
+        <SalesOutlookChart
+          view={view}
+          salesAccounts={
+            new Set(
+              source.accounts
+                .filter((account) => account.group === "sales")
+                .map((account) => account.id),
+            )
+          }
+          budget={budget}
+          prospects={prospects}
+        />
+      ) : null}
       <div className="[--plan-label-width:7rem] md:[--plan-label-width:16rem]">
-        <WideTable
-          label={mode === "cash" ? "資金計画" : "損益計画"}
-          minWidth={268 + view.columns.length * 112}
-        >
+        <WideTable label={outlookTitle(mode)} minWidth={268 + view.columns.length * 112}>
           <WideHead columns={css}>
             <span role="columnheader" className={stickyCell({ background: "surface-2" })}>
               項目（円）
@@ -177,7 +248,7 @@ export async function CashPlanPage({
                 {column.label}
                 {column.closing !== null ? (
                   <span className="block text-[11px] font-normal text-muted">
-                    {column.actual ? "実績" : "計画"}
+                    {column.actual ? "実績" : "見込み"}
                   </span>
                 ) : null}
               </span>
@@ -188,6 +259,7 @@ export async function CashPlanPage({
               return <WideGroupRow key={row.key}>{row.label}</WideGroupRow>;
             }
             const line = row.assumptionId ? lines.get(row.assumptionId) : undefined;
+            const status = line ? lineStatus(data, line) : undefined;
             const href = row.sourceHref;
             const canOpenSource =
               href &&
@@ -200,7 +272,24 @@ export async function CashPlanPage({
                 className={row.detail ? "" : "border-t border-border font-bold"}
               >
                 <span role="rowheader" className={`min-w-0 ${stickyCell()}`}>
-                  {line && editable ? <CashPlanEdit line={line} choices={choices} /> : row.label}
+                  {line && editable ? (
+                    <CashPlanEdit
+                      line={line}
+                      choices={choices}
+                      status={status}
+                      overlapMonths={row.overlapMonths}
+                    />
+                  ) : row.layer ? (
+                    <OutlookBreakdown label={row.label} items={row.items ?? []} />
+                  ) : (
+                    row.label
+                  )}
+                  {row.overlapMonths?.length ? (
+                    <span className="block text-xs text-muted">重なっているかもしれません</span>
+                  ) : null}
+                  {status?.settled ? (
+                    <span className="block text-xs text-muted">今月分は済み</span>
+                  ) : null}
                   {canOpenSource ? (
                     <Link
                       href={href}
@@ -222,7 +311,7 @@ export async function CashPlanPage({
                       {formatAmountDisplay(amount)}
                       {difference !== null && difference !== undefined ? (
                         <span className="block text-xs font-normal text-muted">
-                          計画との差 {formatAmountDisplay(difference)}
+                          月初の見込みとの差 {formatAmountDisplay(difference)}
                         </span>
                       ) : null}
                     </Td>
@@ -232,6 +321,18 @@ export async function CashPlanPage({
             );
           })}
         </WideTable>
+      </div>
+      <div className="mt-4">
+        {notices.map(({ text, link }) => (
+          <Note key={text}>
+            {text}
+            {link ? (
+              <Link href={link.href} className="ml-2 inline-flex min-h-6 items-center underline">
+                {link.label}
+              </Link>
+            ) : null}
+          </Note>
+        ))}
       </div>
     </ReportsFrame>
   );

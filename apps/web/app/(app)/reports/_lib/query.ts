@@ -73,6 +73,7 @@ export interface ReportParams {
   /** 月次推移: statement and prior-year display. */
   monthlyCashflow: boolean;
   cashPlan: boolean;
+  prospects: boolean;
   budget: boolean;
   budgetMonthly: boolean;
   segmentAllocation: SegmentAllocationMode;
@@ -172,6 +173,7 @@ export function parseReportParams(raw: RawSearchParams, source: ReportSource): R
     },
     monthlyCashflow: first(raw.view) === "actual",
     cashPlan: first(raw.view) === "plan",
+    prospects: first(raw.prospects) === "1",
     budget: first(raw.view) === "budget",
     budgetMonthly: first(raw.mode) === "monthly",
     segmentAllocation: allocation === "sales" || allocation === "fixed" ? allocation : "none",

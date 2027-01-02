@@ -4,6 +4,7 @@ import {
   type CalendarDate,
   type Money,
 } from "@niho-finance/ledger";
+import type { ReportEntry, ReportLine, ReportFiscalYear } from "./source";
 import { firstDayOfMonth, monthsBetween, type MonthRange } from "./period";
 
 export const CASH_PLAN_KINDS = ["sale", "hire", "contract", "once"] as const;
@@ -31,6 +32,7 @@ export interface CashPlanAssumption {
   partnerId: string | null;
   counterparty: string | null;
   insured: boolean;
+  settledThrough?: string | null;
 }
 
 export interface CashPlanMovement {
@@ -43,7 +45,23 @@ export interface CashPlanMovement {
   accountId: string | null;
   segmentId: string | null;
   assumptionId: string | null;
+  /** The side of the profit view for a posted line (its account decides). Without it, the sign does. */
+  side?: "income" | "expense";
   sourceHref?: string;
+  layer?: "order" | "recurring" | "prospect" | "orderCost";
+  item?: {
+    id: string;
+    label: string;
+    counterparty: string | null;
+    date: CalendarDate | null;
+    href: string;
+    note?: "overdue";
+  };
+}
+
+/** A cancelled sale lowers the sales and a refund lowers the costs, instead of moving to the other side. */
+export function isPlanIncome(move: Pick<CashPlanMovement, "side" | "profit">) {
+  return move.side ? move.side === "income" : move.profit >= 0n;
 }
 
 export function cashPlanMonths(start: CalendarDate, count = 12): MonthRange[] {
@@ -110,6 +128,80 @@ export function cashPlanAssumptionMovements(
   });
 }
 
+/** Consume each month's posted amounts once, in the saved order of the assumptions. */
+export function remainingAssumptionMovements(
+  movements: readonly CashPlanMovement[],
+  assumptions: readonly CashPlanAssumption[],
+  source: {
+    entries: readonly (Pick<ReportEntry, "kind" | "entryDate"> & {
+      lines: readonly Pick<
+        ReportLine,
+        "accountId" | "side" | "amount" | "segmentId" | "partnerId"
+      >[];
+    })[];
+    fiscalYears: readonly Pick<
+      ReportFiscalYear,
+      "status" | "startDate" | "endDate" | "lockedThrough"
+    >[];
+  },
+  today: CalendarDate,
+): CashPlanMovement[] {
+  const lines = new Map(assumptions.map((line) => [line.id, line]));
+  const posted = new Map<
+    string,
+    { segmentId: string | null; partnerId: string | null; amount: Money }[]
+  >();
+  for (const entry of source.entries) {
+    if (entry.kind === "closing") continue;
+    for (const line of entry.lines) {
+      const key = entry.entryDate.slice(0, 7) + ":" + line.accountId;
+      const rows = posted.get(key) ?? [];
+      const match = rows.find(
+        (row) => row.segmentId === line.segmentId && row.partnerId === line.partnerId,
+      );
+      const credit = line.side === "credit" ? line.amount : -line.amount;
+      if (match) match.amount += credit;
+      else rows.push({ segmentId: line.segmentId, partnerId: line.partnerId, amount: credit });
+      posted.set(key, rows);
+    }
+  }
+  return movements.map((move) => {
+    const line = lines.get(move.assumptionId ?? "");
+    const month = move.profitMonth;
+    if (!line || !month || line.kind === "hire" || month > today.slice(0, 7)) return move;
+    const closed = source.fiscalYears.some(
+      (year) =>
+        year.startDate.slice(0, 7) <= month &&
+        (year.status === "closed" ? year.endDate : (year.lockedThrough ?? "")) >=
+          monthPeriodEnd(`${month}-01` as CalendarDate, 1),
+    );
+    if (closed || (line.settledThrough && month <= line.settledThrough))
+      return { ...move, amount: 0n, profit: 0n };
+    if (!line.accountId || (line.direction === "in" && !line.partnerId) || move.profit === 0n)
+      return move;
+    const rows = (posted.get(month + ":" + line.accountId) ?? []).filter(
+      (row) =>
+        (!line.segmentId || row.segmentId === line.segmentId) &&
+        (line.direction === "out" || row.partnerId === line.partnerId),
+    );
+    const sign = line.direction === "in" ? 1n : -1n;
+    const actual = rows.reduce((sum, row) => sum + row.amount * sign, 0n);
+    if (actual <= 0n) return move;
+    const planned = move.profit * sign;
+    const used = actual < planned ? actual : planned;
+    let consume = used;
+    for (const row of rows) {
+      const available = row.amount * sign;
+      if (available <= 0n) continue;
+      const take = consume < available ? consume : available;
+      row.amount -= take * sign;
+      consume -= take;
+    }
+    const profit = move.profit - used * sign;
+    return { ...move, profit, amount: (move.amount * profit) / move.profit };
+  });
+}
+
 export interface CashPlanClosedMonth {
   opening: Money;
   actual: Money;
@@ -144,7 +236,7 @@ export function buildCashPlan(
     }
     if (move.profitMonth) {
       const cell = rowFor(move.profitMonth);
-      if (move.profit >= 0n) cell.income += move.profit;
+      if (isPlanIncome(move)) cell.income += move.profit;
       else cell.expense -= move.profit;
     }
   }

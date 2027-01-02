@@ -154,7 +154,7 @@ function changesFoodRate(row: RecurringInvoice, date: CalendarDate): boolean {
 }
 
 /** The totals of the template on a date's tax rules; `null` when a category has no rule then. */
-function totalsOn(
+export function totalsOn(
   row: Pick<RecurringInvoice, "lines" | "savedOn" | "pricesIncludeTax">,
   date: CalendarDate,
   rules: readonly TaxRateRule[],
@@ -215,10 +215,13 @@ interface MadeInvoice {
   issueDate: Date;
   total: Money;
   recurringMonth: string | null;
+  taxByRate: Prisma.JsonValue;
+  revenueDate: Date | null;
+  dueDate: Date | null;
 }
 
 /** The invoices made from the recurring invoices, by recurring invoice and month. */
-async function madeInvoicesOf(
+export async function madeInvoicesOf(
   db: Db,
   recurringInvoiceIds: readonly string[],
 ): Promise<Map<string, Map<string, MadeInvoice>>> {
@@ -235,6 +238,9 @@ async function madeInvoicesOf(
       total: true,
       recurringInvoiceId: true,
       recurringMonth: true,
+      taxByRate: true,
+      revenueDate: true,
+      dueDate: true,
     },
   });
   for (const row of rows) {

@@ -278,6 +278,8 @@ export function profitNumbers(input: {
     cost,
     gross,
     outstanding,
+    netOutstanding: completed ? 0n : remaining,
+    actualExpenses: input.cost,
     purchase,
     forecastSales,
     forecastCost,

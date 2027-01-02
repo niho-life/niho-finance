@@ -139,7 +139,7 @@ export async function BudgetPage({
               className="text-sm font-bold underline underline-offset-4"
               href={reportHref("cashflow", period, { view: "plan", mode: "profit" })}
             >
-              計画を予算として固める
+              収支の見込みを予算として固める
             </Link>
           ) : null}
         </>

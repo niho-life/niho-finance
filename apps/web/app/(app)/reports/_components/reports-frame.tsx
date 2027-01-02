@@ -81,9 +81,7 @@ export async function ReportsFrame({
                   {exportable ? (
                     <>
                       {exportLink("csv", combinedTrialBalance ? "この表（CSV）" : "CSV")}
-                      {exportParams.view === "plan"
-                        ? null
-                        : exportLink("pdf", combinedTrialBalance ? "この表（PDF）" : "PDF")}
+                      {exportLink("pdf", combinedTrialBalance ? "この表（PDF）" : "PDF")}
                     </>
                   ) : null}
                   {combinedTrialBalance ? (

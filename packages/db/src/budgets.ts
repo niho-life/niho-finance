@@ -39,7 +39,7 @@ async function budgetContents(db: Db, yearNo: number) {
       preset: "year",
       segmentId: null,
     },
-    plan.view.movements,
+    plan.certainView.movements,
   );
   if (!rows.length) throw new SettingsError(`第 ${yearNo} 期に固める損益計画がありません`);
   const saleIds = new Set(

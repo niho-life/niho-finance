@@ -7,6 +7,8 @@ import {
   previewCashPlanImport,
   saveCashPlanLine,
   setCashPlanLineDeleted,
+  settleCashPlanLine,
+  todayInJapan,
   type CashPlanLineInput,
 } from "@niho-finance/db";
 import { revalidatePath } from "next/cache";
@@ -59,6 +61,29 @@ export async function saveCashPlanLineAction(
         insured: value("insured") === "on",
       },
       { actor: await actor(), ...(await payrollVisibility()) },
+    );
+    refreshCashPlan();
+    return { ok: true, data: null };
+  } catch (error) {
+    return toActionError(error);
+  }
+}
+
+export async function settleCashPlanLineAction(
+  id: string,
+  updatedAt: string,
+  settled: boolean,
+): Promise<ActionResult> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  await requireBooks();
+  try {
+    await settleCashPlanLine(
+      getPrismaClient(),
+      id,
+      settled ? todayInJapan().slice(0, 7) : null,
+      updatedAt,
+      { actor: await actor() },
     );
     refreshCashPlan();
     return { ok: true, data: null };

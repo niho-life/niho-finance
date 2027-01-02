@@ -39,6 +39,11 @@ import { logEvent } from "./log";
  * `proxy.ts` refuses the screens early with the same rules; the checks here are the real ones.
  */
 
+export async function customerVisibility(customers: boolean) {
+  const user = await currentUser();
+  return { customerDetail: customers && user.state !== "unregistered" && canHandleCustomers(user) };
+}
+
 export async function payrollVisibility() {
   const user = await currentUser();
   return { payrollDetail: user.state !== "unregistered" && canHandlePayroll(user) };

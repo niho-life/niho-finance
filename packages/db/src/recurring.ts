@@ -69,6 +69,7 @@ export interface RecurringItemSettings {
   note: string | null;
   isActive: boolean;
   paidByPayroll: boolean;
+  countSeparately?: boolean;
   /** The change of 現預金 of one occurrence (21 §3.2): 0 for a card payment, `null` without a wallet. */
   cashEffect: Money | null;
 }
@@ -112,6 +113,7 @@ function toRecurringItemSettings(row: RecurringRow): RecurringItemSettings {
     note: row.note,
     isActive: row.isActive,
     paidByPayroll: row.paidByPayroll,
+    countSeparately: row.countSeparately,
     cashEffect,
   };
 }
@@ -339,6 +341,31 @@ export async function createRecurringItem(
   });
 }
 
+export function setRecurringItemCountSeparately(
+  db: Db,
+  id: string,
+  countSeparately: boolean,
+  options: WriteOptions,
+) {
+  return runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT id FROM recurring_item WHERE id = ${id} FOR UPDATE`;
+    const before = await tx.recurringItem.findUnique({ where: { id } });
+    if (!before) throw new SettingsError("定期取引が見つかりません。画面を読み込み直してください");
+    if (before.countSeparately !== countSeparately) {
+      const after = await tx.recurringItem.update({ where: { id }, data: { countSeparately } });
+      await appendAuditLog(tx, {
+        actor: options.actor,
+        action: "recurring_item.update",
+        entity: "recurring_item",
+        entityId: id,
+        before,
+        after,
+      });
+    }
+    return loadRecurringItem(tx, id);
+  });
+}
+
 /**
  * Changes the given fields (a missing key leaves the column as is). 無効にする / 有効にする is
  * `{ isActive }`. 入出金 or 金額 alone keeps the other half of the signed amount; 毎月 drops the month.
@@ -487,6 +514,7 @@ function toForecastItem(
     ...(row.partnerId ? { partnerId: row.partner?.mergedIntoId ?? row.partnerId } : {}),
     isActive: row.isActive,
     paidByPayroll: row.paidByPayroll,
+    countSeparately: row.countSeparately,
   };
 }
 
