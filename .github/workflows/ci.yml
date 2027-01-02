@@ -28,6 +28,10 @@ jobs:
       - run: npm ci
       - name: production dependency audit
         run: npm audit --omit=dev --audit-level=moderate
+      - name: Next.js release advisories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/check-next-advisories.mjs
       - run: npm run check
       - name: Company API with and without a declaration
         run: |
