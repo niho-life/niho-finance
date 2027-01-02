@@ -143,17 +143,33 @@ export async function describeAuditTargets(
   db: Db,
   rows: readonly { entity: string; entityId: string | null }[],
 ): Promise<Map<string, string>> {
-  const ids = new Map<AuditEntity, string[]>();
+  type Target = AuditEntity | "workflow_form" | "workflow_request";
+  const ids = new Map<Target, string[]>();
   for (const row of rows) {
-    if (!row.entityId || !isAuditEntity(row.entity)) continue;
+    if (
+      !row.entityId ||
+      !(
+        isAuditEntity(row.entity) ||
+        row.entity === "workflow_form" ||
+        row.entity === "workflow_request"
+      )
+    )
+      continue;
     const list = ids.get(row.entity) ?? [];
     list.push(row.entityId);
     ids.set(row.entity, list);
   }
   const names = new Map<string, string>();
-  const label = (entity: AuditEntity, id: string, name: string) =>
-    names.set(key(entity, id), `${AUDIT_ENTITY_LABELS[entity]} ${name}`);
-  const of = (entity: AuditEntity) => ({ in: [...new Set(ids.get(entity) ?? [])] });
+  const label = (entity: Target, id: string, name: string) => {
+    const title =
+      entity === "workflow_form"
+        ? "申請の様式"
+        : entity === "workflow_request"
+          ? "稟議・届出"
+          : AUDIT_ENTITY_LABELS[entity];
+    names.set(key(entity, id), title + " " + name);
+  };
+  const of = (entity: Target) => ({ in: [...new Set(ids.get(entity) ?? [])] });
 
   if (ids.has("journal_entry")) {
     const entries = await db.journalEntry.findMany({
@@ -293,6 +309,18 @@ export async function describeAuditTargets(
       select: { id: true, fromMonth: true },
     }))
       label("hour_rate", row.id, fromDbDate(row.fromMonth).slice(0, 7));
+  if (ids.has("workflow_form"))
+    for (const row of await db.workflowForm.findMany({
+      where: { id: of("workflow_form") },
+      select: { id: true, name: true },
+    }))
+      label("workflow_form", row.id, row.name);
+  if (ids.has("workflow_request"))
+    for (const row of await db.workflowRequest.findMany({
+      where: { id: of("workflow_request") },
+      select: { id: true, no: true },
+    }))
+      label("workflow_request", row.id, row.no === null ? "下書き" : "No. " + row.no);
   if (ids.has("deal_hours"))
     for (const row of await db.deal.findMany({
       where: { id: of("deal_hours") },

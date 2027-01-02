@@ -45,6 +45,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           invoicing: true,
           payables: true,
           expenseRequests: true,
+          workflow: false,
           preapproval: false,
           attendance: false,
           paidLeave: false,
@@ -92,6 +93,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           invoicing: true,
           payables: true,
           expenseRequests: true,
+          workflow: false,
           preapproval: false,
           attendance: false,
           paidLeave: false,
@@ -249,6 +251,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
           invoicing: true,
           payables: true,
           expenseRequests: true,
+          workflow: false,
           preapproval: true,
           attendance: false,
           paidLeave: false,
@@ -299,6 +302,7 @@ describe.skipIf(!hasTestDatabase)("会社で使っている機能", () => {
         }
         expect(await getCompanyFeatures(tx)).toMatchObject({
           customers: true,
+          workflow: true,
           dealProfit: false,
           hours: false,
           invoicing: true,

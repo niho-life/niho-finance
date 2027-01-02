@@ -7,6 +7,7 @@ export const DEAL_EXPORT_LABELS: Readonly<Record<string, string>> = {
   deals: "案件",
   "deal-profit": "案件の粗利",
   "deal-detail": "案件の収支",
+  workflow: "稟議・届出",
   "work-hours": "工数",
 };
 export const EXPORT_AUDIT_ACTION = "export.download";

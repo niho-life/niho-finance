@@ -15,6 +15,7 @@ import { EXPENSE_TAX_RATES } from "@niho-finance/ledger";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink } from "@/components/ui/button";
+import { ActionMenu } from "@/components/ui/more-menu";
 import { SelfServiceHeader } from "@/app/me/header";
 import { selfServiceIdentity } from "@/lib/authz";
 import { db, loadCompanyFeatures } from "@/lib/data";
@@ -47,6 +48,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
     issueRequests,
     copy,
     linkedEmployee,
+    others,
   ] = await Promise.all([
     listExpenseReports(prisma, user),
     listPaymentRequests(prisma, user, "self_service"),
@@ -70,6 +72,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           select: { kind: true },
         })
       : Promise.resolve(null),
+    Promise.all(appFeatures.flatMap(({ applications }) => applications?.(prisma, user) ?? [])),
   ]);
   const ownerWallet =
     linkedEmployee?.kind === "officer" && (user.role === "owner" || user.role === "accountant")
@@ -124,6 +127,7 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
   const waiting = [
     ...approvalRows(approvals, requests, user.id),
     ...preapprovalRows.filter((row) => !row.own),
+    ...others.flatMap(({ waiting }) => waiting),
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
   const rows = [
     ...own.map(reportRow),
@@ -133,20 +137,44 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
     ...cards.map(cardRow),
     ...rows,
     ...preapprovalRows.filter((row) => row.own),
+    ...others.flatMap(({ own }) => own),
   ].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
   // Someone whose own claims are recorded elsewhere still hands in card receipts here.
   const separateCard =
     features.expenseRequests && wallets.length > 0 && claimAction?.href !== "/me/expenses?new=1";
+  const starts = others.flatMap((other) => other.starts);
   const header = (
     <SelfServiceHeader
       title="申請"
       actions={
         <>
-          {features.preapproval ? (
-            <ButtonLink href="/me/preapprovals/new">事前申請を作る</ButtonLink>
-          ) : null}
-          <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
+          {starts.length ? (
+            <ActionMenu label="ほかの申請" variant="secondary">
+              {[
+                { label: "支払依頼", href: "/me/payment-requests/new" },
+                ...(features.preapproval
+                  ? [{ label: "事前申請", href: "/me/preapprovals/new" }]
+                  : []),
+                ...starts,
+              ].map(({ label, href }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  className="flex min-h-11 items-center break-words rounded-lg px-3 text-sm font-bold hover:bg-surface-2"
+                >
+                  {label}
+                </Link>
+              ))}
+            </ActionMenu>
+          ) : (
+            <>
+              {features.preapproval ? (
+                <ButtonLink href="/me/preapprovals/new">事前申請を作る</ButtonLink>
+              ) : null}
+              <ButtonLink href="/me/payment-requests/new">支払依頼を申請</ButtonLink>
+            </>
+          )}
           {separateCard ? (
             <ButtonLink href="/me/expenses?new=1" scroll={false} variant="primary">
               経費を申請
@@ -179,6 +207,15 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
           </Link>
         </p>
       ) : null}
+      {others.map(({ list }) =>
+        list ? (
+          <p key={list.href} className="mb-4">
+            <Link href={list.href} className="text-sm font-bold underline underline-offset-4">
+              {list.label}
+            </Link>
+          </p>
+        ) : null,
+      )}
       {waiting.length ? (
         <section aria-labelledby="waiting-title" className="mb-6">
           <h2 id="waiting-title" className="mb-2 font-bold">
@@ -196,7 +233,9 @@ export default async function SelfExpenseList({ searchParams }: PageProps<"/me/e
                     {formatDateTime(row.date).slice(0, 10)} · {row.title} · {row.kind}
                   </p>
                 </div>
-                <span className="num text-right text-sm">{formatAmountDisplay(row.total)} 円</span>
+                <span className="num text-right text-sm">
+                  {row.total === null ? null : `${formatAmountDisplay(row.total)} 円`}
+                </span>
                 <ButtonLink size="sm" href={row.href} aria-label={`${row.title}の承認を開く`}>
                   開く
                 </ButtonLink>

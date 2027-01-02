@@ -24,6 +24,7 @@ export function sendOwn(db: Db, own: Declaration): OwnSend {
           today: () => todayInJapan(),
           sql: ownSql(signal),
           values: valuesFor(db, own.items, changeUser(payroll), signal),
+          // A build without operations has no name to call, so the two types do not overlap there.
           call: (async (name: OperationName, input: unknown, options?: { key: string }) =>
             (
               await runChangeOperation(
@@ -36,7 +37,7 @@ export function sendOwn(db: Db, own: Declaration): OwnSend {
                 options?.key ?? null,
                 signal,
               )
-            ).body) as ChangeFinance<OperationName>["call"],
+            ).body) as unknown as ChangeFinance<OperationName>["call"],
         },
         change as Change,
       );
