@@ -74,7 +74,7 @@ export async function ReportsFrame({
             {headerActions}
             {exportable || combinedTrialBalance ? (
               <details className="relative">
-                <summary className="control min-h-11 w-max cursor-pointer whitespace-nowrap py-1 text-[13px]">
+                <summary className="control flex min-h-11 w-max cursor-pointer items-center whitespace-nowrap py-1 text-[13px]">
                   書き出す
                 </summary>
                 <div className="absolute right-0 z-20 mt-1 grid w-max gap-1 rounded-card border border-border bg-surface p-2 shadow-md">

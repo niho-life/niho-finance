@@ -85,7 +85,9 @@ export async function loadReceipts(
                   ? total
                     ? "未確認を除く"
                     : ""
-                  : (rate ?? "—")
+                  : r.fees
+                    ? (rate ?? "—")
+                    : ""
                 : "";
             return { label, value: cells[index]!, priorValue, note };
           });
