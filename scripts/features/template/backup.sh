@@ -42,7 +42,7 @@ daily() {
       dump daily
     fi
     find . -maxdepth 1 -name '*.dump*' -type f -mtime +13 -delete
-    echo "$release" > /tmp/backup-ok
+    touch /tmp/backup-ok
     flock -u 9
     now=$(date +%s)
     next=$(date -d 'today 03:00' +%s)

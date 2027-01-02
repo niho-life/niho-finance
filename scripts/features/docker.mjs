@@ -627,7 +627,7 @@ async function fetchOffsite(snapshot) {
   rmSync(scratch + "/offsite-key.txt");
   command(["rm", "-f", storage]);
   serving = false;
-  await takeSnapshot();
+  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
   compose("restart", "offsite");
   await waitOffsite((state) => state.failure === "unreachable" && !state.keyOnServer);
   await ready();
@@ -650,22 +650,6 @@ async function checkRecovery(snapshot, key) {
 }
 
 const release = () => compose("exec", "-T", "app", "readlink", "/releases/current");
-
-/** Backs up by hand, once the backup container has restarted on the current release. */
-async function takeSnapshot() {
-  const current = release();
-  for (let n = 0; ; n++) {
-    try {
-      if (compose("exec", "-T", "backup", "cat", "/tmp/backup-ok") === current) break;
-    } catch {
-      // The container is restarting.
-    }
-    if (n === 90) throw new Error("The backup container did not take the current release");
-    await sleep(1000);
-  }
-  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
-}
-
 async function rejectMissingSettings(id) {
   await startLoaded(id, { service: "prepare", reason: /先に setup を動かす/ });
   assert.equal(compose("ps", "-q"), "");
@@ -890,7 +874,7 @@ async function verify() {
     'require("node:fs").writeFileSync("/storage/documents/sample", "sample evidence")',
   );
   const prior = backups();
-  await takeSnapshot();
+  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
   const snapshot = backups().find((name) => !prior.includes(name));
   assert.ok(snapshot);
   await api(key, "employees", { ...employee, name: "架空 太郎" });
