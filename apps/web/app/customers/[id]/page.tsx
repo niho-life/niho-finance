@@ -1,3 +1,5 @@
+import { features } from "@/features";
+import { loadCompanyFeatures } from "@/lib/data";
 import { PageHeader } from "@/components/ui/page-header";
 import { formatDateTime, formatYenDisplay } from "@/lib/format";
 import { ProfitLink } from "../profit-link";
@@ -68,6 +70,13 @@ export default async function CustomerPage({
       redirect(customerUrl("/customers/" + target, { task: query.task, deal: query.deal }));
     notFound();
   }
+  const view = features.find((f) => f.billingView);
+  const billing =
+    context.profit && view?.billingView && (await loadCompanyFeatures()).invoicing
+      ? await features
+          .find((f) => f.customerBilling)
+          ?.customerBilling?.(prisma, id, view.billingView, view.PartnerPicker)
+      : null;
   const task = customer.tasks.find((t) => t.id === query.task);
   const selected = selectDeal(customer.deals, query.deal, task?.dealId);
   const kind = query.kind === "record" || query.kind === "change" ? query.kind : "all";
@@ -77,6 +86,7 @@ export default async function CustomerPage({
     <Detail
       key={id}
       context={context}
+      billing={billing}
       customer={customer}
       selected={selected}
       only={only}

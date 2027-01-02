@@ -1,9 +1,12 @@
+import { customerBilling, dealBilling } from "@/app/customers/profit/billing";
 import { DealList } from "@/app/customers/profit/list";
 import { DealPanel } from "@/app/customers/profit/panel";
 import { orderInput, canHandleDealProfit, loadDocumentDeal, saveWithDeal } from "@niho-finance/db";
 import type { Feature } from "./types";
 
 export const dealProfit: Feature = {
+  customerBilling,
+  dealBilling,
   customerTab: {
     key: "orders",
     label: "受注",
