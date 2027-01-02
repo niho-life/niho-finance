@@ -166,6 +166,17 @@ async function startLoaded(id, failure) {
   }
 }
 
+// The app notices a new version by itself and starts again, so the page of the old one can come first.
+async function waitForOwn(cookie) {
+  const hash = compose("exec", "-T", "app", "readlink", "/own/current").split("-")[0];
+  for (let i = 0; i < 60; i++) {
+    const settings = await http("/settings/own", { cookie }).catch(() => null);
+    if (settings?.status === 200 && settings.text.includes(hash)) return settings.text;
+    await sleep(500);
+  }
+  throw new Error("会社専用の版の切り替えを確認できません");
+}
+
 function report(loadedSamples = 0) {
   const peak = (rows, index) =>
     rows.length ? Math.max(...rows.map((row) => row[index])).toFixed(1) : "";
@@ -395,7 +406,7 @@ async function action(cookie, html, name, args) {
 }
 
 async function approve(cookie, path) {
-  const settings = await page("/settings/own", cookie);
+  const settings = await waitForOwn(cookie);
   assert.match(settings, /承認して使い始める/);
   const denied = await http("/api/own/" + path, { cookie });
   assert.equal(denied.status, 403);
