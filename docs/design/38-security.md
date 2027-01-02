@@ -98,7 +98,7 @@ worker-src 'self'; object-src 'none'; form-action 'self'; base-uri 'self'; frame
 ```
 
 - `<証憑>` は、保管先が Google Cloud Storage のときだけ、署名つき URL のホストにする。プレビューは署名つき URL に転送されるので、画像・枠・送信の 3 つに要る。
-- OpenID Connect はリンクから始まるので、発行元を `form-action` に足さない。
+- OpenID Connect はリンクから始まるので、発行元を `form-action` に足さない。Cloudflare Access のログアウトはフォームの送信から転送されるので、チームの `cloudflareaccess.com` だけを足す。
 - 先に `Content-Security-Policy-Report-Only` で全部の画面の自動試験を通し、違反が 0 件になってから効かせる。報告を外に送らない。画面の移動・登録・エラーの画面・ログインの期限切れ・証憑の表示を、本番用の build で確かめる。
 - [前の決定](../decisions/2026-12-25-security-response-headers.md)のうち、`script-src` を制限しないという部分を置き換える。
 

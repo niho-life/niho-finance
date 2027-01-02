@@ -73,6 +73,10 @@ services:
       APP_ENV: ${NIHO_FINANCE_ENV:-}
       REQUIRED: "${DB_PASSWORD:+1}${APP_PASSWORD:+1}${OWN_PASSWORD:+1}${NIHO_FINANCE_JOB_TOKEN:+1}${NIHO_FINANCE_PERSONAL_DATA_KEYS:+1}${HANDOFF_KEY:+1}${NIHO_FINANCE_UPLOAD_SECRET:+1}${NIHO_FINANCE_APP_URL:+1}"
       OWNER: ${NIHO_FINANCE_FIRST_OWNER:+1}
+      ACCESS: "${NIHO_FINANCE_ACCESS_TEAM:+1}${NIHO_FINANCE_ACCESS_AUDIENCE:+1}${TUNNEL_TOKEN:+1}"
+      BIND_ADDRESS: ${BIND_ADDRESS:-127.0.0.1}
+      CADDY_SITE: ${CADDY_SITE:-}
+      DOMAIN: ${DOMAIN:-}
       OIDC: "${NIHO_FINANCE_OIDC_ISSUER:+1}${NIHO_FINANCE_OIDC_CLIENT_ID:+1}${NIHO_FINANCE_OIDC_CLIENT_SECRET:+1}"
       HANDOFF: "${NIHO_FINANCE_HANDOFF_SYSTEM_URL:+1}${NIHO_FINANCE_HANDOFF_SECRET:+1}"
     volumes:
@@ -89,6 +93,9 @@ services:
         [[ "$$REQUIRED" == 11111111 ]] || missing
         case "$$MODE:$$APP_ENV:$$LOGIN" in
           local:local:) ;;
+          company:prod:cloudflare)
+            [[ "$$OWNER" == 1 && "$$ACCESS" == 111 && "$$BIND_ADDRESS" == 127.0.0.1 &&
+               "$$CADDY_SITE" == "http://$$DOMAIN" ]] || missing ;;
           company:prod:handoff) [[ "$$OWNER" == 1 && "$$HANDOFF" == 11 ]] || missing ;;
           company:prod:google|company:prod:microsoft|company:prod:oidc)
             [[ "$$OWNER" == 1 && "$$OIDC" == 111 ]] || missing ;;
@@ -155,6 +162,8 @@ services:
       OWN_DATABASE_URL: postgresql://niho_finance_own:${OWN_PASSWORD:-}@db/niho_finance
       NIHO_FINANCE_APP_URL: ${NIHO_FINANCE_APP_URL:-}
       NIHO_FINANCE_FIRST_OWNER: ${NIHO_FINANCE_FIRST_OWNER:-}
+      NIHO_FINANCE_ACCESS_TEAM: ${NIHO_FINANCE_ACCESS_TEAM:-}
+      NIHO_FINANCE_ACCESS_AUDIENCE: ${NIHO_FINANCE_ACCESS_AUDIENCE:-}
       NIHO_FINANCE_OIDC_ISSUER: ${NIHO_FINANCE_OIDC_ISSUER:-}
       NIHO_FINANCE_OIDC_CLIENT_ID: ${NIHO_FINANCE_OIDC_CLIENT_ID:-}
       NIHO_FINANCE_OIDC_CLIENT_SECRET: ${NIHO_FINANCE_OIDC_CLIENT_SECRET:-}
@@ -165,10 +174,13 @@ services:
 
   api:
     <<: *runtime
+    profiles: [api]
     mem_limit: 512m
     environment:
       <<: *app-env
       SERVICE: api
+      NIHO_FINANCE_ACCESS_TEAM: ${NIHO_FINANCE_ACCESS_TEAM:-}
+      NIHO_FINANCE_ACCESS_API_AUDIENCE: ${NIHO_FINANCE_ACCESS_API_AUDIENCE:-}
       NODE_OPTIONS: --max-old-space-size=256
 
   backup:
@@ -248,6 +260,26 @@ services:
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "db"]
 
+  cloudflared:
+    <<: *service
+    image: cloudflare/cloudflared:2026.12.2
+    profiles: [cloudflare]
+    depends_on:
+      proxy:
+        condition: service_healthy
+    command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run"]
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
   proxy:
     <<: *service
     image: caddy:2
@@ -259,7 +291,9 @@ services:
     labels:
       caddyfile: "@CADDYFILE@"
     environment:
-      SITE: ${NIHO_FINANCE_APP_URL:-http://localhost}
+      SITE: ${CADDY_SITE:-${NIHO_FINANCE_APP_URL:-http://localhost}}
+      DOMAIN: ${DOMAIN:-localhost}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       XDG_DATA_HOME: /state
       XDG_CONFIG_HOME: /state
     ports:

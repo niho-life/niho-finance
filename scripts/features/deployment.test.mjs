@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { parseEnv } from "node:util";
 import { load } from "js-yaml";
+import { check } from "./template/setup.mjs";
 import { tick } from "./template/jobs.mjs";
 
 const template = join(import.meta.dirname, "template");
@@ -18,6 +19,15 @@ const company = [
   "finance.example.com",
   "--owner",
   "owner@example.com",
+];
+const audience = "a".repeat(64);
+const cloudflare = [
+  "--team",
+  "example-team",
+  "--audience",
+  audience,
+  "--tunnel-token-file",
+  ".env.tunnel",
 ];
 const handoff = ["--login", "handoff", "--system-url", "https://system.example.com/start"];
 
@@ -89,7 +99,7 @@ test("OIDC callbacks, combined login and hidden defaults", (t) => {
     assert.equal(env().NIHO_FINANCE_OIDC_CLIENT_SECRET, "example$secret");
     assert.ok(!output.includes("example$secret"));
   }
-  const output = run([], "\n\n\n\n\n\n\n");
+  const output = run([], "\n\n\n\n\n\n\n\n");
   assert.ok(!output.includes("example$secret"));
   assert.match(output, /登録済み/);
 });
@@ -113,10 +123,148 @@ test("bad answers fail before changing the file and interactive input retries", 
   assert.match(
     run(
       [],
-      "company\ninvalid\nfinance.example.com\nowner@example.com\nhandoff\nhttps://system.example.com\n",
+      "company\ninvalid\nfinance.example.com\nowner@example.com\nhandoff\nhttps://system.example.com\n\n",
     ),
     /ドメイン.*確認/,
   );
+});
+
+test("会社利用の既定、秘密の入力、API と他の profile の切り替え", (t) => {
+  const { run, file, env } = fixture(t);
+  const token = "example-" + process.pid;
+  writeFileSync(file + ".tunnel", token);
+  assert.ok(!run([...company, ...cloudflare]).includes(token));
+  assert.equal(env().LOGIN, "cloudflare");
+  assert.equal(env().COMPOSE_PROFILES, "cloudflare");
+  assert.equal(env().BIND_ADDRESS, "127.0.0.1");
+  assert.equal(env().CADDY_SITE, "http://finance.example.com");
+  assert.equal(env().NIHO_FINANCE_APP_URL, "https://finance.example.com");
+  assert.equal(env().TUNNEL_TOKEN, token);
+  assert.equal(env().NIHO_FINANCE_ACCESS_API_AUDIENCE, "");
+  writeFileSync(file, readFileSync(file, "utf8") + "COMPOSE_PROFILES=other,offsite,cloudflare\n");
+  run(["--yes", "--api", "yes", "--api-audience", "b".repeat(64)]);
+  assert.equal(env().COMPOSE_PROFILES, "other,offsite,cloudflare,api");
+  const before = readFileSync(file, "utf8");
+  run(["--yes"]);
+  assert.equal(readFileSync(file, "utf8"), before);
+  for (const args of [
+    ["--api-audience", audience],
+    ["--team", "-team"],
+    ["--audience", "short"],
+    ["--tunnel-token-file", "../.env.tunnel"],
+    ["--login", "cloudflare+handoff"],
+    ["--login", "cloudflare", "--client-id", "test"],
+    ["--api", "on"],
+  ]) {
+    assert.throws(() => run(["--yes", ...args]));
+    assert.equal(readFileSync(file, "utf8"), before);
+  }
+  run(["--yes", ...handoff]);
+  assert.equal(env().COMPOSE_PROFILES, "other,offsite,api");
+  assert.equal(env().TUNNEL_TOKEN, "");
+  assert.equal(env().NIHO_FINANCE_ACCESS_TEAM, "");
+  assert.equal(env().NIHO_FINANCE_ACCESS_AUDIENCE, "");
+  assert.equal(env().NIHO_FINANCE_ACCESS_API_AUDIENCE, "");
+  run(["--yes", "--api", "no"]);
+  assert.equal(env().COMPOSE_PROFILES, "other,offsite");
+  assert.match(run(["check"]), /Cloudflare Access を使う設定ではありません/);
+});
+
+test("対話でトンネルのトークンを隠し、使わない profile を消す", (t) => {
+  const { run, env } = fixture(t);
+  const token = "example-" + process.pid;
+  const output = run(
+    [],
+    [
+      "company",
+      "finance.example.com",
+      "owner@example.com",
+      "",
+      "example-team",
+      audience,
+      token,
+      "no",
+      "",
+    ].join("\n"),
+  );
+  assert.ok(!output.includes(token));
+  assert.equal(env().TUNNEL_TOKEN, token);
+  run(["--yes", "--mode", "local"]);
+  assert.equal(env().COMPOSE_PROFILES, undefined);
+  assert.equal(env().TUNNEL_TOKEN, "");
+});
+
+test("setup check は公開先・偽の見出し・直接の接続・公開の番号を確かめる", async (t) => {
+  const { run, file, env } = fixture(t);
+  writeFileSync(file + ".tunnel", "example");
+  run([...company, ...cloudflare]);
+  const lines = [];
+  const seen = [];
+  const access = "https://example-team.cloudflareaccess.com";
+  const options = {
+    print: (line) => lines.push(line),
+    request: async (url, init) => {
+      seen.push([url, init]);
+      if (url === access + "/cdn-cgi/trace") return new Response("ip=192.0.2.1\n");
+      if (url.includes("/api/")) return new Response(null, { status: 403 });
+      return Response.redirect(access + "/cdn-cgi/access/login", 302);
+    },
+    local: async (host) => (host === "finance.example.com" ? 401 : 200),
+    probe: async (ip, port) => ip !== "192.0.2.1" || ![80, 443].includes(port),
+  };
+  assert.equal(await check(env(), options), 0);
+  assert.equal(lines.length, 14);
+  assert.ok(lines.every((line) => line.endsWith("確認できた")));
+  assert.equal(seen.length, 11);
+  for (const [url, init] of seen) {
+    assert.equal(init.redirect, "manual");
+    assert.ok(init.signal instanceof AbortSignal);
+    if (url.startsWith(access)) continue;
+    assert.ok(url.startsWith("https://finance.example.com/"));
+    assert.equal(seen.filter(([path]) => path === url).length, 2);
+  }
+  assert.equal(
+    seen.filter(
+      ([, init]) =>
+        init.headers?.["Cf-Access-Jwt-Assertion"] &&
+        init.headers["Cf-Access-Authenticated-User-Email"],
+    ).length,
+    5,
+  );
+  lines.length = 0;
+  assert.equal(
+    await check(env(), {
+      ...options,
+      probe: async () => {
+        throw new Error("timeout");
+      },
+    }),
+    0,
+  );
+  assert.equal(lines.filter((line) => line.includes("ここでは確かめられない")).length, 2);
+  for (const change of [
+    { local: async () => 200 },
+    { probe: async () => true },
+    { request: async () => new Response("page") },
+    {
+      request: async () =>
+        new Response("{}", {
+          status: 401,
+          headers: { "content-type": "application/problem+json" },
+        }),
+    },
+    { request: async () => Response.redirect("https://other-team.cloudflareaccess.com/") },
+  ]) {
+    lines.length = 0;
+    assert.equal(await check(env(), { ...options, ...change }), 1);
+    assert.ok(lines.some((line) => line.includes("直すところがある")));
+  }
+  for (const change of [
+    { BIND_ADDRESS: "0.0.0.0" },
+    { COMPOSE_PROFILES: "api" },
+    { COMPOSE_PROFILES: "cloudflare,api" },
+  ])
+    assert.equal(await check({ ...env(), ...change }, options), 1);
 });
 
 test("compose publishes only Caddy and waits for successful migration", () => {
@@ -125,6 +273,7 @@ test("compose publishes only Caddy and waits for successful migration", () => {
     "api",
     "app",
     "backup",
+    "cloudflared",
     "db",
     "migrate",
     "offsite",
@@ -157,6 +306,42 @@ test("compose publishes only Caddy and waits for successful migration", () => {
     assert.equal(services[name].depends_on.migrate.condition, "service_completed_successfully");
   }
   assert.equal(services.app.image, services.api.image);
+  const { cloudflared, proxy, api, prepare } = services;
+  assert.deepEqual(api.profiles, ["api"]);
+  assert.deepEqual(cloudflared.profiles, ["cloudflare"]);
+  assert.equal(cloudflared.image, "cloudflare/cloudflared:2026.12.2");
+  assert.deepEqual(cloudflared.command, [
+    "tunnel",
+    "--no-autoupdate",
+    "--metrics",
+    "127.0.0.1:2000",
+    "run",
+  ]);
+  assert.deepEqual(cloudflared.healthcheck.test, [
+    "CMD",
+    "cloudflared",
+    "tunnel",
+    "--metrics",
+    "127.0.0.1:2000",
+    "ready",
+  ]);
+  assert.equal(cloudflared.read_only, true);
+  assert.equal(cloudflared.mem_limit, "128m");
+  assert.deepEqual(cloudflared.cap_drop, ["ALL"]);
+  assert.deepEqual(cloudflared.security_opt, ["no-new-privileges:true"]);
+  assert.deepEqual(cloudflared.environment, { TUNNEL_TOKEN: "${TUNNEL_TOKEN:-}" });
+  assert.match(prepare.environment.ACCESS, /\$\{TUNNEL_TOKEN:\+1\}/);
+  for (const [name, service] of Object.entries(services)) {
+    if (!["prepare", "cloudflared"].includes(name))
+      assert.doesNotMatch(JSON.stringify(service), /TUNNEL_TOKEN/);
+  }
+  assert.deepEqual(proxy.ports, [
+    "${BIND_ADDRESS:-127.0.0.1}:80:80",
+    "${BIND_ADDRESS:-127.0.0.1}:443:443",
+  ]);
+  assert.match(proxy.environment.SITE, /CADDY_SITE/);
+  assert.match(read("Caddyfile"), /header_up Host \{\$DOMAIN\}/);
+  assert.match(read("Caddyfile"), /header_up X-Forwarded-Host \{\$DOMAIN\}/);
   assert.deepEqual(services.offsite.profiles, ["offsite"]);
   assert.equal(services["offsite-fetch"].depends_on, undefined);
   assert.equal(services["offsite-fetch"].image, services.migrate.image);
@@ -223,6 +408,24 @@ test(
       () => check({ ...combined, NIHO_FINANCE_OIDC_CLIENT_ID: "" }),
       /先に setup を動かす/,
     );
+    const access = {
+      ...env(),
+      LOGIN: "cloudflare",
+      BIND_ADDRESS: "127.0.0.1",
+      CADDY_SITE: "http://finance.example.com",
+      NIHO_FINANCE_ACCESS_TEAM: "example-team",
+      NIHO_FINANCE_ACCESS_AUDIENCE: audience,
+      TUNNEL_TOKEN: "example",
+    };
+    assert.match(check(access), /\/releases \/storage/);
+    for (const key of [
+      "NIHO_FINANCE_FIRST_OWNER",
+      "NIHO_FINANCE_ACCESS_TEAM",
+      "NIHO_FINANCE_ACCESS_AUDIENCE",
+      "TUNNEL_TOKEN",
+    ])
+      assert.throws(() => check({ ...access, [key]: "" }), /先に setup を動かす/);
+    assert.throws(() => check({ ...access, BIND_ADDRESS: "0.0.0.0" }), /先に setup を動かす/);
     assert.match(check({ ...env(), FINANCE_UID: "2000", FINANCE_GID: "3000" }), /2000:3000/);
   },
 );

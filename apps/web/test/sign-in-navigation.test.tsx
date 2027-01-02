@@ -40,7 +40,7 @@ function configure() {
   vi.stubEnv("NIHO_FINANCE_HANDOFF_SYSTEM_URL", "https://system.example.com");
 }
 
-it("shows logout in both viewer navigations only for self-hosted sessions", async () => {
+it("shows logout in both viewer navigations for self-hosted sign-in", async () => {
   configure();
   const render = async () =>
     renderToStaticMarkup(await CompanyShell({ user: viewer, children: null }));
@@ -59,6 +59,19 @@ it("shows logout in both viewer navigations only for self-hosted sessions", asyn
   vi.stubEnv("NIHO_FINANCE_HANDOFF_SYSTEM_URL", "");
   vi.stubEnv("NIHO_FINANCE_IAP_AUDIENCE", "audience");
   expect(await render()).not.toContain("ログアウト");
+  vi.stubEnv("NIHO_FINANCE_IAP_AUDIENCE", "");
+  vi.stubEnv("NIHO_FINANCE_ACCESS_TEAM", "example-team");
+  vi.stubEnv("NIHO_FINANCE_ACCESS_AUDIENCE", "a".repeat(64));
+  vi.stubEnv("NIHO_FINANCE_FIRST_OWNER", "owner@example.com");
+  expect((await render()).match(/ログアウト/gu)).toHaveLength(2);
+  expect(
+    renderToStaticMarkup(
+      await ForbiddenPage({
+        searchParams: Promise.resolve({ reason: "unregistered" }),
+        params: Promise.resolve({}),
+      }),
+    ),
+  ).toContain("別のアカウントでログイン");
 });
 
 it("places logout after settings with matching row styles", async () => {

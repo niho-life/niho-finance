@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID, generateKeyPairSync, sign } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { request } from "node:https";
+import { request as httpRequest } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, promisify } from "node:util";
 import { exportImage } from "./image.mjs";
@@ -89,7 +90,8 @@ function sample() {
   const rows = stats();
   const values = services.map((name) => {
     const row = rows.find((item) => item.Name === project + "-" + name + "-1");
-    if (!row && name === "offsite" && !settings().COMPOSE_PROFILES) return 0;
+    if (!row && name === "offsite" && !settings().COMPOSE_PROFILES?.split(",").includes("offsite"))
+      return 0;
     assert.ok(row, "Missing service: " + name);
     return mib(row.MemUsage);
   });
@@ -465,8 +467,7 @@ const endpoint = "https://store.example.test:9000";
 const ca = "/certs/store.pem";
 let serving = false;
 
-function startStorage() {
-  mkdirSync(bucket + "/backups", { recursive: true });
+function certificate(host, name) {
   command([
     "run",
     "--rm",
@@ -484,14 +485,19 @@ function startStorage() {
     "-days",
     "1",
     "-subj",
-    "/CN=store.example.test",
+    "/CN=" + host,
     "-addext",
-    "subjectAltName=DNS:store.example.test",
+    "subjectAltName=DNS:" + host,
     "-keyout",
-    "/certs/store.key",
+    "/certs/" + name + ".key",
     "-out",
-    ca,
+    "/certs/" + name + ".pem",
   ]);
+}
+
+function startStorage() {
+  mkdirSync(bucket + "/backups", { recursive: true });
+  certificate("store.example.test", "store");
   command([
     "run",
     "-d",
@@ -555,7 +561,7 @@ async function fetchOffsite(snapshot) {
   ];
   compose("run", "--rm", "-T", "offsite-setup", ...options);
   compose("run", "--rm", "-T", "setup", "--yes");
-  assert.equal(settings().COMPOSE_PROFILES, "offsite");
+  assert.equal(settings().COMPOSE_PROFILES, "api,offsite");
   assert.ok(settings().OFFSITE_RECIPIENT);
   compose("up", "-d");
   await waitOffsite((state) => state.lastName === snapshot && state.keyOnServer);
@@ -649,6 +655,138 @@ async function checkRecovery(snapshot, key) {
   );
 }
 
+async function checkAccess() {
+  const team = "example-team";
+  const host = team + ".cloudflareaccess.com";
+  const audience = "a".repeat(64);
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const keys = JSON.stringify({
+    keys: [{ ...publicKey.export({ format: "jwk" }), kid: "test", alg: "RS256" }],
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const encode = (data) => Buffer.from(JSON.stringify(data)).toString("base64url");
+  const unsigned =
+    encode({ alg: "RS256", kid: "test" }) +
+    "." +
+    encode({
+      iss: "https://" + host,
+      aud: [audience],
+      type: "app",
+      sub: "test",
+      email: owner,
+      iat: now,
+      nbf: now,
+      exp: now + 600,
+    });
+  const assertion =
+    unsigned + "." + sign("sha256", Buffer.from(unsigned), privateKey).toString("base64url");
+
+  recovered("rm", "-sf", "api", "offsite");
+  cpSync("setup.mjs", scratch + "/setup.mjs");
+  writeFileSync(scratch + "/.env.tunnel", randomUUID(), { mode: 0o600 });
+  recovered(
+    "run",
+    "--rm",
+    "-T",
+    "setup",
+    "--yes",
+    "--login",
+    "cloudflare",
+    "--team",
+    team,
+    "--audience",
+    audience,
+    "--tunnel-token-file",
+    ".env.tunnel",
+    "--api",
+    "no",
+  );
+  writeFileSync(scratch + "/Caddyfile", read("Caddyfile").replace("\n tls internal", ""));
+  certificate(host, "access");
+  for (const file of ["access.pem", "access.key"])
+    cpSync("certs/" + file, scratch + "/certs/" + file);
+  const config = read(scratch + "/.env").replace(
+    /^NODE_EXTRA_CA_CERTS=.*$/m,
+    "NODE_EXTRA_CA_CERTS=/certs/access.pem",
+  );
+  writeFileSync(scratch + "/.env", config);
+  const server = recovery + "-certs";
+  command([
+    "run",
+    "-d",
+    "--name",
+    server,
+    "--network",
+    recovery + "_default",
+    "--network-alias",
+    host,
+    "-v",
+    process.cwd() + "/certs:/certs:ro",
+    "node:22-bookworm-slim",
+    "node",
+    "-e",
+    `
+      const fs = require("node:fs");
+      require("node:https").createServer({
+        cert: fs.readFileSync("/certs/access.pem"), key: fs.readFileSync("/certs/access.key")
+      }, (req, res) => {
+        if (req.url !== "/cdn-cgi/access/certs") return res.writeHead(404).end();
+        res.setHeader("content-type", "application/json");
+        res.end(${JSON.stringify(keys)});
+      }).listen(443);
+    `,
+  ]);
+  try {
+    recovered("up", "-d", "--no-build", "db", "app", "backup", "proxy");
+    const ports = command(["port", recovered("ps", "-q", "proxy")]);
+    assert.match(ports, /80\/tcp -> 127\.0\.0\.1:80/);
+    for (const line of ports.split("\n")) assert.match(line, / -> 127\.0\.0\.1:/);
+    const open = (headers = {}, path = start) =>
+      new Promise((resolve, reject) => {
+        const req = httpRequest(
+          {
+            host: "127.0.0.1",
+            path,
+            headers: { host: site, ...headers },
+            signal: AbortSignal.timeout(10_000),
+          },
+          (res) => {
+            res.setEncoding("utf8");
+            let text = "";
+            res.on("data", (chunk) => {
+              text += chunk;
+            });
+            res.on("error", reject);
+            res.on("end", () => resolve({ status: res.statusCode, text }));
+          },
+        );
+        req.on("error", reject);
+        req.end();
+      });
+    for (let n = 0; n < 60; n++) {
+      if (
+        await open({}, "/api/health").then(
+          (r) => r.status === 200,
+          () => false,
+        )
+      )
+        break;
+      await sleep(500);
+    }
+    assert.equal((await open()).status, 401);
+    assert.equal((await open({ "Cf-Access-Authenticated-User-Email": owner })).status, 401);
+    assert.equal((await open({}, "/api/v1/openapi.json")).status, 404);
+    const headers = { "Cf-Access-Jwt-Assertion": assertion };
+    const wrongHost = await open({ ...headers, host: "other.example.com" });
+    assert.doesNotMatch(wrongHost.text, /架空 花子|<title>勤怠/);
+    const page = await open(headers);
+    assert.equal(page.status, 200);
+    assert.match(page.text, /架空 花子/);
+  } finally {
+    command(["rm", "-f", server]);
+  }
+}
+
 const release = () => compose("exec", "-T", "app", "readlink", "/releases/current");
 async function rejectMissingSettings(id) {
   await startLoaded(id, { service: "prepare", reason: /先に setup を動かす/ });
@@ -712,6 +850,8 @@ async function verify() {
     site,
     "--owner",
     owner,
+    "--api",
+    "yes",
     "--login",
     "handoff",
     "--system-url",
@@ -908,6 +1048,7 @@ async function verify() {
   sample();
   report(loadedSamples);
   await checkRecovery(snapshot, key);
+  await checkAccess();
 }
 
 try {

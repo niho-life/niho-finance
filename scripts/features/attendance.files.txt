@@ -346,6 +346,7 @@ ops/job-schedules.tsv
 package-lock.json
 package.json
 packages/api/package.json
+packages/api/src/access.ts
 packages/api/src/errors.ts
 packages/api/src/features/attendance.ts
 packages/api/src/features/index.ts
@@ -363,6 +364,7 @@ packages/api/src/rate-limit.ts
 packages/api/src/resources.ts
 packages/api/src/run.ts
 packages/api/src/scopes.ts
+packages/api/test/access.test.ts
 packages/api/test/employees.db.test.ts
 packages/api/test/employees.test.ts
 packages/api/test/errors.test.ts

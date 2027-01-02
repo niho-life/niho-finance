@@ -1,6 +1,9 @@
 import { assertNihoFinanceDatabase } from "@niho-finance/db";
 
+import { validAccessTeam, validAccessAudience, type AccessConfig } from "@niho-finance/api/access";
+
 export interface ApiEnv {
+  access?: AccessConfig | false;
   databaseUrl: string;
   host: string;
   port: number;
@@ -15,7 +18,12 @@ export function readEnv(env: NodeJS.ProcessEnv): ApiEnv {
   if (!databaseUrl) throw new Error("DATABASE_URL is not set");
   assertNihoFinanceDatabase(databaseUrl);
   if (!/^\d{1,5}$/.test(port) || Number(port) > 65_535) throw new Error("PORT must be 0-65535");
+  const team = env.NIHO_FINANCE_ACCESS_TEAM?.trim();
+  const audience = env.NIHO_FINANCE_ACCESS_API_AUDIENCE?.trim();
+  if ((team && !validAccessTeam(team)) || (audience && !validAccessAudience(audience)))
+    throw new Error("Invalid Cloudflare Access configuration");
   return {
+    ...(team && { access: audience ? { team, audience } : false }),
     databaseUrl,
     // A development server is for this machine only.
     host: env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1",

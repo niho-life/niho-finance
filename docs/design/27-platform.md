@@ -431,7 +431,7 @@ defineOperation({
 | すること | 形 |
 | --- | --- |
 | 動かす | `docker compose up` で、アプリと PostgreSQL が立ち上がる。自社のサーバーでも、借りているサーバーでもよい。相手のシステムの言語は問わない |
-| ログインをそろえる | 設定で選ぶ。(1) と (2) は併用可、(3) は単独。(1) 自社システムからの引き継ぎ、(2) OpenID Connect（Google・Microsoft など）、(3) 手前の認証の署名つきヘッダー（IAP など） |
+| ログインをそろえる | 設定で選ぶ。(1) と (2) は併用可、(3) は単独。(1) 自社システムからの引き継ぎ、(2) OpenID Connect（Google・Microsoft など）、(3) 手前の認証の署名つきヘッダー（Cloudflare Access・IAP） |
 | 名簿をそろえる | 従業員を、先方の番号（§5.4）で API か CSV から登録・更新する |
 | 画面を置く | 自社システムからリンクで開く。中に埋め込むときは、許す親のアドレスを設定に書く。会社名・ロゴ・主の色も設定で変える |
 | データを受け取る | API（§5）・変化の知らせ（§6）・CSV |
@@ -439,11 +439,12 @@ defineOperation({
 
 #### 画面のログイン（#570）
 
-- `apps/web/lib/sign-in/config.ts` の `signInMethods(env)` が設定だけで決める。NIHO_FINANCE_IAP_AUDIENCE があれば IAP 単独。下の方式の設定と混在、設定の不足・誤りは最初の要求から拒否。自社運用の設定があれば少なくとも 1 方式を必須とする。設定が無ければ local は NIHO_FINANCE_ACTOR、prod は拒否。local の http://localhost の画面 URL だけなら従来の開発用ログインを使う。自社運用のどちらの方式も NIHO_FINANCE_APP_URL（HTTPS または http://localhost）が必要。
+- 自社運用の標準は [38 §2](38-security.md) の Cloudflare Access。単独で使い、埋め込みとも併用しない。画面は要求ごとに署名を検証し、メールで利用者を引く。未確認は 401、ログアウトは同一 origin の POST から Access へ送る。
+- `apps/web/lib/sign-in/config.ts` の `signInMethods(env)` が設定だけで決める。NIHO_FINANCE_IAP_AUDIENCE があれば IAP 単独。下の方式の設定と混在、設定の不足・誤りは最初の要求から拒否。自社運用の設定があれば少なくとも 1 方式を必須とする。設定が無ければ local は NIHO_FINANCE_ACTOR、prod は拒否。local の http://localhost の画面 URL だけなら従来の開発用ログインを使う。OpenID Connect と引き継ぎは NIHO_FINANCE_APP_URL（HTTPS または http://localhost）が必要。
 - OpenID Connect は NIHO_FINANCE_OIDC_ISSUER・NIHO_FINANCE_OIDC_CLIENT_ID・NIHO_FINANCE_OIDC_CLIENT_SECRET の 3 つをそろえる。NIHO_FINANCE_OIDC_NAME の既定は Google。openid-client で GET /sign-in/oidc から認可コード、PKCE、state、nonce を使う。途中の値は HttpOnly・SameSite=Lax の state ごとのクッキーに 10 分だけ置き、GET /sign-in/callback で戻った state の分だけを読み、成否を問わず消す。発行元の設定はプロセスごとに初回の成功を覚える。email_verified が true の email を使う。NIHO_FINANCE_OIDC_EMAIL_CLAIM（email または preferred_username）は https://login.microsoftonline.com/<テナントの GUID>/v2.0 に限り設定でき、tid と GUID の一致を必須とする。preferred_username を選んだ場合はその値を使う。Microsoft の common・organizations・consumers・{tenantid} は拒否。
 - 引き継ぎは自社システムの**サーバー**が API キーとは別の NIHO_FINANCE_HANDOFF_SECRET（32 文字以上）で署名した JWT をフォームの POST /sign-in/handoff に渡す。NIHO_FINANCE_HANDOFF_SYSTEM_URL は必須。フォームの Origin がその origin と完全一致する場合だけ受け付ける。本文は 8 KiB まで、項目は ticket と任意の next。GET は 405。HS256 の署名、aud と画面の origin の一致、iat・exp（寿命は正の 60 秒以内、時計のずれは 5 秒まで）、16 文字以上の jti、email を確認。札は URL に載せず、札・鍵・トークン・メールはエラーやログに出さない。
 - sign_in_session は id、token_sha256（一意）、email、method（oidc / handoff）、ticket_sha256（jti の SHA-256、一意、空可）、created_at、expires_at、ended_at を持つ。重複は拒否。乱数 32 バイトの札だけを __Host-niho_session（HttpOnly・Secure・SameSite=Lax・Path=/）に置く。http://localhost だけ Secure と __Host- を外す。作成から 7 日で失効し、次のログインで期限切れを消す。台帳外のため監査・控えの対象外。
-- actor はメール。両方式ともセッション作成前に resolveUserAccess と toCurrentUser で判定する。未登録・無効なら以前のセッションを終了し、クッキーを消し（よそのサイトからの POST では届かないので、有無によらず）、新しい札を出さず /forbidden?reason=unregistered へ送る。利用者の無効化と同じ取引でそのメールのセッションをすべて終了する。毎回 resolveUserAccess で有効状態と役割を確認し、未登録は /forbidden?reason=unregistered。札や ID トークンから利用者・役割は追加しない。空の DB の最初の管理者は NIHO_FINANCE_FIRST_OWNER のメールに一致する人だけ。未設定・不一致は未登録。proxy と authorize が toCurrentUser で共通判定する。IAP・local は従来どおり。
+- actor はメール。両方式ともセッション作成前に resolveUserAccess と toCurrentUser で判定する。未登録・無効なら以前のセッションを終了し、クッキーを消し（よそのサイトからの POST では届かないので、有無によらず）、新しい札を出さず /forbidden?reason=unregistered へ送る。利用者の無効化と同じ取引でそのメールのセッションをすべて終了する。毎回 resolveUserAccess で有効状態と役割を確認し、未登録は /forbidden?reason=unregistered。札や ID トークンから利用者・役割は追加しない。空の DB の最初の管理者は NIHO_FINANCE_FIRST_OWNER のメールに一致する人だけ。未設定・不一致は未登録。Access とセッションでは画面の判定と登録の取引の両方で照合する。IAP・local は従来どおり。
 - 未ログインの画面 GET は /sign-in?next=元のパス へ。Server Action・API は 401 の 1 行。next は / で始まり、//・バックスラッシュ・制御文字を含まない同一アプリのパスに限る。ルーター内部のクエリを除き、正規化したパスが /api・/_next・/sign-in・/sign-out またはその配下なら拒否する。UTF-8 で 1,024 バイトまで。不正なら /。
 - /sign-in は権限の画面と同じ枠で「ログイン」「Google でログイン」（名前は設定に従う）。引き継ぎだけなら「自社のシステムから開いてください」と「自社のシステムへ」。失敗は期限切れ・使い回し・確認できない理由を 1 文で示す。応答は no-store。
 - 同一 origin からの POST /sign-out で ended_at を記録し、行は期限まで残す。クッキーを消して /sign-in へ。本人の画面のナビ、その他とサイドバーの最下行、閲覧の人のスマホの下部ナビ、権限の画面に「ログアウト」を置く。未登録にはセッションなしでも使える「別のアカウントでログイン」。IAP・local では表示しない。
@@ -470,8 +471,8 @@ defineOperation({
 #### 会社での導入と更新（#569）
 
 - `scripts/features/template/` から Compose・Dockerfile・Caddyfile・設定・定期実行・控え・除外設定・README を写し、選んだ機能の `start/<機能>.md` を README に挿す。Windows・Mac・Linux とも初回は `docker compose run --rm setup`、配布イメージを `docker load` で読み込んだ後の起動と更新は `docker compose up -d`、現地での再構築は `docker compose up -d --build`、復元は `docker compose run --rm restore <控えの名前>`。ホストでシェルを使わない。
-- setup と restore は profiles で明示したときだけ実行する。setup は試用（ログインなし、http://localhost、127.0.0.1 限定）と会社利用（ドメイン・初代管理者・Google、Microsoft、他の OpenID Connect、引き継ぎ、または両方）を選ぶ。戻り先を表示し、入力時に検査する。引数と `--yes` も使える。DB の三つのパスワード・定期処理の合言葉・個人情報の鍵・引き継ぎの秘密は英数字の乱数。再設定時は既存値を既定にし、秘密を維持する。持ち主専用の `.env` を Git と build から除く。起動時に prepare が設定と秘密の有無を確認し、欠けたら setup を案内して止める。共有の保存場所の所有者を実行時の UID・GID に合わせる。
-- PostgreSQL 16 は名前付きの保存場所を使う。外に開くのは Caddy 2 だけ。ドメインは自動 HTTPS、`/api/v1` は API、`/api/jobs` は 404、ほかは画面。Node 22 の同じ実行環境で画面と API を動かす。常駐サービスは一般利用者、再起動・健全性・メモリ上限を設定する。自社運用の画面は内部で 5 分ごとに自分の tick を呼ぶ。画面での許可は自社運用の明示設定と Google の定期実行設定が無い場合に限り、Cloud Run では jobs 専用とする。Google の定期実行の設定が両方とも無い本番では 32 文字以上の合言葉を定数時間で照合する。証憑は明示したときだけ本番でも local を使える。勤怠だけなら設定不要。
+- setup と restore は profiles で明示したときだけ実行する。setup は試用（ログインなし、http://localhost、127.0.0.1 限定）と会社利用（ドメイン・初代管理者・Cloudflare Access、Google、Microsoft、他の OpenID Connect、引き継ぎ、または両方）を選ぶ。戻り先を表示し、入力時に検査する。引数と `--yes` も使える。DB の三つのパスワード・定期処理の合言葉・個人情報の鍵・引き継ぎの秘密は英数字の乱数。再設定時は既存値を既定にし、秘密を維持する。持ち主専用の `.env` を Git と build から除く。起動時に prepare が設定と秘密の有無を確認し、欠けたら setup を案内して止める。共有の保存場所の所有者を実行時の UID・GID に合わせる。
+- PostgreSQL 16 は名前付きの保存場所を使う。Access では cloudflared が外向きに接続し、Caddy 2 は localhost の HTTP だけを使う。ほかの会社利用では Caddy が自動で HTTPS にする。`/api/v1` は api プロファイルを使うときだけ API に送り、無効なら 404、`/api/jobs` は 404、ほかは画面。Node 22 の同じ実行環境で画面と API を動かす。常駐サービスは一般利用者、再起動・健全性・メモリ上限を設定する。自社運用の画面は内部で 5 分ごとに自分の tick を呼ぶ。画面での許可は自社運用の明示設定と Google の定期実行設定が無い場合に限り、Cloud Run では jobs 専用とする。Google の定期実行の設定が両方とも無い本番では 32 文字以上の合言葉を定数時間で照合する。証憑は明示したときだけ本番でも local を使える。勤怠だけなら設定不要。
 - migrate は移行前に手元の `apps/web/own/` をイメージ内の内容と照合し、異なれば再構築を案内して止める（`.dockerignore` で除くファイルは比べない）。未適用の本体・専用の移行があれば先に `./backups` に控えを取り、`scripts/db/migrate.sh` で本体・権限・`apps/web/own/` の順に適用する。成功後に実行ファイルを切り替え、失敗時は旧版を動かしたまま控えの名前と理由を一行で記録する。画面・API・定期実行・控えの処理は版ごとの場所から動き、版が変わると自分で再起動する。その間の要求は Caddy が最大 30 秒待たせる。backup は起動日に控えが無ければすぐ、以後は日本時間の 3 時台に pg_dump を取り、14 日分を残す。
 - サーバーの外の控え（#599）は既定で切。有効にした会社だけ、常駐の `offsite` を `COMPOSE_PROFILES` で足す。
   - `docker compose run --rm offsite-setup` が置き場（S3 互換。エンドポイント・リージョン・バケット・書き込み用のアクセスキー）を尋ね、試しの 1 件を送って確かめてから `.env` に保存する。送り先は HTTPS だけ。オブジェクトの名前の頭に会社のドメインを付け、1 つのバケットを複数のアプリで使える。「使わない」を選ぶと設定と表示を消す。

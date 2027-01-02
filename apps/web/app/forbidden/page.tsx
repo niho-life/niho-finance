@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { loadBranding } from "@/lib/branding";
 import { SignInFrame } from "@/components/app-shell/sign-in-frame";
 import { SignOutButton } from "@/components/app-shell/sign-out-button";
-import { signInMethods } from "@/lib/sign-in/config";
+import { canSignOut, signInMethods } from "@/lib/sign-in/config";
 import { ButtonLink } from "@/components/ui/button";
 import { ActorError } from "@/lib/actor";
 import { appEnv } from "@/lib/env";
@@ -36,12 +36,12 @@ function isReason(value: unknown): value is Reason {
 export default async function ForbiddenPage({ searchParams }: PageProps<"/forbidden">) {
   const { reason } = await searchParams;
   const env = appEnv();
-  const session = signInMethods(env).kind === "session";
+  const signOut = canSignOut(signInMethods(env));
   const shown: Reason = isReason(reason) ? reason : "role";
   return (
     <SignInFrame branding={await loadBranding()} title="この画面は開けません">
       <p className="text-[14px] leading-relaxed">{REASONS[shown]}</p>
-      {shown === "unregistered" && !session && env.NIHO_FINANCE_ENV === "local" ? (
+      {shown === "unregistered" && !signOut && env.NIHO_FINANCE_ENV === "local" ? (
         // Only without IAP: a worktree whose `.env` still has v1's `NIHO_FINANCE_ACTOR=owner`.
         <p className="text-[13px] leading-relaxed text-muted">
           開発環境では、<code>.env</code> の <code>NIHO_FINANCE_ACTOR</code>{" "}
@@ -67,7 +67,7 @@ export default async function ForbiddenPage({ searchParams }: PageProps<"/forbid
           )}
         </div>
       ) : null}
-      {session ? <SignOutButton switchAccount={shown === "unregistered"} /> : null}
+      {signOut ? <SignOutButton switchAccount={shown === "unregistered"} /> : null}
     </SignInFrame>
   );
 }

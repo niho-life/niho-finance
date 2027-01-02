@@ -314,13 +314,15 @@ export interface RegisterFirstOwnerResult {
 export async function registerFirstOwner(
   db: Db,
   email: string,
-  options: ActorOptions,
+  options: ActorOptions & { firstOwner?: string },
 ): Promise<RegisterFirstOwnerResult> {
   const normalized = normalizeUserEmail(email);
   if (normalized === "") throw new SettingsError(UNREGISTERED_USER_MESSAGE);
   return runInTransaction(db, async (tx) => {
     await lockSettings(tx, "users");
     if ((await tx.user.count()) === 0) {
+      if (options.firstOwner !== undefined && normalizeUserEmail(options.firstOwner) !== normalized)
+        throw new SettingsError(UNREGISTERED_USER_MESSAGE);
       const row = await tx.user.create({
         data: { id: newId(), email: normalized, role: "owner", acceptedAt: new Date() },
       });

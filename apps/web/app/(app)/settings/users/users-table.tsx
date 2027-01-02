@@ -1,5 +1,7 @@
 "use client";
 
+import type { Entrance } from "@/lib/sign-in/config";
+
 import type { UserRole } from "@niho-finance/db";
 import { EmployeeLinkSheet, type EmployeeLinkChoice } from "./employee-link-sheet";
 import { useId, useState, useTransition } from "react";
@@ -106,7 +108,7 @@ function EditUserSheet({
   showPayroll,
   onClose,
 }: {
-  invitation?: { appUrl: string; iap: boolean };
+  invitation?: { appUrl: string; entrance: Entrance };
   user: UserRowView;
   roleOptions: readonly RoleOption[];
   organization: Record<OrganizationKey, Option[]>;
@@ -305,7 +307,7 @@ function AddUserSheet({
   mailMode,
   appUrl,
   showCustomers,
-  iap,
+  entrance,
   showPayroll,
   onClose,
   onAdded,
@@ -315,7 +317,7 @@ function AddUserSheet({
   mailMode: "log" | "smtp";
   appUrl: string;
   showCustomers: boolean;
-  iap: boolean;
+  entrance: Entrance;
   showPayroll: boolean;
   onClose: () => void;
   onAdded: (email: string) => void;
@@ -335,7 +337,7 @@ function AddUserSheet({
   if (added)
     return (
       <Sheet open onClose={onClose} title="本人に渡す URL">
-        <InvitationUrl name={added} appUrl={appUrl} iap={iap} onClose={onClose} />
+        <InvitationUrl name={added} appUrl={appUrl} entrance={entrance} onClose={onClose} />
       </Sheet>
     );
   return (
@@ -443,7 +445,7 @@ export function UsersTable({
   canEdit,
   mailMode,
   appUrl,
-  iap,
+  entrance,
 }: {
   users: UserRowView[];
   segments: OrganizationChoice[];
@@ -458,7 +460,7 @@ export function UsersTable({
   canEdit: boolean;
   mailMode: "log" | "smtp";
   appUrl: string;
-  iap: boolean;
+  entrance: Entrance;
 }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -513,12 +515,16 @@ export function UsersTable({
           利用者の追加と役割の変更は管理者だけができます
         </p>
       )}
-      {iap && notice ? (
+      {entrance && notice ? (
         <div
           role="status"
           className="mb-3 flex items-start gap-3 rounded-lg bg-primary-soft px-3.5 py-2.5 text-[13px] text-primary-ink"
         >
-          <p className="min-w-0 flex-1">{IAP_NOTICE}</p>
+          <p className="min-w-0 flex-1">
+            {entrance === "iap"
+              ? IAP_NOTICE
+              : "本人が画面を開けるように、管理者が Cloudflare Access の方針にもこのメールアドレスを追加してください"}
+          </p>
           <button
             type="button"
             onClick={() => setNotice(false)}
@@ -634,7 +640,7 @@ export function UsersTable({
         <EditUserSheet
           key={selected.id}
           user={selected}
-          invitation={selected.invited && mailMode === "log" ? { appUrl, iap } : undefined}
+          invitation={selected.invited && mailMode === "log" ? { appUrl, entrance } : undefined}
           organization={optionsFor(selected)}
           organizationFields={organizationFields}
           roleOptions={roleOptions}
@@ -665,7 +671,7 @@ export function UsersTable({
               option.value === "viewer" ||
               (showCustomers && option.value === "employee"),
           )}
-          iap={iap}
+          entrance={entrance}
           mailMode={mailMode}
           appUrl={appUrl}
           showCustomers={showCustomers}
@@ -673,7 +679,7 @@ export function UsersTable({
           onClose={() => setAdding(false)}
           onAdded={(email) => {
             setAdding(false);
-            setNotice(iap);
+            setNotice(Boolean(entrance));
             toast(`${email} に招待を登録しました`);
           }}
         />
