@@ -1792,6 +1792,7 @@ enum InvoiceRounding {
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
+  dealFeeResults       DealFeeResult[]
   dealOrders           DealOrder[]
   dealLinks            DealLink[]                @relation("DealInvoice")
   purchaseLinks        DealLink[]                @relation("DealPurchase")
@@ -2419,6 +2420,10 @@ model ScheduledJobSlot {
 }
 
 model User {
+  dealFeeCreated            DealFee[]          @relation("DealFeeCreated")
+  dealFeeDeleted            DealFee[]          @relation("DealFeeDeleted")
+  dealFeeResultCreated      DealFeeResult[]    @relation("DealFeeResultCreated")
+  dealFeeResultDeleted      DealFeeResult[]    @relation("DealFeeResultDeleted")
   distinctDeleted           CustomerDistinct[] @relation("CustomerDistinctDeletedBy")
   customersErased           Customer[]         @relation("CustomerErasedBy")
   customerDistinctCreatedBy CustomerDistinct[] @relation("CustomerDistinctCreatedBy")
@@ -4521,37 +4526,39 @@ model CustomerTask {
 }
 
 model Deal {
-  workHours   WorkHour[]
-  dealHours   DealHours?
-  dealPlan    DealPlan?
-  dealItems   DealItem[]
-  dealLinks   DealLink[]
-  dealOrders  DealOrder[]
-  id          String            @id
-  customer    Customer          @relation("DealCustomer", fields: [customerId], references: [id], onDelete: Restrict)
-  customerId  String            @map("customer_id")
-  title       String
-  stage       DealStage         @relation("DealStage", fields: [stageId], references: [id], onDelete: Restrict)
-  stageId     String            @map("stage_id")
-  amount      BigInt?
-  expectedOn  DateTime?         @map("expected_on") @db.Date
-  assignee    User?             @relation("DealAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  assigneeId  String?           @map("assignee_id")
-  closedOn    DateTime?         @map("closed_on") @db.Date
-  lossReason  DealLossReason?   @map("loss_reason")
-  lossNote    String?           @map("loss_note")
-  memo        String?
-  revision    Int               @default(1)
-  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy   User              @relation("DealCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  createdById String            @map("created_by_id")
-  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt   DateTime?         @map("deleted_at") @db.Timestamptz(6)
-  deletedBy   User?             @relation("DealDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
-  deletedById String?           @map("deleted_by_id")
-  records     CustomerRecord[]  @relation("CustomerRecordDeal")
-  tasks       CustomerTask[]    @relation("CustomerTaskDeal")
-  changes     DealStageChange[] @relation("DealStageChangeDeal")
+  workHours      WorkHour[]
+  dealHours      DealHours?
+  dealFee        DealFee?
+  dealFeeResults DealFeeResult[]
+  dealPlan       DealPlan?
+  dealItems      DealItem[]
+  dealLinks      DealLink[]
+  dealOrders     DealOrder[]
+  id             String            @id
+  customer       Customer          @relation("DealCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  customerId     String            @map("customer_id")
+  title          String
+  stage          DealStage         @relation("DealStage", fields: [stageId], references: [id], onDelete: Restrict)
+  stageId        String            @map("stage_id")
+  amount         BigInt?
+  expectedOn     DateTime?         @map("expected_on") @db.Date
+  assignee       User?             @relation("DealAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId     String?           @map("assignee_id")
+  closedOn       DateTime?         @map("closed_on") @db.Date
+  lossReason     DealLossReason?   @map("loss_reason")
+  lossNote       String?           @map("loss_note")
+  memo           String?
+  revision       Int               @default(1)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      User              @relation("DealCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById    String            @map("created_by_id")
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      User?             @relation("DealDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById    String?           @map("deleted_by_id")
+  records        CustomerRecord[]  @relation("CustomerRecordDeal")
+  tasks          CustomerTask[]    @relation("CustomerTaskDeal")
+  changes        DealStageChange[] @relation("DealStageChangeDeal")
 
   @@unique([id, customerId])
   @@index([customerId])
@@ -4656,6 +4663,53 @@ model DealItem {
 
   @@index([dealId])
   @@map("deal_item")
+}
+
+model DealFee {
+  rateBp      Int       @map("rate_bp")
+  baseName    String    @map("base_name")
+  itemName    String    @default("成果報酬") @map("item_name")
+  startOn     DateTime  @map("start_on") @db.Date
+  endOn       DateTime? @map("end_on") @db.Date
+  receivedAt  DateTime? @map("received_at") @db.Timestamptz(6)
+  dealId      String    @id @map("deal_id")
+  deal        Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?   @map("created_by_id")
+  createdBy   User?     @relation("DealFeeCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id")
+  deletedBy   User?     @relation("DealFeeDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision    Int       @default(1)
+
+  @@map("deal_fee")
+}
+
+model DealFeeResult {
+  id           String    @id
+  externalId   String?   @map("external_id")
+  occurredOn   DateTime  @map("occurred_on") @db.Date
+  label        String?
+  baseAmount   BigInt    @map("base_amount")
+  cancelledAt  DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  draftedAt    DateTime? @map("drafted_at") @db.Timestamptz(6)
+  invoiceId    String?   @map("invoice_id")
+  invoice      Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  billedAmount BigInt?   @map("billed_amount")
+  billedRateBp Int?      @map("billed_rate_bp")
+  dealId       String    @map("deal_id")
+  deal         Deal      @relation(fields: [dealId], references: [id], onDelete: Restrict)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById  String?   @map("created_by_id")
+  createdBy    User?     @relation("DealFeeResultCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById  String?   @map("deleted_by_id")
+  deletedBy    User?     @relation("DealFeeResultDeleted", fields: [deletedById], references: [id], onDelete: Restrict)
+  revision     Int       @default(1)
+
+  @@index([dealId])
+  @@index([invoiceId])
+  @@map("deal_fee_result")
 }
 
 model DealPlan {

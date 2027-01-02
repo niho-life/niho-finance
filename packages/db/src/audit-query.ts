@@ -299,6 +299,13 @@ export async function describeAuditTargets(
       select: { id: true, title: true },
     }))
       label("deal_hours", row.id, row.title);
+  if (ids.has("deal_fee")) {
+    for (const row of await db.deal.findMany({
+      where: { id: of("deal_fee") },
+      select: { id: true, title: true },
+    }))
+      label("deal_fee", row.id, row.title);
+  }
   if (ids.has("deal_plan")) {
     for (const row of await db.deal.findMany({
       where: { id: of("deal_plan") },
@@ -313,6 +320,13 @@ export async function describeAuditTargets(
       select: dealTitle,
     }))
       label("deal_order", row.id, row.deal.title);
+  }
+  if (ids.has("deal_fee_result")) {
+    for (const row of await db.dealFeeResult.findMany({
+      where: { id: of("deal_fee_result") },
+      select: dealTitle,
+    }))
+      label("deal_fee_result", row.id, row.deal.title);
   }
   if (ids.has("deal_item")) {
     for (const row of await db.dealItem.findMany({

@@ -44,7 +44,7 @@ interface ReadDeclaration<Input extends z.ZodObject, Output extends z.ZodType> e
 
 interface WriteDeclaration<
   Input extends z.ZodObject,
-  Output extends z.ZodType<{ id: string }>,
+  Output extends z.ZodType<object>,
   Prepared = unknown,
 > extends Declaration<Input, Output> {
   method: "POST" | "PUT" | "PATCH";
@@ -55,6 +55,8 @@ interface WriteDeclaration<
   status: 200 | 201;
   /** What the output's `id` is, by the audit log's name. Kept with the request (§5.3). */
   entity: string;
+  /** A batch can identify its parent by a path parameter instead of returning an id. */
+  entityIdFrom?: keyof z.output<Input> & string;
   /**
    * Everything happens in `tx`, which also holds the request's Idempotency-Key. To refuse, throw:
    * nothing stays.
@@ -73,7 +75,7 @@ export function scopesOf({ scope }: Operation): readonly Scope[] {
 
 /** A declared operation. `run` takes what `input` returned; only `runOperation` calls it. */
 export type ReadOperation = ReadDeclaration<z.ZodObject, z.ZodType>;
-export type WriteOperation = WriteDeclaration<z.ZodObject, z.ZodType<{ id: string }>>;
+export type WriteOperation = WriteDeclaration<z.ZodObject, z.ZodType<object>>;
 export type Operation = ReadOperation | WriteOperation;
 
 export function defineOperation<
@@ -92,10 +94,14 @@ export function defineOperation<
 export function defineOperation<
   Name extends string,
   Input extends z.ZodObject,
-  Output extends z.ZodType<{ id: string }>,
+  Output extends z.ZodType<object>,
   Prepared,
 >(
-  operation: WriteDeclaration<Input, Output, Prepared> & { name: Name },
+  operation: WriteDeclaration<Input, Output, Prepared> & {
+    name: Name;
+  } & (z.output<Output> extends { id: string }
+      ? unknown
+      : { entityIdFrom: keyof z.output<Input> & string }),
 ): Omit<WriteOperation, "input" | "output"> & { name: Name; input: Input; output: Output };
 export function defineOperation(operation: unknown): Operation {
   return operation as Operation;
