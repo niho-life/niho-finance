@@ -544,7 +544,7 @@ packages/db/prisma/migrations/20270103080000_654_customer_mail_delivery/migratio
 packages/db/prisma/migrations/20270103090000_645_contracts/migration.sql
 packages/db/prisma/migrations/20270103110000_658_invoice_page/migration.sql
 packages/db/prisma/migrations/20270103120000_656_invoice_items/migration.sql
-packages/db/prisma/migrations/20270103120000_712_sales_outlook/migration.sql
+packages/db/prisma/migrations/20270103123000_712_sales_outlook/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
 packages/db/prisma/schema.prisma
 packages/db/prisma/seed.ts
