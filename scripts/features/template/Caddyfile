@@ -13,12 +13,25 @@
 		respond 404
 	}
 	handle @api {
-		reverse_proxy api:8080 {
-			lb_try_duration 30s
+		@enabled expression `'{$COMPOSE_PROFILES}'.matches('(^|,) *api *(,|$)')`
+		handle @enabled {
+			reverse_proxy api:8080 {
+				lb_try_duration 30s
+			}
+		}
+		handle {
+			respond 404
 		}
 	}
 	handle {
+		# cloudflared comes in over HTTP; the browser is on HTTPS.
+		@cloudflare expression `'{$COMPOSE_PROFILES}'.matches('(^|,) *cloudflare *(,|$)')`
+		vars proto {scheme}
+		vars @cloudflare proto https
 		reverse_proxy app:8080 {
+			header_up Host {$DOMAIN}
+			header_up X-Forwarded-Proto {vars.proto}
+			header_up X-Forwarded-Host {$DOMAIN}
 			lb_try_duration 30s
 		}
 	}

@@ -1,4 +1,5 @@
 import { findIntegrationByKey, type Db, type IntegrationCaller } from "@niho-finance/db";
+import { verifyAccessService, type AccessConfig } from "./access";
 import { ApiError, safeFieldName, toApiError } from "./errors";
 import { features } from "./features";
 import { openApiDocument } from "./openapi";
@@ -23,6 +24,7 @@ export interface RequestRecord {
 
 export interface RequestHandlerOptions {
   db: Db;
+  access?: AccessConfig | false | undefined;
   onAnswer?: (record: RequestRecord) => void;
   now?: () => Date;
 }
@@ -48,7 +50,7 @@ const registered: readonly (OperationGroup | PublicRoute)[] = features.flat();
 const PUBLIC_ROUTES = registered.filter((item) => "open" in item);
 
 export function createRequestHandler(options: RequestHandlerOptions): RequestHandler {
-  const { db, onAnswer, now = () => new Date() } = options;
+  const { db, access, onAnswer, now = () => new Date() } = options;
   const calls = new RateLimit(CALLS_PER_MINUTE);
   const wrongKeys = new RateLimit(WRONG_KEYS_PER_MINUTE);
   const publicRoutes = PUBLIC_ROUTES.map((route) => ({ ...route, read: route.open(db) }));
@@ -64,18 +66,22 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
     );
   }
 
+  function invalidKey() {
+    return new ApiError(
+      "invalid_key",
+      "キーが正しくないか、使えなくなっています。設定 › 外部連携 で確かめてください",
+      {},
+      { "WWW-Authenticate": "Bearer" },
+    );
+  }
+
   async function authenticate(request: Request, source: string): Promise<IntegrationCaller> {
     assertBelow(wrongKeys, source);
     const key = /^Bearer +(\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     const caller = key ? await findIntegrationByKey(db, key) : null;
     if (!caller) {
       wrongKeys.add(source);
-      throw new ApiError(
-        "invalid_key",
-        "キーが正しくないか、使えなくなっています。設定 › 外部連携 で確かめてください",
-        {},
-        { "WWW-Authenticate": "Bearer" },
-      );
+      throw invalidKey();
     }
     assertBelow(calls, caller.integrationId);
     calls.add(caller.integrationId);
@@ -96,6 +102,19 @@ export function createRequestHandler(options: RequestHandlerOptions): RequestHan
       body === null
         ? send(status, null, headers)
         : send(status, JSON.stringify(body), { "Content-Type": "application/json", ...headers });
+
+    if (access === false) return answer(404, null);
+    if (access) {
+      try {
+        await verifyAccessService(request.headers, access);
+      } catch {
+        const error = invalidKey();
+        return answer(error.status, error.toProblem(), {
+          "Content-Type": "application/problem+json",
+          ...error.headers,
+        });
+      }
+    }
 
     const open = publicRoutes.find(({ path }) => url.pathname.startsWith(path));
     if (open && (request.method === "GET" || request.method === "HEAD")) {

@@ -1,18 +1,19 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { Entrance } from "@/lib/sign-in/config";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 
 export function InvitationUrl({
   name,
   appUrl,
-  iap,
+  entrance,
   onClose,
 }: {
   name: string;
   appUrl: string;
-  iap: boolean;
+  entrance: Entrance;
   onClose?: () => void;
 }) {
   const origin = useSyncExternalStore(
@@ -38,7 +39,8 @@ export function InvitationUrl({
         <p className="font-bold">本人に渡す URL</p>
       )}
       <p className="break-all">{url}</p>
-      {iap && <p>Google Cloud の IAP で、このメールのアクセスを許可してください</p>}
+      {entrance === "iap" && <p>Google Cloud の IAP で、このメールのアクセスを許可してください</p>}
+      {entrance === "access" && <p>Cloudflare Access の方針にも、このメールを追加してください</p>}
       <div className="flex flex-wrap justify-end gap-2">
         {onClose && (
           <Button variant="secondary" onClick={onClose}>

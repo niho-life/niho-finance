@@ -476,7 +476,19 @@ describe.skipIf(!hasTestDatabase)("users (利用者)", () => {
         ).field,
       ).toBe("role");
 
+      for (const firstOwner of ["", "other@example.com"]) {
+        expect(
+          await rejectionOf(
+            registerFirstOwner(tx, "first@example.com", {
+              actor: "first@example.com",
+              firstOwner,
+            }),
+          ),
+        ).toBeInstanceOf(SettingsError);
+        expect(await tx.user.count()).toBe(0);
+      }
       const first = await registerFirstOwner(tx, " First@Example.com ", {
+        firstOwner: "first@example.com",
         actor: "first@example.com",
       });
       expect(first).toMatchObject({

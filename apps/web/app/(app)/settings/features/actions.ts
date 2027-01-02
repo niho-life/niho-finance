@@ -29,6 +29,8 @@ export async function setCompanyFeatureAction(key: string, enabled: boolean) {
     if (!isCompanyFeatureKey(key)) throw new SettingsError("機能が見つかりません");
     if (key === "library" && enabled && !features.some((f) => f.libraryStorageReady?.()))
       throw new SettingsError("資料には保管場所の設定が要ります");
+    if (key === "calendar" && enabled && appEnv().NIHO_FINANCE_ACCESS_TEAM)
+      throw new SettingsError("Cloudflare Access を使う会社ではカレンダー連携を利用できません");
     if (key === "calendar" && enabled && !appEnv().NIHO_FINANCE_API_ORIGIN)
       throw new SettingsError("カレンダー連携には API のサービスの配備が要ります");
     await setCompanyFeature(getPrismaClient(), key, enabled, { actor: await actor() });
