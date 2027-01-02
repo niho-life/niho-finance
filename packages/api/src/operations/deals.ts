@@ -87,11 +87,27 @@ const list = defineOperation({
     return { ...page, items: page.items.map((d) => summary(d, result.exempt)) };
   },
 });
+const orderLine = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("text"), id: id.optional(), name: z.string() }),
+  z.strictObject({
+    kind: z.literal("amount"),
+    id: id.optional(),
+    name: z.string(),
+    quantity: z.string(),
+    unit: z.string().nullish(),
+    unitPrice: z.string(),
+    taxCategoryCode: z.string(),
+    amount: z.string().optional(),
+  }),
+]);
 const orderFields = {
+  dueOn: date.nullish(),
+  lines: z.array(orderLine).min(1).max(100).optional(),
+  pricesIncludeTax: z.boolean().optional(),
   orderedOn: date,
   title: z.string(),
-  amount,
-  taxAmount: yen.nonnegative().default(0),
+  amount: amount.optional(),
+  taxAmount: yen.nonnegative().optional(),
   orderNumber: z.string().nullish(),
   quoteId: optionalId,
   note: z.string().nullish(),
@@ -102,8 +118,17 @@ const itemFields = {
   description: z.string(),
   amount,
 };
+function validateOrder(value: { lines?: unknown; amount?: number }, ctx: z.RefinementCtx) {
+  if (!value.lines && value.amount === undefined)
+    ctx.addIssue({ code: "custom", path: ["amount"], message: "受注額を入力してください" });
+}
 const order = z.object({
   ...orderFields,
+  amount,
+  taxAmount: yen.nonnegative(),
+  dueOn: date.nullable(),
+  pricesIncludeTax: z.boolean(),
+  lines: z.array(orderLine).nullable(),
   id,
   revision,
   orderNumber: z.string().nullable(),
@@ -123,11 +148,16 @@ const record = z.object({
   amount: yen,
   inheritedFrom: z.array(id),
 });
-function orderOutput(o: Omit<DealProfitDetail["orders"][number], "quote" | "revised">) {
+function orderOutput(
+  o: Omit<DealProfitDetail["orders"][number], "quote" | "revised" | "progress">,
+) {
   return {
     id: o.id,
     revision: o.revision,
     orderedOn: fromDbDate(o.orderedOn),
+    dueOn: o.dueOn ? fromDbDate(o.dueOn) : null,
+    pricesIncludeTax: o.pricesIncludeTax,
+    lines: order.shape.lines.parse(o.lines),
     title: o.title,
     amount: safeYen(o.amount),
     taxAmount: safeYen(o.taxAmount),
@@ -187,7 +217,7 @@ const createOrder = defineOperation({
   summary: "受注の登録",
   method: "POST",
   status: 201,
-  input: z.strictObject({ dealId: id, ...orderFields }),
+  input: z.strictObject({ dealId: id, ...orderFields }).superRefine(validateOrder),
   async run(tx, { dealId, ...input }, context) {
     return orderOutput(await saveDealOrder(tx, dealId, input, context));
   },
@@ -198,7 +228,9 @@ const updateOrder = defineOperation({
   summary: "受注の変更",
   method: "PUT",
   path: orders.path + "/{id}",
-  input: z.strictObject({ dealId: id, id, expectedRevision: revision, ...orderFields }),
+  input: z
+    .strictObject({ dealId: id, id, expectedRevision: revision, ...orderFields })
+    .superRefine(validateOrder),
   async run(tx, { dealId, ...input }, context) {
     return orderOutput(await saveDealOrder(tx, dealId, input, context));
   },

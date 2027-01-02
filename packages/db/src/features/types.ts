@@ -13,7 +13,7 @@ import type { TransferSource } from "../transfer-types";
 import type { BackupTrialBalance } from "../backup";
 import type { InvoiceListRow } from "../invoice-types";
 import type { SeedResult } from "../seed";
-import type { CalendarDate } from "@niho-finance/ledger";
+import type { CalendarDate, OrderQuantity } from "@niho-finance/ledger";
 import type { ActionItem, ActionOptions } from "../action-center";
 import type { Db } from "../audit";
 import type { CompanyFeatureKey } from "../company-features";
@@ -62,6 +62,30 @@ export interface ClaimDeals {
     input: { dealId: string; entryId: string; actor: string; userId: string },
   ): Promise<void>;
 }
+export type OrderConnection = {
+  orderId: string | null;
+  sourceIds: string[];
+};
+export interface OrderDocuments {
+  lock(tx: Tx, connection: OrderConnection): Promise<void>;
+  check(
+    tx: Tx,
+    connection: OrderConnection,
+    doc: {
+      id?: string;
+      docType: string;
+      lines: { kind: string; quantity?: bigint; orderLineId?: string }[];
+    },
+  ): Promise<void>;
+  quoteOrder(db: Db, id: string): Promise<string | null>;
+  orderedQuotes(db: Db): Promise<Map<string, string>>;
+  quantities(
+    db: Db,
+    ids: string[],
+    type: "delivery" | "invoice",
+    excludeId?: string,
+  ): Promise<OrderQuantity[]>;
+}
 
 export type CalendarUser = Pick<
   User,
@@ -86,6 +110,7 @@ export interface Feature {
     today: CalendarDate,
   ): CalendarSource[] | Promise<CalendarSource[]>;
   calendar?(this: void, db: Db, context: CalendarContext): Promise<CalendarEntry[]>;
+  orderDocuments?: OrderDocuments;
   draftInvoice?(
     this: void,
     tx: Tx,

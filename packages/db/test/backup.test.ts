@@ -27,6 +27,11 @@ describe("BACKUP_TABLES", () => {
       if (liveOnly.has(model.name)) continue;
       for (const field of model.fields) {
         if (field.kind !== "object" || (field.relationFromFields ?? []).length === 0) continue;
+        // 受注は見積書を参照するため、この外部キーだけ復元時に遅延させる。
+        if (model.name === "Invoice" && field.name === "dealOrder") {
+          expect(field.type).toBe("DealOrder");
+          continue;
+        }
         expect(
           position.get(field.type) ?? Infinity,
           `${model.name}.${field.name} → ${field.type}`,

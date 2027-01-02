@@ -3,6 +3,8 @@ import { saveDocument } from "@/lib/document-deals";
 
 import { requireBooks } from "@/lib/books-guard";
 import {
+  applyInvoiceAdvance,
+  refundInvoiceAdvance,
   cancelInvoicePayment,
   createInvoiceDraft,
   createQuoteRevisionDraft,
@@ -115,6 +117,24 @@ function savedReceipt(receipt: ReceiptView, pdfDocumentId = receipt.pdfDocumentI
 const PDF_NOT_SAVED =
   "PDF を証憑に保存できませんでした。もう一度試してください。続くときは 設定 › 証憑の規程 の保存先を確かめてください";
 
+export async function settleAdvanceAction(
+  id: string,
+  kind: "advance" | "refund",
+  values: unknown,
+): Promise<InvoiceActionResult<SavedInvoice>> {
+  const denied = await authorizeAction("accountant");
+  if (denied) return denied;
+  return checkedInvoiceAction(async (check) => {
+    const invoiceId = parseId(id);
+    const options = await by();
+    if (kind === "advance") await check(invoiceId, options);
+    const settle = kind === "refund" ? refundInvoiceAdvance : applyInvoiceAdvance;
+    const record = await settle(prisma(), invoiceId, values, options);
+    revalidatePath("/", "layout");
+    return saved(record);
+  });
+}
+
 function saved(record: InvoiceRecord): SavedInvoice {
   return {
     id: record.id,
@@ -137,7 +157,11 @@ export async function createInvoiceDraftAction(
     const options = await by();
     return saveDocument(
       prisma(),
-      (tx) => createInvoiceDraft(tx, valuesSchema.parse(values) as InvoiceDraftInput, options),
+      (tx) =>
+        createInvoiceDraft(tx, valuesSchema.parse(values) as InvoiceDraftInput, {
+          ...options,
+          copiedFrom,
+        }),
       "invoice",
       options,
       dealId,

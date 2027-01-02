@@ -369,6 +369,7 @@ export {
   checkDraftAmounts,
   loadDepositCandidates,
   loadInvoiceDraftInput,
+  orderInvoiceLines,
   partialBillingLines,
   loadInvoiceFormOptions,
   loadInvoiceHistory,
@@ -546,6 +547,7 @@ export {
   attachReceiptPdf,
   getInvoiceReceipts,
   getReceiptPdfData,
+  receiptAmount,
   getReceiptPdfDataById,
   getSaleReceiptCandidate,
   listSaleReceiptCandidates,
@@ -841,8 +843,10 @@ export type {
   DealTarget,
   SaveDealInput,
   ReadDocumentDeal,
+  ReadOrderInput,
   SaveWithDeal,
 } from "./document-deal-types";
+export { orderInput, listOrders, orderFormOptions, orderLines } from "./order-view";
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
 export {
   listCustomerHandlers,
@@ -1664,10 +1668,16 @@ export { stopOwnChanges, syncOwnChanges } from "./own-changes";
 export * from "./integration-requests";
 export * from "./external-references";
 export { payrollEntryWhere } from "./payroll-privacy";
+export {
+  applyInvoiceAdvance,
+  refundInvoiceAdvance,
+  listAvailableAdvances,
+  advanceStates,
+} from "./invoices";
+export { lockInvoice, lockInvoiceForWrite } from "./invoices";
 export * from "./invoice-payment-settings";
 export * from "./invoice-card-links";
 export * from "./invoice-card-payments";
-export { lockInvoice } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
 export * from "./branding";

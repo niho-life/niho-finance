@@ -13,6 +13,7 @@ import type {
   getCompany,
   canHandleDealProfit,
   ReadDocumentDeal,
+  ReadOrderInput,
   SaveWithDeal,
   DealTarget,
 } from "@niho-finance/db";
@@ -84,13 +85,14 @@ export interface Feature {
   hasIssueRequestEntry?: (userId: string) => Promise<boolean>;
   notificationPaths?: readonly string[];
   customerTab?: {
-    key: "hours";
-    feature: "hours";
+    key: "hours" | "orders";
+    feature: "hours" | "dealProfit";
     label: string;
     href: string;
     visible: (enabled: boolean, user: Parameters<typeof canHandleDealProfit>[0]) => boolean;
   };
   dealProfit?: {
+    orderInput: ReadOrderInput;
     loadDocumentDeal: ReadDocumentDeal;
     saveWithDeal: SaveWithDeal;
     DealPanel: (props: DealTarget) => Promise<ReactNode>;
