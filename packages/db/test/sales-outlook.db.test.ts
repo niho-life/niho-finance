@@ -15,6 +15,7 @@ import {
   issueInvoice,
   loadCashPlan,
   loadFrozenBudget,
+  markInvoiceSent,
   orderLines,
   previewBudget,
   recordInvoicePayment,
@@ -120,6 +121,71 @@ function createTemplate(tx: Tx, partnerId: string, startDate: typeof day | "2042
   );
 }
 describe.skipIf(!hasTestDatabase)("収支の見込み", () => {
+  it("発注残は税抜の原価と税込の支払額を分ける", () =>
+    scenario(async ({ tx, deal, read }) => {
+      await saveDealOrder(
+        tx,
+        deal.id,
+        {
+          title,
+          orderedOn: day,
+          dueOn: "2042-05-20",
+          lines: [
+            {
+              kind: "amount",
+              name: "制作",
+              unit: "式",
+              quantity: "1",
+              unitPrice: "1000000",
+              taxCategoryCode: "sales_10",
+            },
+          ],
+        },
+        owner,
+      );
+      const vendor = await createPartner(tx, { name: "架空の仕入先", kind: "vendor" }, owner);
+      const draft = await createInvoiceDraft(
+        tx,
+        {
+          docType: "purchase_order",
+          partnerId: vendor.id,
+          title: "架空の発注",
+          issueDate: day,
+          dueDate: "2042-06-30",
+          deliveryDeadline: "2042-05-31",
+          deliveryPlace: "架空の倉庫",
+          paymentMethod: "cash",
+          pricesIncludeTax: false,
+          note: "",
+          revenueAccountId: "",
+          segmentId: "",
+          sourceInvoiceId: "",
+          lines: [
+            {
+              date: "",
+              name: "資材",
+              quantity: "1",
+              unit: "式",
+              unitPrice: "100000",
+              taxCategoryCode: "sales_10",
+            },
+          ],
+        },
+        owner,
+      );
+      const order = await issueInvoice(tx, draft.id, owner);
+      await markInvoiceSent(tx, order.id, { sentTo: "郵送" }, owner);
+      await attachDealTargets(tx, deal.id, [{ kind: "invoice", id: order.id }], owner);
+      const moves = (await read(false, true)).view.movements.filter(
+        (move) => move.layer === "orderCost",
+      );
+      expect(moves).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ profitMonth: null, cashMonth: "2042-06", amount: -110000n }),
+          expect.objectContaining({ profitMonth: "2042-05", profit: -100000n }),
+        ]),
+      );
+    }));
   it("受注から分割請求、入金まで売上の合計を保つ", () =>
     scenario(async ({ tx, deal, partner, wallet, read }) => {
       const line = {

@@ -441,6 +441,8 @@ export async function readProfitSources(
       attached.get(i.id) ?? 0n,
       exempt,
     );
+    const gross = i.total - (paid.get(i.id) ?? 0n) - (attached.get(i.id) ?? 0n);
+    target.remainingGross = gross > 0n ? gross : 0n;
   }
   if (extra.length) {
     const ids = extra.flatMap((id) => groups.get(id)?.map((e) => e.id) ?? []);
@@ -544,6 +546,7 @@ export type ProfitTarget = {
   tax: bigint;
   number: string;
   remaining: bigint;
+  remainingGross?: bigint;
   blocked?: string | null;
   mixed?: boolean;
 };

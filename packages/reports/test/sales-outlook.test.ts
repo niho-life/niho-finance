@@ -130,6 +130,19 @@ describe("収支の見込み", () => {
       { amount: 770_000n, profit: 1_000_000n },
     ]);
   });
+  it("定期請求と残りの受注から前受金を一度だけ引く", () => {
+    const round = {
+      ...monthlyRounds()[0]!,
+      allocations: [{ dealId: "deal", amount: 100_000n }],
+    };
+    const result = outlook({ recurringNet: 100_000n, advance: 330_000n }, { rounds: [round] });
+    expect(result.movements.filter((move) => move.layer !== "orderCost")).toMatchObject([
+      { layer: "recurring", amount: 0n, profit: 100_000n },
+      { layer: "order", amount: 770_000n, profit: 900_000n },
+    ]);
+    const covered = outlook({ recurringNet: 1_000_000n, advance: 33_000n }, { rounds: [round] });
+    expect(covered.movements).toMatchObject([{ layer: "recurring", amount: 77_000n }]);
+  });
   it("人件費を除く原価30万円のうち発注残を期限に置く", () => {
     const { movements } = outlook({
       remainingCost: 800_000n - 300_000n - (300_000n - 100_000n),
@@ -183,6 +196,22 @@ describe("収支の見込み", () => {
 });
 
 describe("受注残と原価の配分", () => {
+  it("月途中の開始でも当月の原価を含め、発注の資金は税込にする", () => {
+    const result = outlook(
+      {
+        due: "2027-05-20",
+        remainingCost: 100_000n,
+        purchases: [
+          { amount: 100_000n, cashAmount: 110_000n, due: "2027-05-25", partnerId: "vendor" },
+        ],
+      },
+      { today: "2027-05-12", from: "2027-05-12" },
+    );
+    expect(checkCost(result, 100_000n)).toMatchObject([
+      { profitMonth: null, cashMonth: "2027-05", amount: -110_000n },
+      { profitMonth: "2027-05", profit: -100_000n, amount: 0n },
+    ]);
+  });
   it.each([12, 24])("定期請求%d回の原価を12か月の範囲で計上する", (count) => {
     const rounds = monthlyRounds();
     const recurringNet = BigInt(count) * 100_000n;
