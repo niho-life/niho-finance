@@ -33,8 +33,16 @@ export function ActionMenu({
     const closeOutside = (event: MouseEvent) => {
       if (event.target === element) setOpen(false);
     };
+    // A dialog opened from the menu is drawn inside it: the menu closes with that dialog.
+    const closeWithChild = (event: Event) => {
+      if (event.target !== element) setOpen(false);
+    };
     element.addEventListener("click", closeOutside);
-    return () => element.removeEventListener("click", closeOutside);
+    element.addEventListener("close", closeWithChild, true);
+    return () => {
+      element.removeEventListener("click", closeOutside);
+      element.removeEventListener("close", closeWithChild, true);
+    };
   }, [open]);
 
   return (
@@ -55,7 +63,7 @@ export function ActionMenu({
         }}
         className={
           variant
-            ? buttonClass({ variant, className: "min-h-11" })
+            ? buttonClass({ variant, className: "max-md:min-h-11" })
             : "cursor-pointer max-md:min-h-11 rounded-lg border border-border px-3 py-1.5 text-sm font-bold"
         }
       >

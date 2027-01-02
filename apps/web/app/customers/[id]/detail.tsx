@@ -1,5 +1,8 @@
 "use client";
 import type { Feature } from "@/features/types";
+import { MoreMenu } from "@/components/ui/more-menu";
+import { EraseButton } from "../erase";
+import { MergeSearch } from "./merge";
 import { ProfitLink } from "../profit-link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -18,7 +21,7 @@ import {
   contactAction,
 } from "../actions";
 import type { Context, Stage } from "../data";
-import { customerUrl, day, handlerName, dueColor } from "../view";
+import { customerUrl, day, handlerName, dueColor, MENU_ITEM } from "../view";
 import { RecordForm } from "./record";
 import { History, type HistoryData, type HistoryKind } from "./history";
 
@@ -100,6 +103,25 @@ export function Detail({
   return (
     <>
       <PageHeader
+        actions={
+          <MoreMenu>
+            <MergeSearch id={customer.id} />
+            {context.owner && (
+              <>
+                <Remove
+                  row={customer}
+                  name="顧客"
+                  remove={deleteCustomerAction}
+                  onSuccess={() => router.push("/customers/list")}
+                >
+                  進行中の案件 {openCount} 件<br />
+                  未完了の予定 {customer.tasks.length} 件
+                </Remove>
+                <EraseButton id={customer.id} className={MENU_ITEM} />
+              </>
+            )}
+          </MoreMenu>
+        }
         title={customer.name}
         meta={
           <>
@@ -292,17 +314,6 @@ export function Detail({
                 </div>
               ))}
             </dl>
-            {context.owner && (
-              <Remove
-                row={customer}
-                name="顧客"
-                remove={deleteCustomerAction}
-                onSuccess={() => router.push("/customers/list")}
-              >
-                進行中の案件 {openCount} 件<br />
-                未完了の予定 {customer.tasks.length} 件
-              </Remove>
-            )}
           </section>
         </div>
       </div>

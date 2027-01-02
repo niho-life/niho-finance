@@ -9,14 +9,17 @@ export function OrderTable({
   numeric: number[];
 }) {
   return (
-    <table className="w-full table-fixed text-sm break-words max-md:block">
+    <table className="w-full text-sm wrap-anywhere max-md:block">
       <thead className="max-md:sr-only">
         <tr>
           {labels.map((label, i) => (
             <th
               key={label}
               scope="col"
-              className={"p-2 text-muted " + (numeric.includes(i) ? "text-right" : "text-left")}
+              className={
+                "p-2 text-muted md:not-first:whitespace-nowrap " +
+                (numeric.includes(i) ? "text-right" : "text-left")
+              }
             >
               {label}
             </th>
@@ -32,11 +35,16 @@ export function OrderTable({
             {row.cells.map((cell, i) => (
               <td
                 key={labels[i]}
+                colSpan={row.cells.length === 1 ? labels.length : undefined}
                 className={
-                  (i === 0 ? "max-md:order-first " : "") +
+                  (i === 0 ? "max-md:order-first " : "md:whitespace-nowrap ") +
                   "p-2 align-top max-md:flex max-md:justify-between max-md:gap-2 " +
                   (numeric.includes(i) ? "num text-right" : "") +
-                  (labels[i] === "請求の残り" ? " max-md:order-1" : i > 0 ? " max-md:order-2" : "")
+                  (labels[i]?.startsWith("請求の残り")
+                    ? " max-md:order-1"
+                    : i > 0
+                      ? " max-md:order-2"
+                      : "")
                 }
               >
                 {i > 0 && <span className="md:hidden shrink-0 text-muted">{labels[i]}</span>}

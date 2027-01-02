@@ -143,7 +143,7 @@ export function PartnerPicker({
                 role="option"
                 aria-selected={partner.id === selectedId}
                 aria-disabled={!partner.isActive}
-                className={`min-h-11 [overflow-wrap:anywhere] rounded-md px-2.5 py-2 text-[14px] ${partner.isActive ? "cursor-pointer hover:bg-surface-2" : "text-muted"} ${index === activeIndex ? "bg-surface-2" : ""}`}
+                className={`max-md:min-h-11 [overflow-wrap:anywhere] rounded-md px-2.5 py-2 text-[14px] ${partner.isActive ? "cursor-pointer hover:bg-surface-2" : "text-muted"} ${index === activeIndex ? "bg-surface-2" : ""}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => choose(partner)}
               >
@@ -159,7 +159,7 @@ export function PartnerPicker({
                 role="option"
                 aria-selected={false}
                 aria-disabled={creating}
-                className={`cursor-pointer min-h-11 [overflow-wrap:anywhere] rounded-md px-2.5 py-2 text-[14px] font-bold hover:bg-surface-2 ${activeIndex === matches.length ? "bg-surface-2" : ""}`}
+                className={`cursor-pointer max-md:min-h-11 [overflow-wrap:anywhere] rounded-md px-2.5 py-2 text-[14px] font-bold hover:bg-surface-2 ${activeIndex === matches.length ? "bg-surface-2" : ""}`}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void create()}
               >

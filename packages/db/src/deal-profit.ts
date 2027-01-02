@@ -32,13 +32,6 @@ import {
 import type { DealLink, Prisma } from "./prisma";
 
 const active = { deletedAt: null, customer: { deletedAt: null } };
-export function canReadBillingCustomer(customer: {
-  name: string;
-  deletedAt?: Date | null;
-  erasedAt?: Date | null;
-}) {
-  return !customer.deletedAt && !customer.erasedAt && customer.name !== "消去済みの顧客";
-}
 const party = { select: { id: true, name: true } } as const;
 export async function billingEnabled(db: Db) {
   if (!features.some((f) => f.billingDocuments)) return false;
@@ -52,6 +45,7 @@ export const customerSelect = {
   select: {
     id: true,
     name: true,
+    erasedAt: true,
     partner: {
       select: { id: true, isActive: true, mergedInto: { select: { id: true, isActive: true } } },
     },
@@ -667,7 +661,7 @@ export function calculateProfit(
     return {
       id: d.id,
       title: d.title,
-      customer: { id: d.customer.id, name: d.customer.name },
+      customer: { id: d.customer.id, name: d.customer.name, erased: !!d.customer.erasedAt },
       stage: d.stage.name,
       stageId: d.stageId,
       stageKind: d.stage.kind,
@@ -752,7 +746,6 @@ export async function snapshot<T>(
   read: (data: Awaited<ReturnType<typeof readProfitSources>>, tx: Db) => T | Promise<T>,
   extra: string[] = [],
   documentsOnly = false,
-  before?: (tx: Db) => Promise<{ stop: T } | null>,
 ) {
   async function load(tx: Db) {
     const company = await tx.company.findFirst({
@@ -761,8 +754,6 @@ export async function snapshot<T>(
     });
     if (!company?.customersEnabled || !company.dealProfitEnabled)
       throw new SettingsError("受注・粗利をオンにしてください");
-    const early = await before?.(tx);
-    if (early) return early.stop;
     return read(await readProfitSources(tx, undefined, extra, documentsOnly), tx);
   }
   return "$transaction" in db
@@ -804,7 +795,7 @@ export async function readDealProfit(
     select: { dueOn: true, content: true },
   });
   const others = data.deals
-    .filter((d) => d.id !== id)
+    .filter((d) => d.id !== id && !d.customer.erasedAt)
     .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
   const records = await orderRecords(
     tx,

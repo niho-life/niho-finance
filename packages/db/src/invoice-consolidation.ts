@@ -1,6 +1,15 @@
-import { parseQuantity, formatQuantity, dateParts, type CalendarDate } from "@niho-finance/ledger";
+import {
+  computeInvoiceTotals,
+  parseQuantity,
+  parseUnitPrice,
+  formatQuantity,
+  dateParts,
+  type CalendarDate,
+  type InvoiceLineAmountInput,
+} from "@niho-finance/ledger";
 import { appendAuditLog, type Db } from "./audit";
-import { fromDbDate, todayInJapan } from "./dates";
+import { fromDbDate, fromDbDateOrNull, todayInJapan } from "./dates";
+import { loadTaxRules } from "./tax-rules";
 import { SettingsError } from "./errors";
 import {
   storedRates,
@@ -15,6 +24,8 @@ import type { ActorOptions } from "./journal";
 import { invoiceDraftSchema, type InvoiceDocumentLineFormInput } from "./schemas/invoicing";
 import { runInTransaction } from "./transaction";
 
+const FULLY_BILLED = "選んだ書類にすでに上限までの請求書があるものが含まれています";
+
 export async function createConsolidatedInvoice(
   db: Db,
   ids: readonly string[],
@@ -27,7 +38,6 @@ export async function createConsolidatedInvoice(
   return runInTransaction(db, async (tx) => {
     await orderHook()?.lock(tx, { sourceIds: [...ids], orderId: null });
     const rows = await lockInvoiceSources(tx, ids);
-
     const first = rows[0];
     if (
       !first ||
@@ -50,8 +60,7 @@ export async function createConsolidatedInvoice(
       source,
       amount: source.dealOrderId ? source.total : (budgets.get(source.id)?.remaining ?? 0n),
     }));
-    if (bases.some(({ amount }) => amount === 0n))
-      throw new SettingsError("選んだ書類にすでに上限までの請求書があるものが含まれています");
+    if (bases.some(({ amount }) => amount === 0n)) throw new SettingsError(FULLY_BILLED);
     const selected = new Set(rows.map(({ id }) => id));
     if (
       rows.some(
@@ -72,7 +81,9 @@ export async function createConsolidatedInvoice(
     const lines: InvoiceDocumentLineFormInput[] = [];
     let latest = fromDbDate(first.issueDate);
     let sourceTotal = 0n;
-    for (const { source: row, amount } of bases) {
+    const included: typeof bases = [];
+    for (const { source: row, amount: limit } of bases) {
+      let amount = limit;
       const draft = await loadInvoiceDraftInput(tx, row.id);
       if (!draft) throw new SettingsError("変換元の書類が見つかりません");
       const day = fromDbDate(row.issueDate);
@@ -81,16 +92,27 @@ export async function createConsolidatedInvoice(
       const start = lines.length;
       lines.push({ kind: "text", date: "", name: heading });
       if (row.dealOrderId) {
+        const taken: InvoiceLineAmountInput[] = [];
+        let partial = false;
         for (const line of draft.values.lines) {
           if (line.kind === "text") {
             lines.push({ kind: "text", date: line.date, name: line.name });
             continue;
           }
-          if (!line.orderLineId) continue;
+          if (!line.orderLineId) {
+            partial = true;
+            continue;
+          }
           const limit = remaining.get(line.orderLineId) ?? 0n;
           const quantity = parseQuantity(line.quantity) ?? 0n;
           const take = quantity < limit ? quantity : limit;
+          if (take < quantity) partial = true;
           if (take > 0n) {
+            taken.push({
+              quantity: take,
+              unitPrice: parseUnitPrice(line.unitPrice)!,
+              taxCategoryCode: line.taxCategoryCode,
+            });
             remaining.set(line.orderLineId, limit - take);
             lines.push({
               ...line,
@@ -100,10 +122,18 @@ export async function createConsolidatedInvoice(
             });
           }
         }
-        if (!lines.slice(start).some((l) => l.kind === "amount")) {
+        if (!taken.length) {
           lines.splice(start);
           continue;
         }
+        if (partial)
+          amount = computeInvoiceTotals(taken, {
+            issueDate: day,
+            revenueDate: fromDbDateOrNull(row.revenueDate),
+            pricesIncludeTax: row.pricesIncludeTax,
+            rounding: row.invoiceRounding,
+            taxRules: await loadTaxRules(tx),
+          }).total;
       } else if (hasPartial) {
         lines.push(...partialBillingLines(storedRates(row), amount, day));
       } else
@@ -115,7 +145,9 @@ export async function createConsolidatedInvoice(
           );
         }
       sourceTotal += amount;
+      included.push({ source: row, amount });
     }
+    if (!included.length) throw new SettingsError(FULLY_BILLED);
     if (lines.length > 100)
       throw new SettingsError("区切りを含めて 100 行までの書類を選んでください");
     const { year, month } = dateParts(latest);
@@ -137,12 +169,12 @@ export async function createConsolidatedInvoice(
       { ...options, fillMissingDueDate: true },
       null,
       undefined,
-      [...ids],
+      included.map(({ source }) => source.id),
     );
     const stored = await tx.invoice.findUniqueOrThrow({ where: { id: draft.id } });
-    await assertInvoiceBillingCapacity(tx, bases, draft.total, undefined, stored);
+    await assertInvoiceBillingCapacity(tx, included, draft.total, undefined, stored);
     await tx.invoiceSource.createMany({
-      data: bases.map(({ source, amount }, position) => ({
+      data: included.map(({ source, amount }, position) => ({
         invoiceId: draft.id,
         sourceId: source.id,
         position,
@@ -155,7 +187,12 @@ export async function createConsolidatedInvoice(
       entity: "invoice",
       entityId: draft.id,
       action: "invoice.consolidate",
-      after: { sourceIds: ids, sourceTotal, total: draft.total, difference },
+      after: {
+        sourceIds: included.map(({ source }) => source.id),
+        sourceTotal,
+        total: draft.total,
+        difference,
+      },
     });
     return { draft, difference };
   });

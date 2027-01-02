@@ -47,7 +47,19 @@ export default async function Detail({ params }: PageProps<"/customers/orders/[i
       ),
     ],
     ["注文番号", order.orderNumber],
-    ["見積書", order.quote?.number],
+    [
+      "見積書",
+      order.quote && invoicing ? (
+        <Link
+          className="inline-flex items-center text-primary-ink"
+          href={"/invoices/" + order.quoteId}
+        >
+          {order.quote.number}
+        </Link>
+      ) : (
+        order.quote?.number
+      ),
+    ],
     ["受注額", yen(order.amount) + " 円"],
     ["消費税", yen(order.taxAmount) + " 円"],
     ["納品", progress.deliveryStatus],
@@ -55,7 +67,7 @@ export default async function Detail({ params }: PageProps<"/customers/orders/[i
     ["メモ", order.note],
   ] as const;
   return (
-    <div className="grid min-w-0 gap-5 break-words [&_button]:min-h-11 [&_a]:min-h-11">
+    <div className="grid min-w-0 gap-5 break-words [&_button]:min-h-11 max-md:[&_a]:min-h-11">
       <PageHeader
         title={order.title}
         back={{ href: "/customers/orders", label: "受注" }}
@@ -79,7 +91,7 @@ export default async function Detail({ params }: PageProps<"/customers/orders/[i
       <Link href={"/customers/deals/" + order.dealId}>
         {customer} {order.deal.title}
       </Link>
-      <dl className="grid gap-3 md:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {info.map(([label, value]) => (
           <div key={label}>
             <dt className="text-muted text-sm">{label}</dt>

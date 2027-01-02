@@ -6,7 +6,6 @@ import { orderedQuotes } from "./order-documents";
 import { lockProfitWrite } from "./deal-orders";
 import {
   billingEnabled,
-  canReadBillingCustomer,
   customerSelect,
   customerPartnerId,
   readProfitSources,
@@ -14,6 +13,7 @@ import {
   type ProfitTarget,
 } from "./deal-profit";
 import { allocate, entryAmounts, type Split } from "./deal-profit-math";
+import { visibleCustomer } from "./customers";
 import { RevisionConflict, SettingsError } from "./errors";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
@@ -55,9 +55,8 @@ export function linkCustomerPartner(
         ? (await tx.deal.findUniqueOrThrow({ where: { id: dealId }, select: { customerId: true } }))
             .customerId
         : source.customerId;
-    const customer = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null } });
-    if (!customer || !canReadBillingCustomer(customer))
-      throw new SettingsError("顧客が見つかりません");
+    const customer = await tx.customer.findFirst({ where: { id: customerId, ...visibleCustomer } });
+    if (!customer) throw new SettingsError("顧客が見つかりません");
     if (typeof source !== "string" && customer.revision !== source.expectedRevision)
       throw new RevisionConflict("画面を読み込み直してください");
     if (partnerId) {
@@ -99,12 +98,10 @@ async function recipientCustomer(tx: Db, partnerId: string) {
     select: { mergedIntoId: true },
   });
   const id = partner?.mergedIntoId ?? partnerId;
-  const customer = await tx.customer.findFirst({
-    where: { deletedAt: null, partner: { is: { OR: [{ id }, { mergedIntoId: id }] } } },
+  return tx.customer.findFirst({
+    where: { ...visibleCustomer, partner: { is: { OR: [{ id }, { mergedIntoId: id }] } } },
+    select: { id: true, name: true },
   });
-  return customer && canReadBillingCustomer(customer)
-    ? { id: customer.id, name: customer.name }
-    : null;
 }
 
 function name(target: ProfitTarget) {
@@ -160,10 +157,10 @@ export async function loadDocumentDeal(db: Db, input: DocumentDealInput): Promis
     const empty = { options: [], value: "", inherited: null, split: null };
     if (!(await billingEnabled(db))) return empty;
     const customer = await db.customer.findFirst({
-      where: { id: input.customerId, deletedAt: null },
+      where: { id: input.customerId, ...visibleCustomer },
       include: { partner: customerSelect.select.partner },
     });
-    if (!customer || !canReadBillingCustomer(customer)) return empty;
+    if (!customer) return empty;
     const deal = await loadDocumentDeal(db, {});
     return { ...deal, partnerId: customerPartnerId(customer) };
   }

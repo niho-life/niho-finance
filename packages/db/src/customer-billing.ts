@@ -4,13 +4,13 @@ import type { Db } from "./audit";
 import { features } from "./features";
 import {
   billingEnabled,
-  canReadBillingCustomer,
   customerSelect,
   customerPartnerId,
   readDealProfit,
   snapshot,
   type readProfitSources,
 } from "./deal-profit";
+import { visibleCustomer } from "./customers";
 import { allocate, entryAmounts, sum, unassigned } from "./deal-profit-math";
 import { billingShares, billingTotals, unbilled } from "./customer-billing-math";
 import { listOrders } from "./order-view";
@@ -26,10 +26,10 @@ async function readBilling(data: Sources, tx: Db, scope: Scope): Promise<Custome
     "customerId" in scope ? scope.customerId : data.deals.find((d) => d.id === dealId)?.customerId;
   if (!customerId) return null;
   const customer = await tx.customer.findFirst({
-    where: { id: customerId, deletedAt: null },
+    where: { id: customerId, ...visibleCustomer },
     include: { partner: customerSelect.select.partner },
   });
-  if (!customer || !canReadBillingCustomer(customer)) return null;
+  if (!customer) return null;
   const partnerId = customerPartnerId(customer);
   const deals = data.deals.filter(
     (d) => d.customerId === customerId && (!dealId || d.id === dealId),
@@ -50,7 +50,7 @@ async function readBilling(data: Sources, tx: Db, scope: Scope): Promise<Custome
         name: true,
         isActive: true,
         mergedIntoId: true,
-        customer: true,
+        customer: { select: { id: true, name: true } },
       },
       orderBy: { name: "asc" },
     }),
@@ -136,7 +136,7 @@ async function readBilling(data: Sources, tx: Db, scope: Scope): Promise<Custome
       });
   const linked = new Map(
     partners.flatMap((p) =>
-      p.customer && canReadBillingCustomer(p.customer) && p.customer.id !== customerId
+      p.customer && p.customer.id !== customerId
         ? [[canonical.get(p.id)!, p.customer.name] as const]
         : [],
     ),
@@ -162,32 +162,11 @@ async function readBilling(data: Sources, tx: Db, scope: Scope): Promise<Custome
   };
 }
 
-async function getBilling(db: Db, scope: Scope) {
+export async function getCustomerBilling(db: Db, customerId: string) {
+  // 帳簿を読む前に断る。
   if (!(await billingEnabled(db))) return null;
-  return snapshot(
-    db,
-    (data, tx) => readBilling(data, tx, scope),
-    [],
-    false,
-    async (tx) => {
-      if (!(await billingEnabled(tx))) return { stop: null };
-      const customer = await tx.customer.findFirst({
-        where: {
-          deletedAt: null,
-          ...("customerId" in scope
-            ? { id: scope.customerId }
-            : { deals: { some: { id: scope.dealId, deletedAt: null } } }),
-        },
-      });
-      return customer && canReadBillingCustomer(customer) ? null : { stop: null };
-    },
-  );
-}
-export function getCustomerBilling(db: Db, customerId: string) {
-  return getBilling(db, { customerId });
-}
-export function getDealBilling(db: Db, dealId: string) {
-  return getBilling(db, { dealId });
+  if (!(await db.customer.count({ where: { id: customerId, ...visibleCustomer } }))) return null;
+  return snapshot(db, (data, tx) => readBilling(data, tx, { customerId }));
 }
 export function getDealProfitWithBilling(db: Db, dealId: string) {
   return snapshot(db, async (data, tx) => {

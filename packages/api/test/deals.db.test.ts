@@ -106,8 +106,11 @@ describe.skipIf(!hasTestDatabase)("案件と工数のAPI", () => {
         },
       });
       expect(created.body).toMatchObject({ amount: 1000, taxAmount: 100, pricesIncludeTax: false });
-      const updated = await api.call("PUT", path + "/" + created.body.id, {
-        body: { ...order, expectedRevision: 1 },
+      const row = path + "/" + created.body.id;
+      const other = await api.call("PUT", row, { body: { ...order, expectedRevision: 1 } });
+      expect(other.status).toBe(422);
+      const updated = await api.call("PUT", row, {
+        body: { ...order, amount: 1000, title: "架空の受注（変更）", expectedRevision: 1 },
       });
       expect(updated.body).toMatchObject({
         lines: [{ name: "試作", quantity: "10", amount: "1000" }],

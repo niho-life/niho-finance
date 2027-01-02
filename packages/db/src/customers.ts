@@ -22,6 +22,7 @@ import {
 
 export const userName = { select: { id: true, name: true, email: true } } as const;
 export const active = { deletedAt: null };
+export const visibleCustomer = { ...active, erasedAt: null };
 /** Open tasks. The ones of a deleted deal go and come back with it. */
 export const pending = {
   ...active,
@@ -49,10 +50,21 @@ export function checkRevision(row: { revision: number }, expectedRevision: numbe
   if (row.revision !== expectedRevision) throw new SettingsError("画面を読み込み直してください");
 }
 
-export async function lockCustomer(tx: Tx, id: string, deleted = false) {
+export async function lockCustomer(
+  tx: Tx,
+  id: string,
+  deleted: boolean | null = false,
+  merged = false,
+) {
   await tx.$queryRaw`SELECT id FROM customer WHERE id = ${id} FOR UPDATE`;
   const row = await tx.customer.findUnique({ where: { id } });
-  if (!row || !!row.deletedAt !== deleted) throw new SettingsError("顧客が見つかりません");
+  if (
+    !row ||
+    row.erasedAt ||
+    !!row.mergedIntoId !== merged ||
+    (deleted !== null && !!row.deletedAt !== deleted)
+  )
+    throw new SettingsError("顧客が見つかりません");
   return row;
 }
 
@@ -274,7 +286,7 @@ export async function findDuplicateCustomers(
   if (!keys.length) return [];
   return db.$queryRaw<{ id: string; name: string }[]>`
     SELECT id, name FROM customer
-    WHERE deleted_at IS NULL AND id <> ${input.excludeId ?? ""}
+    WHERE deleted_at IS NULL AND erased_at IS NULL AND id <> ${input.excludeId ?? ""}
       AND string_to_array(search_text, E'\\n') && ${keys}::text[]
     ORDER BY created_at, id LIMIT 5`;
 }
@@ -293,7 +305,7 @@ export async function listCustomers(
   const phone = isPhoneLike(q) ? normalizeCustomerText(q, true) : "";
   const page = Math.max(1, Math.trunc(filters.page ?? 1));
   const filter = Prisma.sql`
-    WHERE c.deleted_at IS NULL
+    WHERE c.deleted_at IS NULL AND c.erased_at IS NULL
     ${
       filters.importId
         ? Prisma.sql`AND (c.import_id = ${filters.importId}
@@ -342,7 +354,7 @@ export async function listCustomers(
           >`SELECT count(*) AS total FROM customer c ${filter}`
         )[0]!.total);
   const rows = await db.customer.findMany({
-    where: { id: { in: selected.map((row) => row.id) }, ...active },
+    where: { id: { in: selected.map((row) => row.id) }, ...visibleCustomer },
     select: {
       id: true,
       name: true,
@@ -388,7 +400,12 @@ export function dealTotals(deals: { amount: bigint | null }[]) {
 
 export function listDeletedCustomers(db: Db) {
   return db.customer.findMany({
-    where: { deletedAt: { not: null }, OR: [{ importId: null }, { batch: { undoneAt: null } }] },
+    where: {
+      mergedIntoId: null,
+      erasedAt: null,
+      deletedAt: { not: null },
+      OR: [{ importId: null }, { batch: { undoneAt: null } }],
+    },
     orderBy: [{ deletedAt: "desc" }, { id: "asc" }],
     take: 200,
     select: { id: true, name: true, revision: true },
@@ -407,7 +424,15 @@ export function listDeletedDeals(db: Db, customerId: string) {
 export async function listDealCustomers(db: Db, search = "") {
   const q = normalizeCustomerText(search);
   const rows = await db.customer.findMany({
-    where: { ...active, ...(q && { searchText: { contains: q } }) },
+    where: {
+      ...visibleCustomer,
+      ...(q && {
+        OR: [
+          { searchText: { contains: q } },
+          { searchText: { contains: isPhoneLike(q) ? normalizeCustomerText(q, true) : q } },
+        ],
+      }),
+    },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     take: 51,
     select: { id: true, name: true },

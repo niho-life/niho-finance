@@ -31,7 +31,11 @@ vi.mock("@/lib/authz", () => ({
   selfServiceIdentity: () => ({ id: "u", role: mocks.role, customerAccess: true }),
 }));
 vi.mock("@/lib/data", () => ({
-  db: () => ({}),
+  db: () => ({
+    customer: {
+      findFirst: () => (mocks.erased ? { erasedAt: new Date(0), erasedBy: null, deals: [] } : null),
+    },
+  }),
   loadCompanyFeatures: () => ({
     customers: true,
     dealProfit: mocks.enabled,
@@ -54,7 +58,7 @@ vi.mock("@niho-finance/db", async (original) => ({
   listDeletedDeals: () => [],
   getCustomer: () => ({
     id: "c",
-    name: mocks.erased ? "消去済みの顧客" : "架空の顧客",
+    name: "架空の顧客",
     tasks: [],
     deals: [],
   }),
@@ -142,11 +146,10 @@ it("従業員、請求が切、受注・粗利が切では読み取らない", a
     expect(page.props).toMatchObject({ billing: null });
   }
   Object.assign(mocks, { role: "accountant", invoicing: true, enabled: true, erased: true });
-  const erased = await CustomerPage({
+  await CustomerPage({
     params: Promise.resolve({ id: "c" }),
     searchParams: Promise.resolve({}),
   });
-  expect(erased.props).toMatchObject({ billing: null });
   expect(mocks.read).not.toHaveBeenCalled();
 });
 it("請求先が決まっていれば案件なしで入力へ進む。案件を選ぶ場合は案件を引き継ぐ", () => {

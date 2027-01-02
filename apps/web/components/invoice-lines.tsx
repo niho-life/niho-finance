@@ -198,7 +198,7 @@ export function InvoiceLinesEditor({
               aria-expanded={showDate}
               onClick={() => setShowExtras(!showExtras)}
               disabled={extrasHaveErrors}
-              className="hidden lg:inline-flex"
+              className="max-lg:hidden"
             >
               {showDate ? "日付を隠す" : "日付を表示"}
             </Button>

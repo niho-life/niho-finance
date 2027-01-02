@@ -1,6 +1,7 @@
 import type { NotificationKind, NotificationStatus } from "./prisma";
 import { appendAuditLog, type Db } from "./audit";
 import { queueChatEvent } from "./chat";
+import { todayInJapan } from "./dates";
 import { newId } from "./ids";
 import { lockSettings, runInTransaction } from "./transaction";
 
@@ -80,6 +81,14 @@ export function claimNotificationDelivery(db: Db, now: Date) {
         reason: "利用者が無効",
       });
     }
+    const today = todayInJapan(now);
+    await tx.$executeRaw`
+      UPDATE notification n SET status='skipped' FROM app_user u
+      WHERE n.recipient_id=u.id AND n.status='pending' AND n.kind='customer_tasks_due'
+      AND (n.event_key < ${"customer_tasks:" + today} OR NOT u.customer_mail
+        OR NOT (u.role='owner' OR (u.role IN ('employee','accountant') AND u.customer_access))
+        OR EXISTS (SELECT 1 FROM employee e WHERE e.id=u.employee_id AND e.left_on < ${today}::date)
+        OR NOT (SELECT customers_enabled FROM company ORDER BY created_at LIMIT 1))`;
     const first = await tx.notification.findFirst({
       where: {
         ...pending,

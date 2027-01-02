@@ -3,6 +3,9 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Compare } from "@/app/customers/merge/compare";
+import { EraseDialog, noticeUrl } from "@/app/customers/erase";
+import { previewCustomerMerge } from "@niho-finance/db";
 import { CustomerImportForm } from "@/app/customers/import/form";
 import { importFields, readCustomerImport } from "@niho-finance/db";
 import { CustomerHeader } from "@/app/customers/header";
@@ -405,4 +408,71 @@ it("表計算のファイルを案内し、取り消す数と残す数を確か�
     dialog.querySelectorAll("button")[1]!.click();
   });
   expect(imports.undoAction).toHaveBeenCalledWith("batch");
+});
+
+it("食い違う欄で更新の新しい値を初めに選ぶ", async () => {
+  const base = {
+    name: "架空商事",
+    kind: "company",
+    _count: { records: 1, tasks: 0, deals: 0, contacts: 0 },
+    assignee: null,
+    partner: null,
+  };
+  const rows = [
+    { ...base, id: "a", phone: "03-0000-1111", createdAt: new Date(0), updatedAt: new Date(2) },
+    {
+      ...base,
+      id: "b",
+      phone: "03-0000-2222",
+      createdAt: new Date(1),
+      updatedAt: new Date(1),
+      address: "架空町",
+    },
+  ];
+  const preview = await previewCustomerMerge(
+    { customer: { findMany: () => Promise.resolve(rows) } } as never,
+    "a",
+    "b",
+  );
+  act(() => root.render(<Compare preview={preview} kinds={context.kinds} />));
+  const inputs = host.querySelectorAll<HTMLInputElement>("input[type=radio]");
+  expect(inputs).toHaveLength(2);
+  expect(inputs[0]!.name).toBe("phone");
+  expect(inputs[0]!.checked).toBe(true);
+  expect(inputs[1]!.checked).toBe(false);
+  act(() => inputs[1]!.click());
+  expect(inputs[1]!.checked).toBe(true);
+  expect(host.textContent).toContain("架空町");
+});
+it("消去は名前が一致するまで押せず、本人へのメールに会社名を入れる", () => {
+  const preview = {
+    id: "a",
+    expectedRevision: 1,
+    name: "架空商事",
+    counts: {},
+    partner: null,
+    email: "a@example.invalid",
+    company: "架空社",
+  };
+  act(() =>
+    root.render(<EraseDialog open preview={preview as never} close={vi.fn()} done={vi.fn()} />),
+  );
+  const confirm = host.querySelector<HTMLButtonElement>("button[aria-disabled]")!;
+  expect(confirm.disabled).toBe(true);
+  const input = host.querySelector("input")!;
+  const change = (value: string) =>
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  change("架空商事 ");
+  expect(confirm.disabled).toBe(true);
+  change("架空商事");
+  expect(confirm.disabled).toBe(false);
+  const url = new URL(noticeUrl(preview.email, preview.company));
+  expect(decodeURIComponent(url.pathname)).toBe(preview.email);
+  expect(url.searchParams.get("subject")).toBe("個人情報の消去について");
+  const body = url.searchParams.get("body")!;
+  expect(body).toContain(preview.company);
+  expect(body.split("\n").length).toBeLessThanOrEqual(4);
 });

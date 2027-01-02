@@ -772,12 +772,14 @@ export * from "./customer-schemas";
 export * from "./customer-import-read";
 export * from "./customer-import";
 export * from "./customer-export";
+export * from "./customer-merge";
+export * from "./customer-erase";
+export * from "./customer-mail";
 export { customerImportName } from "./audit-labels";
 export {
   listDealProfit,
   searchDealTargets,
   getDealProfit,
-  canReadBillingCustomer,
   type DealProfitList,
   type DealProfitDetail,
 } from "./deal-profit";
@@ -828,7 +830,7 @@ export type {
   ReadOrderInput,
   SaveWithDeal,
 } from "./document-deal-types";
-export { getCustomerBilling, getDealBilling, getDealProfitWithBilling } from "./customer-billing";
+export { getCustomerBilling, getDealProfitWithBilling } from "./customer-billing";
 export type { CustomerBilling } from "./features/types";
 export { orderInput, listOrders, orderFormOptions, orderLines } from "./order-view";
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";

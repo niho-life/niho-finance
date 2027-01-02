@@ -9,8 +9,9 @@ import {
   createPartner,
   createWallet,
   divideDealTarget,
+  eraseCustomer,
   getCustomerBilling,
-  getDealBilling,
+  getDealProfitWithBilling,
   getInvoiceDetail,
   getTargetDeals,
   issueInvoice,
@@ -41,6 +42,8 @@ const item = {
   unitPrice: "100",
   taxCategoryCode: "sales_10",
 };
+const getDealBilling = async (tx: Tx, id: string) =>
+  (await getDealProfitWithBilling(tx, id)).billing;
 async function setup(tx: Tx) {
   await setCompanyFeature(tx, "customers", true, owner);
   await setCompanyFeature(tx, "dealProfit", true, owner);
@@ -143,8 +146,11 @@ describe.skipIf(!hasTestDatabase)("顧客と案件の請求と入金", () => {
         partnerId: (await createPartner(tx, { kind: "customer", name: "架空の未接続先" }, owner))
           .id,
       });
-      const bills = async () =>
-        Promise.all([shop, branch, head].map(async (c) => (await getCustomerBilling(tx, c.id))!));
+      const bills = async () => {
+        const all = [];
+        for (const { id } of [shop, branch, head]) all.push((await getCustomerBilling(tx, id))!);
+        return all;
+      };
       const [first, second, company] = await bills();
       expect(first!.rows[0]).toMatchObject({
         id: invoice.id,
@@ -209,10 +215,12 @@ describe.skipIf(!hasTestDatabase)("顧客と案件の請求と入金", () => {
     }));
   it("消去済みの顧客は読み取らず、請求先も変更できない", () =>
     scenario(async ({ tx, shop, a, buyer, link }) => {
-      const erased = await tx.customer.update({
-        where: { id: shop.id },
-        data: { name: "消去済みの顧客" },
-      });
+      await eraseCustomer(
+        tx,
+        { id: shop.id, expectedRevision: shop.revision, name: shop.name },
+        owner,
+      );
+      const erased = await tx.customer.findUniqueOrThrow({ where: { id: shop.id } });
       expect(await getCustomerBilling(tx, shop.id)).toBeNull();
       expect(await getDealBilling(tx, a.id)).toBeNull();
       await expect(link(erased, buyer.id)).rejects.toThrow("顧客が見つかりません");

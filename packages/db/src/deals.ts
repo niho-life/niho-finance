@@ -288,7 +288,11 @@ export async function listDeals(
           take: limit,
           include: {
             customer: {
-              select: { name: true, tasks: { where: { ...pending, dealId: null }, ...task } },
+              select: {
+                name: true,
+                erasedAt: true,
+                tasks: { where: { ...pending, dealId: null }, ...task },
+              },
             },
             assignee: userName,
             tasks: { where: pending, ...task },
@@ -314,7 +318,7 @@ export async function listDeals(
       unknownCount: count - (total?._count.amount ?? 0),
       deals: deals.map(({ tasks, customer, ...deal }) => ({
         ...deal,
-        customer: { name: customer.name },
+        customer: { name: customer.name, erasedAt: customer.erasedAt },
         // A task of the customer without a deal counts too (30 §4.1).
         nextTask:
           [...tasks, ...customer.tasks].sort((a, b) => a.dueOn.getTime() - b.dueOn.getTime())[0] ??

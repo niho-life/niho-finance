@@ -2,6 +2,20 @@
 import { describe, expect, it } from "vitest";
 import {
   BACKUP_TABLES,
+  getDealProfit,
+  mergeCustomers,
+  undoCustomerMerge,
+  previewCustomerMerge,
+  mergedCustomerId,
+  markCustomersDistinct,
+  listDuplicateCustomers,
+  eraseCustomer,
+  previewCustomerErase,
+  queueCustomerTasksDue,
+  setCustomerMail,
+  claimNotificationDelivery,
+  queueNotification,
+  toDbDate,
   importCustomers,
   previewCustomerImport,
   undoCustomerImport,
@@ -749,11 +763,425 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       expect(await tx.customerRecord.count({ where: { importId: result.id } })).toBe(2);
       expect((await previewCustomerImport(tx, input)).rows[0]?.relation).toBe("変更なし");
     }));
-  it("控えに10表を含める", () => {
+  it("候補の理由と別の顧客の指定", () =>
+    withCustomers(async (tx) => {
+      const a = await createCustomer(
+        tx,
+        { kind: "company", name: "架空照合株式会社", phone: "03-0000-1122" },
+        owner,
+      );
+      const b = await createCustomer(tx, { kind: "company", name: "架空照合" }, owner);
+      await createCustomerContact(
+        tx,
+        b.id,
+        { name: "架空担当", mobile: "０３－００００－１１２２" },
+        owner,
+      );
+      const find = async () =>
+        (await listDuplicateCustomers(tx)).find((r) => r.a.id === b.id && r.b.id === a.id);
+      expect((await find())?.reasons).toEqual(expect.arrayContaining(["名前", "電話"]));
+      await markCustomersDistinct(tx, b.id, a.id, owner);
+      expect(await find()).toBeUndefined();
+      await markCustomersDistinct(tx, a.id, b.id, owner, true);
+      expect(await find()).toBeDefined();
+      for (let i = 0; i < 4; i++)
+        await createCustomer(tx, { kind: "person", name: "架空照合" + i, phone: a.phone }, owner);
+      expect((await find())?.reasons).toEqual(["名前"]);
+    }));
+  it("統合で複合参照と削除済みの行を移し、取引先と元の値を戻す", () =>
+    withCustomers(async (tx, userId) => {
+      const a = await createCustomer(tx, { ...customer, memo: "先" }, owner);
+      const b = await createCustomer(
+        tx,
+        { ...customer, name: "架空顧客Ｂ", phone: "03-0000-2112", memo: "後" },
+        owner,
+      );
+      const partner = await tx.partner.create({
+        data: { id: newId(), kind: "customer", name: "架空の取引先" },
+      });
+      await tx.customer.update({ where: { id: b.id }, data: { partnerId: partner.id } });
+      const contact = await createCustomerContact(tx, b.id, { name: "架空の担当者" }, owner);
+      const deal = await createDeal(tx, b.id, { title: "架空案件" }, owner);
+      const linked = {
+        customerId: b.id,
+        contactId: contact.id,
+        dealId: deal.id,
+        content: "架空の連絡",
+      };
+      const record = await saveCustomerRecord(tx, linked, owner);
+      const deleted = await saveCustomerRecord(tx, linked, owner);
+      await deleteCustomerRecord(tx, revision(deleted), owner);
+      const task = await createCustomerTask(
+        tx,
+        b.id,
+        { dealId: deal.id, dueOn: "2027-01-02", assigneeId: userId, content: "架空予定" },
+        owner,
+      );
+      await deleteCustomerTask(tx, revision(task), owner);
+      await deleteCustomerContact(tx, b.id, contact.id, owner);
+      const ref = { dealId: deal.id, createdById: userId };
+      await tx.dealOrder.create({
+        data: {
+          ...ref,
+          id: newId(),
+          orderedOn: toDbDate("2027-01-01"),
+          title: "架空注文",
+          amount: 500n,
+        },
+      });
+      await tx.workHour.create({
+        data: {
+          id: newId(),
+          userId,
+          dealId: deal.id,
+          workDate: toDbDate("2027-01-01"),
+          minutes: 20,
+        },
+      });
+      const input = { a: revision(a), b: revision(b), choices: { name: "b", phone: "a" } as const };
+      await expect(mergeCustomers(tx, { ...input, b: input.a }, owner)).rejects.toThrow();
+      await expect(mergeCustomers(tx, { ...input, choices: {} }, owner)).rejects.toThrow("選んで");
+      await expect(
+        mergeCustomers(tx, { ...input, a: { ...input.a, expectedRevision: 99 } }, owner),
+      ).rejects.toThrow("読み込み");
+      expect((await previewCustomerMerge(tx, b.id, a.id)).intoId).toBe(a.id);
+      const merged = await mergeCustomers(tx, input, owner);
+      expect(await getCustomer(tx, a.id)).toMatchObject({
+        name: b.name,
+        partnerId: partner.id,
+        memo: "先\n後",
+      });
+      expect((await listCustomers(tx, { q: b.phone! })).rows.map((r) => r.id)).toContain(a.id);
+      expect(await mergedCustomerId(tx, b.id)).toBe(a.id);
+      expect(await listDeletedCustomers(tx)).not.toContainEqual(
+        expect.objectContaining({ id: b.id }),
+      );
+      const check = async (customerId: string) => {
+        expect(
+          await tx.customerRecord.count({
+            where: { customerId, contactId: contact.id, dealId: deal.id },
+          }),
+        ).toBe(2);
+        expect(await tx.customerRecord.findUnique({ where: { id: record.id } })).toMatchObject({
+          customerId,
+        });
+        const savedTask = await tx.customerTask.findUniqueOrThrow({ where: { id: task.id } });
+        expect(savedTask.customerId).toBe(customerId);
+        expect(savedTask.deletedAt).toBeInstanceOf(Date);
+        const savedContact = await tx.customerContact.findUniqueOrThrow({
+          where: { id: contact.id },
+        });
+        expect(savedContact.customerId).toBe(customerId);
+        expect(savedContact.deletedAt).toBeInstanceOf(Date);
+        expect(
+          await tx.deal.findUnique({
+            where: { id: deal.id },
+            include: { dealOrders: true, workHours: true },
+          }),
+        ).toMatchObject({
+          customerId,
+          dealOrders: [{ amount: 500n }],
+          workHours: [{ minutes: 20 }],
+        });
+      };
+      await check(a.id);
+      const other = await createCustomer(tx, { kind: "company", name: "架空の別会社" }, owner);
+      await undoCustomerMerge(tx, merged.id, owner);
+      await check(b.id);
+      expect(await getCustomer(tx, a.id)).toMatchObject({
+        name: a.name,
+        memo: a.memo,
+        partnerId: null,
+        contacts: [],
+      });
+      expect(await getCustomer(tx, b.id)).toMatchObject({ partnerId: partner.id });
+      const again = await mergeCustomers(
+        tx,
+        {
+          a: revision((await getCustomer(tx, a.id))!),
+          b: revision((await getCustomer(tx, b.id))!),
+          choices: input.choices,
+        },
+        owner,
+      );
+      await tx.customer.update({ where: { id: a.id }, data: { partnerId: null } });
+      await tx.customer.update({ where: { id: other.id }, data: { partnerId: partner.id } });
+      await undoCustomerMerge(tx, again.id, owner);
+      expect(await getCustomer(tx, b.id)).toMatchObject({ partnerId: null });
+    }));
+  it("表記だけが違う名前は連絡先にせず、選ばなかった電話は残す", () =>
+    withCustomers(async (tx) => {
+      const merge = async (name: string, phone: string) => {
+        const old = { kind: "company", name: "架空表記", nameKana: "かくうひょうき" } as const;
+        const a = await createCustomer(tx, { ...old, phone: "03-0000-3131" }, owner);
+        const b = await createCustomer(tx, { kind: "company", name, phone }, owner);
+        const choices = { name: "b", phone: "b" } as const;
+        await mergeCustomers(tx, { a: revision(a), b: revision(b), choices }, owner);
+        return getCustomer(tx, a.id);
+      };
+      expect(await merge("株式会社架空表記", "03-0000-3131")).toMatchObject({
+        name: "株式会社架空表記",
+        nameKana: "かくうひょうき",
+        contacts: [],
+      });
+      expect(await merge("株式会社架空表記", "03-0000-3232")).toMatchObject({
+        phone: "03-0000-3232",
+        contacts: [{ name: "架空表記", phone: "03-0000-3131" }],
+      });
+    }));
+  it("後から追加した対応は案件、連絡先の順で返し、新しい統合から戻す", () =>
+    withCustomers(async (tx) => {
+      const a = await createCustomer(tx, customer, owner);
+      const b = await createCustomer(tx, { ...customer, memo: "統合前" }, owner);
+      const c = await createCustomer(tx, customer, owner);
+      const contact = await createCustomerContact(tx, b.id, { name: "架空担当" }, owner);
+      const deal = await createDeal(tx, b.id, { title: "架空案件" }, owner);
+      const first = await mergeCustomers(
+        tx,
+        { a: revision(a), b: revision(b), choices: {} },
+        owner,
+      );
+      const current = await getCustomer(tx, a.id);
+      const second = await mergeCustomers(
+        tx,
+        { a: revision(current!), b: revision(c), choices: {} },
+        owner,
+      );
+      await expect(undoCustomerMerge(tx, first.id, owner)).rejects.toThrow("先に新しい統合");
+      await undoCustomerMerge(tx, second.id, owner);
+      await updateCustomer(
+        tx,
+        { ...customer, ...revision((await getCustomer(tx, a.id))!), memo: "変更後" },
+        owner,
+      );
+      const own = await createCustomerContact(tx, a.id, { name: "架空の別担当" }, owner);
+      const add = async (links: object) =>
+        saveCustomerRecord(tx, { customerId: a.id, content: "統合の後", ...links }, owner);
+      const byDeal = await add({ dealId: deal.id, contactId: own.id });
+      const byContact = await add({ contactId: contact.id });
+      const stay = await add({});
+      const ownDeal = await createDeal(tx, a.id, { title: "別案件" }, owner);
+      const byOwnDeal = await add({ dealId: ownDeal.id, contactId: contact.id });
+      await undoCustomerMerge(tx, first.id, owner);
+      expect((await getCustomer(tx, a.id))?.memo).toBe("変更後");
+      for (const [row, customerId, contactId] of [
+        [byDeal, b.id, null],
+        [byContact, b.id, contact.id],
+        [stay, a.id, null],
+        [byOwnDeal, a.id, null],
+      ] as const)
+        expect(await tx.customerRecord.findUnique({ where: { id: row.id } })).toMatchObject({
+          customerId,
+          contactId,
+        });
+    }));
+  it("取り込みの取り消しで統合した両方を残す", () =>
+    withCustomers(async (tx) => {
+      const input = {
+        table: [
+          ["会社名", "氏名", "対応の内容"],
+          ["架空一", "架空担当一", "相談一"],
+          ["架空二", "架空担当二", "相談二"],
+        ],
+      };
+      const { token } = await previewCustomerImport(tx, input);
+      const batch = await importCustomers(tx, { ...input, token }, owner);
+      const [a, b] = await tx.customer.findMany({
+        where: { importId: batch.id },
+        orderBy: { id: "asc" },
+      });
+      await mergeCustomers(tx, { a: revision(a!), b: revision(b!), choices: { name: "a" } }, owner);
+      expect(await undoCustomerImport(tx, batch.id, owner)).toEqual({ removed: 0, kept: 2 });
+      expect(
+        await tx.customerRecord.count({ where: { importId: batch.id, deletedAt: null } }),
+      ).toBe(2);
+      expect(
+        await tx.customerContact.count({ where: { importId: batch.id, deletedAt: null } }),
+      ).toBe(2);
+    }));
+  it("統合後に全表から個人情報を消去し、金額と工数を保つ", () =>
+    withCustomers(async (tx, userId) => {
+      await setCompanyFeature(tx, "dealProfit", true, owner);
+      await setCompanyFeature(tx, "hours", true, owner);
+      const name = "架空消去対象",
+        phone = "03-0000-8787",
+        email = "erase-only@example.invalid",
+        content = "架空の消去対象文";
+      const a = await createCustomer(tx, { kind: "person", name, phone, email }, owner);
+      const table = {
+        table: [
+          ["顧客名", "住所"],
+          [name, content],
+        ],
+      };
+      const { token } = await previewCustomerImport(tx, table);
+      const batch = await importCustomers(tx, { ...table, token, choices: { 2: "append" } }, owner);
+      const b = await createCustomer(
+        tx,
+        { kind: "person", name: "架空別名", memo: content },
+        owner,
+      );
+      const deal = await createDeal(
+        tx,
+        b.id,
+        { title: content, memo: content, amount: "1000" },
+        owner,
+      );
+      const task = { assigneeId: userId, content, dueOn: "2027-01-01", dealId: deal.id };
+      await createCustomerTask(tx, b.id, task, owner);
+      const record = await saveCustomerRecord(tx, { customerId: b.id, content }, owner);
+      await updateCustomerRecord(tx, { ...revision(record), content: content + "訂正" }, owner);
+      const date = toDbDate("2027-01-01");
+      const base = { dealId: deal.id, createdById: userId };
+      await tx.dealOrder.create({
+        data: {
+          ...base,
+          id: newId(),
+          orderedOn: date,
+          title: content,
+          orderNumber: content,
+          note: content,
+          amount: 1000n,
+          lines: [
+            { id: newId(), kind: "text", name: content },
+            {
+              id: newId(),
+              kind: "amount",
+              name: content,
+              quantity: "1",
+              unit: "式",
+              unitPrice: "1000",
+              taxCategoryCode: "sales_10",
+              amount: "1000",
+            },
+          ],
+        },
+      });
+      await tx.dealItem.create({
+        data: {
+          ...base,
+          id: newId(),
+          kind: "cost",
+          description: content,
+          occurredOn: date,
+          amount: 100n,
+        },
+      });
+      await tx.workHour.create({
+        data: { id: newId(), dealId: deal.id, userId, workDate: date, minutes: 35, note: content },
+      });
+      const merged = await mergeCustomers(
+        tx,
+        { a: revision((await getCustomer(tx, a.id))!), b: revision(b), choices: { name: "a" } },
+        owner,
+      );
+      const preview = await previewCustomerErase(tx, a.id, owner);
+      expect(preview).toMatchObject({
+        email,
+        counts: { customers: 2, records: 1, versions: 1, tasks: 1, orders: 1, hours: 1, items: 1 },
+      });
+      const totals = async () => {
+        const { deal: result } = (await getDealProfit(tx, deal.id))!;
+        return [result.sales, result.gross, result.labour?.minutes];
+      };
+      const before = await totals();
+      await expect(eraseCustomer(tx, { ...preview, name: "違う名前" }, owner)).rejects.toThrow(
+        "一致",
+      );
+      await eraseCustomer(tx, preview, owner);
+      expect(await totals()).toEqual(before);
+      expect((await getDealProfit(tx, deal.id))!.deal.customer.erased).toBe(true);
+      expect(await getCustomer(tx, a.id)).toMatchObject({
+        name: "消去済みの顧客",
+        tasks: [],
+        deals: [{ stage: { kind: "lost" }, lossReason: "other" }],
+      });
+      const tables = await tx.$queryRaw<
+        { name: string }[]
+      >`SELECT tablename AS name FROM pg_tables WHERE schemaname='public'`;
+      for (const { name: tableName } of tables) {
+        const rows = await tx.$queryRawUnsafe<{ body: string }[]>(
+          'SELECT row_to_json(t)::text AS body FROM "' + tableName.replaceAll('"', '""') + '" t',
+        );
+        if (
+          ["partner", "invoice", "receipt", "document", "journal_entry", "journal_line"].includes(
+            tableName,
+          )
+        )
+          continue;
+        for (const value of [name, phone, email, content, "架空別名"])
+          expect(
+            rows.some((r) => r.body.includes(value)),
+            tableName,
+          ).toBe(false);
+      }
+      const erased = revision((await getCustomer(tx, a.id))!);
+      for (const operation of [
+        () => updateCustomer(tx, { ...erased, ...customer }, owner),
+        () => createCustomerTask(tx, a.id, task, owner),
+        () => saveCustomerRecord(tx, { customerId: a.id, content }, owner),
+        () => createDeal(tx, a.id, { title: content }, owner),
+        () => deleteCustomer(tx, erased, owner),
+        () => restoreCustomer(tx, erased, owner),
+        () => undoCustomerMerge(tx, merged.id, owner),
+        () => mergeCustomers(tx, { a: erased, b: revision(b), choices: {} }, owner),
+      ])
+        await expect(operation()).rejects.toThrow();
+      expect(await undoCustomerImport(tx, batch.id, owner)).toEqual({ removed: 0, kept: 1 });
+      expect(await getCustomer(tx, a.id)).toMatchObject({ name: "消去済みの顧客" });
+      expect((await customerExport(tx, "deals")).csv).not.toContain("消去済みの案件");
+    }));
+  it("朝のメールの時間・権限・設定・日ごとの重複と前日の残り", () =>
+    withCustomers(async (tx, userId) => {
+      const row = await createCustomer(tx, customer, owner);
+      const dueOn = "2027-01-02";
+      const task = { assigneeId: userId, content: "架空予定", dueOn };
+      for (const date of [dueOn, dueOn, dueOn, "2027-01-01"])
+        await createCustomerTask(tx, row.id, { ...task, dueOn: date }, owner);
+      const staff = await createUser(
+        tx,
+        { email: "staff-mail@example.invalid", role: "accountant", customerAccess: true },
+        owner,
+      );
+      await createCustomerTask(tx, row.id, { ...task, assigneeId: staff.id }, owner);
+      await updateUser(tx, { id: staff.id, customerAccess: false }, owner);
+      const now = new Date(dueOn + "T08:00:00+09:00");
+      const queued = () =>
+        tx.notification.findMany({
+          where: { kind: "customer_tasks_due", eventKey: "customer_tasks:" + dueOn },
+        });
+      await queueCustomerTasksDue(tx, new Date(now.getTime() - 1));
+      await queueCustomerTasksDue(tx, new Date(now.getTime() + 4 * 3600000));
+      await setCustomerMail(tx, false, owner);
+      await queueCustomerTasksDue(tx, now);
+      await setCustomerMail(tx, true, owner);
+      await setCompanyFeature(tx, "customers", false, owner);
+      await queueCustomerTasksDue(tx, now);
+      expect(await queued()).toHaveLength(0);
+      await setCompanyFeature(tx, "customers", true, owner);
+      await queueCustomerTasksDue(tx, now);
+      await queueCustomerTasksDue(tx, new Date(now.getTime() + 4 * 3600000 - 1));
+      expect(await queued()).toMatchObject([
+        { recipientId: userId, detail: "3 件（期限超過 1 件）" },
+      ]);
+      const stale = {
+        recipientId: userId,
+        kind: "customer_tasks_due" as const,
+        eventKey: "customer_tasks:2027-01-01",
+      };
+      await queueNotification(tx, stale);
+      await claimNotificationDelivery(tx, now);
+      expect(await tx.notification.findFirst({ where: stale })).toMatchObject({
+        status: "skipped",
+      });
+    }));
+  it("控えに12表を含める", () => {
     expect(BACKUP_TABLES.map(({ table }) => table)).toEqual(
       expect.arrayContaining([
         "customer_import",
         "customer_import_fill",
+        "customer_merge",
+        "customer_distinct",
         "customer",
         "customer_contact",
         "customer_record",

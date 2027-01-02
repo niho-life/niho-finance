@@ -8,6 +8,7 @@ import {
   type SalesTaxCategoryCode,
 } from "@niho-finance/ledger";
 import { orderRecords, orderLines } from "./order-documents";
+import { visibleCustomer } from "./customers";
 import { customerPartnerId } from "./deal-profit";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
 import { loadTaxRules } from "./tax-rules";
@@ -54,7 +55,7 @@ export async function listOrders(
         deletedAt: null,
         customerId: filter.customerId,
         assigneeId: filter.assigneeId || undefined,
-        customer: { deletedAt: null },
+        customer: visibleCustomer,
       },
       ...(q && {
         OR: [
@@ -74,6 +75,7 @@ export async function listOrders(
             select: {
               id: true,
               name: true,
+              erasedAt: true,
               partner: {
                 select: {
                   id: true,
@@ -173,15 +175,15 @@ export async function orderInput(db: Db, id: string, type: "invoice" | "delivery
             taxCategoryCode: "",
           },
         ];
-      const quantity = quantities.find((r) => r.id === line.id)?.quantity;
-      return quantity && parseQuantity(quantity)
+      const row = quantities.find((r) => r.id === line.id);
+      return row && parseQuantity(row.remaining)
         ? [
             {
               kind: "amount",
               date: "",
               name: line.name,
               orderLineId: line.id,
-              quantity,
+              quantity: row.quantity,
               unit: line.unit ?? "",
               unitPrice: line.unitPrice,
               taxCategoryCode: line.taxCategoryCode,

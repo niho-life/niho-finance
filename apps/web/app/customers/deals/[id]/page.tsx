@@ -45,7 +45,7 @@ export default async function DealProfitPage({
             : [],
         }
       : undefined;
-  return (
+  const detail = (
     <ProfitDetail
       context={context}
       stages={stages}
@@ -56,5 +56,13 @@ export default async function DealProfitPage({
       today={context.today}
       documents={documents}
     />
+  );
+  // 個人情報を消去した顧客の案件は、金額を見るだけにする（30 §11）。
+  return result.deal.customer.erased ? (
+    <fieldset disabled className="min-w-0">
+      {detail}
+    </fieldset>
+  ) : (
+    detail
   );
 }

@@ -93,7 +93,7 @@ const context: Context = {
 const deal: DealProfitDetail["deal"] = {
   id: "a",
   title: "架空の制作",
-  customer: { id: "c", name: "架空商事" },
+  customer: { id: "c", name: "架空商事", erased: false },
   stage: "受注",
   stageId: "stage",
   stageKind: "won",
