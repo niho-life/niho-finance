@@ -45,6 +45,8 @@ export interface CashPlanMovement {
   accountId: string | null;
   segmentId: string | null;
   assumptionId: string | null;
+  /** The side of the profit view for a posted line (its account decides). Without it, the sign does. */
+  side?: "income" | "expense";
   sourceHref?: string;
   layer?: "order" | "recurring" | "prospect" | "orderCost";
   item?: {
@@ -55,6 +57,11 @@ export interface CashPlanMovement {
     href: string;
     note?: "overdue";
   };
+}
+
+/** A cancelled sale lowers the sales and a refund lowers the costs, instead of moving to the other side. */
+export function isPlanIncome(move: Pick<CashPlanMovement, "side" | "profit">) {
+  return move.side ? move.side === "income" : move.profit >= 0n;
 }
 
 export function cashPlanMonths(start: CalendarDate, count = 12): MonthRange[] {
@@ -229,7 +236,7 @@ export function buildCashPlan(
     }
     if (move.profitMonth) {
       const cell = rowFor(move.profitMonth);
-      if (move.profit >= 0n) cell.income += move.profit;
+      if (isPlanIncome(move)) cell.income += move.profit;
       else cell.expense -= move.profit;
     }
   }

@@ -76,70 +76,72 @@ export function SalesOutlookChart({
     )
     .join("、");
   return (
-    <figure className="mb-4 overflow-x-auto">
-      <svg
-        className="w-full min-w-[650px]"
-        viewBox={`0 0 ${months.length * 64} 208`}
-        role="img"
-        aria-label={`月ごとの売上（${visible.map((layer) => layer.label).join("・")}）${summary}`}
-      >
-        <defs>
-          <pattern
-            id="outlook-stripes"
-            width="7"
-            height="7"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <path d="M0 0V7" stroke="var(--primary)" strokeWidth="3" />
-          </pattern>
-        </defs>
-        <line x1="0" x2={months.length * 64} y1={y(0n)} y2={y(0n)} stroke="var(--muted)" />
-        {months.map((month, i) => (
-          <g key={month.key}>
-            {stacks[i]!.parts.map(({ layer, amount, start, end }) => (
-              <rect
-                key={layer.key}
-                x={x(i) - 19}
-                width="38"
-                y={Math.min(y(start), y(end))}
-                height={Math.abs(y(start) - y(end))}
-                fill={layer.key === "prospect" ? "url(#outlook-stripes)" : "var(--primary)"}
-                fillOpacity={layer.opacity}
-                stroke={layer.key === "prospect" ? "var(--primary)" : "var(--surface)"}
-                strokeWidth={layer.key === "prospect" ? 1 : 2}
-                vectorEffect="non-scaling-stroke"
-              >
-                <title>{`${month.label} ${layer.label} ${formatAmountDisplay(amount)} 円`}</title>
-              </rect>
-            ))}
-            <text x={x(i)} y="201" textAnchor="middle" fontSize="12" fill="var(--muted)">
-              {month.label}
-            </text>
-          </g>
-        ))}
-        {hasBudget
-          ? months.map((month, i) =>
-              month.hasBudget ? (
-                <path
-                  key={month.key}
-                  d={
-                    `M${x(i) - 24} ${y(month.budget)} H${x(i) + 24}` +
-                    (months[i + 1]?.hasBudget
-                      ? ` L${x(i + 1) - 24} ${y(months[i + 1]!.budget)}`
-                      : "")
-                  }
-                  stroke="var(--text)"
-                  strokeWidth="2"
-                  fill="none"
+    <figure className="mb-4">
+      <div className="overflow-x-auto">
+        <svg
+          className="w-full min-w-[768px]"
+          viewBox={`0 0 ${months.length * 64} 208`}
+          role="img"
+          aria-label={`月ごとの売上（${visible.map((layer) => layer.label).join("・")}）${summary}`}
+        >
+          <defs>
+            <pattern
+              id="outlook-stripes"
+              width="7"
+              height="7"
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              <path d="M0 0V7" stroke="var(--primary)" strokeWidth="3" />
+            </pattern>
+          </defs>
+          {months.map((month, i) => (
+            <g key={month.key}>
+              {stacks[i]!.parts.map(({ layer, amount, start, end }) => (
+                <rect
+                  key={layer.key}
+                  x={x(i) - 19}
+                  width="38"
+                  y={Math.min(y(start), y(end))}
+                  height={Math.abs(y(start) - y(end))}
+                  fill={layer.key === "prospect" ? "url(#outlook-stripes)" : "var(--primary)"}
+                  fillOpacity={layer.opacity}
+                  stroke={layer.key === "prospect" ? "var(--primary)" : "var(--surface)"}
+                  strokeWidth={layer.key === "prospect" ? 1 : 2}
+                  vectorEffect="non-scaling-stroke"
                 >
-                  <title>{`${month.label} 予算 ${formatAmountDisplay(month.budget)} 円`}</title>
-                </path>
-              ) : null,
-            )
-          : null}
-      </svg>
-      <figcaption className="flex flex-wrap gap-3 text-xs text-muted">
+                  <title>{`${month.label} ${layer.label} ${formatAmountDisplay(amount)} 円`}</title>
+                </rect>
+              ))}
+              <text x={x(i)} y="201" textAnchor="middle" fontSize="11" fill="var(--muted)">
+                {month.label}
+              </text>
+            </g>
+          ))}
+          <line x1="0" x2={months.length * 64} y1={y(0n)} y2={y(0n)} stroke="var(--muted)" />
+          {hasBudget
+            ? months.map((month, i) =>
+                month.hasBudget ? (
+                  <path
+                    key={month.key}
+                    d={
+                      `M${x(i) - 24} ${y(month.budget)} H${x(i) + 24}` +
+                      (months[i + 1]?.hasBudget
+                        ? ` L${x(i + 1) - 24} ${y(months[i + 1]!.budget)}`
+                        : "")
+                    }
+                    stroke="var(--text)"
+                    strokeWidth="2"
+                    fill="none"
+                  >
+                    <title>{`${month.label} 予算 ${formatAmountDisplay(month.budget)} 円`}</title>
+                  </path>
+                ) : null,
+              )
+            : null}
+        </svg>
+      </div>
+      <figcaption className="mt-1 flex flex-wrap gap-3 text-xs text-muted">
         {visible.map((layer) => (
           <span key={layer.key} className="inline-flex items-center gap-1">
             <span

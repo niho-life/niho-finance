@@ -1,4 +1,4 @@
-import type { CashPlanMovement, CashPlanReport } from "@niho-finance/reports";
+import { isPlanIncome, type CashPlanMovement, type CashPlanReport } from "@niho-finance/reports";
 
 import { formatAmountDisplay } from "@/lib/format";
 import type { loadCashPlan } from "@niho-finance/db";
@@ -43,7 +43,8 @@ export function cashPlanViewRows(
     )
       continue;
     const summary = payrollSummary && movement.key.startsWith("payroll:");
-    const key = `${amount > 0n ? "in" : "out"}:${summary ? "payroll" : movement.key}`;
+    const incoming = mode === "cash" ? amount > 0n : isPlanIncome(movement);
+    const key = `${incoming ? "in" : "out"}:${summary ? "payroll" : movement.key}`;
     const source = summary
       ? { ...movement, name: "給与・会社負担 合計", sourceHref: undefined }
       : movement;

@@ -36,6 +36,30 @@ describe("cash plan", () => {
     ]);
   });
 
+  it("keeps a cancelled sale on the sales side and a refund on the cost side", () => {
+    const posted = (profit: bigint, side?: "income" | "expense") => ({
+      key: "profit:example",
+      name: "架空の科目",
+      cashMonth: null,
+      profitMonth: "2027-02",
+      amount: 0n,
+      profit,
+      accountId: "example",
+      segmentId: null,
+      assumptionId: null,
+      side,
+    });
+    const moves = [
+      posted(1_000n, "income"),
+      posted(-400n, "income"),
+      posted(-300n, "expense"),
+      posted(50n, "expense"),
+      posted(-20n),
+    ];
+    const [month] = buildCashPlan("2027-02-01", "2027-02-10", 0n, moves, new Map()).columns;
+    expect([month!.income, month!.expense, month!.profit]).toEqual([600n, 270n, 330n]);
+  });
+
   it("identifies a negative planned month and compares closed months with the saved plan", () => {
     const moves = cashPlanAssumptionMovements(
       [{ ...line, kind: "hire", direction: "out", timing: 0 }],

@@ -105,6 +105,30 @@ it("資金と損益で内訳と商談の行を切り替える", () => {
   expect(html).not.toMatch(/button|架空の顧客名|架空の案件名/);
 });
 
+it("取り消した売上は売上から差し引き、費用に出さない", () => {
+  const posted = (profit: bigint): CashPlanMovement => ({
+    key: "profit:sales",
+    name: "架空の売上の科目",
+    cashMonth: null,
+    profitMonth: "2027-05",
+    amount: 0n,
+    profit,
+    accountId: "sales",
+    segmentId: null,
+    assumptionId: null,
+    side: "income",
+  });
+  const rows = cashPlanViewRows(view([posted(1_000n), posted(-400n)]), "profit");
+  const first = (key: string) => rows.find((row) => row.key === key)?.values[0];
+  expect([first("in:profit:sales"), first("in"), first("out"), first("profit")]).toEqual([
+    600n,
+    600n,
+    0n,
+    600n,
+  ]);
+  expect(first("out:profit:sales")).toBeUndefined();
+});
+
 it("知らせの件数と権限に応じてリンクを出す", () => {
   const visible = outlookNotices(notices, true);
   expect(visible.map((n) => n.link?.label)).toEqual([
@@ -115,6 +139,10 @@ it("知らせの件数と権限に応じてリンクを出す", () => {
   ]);
   expect(visible[0]?.text).toContain("原価 300,000 円");
   expect(outlookNotices(notices, false)[0]?.link).toBeUndefined();
+  const costOnly = { ...notices, undated: { count: 0, amount: 0n, cost: 300_000n } };
+  expect(outlookNotices(costOnly, true)[0]?.text).toBe(
+    "時期が未定の案件の原価 300,000 円は入っていません",
+  );
   expect(
     outlookNotices(
       {
@@ -194,7 +222,12 @@ it.each([false, true])("CSV・PDFの合計と知らせが画面に一致する�
   const rows = cashPlanViewRows(data.view, "profit");
   const total = rows.find((row) => row.key === "in")!;
   expect(csv.find((row) => row[0] === total.label)).toEqual([total.label, ...total.values]);
-  expect(csv.at(-1)?.[0]).toBe(outlookNotices(data, false).at(-1)?.text);
+  // The notices come before the paste table: a row after it would fail when it is pasted back.
+  const notices = outlookNotices(data, false);
+  const table = csv.findIndex((row) => row[0] === "種類");
+  expect(csv[table - 1]).toEqual([]);
+  expect(csv[table - 2]?.[0]).toBe(notices.at(-1)?.text);
+  expect(csv.slice(table + 1)).toHaveLength(data.lines.length);
   const document = output.pdf!({ company: "架空の会社", periodLabel: "2027/05" });
   expect(document.props).toMatchObject({
     rows,

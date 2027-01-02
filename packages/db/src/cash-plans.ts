@@ -435,6 +435,7 @@ async function readCashPlan(
         accountId: account.id,
         segmentId: line.segmentId,
         assumptionId: null,
+        side: account.kind === "revenue" ? "income" : "expense",
       });
     }
   }
@@ -837,9 +838,10 @@ function summarizePersonnel(movements: readonly CashPlanMovement[], hires: Set<s
       continue;
     }
     const key = hire ? "hire" : "payroll:summary";
-    // A reversal keeps its own row: the screen splits rows by sign, as the totals of a month do.
+    // A reversal keeps its own row in the cash view: the screen splits rows by sign there.
     const period = JSON.stringify([
       key,
+      move.side,
       move.cashMonth,
       move.profitMonth,
       move.amount < 0n,
@@ -855,6 +857,7 @@ function summarizePersonnel(movements: readonly CashPlanMovement[], hires: Set<s
       accountId: null,
       segmentId: null,
       assumptionId: null,
+      side: move.side,
     };
     total.amount += move.amount;
     total.profit += move.profit;

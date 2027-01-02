@@ -406,7 +406,7 @@ export function CashPlanEdit({
     <>
       <button
         type="button"
-        className="break-words text-left underline underline-offset-4"
+        className="min-h-6 break-words text-left underline underline-offset-4"
         onClick={() => setOpen(true)}
       >
         {line.name}

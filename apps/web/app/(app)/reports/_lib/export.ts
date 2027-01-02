@@ -165,10 +165,11 @@ export function cashPlanOutput(plan: Plan, mode: CashPlanMode, prospects: boolea
       ...(prospects ? [["商談中の案件を含む"]] : []),
       ["項目（円）", ...months],
       ...rows.map((row) => [row.label, ...row.values]),
+      ...notices.map((text) => [text]),
+      // Last, with nothing after it: the plan can be pasted back from here.
       [],
       [...CASH_PLAN_TRANSFER_COLUMNS],
       ...cashPlanTransferRows(plan),
-      ...notices.map((text) => [text]),
     ],
     pdf: (header) => createElement(CashPlanPdf, { header, rows, months, mode, prospects, notices }),
     range: { from: plan.start, to: plan.end, label: slashPeriod(plan.start, plan.end) },
