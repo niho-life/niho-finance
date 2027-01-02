@@ -625,7 +625,9 @@ async function fetchOffsite(snapshot) {
     "--yes",
     ...options.slice(-4),
   );
-  assert.ok(output.endsWith("docker compose run --rm restore " + snapshot));
+  assert.ok(
+    output.endsWith("docker compose run --rm restore " + snapshot + "\ndocker compose up -d"),
+  );
   assert.equal(
     parseEnv(read(scratch + "/.env")).NIHO_FINANCE_PERSONAL_DATA_KEYS,
     settings().NIHO_FINANCE_PERSONAL_DATA_KEYS,
@@ -644,9 +646,10 @@ async function fetchOffsite(snapshot) {
 async function checkRecovery(snapshot, key) {
   compose("down", "--volumes", "--remove-orphans");
   caddy = scratch + "/.caddy";
-  recovered("up", "-d");
-  await ready(recovered);
+  recovered("run", "--rm", "-T", "migrate");
+  assert.equal(recovered("ps", "-q", "app", "proxy"), "");
   recovered("run", "--rm", "-T", "restore", snapshot);
+  recovered("up", "-d");
   await ready(recovered);
   assert.equal((await api(key, "employees")).items[0].name, "架空 花子");
   assert.equal(

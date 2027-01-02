@@ -7,7 +7,7 @@
 - 自分で作り直す場合は、メモリ 4 GB・空き 10 GB を用意します。
 - 登録する記録と控えの分は別に用意します。
 - Windows と Mac には Docker Desktop を入れて起動します。
-- Linux には Docker Engine と Docker Compose を入れます。
+- Linux には Docker Engine（28 以上）と Docker Compose を入れます。
 - 会社で使う場合は、画面の住所になるドメイン（例 `finance.example.com`）を用意します。
 
 配布イメージは `@IMAGE@` です。
@@ -42,7 +42,7 @@ Cloudflare は通信の中身を復号できる位置に入ります。
 3. API を使う場合は、同じドメインの `/api/v1` に別のアプリケーションを作ります。
 4. API には Service Auth の方針を設定し、連携先専用のサービストークンを発行します。
 5. Cloudflare Tunnel を作り、画面のドメインの接続先を `http://proxy:80` にします。
-6. トンネルの「Protect with Access」を入にします。
+6. トンネルの「Protect with Access」を入にし、画面のアプリケーションを選びます。API を使う場合は API のアプリケーションも選びます。
 7. `compose.yaml` のあるフォルダで `docker compose run --rm setup` を実行します。
 8. `company` を選び、ドメインと最初の管理者のメールを入力します。
 9. `cloudflare` を選び、チーム名、画面の AUD（アプリケーションの識別番号）、トンネルのトークンを入力します。
@@ -56,7 +56,9 @@ Cloudflare は通信の中身を復号できる位置に入ります。
 17. `docker compose run --rm setup check` で公開先とログインの制限を確認します。
 
 自分で作り直す場合は 11 と 12 の代わりに `docker compose up -d --build` を実行します。
-「ここでは確かめられない」と出た項目は別の回線から確認します。
+「ここでは確かめられない」と出た項目は、スマートフォンなど別の回線から確認します。
+サーバーの公開 IP アドレス（IPv6 もあれば両方）を `http://` と `https://` で開き、つながらなければ閉じています。
+API を使う場合は、サービストークンを付けた `/api/v1/openapi.json` が開けることも確認します。
 事業所を登録します。
 サーバーは使う間ずっと起動しておきます。
 Windows ではフォルダへのアクセスを自分だけに制限します。
@@ -187,23 +189,25 @@ Caddy が自動で証明書を取り、サーバーで HTTPS の通信を復号�
 2. そのフォルダに `offsite-key.txt` を置きます。
 3. 置き場の管理画面で読み取りと一覧の権限を持つ鍵を作ります。
 4. `docker compose run --rm offsite-fetch` を実行し、読み取り用の鍵を入力します。
-5. `docker compose up -d` を実行します。
-6. 表示された `docker compose run --rm restore` の行を実行します。
-7. 鍵のファイルを消し、読み取り用の鍵を無効にします。
+5. 表示された 3 行を順に実行します。
+6. 鍵のファイルを消し、読み取り用の鍵を無効にします。
 
 乗っ取りの後は `offsite-fetch` の後に異常の前の日の控えの名前を付けます。
 PC で個別に開くときは `age -d -i offsite-key.txt` に続けて暗号化したファイルの名前を指定します。
 
 ### 別のサーバーへ移す
 
-1. 今のサーバーで `docker compose exec backup bash /releases/current/backup.sh snapshot` を実行します。
-2. 表示された控えの名前を控えておきます。
-3. フォルダを `.env` と `backups` ごと新しいサーバーに写します。
-4. 新しいサーバーで同じ版のイメージを読み込みます。
-5. 新しいサーバーで `docker compose up -d` を実行します。
-6. `docker compose run --rm restore <控えの名前>` を実行します。
-7. `docker compose up -d` をもう一度実行します。
-8. DNS の接続先を新しいサーバーに変えます。
+1. 利用者に作業を止めてもらいます。
+2. 今のサーバーで `docker compose exec backup bash /releases/current/backup.sh snapshot` を実行し、表示された控えの名前を控えておきます。
+3. 今のサーバーで `docker compose down` を実行します。データは残ります。
+4. フォルダを `.env` と `backups` ごと新しいサーバーに写します。
+5. 新しいサーバーで同じ版のイメージを読み込みます。
+6. `docker compose run --rm migrate` を実行します。
+7. `docker compose run --rm restore <控えの名前>` を実行します。
+8. `docker compose up -d` を実行します。
+9. Cloudflare を使わない場合は、DNS の接続先を新しいサーバーに変えます。
+
+戻し終わる前に `docker compose up -d` を実行すると、空の画面が公開されます。
 
 ## 新しい版にする
 

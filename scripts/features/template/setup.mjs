@@ -409,13 +409,17 @@ export async function check(
             : {},
         );
         await response.body?.cancel();
-        // The API's own refusal means that Access let the request through.
-        const own = response.headers.get("content-type")?.includes("application/problem+json");
-        if (path.startsWith("/api/") && [401, 403].includes(response.status)) return !own;
+        // The API's own refusal means that Access let the request through. Any other refusal can
+        // come from Access or from something else in front of it.
+        if ([401, 403].includes(response.status))
+          return response.headers.get("content-type")?.includes("application/problem+json")
+            ? false
+            : undefined;
         const target = URL.parse(response.headers.get("location") ?? "");
         return (
           [301, 302, 303, 307, 308].includes(response.status) &&
           target?.origin === access &&
+          target.pathname.startsWith("/cdn-cgi/access/login/" + host) &&
           !target.username &&
           !target.password
         );
@@ -437,7 +441,8 @@ export async function check(
   }
   for (const port of [80, 443]) {
     await report("公開の番号の " + port + " 番", async () =>
-      isIP(ip) ? !(await probe(ip, port)) : undefined,
+      // A refusal only says that it is closed from here, and only for this address.
+      isIP(ip) && (await probe(ip, port)) ? false : undefined,
     );
   }
   return failed ? 1 : 0;

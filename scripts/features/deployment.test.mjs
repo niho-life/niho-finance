@@ -206,15 +206,15 @@ test("setup check は公開先・偽の見出し・直接の接続・公開の�
     request: async (url, init) => {
       seen.push([url, init]);
       if (url === access + "/cdn-cgi/trace") return new Response("ip=192.0.2.1\n");
-      if (url.includes("/api/")) return new Response(null, { status: 403 });
-      return Response.redirect(access + "/cdn-cgi/access/login", 302);
+      return Response.redirect(access + "/cdn-cgi/access/login/finance.example.com?kid=a", 302);
     },
     local: async (host) => (host === "finance.example.com" ? 401 : 200),
     probe: async (ip, port) => ip !== "192.0.2.1" || ![80, 443].includes(port),
   };
   assert.equal(await check(env(), options), 0);
   assert.equal(lines.length, 14);
-  assert.ok(lines.every((line) => line.endsWith("確認できた")));
+  assert.equal(lines.filter((line) => line.endsWith("確認できた")).length, 12);
+  assert.equal(lines.filter((line) => line.endsWith("ここでは確かめられない")).length, 2);
   assert.equal(seen.length, 11);
   for (const [url, init] of seen) {
     assert.equal(init.redirect, "manual");
@@ -235,13 +235,14 @@ test("setup check は公開先・偽の見出し・直接の接続・公開の�
   assert.equal(
     await check(env(), {
       ...options,
+      request: async () => new Response(null, { status: 403 }),
       probe: async () => {
         throw new Error("timeout");
       },
     }),
     0,
   );
-  assert.equal(lines.filter((line) => line.includes("ここでは確かめられない")).length, 2);
+  assert.equal(lines.filter((line) => line.includes("ここでは確かめられない")).length, 12);
   for (const change of [
     { local: async () => 200 },
     { probe: async () => true },
@@ -254,6 +255,7 @@ test("setup check は公開先・偽の見出し・直接の接続・公開の�
         }),
     },
     { request: async () => Response.redirect("https://other-team.cloudflareaccess.com/") },
+    { request: async () => Response.redirect(access + "/other") },
   ]) {
     lines.length = 0;
     assert.equal(await check(env(), { ...options, ...change }), 1);

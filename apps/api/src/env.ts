@@ -20,7 +20,11 @@ export function readEnv(env: NodeJS.ProcessEnv): ApiEnv {
   if (!/^\d{1,5}$/.test(port) || Number(port) > 65_535) throw new Error("PORT must be 0-65535");
   const team = env.NIHO_FINANCE_ACCESS_TEAM?.trim();
   const audience = env.NIHO_FINANCE_ACCESS_API_AUDIENCE?.trim();
-  if ((team && !validAccessTeam(team)) || (audience && !validAccessAudience(audience)))
+  if (
+    (audience && !team) ||
+    (team && !validAccessTeam(team)) ||
+    (audience && !validAccessAudience(audience))
+  )
     throw new Error("Invalid Cloudflare Access configuration");
   return {
     ...(team && { access: audience ? { team, audience } : false }),

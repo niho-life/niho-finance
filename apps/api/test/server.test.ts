@@ -185,9 +185,8 @@ describe("環境変数", () => {
       team,
       audience,
     });
-    expect(
-      readEnv({ DATABASE_URL, NIHO_FINANCE_ACCESS_API_AUDIENCE: audience }).access,
-    ).toBeUndefined();
+    expect(readEnv({ DATABASE_URL }).access).toBeUndefined();
+    expect(() => readEnv({ DATABASE_URL, NIHO_FINANCE_ACCESS_API_AUDIENCE: audience })).toThrow();
     expect(() => readEnv({ ...env, NIHO_FINANCE_ACCESS_TEAM: "-team" })).toThrow();
     expect(() => readEnv({ ...env, NIHO_FINANCE_ACCESS_API_AUDIENCE: "invalid" })).toThrow();
   });
