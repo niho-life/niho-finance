@@ -824,8 +824,10 @@ export type {
   DealTarget,
   SaveDealInput,
   ReadDocumentDeal,
+  ReadOrderInput,
   SaveWithDeal,
 } from "./document-deal-types";
+export { orderInput, listOrders, orderFormOptions, orderLines } from "./order-view";
 export { attachDealTargets, detachDealTarget, divideDealTarget } from "./deal-links";
 export {
   listCustomerHandlers,
@@ -1645,7 +1647,7 @@ export { stopOwnChanges, syncOwnChanges } from "./own-changes";
 export * from "./integration-requests";
 export * from "./external-references";
 export { payrollEntryWhere } from "./payroll-privacy";
-export { lockInvoice } from "./invoices";
+export { lockInvoice, lockInvoiceForWrite } from "./invoices";
 export { savePendingInvoicePdfs, saveIssuedPdf } from "./invoice-pdfs";
 export * from "./employees";
 export * from "./branding";

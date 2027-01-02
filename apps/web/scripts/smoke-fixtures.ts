@@ -152,7 +152,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       { title: "架空の案件", assigneeId: staff.id },
       options,
     );
-    await saveDealOrder(
+    const dealOrder = await saveDealOrder(
       db,
       deal.id,
       { title: "架空の受注", orderedOn: todayInJapan(), amount: "50000" },
@@ -543,6 +543,7 @@ export async function prepareSmokeFixtures(storage: string, booksOff: boolean) {
       order: order.id,
       prospect: prospect.id,
       deal: deal.id,
+      dealOrder: dealOrder.id,
       task: task.id,
       partner: customer.id,
       payable: payable?.openTradeId ?? newId(),

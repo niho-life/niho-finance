@@ -8,6 +8,7 @@ import {
   DEAL_PROFIT_EXCLUDED_CODES,
 } from "@niho-finance/ledger";
 import { z } from "zod";
+import { orderRecords, orderedQuotes } from "./order-documents";
 import { features } from "./features";
 import type { DealLabour } from "./features/types";
 import { optionalDate, optionalText } from "./schema-fields";
@@ -81,6 +82,7 @@ const invoiceSelect = {
   status: true,
   partner: party,
   sourceInvoiceId: true,
+  dealOrder: { select: { id: true, title: true, dealId: true } },
   recurringInvoiceId: true,
   journalEntryId: true,
   issueApproval: { select: { status: true } },
@@ -779,8 +781,16 @@ export function getDealProfit(db: Db, id: string) {
     const others = data.deals
       .filter((d) => d.id !== id)
       .map(({ id, title, customer }) => ({ id, title, customer: customer.name }));
+    const records = await orderRecords(
+      tx,
+      deal.dealOrders.map((o) => o.id),
+    );
+    const orders = result.quotes.length
+      ? await orderedQuotes(tx, false)
+      : new Map<string, string>();
     return {
       ...result,
+      quotes: result.quotes.filter((q) => !orders.has(q.id)),
       rows: result.rows.map((row) => {
         const invoice = data.byInvoice.get(row.id);
         const sources = invoice
@@ -812,6 +822,7 @@ export function getDealProfit(db: Db, id: string) {
       nextTask: nextTask && { ...nextTask, dueOn: fromDbDate(nextTask.dueOn) },
       orders: deal.dealOrders.map((o) => ({
         ...o,
+        progress: records.find((r) => r.order.id === o.id)?.progress,
         quote: o.quoteId ? data.byInvoice.get(o.quoteId)?.number : null,
         revised: !!o.quoteId && data.byInvoice.get(o.quoteId)?.status === "void",
       })),

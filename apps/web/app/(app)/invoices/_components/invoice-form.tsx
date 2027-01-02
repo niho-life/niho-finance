@@ -1,4 +1,5 @@
 "use client";
+import { orderPercentage } from "@niho-finance/ledger";
 import { DealField } from "@/components/entry-deal";
 
 import type {
@@ -268,6 +269,17 @@ export function InvoiceForm({
     });
   }
 
+  const [percentage, setPercentage] = useState("100");
+  function applyPercentage() {
+    if (!initial.orderQuantities) return;
+    const lines = initial.lines.flatMap((line, index) => {
+      const row = initial.orderQuantities?.find((r) => r.id === line.orderLineId);
+      if (!row) return line.kind === "text" ? [{ ...line, key: "line-" + index }] : [];
+      const quantity = orderPercentage(row, percentage);
+      return quantity && quantity !== "0" ? [{ ...line, key: "line-" + index, quantity }] : [];
+    });
+    changeLines(lines);
+  }
   function changeLines(lines: EditorLine[]) {
     change({
       ...draft,
@@ -352,6 +364,7 @@ export function InvoiceForm({
     revenueAccountId: isInvoice ? draft.revenueAccountId : "",
     segmentId: isInvoice ? draft.segmentId : "",
     sourceInvoiceId: initial.sourceInvoiceId,
+    dealOrderId: initial.dealOrderId,
     lines: draft.lines.map(({ key: _key, ...line }) => line),
   };
   const preview =
@@ -720,7 +733,28 @@ export function InvoiceForm({
               {issueDateHelp}
             </p>
           ) : null}
+          {initial.orderQuantities && (
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1">
+                明細の割合（%）
+                <input
+                  className="control w-24 min-h-11"
+                  inputMode="numeric"
+                  value={percentage}
+                  onChange={(e) => setPercentage(e.target.value)}
+                />
+              </label>
+              <Button
+                className="min-h-11"
+                disabled={!/^(?:[1-9][0-9]?|100)$/.test(percentage)}
+                onClick={applyPercentage}
+              >
+                割合を適用
+              </Button>
+            </div>
+          )}
           <InvoiceLinesEditor
+            orderQuantities={initial.orderQuantities}
             idPrefix={id}
             lines={draft.lines}
             onLinesChange={changeLines}

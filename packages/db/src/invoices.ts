@@ -55,6 +55,7 @@ import {
   defaultDueDate,
   type UnitPrice,
   type InvoiceRounding,
+  type OrderQuantity,
   type PaymentTerms,
   REDUCED_TAX_CATEGORY_CODES,
   SALES_TAX_CATEGORY_CODES,
@@ -131,6 +132,8 @@ import {
 export { updateInvoiceBuildingName } from "./invoice-building";
 import { billingSettingsSchema, type BillingSettingsInput } from "./schemas/payables";
 import { requireCompanyRow } from "./settings-read";
+import { features } from "./features";
+import type { OrderConnection } from "./features/types";
 import { lockSettings, runInTransaction, type Tx } from "./transaction";
 
 // ---------------------------------------------------------------------------
@@ -197,6 +200,7 @@ const ACCOUNT_CODES: ReadonlySet<LedgerErrorCode> = new Set([
 
 /** An amount-bearing line as stored in `lines`. Older rows have no `kind` key. */
 export interface StoredInvoiceAmountLine {
+  orderLineId?: string;
   kind: "amount";
   date: CalendarDate | null;
   name: string;
@@ -415,6 +419,7 @@ function storedTotals(row: Invoice): InvoiceTotals {
 
 /** A line with its quantity in hundredths, as the totals take it. */
 interface DraftLine {
+  orderLineId?: string;
   kind: "amount";
   date: CalendarDate | null;
   name: string;
@@ -435,6 +440,7 @@ type DraftDocumentLine = DraftLine | DraftTextLine;
 function fromStoredLine(line: StoredInvoiceAmountLine): DraftLine {
   return {
     kind: "amount",
+    orderLineId: line.orderLineId,
     date: line.date,
     name: line.name,
     quantity: parseQuantity(line.quantity) ?? 0n,
@@ -466,6 +472,7 @@ function totalsColumns(lines: readonly DraftDocumentLine[], totals: InvoiceTotal
       date: line.date,
       name: line.name,
       quantity: formatQuantity(line.quantity),
+      ...(line.orderLineId && { orderLineId: line.orderLineId }),
       unit: line.unit,
       unitPrice: line.unitPrice.toString(),
       taxCategoryCode: line.taxCategoryCode,
@@ -1314,6 +1321,7 @@ export interface InvoiceDetail {
   source: InvoiceRef | null;
   consolidationSources: InvoiceRef[];
   billing: { billed: Money; remaining: Money } | null;
+  orderId?: string | null;
   /** 変換先 (discarded drafts left out). */
   convertedTo: InvoiceRef[];
   /** 改訂元 and the immediate 修正版, including its draft if saved. */
@@ -1719,8 +1727,22 @@ export async function getInvoiceDetail(
     voidedReceivableNo: row.journalEntry?.status === "voided" ? row.journalEntry.no : null,
     receiptNumber: row.receipts[0]?.number ?? null,
   });
+  const orderId =
+    row.docType === "quote" ? await orderHook()?.quoteOrder(db, row.id) : row.dealOrderId;
+  if (row.docType === "delivery" && orderId) {
+    const quantities = await orderHook()?.quantities(db, [orderId], "invoice");
+    if (
+      !quantities?.some(
+        (q) =>
+          q.remaining !== "0" &&
+          storedLines.some((line) => line.kind === "amount" && line.orderLineId === q.id),
+      )
+    )
+      actions.convertTo = [];
+  }
+  if (row.docType === "quote" && orderId) actions.convertTo = [];
   const capacity =
-    row.docType === "quote" || row.docType === "delivery"
+    !orderId && (row.docType === "quote" || row.docType === "delivery")
       ? (await loadBillingCapacity(db, [row])).get(row.id)
       : undefined;
   const billing = capacity ? { billed: capacity.billed, remaining: capacity.remaining } : null;
@@ -1768,6 +1790,7 @@ export async function getInvoiceDetail(
     source: revisionSource ? null : row.sourceInvoice,
     consolidationSources: row.consolidationSources.map(({ source }) => source),
     billing,
+    orderId: orderId ?? null,
     convertedTo: [
       ...row.convertedTo.filter((related) => related.docType !== "quote"),
       ...row.consolidatedInto.map(({ invoice }) => invoice),
@@ -2023,6 +2046,7 @@ export async function loadInvoiceFormOptions(
 
 /** A line of the form, as text. */
 export interface InvoiceLineFormValues {
+  orderLineId?: string;
   kind: "amount" | "text";
   date: string;
   name: string;
@@ -2054,6 +2078,8 @@ export interface InvoiceDraftFormValues {
   revenueAccountId: string;
   segmentId: string;
   sourceInvoiceId: string;
+  dealOrderId?: string;
+  orderQuantities?: OrderQuantity[];
   lines: InvoiceLineFormValues[];
 }
 
@@ -2083,6 +2109,16 @@ export async function loadInvoiceDraftInput(
   if (!row) return null;
   const supplier = readSupplierDetails(row.supplierDetails);
   const dueDate = fromDbDateOrNull(row.dueDate);
+  const connection = await invoiceConnection(db, row.id);
+  const orderIds = await connectedOrders(db, connection);
+  const quantities = orderIds.length
+    ? await orderHook()?.quantities(
+        db,
+        orderIds,
+        row.docType === "delivery" ? "delivery" : "invoice",
+        row.id,
+      )
+    : undefined;
   return {
     id: row.id,
     docType: row.docType,
@@ -2124,6 +2160,8 @@ export async function loadInvoiceDraftInput(
       revenueAccountId: row.revenueAccountId ?? "",
       segmentId: row.segmentId ?? "",
       sourceInvoiceId: row.sourceInvoiceId ?? "",
+      dealOrderId: row.dealOrderId ?? undefined,
+      orderQuantities: quantities,
       lines: readLines(row.lines).map((line) =>
         line.kind === "text"
           ? {
@@ -2140,6 +2178,7 @@ export async function loadInvoiceDraftInput(
               date: line.date ?? "",
               name: line.name,
               quantity: line.quantity,
+              orderLineId: line.orderLineId,
               unit: line.unit ?? "",
               unitPrice: line.unitPrice,
               taxCategoryCode: line.taxCategoryCode,
@@ -2538,6 +2577,52 @@ export async function resolveSegment(
 }
 
 /** Lock every selected document and the quote behind each selected delivery in one order. */
+export function orderHook() {
+  return features.find((f) => f.orderDocuments)?.orderDocuments;
+}
+async function invoiceConnection(db: Db, id: string) {
+  const row = await db.invoice.findUniqueOrThrow({
+    where: { id },
+    select: {
+      dealOrderId: true,
+      sourceInvoiceId: true,
+      consolidationSources: { select: { sourceId: true }, orderBy: { position: "asc" } },
+    },
+  });
+  return {
+    orderId: row.dealOrderId,
+    sourceIds: row.sourceInvoiceId
+      ? [row.sourceInvoiceId]
+      : row.consolidationSources.map((s) => s.sourceId),
+  };
+}
+async function connectedOrders(db: Db, connection: OrderConnection) {
+  if (connection.orderId) return [connection.orderId];
+  if (!connection.sourceIds.length) return [];
+  const sources = await db.invoice.findMany({
+    where: { id: { in: connection.sourceIds } },
+    select: { dealOrderId: true },
+  });
+  return sources.flatMap((s) => (s.dealOrderId ? [s.dealOrderId] : []));
+}
+export async function lockInvoiceForWrite(tx: Tx, id: string) {
+  const before = await invoiceConnection(tx, id);
+  await orderHook()?.lock(tx, before);
+  const [current] = await lockInvoiceSources(tx, [id, ...before.sourceIds]);
+  if (!current || stableJson(before) !== stableJson(await invoiceConnection(tx, id)))
+    throw new SettingsError("画面を読み込み直してください");
+  return current;
+}
+async function checkOrder(
+  tx: Tx,
+  connection: OrderConnection,
+  doc: { id?: string; docType: string; lines: DraftDocumentLine[] },
+) {
+  const hook = orderHook();
+  if (hook) await hook.check(tx, connection, doc);
+  else if (connection.orderId || doc.lines.some((l) => l.kind === "amount" && l.orderLineId))
+    throw new SettingsError("受注を選び直してください");
+}
 export async function lockInvoiceSources(tx: Tx, ids: readonly string[]): Promise<Invoice[]> {
   const sources = await tx.invoice.findMany({
     where: { id: { in: [...ids] } },
@@ -2586,7 +2671,19 @@ export function partialBillingLines(
 }
 
 /** Locks the original documents before checking an existing draft's new amount. */
-async function verifyDraftBilling(tx: Tx, invoice: Invoice, target: BillingAmounts) {
+async function verifyDraftBilling(
+  tx: Tx,
+  invoice: Invoice,
+  target: BillingAmounts & { lines: unknown },
+) {
+  const connection = await invoiceConnection(tx, invoice.id);
+  await checkOrder(tx, connection, {
+    id: invoice.id,
+    docType: invoice.docType,
+    lines: readLines(target.lines as Prisma.JsonValue).map((l) =>
+      l.kind === "text" ? l : fromStoredLine(l),
+    ),
+  });
   if (invoice.docType !== "invoice") return;
   const links = await tx.invoiceSource.findMany({
     where: { invoiceId: invoice.id },
@@ -2610,7 +2707,7 @@ async function verifyDraftBilling(tx: Tx, invoice: Invoice, target: BillingAmoun
 }
 
 /** 変換 (18 §8): 見積書 → 納品書 / 請求書, 納品書 → 請求書, from an issued source only. */
-async function assertConvertible(tx: Tx, sourceId: string, docType: InvoiceDocType): Promise<void> {
+async function assertConvertible(tx: Tx, sourceId: string, docType: InvoiceDocType) {
   const field = "sourceInvoiceId";
   const [source] = await lockInvoiceSources(tx, [sourceId]);
   if (!source) throw new SettingsError("変換元の書類が見つかりません", { field });
@@ -2632,6 +2729,7 @@ async function assertConvertible(tx: Tx, sourceId: string, docType: InvoiceDocTy
       field,
     });
   }
+  return source;
 }
 
 /** The partner of a document (or of a recurring invoice's template): it must exist and be active. */
@@ -2775,19 +2873,60 @@ async function draftBody(
 export async function createInvoiceDraft(
   db: Db,
   input: InvoiceDraftInput,
-  options: ActorOptions,
+  options: ActorOptions & { copiedFrom?: string },
 ): Promise<InvoiceRecord> {
   const data = invoiceDraftSchema.parse(input);
   if (data.docType === "payment_notice")
     throw new SettingsError("支払予定から支払通知書を作ってください");
 
   return runInTransaction(db, async (tx) => {
-    if (data.sourceInvoiceId) await assertConvertible(tx, data.sourceInvoiceId, data.docType);
+    const copy = options.copiedFrom
+      ? await tx.invoice.findUnique({
+          where: { id: options.copiedFrom },
+          include: { consolidationSources: true },
+        })
+      : null;
+    const reissue = copy?.status === "void" && copy.docType === data.docType;
+    if (copy && !reissue) {
+      data.dealOrderId = null;
+      data.lines = data.lines.map((line) =>
+        line.kind === "amount" ? { ...line, orderLineId: undefined } : line,
+      );
+    }
+    if (reissue) data.dealOrderId = copy.dealOrderId;
+    const links =
+      reissue && data.lines.some((line) => line.kind === "amount" && line.orderLineId)
+        ? copy.consolidationSources
+        : [];
+    const connection = {
+      orderId: data.dealOrderId ?? null,
+      sourceIds: data.sourceInvoiceId ? [data.sourceInvoiceId] : links.map((l) => l.sourceId),
+    };
+    await orderHook()?.lock(tx, connection);
+    if (data.sourceInvoiceId) {
+      const source = await assertConvertible(tx, data.sourceInvoiceId, data.docType);
+      if (data.dealOrderId && data.dealOrderId !== source.dealOrderId)
+        throw new SettingsError("受注を選び直してください");
+      data.dealOrderId = source.dealOrderId;
+    }
     const note =
       input.note === undefined && !data.sourceInvoiceId
         ? ((await listDocumentPresets(tx))[data.docType]?.note ?? null)
         : data.note;
-    return insertInvoiceDraft(tx, { ...data, note }, options);
+    if (links.length) await lockInvoiceSources(tx, connection.sourceIds);
+    const row = await insertInvoiceDraft(
+      tx,
+      { ...data, note },
+      options,
+      null,
+      undefined,
+      connection.sourceIds,
+    );
+    if (links.length)
+      await tx.invoiceSource.createMany({
+        data: links.map((link) => ({ ...link, invoiceId: row.id })),
+      });
+    return row;
   });
 }
 
@@ -2829,7 +2968,13 @@ export async function insertInvoiceDraft(
   options: ActorOptions & { fillMissingDueDate?: boolean },
   recurring: { recurringInvoiceId: string; recurringMonth: RecurringMonth } | null = null,
   supplierNotice?: Extract<SupplierDetails, { kind: "notice" }>,
+  sourceIds: string[] = data.sourceInvoiceId ? [data.sourceInvoiceId] : [],
 ): Promise<InvoiceRecord> {
+  await checkOrder(
+    tx,
+    { orderId: data.dealOrderId ?? null, sourceIds },
+    { docType: data.docType, lines: data.lines },
+  );
   let revenueDate = data.revenueDate;
   let dueDate = data.dueDate;
   if (data.docType === "invoice") {
@@ -2861,6 +3006,7 @@ export async function insertInvoiceDraft(
       number: draftInvoiceNumber(data.docType, id),
       status: "draft",
       sourceInvoiceId: data.sourceInvoiceId,
+      dealOrderId: data.dealOrderId,
       ...(recurring ?? {}),
       ...body,
       ...(supplierNotice ? { supplierDetails: json(supplierNotice) } : {}),
@@ -2918,7 +3064,7 @@ export async function updateInvoiceDraft(
 ): Promise<InvoiceRecord> {
   const data = invoiceDraftUpdateSchema.parse(input);
   return runInTransaction(db, async (tx) => {
-    const current = await lockInvoice(tx, id);
+    const current = await lockInvoiceForWrite(tx, id);
     assertDraft(current, { issued: ISSUED_NOT_EDITABLE, void: VOID_NOT_EDITABLE });
     await assertInvoiceApprovalEditable(tx, id);
     if (current.docType === "payment_notice") {
@@ -3056,7 +3202,7 @@ export async function issueInvoice(
   options: ActorOptions & { reviewToken?: string; approvalId?: string },
 ): Promise<InvoiceRecord> {
   return runInTransaction(db, async (tx) => {
-    const current = await lockInvoice(tx, id);
+    const current = await lockInvoiceForWrite(tx, id);
     assertDraft(current, {
       issued: "この書類は発行済みです。画面を読み込み直してください",
       void: "無効の書類は発行できません。複製して新しい下書きから発行します",

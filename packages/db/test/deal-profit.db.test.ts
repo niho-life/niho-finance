@@ -7,6 +7,11 @@ import {
   divideDealTarget,
   saveDealItem,
   saveDealOrder,
+  deleteDealRecord,
+  createConsolidatedInvoice,
+  orderLines,
+  orderInput,
+  updateInvoiceDraft,
   saveDealPlan,
   saveDealEdit,
   getDealProfit,
@@ -196,6 +201,136 @@ async function scenario(run: (s: Awaited<ReturnType<typeof setup>>) => Promise<v
   ).rejects.toBe(rollback);
 }
 describe.skipIf(!hasTestDatabase)("受注・粗利", () => {
+  const item = {
+    kind: "amount" as const,
+    name: "架空の部品",
+    unit: "個",
+    quantity: "10",
+    unitPrice: "100",
+    taxCategoryCode: "sales_10",
+  };
+  const fields = { title: "架空の受注", orderedOn: day, lines: [item] };
+  it("受注を分けて納品・請求し、超過と書類にある明細の変更を拒む", () =>
+    scenario(async ({ tx, deal, draft, issue }) => {
+      const order = await saveDealOrder(tx, deal.id, fields, owner);
+      const id = orderLines(order.lines)[0]!.id;
+      const values = (quantity: string) =>
+        draft({ dealOrderId: order.id, lines: [{ ...item, orderLineId: id, quantity }] });
+      const first = await issue({ ...values("4"), docType: "delivery" });
+      await issue({ ...values("6"), docType: "delivery" });
+      await expect(
+        createInvoiceDraft(tx, { ...values("1"), docType: "delivery" }, owner),
+      ).rejects.toThrow("残りは 0");
+      const converted = await issue({
+        ...values("4"),
+        dealOrderId: undefined,
+        sourceInvoiceId: first.id,
+      });
+      expect(
+        (await tx.invoice.findUniqueOrThrow({ where: { id: converted.id } })).dealOrderId,
+      ).toBe(order.id);
+      const second = await createInvoiceDraft(tx, values("6"), owner);
+      await expect(updateInvoiceDraft(tx, second.id, values("7"), owner)).rejects.toThrow(
+        "残りは 6",
+      );
+      await issueInvoice(tx, second.id, owner);
+      expect((await orderInput(tx, order.id, "invoice"))?.lines).toEqual([]);
+      for (const change of [
+        { quantity: "9" },
+        { name: "変更" },
+        { unit: "式" },
+        { unitPrice: "120" },
+        { taxCategoryCode: "sales_8r" },
+      ])
+        await expect(
+          saveDealOrder(
+            tx,
+            deal.id,
+            { ...fields, ...revision(order), lines: [{ ...item, id, ...change }] },
+            owner,
+          ),
+        ).rejects.toThrow();
+      await expect(
+        saveDealOrder(
+          tx,
+          deal.id,
+          { ...fields, ...revision(order), pricesIncludeTax: true, lines: [{ ...item, id }] },
+          owner,
+        ),
+      ).rejects.toThrow();
+      await expect(
+        deleteDealRecord(tx, deal.id, { kind: "order", ...revision(order) }, owner),
+      ).rejects.toThrow();
+      await voidInvoice(tx, second.id, { reason: "取消" }, owner);
+      expect((await orderInput(tx, order.id, "invoice"))?.lines[0]?.quantity).toBe("6");
+      await setCompanyFeature(tx, "dealProfit", false, owner);
+      await expect(createInvoiceDraft(tx, values("7"), owner)).rejects.toThrow("残りは 6");
+      expect(
+        JSON.stringify(await tx.auditLog.findMany({ where: { entityId: order.id } })),
+      ).not.toContain(item.name);
+    }));
+  it("合算と直接の請求を合わせて数える", () =>
+    scenario(async ({ tx, deal, draft, issue }) => {
+      const order = await saveDealOrder(tx, deal.id, fields, owner);
+      const values = (quantity: string) =>
+        draft({
+          dealOrderId: order.id,
+          lines: [{ ...item, orderLineId: orderLines(order.lines)[0]!.id, quantity }],
+        });
+      const a = await issue({ ...values("4"), docType: "delivery" });
+      const b = await issue({ ...values("6"), docType: "delivery" });
+      await issue(values("4"));
+      const combined = await createConsolidatedInvoice(tx, [a.id, b.id], { ...owner, today: day });
+      expect(combined.draft.total).toBe(660n);
+      await expect(createInvoiceDraft(tx, values("1"), owner)).rejects.toThrow("残りは 0");
+    }));
+  it("受注になった見積書からの変換を拒む", () =>
+    scenario(async ({ tx, deal, draft, issue }) => {
+      const quote = await issue(draft({ docType: "quote" }));
+      await saveDealOrder(tx, deal.id, { ...fields, quoteId: quote.id }, owner);
+      for (const docType of ["delivery", "invoice"] as const)
+        await expect(
+          createInvoiceDraft(tx, draft({ docType, sourceInvoiceId: quote.id }), owner),
+        ).rejects.toThrow("受注から作ってください");
+    }));
+  it("同時に残りを取る下書きは一方だけ保存する", async () => {
+    const db = testPrisma();
+    const company = await db.company.findFirstOrThrow();
+    await setCompanyFeature(db, "customers", true, owner);
+    await setCompanyFeature(db, "dealProfit", true, owner);
+    const customer = await createCustomer(db, { kind: "company", name: "架空の同時受注" }, owner);
+    try {
+      const deal = await createDeal(db, customer.id, { title: "試作" }, owner);
+      const buyer = await createPartner(db, { name: "架空の同時請求先", kind: "customer" }, owner);
+      const order = await saveDealOrder(db, deal.id, fields, owner);
+      const input: InvoiceDraftInput = {
+        docType: "delivery",
+        partnerId: buyer.id,
+        issueDate: day,
+        dealOrderId: order.id,
+        lines: [{ ...item, orderLineId: orderLines(order.lines)[0]!.id, quantity: "6" }],
+        title: "試作",
+        dueDate: "",
+        pricesIncludeTax: false,
+        note: "",
+        revenueAccountId: "",
+        segmentId: "",
+        sourceInvoiceId: "",
+      };
+      const results = await Promise.allSettled([
+        createInvoiceDraft(db, input, owner),
+        createInvoiceDraft(db, input, owner),
+      ]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const failure = results.find((r) => r.status === "rejected");
+      expect(failure?.reason).toBeInstanceOf(Error);
+      expect(String(failure?.reason)).toContain("残りは 4");
+    } finally {
+      await deleteCustomer(db, revision(customer), owner);
+      await setCompanyFeature(db, "dealProfit", company.dealProfitEnabled, owner);
+      await setCompanyFeature(db, "customers", company.customersEnabled, owner);
+    }
+  });
   it("案件と予定の片方が古いと両方を保存しない", async () => {
     const db = testPrisma();
     const company = await db.company.findFirstOrThrow();

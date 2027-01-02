@@ -1,5 +1,6 @@
 "use client";
 import { formatHours } from "@niho-finance/ledger";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import type { DealProfitDetail } from "@niho-finance/db";
@@ -8,10 +9,10 @@ import { PageHeader } from "@/components/ui/page-header";
 import { referenceOnly, recordSections } from "./record";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Table, TableRow } from "@/components/ui/table";
-import { FormField, Input, Select, Textarea } from "@/components/ui/form";
+import { FormField, Input, Select } from "@/components/ui/form";
 import { CustomerSheet, Remove, Revision } from "../fields";
 import { day } from "../view";
-import { orderAction, itemAction, planAction, editAction, deleteRecordAction } from "./actions";
+import { itemAction, planAction, editAction, deleteRecordAction } from "./actions";
 import { Meta } from "./numbers";
 import { Attach } from "./attach";
 import {
@@ -35,7 +36,6 @@ type Props = {
   canAttachCost?: boolean;
   result: Result;
   today: string;
-  quoteId?: string;
   documents?: DocumentOptions;
 };
 const columns = "minmax(0,1fr) 9rem 15rem";
@@ -67,103 +67,6 @@ function Field({
         inputMode={type === "text" && name.toLowerCase().includes("amount") ? "numeric" : undefined}
       />
     </FormField>
-  );
-}
-function OrderEditor({
-  result,
-  today,
-  order,
-  quoteId: initialQuote,
-  onClose,
-}: Props & { order?: Order; onClose?: () => void }) {
-  const [open, setOpen] = useState((!order && !!initialQuote) || !!onClose);
-  const [quoteId, setQuoteId] = useState(order ? "" : (initialQuote ?? ""));
-  const quote = result.quotes.find((q) => q.id === quoteId);
-  const label = order ? "受注を変更" : "受注を追加";
-  return (
-    <>
-      {!onClose && (
-        <Button
-          className="min-h-11"
-          variant={order ? "ghost" : "primary"}
-          onClick={() => setOpen(true)}
-        >
-          {label}
-        </Button>
-      )}
-      {open && (
-        <CustomerSheet
-          title={label}
-          close={() => {
-            setOpen(false);
-            setQuoteId("");
-            onClose?.();
-          }}
-          save={orderAction}
-          label={order ? "保存" : "追加"}
-        >
-          <input type="hidden" name="dealId" value={result.deal.id} />
-          {order ? (
-            <>
-              <Revision row={order} />
-              <input type="hidden" name="quoteId" value={order.quoteId ?? ""} />
-            </>
-          ) : (
-            result.quotes.length > 0 && (
-              <FormField label="発行済みの見積書" htmlFor="quoteId">
-                <Select
-                  name="quoteId"
-                  id="quoteId"
-                  value={quoteId}
-                  onChange={(e) => setQuoteId(e.target.value)}
-                >
-                  <option value="">手入力</option>
-                  {result.quotes.map((q) => (
-                    <option key={q.id} value={q.id}>
-                      {q.number} {q.title} {yen(q.basis)}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-            )
-          )}
-          <Field
-            name="orderedOn"
-            label="受注日"
-            type="date"
-            value={day(order?.orderedOn ?? null) || today}
-            required
-          />
-          <div key={quoteId} className="grid gap-3">
-            <Field
-              name="title"
-              label="件名"
-              value={quote?.title ?? order?.title ?? result.deal.title}
-              required
-            />
-            <Field
-              name="amount"
-              label="受注額（税抜・円）"
-              value={String(
-                (quote ? quote.basis - (quote.exempt ? quote.tax : 0n) : undefined) ??
-                  order?.amount ??
-                  "",
-              )}
-              required
-            />
-            <Field
-              name="taxAmount"
-              label="消費税（円）"
-              value={String(quote?.tax ?? order?.taxAmount ?? 0n)}
-            />
-          </div>
-          <Field name="orderNumber" label="注文番号" value={order?.orderNumber ?? ""} />
-          <FormField label="メモ・減額の理由" htmlFor="note">
-            <Textarea name="note" id="note" defaultValue={order?.note ?? ""} />
-          </FormField>
-        </CustomerSheet>
-      )}
-    </>
   );
 }
 function ItemEditor({
@@ -376,6 +279,7 @@ type Choice =
   keyof typeof documentNames | "order" | "sales" | "cost" | "attachSales" | "attachCost";
 function Register({ props, section }: { props: Props; section?: SectionName }) {
   const { documents, result, canAttach = true, canAttachCost = canAttach } = props;
+  const router = useRouter();
   const [selected, setSelected] = useState<Choice | null>(null);
   const choices: { section: SectionName; key: Choice; label: string }[] = [];
   if (documents?.invoicing)
@@ -393,7 +297,14 @@ function Register({ props, section }: { props: Props; section?: SectionName }) {
   const buttons = choices
     .filter((c) => !section || section === c.section)
     .map((c) => (
-      <Button key={c.key} onClick={() => setSelected(c.key)}>
+      <Button
+        key={c.key}
+        onClick={() =>
+          c.key === "order"
+            ? router.push("/customers/deals/" + result.deal.id + "/orders/new")
+            : setSelected(c.key)
+        }
+      >
         {!section && c.key.startsWith("attach") ? c.section + "・" : ""}
         {c.label}
       </Button>
@@ -408,7 +319,6 @@ function Register({ props, section }: { props: Props; section?: SectionName }) {
       ) : (
         buttons
       )}
-      {selected === "order" && <OrderEditor {...props} onClose={close} />}
       {(selected === "sales" || selected === "cost") && (
         <ItemEditor {...props} kind={selected} onClose={close} />
       )}
@@ -508,7 +418,12 @@ function Records({
             !result.orders.some((o) => o.quoteId === row.id) && (
               <Link
                 className={buttonClass() + " min-h-11"}
-                href={"?quote=" + encodeURIComponent(row.id)}
+                href={
+                  "/customers/deals/" +
+                  result.deal.id +
+                  "/orders/new?quote=" +
+                  encodeURIComponent(row.id)
+                }
               >
                 受注にする
               </Link>
@@ -536,7 +451,7 @@ function Records({
   );
 }
 export function ProfitDetail(props: Props) {
-  const { result, today, quoteId, documents, context, stages } = props;
+  const { result, today, documents, context, stages } = props;
   const { deal, orders, nextTask } = result;
   const [editing, setEditing] = useState<"edit" | "complete" | null>(null);
   const edit = () => setEditing("edit");
@@ -604,7 +519,6 @@ export function ProfitDetail(props: Props) {
       {editing && (
         <PlanEditor {...props} complete={editing === "complete"} close={() => setEditing(null)} />
       )}
-      {quoteId && <OrderEditor {...props} key={quoteId} />}
       <div className="grid min-w-0 gap-6">
         <section id="予定" className="grid min-w-0 gap-3 scroll-mt-16">
           <h2 className="font-bold">基本の情報</h2>
@@ -631,16 +545,26 @@ export function ProfitDetail(props: Props) {
               key={o.id}
               title={
                 <>
-                  <span className="font-bold">{o.title}</span>
-                  <Meta items={[formatDate(day(o.orderedOn)), o.quote, o.orderNumber, o.note]} />
+                  <Link
+                    className="font-bold inline-flex min-h-11 items-center"
+                    href={"/customers/orders/" + o.id}
+                  >
+                    {o.title}
+                  </Link>
+                  <Meta
+                    items={[
+                      formatDate(day(o.orderedOn)),
+                      o.quote,
+                      o.orderNumber,
+                      o.progress?.deliveryStatus ?? "—",
+                      o.progress?.billingStatus ?? "—",
+                    ]}
+                  />
                   {o.revised && <p>新しい見積書から受注を作り直してください</p>}
                 </>
               }
               value={yen(o.amount + (result.exempt ? o.taxAmount : 0n))}
-            >
-              <OrderEditor {...props} order={o} />
-              <RecordRemove dealId={deal.id} kind="order" row={o} />
-            </Line>
+            ></Line>
           ))}
           {!orders.length && (
             <p className="p-3">

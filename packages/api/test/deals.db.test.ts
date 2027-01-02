@@ -85,6 +85,36 @@ describe.skipIf(!hasTestDatabase)("案件と工数のAPI", () => {
       expect(stale.status).toBe(409);
       expect(stale.body.code).toBe("conflict");
     }));
+  it("明細を省いた変更で受注額と納期を保つ", () =>
+    fixture(async ({ api, deal }) => {
+      const path = "/deals/" + deal.id + "/orders";
+      const created = await api.call("POST", path, {
+        body: {
+          orderedOn: order.orderedOn,
+          title: "架空の受注",
+          dueOn: "2026-01-08",
+          lines: [
+            {
+              kind: "amount",
+              name: "試作",
+              unit: "個",
+              quantity: "10",
+              unitPrice: "100",
+              taxCategoryCode: "sales_10",
+            },
+          ],
+        },
+      });
+      expect(created.body).toMatchObject({ amount: 1000, taxAmount: 100, pricesIncludeTax: false });
+      const updated = await api.call("PUT", path + "/" + created.body.id, {
+        body: { ...order, expectedRevision: 1 },
+      });
+      expect(updated.body).toMatchObject({
+        lines: [{ name: "試作", quantity: "10", amount: "1000" }],
+        dueOn: "2026-01-08",
+        amount: 1000,
+      });
+    }));
   it("付けた記録を読み、外す", () =>
     fixture(async ({ api, deal, recurring }) => {
       const path = "/deals/" + deal.id;

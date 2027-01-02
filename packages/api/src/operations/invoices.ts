@@ -12,7 +12,7 @@ import {
   checkDraftAmounts,
   toDbDate,
   loadInvoiceDraftInput,
-  lockInvoice,
+  lockInvoiceForWrite,
   newId,
   recordInvoicePayment,
   standaloneReceiptSchema,
@@ -483,7 +483,7 @@ const update = defineOperation({
   async run(tx, { id, ...patch }, context) {
     const receipt = await lockDraft(tx, id);
     if (receipt) return saveReceipt(tx, id, { ...receipt, ...patch }, context.actor, receipt);
-    const locked = await lockInvoice(tx, id);
+    const locked = await lockInvoiceForWrite(tx, id);
     if (!draftType.safeParse(locked.docType).success)
       throw new ApiError("rejected", "この書類は請求の画面で変更してください");
     const current = await loadInvoiceDraftInput(tx, id);
@@ -520,7 +520,7 @@ const issue = defineOperation({
   output: result,
   async run(tx, { id }, context) {
     const receipt = await lockDraft(tx, id);
-    const type = receipt ? "receipt" : (await lockInvoice(tx, id)).docType;
+    const type = receipt ? "receipt" : (await lockInvoiceForWrite(tx, id)).docType;
     if (!draftType.safeParse(type).success)
       throw new ApiError("rejected", "この書類は請求の画面で発行してください");
     if ((await getDocumentApprovalTypes(tx)).includes(type))

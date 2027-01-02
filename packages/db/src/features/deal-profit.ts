@@ -4,6 +4,7 @@ import { canHandleDealProfit } from "../users";
 import type { Feature } from "./types";
 
 import { hourDeals } from "../open-deals";
+import { orderDocuments } from "../order-documents";
 import { lockProfitWrite } from "../deal-orders";
 import { readProfitSources } from "../deal-profit";
 import type { Db } from "../audit";
@@ -17,6 +18,7 @@ async function enabled(db: Db) {
 }
 export const dealProfit: Feature = {
   keys: ["dealProfit"],
+  orderDocuments,
   claimDeals: {
     async list(db) {
       if (!(await enabled(db))) return null;
