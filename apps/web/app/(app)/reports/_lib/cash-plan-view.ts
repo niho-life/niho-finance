@@ -125,11 +125,16 @@ export function outlookNotices(
   const { undated, prospectsWithoutDate, excludedReceipts, recurringInvoiceOverlap } = plan;
   const notices: { text: string; link?: { href: string; label: string } }[] = [];
   const deals = customerDetail ? { href: "/customers/deals", label: "案件を見る" } : undefined;
-  if (undated.count || undated.cost)
+  if (undated.count)
     notices.push({
       text:
         `時期か金額が未定の受注 ${undated.count} 件・${formatAmountDisplay(undated.amount)} 円は入っていません` +
         (undated.cost ? `（原価 ${formatAmountDisplay(undated.cost)} 円も入っていません）` : ""),
+      link: deals,
+    });
+  else if (undated.cost)
+    notices.push({
+      text: `時期が未定の案件の原価 ${formatAmountDisplay(undated.cost)} 円は入っていません`,
       link: deals,
     });
   if (prospectsWithoutDate.count)
