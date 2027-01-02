@@ -73,7 +73,6 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     "/customers/hours/[userId]": `/customers/hours/${data.staff}`,
     "/customers/hours/deals/[dealId]": `/customers/hours/deals/${data.deal}`,
     "/customers/deals/[id]": `/customers/deals/${data.deal}`,
-    "/customers/merge": `/customers/merge?a=${data.prospect}&b=${data.duplicate}`,
     "/customers/[id]": `/customers/${data.prospect}?task=${data.task}`,
     "/attendance/[employeeId]": `/attendance/${employee}`,
     "/leave/[employeeId]": `/leave/${employee}`,
@@ -373,6 +372,7 @@ async function smoke() {
       throw new Error("画面の起点が見つかりませんでした。");
     const fixtures = await prepareSmokeFixtures(storage, booksOff);
     const queries: Record<string, string> = {
+      "/customers/merge": `?a=${fixtures.prospect}&b=${fixtures.duplicate}`,
       "/customers": "?assigneeId=",
       "/invoices/new": `?deal=${fixtures.deal}`,
       "/invoices/apply": `?statement=${fixtures.deposit}`,

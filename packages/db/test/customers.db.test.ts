@@ -909,6 +909,26 @@ describe.skipIf(!hasTestDatabase)("顧客・案件", () => {
       await undoCustomerMerge(tx, again.id, owner);
       expect(await getCustomer(tx, b.id)).toMatchObject({ partnerId: null });
     }));
+  it("表記だけが違う名前は連絡先にせず、選ばなかった電話は残す", () =>
+    withCustomers(async (tx) => {
+      const merge = async (name: string, phone: string) => {
+        const old = { kind: "company", name: "架空表記", nameKana: "かくうひょうき" } as const;
+        const a = await createCustomer(tx, { ...old, phone: "03-0000-3131" }, owner);
+        const b = await createCustomer(tx, { kind: "company", name, phone }, owner);
+        const choices = { name: "b", phone: "b" } as const;
+        await mergeCustomers(tx, { a: revision(a), b: revision(b), choices }, owner);
+        return getCustomer(tx, a.id);
+      };
+      expect(await merge("株式会社架空表記", "03-0000-3131")).toMatchObject({
+        name: "株式会社架空表記",
+        nameKana: "かくうひょうき",
+        contacts: [],
+      });
+      expect(await merge("株式会社架空表記", "03-0000-3232")).toMatchObject({
+        phone: "03-0000-3232",
+        contacts: [{ name: "架空表記", phone: "03-0000-3131" }],
+      });
+    }));
   it("後から追加した対応は案件、連絡先の順で返し、新しい統合から戻す", () =>
     withCustomers(async (tx) => {
       const a = await createCustomer(tx, customer, owner);
