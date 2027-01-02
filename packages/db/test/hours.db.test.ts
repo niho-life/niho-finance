@@ -6,8 +6,10 @@ import {
   createDeal,
   saveDealHours,
   saveWorkHours,
-  loadHoursWeek,
-  loadHoursMonth,
+  loadHoursCalendar,
+  loadHoursReport,
+  hoursReportRange,
+  readWorkHours,
   closingWarnings,
   loadDealHours,
   saveWorkCategory,
@@ -70,6 +72,67 @@ async function open(tx: Tx, dealId: string) {
   );
 }
 describe.skipIf(!hasTestDatabase)("工数", () => {
+  it("日曜始まりの月と週、月外の日、休日を判定する", () =>
+    fixture(async (tx) => {
+      await setCompanyFeature(tx, "attendance", false, owner);
+      const calendar = await loadHoursCalendar(tx, { date, view: "month" }, owner);
+      expect([calendar.start, calendar.end, calendar.days.length]).toEqual([
+        "2025-12-28",
+        "2026-01-31",
+        35,
+      ]);
+      expect(calendar.days.filter((d) => d.inPeriod)).toHaveLength(31);
+      expect(calendar.days[0]).toMatchObject({ off: true, inPeriod: false });
+      expect(calendar.days.find((d) => d.date === "2026-01-12")?.off).toBe(true);
+      expect(calendar.days.find((d) => d.date === date)?.off).toBe(false);
+      expect((await loadHoursCalendar(tx, { date, view: "week" }, owner)).start).toBe("2026-01-04");
+    }));
+  it("日別・月別の列と絞り込み後のCSVの元データが分単位で一致する", () =>
+    fixture(async (tx, dealId, userId) => {
+      await open(tx, dealId);
+      const category = await tx.workCategory.findFirstOrThrow({ where: { isActive: true } });
+      await saveWorkHours(
+        tx,
+        {
+          days: [
+            day(dealId, 31),
+            { ...day(dealId, 73), date: next },
+            { ...day(dealId, 19), date: "2025-08-31" },
+            { ...day(dealId, 23), date: "2025-07-31" },
+            {
+              date: "2026-01-07",
+              expectedRevision: 0,
+              rows: [{ categoryId: category.id, minutes: 14 }],
+            },
+          ],
+        },
+        owner,
+      );
+      for (const unit of ["day", "month"] as const) {
+        const query = { month: "2026-01", unit, userIds: [userId], dealIds: [dealId] };
+        const report = await loadHoursReport(tx, query, owner);
+        const csv = await readWorkHours(tx, hoursReportRange(query));
+        const total = csv.reduce((n, r) => n + r.minutes, 0);
+        expect(total).toBe(unit === "day" ? 104 : 123);
+        expect(report.columns.length).toBe(unit === "day" ? 31 : 6);
+        expect(report.people.map((p) => p.total)).toEqual([total]);
+        expect(report.deals.map((d) => d.minutes)).toEqual([total]);
+        for (const item of [report.people[0]!, report.deals[0]!])
+          expect(Object.values(item.columns).reduce((n, m) => n + m, 0)).toBe(total);
+        expect(report.people[0]!.columns[unit === "day" ? date : "2026-01"]).toBe(
+          unit === "day" ? 31 : 104,
+        );
+      }
+    }));
+  it("確定済みの日を含む一括登録は開いている日も保存しない", () =>
+    fixture(async (tx, dealId, userId) => {
+      await open(tx, dealId);
+      await setHoursClosedThrough(tx, { month: "2026-01" }, owner);
+      await expect(
+        saveWorkHours(tx, { days: [{ ...day(dealId), date: "2026-02-01" }, day(dealId)] }, owner),
+      ).rejects.toThrow("確定");
+      expect(await tx.workHour.count({ where: { userId, dealId } })).toBe(0);
+    }));
   it("対象・日付・合計・版を検査し、削除した行を同じIDで戻す", () =>
     fixture(async (tx, dealId, userId) => {
       const save = (...days: unknown[]) => saveWorkHours(tx, { days }, owner);
@@ -140,7 +203,9 @@ describe.skipIf(!hasTestDatabase)("工数", () => {
       });
       const input = { days: [day(dealId)] };
       await expect(saveWorkHours(tx, input, { actor: viewer.email })).rejects.toThrow("権限");
-      await expect(loadHoursMonth(tx, "2026-01", actor)).rejects.toThrow("権限");
+      await expect(loadHoursReport(tx, { month: "2026-01", unit: "day" }, actor)).rejects.toThrow(
+        "権限",
+      );
       await expect(
         saveWorkCategory(
           tx,
@@ -279,6 +344,21 @@ describe.skipIf(!hasTestDatabase)("工数", () => {
           { ...common, workDate: at(0), startAt: start },
         ],
       });
+      const workday = "2026-01-07" as const;
+      await tx.employeeWorkTerms.upsert({
+        where: { employeeId },
+        create: { employeeId, weekdays: [3, 4], recordsAttendance: true },
+        update: { weekdays: [3, 4] },
+      });
+      await tx.companyHoliday.create({ data: { date: toDbDate(workday), name: "架空休日" } });
+      const calendar = await loadHoursCalendar(
+        tx,
+        { date: workday, view: "week" },
+        { actor: "workday@example.invalid" },
+      );
+      expect(calendar.days.find((d) => d.date === workday)?.off).toBe(true);
+      expect(calendar.days.find((d) => d.date === "2026-01-08")?.off).toBe(false);
+      expect(calendar.days.find((d) => d.date === date)?.off).toBe(true);
       const range = { employeeId, from: addDays(today, -5), to: today };
       expect((await attendanceDays(tx, range)).days.map((d) => [d.state, d.minutes])).toEqual([
         ["finished", 60],
@@ -287,7 +367,13 @@ describe.skipIf(!hasTestDatabase)("工数", () => {
         ["working", null],
       ]);
       expect(
-        (await loadHoursWeek(tx, today, { actor: "workday@example.invalid" })).unfilled,
+        (
+          await loadHoursCalendar(
+            tx,
+            { date: today, view: "week" },
+            { actor: "workday@example.invalid" },
+          )
+        ).unfilled,
       ).toEqual([addDays(today, -4)]);
       await expect(attendanceDays(tx, { ...range, from: addDays(today, -62) })).rejects.toThrow(
         "62",

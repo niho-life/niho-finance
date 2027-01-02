@@ -70,6 +70,8 @@ function dynamicRoutes(data: Fixtures, role: Role): Record<string, string> {
     year,
   } = data;
   return {
+    "/me/hours": "/me/hours?date=2026-01-05&view=month",
+    "/customers/hours": "/customers/hours?month=2026-01&by=person&unit=day",
     "/customers/hours/[userId]": `/customers/hours/${data.staff}`,
     "/customers/hours/deals/[dealId]": `/customers/hours/deals/${data.deal}`,
     "/customers/deals/[id]": `/customers/deals/${data.deal}`,
@@ -332,7 +334,7 @@ async function verifyRole(
           "/customers/export?kind=deals",
           "/customers/profit/export",
           deal + "/export",
-          "/customers/hours/export?month=2026-01",
+          "/customers/hours/export?month=2026-01&unit=month",
         ]) {
           const response = await fetch(new URL(url, origin));
           if (!response.ok || !response.headers.get("content-type")?.startsWith("text/csv"))

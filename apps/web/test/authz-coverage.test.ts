@@ -224,7 +224,7 @@ function guardArguments(
 }
 
 const EMPLOYEE_ACTIONS: Record<string, readonly string[]> = {
-  "me/hours/actions.ts": ["hoursAction"],
+  "me/hours/actions.ts": ["hoursAction", "reloadHoursAction"],
   "me/issue-requests/actions.ts": [
     "createIssueRequestAction",
     "saveIssueRequestAction",

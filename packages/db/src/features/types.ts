@@ -21,8 +21,14 @@ import type { SetupProgress } from "../setup";
 import type { Tx } from "../transaction";
 import type { canHandleCustomers } from "../users";
 
-export type AttendanceRange = { from: CalendarDate; to: CalendarDate; employeeId?: string };
+export type AttendanceRange = {
+  from: CalendarDate;
+  to: CalendarDate;
+  employeeId?: string;
+  schedule?: boolean;
+};
 export type AttendanceDays = {
+  schedule?: { employeeId: string; date: CalendarDate; scheduled: boolean }[];
   employees: { id: string; name: string }[];
   days: {
     employeeId: string;

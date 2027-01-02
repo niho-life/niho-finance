@@ -13,6 +13,22 @@
   --surface-2: #f7f7f5;
   /* Chips, tracks and segment tags. */
   --track: #efefed;
+  --hours-0: #e6effb;
+  --hours-ink-0: #234874;
+  --hours-1: #fbeadf;
+  --hours-ink-1: #773919;
+  --hours-2: #e3f3e7;
+  --hours-ink-2: #22563b;
+  --hours-3: #f3e9fc;
+  --hours-ink-3: #603979;
+  --hours-4: #fff1ce;
+  --hours-ink-4: #684b10;
+  --hours-5: #def3f2;
+  --hours-ink-5: #185555;
+  --hours-6: #fae7ed;
+  --hours-ink-6: #7b334a;
+  --hours-7: #e8eafa;
+  --hours-ink-7: #383d79;
   --text: #1f1f1f;
   /* Secondary text: help, counts, dates, column headers, 「必須」, placeholders (about 5.3:1 on white). */
   --muted: #6b6b6b;
