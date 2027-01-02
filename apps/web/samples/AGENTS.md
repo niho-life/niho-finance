@@ -9,8 +9,9 @@
 ```ts
 tables: {
   visits: {
-    columns: { id: { type: "uuid", default: "uuid" }, amount: { type: "bigint", null: true } },
+    columns: { id: { type: "uuid", default: "uuid" }, amount: { type: "bigint", null: true }, request_key: { type: "text" } },
     key: ["id"],
+    unique: [["request_key"]],
   },
 },
 ```
@@ -19,15 +20,22 @@ tables: {
 
 `server.ts` の `defineOwnApi` で方法・道・権限・入力を決める。API と表の `title` には、管理者が承認の画面で読む題を書く。権限の既定は管理者。使う物を `allow: ["partners.get", "own:write"]` のように列挙する。GET は読み取りだけ。書き込みの `call` は同じ登録に同じキーを使う。専用 SQL は別の取引で、値はテンプレートに渡す。
 
+登録はキーを一意の列に保存し、同じキーの再送には登録済みの ID を返す。
+画面では同じ登録に同じキーを使う。
+
 ```ts
     await call("partners.get", { id: input.partnerId });
     const [visit] = await sql<{ id: string }>`
       INSERT INTO visits (partner_id, visited_on, memo, request_key)
-      VALUES (${input.partnerId}, ${input.on}, ${input.memo}, ${key ?? null})
+      VALUES (${input.partnerId}, ${input.on}, ${input.memo}, ${key})
       ON CONFLICT (request_key) DO UPDATE SET request_key=excluded.request_key
       RETURNING id
     `;
     return { id: visit!.id };
+```
+
+```ts
+await ownApi.post("/visits", input, { key });
 ```
 
 ## 項目
@@ -59,10 +67,16 @@ export default defineOwnWeb({ pages: { "/visits": VisitsPage }, cards: { partner
 
 ```ts
 const invoice = await call("invoices.get", { id: change.entityId });
-await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, change_id)
+await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, request_key)
  VALUES (${invoice.partnerId},${today()},'完済後の訪問予定',${invoice.total},${change.id})
- ON CONFLICT (change_id) DO NOTHING`;
+ ON CONFLICT (request_key) DO NOTHING`;
 ```
+
+## 配布
+
+Windows・Mac・Linux 共通で、① `docker compose run --rm own-build`、② `docker compose up -d`、③ 設定 › 会社専用の部分で承認の順に進める。開発では `npm run dev` が保存のたびに作り直す。
+
+画面は枠で描く。移動は `openPage({to:"partner",id})` を使う。`to` は `partner`・`invoice`・`payable`・`entry`・`own`（`id` は専用の画面の道）で、ボタンを押した処理の中で呼ぶ。枠では location の移動・localStorage・alert・ファイルの保存は使えない。
 
 ## 確かめ方
 

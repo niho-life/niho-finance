@@ -32,25 +32,53 @@ export function Notice({ children }: { children: ReactNode }) {
   );
 }
 export class OwnApiError extends Error {}
-async function request<T>(path: string, init: RequestInit, input?: unknown): Promise<T> {
+export type Destination = { to: "partner" | "invoice" | "payable" | "entry" | "own"; id: string };
+type Reply = { status: number; body: unknown };
+let channel: MessagePort | undefined;
+let sequence = 0;
+let running = 0;
+const waiting: (() => void)[] = [];
+const pending = new Map<number, (result: Reply) => void>();
+
+export function connectFrame(port: MessagePort) {
+  channel = port;
+  port.onmessage = ({ data }: MessageEvent<Reply & { number: number }>) => {
+    pending.get(data.number)?.(data);
+    pending.delete(data.number);
+  };
+}
+async function send(message: { path: string; method: string; input?: unknown; key?: string }) {
+  if (!channel) throw new Error();
+  if (waiting.length >= 50) throw new Error();
+  if (running === 4) await new Promise<void>((next) => waiting.push(next));
+  else running++;
   try {
-    if (!/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*(?:\?.*)?$/.test(path)) throw new Error();
-    const response = await fetch(`/api/own/${path.slice(1)}`, {
-      ...init,
-      ...(init.method === "POST" ? { body: JSON.stringify(input) } : {}),
-      cache: "no-store",
-      redirect: "error",
+    const number = ++sequence;
+    const data = JSON.stringify({ type: "api", number, ...message });
+    return await new Promise<Reply>((resolve) => {
+      pending.set(number, resolve);
+      channel!.postMessage(data);
     });
-    const json = (await response.json()) as unknown;
-    if (response.ok) return json as T;
-    if (
-      response.headers.get("content-type")?.startsWith("application/problem+json") &&
-      json &&
-      typeof json === "object" &&
-      "detail" in json &&
-      typeof json.detail === "string"
-    )
-      throw new OwnApiError(json.detail);
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+export function openPage(page: Destination) {
+  channel?.postMessage(JSON.stringify({ type: "open", ...page }));
+}
+async function request<T>(
+  path: string,
+  method: "GET" | "POST",
+  input?: unknown,
+  key?: string,
+): Promise<T> {
+  try {
+    const { status, body } = await send({ path, method, input, key });
+    if (status >= 200 && status < 300) return body as T;
+    if (body && typeof body === "object" && "detail" in body && typeof body.detail === "string")
+      throw new OwnApiError(body.detail);
   } catch (e) {
     if (e instanceof OwnApiError) throw e;
   }
@@ -59,20 +87,9 @@ async function request<T>(path: string, init: RequestInit, input?: unknown): Pro
 export const ownApi = {
   get<T>(path: string, query: Record<string, string> = {}) {
     const search = new URLSearchParams(query).toString();
-    return request<T>(path + (search ? "?" + search : ""), { method: "GET" });
+    return request<T>(path + (search ? "?" + search : ""), "GET");
   },
-  post<T>(path: string, input: unknown, options?: { key: string }) {
-    return request<T>(
-      path,
-      {
-        method: "POST",
-
-        headers: {
-          "content-type": "application/json",
-          ...(options?.key ? { "Idempotency-Key": options.key } : {}),
-        },
-      },
-      input,
-    );
+  post<T>(path: string, input: unknown, options: { key: string }) {
+    return request<T>(path, "POST", input, options.key);
   },
 };

@@ -24,6 +24,8 @@ const base = {
   contract: 2,
   version: "1",
   serverSha256: "0".repeat(64),
+  viewSha256: "0".repeat(64),
+  sourceSha256: "0".repeat(64),
   api: [],
   pages: [],
   cards: [],

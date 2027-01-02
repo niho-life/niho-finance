@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  symlinkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,6 +52,51 @@ function fixture(t) {
   const file = join(cwd, ".env");
   return { run, file, env: () => parseEnv(readFileSync(file, "utf8")) };
 }
+
+test("配る版と戻す版のどちらかが違えば控えを取る", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "feature-backup-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const script = read("backup.sh")
+    .replaceAll("/own", "./own")
+    .split("pending() {")[1]
+    .split("\n}")[0];
+  const check = () =>
+    execFileSync(
+      "bash",
+      [
+        "-c",
+        `sql() { if [[ "$1" == *own_release* ]]; then echo active; else echo migration; fi; }
+    find() { echo migration; }
+    stat() { wc -c < "$3"; }
+    sha256sum() { cat "$1"; }
+    pending() {${script}
+    }
+    pending; echo $?`,
+      ],
+      { cwd, encoding: "utf8" },
+    ).trim();
+  mkdirSync(join(cwd, "own-dist/current"), { recursive: true });
+  mkdirSync(join(cwd, "own/first"), { recursive: true });
+  symlinkSync("first", join(cwd, "own/current"));
+  const put = (name, value) => writeFileSync(join(cwd, name, "current/manifest.json"), value);
+  assert.equal(check(), "1");
+  put("own-dist", "active");
+  put("own", "active");
+  assert.equal(check(), "1");
+  put("own", "other");
+  assert.equal(check(), "0");
+  put("own", "active");
+  put("own-dist", "other");
+  assert.equal(check(), "0");
+  put("own-dist", "x".repeat(1048577));
+  assert.equal(check(), "1");
+  rmSync(join(cwd, "own-dist/current/manifest.json"));
+  symlinkSync("../../own/first/manifest.json", join(cwd, "own-dist/current/manifest.json"));
+  put("own", "other");
+  assert.equal(check(), "0");
+  rmSync(join(cwd, "own/current/manifest.json"));
+  assert.equal(check(), "1");
+});
 
 test("local defaults, private secrets and repeated setup", (t) => {
   const { run, file, env } = fixture(t);
@@ -295,11 +348,18 @@ test("compose limits each service to its declared networks, environment, mounts 
       "/var/run/postgresql:size=1m,mode=1777",
       "",
     ],
+    "own-build": [
+      "none",
+      "",
+      "./apps/web/own:/source/own:ro ./own-dist:/own-dist",
+      "/tmp:size=64m,mode=1777 " + unusedData,
+      "",
+    ],
     migrate: [
       "db",
       postgres +
         " HOME NIHO_FINANCE_DATABASE_NAME DATABASE_URL NIHO_FINANCE_APP_DATABASE_URL OWN_DATABASE_URL",
-      "./backups:/backups ./apps/web:/source:ro releases:/releases documents:/storage own:/own",
+      "./backups:/backups ./apps/web/own:/source/own:ro ./own-dist:/own-dist:ro releases:/releases documents:/storage own:/own",
       "/tmp:size=64m,mode=1777 " + unusedData,
       "",
     ],
@@ -396,6 +456,8 @@ test("compose limits each service to its declared networks, environment, mounts 
     assert.equal(service.volumes_from, undefined, name);
     assert.equal(service.secrets, undefined, name);
   }
+  assert.deepEqual(services["own-build"].profiles, ["tools"]);
+  assert.equal(services["own-build"].image, services.migrate.image);
   assert.equal(services.own.user, "61086:61086");
   assert.equal(services.own.init, true);
   assert.equal(services.own.mem_limit, "384m");
@@ -455,12 +517,12 @@ test("compose publishes only Caddy and waits for successful migration", () => {
       assert.equal(service.restart, "no");
       continue;
     }
-    assert.equal(service.network_mode, name === "own" ? "none" : undefined);
+    assert.equal(service.network_mode, ["own", "own-build"].includes(name) ? "none" : undefined);
     assert.ok(!service.depends_on?.own);
     assert.ok(service.mem_limit && service.healthcheck && !service.user.startsWith("0"));
     assert.equal(
       service.restart,
-      ["setup", "restore", "migrate", "offsite-setup", "offsite-fetch"].includes(name)
+      ["setup", "own-build", "restore", "migrate", "offsite-setup", "offsite-fetch"].includes(name)
         ? "no"
         : "unless-stopped",
     );
@@ -521,7 +583,6 @@ test("compose publishes only Caddy and waits for successful migration", () => {
   assert.deepEqual(services.migrate.build, { context: "." });
   assert.equal(services.migrate.image, "@IMAGE@");
   assert.doesNotMatch(read("Dockerfile"), /READY|FINANCE_UID|FINANCE_GID/);
-  assert.match(read("Dockerfile"), /chmod a\+rx \/app\/apps\/web\/\.own\/dist/);
   assert.match(read("Caddyfile"), /respond 404/);
   assert.match(read(".dockerignore"), /^\.env$/m);
   assert.match(read(".dockerignore"), /^offsite-key\.txt$/m);

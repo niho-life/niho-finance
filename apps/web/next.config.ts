@@ -93,7 +93,7 @@ const nextConfig: NextConfig = {
   // Cloud Run image (Dockerfile): `next build` writes a self-contained server to .next/standalone.
   output: "standalone",
   outputFileTracingRoot: repoRoot,
-  outputFileTracingExcludes: { "/**": [".own/dist/**", "own/server.ts", ".own/source/server.ts"] },
+  outputFileTracingExcludes: { "/**": [".own/**", "own/**", "samples/own*/**"] },
   // PDF fonts are read from disk at run time (lib/pdf/font.ts), which tracing cannot see.
   outputFileTracingIncludes: {
     "/**": ["./lib/pdf/fonts/*.ttf"],

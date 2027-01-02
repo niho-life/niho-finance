@@ -10,6 +10,7 @@ import {
   rmSync,
   symlinkSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { dist } from "./build.ts";
@@ -84,10 +85,19 @@ try {
   if (docker) {
     const project = join(dir, "compose");
     cpSync(join(dist, name), project, { recursive: true });
-    execFileSync(process.execPath, [join(import.meta.dirname, "docker.mjs"), name], {
-      cwd: project,
-      stdio: "inherit",
-    });
+    execFileSync(
+      process.execPath,
+      [
+        "--import",
+        createRequire(join(root, "package.json")).resolve("tsx"),
+        join(import.meta.dirname, "docker.mjs"),
+        name,
+      ],
+      {
+        cwd: project,
+        stdio: "inherit",
+      },
+    );
   }
 } finally {
   rmSync(dir, { force: true, recursive: true });

@@ -1,7 +1,7 @@
 import { canHandlePayroll, roleAtLeast } from "@niho-finance/db";
 import type { CurrentUser } from "../authz";
 import type { Access } from "./server";
-import { declaration } from "./declaration";
+import { approvedRelease, declaration } from "./declaration";
 export function allowed(user: CurrentUser | undefined, access: Access = "owner") {
   if (
     !user ||
@@ -11,6 +11,18 @@ export function allowed(user: CurrentUser | undefined, access: Access = "owner")
   )
     return false;
   return access === "payroll" ? canHandlePayroll(user) : roleAtLeast(user.role, access);
+}
+export function frameConfig(user: CurrentUser) {
+  const own = approvedRelease();
+  if (!own) return null;
+  const { api, pages } = own.manifest;
+  return {
+    hash: own.hash,
+    routes: api
+      .filter((a) => allowed(user, a.access))
+      .map(({ method, path }) => ({ method, path })),
+    pages: pages.filter((p) => allowed(user, p.access)).map((p) => p.path),
+  };
 }
 export function ownNav(user: CurrentUser | undefined) {
   return declaration.pages

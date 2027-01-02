@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkBundle, checkServer } from "./bundle.mjs";
 import { link } from "./link.mjs";
-import { inspect } from "../../../../packages/db/scripts/own-publish.mjs";
+import { inspect } from "../../../../packages/db/scripts/own-version.mjs";
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "finance-own-"));
@@ -32,16 +32,27 @@ function fixture(t) {
 test("配る版のファイルとハッシュを検査する", async (t) => {
   const dir = fixture(t);
   const out = join(dir, "../linked");
-  await link(dir, false, out);
-  const dist = join(out, "dist");
+  await link(dir, false, out, true);
+  const dist = join(out, "current");
   const { files, hash } = inspect(dist);
+  assert.equal(existsSync(join(dist, "box.mjs")), false);
+  assert.equal(existsSync(join(out, "web.tsx")), false);
+  assert.match(files["view.html"].toString(), /<script nonce="OWN_NONCE">/);
+  assert.match(files["view.html"].toString(), /\.control/);
+  assert.doesNotMatch(files["view.html"].toString(), /\.sm\\:grid-cols-3/);
+  writeFileSync(join(dir, "finance.json"), '{"contract":1,"version":"1"}');
+  await assert.rejects(link(dir, false, out, true));
+  assert.equal(inspect(dist).hash, hash);
   assert.match(hash, /^[a-f0-9]{64}$/);
-  for (const name of ["server.mjs", "box.mjs"]) {
+  for (const name of ["server.mjs", "view.html"]) {
     const path = join(dist, name);
     writeFileSync(path, "changed");
     assert.throws(() => inspect(dist), /ハッシュ/);
     writeFileSync(path, files[name]);
   }
+  writeFileSync(join(dist, "box.mjs"), "extra");
+  assert.throws(() => inspect(dist), /ファイル/);
+  rmSync(join(dist, "box.mjs"));
   const manifest = join(dist, "manifest.json");
   writeFileSync(manifest, Buffer.alloc(1024 * 1024 + 1));
   assert.throws(() => inspect(dist), /大きさ/);
@@ -172,10 +183,12 @@ test("画面のサーバーに会社の処理が入ったら断る", (t) => {
   checkServer(dir);
   for (const marker of [
     "apps/web/own/server.ts",
+    "apps/web/own/web.tsx",
+    "apps/web/.own/web.tsx",
     "apps/web/.own/dist/server.mjs",
     "#finance/server",
   ]) {
     writeFileSync(chunk, marker);
-    assert.throws(() => checkServer(dir), /company server/);
+    assert.throws(() => checkServer(dir), /company code/);
   }
 });

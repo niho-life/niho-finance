@@ -9,7 +9,7 @@ import {
 import { NextResponse, type NextRequest } from "next/server";
 import { actorFromHeaders, ActorError } from "@/lib/actor";
 import { proxyDecision, toCurrentUser, type CurrentUser } from "@/lib/authz";
-import { embedOrigins, frameHeaders } from "@/lib/embed";
+import { embedOrigins, frameHeaders, isOwnView } from "@/lib/embed";
 import { appEnv } from "@/lib/env";
 import { canSignOut, signInMethods } from "@/lib/sign-in/config";
 import { logEvent } from "@/lib/log";
@@ -52,12 +52,19 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
     );
   }
   const headers = new Headers(request.headers);
-  for (const key of ["content-security-policy", "content-security-policy-report-only", "x-nonce"])
+  for (const key of [
+    "content-security-policy",
+    "content-security-policy-report-only",
+    "x-nonce",
+    "x-own-nonce",
+  ])
     headers.delete(key);
   const screen = { nonce: randomBytes(16).toString("base64"), methods, env: process.env };
   let policy = frameHeaders(path, origins, screen);
   const response = await authenticate(request, methods, (target?: URL) => {
-    if (target) policy = frameHeaders(target.pathname, origins, screen);
+    const shown = target?.pathname ?? path;
+    if (target) policy = frameHeaders(shown, origins, screen);
+    if (isOwnView(shown)) headers.set("x-own-nonce", screen.nonce);
     headers.set("Content-Security-Policy", policy["Content-Security-Policy"]!);
     return { headers };
   });

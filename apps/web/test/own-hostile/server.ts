@@ -124,4 +124,5 @@ const api = defineOwnApi({
 });
 export default defineOwn({
   api: [api],
+  pages: [{ path: "/probe", title: "動作確認" }],
 });

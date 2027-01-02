@@ -27,7 +27,11 @@ function title(manifest: Manifest, kind: Row[0], name: string) {
     );
   if (kind === "change") return changeLabels[name];
   const api = manifest.api.find((api) => api.method + " " + api.path === name)!;
-  return api.title ?? methods[api.method] + " " + api.path;
+  return (
+    <>
+      {api.title ?? api.path} <span className="text-muted">{methods[api.method]}</span>
+    </>
+  );
 }
 function permissionLabel(manifest: Manifest, permission: string) {
   if (!permission) return "";
@@ -35,7 +39,11 @@ function permissionLabel(manifest: Manifest, permission: string) {
   const verb = mode === "read" ? "閲覧" : "記録";
   if (source === "own") {
     const table = target && manifest.tables[target];
-    return (table ? (table.title ?? "専用の表（" + target + "）") : "専用の表") + "の" + verb;
+    return (
+      (table ? (table.title ?? "専用の表（" + target + "）") : "専用の表") +
+      "の" +
+      (mode === "read" ? "閲覧" : "閲覧・追加・変更・削除")
+    );
   }
   if (source === "values") {
     const on = target as keyof typeof targets;

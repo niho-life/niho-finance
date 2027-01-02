@@ -6,6 +6,11 @@ export const resultLimit = 4 * MB;
 export const messageLimit = 1000;
 export const hash = z.string().regex(/^[0-9a-f]{64}$/);
 const number = z.int().min(1).max(messageLimit);
+export const requestKey = z
+  .string()
+  .min(1)
+  .max(200)
+  .regex(/^[!-~]+$/);
 const key = z.string().max(200).nullable();
 const user = z.strictObject({
   id: z.string(),

@@ -164,13 +164,17 @@ export async function link(
   dir = resolve(root, process.env.OWN_DIR || "apps/web/own"),
   checkOnly = false,
   targetDir = output,
+  delivery = false,
 ) {
-  let client = "export default {pages:{},cards:{}};\n";
+  let client = "declare const web: {pages:{},cards:{}};";
   let source = "";
   let manifest;
-  const dist = join(targetDir, "dist");
+  // Docker makes an empty folder for a mount that is not there.
+  const used =
+    delivery || Boolean(process.env.OWN_DIR) || (existsSync(dir) && readdirSync(dir).length > 0);
+  const dist = join(targetDir, delivery ? "current" : "dist");
   mkdirSync(targetDir, { recursive: true });
-  if (existsSync(dir) || process.env.OWN_DIR) {
+  if (used) {
     if (
       lstatSync(dir).isSymbolicLink() ||
       realpathSync(dir) === output ||
@@ -182,14 +186,34 @@ export async function link(
     check(dir, dir, graph);
     for (const name of ["finance.json", "server.ts"])
       if (!lstatSync(join(dir, name)).isFile()) throw new Error(`own: ${name}`);
-    const { build } = await import("./build.mjs");
+    const { build, buildBox } = await import("./build.mjs");
     checkWeb(dir, graph);
+    if (delivery) {
+      const prior = join(targetDir, "previous");
+      if (!existsSync(dist) && existsSync(prior)) renameSync(prior, dist);
+      for (const name of readdirSync(targetDir))
+        if (/^build-[a-zA-Z0-9]{6}$/.test(name))
+          rmSync(join(targetDir, name), { recursive: true, force: true });
+    }
     const temporary = mkdtempSync(join(targetDir, "build-"));
     try {
-      manifest = build(dir, temporary);
+      manifest = await build(dir, temporary);
       if (checkOnly) return;
-      rmSync(dist, { recursive: true, force: true });
-      renameSync(temporary, dist);
+      const { inspect } = await import("../../../../packages/db/scripts/own-version.mjs");
+      inspect(temporary);
+      if (!delivery) buildBox(join(temporary, "box.mjs"));
+      const previous = join(targetDir, "previous");
+      if (existsSync(previous) && !existsSync(dist)) renameSync(previous, dist);
+      rmSync(previous, { recursive: true, force: true });
+      if (existsSync(dist)) renameSync(dist, previous);
+      try {
+        renameSync(temporary, dist);
+      } catch (error) {
+        if (existsSync(previous)) renameSync(previous, dist);
+        throw error;
+      }
+      rmSync(previous, { recursive: true, force: true });
+      if (delivery) return manifest;
     } finally {
       rmSync(temporary, { recursive: true, force: true });
     }
@@ -202,7 +226,7 @@ export async function link(
     const base = relative(targetDir, target).split(sep).join("/");
     const prefix = base.startsWith(".") ? base : "./" + base;
     if (existsSync(join(dir, "web.tsx")))
-      client = `export { default } from ${JSON.stringify(prefix + "/web")};\n`;
+      client = `import type web from ${JSON.stringify(prefix + "/web")};`;
     source = `import type own from ${JSON.stringify(prefix + "/server")};`;
   }
   if (checkOnly) return;
@@ -211,21 +235,22 @@ export async function link(
     rmSync(join(targetDir, "source"), { recursive: true, force: true });
   if (!manifest) rmSync(dist, { recursive: true, force: true });
   for (const file of ["server.ts", "runtime.ts"]) rmSync(join(targetDir, file), { force: true });
-  writeFileSync(join(targetDir, "web.tsx"), client);
+  rmSync(join(targetDir, "web.tsx"), { force: true });
   writeFileSync(
     join(targetDir, "contract.ts"),
     `
 import type {PageProps,CardProps} from "../lib/own/web"
 import type {ComponentType} from "react"
 ${source}
-import web from "./web"
+${client}
 
-export type Components={pages:Record<${existsSync(dir) ? 'typeof own.pages[number]["path"]' : "never"},ComponentType<PageProps>>;cards:Record<${existsSync(dir) ? 'typeof own.cards[number]["on"]' : "never"},ComponentType<CardProps>>}
-const checked:Components=web
+export type Components={pages:Record<${used ? 'typeof own.pages[number]["path"]' : "never"},ComponentType<PageProps>>;cards:Record<${used ? 'typeof own.cards[number]["on"]' : "never"},ComponentType<CardProps>>}
+declare const checked: typeof web
+const components:Components=checked
 type Exact<T,U> = Exclude<keyof T,keyof U> extends never ? true:false
 export const exact:Exact<typeof web.pages,Components["pages"]> & Exact<typeof web.cards,Components["cards"]> = true
-export const components=checked
-${existsSync(dir) ? 'declare module "../lib/own/server" {interface OwnItems {declared:typeof own.items}}' : ""}
+export {components}
+${used ? 'declare module "../lib/own/server" {interface OwnItems {declared:typeof own.items}}' : ""}
 `,
   );
   return manifest;
@@ -233,6 +258,10 @@ ${existsSync(dir) ? 'declare module "../lib/own/server" {interface OwnItems {dec
 if (process.argv[1] === import.meta.filename) {
   try {
     const checkOnly = process.argv.includes("--check");
+    if (process.argv.includes("--dist")) {
+      await link("/source/own", false, "/own-dist", true);
+      process.exit(0);
+    }
     await link(undefined, checkOnly);
     if (checkOnly) {
       for (const sample of ["own", "own-employees"]) {

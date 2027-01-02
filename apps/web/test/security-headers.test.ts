@@ -1,5 +1,5 @@
 import { tryToParsePath } from "next/dist/lib/try-to-parse-path";
-import { checkEmbedOrigins, embedOrigins, frameHeaders } from "../lib/embed";
+import { checkEmbedOrigins, embedOrigins, frameHeaders, isOwnView } from "../lib/embed";
 import { resolveNavigation } from "../lib/navigation-routes";
 import { readdirSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
@@ -35,6 +35,29 @@ describe("security headers", () => {
       "Permissions-Policy": "camera=(), geolocation=(), microphone=()",
       "Strict-Transport-Security": "max-age=31536000",
     });
+  });
+  it("専用の画面の道と枠の nonce を正規化して判定する", () => {
+    for (const path of ["/own/pdf", "/own/files", "/own/pdf/", "/own/%70df"])
+      expect(frameHeaders(path, [], page)).toEqual(frameHeaders("/", [], page));
+    const path = "/own-view/" + "a".repeat(64) + "/";
+    expect(isOwnView(path)).toBe(true);
+    expect(frameHeaders(path, [], page)["Content-Security-Policy"]).toContain("nonce-test");
+  });
+  it("専用の枠は単独で開いても同じ制限を使う", () => {
+    expect(frameHeaders("/own-view/id", [], page)).toEqual({
+      "Content-Security-Policy":
+        "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'nonce-test'; style-src 'unsafe-inline'; img-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+      "X-Frame-Options": "SAMEORIGIN",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cross-Origin-Resource-Policy": "same-origin",
+    });
+    const embedded = frameHeaders("/own-view/id", ["https://example.test"], page);
+    expect(embedded["Content-Security-Policy"]).toContain(
+      "frame-ancestors 'self' https://example.test",
+    );
+    expect(embedded["X-Frame-Options"]).toBeUndefined();
   });
   it("画面の読み込み先と送信先を限定する", () => {
     for (const methods of [
@@ -106,7 +129,9 @@ describe("security headers", () => {
       // ログインの経路は転送だけを返す。ロゴは next.config.ts が付ける。
       if (kind === "route" && /^\/(?:sign-(?:in|out)|branding)(?:\/|$)/.test(path)) continue;
       const policy = frameHeaders(path, [], page)["Content-Security-Policy"]!;
-      expect(policy.includes("'nonce-test'"), `${kind} ${path}`).toBe(kind === "page");
+      expect(policy.includes("'nonce-test'"), `${kind} ${path}`).toBe(
+        kind === "page" || path === "/own-view/id",
+      );
       count[kind]++;
     }
     // Feature builds contain only their selected routes.

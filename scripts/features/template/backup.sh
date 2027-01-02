@@ -56,11 +56,16 @@ pending() {
   if [[ -z "$table" ]]; then return 0; fi
   applied=$(sql "SELECT migration_name FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name") || return 2
   if [[ "$files" != "$applied" ]]; then return 0; fi
-  if [[ ! -f /app/apps/web/own/finance.json || ! -f /app/apps/web/.own/dist/manifest.json ]]; then return 1; fi
-  if [[ -L /app/apps/web/.own/dist/manifest.json ]]; then return 1; fi
-  files=$(sha256sum /app/apps/web/.own/dist/manifest.json | cut -d' ' -f1)
-  applied=$(sql "SELECT hash FROM public.own_release WHERE active AND hash='$files'") || return 2
-  [[ "$files" != "$applied" ]]
+  local manifest
+  applied=$(sql "SELECT hash FROM public.own_release WHERE active") || return 2
+  for manifest in /own-dist/current/manifest.json /own/current/manifest.json; do
+    if [[ ! -f "$manifest" || -L "$manifest" ]]; then continue; fi
+    if [[ "$manifest" == /own-dist/* && -L /own-dist/current ]]; then continue; fi
+    if [[ $(stat -c %s "$manifest") -gt 1048576 ]]; then continue; fi
+    files=$(sha256sum "$manifest" | cut -d' ' -f1)
+    if [[ "$files" != "$applied" ]]; then return 0; fi
+  done
+  return 1
 }
 
 migrate() {
@@ -84,13 +89,7 @@ migrate() {
   fi
   reason="会社専用の部分の切り替え"
   cd /app
-  source=/source/own
-  if [[ ! -e "$source" && ! -L "$source" ]]; then source=/empty-own; fi
-  if [[ -L "$source" ]] || ! diff -qr --no-dereference -X /own-ignore "$source" /app/apps/web/own >/dev/null; then
-    node --import tsx /app/packages/db/scripts/own-publish.mjs --mismatch
-  else
-    node --import tsx /app/packages/db/scripts/own-publish.mjs
-  fi
+  node --import tsx /app/packages/db/scripts/own-publish.mjs
   reason="実行ファイルの切り替え"
   release=$(sha256sum /runtime.tar /app/packages/db/prisma/migrations/*/migration.sql | sha256sum | cut -d' ' -f1)
   cd /releases
@@ -120,6 +119,13 @@ restore() {
   export PGDATABASE=postgres
   createdb niho_finance_restore
   trap 'dropdb --if-exists niho_finance_restore' EXIT
+  # Dumps may contain grants to the own role even on a freshly provisioned cluster.
+  # The next migration sets its login password and database privileges.
+  sql "DO \$\$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='niho_finance_own') THEN
+      CREATE ROLE niho_finance_own NOLOGIN NOINHERIT NOCREATEROLE NOCREATEDB;
+    END IF;
+  END \$\$;"
   pg_restore --exit-on-error -d niho_finance_restore "$file"
   PGDATABASE=niho_finance_restore sql "UPDATE sign_in_session SET ended_at=now() WHERE ended_at IS NULL"
   if [[ $(sql "SELECT 1 FROM pg_roles WHERE rolname='niho_finance_own'") == 1 ]]; then

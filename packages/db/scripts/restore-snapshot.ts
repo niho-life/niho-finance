@@ -7,6 +7,7 @@
  * sums are checked first). Prints `restore: OK` and exits 0 when the trial balance of every
  * fiscal year recomputed from the restored book equals the exported one; otherwise exits 1.
  */
+import { restoreOwnTables, installedHash } from "./own-migrate.mjs";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -133,7 +134,13 @@ async function main(): Promise<number> {
         `restore: ${database} is migrated to ${migration ?? "(nothing)"}; the export was taken at ${snapshot.migration ?? "(unknown)"}`,
       );
     }
+    if (snapshot.own) await restoreOwnTables(snapshot);
     const result = await restoreBackupSnapshot(prisma, snapshot);
+    const active = snapshot.tables.own_release?.find((row) => row.active)?.hash;
+    if (active && active !== installedHash())
+      console.warn(
+        "手元の宣言と控えの版が一致しません。次の own:migrate で使う版を確認してください。",
+      );
     const rows = Object.values(result.tables).reduce((sum, count) => sum + count, 0);
     const actual = await trialBalancesForBackup(prisma);
     if (!isDeepStrictEqual(actual, expected)) {

@@ -2,33 +2,38 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { duplexPair } from "node:stream";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { createRequire } from "node:module";
-const { ApiError } = createRequire(import.meta.url)("@niho-finance/api");
+const load = createRequire(import.meta.url);
+const { ApiError } = load("@niho-finance/api");
 import { executeOwn } from "../../lib/own/exchange.ts";
 import { Lines, encode, MB } from "../../lib/own/protocol.ts";
 import { testBox } from "./test-box.mjs";
 
 const task = (own, name, input, extra = {}) =>
-  executeOwn({
-    path: own.path,
-    connect: own.connect,
-    deadline: Date.now() + 3000,
-    request: {
-      type: "run",
-      kind: "api",
-      hash: own.hash,
-      name,
-      input,
-      user: { role: "viewer", name: null, id: "1" },
-      today: "2027-01-01",
-      key: null,
+  executeOwn(
+    {
+      approval: async () => true,
+      path: own.path,
+      connect: own.connect,
+      deadline: Date.now() + 3000,
+      request: {
+        type: "run",
+        kind: "api",
+        hash: own.hash,
+        name,
+        input,
+        user: { role: "viewer", name: null, id: "1" },
+        today: "2027-01-01",
+        key: name.startsWith("GET ") ? null : "retry",
+      },
+      allow: own.manifest.api.find((a) => a.method + " " + a.path === name).allow,
+      perform: async (ask) => ({ id: ask.input.id }),
+      ...extra,
     },
-    allow: own.manifest.api.find((a) => a.method + " " + a.path === name).allow,
-    perform: async (ask) => ({ id: ask.input.id }),
-    ...extra,
-  });
+    () => ({ open: async () => {}, close: async () => {} }),
+  );
 test("改行・UTF-8・長さ", () => {
   const lines = new Lines();
   const values = [];
@@ -155,6 +160,18 @@ test("行と番号の異常・取引中の call・終了後の行を断る", asy
   while (answers.length > 1) await assert.rejects(task(own, "GET /test", {}));
   assert.equal(await task(own, "GET /test", {}), 1);
 });
+hostileTest("箱は子の後始末を待つ接続を2件まで受け付ける", async (t) => {
+  const own = await testBox(t, hostile);
+  const { connect } = load(join(own.dist, "box.mjs"));
+  const sockets = Array.from({ length: 5 }, () => duplexPair());
+  t.after(() => sockets.flat().forEach((socket) => socket.destroy()));
+  for (const [socket] of sockets) connect(socket);
+  assert.deepEqual(
+    sockets.map(([socket]) => socket.destroyed),
+    [false, false, false, false, true],
+  );
+});
+
 hostileTest("待ち時間と上限を守る", async (t) => {
   const own = await testBox(t, hostile);
   const run = (ms) => task(own, "GET /test", { mode: "loop" }, { deadline: Date.now() + ms });

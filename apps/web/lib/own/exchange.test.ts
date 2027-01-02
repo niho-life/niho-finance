@@ -1,12 +1,15 @@
 import { duplexPair } from "node:stream";
 import type { Socket } from "node:net";
 import { expect, it, vi } from "vitest";
+import { OPERATION_GROUPS } from "@niho-finance/api";
 import { executeOwn } from "./exchange";
 import { encode } from "./protocol";
 
 const commit = vi.hoisted(() => ({ pending: false, close: vi.fn() }));
 vi.mock("@niho-finance/db/own", () => ({
+  CommitUnknown: class extends Error {},
   ownSql: () => ({
+    open: async () => {},
     begin: () => Promise.resolve(),
     commit: () => {
       commit.pending = true;
@@ -18,8 +21,9 @@ vi.mock("@niho-finance/db/own", () => ({
     },
   }),
 }));
-function run(answers: string[]) {
+function run(answers: string[], value: unknown = null, allow = ["own:write"]) {
   return executeOwn({
+    approval: () => Promise.resolve(true),
     path: "",
     connect() {
       const [socket, peer] = duplexPair();
@@ -40,13 +44,30 @@ function run(answers: string[]) {
       hash: "0".repeat(64),
       input: {},
       user: null,
-      key: null,
+      key: "retry",
       today: "2027-01-01",
     },
-    allow: ["own:write"],
-    perform: () => Promise.resolve(null),
+    allow,
+    perform: () => Promise.resolve(value),
   });
 }
+// The set of features decides which operations exist.
+const writes = OPERATION_GROUPS.flatMap((group) => group.operations)
+  .filter((operation) => operation.method !== "GET")
+  .slice(0, 1);
+it.each([
+  ["values:write:partner", { action: "values.set", on: "partner", id: "1", values: {} }],
+  ...writes.map(({ name }) => [name, { action: "call", name, input: {}, key: "retry" }] as const),
+] as const)("%s の後に答えが収まらないときは結果の確認を求める", async (permission, ask) => {
+  const answers = [
+    encode({ type: "ask", number: 1, ...ask }),
+    encode({ type: "done", value: null }),
+  ];
+  await expect(run(answers, "x".repeat(1048576), [permission])).rejects.toMatchObject({
+    code: "conflict",
+    message: "結果を確かめてください",
+  });
+});
 it("確定待ちの切断だけに結果の確認を求める", async () => {
   const begin = encode({ type: "ask", action: "begin", number: 1 });
   await expect(run([begin])).rejects.toThrow("connection");

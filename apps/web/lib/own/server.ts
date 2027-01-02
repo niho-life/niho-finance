@@ -67,19 +67,30 @@ export interface Finance<A extends Allow = Allow> {
 }
 
 type Read = Permission<Extract<DeclaredOperation, { method: "GET" }>["name"], "read">;
-export interface OwnApi<Input = unknown, A extends Allow = Allow> {
+type ApiBase<Input, A extends Allow> = {
   allow: readonly A[];
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: `/${string}`;
   title?: string;
   access?: Access;
   input: z.ZodType<Input>;
-  run: (finance: Finance<A>, input: Input, key?: string) => Promise<unknown>;
-}
+};
+type GetApi<Input, A extends Allow> = ApiBase<Input, A> & {
+  method: "GET";
+  run: (finance: Finance<A>, input: Input) => Promise<unknown>;
+};
+type WriteApi<Input, A extends Allow> = ApiBase<Input, A> & {
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
+  run: (finance: Finance<A>, input: Input, key: string) => Promise<unknown>;
+};
+export type OwnApi<Input = unknown, A extends Allow = Allow> =
+  GetApi<Input, A> | WriteApi<Input, A>;
+export function defineOwnApi<Input, const A extends Read>(
+  api: GetApi<Input, A>,
+): GetApi<unknown, Allow>;
 export function defineOwnApi<Input, const A extends Allow>(
-  api: OwnApi<Input, A> &
-    ({ method: "GET"; allow: readonly Read[] } | { method: Exclude<OwnApi["method"], "GET"> }),
-): OwnApi {
+  api: WriteApi<Input, A>,
+): WriteApi<unknown, Allow>;
+export function defineOwnApi<Input, const A extends Allow>(api: OwnApi<Input, A>): OwnApi {
   return api as OwnApi;
 }
 export type ChangeName = (typeof webhookNames)[number];

@@ -147,6 +147,7 @@ const ROUTE_GUARDS: Readonly<Record<string, string>> = {
   "api/documents/[id]/timestamp/route.ts": '"accountant", { registerFirstOwner: false }',
   "api/documents/[id]/split-preview/route.ts": '"accountant", { registerFirstOwner: false }',
   "api/documents/archive/route.ts": '"accountant", { json: true }',
+  "own-view/[hash]/route.ts": '"signedIn", { registerFirstOwner: false }',
   "api/own/[...path]/route.ts": '"signedIn", { json: true, registerFirstOwner: false }',
   "api/comments/route.ts": '"viewer", { json: true }',
   "api/comments/resolve/route.ts": '"accountant", { json: true }',

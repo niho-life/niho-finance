@@ -33,23 +33,26 @@ export async function syncOwnChanges(
       scopes.add("payroll:read:" + name);
     }
   }
-  const enabled = names.length > 0;
   await runInTransaction(db, async (tx) => {
     await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('own.migration'))::text`;
-    if (
-      hash &&
-      !(await tx.ownRelease.findFirst({ where: { hash, active: true }, select: { hash: true } }))
-    )
-      return;
-    if (!hash) {
-      if (await tx.ownRelease.findFirst({ where: { active: true }, select: { hash: true } }))
-        return;
-    }
+    const current = await tx.ownRelease.findFirst({
+      where: { active: true },
+      select: { hash: true, approvedAt: true },
+    });
+    if ((current?.hash ?? null) !== hash) return;
+    const pending = current && !current.approvedAt && process.env.NODE_ENV !== "development";
     const { latest } = await numberChanges(tx);
     const old = await tx.webhookEndpoint.findUnique({
       where: { integrationId: id },
       include: { integration: true },
     });
+    if (pending && old?.enabled) {
+      for (const name of old.names)
+        if (!names.includes(name as ChangeName)) names.push(name as ChangeName);
+      names.sort();
+      for (const scope of old.integration.scopes) scopes.add(scope);
+    }
+    const enabled = names.length > 0;
     const settings = { names, enabled };
     const integration = { name: "会社専用の処理", isActive: enabled, scopes: [...scopes] };
     if (
@@ -73,6 +76,7 @@ export async function syncOwnChanges(
       create: { integrationId: id, ...settings, ...start },
       update: { ...settings, ...(!old?.enabled ? start : {}) },
     });
+    if (pending) return;
     await tx.webhookDelivery.updateMany({
       where: {
         endpointId: id,

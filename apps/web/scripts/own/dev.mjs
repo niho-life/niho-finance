@@ -16,7 +16,7 @@ const env = { ...process.env };
 let box;
 let watcher;
 let timer;
-if (existsSync(source)) {
+if (existsSync(join(source, "finance.json"))) {
   env.NIHO_FINANCE_OWN_DIR = dist;
   env.NIHO_FINANCE_OWN_SOCKET = socket;
   box = spawn(process.execPath, [join(dist, "box.mjs")], {
