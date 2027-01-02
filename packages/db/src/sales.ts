@@ -1,3 +1,6 @@
+import type { BillingRow, BillingDocuments } from "./features/types";
+import { listRecurringInvoices } from "./recurring-invoices";
+import { booksEnabled } from "./company-features";
 import type { SalesQueue } from "./invoice-types";
 export type { SalesQueue } from "./invoice-types";
 import { needsInvoiceCardLink } from "./invoice-card-links";
@@ -16,11 +19,12 @@ import {
   advanceStates,
   orderHook,
   balanceOf,
+  readPayments,
   invoicesWhere,
   readRecipientSnapshot,
   readLines,
 } from "./invoices";
-import { listManualOpenTrades } from "./manual-trades";
+import { listManualOpenTrades, type ManualOpenTradeSummary } from "./manual-trades";
 import type { InvoiceMailAttemptStatus, Prisma } from "./prisma";
 import type { InvoiceStatusFilter } from "./schemas/invoicing";
 
@@ -149,6 +153,136 @@ function invoiceQueue(
   return dueDate && dueDate < today ? "overdue" : "receivable";
 }
 
+function invoiceRow(
+  invoice: SaleInvoice,
+  today: CalendarDate,
+  orderedQuote = false,
+  fullyBilled = false,
+) {
+  const partnerName =
+    readRecipientSnapshot(invoice.recipientSnapshot)?.name ?? invoice.partner.name;
+  const number = isDraftInvoiceNumber(invoice.number) ? null : invoice.number;
+  const dueDate = fromDbDateOrNull(invoice.dueDate);
+  const balance = balanceOf(invoice);
+  const queue = orderedQuote
+    ? "ordered"
+    : invoiceQueue(invoice, balance, dueDate, today, fullyBilled);
+  return {
+    id: invoice.id,
+    type: invoice.docType,
+    advance: invoice.advance,
+    number,
+    title: invoice.title,
+    partnerName,
+    partnerId: invoice.partnerId,
+    issueDate: fromDbDate(invoice.issueDate),
+    dueDate,
+    total: invoice.total,
+    amount:
+      queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
+    status: invoice.status,
+    sentAt: invoice.sentAt,
+    missingCardLink: needsInvoiceCardLink(invoice, invoice.cardLink),
+    mailScheduled: invoice.mailSchedules.length > 0,
+    approvalPending: invoice.issueApproval?.status === "pending",
+    converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
+    invoiced: fullyBilled,
+    orderedQuote,
+    pricesIncludeTax: invoice.pricesIncludeTax,
+    mailAttemptStatus: invoice.mailAttemptStatus,
+    queue,
+  } satisfies SalesRow;
+}
+
+function manualRow(trade: ManualOpenTradeSummary, today: CalendarDate) {
+  const origin = tradeOrigin(trade);
+  const issueDate = origin.date;
+  const title = origin.title;
+  const dueDate = fromDbDate(trade.dueDate);
+  const active = origin.active;
+  return {
+    id: trade.id,
+    type: "manual",
+    number: trade.journalEntryId ? null : "引き継ぎ",
+    title,
+    partnerName: trade.partner.name,
+    partnerId: trade.partnerId,
+    issueDate,
+    dueDate,
+    total: trade.amount,
+    amount: active && trade.balance > 0n ? trade.balance : trade.amount,
+    status: active ? (trade.balance === 0n ? "paid" : "issued") : "void",
+    sentAt: null,
+    queue: active
+      ? trade.balance === 0n
+        ? "paid"
+        : dueDate < today
+          ? "overdue"
+          : "receivable"
+      : null,
+  } satisfies SalesRow;
+}
+
+export async function billingDocuments(
+  db: Db,
+  input: { partnerIds: string[]; invoiceIds: string[]; today: CalendarDate },
+): Promise<BillingDocuments> {
+  const { partnerIds, invoiceIds, today } = input;
+  const [invoices, trades, recurring] = await Promise.all([
+    db.invoice.findMany({
+      where: {
+        docType: "invoice",
+        status: { not: "void" },
+        OR: [{ partnerId: { in: partnerIds } }, { id: { in: invoiceIds } }],
+      },
+      select: saleSelect,
+    }),
+    booksEnabled(db).then((enabled) =>
+      enabled ? listManualOpenTrades(db, "receivable", { status: "all", partnerIds }) : [],
+    ),
+    listRecurringInvoices(db, { today }),
+  ]);
+  const rows: BillingRow[] = [];
+  for (const invoice of invoices) {
+    const row = invoiceRow(invoice, today);
+    const paidOn =
+      readPayments(invoice.payments)
+        .filter((payment) => !payment.cancelledAt)
+        .map((payment) => payment.paidOn)
+        .sort()
+        .at(-1) ?? null;
+    const { queue } = row;
+    rows.push({
+      ...row,
+      type: "invoice",
+      queue:
+        queue === "draft" || queue === "paid" || queue === "receivable" || queue === "overdue"
+          ? queue
+          : null,
+      paidOn,
+      unsent: row.status === "issued" && !row.sentAt,
+      balance: row.queue === "overdue" || row.queue === "receivable" ? row.amount : 0n,
+    });
+  }
+  const paid = await db.manualOpenTradeSettlement.findMany({
+    where: { tradeId: { in: trades.map((t) => t.id) }, reversalEntryId: null },
+    select: { tradeId: true, journalEntry: { select: { entryDate: true } } },
+    orderBy: { journalEntry: { entryDate: "asc" } },
+  });
+  const dates = new Map(paid.map((s) => [s.tradeId, fromDbDate(s.journalEntry.entryDate)]));
+  for (const trade of trades) {
+    const row = manualRow(trade, today);
+    if (row.status !== "void")
+      rows.push({
+        ...row,
+        paidOn: dates.get(row.id) ?? null,
+        unsent: false,
+        balance: trade.balance,
+      });
+  }
+  return { rows, recurring: recurring.rows.filter((r) => r.isActive) };
+}
+
 /** All queue counts, the receivables total and a page from the same filtered result. */
 export async function listSales(db: Db, filters: SalesFilters) {
   const { type, from, to, q, partner, legacyStatus, today } = filters;
@@ -251,20 +385,6 @@ export async function listSales(db: Db, filters: SalesFilters) {
   let outstanding = 0n;
   const advances = type === "advance" ? await advanceStates(db, invoices) : null;
   for (const invoice of invoices) {
-    const partnerName =
-      readRecipientSnapshot(invoice.recipientSnapshot)?.name ?? invoice.partner.name;
-    const number = isDraftInvoiceNumber(invoice.number) ? null : invoice.number;
-    if (!matches(partnerName, number, invoice.title)) continue;
-    const dueDate = fromDbDateOrNull(invoice.dueDate);
-    const balance = balanceOf(invoice);
-    if (
-      invoice.journalEntry?.status === "posted" &&
-      (invoice.status === "issued" || invoice.status === "sent") &&
-      balance !== null &&
-      balance > 0n
-    ) {
-      outstanding += balance;
-    }
     const orderedQuote = invoice.docType === "quote" && !!ordered?.has(invoice.id);
     const fullyBilled =
       invoice.docType === "delivery" && invoice.dealOrderId && quantities
@@ -272,35 +392,14 @@ export async function listSales(db: Db, filters: SalesFilters) {
             (line) => line.kind === "amount" && line.orderLineId && available.has(line.orderLineId),
           )
         : billing.get(invoice.id)?.remaining === 0n;
-    const queue = orderedQuote
-      ? "ordered"
-      : invoiceQueue(invoice, balance, dueDate, today, fullyBilled);
-    rows.push({
-      id: invoice.id,
-      type: invoice.docType,
-      advance: invoice.advance,
-      advanceState: advances?.get(invoice.id),
-      number,
-      title: invoice.title,
-      partnerName,
-      partnerId: invoice.partnerId,
-      issueDate: fromDbDate(invoice.issueDate),
-      dueDate,
-      total: invoice.total,
-      amount:
-        queue === "overdue" || queue === "receivable" ? (balance ?? invoice.total) : invoice.total,
-      status: invoice.status,
-      sentAt: invoice.sentAt,
-      missingCardLink: needsInvoiceCardLink(invoice, invoice.cardLink),
-      mailScheduled: invoice.mailSchedules.length > 0,
-      approvalPending: invoice.issueApproval?.status === "pending",
-      converted: invoice.convertedTo.length > 0 || hasInvoice(invoice),
-      invoiced: fullyBilled,
-      orderedQuote,
-      pricesIncludeTax: invoice.pricesIncludeTax,
-      mailAttemptStatus: invoice.mailAttemptStatus,
-      queue,
-    });
+    const row = invoiceRow(invoice, today, orderedQuote, fullyBilled);
+    if (!matches(row.partnerName, row.number, row.title)) continue;
+    if (
+      invoice.journalEntry?.status === "posted" &&
+      (row.queue === "receivable" || row.queue === "overdue")
+    )
+      outstanding += row.amount;
+    rows.push({ ...row, advanceState: advances?.get(invoice.id) });
   }
   for (const receipt of receipts) {
     const partnerName =
@@ -335,36 +434,12 @@ export async function listSales(db: Db, filters: SalesFilters) {
     });
   }
   for (const trade of trades) {
-    const origin = tradeOrigin(trade);
-    const issueDate = origin.date;
-    if ((from && issueDate < from) || (to && issueDate > to)) continue;
-    const title = origin.title;
-    if (!matches(trade.partner.name, title)) continue;
-    const dueDate = fromDbDate(trade.dueDate);
-    const active = origin.active;
-    if (active && trade.balance > 0n) outstanding += trade.balance;
-    if (type === "invoice" && !active) continue;
-    rows.push({
-      id: trade.id,
-      type: "manual",
-      number: trade.journalEntryId ? null : "引き継ぎ",
-      title,
-      partnerName: trade.partner.name,
-      partnerId: trade.partnerId,
-      issueDate,
-      dueDate,
-      total: trade.amount,
-      amount: active && trade.balance > 0n ? trade.balance : trade.amount,
-      status: active ? (trade.balance === 0n ? "paid" : "issued") : "void",
-      sentAt: null,
-      queue: active
-        ? trade.balance === 0n
-          ? "paid"
-          : dueDate < today
-            ? "overdue"
-            : "receivable"
-        : null,
-    });
+    const row = manualRow(trade, today);
+    if ((from && row.issueDate < from) || (to && row.issueDate > to)) continue;
+    if (!matches(row.partnerName, row.title)) continue;
+    if (row.queue === "receivable" || row.queue === "overdue") outstanding += row.amount;
+    if (type === "invoice" && row.status === "void") continue;
+    rows.push(row);
   }
 
   const counts = {
