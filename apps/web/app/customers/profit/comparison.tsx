@@ -1,6 +1,7 @@
 "use client";
 import { useId, useState } from "react";
 import type { DealProfitDetail } from "@niho-finance/db";
+import { segmentClass, segmentedClass } from "@/components/ui/segmented";
 import { formatAmountDisplay as yen } from "@/lib/format";
 import { Chart } from "./chart";
 import { rate, TaxLabel } from "./numbers";
@@ -40,15 +41,13 @@ export function Comparison({ result, edit }: { result: DealProfitDetail; edit: (
     ["粗利", budget.gross, gross, ""],
   ];
   const noBudget = budget.sales === null && budget.expenses === null && budget.labour === null;
+  // 比べる売上がどちらも分かるときと、予算を決めていないときだけ図にする。
+  const charted = sales !== null && (budget.sales !== null || noBudget);
   return (
     <section className="grid min-w-0 gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-bold">収支</h2>
-        <div
-          role="tablist"
-          aria-label="収支"
-          className="inline-flex rounded-lg border border-border p-0.5"
-        >
+        <div role="tablist" aria-label="収支" className={segmentedClass}>
           {["見込み", "実績"].map((name, i) => (
             <button
               key={name}
@@ -66,7 +65,7 @@ export function Comparison({ result, edit }: { result: DealProfitDetail; edit: (
                 setForecast(index === 0);
                 document.getElementById(id + index)?.focus();
               }}
-              className="min-h-11 rounded-md px-3 text-sm font-bold aria-selected:bg-primary aria-selected:text-white"
+              className={segmentClass}
             >
               {name}
             </button>
@@ -78,7 +77,10 @@ export function Comparison({ result, edit }: { result: DealProfitDetail; edit: (
         role="tabpanel"
         id={id + "panel"}
         aria-labelledby={id + (forecast ? 0 : 1)}
-        className="grid min-w-0 gap-3 min-[1280px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[1280px]:gap-8"
+        className={
+          "grid min-w-0 gap-3 " +
+          (charted ? "min-[1280px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] min-[1280px]:gap-8" : "")
+        }
       >
         {noBudget && sales === null && (
           <div className="flex flex-wrap items-center gap-3">
@@ -88,7 +90,9 @@ export function Comparison({ result, edit }: { result: DealProfitDetail; edit: (
             </button>
           </div>
         )}
-        <Chart budget={budget} actual={{ sales, cost, gross }} label={label} edit={edit} />
+        {charted && (
+          <Chart budget={budget} actual={{ sales, cost, gross }} label={label} edit={edit} />
+        )}
         <table className="w-full table-fixed text-sm num [overflow-wrap:anywhere]">
           <thead className="text-muted">
             <tr className="whitespace-nowrap text-right">

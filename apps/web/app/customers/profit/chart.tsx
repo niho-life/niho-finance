@@ -27,7 +27,6 @@ export function Chart({
   edit: () => void;
 }) {
   const noBudget = budget.sales === null && budget.expenses === null && budget.labour === null;
-  if (actual.sales === null || (budget.sales === null && !noBudget)) return null;
   const values = [budget, actual];
   const heights = values.flatMap(({ sales, cost, gross }) => [
     sales ?? 0n,
