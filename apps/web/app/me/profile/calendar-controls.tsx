@@ -22,7 +22,7 @@ interface Feed {
 
 type Panel = "issue" | "edit" | "reissue" | "revoke" | null;
 
-/** The subscription of the signed-in user (38-calendar §4). */
+/** The subscription of the signed-in user (39-calendar §4). */
 export function CalendarControls({
   available,
   feed,
