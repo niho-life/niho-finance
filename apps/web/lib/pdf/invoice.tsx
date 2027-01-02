@@ -2,7 +2,7 @@ import type { InvoiceBankAccount, InvoiceDetail, InvoiceRateRow } from "@niho-fi
 import {
   DEFAULT_BRAND_NAME,
   BANK_ACCOUNT_TYPE_LABELS,
-  CARD_PAYMENT_NOTE,
+  cardPaymentNote,
   CARD_URL_PREVIEW,
   invoicePaymentInstructions,
   dateParts,
@@ -11,6 +11,7 @@ import {
   INVOICE_DOC_TYPE_LABELS,
   INVOICE_DUE_DATE_LABELS,
   invoiceNumberLabel,
+  invoiceDueNow,
   type CalendarDate,
   type InvoiceDocType,
   formatUnitPrice,
@@ -33,6 +34,8 @@ import { PdfCell, PdfRow, PdfTable } from "./table";
 export type InvoicePdfData = Pick<
   InvoiceDetail,
   | "docType"
+  | "advance"
+  | "advances"
   | "number"
   | "status"
   | "title"
@@ -63,6 +66,8 @@ export type InvoicePdfData = Pick<
 export function toInvoicePdfData(detail: InvoiceDetail): InvoicePdfData {
   return {
     docType: detail.docType,
+    advance: detail.advance,
+    advances: detail.advances,
     number: detail.number,
     status: detail.status,
     title: detail.title,
@@ -333,8 +338,12 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
   const dueLabel = INVOICE_DUE_DATE_LABELS[invoice.docType];
   const number = invoiceNumberLabel(invoice.number);
   const { issuer, recipient } = invoice;
+  const due = invoiceDueNow(
+    invoice.total,
+    (invoice.advances ?? []).map((a) => ({ amount: BigInt(a.amount) })),
+  );
+  const dated = !invoice.advance && invoice.lines.some((line) => line.date !== null);
   const methods = invoicePaymentInstructions(invoice);
-  const dated = invoice.lines.some((line) => line.date !== null);
 
   return (
     <Document
@@ -366,6 +375,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
                 {invoice.title}
               </Text>
             ) : null}
+            {invoice.advance && <Text>前受金</Text>}
             <View
               style={{
                 marginTop: 10,
@@ -378,7 +388,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
               }}
             >
               <Text style={{ fontWeight: 700 }}>{TOTAL_LABELS[invoice.docType]}（税込）</Text>
-              <Text style={{ fontSize: 16, fontWeight: 700 }}>¥ {formatYen(invoice.total)} -</Text>
+              <Text style={{ fontSize: 16, fontWeight: 700 }}>¥ {formatYen(due)} -</Text>
             </View>
           </View>
 
@@ -399,7 +409,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
               {issuer.buildingName ? <Small>{issuer.buildingName}</Small> : null}
               {issuer.representative ? <Small>{issuer.representative}</Small> : null}
               {issuer.contactName ? <Small>担当 {issuer.contactName}</Small> : null}
-              {invoice.qualified && issuer.invoiceRegistrationNumber ? (
+              {!invoice.advance && invoice.qualified && issuer.invoiceRegistrationNumber ? (
                 <Text style={{ marginTop: 2 }}>登録番号 {issuer.invoiceRegistrationNumber}</Text>
               ) : null}
               {issuer.sealImage ? <PdfIssuerSeal source={issuer.sealImage} /> : null}
@@ -411,16 +421,20 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
           <PdfTable>
             <PdfRow variant="header" fixed>
               {dated ? <PdfCell width={DATE_WIDTH}>日付</PdfCell> : null}
-              <PdfCell flex={1}>品名</PdfCell>
-              <PdfCell width={QUANTITY_WIDTH} align="right">
-                数量
-              </PdfCell>
-              <PdfCell width={PRICE_WIDTH} align="right">
-                単価（円）
-              </PdfCell>
-              <PdfCell width={RATE_WIDTH} align="right">
-                税率
-              </PdfCell>
+              <PdfCell flex={1}>{invoice.advance ? "内容" : "品名"}</PdfCell>
+              {!invoice.advance && (
+                <>
+                  <PdfCell width={QUANTITY_WIDTH} align="right">
+                    数量
+                  </PdfCell>
+                  <PdfCell width={PRICE_WIDTH} align="right">
+                    単価（円）
+                  </PdfCell>
+                  <PdfCell width={RATE_WIDTH} align="right">
+                    税率
+                  </PdfCell>
+                </>
+              )}
               <PdfCell width={AMOUNT_WIDTH} align="right">
                 金額（円）
               </PdfCell>
@@ -436,16 +450,21 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
                 </PdfCell>
                 {line.kind === "amount" ? (
                   <>
-                    <PdfCell width={QUANTITY_WIDTH} align="right">
-                      {line.unit ? `${line.quantity} ${line.unit}` : line.quantity}
-                    </PdfCell>
-                    <PdfCell width={PRICE_WIDTH} align="right">
-                      {formatUnitPrice(line.unitPrice)}
-                    </PdfCell>
-                    <PdfCell width={RATE_WIDTH} align="right">
-                      {invoice.rates.find((rate) => rate.taxCategoryCode === line.taxCategoryCode)
-                        ?.label ?? ""}
-                    </PdfCell>
+                    {!invoice.advance && (
+                      <>
+                        <PdfCell width={QUANTITY_WIDTH} align="right">
+                          {line.unit ? `${line.quantity} ${line.unit}` : line.quantity}
+                        </PdfCell>
+                        <PdfCell width={PRICE_WIDTH} align="right">
+                          {formatUnitPrice(line.unitPrice)}
+                        </PdfCell>
+                        <PdfCell width={RATE_WIDTH} align="right">
+                          {invoice.rates.find(
+                            (rate) => rate.taxCategoryCode === line.taxCategoryCode,
+                          )?.label ?? ""}
+                        </PdfCell>
+                      </>
+                    )}
                     <PdfCell width={AMOUNT_WIDTH} align="right">
                       {formatYen(line.amount)}
                     </PdfCell>
@@ -462,27 +481,47 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
             ))}
           </PdfTable>
           {invoice.hasReducedRate ? <Small muted>※ は軽減税率の対象です</Small> : null}
-          {!invoice.pricesIncludeTax ? null : <Small muted>単価は税込です</Small>}
+          {invoice.advance && <Small>消費税の内訳は、納品後の請求書に記載します</Small>}
+          {invoice.advance || !invoice.pricesIncludeTax ? null : (
+            <Small muted>単価は税込です</Small>
+          )}
         </View>
 
         <View wrap={false} style={{ marginTop: 10, flexDirection: "row" }}>
           <View style={{ flexGrow: 1 }} />
           <View style={{ width: "50%" }}>
             <PdfTable style={{ marginBottom: 0 }}>
-              {invoice.rates.map((rate) => (
-                <RateRows
-                  key={rate.taxCategoryCode}
-                  rate={rate}
-                  qualified={invoice.qualified}
-                  pricesIncludeTax={invoice.pricesIncludeTax}
-                />
-              ))}
+              {!invoice.advance &&
+                invoice.rates.map((rate) => (
+                  <RateRows
+                    key={rate.taxCategoryCode}
+                    rate={rate}
+                    qualified={invoice.qualified}
+                    pricesIncludeTax={invoice.pricesIncludeTax}
+                  />
+                ))}
               <PdfRow variant="total">
                 <PdfCell flex={1}>合計</PdfCell>
                 <PdfCell width={AMOUNT_WIDTH + 20} align="right" bold>
                   {formatYen(invoice.total)} 円
                 </PdfCell>
               </PdfRow>
+              {invoice.advances?.map((a) => (
+                <PdfRow key={a.invoiceId}>
+                  <PdfCell flex={1}>前受金 {a.number}</PdfCell>
+                  <PdfCell width={AMOUNT_WIDTH + 20} align="right">
+                    −{formatYen(BigInt(a.amount))} 円
+                  </PdfCell>
+                </PdfRow>
+              ))}
+              {invoice.advances?.length ? (
+                <PdfRow variant="total">
+                  <PdfCell flex={1}>今回の請求額</PdfCell>
+                  <PdfCell width={AMOUNT_WIDTH + 20} align="right" bold>
+                    {formatYen(due)} 円
+                  </PdfCell>
+                </PdfRow>
+              ) : null}
             </PdfTable>
           </View>
         </View>
@@ -530,7 +569,7 @@ export function InvoicePdf({ invoice }: { invoice: InvoicePdfData }) {
             ) : invoice.status === "draft" ? (
               <Text>{CARD_URL_PREVIEW}</Text>
             ) : null}
-            <Text>{CARD_PAYMENT_NOTE}</Text>
+            <Text>{cardPaymentNote(invoice.advances)}</Text>
           </View>
         ) : null}
         {methods.directDebit ? <Text style={{ marginTop: 10 }}>お支払方法: 口座振替</Text> : null}

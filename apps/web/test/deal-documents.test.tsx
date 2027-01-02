@@ -6,7 +6,7 @@ import type * as DbModule from "@niho-finance/db";
 import type { DocumentDeal, DealProfitDetail } from "@niho-finance/db";
 import { DealField } from "@/components/entry-deal";
 import { DocumentSheet } from "@/app/customers/profit/create-document";
-import { ProfitDetail } from "@/app/customers/profit/detail";
+
 import { documentDeal, DocumentDealPanel } from "@/lib/document-deals";
 import { createInvoiceDraftAction } from "@/app/(app)/invoices/actions";
 import NewInvoicePage from "@/app/(app)/invoices/new/page";
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   role: "owner",
   access: true,
   read: vi.fn(),
+  order: vi.fn(),
   panel: vi.fn(),
   save: vi.fn(),
   create: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("@/features", async () => {
         dealProfit: {
           ...dealProfit.dealProfit,
           loadDocumentDeal: mocks.read,
+          orderInput: mocks.order,
           DealPanel: mocks.panel,
           saveWithDeal: mocks.save,
         },
@@ -62,7 +64,12 @@ vi.mock("@/app/customers/profit/actions", () => ({ orderAction: vi.fn() }));
 vi.mock("@/app/customers/actions", () => ({}));
 vi.mock("@/components/partners/actions", () => ({}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  redirect: (href: string) => {
+    throw new Error(href);
+  },
+  useRouter: () => ({ push: vi.fn() }),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/app/(app)/invoices/_lib/evidence", () => ({}));
 vi.mock("@/app/(app)/invoices/_lib/mail", () => ({}));
@@ -107,6 +114,30 @@ beforeEach(() => {
   mocks.role = "owner";
   mocks.access = true;
   mocks.read.mockResolvedValue({ ...deal, title: "制作", partnerId: "p", value: "b" });
+});
+it("受注の残りを初期値にし、権限と機能を確認する", async () => {
+  mocks.order.mockResolvedValue({
+    title: "架空の受注",
+    partnerId: "p",
+    dealId: "b",
+    lines: [{ kind: "amount", name: "試作", quantity: "4", orderLineId: "line" }],
+    quantities: [],
+    revenueDate: "",
+    pricesIncludeTax: false,
+  });
+  mocks.read.mockResolvedValue(deal);
+  const page = () =>
+    NewInvoicePage({
+      params: Promise.resolve({}),
+      searchParams: Promise.resolve({ type: "invoice", order: "o" }),
+    });
+  expect(render(await page())).toContain("架空の受注/p");
+  mocks.enabled = false;
+  await expect(page()).rejects.toThrow();
+  mocks.enabled = true;
+  mocks.role = "employee";
+  await expect(page()).rejects.toThrow();
+  expect(mocks.order).toHaveBeenCalledTimes(1);
 });
 it("引き継ぎを先頭に置き、取引先の案件を先に出す", () => {
   const field = (data: DocumentDeal | null, copy = false) =>
@@ -212,18 +243,10 @@ it("見積書を指定して受注追加を開く", async () => {
     plan: null,
   } as unknown as DealProfitDetail;
   mocks.detail.mockResolvedValue(result);
-  const page = await DealProfitPage({
-    params: Promise.resolve({ id: "b" }),
-    searchParams: Promise.resolve({ quote: "q" }),
-  });
-  const { children } = page.props as {
-    children: [ReactElement<ComponentProps<typeof ProfitDetail>>];
-  };
-  const { props } = children[0];
-  expect(props).toMatchObject({ quoteId: "q" });
-  const html = render(<ProfitDetail {...props} />);
-  expect(html).toContain('name="quoteId"');
-  expect(html).toMatch(/<option[^>]*value="q"[^>]*selected/);
-  expect(html).toContain("見積書を作る");
-  expect(html).not.toContain("書類を作る");
+  await expect(
+    DealProfitPage({
+      params: Promise.resolve({ id: "b" }),
+      searchParams: Promise.resolve({ quote: "q" }),
+    }),
+  ).rejects.toThrow("/customers/deals/b/orders/new?quote=q");
 });

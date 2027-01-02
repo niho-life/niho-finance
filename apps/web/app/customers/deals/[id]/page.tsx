@@ -25,9 +25,8 @@ export default async function DealProfitPage({
   const { invoicing, payables, books } = await loadCompanyFeatures();
   if (!invoicing) result.quotes = [];
   const { quote } = await searchParams;
-  const quoteId = result.quotes.find(
-    (q) => q.id === quote && !result.orders.some((o) => o.quoteId === quote),
-  )?.id;
+  if (typeof quote === "string" && invoicing)
+    redirect("/customers/deals/" + id + "/orders/new?quote=" + encodeURIComponent(quote));
   const documents =
     invoicing || payables
       ? {
@@ -53,7 +52,6 @@ export default async function DealProfitPage({
       result={result}
       fee={fee}
       today={context.today}
-      quoteId={quoteId}
       documents={documents}
     />
   );

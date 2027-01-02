@@ -205,14 +205,18 @@ export function changeOf(entry: AuditEntry): Change[] {
       after.status === "void"
     )
       return [event("invoice.voided")];
-    if (action === "invoice.pay" && typeof after.id === "string" && after.cancelledAt === null) {
+    if (
+      (action === "invoice.pay" || action === "invoice.apply_advance") &&
+      typeof after.id === "string" &&
+      after.cancelledAt === null
+    ) {
       const changes = [event("invoice.payment_recorded")];
       if (/^[1-9][0-9]*$/.test(String(before.remaining)) && String(after.remaining) === "0")
         changes.push(event("invoice.paid"));
       return changes;
     }
     if (
-      action === "invoice.cancel_payment" &&
+      (action === "invoice.cancel_payment" || action === "invoice.cancel_advance") &&
       record(before.payment).cancelledAt === null &&
       typeof record(after.payment).cancelledAt === "string"
     )

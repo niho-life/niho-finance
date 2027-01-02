@@ -2231,6 +2231,10 @@
                               "receipt"
                             ]
                           },
+                          "advance": {
+                            "type": "boolean",
+                            "const": true
+                          },
                           "status": {
                             "type": "string",
                             "enum": [
@@ -2735,6 +2739,10 @@
                         "receipt"
                       ]
                     },
+                    "advance": {
+                      "type": "boolean",
+                      "const": true
+                    },
                     "status": {
                       "type": "string",
                       "enum": [
@@ -3018,6 +3026,13 @@
                           "walletId": {
                             "type": "string"
                           },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "advance",
+                              "refund"
+                            ]
+                          },
                           "amount": {
                             "type": "integer",
                             "minimum": -9007199254740991,
@@ -3041,7 +3056,6 @@
                         "required": [
                           "id",
                           "paidOn",
-                          "walletId",
                           "amount",
                           "fee",
                           "cancelled",
@@ -11661,6 +11675,100 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "dueOn": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "lines": {
+                            "anyOf": [
+                              {
+                                "type": "array",
+                                "items": {
+                                  "oneOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "text"
+                                        },
+                                        "id": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "name"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "kind": {
+                                          "type": "string",
+                                          "const": "amount"
+                                        },
+                                        "id": {
+                                          "type": "string",
+                                          "minLength": 1,
+                                          "maxLength": 64
+                                        },
+                                        "name": {
+                                          "type": "string"
+                                        },
+                                        "quantity": {
+                                          "type": "string"
+                                        },
+                                        "unit": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "unitPrice": {
+                                          "type": "string"
+                                        },
+                                        "taxCategoryCode": {
+                                          "type": "string"
+                                        },
+                                        "amount": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "name",
+                                        "quantity",
+                                        "unitPrice",
+                                        "taxCategoryCode"
+                                      ],
+                                      "additionalProperties": false
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "pricesIncludeTax": {
+                            "type": "boolean"
+                          },
                           "orderedOn": {
                             "type": "string",
                             "format": "date",
@@ -11675,7 +11783,6 @@
                             "maximum": 9007199254740991
                           },
                           "taxAmount": {
-                            "default": 0,
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 9007199254740991
@@ -11716,6 +11823,9 @@
                           }
                         },
                         "required": [
+                          "dueOn",
+                          "lines",
+                          "pricesIncludeTax",
                           "orderedOn",
                           "title",
                           "amount",
@@ -11942,6 +12052,95 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "dueOn": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "amount"
+                            },
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "quantity": {
+                              "type": "string"
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "unitPrice": {
+                              "type": "string"
+                            },
+                            "taxCategoryCode": {
+                              "type": "string"
+                            },
+                            "amount": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name",
+                            "quantity",
+                            "unitPrice",
+                            "taxCategoryCode"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "pricesIncludeTax": {
+                    "type": "boolean"
+                  },
                   "orderedOn": {
                     "type": "string",
                     "format": "date",
@@ -11956,7 +12155,6 @@
                     "maximum": 9007199254740991
                   },
                   "taxAmount": {
-                    "default": 0,
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
@@ -11988,8 +12186,7 @@
                 },
                 "required": [
                   "orderedOn",
-                  "title",
-                  "amount"
+                  "title"
                 ],
                 "additionalProperties": false
               }
@@ -12015,6 +12212,100 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "dueOn": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lines": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "text"
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "amount"
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "quantity": {
+                                    "type": "string"
+                                  },
+                                  "unit": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "unitPrice": {
+                                    "type": "string"
+                                  },
+                                  "taxCategoryCode": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name",
+                                  "quantity",
+                                  "unitPrice",
+                                  "taxCategoryCode"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pricesIncludeTax": {
+                      "type": "boolean"
+                    },
                     "orderedOn": {
                       "type": "string",
                       "format": "date",
@@ -12029,7 +12320,6 @@
                       "maximum": 9007199254740991
                     },
                     "taxAmount": {
-                      "default": 0,
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -12070,6 +12360,9 @@
                     }
                   },
                   "required": [
+                    "dueOn",
+                    "lines",
+                    "pricesIncludeTax",
                     "orderedOn",
                     "title",
                     "amount",
@@ -12171,6 +12464,95 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "dueOn": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "lines": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "text"
+                            },
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "name": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "amount"
+                            },
+                            "id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "quantity": {
+                              "type": "string"
+                            },
+                            "unit": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "unitPrice": {
+                              "type": "string"
+                            },
+                            "taxCategoryCode": {
+                              "type": "string"
+                            },
+                            "amount": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "name",
+                            "quantity",
+                            "unitPrice",
+                            "taxCategoryCode"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "pricesIncludeTax": {
+                    "type": "boolean"
+                  },
                   "orderedOn": {
                     "type": "string",
                     "format": "date",
@@ -12185,7 +12567,6 @@
                     "maximum": 9007199254740991
                   },
                   "taxAmount": {
-                    "default": 0,
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
@@ -12218,8 +12599,7 @@
                 "required": [
                   "expectedRevision",
                   "orderedOn",
-                  "title",
-                  "amount"
+                  "title"
                 ],
                 "additionalProperties": false
               }
@@ -12245,6 +12625,100 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "dueOn": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "lines": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "text"
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "amount"
+                                  },
+                                  "id": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 64
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "quantity": {
+                                    "type": "string"
+                                  },
+                                  "unit": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "unitPrice": {
+                                    "type": "string"
+                                  },
+                                  "taxCategoryCode": {
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name",
+                                  "quantity",
+                                  "unitPrice",
+                                  "taxCategoryCode"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "pricesIncludeTax": {
+                      "type": "boolean"
+                    },
                     "orderedOn": {
                       "type": "string",
                       "format": "date",
@@ -12259,7 +12733,6 @@
                       "maximum": 9007199254740991
                     },
                     "taxAmount": {
-                      "default": 0,
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
@@ -12300,6 +12773,9 @@
                     }
                   },
                   "required": [
+                    "dueOn",
+                    "lines",
+                    "pricesIncludeTax",
                     "orderedOn",
                     "title",
                     "amount",
