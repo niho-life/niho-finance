@@ -6,7 +6,10 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { FormField, Input } from "@/components/ui/form";
 import { AutoSubmitSelect } from "@/components/ui/auto-submit-select";
 import { customerData } from "../data";
-import { ProfitLink } from "../profit-link";
+import { cookies } from "next/headers";
+import { features } from "@/features";
+import { routeOwner } from "@/lib/feature-route";
+import { ViewSwitch } from "./view-switch";
 import { CustomerHeader } from "../header";
 import { HandlerField, Options } from "../fields";
 import { DealEditor, StageSelect } from "../deal-editor";
@@ -32,19 +35,26 @@ export default async function DealsPage({ searchParams }: Query) {
   const closedMonth = dealMonth(kind, query.closedMonth, context.today);
   const assigneeId = query.assigneeId ?? "";
   const limit = Math.max(50, pageNumber(query.limit));
-  const [columns, stages, customers] = await Promise.all([
-    listDeals(prisma, { kind, assigneeId, closedMonth, limit }),
+  const DealList = context.profit && routeOwner("customers/profit", features)?.dealProfit?.DealList;
+  if (DealList && (query.view ?? (await cookies()).get("dealView")?.value) !== "stage") {
+    return <DealList query={query} />;
+  }
+  const [stages, customers] = await Promise.all([
     listDealStages(prisma),
     listDealCustomers(prisma),
   ]);
+  const actions = <DealEditor context={context} stages={stages} customers={customers} />;
+  const columns = await listDeals(prisma, { kind, assigneeId, closedMonth, limit });
   return (
     <>
-      <CustomerHeader
-        current="deals"
-        context={context}
-        actions={<DealEditor context={context} stages={stages} customers={customers} />}
-      />
+      <CustomerHeader current="deals" context={context} actions={actions} />
+      {DealList && (
+        <div className="mb-4">
+          <ViewSwitch view="stage" assigneeId={assigneeId} />
+        </div>
+      )}
       <form className="mb-5 flex flex-wrap items-end gap-3" method="get">
+        {DealList && <input type="hidden" name="view" value="stage" />}
         <FormField label="状況" htmlFor="kind">
           <AutoSubmitSelect id="kind" name="kind" defaultValue={kind}>
             <Options labels={context.states} />
@@ -72,12 +82,15 @@ export default async function DealsPage({ searchParams }: Query) {
               >
                 <Link
                   className="flex min-h-11 items-center text-base font-bold text-primary-ink"
-                  href={customerUrl("/customers/" + deal.customerId, { deal: deal.id })}
+                  href={
+                    DealList
+                      ? context.profit!.prefix + deal.id
+                      : customerUrl("/customers/" + deal.customerId, { deal: deal.id })
+                  }
                 >
                   {deal.title}
                 </Link>
                 <span>{deal.customer.name}</span>
-                <ProfitLink context={context} id={deal.id} />
                 <span className="num">
                   {deal.amount === null ? "金額未定" : formatYenDisplay(deal.amount)}
                 </span>
@@ -100,6 +113,7 @@ export default async function DealsPage({ searchParams }: Query) {
             {column.count > limit && (
               <ButtonLink
                 href={customerUrl("/customers/deals", {
+                  view: DealList ? "stage" : undefined,
                   kind,
                   assigneeId,
                   closedMonth,

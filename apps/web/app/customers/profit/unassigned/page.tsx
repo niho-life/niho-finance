@@ -5,6 +5,7 @@ import { loadCompanyFeatures } from "@/lib/data";
 import { requirePageRole } from "@/lib/authz";
 import { customerData } from "../../data";
 import { customerUrl, type Query } from "../../view";
+import { CustomerHeader } from "../../header";
 import { UnassignedList } from "./list";
 
 export const metadata = { title: "案件なしの記録" };
@@ -13,7 +14,7 @@ export default async function UnassignedPage({ searchParams }: Query) {
   const { prisma, context } = await customerData();
   if (!context.profit) redirect("/customers/deals");
   const { invoicing, books, payables } = await loadCompanyFeatures();
-  if (!invoicing && !books && !payables) redirect("/customers/profit");
+  if (!invoicing && !books && !payables) redirect("/customers/deals");
   const query = await searchParams;
   const side = query.side === "cost" ? "cost" : "sales";
   const from =
@@ -52,12 +53,15 @@ export default async function UnassignedPage({ searchParams }: Query) {
         })
       : "";
   return (
-    <UnassignedList
-      key={JSON.stringify(query)}
-      rows={result.rows}
-      deal={deal}
-      filter={filter}
-      next={next}
-    />
+    <>
+      <CustomerHeader current="deals" context={context} actions={<></>} />
+      <UnassignedList
+        key={JSON.stringify(query)}
+        rows={result.rows}
+        deal={deal}
+        filter={filter}
+        next={next}
+      />
+    </>
   );
 }

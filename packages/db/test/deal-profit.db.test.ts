@@ -8,6 +8,7 @@ import {
   saveDealItem,
   saveDealOrder,
   saveDealPlan,
+  saveDealEdit,
   getDealProfit,
   listDealProfit,
   createDeal,
@@ -195,6 +196,44 @@ async function scenario(run: (s: Awaited<ReturnType<typeof setup>>) => Promise<v
   ).rejects.toBe(rollback);
 }
 describe.skipIf(!hasTestDatabase)("受注・粗利", () => {
+  it("案件と予定の片方が古いと両方を保存しない", async () => {
+    const db = testPrisma();
+    const company = await db.company.findFirstOrThrow();
+    await setCompanyFeature(db, "customers", true, owner);
+    await setCompanyFeature(db, "dealProfit", true, owner);
+    const customer = await createCustomer(db, { kind: "company", name: "架空の同時編集" }, owner);
+    try {
+      const deal = await createDeal(db, customer.id, { title: "試作" }, owner);
+      await saveDealPlan(db, deal.id, { plannedCost: "50" }, owner);
+      const before = await getDealProfit(db, deal.id);
+      const fields = {
+        title: "変更",
+        amount: "100",
+        plannedCost: "80",
+        dealRevision: String(deal.revision),
+        expectedRevision: String(before!.deal.planRevision),
+      };
+      for (const stale of [
+        { dealRevision: String(deal.revision + 1) },
+        { expectedRevision: "0" },
+      ]) {
+        await expect(saveDealEdit(db, deal.id, { ...fields, ...stale }, owner)).rejects.toThrow(
+          "画面を読み込み直してください",
+        );
+        const current = await getDealProfit(db, deal.id);
+        expect(current?.deal).toEqual(before?.deal);
+      }
+      await saveDealEdit(db, deal.id, fields, owner);
+      expect((await getDealProfit(db, deal.id))?.deal).toMatchObject({
+        title: "変更",
+        plannedCost: 80n,
+      });
+    } finally {
+      await deleteCustomer(db, revision(customer), owner);
+      await setCompanyFeature(db, "dealProfit", company.dealProfitEnabled, owner);
+      await setCompanyFeature(db, "customers", company.customersEnabled, owner);
+    }
+  });
   it("候補は50件まで。付いた物・給与・請求書を除き、ひと続きはまとめる", () =>
     scenario(async ({ tx, deal, year, refs, attach }) => {
       const input = {

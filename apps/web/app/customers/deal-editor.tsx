@@ -1,5 +1,5 @@
 "use client";
-import { useState, useId, useRef } from "react";
+import { type ReactNode, useState, useId, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { MoneyInput } from "@/components/ui/money-input";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
@@ -7,7 +7,7 @@ import { useRowStatus, SaveStatus } from "@/components/settings/inline";
 import { CustomerSheet, HandlerField, ResultFields, Revision, StageOptions } from "./fields";
 import { dealAction, changeStageAction, searchCustomersAction } from "./actions";
 import { closed, day } from "./view";
-import type { Stage, Context } from "./data";
+import type { Stage, Context, Handler } from "./data";
 import type { Customer } from "./customer-editor";
 
 type Deal = Customer["deals"][number];
@@ -81,61 +81,92 @@ export function DealEditor({
             <input type="hidden" name="customerId" value={customerId} />
           )}
           {deal && <Revision row={deal} />}
-          <FormField label="件名" htmlFor={id + "title"} required>
-            <Input
-              id={id + "title"}
-              name="title"
-              defaultValue={deal?.title}
-              required
-              maxLength={100}
-            />
-          </FormField>
-          {!deal ? (
-            <FormField label="フェーズ" htmlFor={id + "stage"}>
-              <Select
-                id={id + "stage"}
-                name="stageId"
-                defaultValue={stages.find((s) => s.kind === "open")?.id}
-              >
-                <StageOptions stages={stages.filter((s) => !closed(s.kind))} />
-              </Select>
-            </FormField>
-          ) : (
-            <input type="hidden" name="stageId" value={deal.stageId} />
-          )}
-          <FormField label="見込み金額（税抜）" htmlFor={id + "amount"}>
-            <MoneyInput
-              id={id + "amount"}
-              name="amount"
-              defaultValue={deal?.amount?.toString() ?? ""}
-              placeholder="未定"
-            />
-          </FormField>
-          <FormField label="受注予定日" htmlFor={id + "date"}>
-            <Input
-              id={id + "date"}
-              name="expectedOn"
-              type="date"
-              defaultValue={day(deal?.expectedOn ?? null)}
-            />
-          </FormField>
-          <HandlerField context={context} current={deal?.assignee} optional />
-          {deal && closed(deal.stage.kind) && (
-            <ResultFields context={context} kind={deal.stage.kind} deal={deal} />
-          )}
-          <FormField label="メモ" htmlFor={id + "memo"}>
-            <Textarea
-              id={id + "memo"}
-              name="memo"
-              defaultValue={deal?.memo ?? ""}
-              maxLength={2000}
-            />
-          </FormField>
+          <DealFields
+            context={context}
+            deal={deal}
+            stage={
+              <>
+                {!deal ? (
+                  <FormField label="フェーズ" htmlFor={id + "stage"}>
+                    <Select
+                      id={id + "stage"}
+                      name="stageId"
+                      defaultValue={stages.find((s) => s.kind === "open")?.id}
+                    >
+                      <StageOptions stages={stages.filter((s) => !closed(s.kind))} />
+                    </Select>
+                  </FormField>
+                ) : (
+                  <input type="hidden" name="stageId" value={deal.stageId} />
+                )}
+              </>
+            }
+            result={
+              <>
+                {deal && closed(deal.stage.kind) && (
+                  <ResultFields context={context} kind={deal.stage.kind} deal={deal} />
+                )}
+              </>
+            }
+          />
         </CustomerSheet>
       )}
     </>
   );
 }
+export function DealFields({
+  context,
+  deal,
+  stage,
+  result,
+}: {
+  context: Context;
+  deal?:
+    | {
+        title: string;
+        amount: bigint | null;
+        expectedOn: Date | string | null;
+        assignee?: Handler | null;
+        memo: string | null;
+      }
+    | undefined;
+  stage?: ReactNode;
+  result?: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <>
+      <FormField label="件名" htmlFor={id + "title"} required>
+        <Input id={id + "title"} name="title" defaultValue={deal?.title} required maxLength={100} />
+      </FormField>
+      {stage}
+      <FormField label="見込み金額（税抜）" htmlFor={id + "amount"}>
+        <MoneyInput
+          id={id + "amount"}
+          name="amount"
+          defaultValue={deal?.amount?.toString() ?? ""}
+          placeholder="未定"
+        />
+      </FormField>
+      <FormField label="受注予定日" htmlFor={id + "date"}>
+        <Input
+          id={id + "date"}
+          name="expectedOn"
+          type="date"
+          defaultValue={
+            typeof deal?.expectedOn === "string" ? deal.expectedOn : day(deal?.expectedOn ?? null)
+          }
+        />
+      </FormField>
+      <HandlerField context={context} current={deal?.assignee} optional />
+      {result}
+      <FormField label="メモ" htmlFor={id + "memo"}>
+        <Textarea id={id + "memo"} name="memo" defaultValue={deal?.memo ?? ""} maxLength={2000} />
+      </FormField>
+    </>
+  );
+}
+
 export function StageSelect({
   context,
   stages,

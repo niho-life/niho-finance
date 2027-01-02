@@ -291,6 +291,10 @@ async function verifyRole(
         !html.includes("架空商事")
       )
         throw new Error("顧客が表示されません");
+      if (pattern === "/customers/profit" && path !== "/customers/deals")
+        throw new Error("案件の一覧へ移動しませんでした");
+      if (pattern === "/customers/deals" && role !== "employee" && !html.includes("粗利（実績）"))
+        throw new Error("案件の粗利が表示されません");
       if (/^\/customers\/hours\/.*\[/.test(pattern) && !html.includes("架空の案件"))
         throw new Error("工数が表示されません");
       if (pattern === "/customers/import" && !html.includes("Excel の表を貼り付け"))

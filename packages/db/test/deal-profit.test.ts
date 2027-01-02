@@ -1,3 +1,4 @@
+import { calculateProfit } from "../src/deal-profit";
 // Requires features: deal-profit
 import { describe, it, expect } from "vitest";
 import { accrualReversalSourceId } from "@niho-finance/ledger";
@@ -215,4 +216,108 @@ it("見込みは原価と人件費の予定を別々に比較する", () => {
     forecastCost: 190n,
     forecast: 310n,
   });
+});
+
+it("予算の未定を残し、見込みの内訳は合計と一致する", () => {
+  const input = {
+    orders: [{ amount: 100n, taxAmount: 10n }],
+    won: true,
+    amount: 120n,
+    sales: 33n,
+    netSales: 30n,
+    cost: 80n,
+    purchase: 25n,
+    labour: 20n,
+    plannedCost: 130n,
+    plannedLabour: 40n,
+    completed: false,
+    exempt: true,
+  };
+  expect(profitNumbers(input).budget).toEqual({
+    sales: 120n,
+    expenses: 130n,
+    labour: 40n,
+    cost: 170n,
+    gross: -50n,
+  });
+  expect(profitNumbers({ ...input, plannedCost: null }).budget).toMatchObject({
+    cost: null,
+    gross: null,
+    labour: 40n,
+  });
+  expect(profitNumbers({ ...input, amount: null, plannedLabour: null }).budget).toMatchObject({
+    cost: 130n,
+    gross: null,
+    labour: null,
+  });
+  expect(
+    profitNumbers({ ...input, plannedCost: null, plannedLabour: null, amount: null }).budget,
+  ).toEqual({ sales: null, expenses: null, labour: null, cost: null, gross: null });
+  expect(profitNumbers({ ...input, orders: [] }).order).toBe(120n);
+  for (const change of [
+    {},
+    { completed: true },
+    { orders: [] },
+    { exempt: false },
+    { plannedCost: null, plannedLabour: null },
+    { amount: null, orders: [] },
+  ]) {
+    const {
+      forecastSales,
+      forecastCost,
+      forecast,
+      breakdown: b,
+    } = profitNumbers({ ...input, ...change });
+    expect(forecastCost).toBe(b.expenses + b.labour);
+    expect(forecastSales).toBe(b.outstanding === null ? null : b.sales + b.outstanding);
+    expect(forecast).toBe(forecastSales === null ? null : forecastSales - forecastCost);
+  }
+});
+
+it("5つの並びと件数は検索・担当を絞った後に決める", () => {
+  const deal = (id: string, kind: string, assigneeId: string, completed = false) => ({
+    id,
+    title: id,
+    stage: { kind, name: kind },
+    assigneeId,
+    customer: { id: "c", name: "架空商事" },
+    dealItems: [],
+    dealOrders: [],
+    dealPlan: completed ? { completedOn: new Date("2027-01-01") } : null,
+    amount: 100n,
+  });
+  const data = {
+    targets: new Map(),
+    deals: [
+      deal("a", "won", "u"),
+      deal("b", "hold", "u"),
+      deal("c", "open", "v"),
+      deal("d", "lost", "u"),
+      deal("e", "won", "u", true),
+      { ...deal("f", "open", "u"), customer: { id: "b", name: "別会社" } },
+    ],
+  } as unknown as Parameters<typeof calculateProfit>[0];
+  for (const [show, ids] of Object.entries({
+    active: ["a"],
+    before: ["b", "c"],
+    completed: ["e"],
+    mine: ["a", "b"],
+    all: ["a", "b", "c", "d", "e"],
+  })) {
+    const result = calculateProfit(data, { show, userId: "u", q: "架空" });
+    expect(result.deals.map((d) => d.id)).toEqual(ids);
+    expect(result.counts).toEqual({ active: 1, before: 2, completed: 1, mine: 2, all: 5 });
+  }
+  expect(calculateProfit(data, { show: "before", assigneeId: "v" }).counts).toEqual({
+    active: 0,
+    before: 1,
+    completed: 0,
+    mine: 0,
+    all: 1,
+  });
+  expect(
+    calculateProfit(data, { show: "mine", userId: "u", assigneeId: "v", q: "架空" }).deals.map(
+      (d) => d.id,
+    ),
+  ).toEqual(["a", "b"]);
 });

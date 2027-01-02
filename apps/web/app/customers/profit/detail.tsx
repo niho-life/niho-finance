@@ -5,23 +5,34 @@ import { useState, type ReactNode } from "react";
 import type { DealProfitDetail } from "@niho-finance/db";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
-import { referenceOnly } from "./record";
+import { referenceOnly, recordSections } from "./record";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Table, TableRow } from "@/components/ui/table";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form";
 import { CustomerSheet, Remove, Revision } from "../fields";
 import { day } from "../view";
-import { orderAction, itemAction, planAction, deleteRecordAction } from "./actions";
-import { Meta, rate, TaxLabel } from "./numbers";
+import { orderAction, itemAction, planAction, editAction, deleteRecordAction } from "./actions";
+import { Meta } from "./numbers";
 import { Attach } from "./attach";
-import { CreateDocument, type DocumentOptions } from "./create-document";
+import {
+  DocumentSheet,
+  type documents as documentNames,
+  type DocumentOptions,
+} from "./create-document";
+import { ActionMenu } from "@/components/ui/more-menu";
+import { DealFields, StageSelect } from "../deal-editor";
+import { Comparison } from "./comparison";
+import type { Context, Stage } from "../data";
 import { LinkActions } from "./link-actions";
 
 type Result = DealProfitDetail;
 type Order = Result["orders"][number];
 type Item = Result["items"][number];
 type Props = {
+  context: Context;
+  stages: Stage[];
   canAttach?: boolean;
+  canAttachCost?: boolean;
   result: Result;
   today: string;
   quoteId?: string;
@@ -58,26 +69,35 @@ function Field({
     </FormField>
   );
 }
-function OrderEditor({ result, today, order, quoteId: initialQuote }: Props & { order?: Order }) {
-  const [open, setOpen] = useState(!!initialQuote);
-  const [quoteId, setQuoteId] = useState(initialQuote ?? "");
+function OrderEditor({
+  result,
+  today,
+  order,
+  quoteId: initialQuote,
+  onClose,
+}: Props & { order?: Order; onClose?: () => void }) {
+  const [open, setOpen] = useState((!order && !!initialQuote) || !!onClose);
+  const [quoteId, setQuoteId] = useState(order ? "" : (initialQuote ?? ""));
   const quote = result.quotes.find((q) => q.id === quoteId);
   const label = order ? "受注を変更" : "受注を追加";
   return (
     <>
-      <Button
-        className="min-h-11"
-        variant={order ? "ghost" : "primary"}
-        onClick={() => setOpen(true)}
-      >
-        {label}
-      </Button>
+      {!onClose && (
+        <Button
+          className="min-h-11"
+          variant={order ? "ghost" : "primary"}
+          onClick={() => setOpen(true)}
+        >
+          {label}
+        </Button>
+      )}
       {open && (
         <CustomerSheet
           title={label}
           close={() => {
             setOpen(false);
             setQuoteId("");
+            onClose?.();
           }}
           save={orderAction}
           label={order ? "保存" : "追加"}
@@ -151,20 +171,30 @@ function ItemEditor({
   today,
   kind,
   item,
-}: Props & { kind: "sales" | "cost"; item?: Item }) {
-  const [open, setOpen] = useState(false);
+  onClose,
+}: Props & { kind: "sales" | "cost"; item?: Item; onClose?: () => void }) {
+  const [open, setOpen] = useState(!!onClose);
   const label = (kind === "sales" ? "売上" : "原価") + (item ? "を変更" : "を手入力");
   return (
     <>
-      <Button
-        className="min-h-11"
-        variant={item ? "ghost" : "secondary"}
-        onClick={() => setOpen(true)}
-      >
-        {label}
-      </Button>
+      {!onClose && (
+        <Button
+          className="min-h-11"
+          variant={item ? "ghost" : "secondary"}
+          onClick={() => setOpen(true)}
+        >
+          {label}
+        </Button>
+      )}
       {open && (
-        <CustomerSheet title={label} close={() => setOpen(false)} save={itemAction}>
+        <CustomerSheet
+          title={label}
+          close={() => {
+            setOpen(false);
+            onClose?.();
+          }}
+          save={itemAction}
+        >
           <input type="hidden" name="dealId" value={result.deal.id} />
           <input type="hidden" name="kind" value={kind} />
           {item && <Revision row={item} />}
@@ -190,93 +220,91 @@ function ItemEditor({
     </>
   );
 }
-function PlanEditor({ result, today, complete }: Props & { complete?: boolean }) {
-  const [open, setOpen] = useState(false);
+function PlanEditor({
+  result,
+  today,
+  context,
+  complete,
+  close,
+}: Props & { complete?: boolean; close: () => void }) {
   const { deal, plan } = result;
-  const label = complete ? "完了にする" : "予定を変更";
+  const label = complete ? "完了にする" : "案件を編集";
   return (
-    <>
-      <Button className="min-h-11" onClick={() => setOpen(true)}>
-        {label}
-      </Button>
-      {open && (
-        <CustomerSheet
-          title={label}
-          save={planAction}
-          close={() => setOpen(false)}
-          label={complete ? label : "保存"}
-        >
-          <input type="hidden" name="dealId" value={deal.id} />
-          <input type="hidden" name="expectedRevision" value={plan?.revision ?? 0} />
-          {complete ? (
+    <CustomerSheet
+      title={label}
+      save={complete ? planAction : editAction}
+      close={close}
+      label={complete ? label : "保存"}
+    >
+      <input type="hidden" name="dealId" value={deal.id} />
+      <input type="hidden" name="expectedRevision" value={plan?.revision ?? 0} />
+      {complete ? (
+        <>
+          <input type="hidden" name="dueOn" value={deal.due ?? ""} />
+          <input type="hidden" name="plannedCost" value={plan?.plannedCost?.toString() ?? ""} />
+          <Field name="completedOn" label="完了日" type="date" value={today} required max={today} />
+          {((deal.outstanding ?? 0n) > 0n || deal.purchase > 0n) && (
+            <p className="font-bold">
+              受注残 {yen(deal.outstanding)} 円・発注残 {yen(deal.purchase)} 円を確認してください
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <input type="hidden" name="dealRevision" value={deal.revision} />
+          <DealFields
+            context={context}
+            deal={{
+              ...deal,
+              assignee: deal.assigneeId
+                ? { id: deal.assigneeId, name: deal.assignee, email: "" }
+                : null,
+            }}
+          />
+          <Field name="dueOn" label="納期" type="date" value={deal.due ?? ""} />
+          <Field
+            name="plannedCost"
+            label="原価の予算（人件費を除く・円）"
+            value={plan?.plannedCost?.toString()}
+          />
+          {deal.labour && (
             <>
-              <input type="hidden" name="dueOn" value={deal.due ?? ""} />
-              <input type="hidden" name="plannedCost" value={plan?.plannedCost?.toString() ?? ""} />
+              <input type="hidden" name="hoursRevision" value={deal.labour.revision} />
               <Field
-                name="completedOn"
-                label="完了日"
-                type="date"
-                value={today}
-                required
-                max={today}
+                name="plannedHours"
+                label="予定の工数"
+                value={
+                  deal.labour.plannedMinutes === null ? "" : formatHours(deal.labour.plannedMinutes)
+                }
               />
-              {((deal.outstanding ?? 0n) > 0n || deal.purchase > 0n) && (
-                <p className="font-bold">
-                  受注残 {yen(deal.outstanding)} 円・発注残 {yen(deal.purchase)}{" "}
-                  円を確認してください
-                </p>
-              )}
-            </>
-          ) : (
-            <>
-              <Field name="dueOn" label="納期" type="date" value={deal.due ?? ""} />
-              <Field
-                name="plannedCost"
-                label="予定の原価（円）"
-                value={plan?.plannedCost?.toString()}
-              />
-              {deal.labour && (
-                <>
-                  <input type="hidden" name="hoursRevision" value={deal.labour.revision} />
-                  <Field
-                    name="plannedHours"
-                    label="予定の工数"
-                    value={
-                      deal.labour.plannedMinutes === null
-                        ? ""
-                        : formatHours(deal.labour.plannedMinutes)
-                    }
-                  />
-                  <FormField label="工数の対象" htmlFor="isOpen">
-                    <Select
-                      className="min-h-11"
-                      id="isOpen"
-                      name="isOpen"
-                      defaultValue={
-                        deal.labour.isOpen === null ? "auto" : deal.labour.isOpen ? "yes" : "no"
-                      }
-                    >
-                      <option value="auto">自動</option>
-                      <option value="yes">対象にする</option>
-                      <option value="no">対象にしない</option>
-                    </Select>
-                  </FormField>
-                </>
-              )}
-              {deal.completed && (
-                <Field
-                  name="completedOn"
-                  label="完了日"
-                  type="date"
-                  value={day(plan?.completedOn ?? null)}
-                  max={today}
-                />
-              )}
+              <FormField label="工数の対象" htmlFor="isOpen">
+                <Select
+                  className="min-h-11"
+                  id="isOpen"
+                  name="isOpen"
+                  defaultValue={
+                    deal.labour.isOpen === null ? "auto" : deal.labour.isOpen ? "yes" : "no"
+                  }
+                >
+                  <option value="auto">自動</option>
+                  <option value="yes">対象にする</option>
+                  <option value="no">対象にしない</option>
+                </Select>
+              </FormField>
             </>
           )}
-        </CustomerSheet>
+          {deal.completed && (
+            <Field
+              name="completedOn"
+              label="完了日"
+              type="date"
+              value={day(plan?.completedOn ?? null)}
+              max={today}
+            />
+          )}
+        </>
       )}
-    </>
+    </CustomerSheet>
   );
 }
 function RecordRemove({
@@ -304,17 +332,22 @@ function RecordRemove({
 }
 function Section({
   title,
+  total,
   actions,
   children,
 }: {
   title: string;
+  total?: bigint | null;
   actions: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <section id={title} className="grid min-w-0 gap-2">
+    <section id={title} className="grid min-w-0 gap-2 scroll-mt-16">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold">{title}</h2>
+        <h2 className="font-bold">
+          {title}
+          {!!total && <span className="ml-3 num">{yen(total)} 円</span>}
+        </h2>
         <div className="flex flex-wrap gap-2">{actions}</div>
       </div>
       <Table label={title + "（円）"}>{children}</Table>
@@ -331,54 +364,118 @@ function Line({
   children?: ReactNode;
 }) {
   return (
-    <TableRow columns={columns} mobileColumns="minmax(0,1fr) auto">
+    <TableRow columns={columns} mobileColumns="minmax(0,1fr) minmax(0,42%)">
       <div className="min-w-0 [overflow-wrap:anywhere]">{title}</div>
-      <div className="num text-right">{value}</div>
+      <div className="min-w-0 num text-right [overflow-wrap:anywhere]">{value}</div>
       <div className="flex flex-wrap justify-end gap-2 max-md:col-span-2">{children}</div>
     </TableRow>
   );
 }
-function Actual({ result, today, kind, canAttach = true }: Props & { kind: "sales" | "cost" }) {
-  const cost = kind === "cost";
-  const rows = result.rows.filter((r) => r.mixed || r.purchase === cost);
-  const items = result.items.filter((i) => i.kind === kind);
+type SectionName = keyof ReturnType<typeof recordSections> | "受注";
+type Choice =
+  keyof typeof documentNames | "order" | "sales" | "cost" | "attachSales" | "attachCost";
+function Register({ props, section }: { props: Props; section?: SectionName }) {
+  const { documents, result, canAttach = true, canAttachCost = canAttach } = props;
+  const [selected, setSelected] = useState<Choice | null>(null);
+  const choices: { section: SectionName; key: Choice; label: string }[] = [];
+  if (documents?.invoicing)
+    choices.push({ section: "見積書", key: "quote", label: "見積書を作る" });
+  choices.push({ section: "受注", key: "order", label: "受注を追加" });
+  if (documents?.invoicing)
+    choices.push({ section: "売上", key: "invoice", label: "請求書を作る" });
+  if (canAttach) choices.push({ section: "売上", key: "attachSales", label: "登録済みから選ぶ" });
+  choices.push({ section: "売上", key: "sales", label: "売上を手入力" });
+  if (documents?.payables)
+    choices.push({ section: "発注", key: "purchase_order", label: "発注書を作る" });
+  if (canAttachCost)
+    choices.push({ section: "仕入・経費", key: "attachCost", label: "登録済みから選ぶ" });
+  choices.push({ section: "仕入・経費", key: "cost", label: "原価を手入力" });
+  const buttons = choices
+    .filter((c) => !section || section === c.section)
+    .map((c) => (
+      <Button key={c.key} onClick={() => setSelected(c.key)}>
+        {!section && c.key.startsWith("attach") ? c.section + "・" : ""}
+        {c.label}
+      </Button>
+    ));
+  const close = () => setSelected(null);
   return (
-    <Section
-      title={cost ? "原価" : "売上"}
-      actions={
-        <>
-          {canAttach && <Attach result={result} cost={cost} />}
-          <ItemEditor result={result} today={today} kind={kind} />
-        </>
-      }
-    >
-      {cost && result.deal.labour && (
-        <Line
-          title={
-            <>
-              <Link
-                className="inline-flex items-center min-h-11 text-primary-ink"
-                href={"/customers/hours/deals/" + result.deal.id}
-              >
-                人件費 {formatHours(result.deal.labour.minutes)}
-              </Link>
-              {result.deal.labour.missing && <p>時間単価がありません</p>}
-              <p className="text-muted text-sm">損益計算書の人件費とは合いません</p>
-            </>
-          }
-          value={
-            result.deal.labour.missing && result.deal.labour.cost === 0n
-              ? "—"
-              : yen(result.deal.labour.cost)
-          }
-        />
+    <>
+      {buttons.length > 1 ? (
+        <ActionMenu label="登録" variant={section ? "secondary" : "primary"} closeOnSelect>
+          {buttons}
+        </ActionMenu>
+      ) : (
+        buttons
       )}
+      {selected === "order" && <OrderEditor {...props} onClose={close} />}
+      {(selected === "sales" || selected === "cost") && (
+        <ItemEditor {...props} kind={selected} onClose={close} />
+      )}
+      {(selected === "attachCost" || selected === "attachSales") && (
+        <Attach result={result} cost={selected === "attachCost"} onClose={close} />
+      )}
+      {documents &&
+        (selected === "invoice" || selected === "quote" || selected === "purchase_order") && (
+          <DocumentSheet
+            type={selected}
+            options={documents}
+            dealId={result.deal.id}
+            customer={result.deal.customer.name}
+            close={close}
+          />
+        )}
+    </>
+  );
+}
+
+function Records({
+  props,
+  title,
+  rows,
+}: {
+  props: Props;
+  title: keyof ReturnType<typeof recordSections>;
+  rows: Result["rows"];
+}) {
+  const { result, canAttach = true } = props;
+  const { deal } = result;
+  const cost = title === "仕入・経費";
+  const items = result.items.filter((i) =>
+    cost ? i.kind === "cost" : title === "売上" && i.kind === "sales",
+  );
+  const total =
+    title === "売上"
+      ? deal.sales
+      : cost
+        ? deal.cost - (deal.labour?.cost ?? 0n)
+        : rows.reduce(
+            (sum, r) =>
+              sum +
+              (r.status === "下書き" || r.status === "無効" || r.status === "承認待ち"
+                ? 0n
+                : r.allocated),
+            0n,
+          );
+  return (
+    <Section title={title} total={total} actions={<Register props={props} section={title} />}>
       {rows.map((row) => (
         <Line
           key={row.id}
           title={
             <>
-              <span className="font-bold">{row.title}</span>
+              <Link
+                className="inline-flex min-h-11 items-center font-bold text-primary-ink"
+                href={
+                  (row.kind === "journal"
+                    ? "/entries/"
+                    : row.kind === "recurring"
+                      ? "/invoices/recurring/"
+                      : "/invoices/") + row.id
+                }
+              >
+                {row.title}
+              </Link>
               <Meta
                 items={[formatDate(row.date), row.label, row.number, row.status, row.party?.name]}
               />
@@ -392,9 +489,12 @@ function Actual({ result, today, kind, canAttach = true }: Props & { kind: "sale
           }
           value={
             row.label === "発注書" ? (
-              <>発注残 {yen(row.remaining)}</>
+              <>
+                {yen(row.allocated)}
+                <span className="block">発注残 {yen(row.remaining)}</span>
+              </>
             ) : referenceOnly(row) ? (
-              "—"
+              yen(row.allocated)
             ) : (
               yen(cost ? row.cost : row.sales)
             )
@@ -403,6 +503,16 @@ function Actual({ result, today, kind, canAttach = true }: Props & { kind: "sale
           {canAttach && row.status === "取消済み" && (
             <Attach result={result} cost={cost} replacement />
           )}
+          {title === "見積書" &&
+            result.quotes.some((q) => q.id === row.id) &&
+            !result.orders.some((o) => o.quoteId === row.id) && (
+              <Link
+                className={buttonClass() + " min-h-11"}
+                href={"?quote=" + encodeURIComponent(row.id)}
+              >
+                受注にする
+              </Link>
+            )}
           <LinkActions dealId={result.deal.id} others={result.others} row={row} />
         </Line>
       ))}
@@ -417,89 +527,105 @@ function Actual({ result, today, kind, canAttach = true }: Props & { kind: "sale
           }
           value={yen(item.amount)}
         >
-          <ItemEditor result={result} today={today} kind={kind} item={item} />
+          <ItemEditor {...props} kind={cost ? "cost" : "sales"} item={item} />
           <RecordRemove dealId={result.deal.id} kind="item" row={item} />
         </Line>
       ))}
-      {!items.length && !rows.length && <p className="p-3">記録がありません</p>}
+      {!items.length && !rows.length && <p className="p-3">{title}がありません</p>}
     </Section>
   );
 }
-export function ProfitDetail({ result, today, quoteId, documents, canAttach }: Props) {
-  const { deal, orders, plan } = result;
+export function ProfitDetail(props: Props) {
+  const { result, today, quoteId, documents, context, stages } = props;
+  const { deal, orders, nextTask } = result;
+  const [editing, setEditing] = useState<"edit" | "complete" | null>(null);
+  const edit = () => setEditing("edit");
+  const sections = recordSections(result.rows);
   const late = !deal.completed && deal.due && deal.due < today;
+  const customerHref = "/customers/" + deal.customer.id + "?deal=" + encodeURIComponent(deal.id);
+  const customer = (
+    <Link className="inline-flex min-h-11 items-center text-primary-ink" href={customerHref}>
+      {deal.customer.name}
+    </Link>
+  );
+  const info = [
+    ["フェーズ", <StageSelect context={context} stages={stages} deal={deal} compact />],
+    ["担当", deal.assignee],
+    ["見込み金額（円）", yen(deal.amount)],
+    [
+      deal.ordered ? "受注日" : "受注予定日",
+      formatDate(
+        deal.ordered ? (orders[0] ? day(orders[0].orderedOn) : deal.closedOn) : deal.expectedOn,
+      ),
+    ],
+    [
+      "納期",
+      <span className={late ? "text-danger" : ""}>
+        {formatDate(deal.due)} {late && "納期超過"}
+      </span>,
+    ],
+    ["完了日", formatDate(deal.completedOn)],
+    [
+      "次の予定",
+      nextTask ? (
+        <Link className="inline-flex min-h-11 items-center text-primary-ink" href={customerHref}>
+          {formatDate(nextTask.dueOn)} {nextTask.content}
+        </Link>
+      ) : (
+        "予定なし"
+      ),
+    ],
+    ["メモ", deal.memo || "—"],
+  ];
   return (
     <>
       <PageHeader
         title={deal.title}
-        back={{ href: "/customers/profit", label: "粗利" }}
-        meta={
-          <span className="flex flex-wrap items-center gap-x-4">
-            <Link
-              className="inline-flex min-h-11 items-center text-primary-ink"
-              href={"/customers/" + deal.customer.id}
-            >
-              {deal.customer.name}
-            </Link>
-            <span>{deal.stage}</span>
-            <span>担当 {deal.assignee}</span>
-            <span className={late ? "text-danger" : ""}>
-              納期 {formatDate(deal.due)} {late && "納期超過"}
-            </span>
-          </span>
-        }
+        back={{ href: "/customers/deals", label: "案件" }}
+        meta={customer}
         actions={
           <>
-            <OrderEditor result={result} today={today} quoteId={quoteId} />
-            {documents && (
-              <CreateDocument dealId={deal.id} customer={deal.customer.name} options={documents} />
-            )}
-            {!deal.completed && <PlanEditor result={result} today={today} complete />}
-            <a
-              className={buttonClass()}
-              href={"/customers/deals/" + encodeURIComponent(deal.id) + "/export"}
-            >
-              CSV を書き出す
-            </a>
+            <Register props={props} />
+            <Button onClick={edit}>編集</Button>
+            <ActionMenu label="その他" closeOnSelect>
+              {!deal.completed && (
+                <Button onClick={() => setEditing("complete")}>完了にする</Button>
+              )}
+              <a
+                className={buttonClass() + " min-h-11"}
+                href={"/customers/deals/" + encodeURIComponent(deal.id) + "/export"}
+              >
+                CSV を書き出す
+              </a>
+            </ActionMenu>
           </>
         }
       />
-      <TaxLabel result={result} />
-      <div className="my-4 grid gap-3">
-        {["実績", "見込み"].map((label, i) => (
-          <div
-            key={label}
-            className="grid grid-cols-2 gap-2 border-b border-border pb-2 md:grid-cols-5"
-          >
-            <h2 className="font-bold max-md:col-span-2">{label}（円）</h2>
-            {["受注", "売上", "原価", "予定"].map((key, index) => {
-              const sales = i ? deal.forecastSales : deal.sales;
-              const gross = i ? deal.forecast : deal.gross;
-              const values = [
-                i ? deal.outstanding : deal.order,
-                sales,
-                i ? deal.forecastCost : deal.cost,
-                gross,
-              ];
-              const warning = !!i && index === 3 && gross !== null && gross < 0n;
-              return (
-                <a className="min-h-11 md:text-right" href={"#" + key} key={key}>
-                  <span className="block text-sm text-muted">
-                    {[i ? "受注残" : "受注額", "売上", "原価", "粗利"][index]}
-                  </span>
-                  <span className={warning ? "num text-danger" : "num"}>
-                    {yen(values[index])}{" "}
-                    {index === 3 && gross !== null && sales !== null && rate(gross, sales)}{" "}
-                    {warning && <span className="block">赤字見込み</span>}
-                  </span>
-                </a>
-              );
-            })}
-          </div>
-        ))}
-      </div>
+      {editing && (
+        <PlanEditor {...props} complete={editing === "complete"} close={() => setEditing(null)} />
+      )}
+      {quoteId && <OrderEditor {...props} key={quoteId} />}
       <div className="grid min-w-0 gap-6">
-        <Section title="受注" actions={null}>
+        <section id="予定" className="grid min-w-0 gap-3 scroll-mt-16">
+          <h2 className="font-bold">基本の情報</h2>
+          <dl className="grid grid-cols-2 gap-3 md:grid-cols-4 [overflow-wrap:anywhere]">
+            {info.map(([label, value], i) => (
+              <div key={i} className={i >= 6 ? "col-span-2 min-w-0" : "min-w-0"}>
+                <dt className="text-sm text-muted">{label}</dt>
+                <dd className="whitespace-pre-wrap">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <Comparison result={result} edit={edit} />
+        {(documents?.invoicing || sections.見積書.length > 0) && (
+          <Records props={props} title="見積書" rows={sections.見積書} />
+        )}
+        <Section
+          title="受注"
+          total={deal.order}
+          actions={<Register props={props} section="受注" />}
+        >
           {orders.map((o) => (
             <Line
               key={o.id}
@@ -512,7 +638,7 @@ export function ProfitDetail({ result, today, quoteId, documents, canAttach }: P
               }
               value={yen(o.amount + (result.exempt ? o.taxAmount : 0n))}
             >
-              <OrderEditor today={today} result={result} order={o} />
+              <OrderEditor {...props} order={o} />
               <RecordRemove dealId={deal.id} kind="order" row={o} />
             </Line>
           ))}
@@ -520,31 +646,38 @@ export function ProfitDetail({ result, today, quoteId, documents, canAttach }: P
             <p className="p-3">
               {deal.ordered && formatDate(deal.closedOn)}{" "}
               {!deal.ordered
-                ? "受注はまだありません"
+                ? "受注がありません"
                 : deal.order === null
                   ? "受注額を入力してください"
                   : yen(deal.order) + " 円"}
             </p>
           )}
         </Section>
-        <Actual canAttach={canAttach} result={result} today={today} kind="sales" />
-        <Actual canAttach={canAttach} result={result} today={today} kind="cost" />
-        <Section title="予定" actions={<PlanEditor result={result} today={today} />}>
-          <Line title="納期" value={formatDate(deal.due)}>
-            {deal.completed && "完了 " + formatDate(day(plan?.completedOn ?? null))}
-          </Line>
-          {deal.labour && (
-            <Line
-              title="予定の工数"
-              value={
-                deal.labour.plannedMinutes === null ? "—" : formatHours(deal.labour.plannedMinutes)
-              }
-            />
+        {sections.納品書.length > 0 && (
+          <Records props={props} title="納品書" rows={sections.納品書} />
+        )}
+        <Records props={props} title="売上" rows={sections.売上} />
+        <div id="原価" className="grid gap-6 min-w-0 scroll-mt-16">
+          {(documents?.payables || sections.発注.length > 0) && (
+            <Records props={props} title="発注" rows={sections.発注} />
           )}
-          <Line title="予定の原価" value={yen(plan?.plannedCost)}>
-            発注残 {yen(deal.purchase)}
-          </Line>
-        </Section>
+          <Records props={props} title="仕入・経費" rows={sections["仕入・経費"]} />
+        </div>
+        {deal.labour && (
+          <Section title="人件費" total={deal.labour.cost} actions={null}>
+            <Line
+              title={
+                <Link
+                  className="inline-flex items-center min-h-11 text-primary-ink"
+                  href={"/customers/hours/deals/" + deal.id}
+                >
+                  {formatHours(deal.labour.minutes)}
+                </Link>
+              }
+              value={deal.labour.missing ? "時間単価がありません" : yen(deal.labour.cost)}
+            />
+          </Section>
+        )}
       </div>
     </>
   );

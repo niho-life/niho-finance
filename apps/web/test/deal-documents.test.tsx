@@ -4,7 +4,7 @@ import { it, expect, vi, beforeEach } from "vitest";
 import type * as DbModule from "@niho-finance/db";
 import type { DocumentDeal, DealProfitDetail } from "@niho-finance/db";
 import { DealField } from "@/components/entry-deal";
-import { DocumentSheet, CreateDocument } from "@/app/customers/profit/create-document";
+import { DocumentSheet } from "@/app/customers/profit/create-document";
 import { ProfitDetail } from "@/app/customers/profit/detail";
 import { documentDeal, DocumentDealPanel } from "@/lib/document-deals";
 import { createInvoiceDraftAction } from "@/app/(app)/invoices/actions";
@@ -52,7 +52,10 @@ vi.mock("@/lib/actor", () => ({
   ActorError: class extends Error {},
 }));
 vi.mock("@/app/customers/data", () => ({
-  customerData: () => ({ prisma: mocks.prisma, context: { profit: true, today: "2027-01-02" } }),
+  customerData: () => ({
+    prisma: mocks.prisma,
+    context: { profit: true, tabs: [], handlers: [], today: "2027-01-02" },
+  }),
 }));
 vi.mock("@/app/customers/profit/actions", () => ({ orderAction: vi.fn() }));
 vi.mock("@/app/customers/actions", () => ({}));
@@ -84,6 +87,7 @@ vi.mock("@niho-finance/db", async (importOriginal) => ({
   }),
   listDocumentPresets: () => ({}),
   getDealProfit: mocks.detail,
+  listDealStages: () => [],
   loadDocumentDeal: mocks.read,
 }));
 const deal: DocumentDeal = {
@@ -163,18 +167,21 @@ it("書類の種類と宛先の初期値を出し分ける", () => {
   };
   const props = { dealId: "a", customer: "ab社", options };
   const sheet = (changes: Partial<typeof options>) =>
-    render(<DocumentSheet {...props} options={{ ...options, ...changes }} close={() => {}} />);
+    render(
+      <DocumentSheet
+        type={changes.invoicing === false ? "purchase_order" : "invoice"}
+        {...props}
+        options={{ ...options, ...changes }}
+        close={() => {}}
+      />,
+    );
   expect(sheet({ payables: false })).toContain("Ａ Ｂ社");
   expect(sheet({ payables: false })).not.toContain("発注書");
   expect(sheet({ partnerId: "q" })).toContain("別会社");
   expect(sheet({ partners: [] })).toContain("ab社");
   expect(sheet({ invoicing: false })).toContain("発注先は次の画面で選びます");
   expect(sheet({ invoicing: false })).not.toContain("宛先");
-  expect(
-    render(
-      <CreateDocument {...props} options={{ ...options, invoicing: false, payables: false }} />,
-    ),
-  ).toBe("");
+  expect(sheet({})).not.toContain("documentType");
 });
 it("見積書を指定して受注追加を開く", async () => {
   const result = {
@@ -192,6 +199,8 @@ it("見積書を指定して受注追加を開く", async () => {
       forecastSales: 0n,
       forecastCost: 0n,
       forecast: 0n,
+      budget: { sales: null, labour: null, expenses: null, cost: null, gross: null },
+      breakdown: { sales: 0n, outstanding: 0n, expenses: 0n, labour: 0n },
     },
     rows: [],
     quotes: [{ id: "q", title: "見積", basis: 100n, tax: 10n, number: "Q-0001" }],
@@ -209,5 +218,6 @@ it("見積書を指定して受注追加を開く", async () => {
   const html = render(<ProfitDetail {...page.props} />);
   expect(html).toContain('name="quoteId"');
   expect(html).toMatch(/<option[^>]*value="q"[^>]*selected/);
-  expect(html).toContain("書類を作る");
+  expect(html).toContain("見積書を作る");
+  expect(html).not.toContain("書類を作る");
 });
