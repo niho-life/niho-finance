@@ -451,7 +451,7 @@ defineOperation({
 
 #### 表示と埋め込み（#570）
 
-- 管理者が設定 › 会社情報 › 表示で表示名（30 字以内）、ロゴ（PNG・JPEG・WebP、10 MB まで。長い辺を 512 px 以内に縮めた PNG で保存）、主の色を保存し、元に戻せる。監査・控えは事業所と同じ。既定は NIHO finance・従来の印と緑。画面、タブ、メール件名、事務処理規程に反映する。請求書等は事業所の情報を使う。/branding/logo は公開し、検査済み画像だけを内容の印付き URL で長期保存できるようにする。
+- 管理者が設定 › 会社情報 › 表示で表示名（30 字以内）、ロゴ（PNG・JPEG・WebP、10 MB まで。長い辺を 512 px 以内に縮めた PNG で保存）、主の色を保存し、元に戻せる。監査・控えは事業所と同じ。既定は NIHO Office・従来の印と緑。画面、タブ、メール件名、事務処理規程に反映する。請求書等は事業所の情報を使う。/branding/logo は公開し、検査済み画像だけを内容の印付き URL で長期保存できるようにする。
 - 色は #rrggbb で白と 3:1 以上。薄い色と濃い色を計算し、リンクは背景と 4.5:1 以上にする。危険・注意の色は固定する。
 - NIHO_FINANCE_EMBED_ORIGINS は空白区切りの HTTPS origin（http://localhost も可）。起動時に検査する。空なら frame-ancestors 'self' と X-Frame-Options: SAMEORIGIN。指定時は画面とログイン・引き継ぎの frame-ancestors に親を追加し、X-Frame-Options を外す。API・ジョブ・ファイルは従来の制限を保つ。
 - SameSite=Lax のため、同じドメインの下の親で引き継ぎを使う。OpenID Connect は枠内で開けない。別ドメインからはリンクで開く。NIHO_FINANCE_APP_URL と親のホスト名の末尾 2 区切りが一致しなければ起動時に警告する。

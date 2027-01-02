@@ -2,7 +2,7 @@ import type * as Db from "@niho-finance/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkMail, MAIL_SUBJECT_PREFIX, sendMail, type MailEnv } from "../lib/mail";
 
-const brand = vi.hoisted(() => vi.fn().mockResolvedValue({ name: "NIHO finance" }));
+const brand = vi.hoisted(() => vi.fn().mockResolvedValue({ name: "NIHO Office" }));
 vi.mock("@niho-finance/db", async (original) => ({
   ...(await original<typeof Db>()),
   getPrismaClient: () => ({}),
@@ -50,7 +50,7 @@ describe("sendMail", () => {
       subject: `${MAIL_SUBJECT_PREFIX}期限のお知らせ（2026-11-20）`,
       attachments: [{ filename: "a.txt", bytes: 3 }],
     });
-    expect(line?.subject).toBe("[NIHO finance] 期限のお知らせ（2026-11-20）");
+    expect(line?.subject).toBe("[NIHO Office] 期限のお知らせ（2026-11-20）");
     expect(createTransport).not.toHaveBeenCalled();
   });
 

@@ -124,7 +124,7 @@ void test("forbidden references fail even in comments and filenames", () => {
   assert.throws(() => inspect("niho-finance-core/config.json", ""));
   inspect("packages/db/prisma/schema.prisma", "NIHO アプリ");
   inspect("packages/db/prisma/migrations/001/migration.sql", "NIHO アプリ");
-  inspect("file.ts", "NIHO finance Copyright (c) NIHO. Google Cloud");
+  inspect("file.ts", "NIHO Office Copyright (c) NIHO. Google Cloud");
 });
 
 void test("attendance operations and shared employees", () => {
