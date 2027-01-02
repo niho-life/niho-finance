@@ -25,6 +25,15 @@ export async function tick(token, request = fetch) {
 async function serve() {
   const current = () => readlinkSync("/releases/current");
   const release = current();
+  const own = () => {
+    try {
+      return readlinkSync("/own/current");
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    }
+  };
+  const company = api ? null : own();
   if (!api) {
     // Next opens both paths at startup, even with telemetry disabled.
     mkdirSync("/tmp/next-cache", { recursive: true });
@@ -38,7 +47,7 @@ async function serve() {
   process.on("SIGTERM", stop);
   child.on("exit", (code) => process.exit(code ?? 0));
   setInterval(() => {
-    if (current() !== release) stop();
+    if (current() !== release || (!api && own() !== company)) stop();
   }, 1000);
   if (scheduled) {
     while (true) {

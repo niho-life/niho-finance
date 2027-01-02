@@ -13,8 +13,9 @@
 source "$(dirname "$0")/lib.sh"
 # shellcheck source=scripts/scheduler-jobs.sh
 source "$SCRIPT_DIR/scheduler-jobs.sh"
-load_deploy_env
 cd "$REPO_ROOT" || exit 1
+if [[ -d apps/web/own ]]; then die "預かりでは会社専用の部分をまだ動かせません（#588）"; fi
+load_deploy_env
 
 build=1
 allow_dirty=0
@@ -87,9 +88,6 @@ deploy_service() {
   local service="$1" role="$2"
   shift 2
   local secrets="$SECRETS"
-  if [[ "$role" == web && -d apps/web/own ]]; then
-    secrets+=",OWN_DATABASE_URL=niho-finance-own-database-url:latest"
-  fi
   if [[ -n "${PERSONAL_DATA_KEYSET_VERSION:-}" ]]; then
     [[ "$PERSONAL_DATA_KEYSET_VERSION" =~ ^[1-9][0-9]*$ ]] || die "PERSONAL_DATA_KEYSET_VERSION must be a Secret Manager version number"
     secrets+=",NIHO_FINANCE_PERSONAL_DATA_KEYS=niho-finance-personal-data-keyset:$PERSONAL_DATA_KEYSET_VERSION"

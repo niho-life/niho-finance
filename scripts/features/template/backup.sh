@@ -3,14 +3,6 @@ set -euo pipefail
 umask 077
 export TZ=Asia/Tokyo
 export PGOPTIONS="-c timezone=Asia/Tokyo"
-if [[ "$1" == migrate ]]; then
-  source=/source/own
-  if [[ ! -e "$source" && ! -L "$source" ]]; then source=/empty-own; fi
-  if [[ -L "$source" ]] || ! diff -qr --no-dereference -X /own-ignore "$source" /app/apps/web/own >/dev/null; then
-    echo '会社専用の部分がイメージと異なります。docker compose up -d --build で作り直してください' >&2
-    exit 1
-  fi
-fi
 cd /backups
 exec 9>.lock
 
@@ -68,11 +60,10 @@ pending() {
   if [[ -z "$table" ]]; then return 0; fi
   applied=$(sql "SELECT migration_name FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name") || return 2
   if [[ "$files" != "$applied" ]]; then return 0; fi
-  if [[ ! -f /app/apps/web/own/finance.json ]]; then return 1; fi
-  table=$(sql "SELECT to_regclass('own.own_migration')") || return 2
-  if [[ -z "$table" ]]; then return 0; fi
-  files=$(find /app/apps/web/own -path '*/migrations/*.sql' -printf '%f\n' | sort)
-  applied=$(sql "SELECT name FROM own.own_migration ORDER BY number") || return 2
+  if [[ ! -f /app/apps/web/own/finance.json || ! -f /app/apps/web/.own/dist/manifest.json ]]; then return 1; fi
+  if [[ -L /app/apps/web/.own/dist/manifest.json ]]; then return 1; fi
+  files=$(sha256sum /app/apps/web/.own/dist/manifest.json | cut -d' ' -f1)
+  applied=$(sql "SELECT hash FROM public.own_release WHERE active AND hash='$files'") || return 2
   [[ "$files" != "$applied" ]]
 }
 
@@ -88,13 +79,21 @@ migrate() {
   else
     [[ $? == 1 ]]
   fi
-  reason="本体の移行・権限・会社専用の移行"
-  if ! bash /app/scripts/db/migrate.sh >"$log" 2>&1; then
-    if grep -q 'own:' "$log"; then reason="会社専用の移行"; fi
+  reason="本体の移行・権限"
+  if ! bash /app/scripts/db/migrate.sh /app --core-only >"$log" 2>&1; then
     code=$(grep -oE 'P[0-9]{4}' "$log" | head -1 || :)
     if [[ -n "$code" ]]; then reason="$reason ($code)"; fi
     echo "移行失敗 控え $name 理由 $reason" >&2
     exit 1
+  fi
+  reason="会社専用の部分の切り替え"
+  cd /app
+  source=/source/own
+  if [[ ! -e "$source" && ! -L "$source" ]]; then source=/empty-own; fi
+  if [[ -L "$source" ]] || ! diff -qr --no-dereference -X /own-ignore "$source" /app/apps/web/own >/dev/null; then
+    node --import tsx /app/packages/db/scripts/own-publish.mjs --mismatch
+  else
+    node --import tsx /app/packages/db/scripts/own-publish.mjs
   fi
   reason="実行ファイルの切り替え"
   release=$(sha256sum /runtime.tar /app/packages/db/prisma/migrations/*/migration.sql | sha256sum | cut -d' ' -f1)

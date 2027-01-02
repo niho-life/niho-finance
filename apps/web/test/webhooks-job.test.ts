@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+import type * as Net from "node:net";
 import { afterEach, expect, it, vi } from "vitest";
 import { webhooksJob } from "../lib/jobs/webhooks";
 import type { JobContext } from "../lib/jobs/run";
@@ -10,8 +12,26 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@niho-finance/db", () => db);
 const ownSend = vi.hoisted(() => vi.fn());
-const own = vi.hoisted(() => ({ present: true }));
-vi.mock("@/.own/runtime", () => ({ sender: () => (own.present ? ownSend : undefined) }));
+const own = vi.hoisted(() => ({ present: true, approved: true, up: true }));
+vi.mock("@/lib/own/declaration", () => {
+  const release = () =>
+    own.present ? { manifest: { changes: { "entry.posted": {} } }, path: "box" } : undefined;
+  return {
+    release,
+    approvedRelease: () => (own.approved ? release() : undefined),
+    refreshApproval: () => Promise.resolve(),
+    ownInvalid: () => false,
+  };
+});
+vi.mock("node:net", async (original) => ({
+  ...(await original<typeof Net>()),
+  createConnection: () => {
+    const socket = Object.assign(new EventEmitter(), { setTimeout: vi.fn(), destroy: vi.fn() });
+    queueMicrotask(() => socket.emit(own.up ? "connect" : "error"));
+    return socket;
+  },
+}));
+vi.mock("@/lib/own/runtime", () => ({ sendOwn: () => ownSend }));
 const context = () => ({
   prisma: {} as JobContext["prisma"],
   today: "2027-01-01" as const,
@@ -20,6 +40,7 @@ const context = () => ({
 afterEach(() => {
   vi.useRealTimers();
   vi.resetAllMocks();
+  Object.assign(own, { present: true, approved: true, up: true });
 });
 
 it("外部連携が切または送信先なしなら取得しない", async () => {
@@ -100,4 +121,15 @@ it("会社専用の送り先だけに専用の処理を渡す", async () => {
     expect.any(Function),
     ownSend,
   );
+});
+
+it("承認の前と箱が止まっている間は、送り先を止めずに専用の変化を待たせる", async () => {
+  for (const state of [{ approved: false }, { up: false }]) {
+    Object.assign(own, { approved: true, up: true }, state);
+    db.queueWebhooks.mockResolvedValue(true);
+    db.claimWebhook.mockReset().mockResolvedValue(undefined);
+    expect(await webhooksJob(context())).toEqual({ sent: 0, failed: 0 });
+    expect(db.claimWebhook).toHaveBeenCalledWith(expect.anything(), expect.any(Date), ["own"]);
+  }
+  expect(db.stopOwnChanges).not.toHaveBeenCalled();
 });

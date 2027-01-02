@@ -3,6 +3,8 @@ import { z } from "zod";
 
 const partnerId = z.string().min(1);
 const register = defineOwnApi({
+  title: "訪問の登録",
+  allow: ["partners.get", "own:write"],
   method: "POST",
   path: "/visits",
   access: "accountant",
@@ -20,6 +22,8 @@ const register = defineOwnApi({
 });
 
 const list = defineOwnApi({
+  title: "訪問の一覧",
+  allow: ["own:read"],
   method: "GET",
   path: "/visits",
   access: "accountant",
@@ -34,6 +38,8 @@ const list = defineOwnApi({
 });
 
 const partners = defineOwnApi({
+  title: "取引先の一覧",
+  allow: ["partners.list"],
   method: "GET",
   path: "/partners",
   access: "accountant",
@@ -44,6 +50,23 @@ const partners = defineOwnApi({
   },
 });
 export default defineOwn({
+  tables: {
+    visits: {
+      title: "訪問の記録",
+      columns: {
+        id: { type: "uuid", default: "uuid" },
+        partner_id: { type: "text" },
+        visited_on: { type: "date" },
+        memo: { type: "text" },
+        change_id: { type: "text", null: true },
+        request_key: { type: "text", null: true },
+        amount: { type: "bigint", null: true },
+      },
+      key: ["id"],
+      unique: [["change_id"], ["request_key"]],
+      index: [["partner_id", "visited_on", "id"]],
+    },
+  },
   api: [register, list, partners],
   items: {
     partner: [
@@ -55,7 +78,7 @@ export default defineOwn({
   cards: [{ on: "partner", title: "訪問の記録", access: "accountant" }],
   changes: {
     "invoice.paid": {
-      allow: ["invoices.get"],
+      allow: ["invoices.get", "own:write"],
       run: async ({ call, sql, today }, change) => {
         const invoice = await call("invoices.get", { id: change.entityId });
         await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, change_id)

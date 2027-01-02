@@ -284,7 +284,7 @@ test("compose limits each service to its declared networks, environment, mounts 
     prepare: [
       "none",
       "FINANCE_UID FINANCE_GID MODE LOGIN APP_ENV REQUIRED OWNER ACCESS BIND_ADDRESS CADDY_SITE DOMAIN OIDC HANDOFF",
-      "releases:/releases documents:/storage",
+      "releases:/releases documents:/storage own:/own",
       "",
       "CHOWN",
     ],
@@ -299,8 +299,15 @@ test("compose limits each service to its declared networks, environment, mounts 
       "db",
       postgres +
         " HOME NIHO_FINANCE_DATABASE_NAME DATABASE_URL NIHO_FINANCE_APP_DATABASE_URL OWN_DATABASE_URL",
-      "./backups:/backups ./apps/web:/source:ro releases:/releases documents:/storage",
+      "./backups:/backups ./apps/web:/source:ro releases:/releases documents:/storage own:/own",
       "/tmp:size=64m,mode=1777 " + unusedData,
+      "",
+    ],
+    own: [
+      "none",
+      "NODE_ENV NIHO_FINANCE_OWN_CONTAINER NIHO_FINANCE_OWN_SOCKET",
+      "own:/own:ro socket:/sock",
+      "",
       "",
     ],
     app: [
@@ -309,12 +316,12 @@ test("compose limits each service to its declared networks, environment, mounts 
        NIHO_FINANCE_WEBHOOK_PRIVATE_HOSTS NIHO_FINANCE_DATABASE_NAME HOSTNAME PORT DATABASE_URL
        NIHO_FINANCE_ENV NIHO_FINANCE_PERSONAL_DATA_KEYS NIHO_FINANCE_STORAGE NIHO_FINANCE_STORAGE_DIR
        NIHO_FINANCE_UPLOAD_SECRET NODE_OPTIONS NIHO_FINANCE_SELF_HOSTED_TICK NIHO_FINANCE_JOB_TOKEN
-       NIHO_FINANCE_BACKUP_DIR NIHO_FINANCE_BACKUP_STATUS_DIR OWN_DATABASE_URL
+       NIHO_FINANCE_BACKUP_DIR NIHO_FINANCE_BACKUP_STATUS_DIR OWN_DATABASE_URL NIHO_FINANCE_OWN_DIR NIHO_FINANCE_OWN_SOCKET
        NIHO_FINANCE_APP_URL NIHO_FINANCE_FIRST_OWNER NIHO_FINANCE_ACCESS_TEAM NIHO_FINANCE_ACCESS_AUDIENCE
        NIHO_FINANCE_OIDC_ISSUER NIHO_FINANCE_OIDC_CLIENT_ID NIHO_FINANCE_OIDC_CLIENT_SECRET
        NIHO_FINANCE_OIDC_EMAIL_CLAIM NIHO_FINANCE_OIDC_NAME
        NIHO_FINANCE_HANDOFF_SECRET NIHO_FINANCE_HANDOFF_SYSTEM_URL`,
-      runtimeVolumes,
+      runtimeVolumes + " own:/own:ro socket:/sock:ro",
       "/tmp:size=64m,mode=1777",
       "",
     ],
@@ -389,6 +396,20 @@ test("compose limits each service to its declared networks, environment, mounts 
     assert.equal(service.volumes_from, undefined, name);
     assert.equal(service.secrets, undefined, name);
   }
+  assert.equal(services.own.user, "61086:61086");
+  assert.equal(services.own.init, true);
+  assert.equal(services.own.mem_limit, "384m");
+  assert.equal(services.own.pids_limit, 128);
+  assert.equal(services.own.cpus, 1);
+  assert.equal(services.own.environment.NIHO_FINANCE_OWN_CONTAINER, "1");
+  assert.equal(
+    services.own.environment.NIHO_FINANCE_OWN_SOCKET,
+    services.app.environment.NIHO_FINANCE_OWN_SOCKET,
+  );
+  assert.deepEqual(config.volumes.socket, {
+    driver: "local",
+    driver_opts: { type: "tmpfs", device: "tmpfs", o: "size=1m,uid=61086,gid=61086,mode=0755" },
+  });
   assert.equal(services.app.pids_limit, 256);
   assert.equal(services.api.pids_limit, 128);
 });
@@ -434,7 +455,8 @@ test("compose publishes only Caddy and waits for successful migration", () => {
       assert.equal(service.restart, "no");
       continue;
     }
-    assert.ok(!service.network_mode);
+    assert.equal(service.network_mode, name === "own" ? "none" : undefined);
+    assert.ok(!service.depends_on?.own);
     assert.ok(service.mem_limit && service.healthcheck && !service.user.startsWith("0"));
     assert.equal(
       service.restart,
@@ -499,6 +521,7 @@ test("compose publishes only Caddy and waits for successful migration", () => {
   assert.deepEqual(services.migrate.build, { context: "." });
   assert.equal(services.migrate.image, "@IMAGE@");
   assert.doesNotMatch(read("Dockerfile"), /READY|FINANCE_UID|FINANCE_GID/);
+  assert.match(read("Dockerfile"), /chmod a\+rx \/app\/apps\/web\/\.own\/dist/);
   assert.match(read("Caddyfile"), /respond 404/);
   assert.match(read(".dockerignore"), /^\.env$/m);
   assert.match(read(".dockerignore"), /^offsite-key\.txt$/m);
@@ -528,7 +551,9 @@ test(
       });
     assert.throws(() => check({}), /先に setup を動かす/);
     run(["--yes"]);
-    assert.match(check(env()), /\/releases \/storage/);
+    assert.match(check(env()), /\/releases \/storage \/own/);
+    for (const key of ["FINANCE_UID", "FINANCE_GID"])
+      assert.throws(() => check({ ...env(), [key]: "61086" }), /利用者番号が重なっています/);
     run([...company, ...handoff]);
     assert.match(check(env()), /\/releases \/storage/);
     assert.throws(() => check({ ...env(), NIHO_FINANCE_JOB_TOKEN: "" }), /先に setup を動かす/);

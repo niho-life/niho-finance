@@ -85,12 +85,17 @@ export function sources(features: readonly string[]) {
     "packages/db/prisma/seed.ts",
     "packages/db/scripts/restore-snapshot.ts",
     "packages/db/scripts/own-migrate.mjs",
+    "packages/db/scripts/own-publish.mjs",
     "packages/db/test/support/global-setup.ts",
     "apps/web/scripts/own/link.mjs",
+    "apps/web/scripts/own/dev.mjs",
     "apps/web/scripts/own/link.test.mjs",
+    "apps/web/scripts/own/box.test.mjs",
+
     "apps/web/lib/own/server.ts",
     "apps/web/lib/own/web.tsx",
-    "apps/web/lib/own/changes.ts",
+    "apps/web/lib/own/worker.ts",
+    "apps/web/lib/own/box.ts",
     "apps/web/lib/own/detail.tsx",
     "eslint.config.mjs",
   ];

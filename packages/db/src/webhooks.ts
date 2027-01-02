@@ -231,6 +231,8 @@ export async function claimWebhook(db: PrismaClient, now: Date, skip: string[] =
       JOIN integration i ON i.id=e.integration_id
       WHERE d.state IN ('waiting','sending') AND d.next_at <= ${now} AND d.attempts<8 AND d.name<>'test'
         AND e.enabled AND i.is_active AND ${deliveryEnabled}
+        AND (d.endpoint_id<>'own' OR ${process.env.NODE_ENV === "development"}
+          OR EXISTS (SELECT 1 FROM own_release WHERE active AND approved_at IS NOT NULL))
         AND NOT (d.endpoint_id = ANY(${skip}::text[]))
       ORDER BY d.next_at,d.position,d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
     )

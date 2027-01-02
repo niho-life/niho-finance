@@ -1,20 +1,23 @@
 # 会社専用の部分
 
-見本は取引先の訪問記録 `apps/web/samples/own` と従業員の研修記録・勤怠の締め履歴 `apps/web/samples/own-employees`。自社用は `apps/web/own` に置き、非公開で管理する。版と番号は `finance.json` に書く。
+見本は取引先の訪問記録 `apps/web/samples/own` と従業員の研修記録・勤怠の締め履歴 `apps/web/samples/own-employees`。自社用は `apps/web/own` に置き、非公開で管理する。版と番号は `finance.json` に書く（`{"version":"1.0.0","contract":2}`）。
 
 ## 表
 
-`migrations/0001_visits.sql` から連番で書く。適用済みの名前と内容は固定。取引先とは ID でつなぐ。円は整数。
+`defineOwn` の `tables` に書く。名前は英小文字・数字・下線。取引先とは ID でつなぐ。円は整数。表・列・索引・一意制約を足し、必須を外せる。
 
-```sql
-ALTER TABLE visits ADD COLUMN change_id text UNIQUE,
- ADD COLUMN request_key text UNIQUE,
- ADD COLUMN amount bigint;
+```ts
+tables: {
+  visits: {
+    columns: { id: { type: "uuid", default: "uuid" }, amount: { type: "bigint", null: true } },
+    key: ["id"],
+  },
+},
 ```
 
 ## API
 
-`server.ts` の `defineOwnApi` で方法・道・権限・入力を決める。権限の既定は管理者。書き込みの `call` は同じ登録に同じキーを使う。専用 SQL は別の取引で、値はテンプレートに渡す。
+`server.ts` の `defineOwnApi` で方法・道・権限・入力を決める。API と表の `title` には、管理者が承認の画面で読む題を書く。権限の既定は管理者。使う物を `allow: ["partners.get", "own:write"]` のように列挙する。GET は読み取りだけ。書き込みの `call` は同じ登録に同じキーを使う。専用 SQL は別の取引で、値はテンプレートに渡す。
 
 ```ts
     await call("partners.get", { id: input.partnerId });
@@ -29,7 +32,7 @@ ALTER TABLE visits ADD COLUMN change_id text UNIQUE,
 
 ## 項目
 
-`defineOwn` の `items.partner` に書く。キーは固定。任意で最大 30 個。値は `finance.values.get` と `set` で扱う。
+`defineOwn` の `items.partner` に書く。キーは固定。任意で最大 30 個。`values:read:partner` と `values:write:partner` を別々に許す。値は `finance.values.get` と `set` で扱う。
 
 ```ts
 items: {
@@ -52,7 +55,7 @@ export default defineOwnWeb({ pages: { "/visits": VisitsPage }, cards: { partner
 
 ## 変化の処理
 
-`changes` の `invoice.paid` に `allow: ["invoices.get"]` を書く。利用者は null。処理は 20 秒まで。専用 SQL は変化 ID の一意制約で重複を防ぐ。
+`changes` の `invoice.paid` に `allow: ["invoices.get", "own:write"]` を書く。利用者は null。処理は 20 秒まで。専用 SQL は変化 ID の一意制約で重複を防ぐ。
 
 ```ts
 const invoice = await call("invoices.get", { id: change.entityId });
@@ -71,4 +74,4 @@ await sql`INSERT INTO visits (partner_id, visited_on, memo, amount, change_id)
 
 ## できないこと
 
-依存・本体の列・外部キー・必須項目の追加、秘密や本体 DB の直接利用は禁止。読み込みは自社フォルダ、`react`、`zod`、`#finance/server`、`#finance/web` に限る。テストは `vitest` も使える。画面からサーバー用の入口を読まない。
+依存・本体の列・本体への外部キー・必須項目の追加、秘密や本体 DB の直接利用は禁止。読み込みは自社フォルダ、`react`、`zod`、`#finance/server`、`#finance/web` に限る。テストは `vitest` も使える。画面からサーバー用の入口を読まない。給与を扱う場合は表を使う API と全画面・カードに `access: "payroll"` を書く。

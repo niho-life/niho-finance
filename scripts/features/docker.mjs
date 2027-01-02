@@ -14,6 +14,7 @@ import { request } from "node:https";
 import { request as httpRequest } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseEnv, promisify } from "node:util";
+import { fileURLToPath } from "node:url";
 import { exportImage } from "./image.mjs";
 
 const feature = process.argv[2] ?? "attendance";
@@ -67,6 +68,7 @@ const services = [
   "db",
   "app",
   "api",
+  "own",
   "backup",
   "proxy",
   ...(feature === "attendance" ? ["offsite"] : []),
@@ -164,6 +166,17 @@ async function startLoaded(id, failure) {
   }
 }
 
+// The app notices a new version by itself and starts again, so the page of the old one can come first.
+async function waitForOwn(cookie) {
+  const hash = compose("exec", "-T", "app", "readlink", "/own/current").split("-")[0];
+  for (let i = 0; i < 60; i++) {
+    const settings = await http("/settings/own", { cookie }).catch(() => null);
+    if (settings?.status === 200 && settings.text.includes(hash)) return settings.text;
+    await sleep(500);
+  }
+  throw new Error("会社専用の版の切り替えを確認できません");
+}
+
 function report(loadedSamples = 0) {
   const peak = (rows, index) =>
     rows.length ? Math.max(...rows.map((row) => row[index])).toFixed(1) : "";
@@ -187,7 +200,7 @@ function report(loadedSamples = 0) {
     });
   }
   const df = command(["system", "df", "-v"]);
-  for (const name of ["postgres", "releases", "documents"]) {
+  for (const name of ["postgres", "releases", "documents", "own"]) {
     const row = df.split("\n").find((line) => line.startsWith(project + "_" + name + " "));
     assert.ok(row, "Missing volume: " + name);
     table.push({ 対象: "ボリューム " + name, "容量 MiB": mib(row.split(/\s+/).at(-1)).toFixed(1) });
@@ -371,7 +384,11 @@ async function action(cookie, html, name, args) {
     )?.[1];
     if (!id) continue;
     const result = await http(
-      name === "saveSettingsAction" ? "/attendance/settings" : "/attendance",
+      name === "approveOwnAction"
+        ? "/settings/own"
+        : name === "saveSettingsAction"
+          ? "/attendance/settings"
+          : "/attendance",
       {
         cookie,
         origin,
@@ -388,9 +405,59 @@ async function action(cookie, html, name, args) {
   throw new Error("Missing action " + name);
 }
 
+async function approve(cookie, path) {
+  const settings = await waitForOwn(cookie);
+  assert.match(settings, /承認して使い始める/);
+  const denied = await http("/api/own/" + path, { cookie });
+  assert.equal(denied.status, 403);
+  assert.match(denied.text, /管理者の承認を待っています/);
+  const hash = compose("exec", "-T", "app", "readlink", "/own/current");
+  const digest = settings.replaceAll('\\"', '"').match(/"digest":"([a-f0-9]{64})"/)?.[1];
+  assert.ok(digest);
+  await action(cookie, settings, "approveOwnAction", [hash, digest]);
+  assert.doesNotMatch(await page("/settings/own", cookie), /承認して使い始める/);
+}
+
+async function hostile() {
+  rmSync("apps/web/own", { recursive: true });
+  cpSync(
+    fileURLToPath(new URL("../../apps/web/test/own-hostile", import.meta.url)),
+    "apps/web/own",
+    { recursive: true },
+  );
+  await rebuild();
+  await ready();
+  const cookie = await login(owner);
+  await approve(cookie, "test?mode=probe");
+  const run = (mode) => http("/api/own/test?mode=" + mode, { cookie });
+  assert.deepEqual(JSON.parse((await run("probe")).text), []);
+  for (const mode of ["call", "values", "read"]) assert.equal((await run(mode)).status, 403, mode);
+  assert.deepEqual(JSON.parse((await run("ok")).text), { ok: true });
+  for (const mode of ["loop", "heap", "grandchild", "large"]) {
+    const failure = await run(mode);
+    assert.ok(failure.status >= 400, mode);
+    assert.deepEqual(JSON.parse((await run("ok")).text), { ok: true }, mode);
+    assert.match(await page("/attendance", cookie), /勤怠/);
+  }
+  compose("stop", "own");
+  assert.match(await page("/attendance", cookie), /勤怠/);
+  assert.match((await run("ok")).text, /処理できませんでした/);
+  compose("start", "own");
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const result = await run("ok");
+    if (result.status === 200) {
+      assert.deepEqual(JSON.parse(result.text), { ok: true });
+      return;
+    }
+    await sleep(500);
+  }
+  throw new Error("会社専用の処理が再開しませんでした");
+}
+
 async function flow(key) {
   await login("unknown@example.com");
   const cookie = await login(owner);
+  await approve(cookie, "closings");
   const html = await page("/attendance", cookie);
   assert.match(html, /勤怠/);
   assert.match(html, /\/own\/closings/);
@@ -1064,7 +1131,12 @@ async function verify() {
   const updated = release();
   const loadedSamples = samples.length;
   cpSync("apps/web/samples/own-employees", "apps/web/own", { recursive: true });
-  await startLoaded(next, { service: "migrate", reason: /会社専用の部分.*--build/ });
+  await startLoaded(next);
+  await ready();
+  assert.match(
+    await page("/settings/own", await login(owner)),
+    /会社専用の部分がイメージと異なります/,
+  );
   assert.equal(release(), updated);
   await rebuild();
   await ready();
@@ -1092,7 +1164,6 @@ async function verify() {
   await ready();
   assert.equal((await api(key, "employees")).items.length, 1);
   await fetchOffsite(snapshot);
-  const current = release();
   const beforeRestart = backups();
   // Finder and tools leave files that the image does not hold.
   writeFileSync("apps/web/own/.DS_Store", "x");
@@ -1102,6 +1173,8 @@ async function verify() {
     backups().filter((name) => name.includes("-before-")),
     beforeRestart.filter((name) => name.includes("-before-")),
   );
+  await hostile();
+  const hostileRelease = release();
   mkdirSync(migrations + "/99999999999999_broken");
   writeFileSync(migrations + "/99999999999999_broken/migration.sql", "SELECT 1/0;");
   // A new Caddyfile recreates the entrance. It must open even though the migration fails.
@@ -1111,7 +1184,7 @@ async function verify() {
   );
   await rebuild(true);
   await ready();
-  assert.equal(release(), current);
+  assert.equal(release(), hostileRelease);
   assert.match(compose("logs", "--no-log-prefix", "migrate"), /移行失敗 控え .*\.dump 理由/);
   assert.match(await page("/attendance", await login(owner)), /架空 花子/);
   checkAppLogs();

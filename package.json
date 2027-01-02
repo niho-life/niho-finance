@@ -25,7 +25,7 @@
     "format": "prettier --write .",
     "parts:build": "npm -C packages/parts run build --",
     "parts:verify": "npm -C packages/parts run verify --",
-    "test:unit": "node --import tsx --test apps/web/scripts/own/link.test.mjs && npm run test:unit --workspaces --if-present",
+    "test:unit": "node --import tsx --test apps/web/scripts/own/*.test.mjs && npm run test:unit --workspaces --if-present",
     "test:db": "npm -C packages/db run test:db --",
     "dev:page": "npm -C apps/page run dev",
     "dev:api": "npm -C apps/api run dev",

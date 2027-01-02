@@ -101,7 +101,19 @@ export async function runChangeOperation(
   if (operation.method !== "GET" && !key)
     throw new ApiError("invalid_request", "キーを指定してください");
   const user = changeUser(payroll);
-  return runUserOperation(db, user, name, input, key ? `change:${changeId}:${key}` : null, signal);
+  const result = await runUserOperation(
+    db,
+    user,
+    name,
+    input,
+    key ? `change:${changeId}:${key}` : null,
+    signal,
+  );
+  if (operation.method === "GET") return result;
+  const id = operation.entityIdFrom
+    ? (input as Record<string, unknown>)[operation.entityIdFrom]
+    : (result.body as { id: string }).id;
+  return { ...result, body: { id } };
 }
 export async function runUserOperation(
   db: Db,

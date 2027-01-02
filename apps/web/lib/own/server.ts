@@ -1,9 +1,10 @@
-import { ApiError, type DeclaredOperation } from "@niho-finance/api";
-import { validateItems, type Items, type Target, type Item } from "./items";
+import type { DeclaredOperation } from "@niho-finance/api";
+import type { Items, Target, Item } from "./items";
 import type { webhookNames } from "@niho-finance/db";
 import type { z } from "zod";
 
-export { ApiError };
+export { ApiError } from "@niho-finance/api/problem";
+import type { Tables } from "./contract";
 export type UserRole = "owner" | "accountant" | "viewer" | "employee";
 export type Access = UserRole | "payroll";
 export type CalendarDate = string;
@@ -37,10 +38,16 @@ type ValueOf<F> = F extends { type: "check" }
     ? O
     : string;
 export type Values<T extends Target> = { [F in Fields<T> as F["key"]]?: ValueOf<F> };
-export interface Finance {
+type Permission<Name extends string, Mode extends string> =
+  Name | `own:${Mode}` | `values:${Mode}:${Target}`;
+export type Allow = Permission<OperationName, "read" | "write">;
+type Targets<A, M extends string> = {
+  [T in DeclaredTarget]: `values:${M}:${T}` extends A ? T : never;
+}[DeclaredTarget];
+export interface Finance<A extends Allow = Allow> {
   values: {
-    get<T extends DeclaredTarget>(on: T, id: string): Promise<Values<T>>;
-    set<T extends DeclaredTarget>(
+    get<T extends Targets<A, "read">>(on: T, id: string): Promise<Values<T>>;
+    set<T extends Targets<A, "write">>(
       on: T,
       id: string,
       values: { [K in keyof Values<T>]?: Values<T>[K] | null },
@@ -48,7 +55,7 @@ export interface Finance {
   };
   user: { id: string; name: string | null; role: UserRole };
   today(this: void): CalendarDate;
-  call<Name extends OperationName>(
+  call<Name extends Extract<A, OperationName>>(
     this: void,
     name: Name,
     input: OperationInput<NoInfer<Name>>,
@@ -56,17 +63,23 @@ export interface Finance {
       ? [options?: { key: string }]
       : [options: { key: string }]
   ): Promise<OperationOutput<Name>>;
-  sql: OwnSql;
+  sql: Extract<A, "own:read" | "own:write"> extends never ? never : OwnSql;
 }
 
-export interface OwnApi<Input = unknown> {
+type Read = Permission<Extract<DeclaredOperation, { method: "GET" }>["name"], "read">;
+export interface OwnApi<Input = unknown, A extends Allow = Allow> {
+  allow: readonly A[];
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: `/${string}`;
+  title?: string;
   access?: Access;
   input: z.ZodType<Input>;
-  run: (finance: Finance, input: Input, key?: string) => Promise<unknown>;
+  run: (finance: Finance<A>, input: Input, key?: string) => Promise<unknown>;
 }
-export function defineOwnApi<Input>(api: OwnApi<Input>): OwnApi {
+export function defineOwnApi<Input, const A extends Allow>(
+  api: OwnApi<Input, A> &
+    ({ method: "GET"; allow: readonly Read[] } | { method: Exclude<OwnApi["method"], "GET"> }),
+): OwnApi {
   return api as OwnApi;
 }
 export type ChangeName = (typeof webhookNames)[number];
@@ -79,9 +92,9 @@ export type Change = {
   occurredAt: string;
 };
 type PayrollOperation = Extract<DeclaredOperation, { access: "payroll" }>["name"];
-export type ChangeFinance<N extends OperationName> = Omit<Finance, "user" | "call"> & {
+export type ChangeFinance<N extends Allow> = Omit<Finance<N>, "user" | "call"> & {
   user: null;
-  call<Name extends N>(
+  call<Name extends Extract<N, OperationName>>(
     this: void,
     name: Name,
     input: OperationInput<NoInfer<Name>>,
@@ -91,27 +104,28 @@ export type ChangeFinance<N extends OperationName> = Omit<Finance, "user" | "cal
   ): Promise<Operation<Name>["method"] extends "GET" ? OperationOutput<Name> : { id: string }>;
 };
 export type Handler = {
-  allow: readonly OperationName[];
+  allow: readonly Allow[];
   payroll?: boolean;
-  run: (finance: ChangeFinance<OperationName>, change: Change) => Promise<void>;
+  run: (finance: ChangeFinance<Allow>, change: Change) => Promise<void>;
 };
 type Changes = Partial<Record<ChangeName, Handler>>;
-type Checked<C extends Partial<Record<ChangeName, readonly OperationName[]>>> = {
+type Checked<C extends Partial<Record<ChangeName, readonly Allow[]>>> = {
   [K in keyof C]: {
     allow: C[K];
     run: (
-      finance: ChangeFinance<Extract<C[K], readonly OperationName[]>[number]>,
+      finance: ChangeFinance<Extract<C[K], readonly Allow[]>[number]>,
       change: Change & { name: K },
     ) => Promise<void>;
   } & (K extends "payroll.confirmed"
     ? { payroll: true }
-    : Extract<Extract<C[K], readonly OperationName[]>[number], PayrollOperation> extends never
+    : Extract<Extract<C[K], readonly Allow[]>[number], PayrollOperation> extends never
       ? { payroll?: boolean }
       : { payroll: true });
 };
 export type Page = { path: `/${string}`; title: string; access?: Access; nav?: boolean };
 export type Card = { on: Target; title: string; access?: Access };
 export type Declaration = {
+  tables: Tables;
   api: readonly OwnApi[];
   items: Items;
   pages: readonly Page[];
@@ -122,55 +136,22 @@ export function defineOwn<
   const I extends Items = Record<never, never>,
   const P extends readonly Page[] = [],
   const D extends readonly Card[] = [],
-  const C extends Partial<Record<ChangeName, readonly OperationName[]>> = Record<never, never>,
+  const C extends Partial<Record<ChangeName, readonly Allow[]>> = Record<never, never>,
 >(own: {
+  tables?: Tables;
   api?: readonly OwnApi[];
   items?: I;
   pages?: P;
   cards?: D;
   changes?: Checked<C> & Record<Exclude<keyof C, ChangeName>, never>;
 }) {
-  const api = own.api ?? [];
-  const pages = own.pages ?? [];
-  const cards = own.cards ?? [];
-  validateItems(own.items ?? {});
-  const access = ["owner", "accountant", "viewer", "employee", "payroll"];
-  const path = /^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/;
-  for (const page of pages) {
-    if (
-      !path.test(page.path) ||
-      !page.title.trim() ||
-      !access.includes(page.access ?? "owner") ||
-      pages.filter((p) => p.path === page.path).length !== 1
-    )
-      throw new TypeError("Invalid own page");
-  }
-  for (const card of cards) {
-    if (
-      !["partner", "invoice", "payable", "entry"].includes(card.on) ||
-      !card.title.trim() ||
-      !access.includes(card.access ?? "owner") ||
-      cards.filter((c) => c.on === card.on).length !== 1
-    )
-      throw new TypeError("Invalid own card");
-  }
-  const paths = new Set<string>();
-  for (const item of api) {
-    const key = item.method + " " + item.path;
-    if (
-      !["GET", "POST", "PUT", "PATCH", "DELETE"].includes(item.method) ||
-      !access.includes(item.access ?? "owner") ||
-      paths.has(key) ||
-      !/^\/[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(item.path)
-    )
-      throw new TypeError("Invalid own API declaration");
-    paths.add(key);
-  }
   return {
-    api,
-    items: own.items ?? {},
-    pages,
-    cards,
-    changes: own.changes ?? {},
+    api: [],
+    items: {},
+    pages: [],
+    cards: [],
+    changes: {},
+    tables: {},
+    ...own,
   } as Declaration & { items: I; pages: P; cards: D };
 }

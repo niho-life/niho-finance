@@ -90,6 +90,53 @@ describe.skipIf(!hasTestDatabase)("変化の配信", () => {
     await setCompanyFeature(db, "externalApi", false, options);
   });
 
+  it("会社専用の配信は開発中だけ承認を省く", async () => {
+    const hash = newId();
+    const deliveryId = newId();
+    const environment = process.env.NODE_ENV ?? "test";
+    const now = new Date();
+    await db.integration.create({
+      data: { id: "own", name: "架空の処理", scopes: [], createdBy: actor },
+    });
+    try {
+      await db.webhookEndpoint.create({
+        data: { integrationId: "own", names: [], enabled: true, position: 0n, startPosition: 0n },
+      });
+      await db.webhookDelivery.create({
+        data: {
+          id: deliveryId,
+          endpointId: "own",
+          changeId: newId(),
+          position: 1n,
+          name: "partner.created",
+          entity: "partner",
+          entityId: newId(),
+          restricted: false,
+          occurredAt: now,
+          nextAt: now,
+        },
+      });
+      await db.ownRelease.create({ data: { hash, active: true, manifest: {}, payroll: false } });
+      vi.stubEnv("NODE_ENV", "production");
+      expect(await claimWebhook(db, now, [id])).toBeUndefined();
+      vi.stubEnv("NODE_ENV", "development");
+      expect((await claimWebhook(db, now, [id]))?.id).toBe(deliveryId);
+      await db.webhookDelivery.update({
+        where: { id: deliveryId },
+        data: { state: "waiting", token: null, nextAt: now },
+      });
+      vi.stubEnv("NODE_ENV", "production");
+      await db.ownRelease.update({ where: { hash }, data: { approvedAt: now } });
+      expect((await claimWebhook(db, now, [id]))?.id).toBe(deliveryId);
+    } finally {
+      vi.stubEnv("NODE_ENV", environment);
+      await db.webhookDelivery.deleteMany({ where: { id: deliveryId } });
+      await db.webhookEndpoint.deleteMany({ where: { integrationId: "own" } });
+      await db.integration.delete({ where: { id: "own" } });
+      await db.ownRelease.deleteMany({ where: { hash } });
+    }
+  });
+
   it("登録前は対象外。採番→取得→送信→結果と監査", async () => {
     await queueWebhooks(db);
     expect((await webhookHistory(db, id)).rows).toHaveLength(0);

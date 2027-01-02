@@ -14,6 +14,7 @@ const entities = {
 export async function syncOwnChanges(
   db: Db,
   changes: Partial<Record<ChangeName, { payroll?: boolean }>>,
+  hash: string | null,
 ) {
   const names = Object.keys(changes).sort() as ChangeName[];
   if (
@@ -34,6 +35,16 @@ export async function syncOwnChanges(
   }
   const enabled = names.length > 0;
   await runInTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('own.migration'))::text`;
+    if (
+      hash &&
+      !(await tx.ownRelease.findFirst({ where: { hash, active: true }, select: { hash: true } }))
+    )
+      return;
+    if (!hash) {
+      if (await tx.ownRelease.findFirst({ where: { active: true }, select: { hash: true } }))
+        return;
+    }
     const { latest } = await numberChanges(tx);
     const old = await tx.webhookEndpoint.findUnique({
       where: { integrationId: id },
@@ -82,5 +93,5 @@ export async function stopOwnChanges(db: Db) {
     where: { integrationId: id },
     select: { enabled: true },
   });
-  if (endpoint?.enabled) await syncOwnChanges(db, {});
+  if (endpoint?.enabled) await syncOwnChanges(db, {}, null);
 }

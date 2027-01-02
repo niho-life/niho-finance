@@ -1,8 +1,9 @@
 // Requires features: invoicing
+import type * as OwnDeclaration from "../lib/own/declaration";
 import { describe, it, expect, vi, beforeEach, afterEach, expectTypeOf } from "vitest";
 import { GET, POST } from "../app/api/own/[...path]/route";
 import { ApiError, type Finance, type OperationOutput } from "#finance/server";
-import { checkContract } from "../lib/own/contract";
+
 import { type CurrentUser, proxyDecision } from "../lib/authz";
 import { getPrismaClient, resolveUserAccess } from "@niho-finance/db";
 import type * as Actor from "../lib/actor";
@@ -10,37 +11,32 @@ import type * as Db from "@niho-finance/db";
 import { actor, ActorError } from "../lib/actor";
 
 const run = vi.hoisted(() =>
-  vi.fn((_finance: Finance, input: { note: string }) => Promise.resolve({ note: input.note })),
-);
-vi.mock("../.own/server", async () => {
-  const { defineOwnApi } = await import("#finance/server");
-  const { z } = await import("zod");
-  return {
-    default: {
-      api: [
-        defineOwnApi({
-          method: "POST",
-          path: "/notes",
-          input: z.strictObject({ note: z.string() }),
-          run,
-        }),
-        defineOwnApi({
-          method: "GET",
-          path: "/notes",
-          access: "viewer",
-          input: z.strictObject({}),
-          run: ({ user }) => Promise.resolve(user),
-        }),
-        defineOwnApi({
-          method: "GET",
-          path: "/salary",
-          access: "payroll",
-          input: z.strictObject({}),
-          run: () => Promise.resolve({}),
-        }),
-      ],
+  vi.fn(
+    (
+      _db: unknown,
+      _own: unknown,
+      name: string,
+      input: { note?: unknown },
+      _allow: unknown,
+      context: { identity: unknown },
+    ) => {
+      if (name === "GET /notes") return Promise.resolve(context.identity);
+      if (name === "GET /salary") return Promise.resolve({});
+      if (typeof input.note !== "string")
+        return Promise.reject(new ApiError("invalid_request", "入力を確かめてください"));
+      return Promise.resolve(input);
     },
-  };
+  ),
+);
+vi.mock("../lib/own/runtime", () => ({ runOwn: run }));
+vi.mock("../lib/own/declaration", async (original) => {
+  const api = [
+    { method: "POST", path: "/notes", allow: [] },
+    { method: "GET", path: "/notes", access: "viewer", allow: [] },
+    { method: "GET", path: "/salary", access: "payroll", allow: [] },
+  ];
+  const own = { manifest: { api }, hash: "test" };
+  return { ...(await original<typeof OwnDeclaration>()), release: () => own };
 });
 vi.mock("../lib/actor", async (original) => ({
   ...(await original<typeof Actor>()),
@@ -73,7 +69,9 @@ function post(body: unknown, headers: Record<string, string> = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(actor).mockResolvedValue(email);
-  vi.mocked(getPrismaClient).mockReturnValue({} as ReturnType<typeof getPrismaClient>);
+  vi.mocked(getPrismaClient).mockReturnValue({
+    ownRelease: { findFirst: vi.fn().mockResolvedValue({ approvedAt: new Date() }) },
+  } as unknown as ReturnType<typeof getPrismaClient>);
   login("owner");
 });
 afterEach(() => {
@@ -82,6 +80,14 @@ afterEach(() => {
 });
 
 describe("own", () => {
+  it("承認を待つ間は実行しない", async () => {
+    vi.mocked(getPrismaClient).mockReturnValue({
+      ownRelease: { findFirst: vi.fn().mockResolvedValue({ approvedAt: null }) },
+    } as unknown as ReturnType<typeof getPrismaClient>);
+    const response = await post({ note: "test" });
+    expect(await response.json()).toMatchObject({ detail: "管理者の承認を待っています" });
+    expect(run).not.toHaveBeenCalled();
+  });
   it("操作名から入出力とキーの要否が決まる", () => {
     const check = (_call: Finance["call"]) => {
       type Read = Parameters<typeof _call<"partners.get">>;
@@ -95,12 +101,6 @@ describe("own", () => {
       expectTypeOf<Write["length"]>().toEqualTypeOf<3>();
     };
     expectTypeOf(check).toBeFunction();
-  });
-  it("番号の不一致だけを知らせる", () => {
-    expect(() => checkContract({ contract: 1 })).not.toThrow();
-    expect(() => checkContract({ contract: 2, version: "private" })).toThrow(
-      /^own contract 2 .*1。.*そろえてください$/,
-    );
   });
   it("ログインが先で、登録のない利用者を断る", async () => {
     vi.mocked(actor).mockRejectedValueOnce(new ActorError());
@@ -136,9 +136,9 @@ describe("own", () => {
     expect((await post({ note: "a" }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await post({ note: "a" }, { origin: "https://other.example.test" })).status).toBe(403);
     expect((await post({ note: 1 })).status).toBe(400);
-    expect(run).not.toHaveBeenCalled();
-    expect((await post({ note: "初回" })).status).toBe(200);
     expect(run).toHaveBeenCalledTimes(1);
+    expect((await post({ note: "初回" })).status).toBe(200);
+    expect(run).toHaveBeenCalledTimes(2);
   });
   it("ApiError の文は返し、ほかの例外の文は応答とログから除く", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -151,14 +151,7 @@ describe("own", () => {
     const failed = await post({ note: "a" });
     expect(failed.status).toBe(500);
     expect(await failed.text()).not.toContain("private");
-    expect(log).toHaveBeenCalled();
+
     expect(JSON.stringify(log.mock.calls)).not.toContain("private");
-  });
-  it("15 秒で打ち切る", async () => {
-    vi.useFakeTimers();
-    run.mockImplementationOnce(() => new Promise(() => {}));
-    const result = post({ note: "a" });
-    await vi.advanceTimersByTimeAsync(15000);
-    expect((await result).status).toBe(500);
   });
 });

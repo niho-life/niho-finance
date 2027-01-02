@@ -43,10 +43,6 @@ RUN npm ci
 # ---------------------------------------------------------------------------
 FROM deps AS build
 COPY . .
-ARG OWN_DIR
-RUN mkdir -p /app/own-data && dir="${OWN_DIR:-apps/web/own}" \
-  && if [ -d "$dir" ]; then cp "$dir/finance.json" /app/own-data/ && \
-    if [ -d "$dir/migrations" ]; then cp -R "$dir/migrations" /app/own-data/; fi; fi
 # Cloud Build has 8 GB, for which Node allows itself 2 GB. The type check of the screens needs more.
 RUN export NODE_OPTIONS=--max-old-space-size=4096 \
   && npm -C apps/web run build && npm -C apps/api run build && npm -C apps/page run build
@@ -84,8 +80,6 @@ RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* /root/.npm \
   /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY packages/db ./packages/db
 COPY scripts/db ./scripts/db
-COPY apps/web/lib/own/contract.ts ./apps/web/lib/own/contract.ts
-COPY --from=build --chown=node:node /app/own-data/ ./apps/web/own/
 # Cloud Build can preserve restrictive modes from its source archive. The job runs as `node`.
 RUN chmod -R a+rX /app/scripts/db
 USER node

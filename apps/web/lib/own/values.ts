@@ -10,7 +10,6 @@ import {
 } from "@niho-finance/db";
 import type { OperationUser } from "@niho-finance/api";
 import { valid, type Items, type Target, type Stored } from "./items";
-import type { Finance, Values, DeclaredTarget } from "./server";
 const forbidden = () => new ApiError("insufficient_scope", "この操作を行う権限がありません");
 const invalid = () => new ApiError("invalid_request", "追加の項目を確かめてください");
 export async function ownValues(
@@ -100,19 +99,4 @@ export async function ownValues(
       ),
     };
   });
-}
-export function valuesFor(
-  db: Db,
-  items: Items,
-  user: OperationUser,
-  signal: AbortSignal,
-): Finance["values"] {
-  return {
-    get: async <T extends DeclaredTarget>(on: T, id: string) =>
-      (await ownValues(db, items, user, signal, on, id)).values as Values<T>,
-    set: async (on, id, patch) => {
-      if (!patch) throw invalid();
-      await ownValues(db, items, user, signal, on, id, patch);
-    },
-  };
 }

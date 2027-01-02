@@ -38,7 +38,7 @@ test("締めの再配信は変化 ID で重複を防ぐ", async () => {
     expect(values).toEqual(["event-1", "2027-01"]);
     return Promise.resolve([]);
   };
-  const finance = { user: null, sql } as unknown as ChangeFinance<never>;
+  const finance = { user: null, sql } as unknown as ChangeFinance<"own:write">;
   await own.changes["attendance.closed"]!.run(finance, {
     id: "event-1",
     name: "attendance.closed",

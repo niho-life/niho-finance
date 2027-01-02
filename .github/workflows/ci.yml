@@ -42,7 +42,7 @@ jobs:
         run: |
           npm run own:check
           npm run own:link
-          test "$(cat apps/web/.own/server.ts)" = 'export default { api: [] };'
+          test ! -e apps/web/.own/dist/manifest.json
           for sample in own own-employees; do
             export OWN_DIR=apps/web/samples/$sample
             npm run own:check
@@ -245,8 +245,3 @@ jobs:
         run: docker build --target runtime --tag niho-finance:ci .
       - name: docker build (migrate)
         run: docker build --target migrate --tag niho-finance-migrate:ci .
-      - name: Company images
-        run: |
-          docker build --build-arg OWN_DIR=apps/web/samples/own --target runtime -t own-web:ci .
-          docker build --build-arg OWN_DIR=apps/web/samples/own --target migrate -t own-migrate:ci .
-          bash scripts/ci/own-image.sh

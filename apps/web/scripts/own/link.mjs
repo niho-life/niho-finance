@@ -7,6 +7,8 @@ import {
   realpathSync,
   writeFileSync,
   cpSync,
+  mkdtempSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -158,13 +160,16 @@ function checkWeb(dir, graph) {
       throw new Error(`own: ${on} の詳細画面がありません（/${routes.join(" または /")}）`);
   }
 }
-export function link(
+export async function link(
   dir = resolve(root, process.env.OWN_DIR || "apps/web/own"),
   checkOnly = false,
   targetDir = output,
 ) {
   let client = "export default {pages:{},cards:{}};\n";
-  let source = "export default { api: [] };\n";
+  let source = "";
+  let manifest;
+  const dist = join(targetDir, "dist");
+  mkdirSync(targetDir, { recursive: true });
   if (existsSync(dir) || process.env.OWN_DIR) {
     if (
       lstatSync(dir).isSymbolicLink() ||
@@ -177,8 +182,17 @@ export function link(
     check(dir, dir, graph);
     for (const name of ["finance.json", "server.ts"])
       if (!lstatSync(join(dir, name)).isFile()) throw new Error(`own: ${name}`);
+    const { build } = await import("./build.mjs");
     checkWeb(dir, graph);
-    if (checkOnly) return;
+    const temporary = mkdtempSync(join(targetDir, "build-"));
+    try {
+      manifest = build(dir, temporary);
+      if (checkOnly) return;
+      rmSync(dist, { recursive: true, force: true });
+      renameSync(temporary, dist);
+    } finally {
+      rmSync(temporary, { recursive: true, force: true });
+    }
     let target = dir;
     if (!dir.startsWith(web + sep)) {
       target = join(targetDir, "source");
@@ -189,32 +203,21 @@ export function link(
     const prefix = base.startsWith(".") ? base : "./" + base;
     if (existsSync(join(dir, "web.tsx")))
       client = `export { default } from ${JSON.stringify(prefix + "/web")};\n`;
-    source = `export { default } from ${JSON.stringify(prefix + "/server")};\nexport { default as manifest } from ${JSON.stringify(prefix + "/finance.json")};\n`;
+    source = `import type own from ${JSON.stringify(prefix + "/server")};`;
   }
   if (checkOnly) return;
   mkdirSync(targetDir, { recursive: true });
   if (!existsSync(dir) || dir.startsWith(web + sep))
     rmSync(join(targetDir, "source"), { recursive: true, force: true });
-  writeFileSync(join(targetDir, "server.ts"), source);
+  if (!manifest) rmSync(dist, { recursive: true, force: true });
+  for (const file of ["server.ts", "runtime.ts"]) rmSync(join(targetDir, file), { force: true });
   writeFileSync(join(targetDir, "web.tsx"), client);
-  writeFileSync(
-    join(targetDir, "runtime.ts"),
-    existsSync(dir)
-      ? `import {sendOwn} from "../lib/own/changes"
-import {declaration} from "../lib/own/declaration"
-export {manifest} from "./server"
-export const sender=(db:import("@niho-finance/db").Db)=>sendOwn(db,declaration)
-`
-      : `export const manifest: {version:string;contract:number}|null=null
-export const sender=(_db:import("@niho-finance/db").Db):undefined=>undefined
-`,
-  );
   writeFileSync(
     join(targetDir, "contract.ts"),
     `
 import type {PageProps,CardProps} from "../lib/own/web"
 import type {ComponentType} from "react"
-${existsSync(dir) ? 'import own from "./server"' : ""}
+${source}
 import web from "./web"
 
 export type Components={pages:Record<${existsSync(dir) ? 'typeof own.pages[number]["path"]' : "never"},ComponentType<PageProps>>;cards:Record<${existsSync(dir) ? 'typeof own.cards[number]["on"]' : "never"},ComponentType<CardProps>>}
@@ -225,14 +228,24 @@ export const components=checked
 ${existsSync(dir) ? 'declare module "../lib/own/server" {interface OwnItems {declared:typeof own.items}}' : ""}
 `,
   );
+  return manifest;
 }
 if (process.argv[1] === import.meta.filename) {
-  const checkOnly = process.argv.includes("--check");
-  link(undefined, checkOnly);
-  if (checkOnly) {
-    for (const sample of ["own", "own-employees"]) {
-      const dir = join(web, "samples", sample);
-      if (existsSync(dir)) link(dir, true);
+  try {
+    const checkOnly = process.argv.includes("--check");
+    await link(undefined, checkOnly);
+    if (checkOnly) {
+      for (const sample of ["own", "own-employees"]) {
+        const dir = join(web, "samples", sample);
+        if (existsSync(dir)) await link(dir, true);
+      }
     }
+  } catch (error) {
+    console.error(
+      error.message.startsWith("own:")
+        ? error.message.split("\n")[0]
+        : "own: 宣言を確認してください",
+    );
+    process.exitCode = 1;
   }
 }
