@@ -260,6 +260,24 @@ async function ready(run = compose) {
   throw new Error("Health check failed: " + last);
 }
 
+async function takeBackupSnapshot() {
+  // The daily backup service restarts when the active release changes.
+  // Wait for that restart before requesting a snapshot.
+  for (let attempt = 0; attempt < 90; attempt++) {
+    try {
+      compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+      return;
+    } catch (error) {
+      const detail = String(error.stderr ?? "");
+      if (!/not running|restarting|is not ready/i.test(detail) || attempt === 89) {
+        console.error(detail);
+        throw error;
+      }
+    }
+    await sleep(1000);
+  }
+}
+
 function fixture(source) {
   return command(
     [
@@ -627,7 +645,7 @@ async function fetchOffsite(snapshot) {
   rmSync(scratch + "/offsite-key.txt");
   command(["rm", "-f", storage]);
   serving = false;
-  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  await takeBackupSnapshot();
   compose("restart", "offsite");
   await waitOffsite((state) => state.failure === "unreachable" && !state.keyOnServer);
   await ready();
@@ -877,7 +895,7 @@ async function verify() {
     'require("node:fs").writeFileSync("/storage/documents/sample", "sample evidence")',
   );
   const prior = backups();
-  compose("exec", "-T", "backup", "bash", "/releases/current/backup.sh", "snapshot");
+  await takeBackupSnapshot();
   const snapshot = backups().find((name) => !prior.includes(name));
   assert.ok(snapshot);
   await api(key, "employees", { ...employee, name: "架空 太郎" });
