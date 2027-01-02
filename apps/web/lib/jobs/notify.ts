@@ -27,6 +27,10 @@ const SUBJECTS: Record<Delivery["kind"], string> = {
   attendance_correction_requested: "承認待ちの勤怠修正",
   attendance_correction_approved: "承認された勤怠修正",
   attendance_correction_returned: "差し戻された勤怠修正",
+  workflow_requested: "承認待ちの稟議・届出",
+  workflow_approved: "承認された稟議・届出",
+  workflow_returned: "差し戻された稟議・届出",
+  workflow_rejected: "却下された稟議・届出",
   preapproval_requested: "承認待ちの事前申請",
   preapproval_approved: "承認された事前申請",
   preapproval_returned: "差し戻された事前申請",
@@ -57,6 +61,8 @@ function notificationTarget(
   if (kind === "onboarding_requested" || kind === "onboarding_returned") return payroll.onboarding;
   if (kind === "customer_tasks_due") return notifications.customers.tasks;
   if (kind === "user_invited") return common.home;
+  if (kind.startsWith("workflow_"))
+    return single ? notifications.workflow.detail : notifications.workflow.list;
   if (paymentRequest) return single ? expenses.payment : expenses.expenses;
   if (kind.startsWith("preapproval_") && single) return expenses.preapproval;
   if (kind.startsWith("document_approval_")) return single ? invoicing.issue : invoicing.issues;
@@ -120,6 +126,11 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
     });
     let outcome: keyof typeof counts = "skipped";
     const payroll = features.find((feature) => feature.payrollNotices)?.payrollNotices;
+    const notices = delivery.kind.startsWith("workflow_")
+      ? await features
+          .find((f) => f.workflowNotices)
+          ?.workflowNotices?.(prisma, delivery.recipientId, delivery.kind, delivery.resourceIds)
+      : undefined;
     const resources =
       delivery.kind === "payroll_published"
         ? await payroll?.activePayrollNoticeIds(
@@ -130,14 +141,16 @@ export async function notificationsJob({ prisma, startedAt }: JobContext): Promi
           )
         : delivery.kind === "labor_notice_issued"
           ? await payroll?.activeLaborNoticeIds(prisma, delivery.recipientId, delivery.resourceIds)
-          : delivery.resourceIds;
+          : delivery.kind.startsWith("workflow_")
+            ? notices?.map((n) => n.id)
+            : delivery.resourceIds;
     if (recipient && resources && resources.length > 0) {
       const message = notificationMessage(
         delivery.kind,
         resources,
         appUrl,
         delivery.paymentRequest,
-        delivery.details,
+        notices?.map((n) => n.detail) ?? delivery.details,
         delivery.kind === "onboarding_requested" || delivery.kind === "onboarding_returned"
           ? {
               onboardingDueDates: (

@@ -18,6 +18,7 @@ vi.mock("@/.own/server", () => ({ default: { api: [] } }));
 const state = vi.hoisted(() => ({ books: true }));
 vi.mock("@/lib/data", () => ({
   db: () => ({
+    workflowForm: { count: () => 3 },
     expenseItem: { count: () => 3 },
     journalEntry: { count: () => 7 },
   }),
@@ -35,6 +36,7 @@ vi.mock("@/lib/data", () => ({
     chatNotifications: true,
     externalApi: true,
     preapproval: true,
+    workflow: true,
   }),
 }));
 vi.mock("@/lib/authz", async (importOriginal) => ({
