@@ -6,32 +6,38 @@ import { ReportSelect } from "./report-select";
 
 const GROUPS = [
   { label: "決算書", tabs: ["balance-sheet", "income-statement", "segments"] },
-  { label: "資金", tabs: ["cash", "cashflow", "aging"] },
+  { label: "資金", tabs: ["cash", "cashflow", "receipts", "aging"] },
   { label: "帳簿", tabs: ["journal", "ledger", "breakdown"] },
 ] as const satisfies readonly { label: string; tabs: readonly ReportTab[] }[];
 
 function chipClass(active: boolean) {
-  return `block whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-bold ${active ? "border-text bg-text text-white" : "border-border bg-surface text-muted hover:text-text"}`;
+  return `flex min-h-11 items-center whitespace-nowrap rounded-full border px-3 py-1.5 text-[13px] font-bold ${active ? "border-text bg-text text-white" : "border-border bg-surface text-muted hover:text-text"}`;
 }
 
 export function ReportTabs({
   current,
   showSegments,
+  showReceipts,
   period,
   statementParams,
 }: {
   current: ReportTab;
   showSegments: boolean;
+  showReceipts: boolean;
   period: ReportPeriod;
   statementParams?: ExtraParams;
 }) {
   const selected =
-    current === "trial-balance" || (current === "segments" && !showSegments)
-      ? "balance-sheet"
-      : current;
+    current === "receipts" && !showReceipts
+      ? "cash"
+      : current === "trial-balance" || (current === "segments" && !showSegments)
+        ? "balance-sheet"
+        : current;
   const groups = GROUPS.map(({ label, tabs }) => ({
     label,
-    tabs: tabs.filter((tab) => showSegments || tab !== "segments"),
+    tabs: tabs.filter(
+      (tab) => (showSegments || tab !== "segments") && (showReceipts || tab !== "receipts"),
+    ),
   }));
   const group = groups.find(({ tabs }) => tabs.some((tab) => tab === selected)) ?? groups[0]!;
   const link = (tab: ReportTab) => {
@@ -71,7 +77,7 @@ export function ReportTabs({
               <Link
                 href={link(group.label === label ? selected : tabs[0]!)}
                 aria-current={group.label === label ? "true" : undefined}
-                className="block rounded-lg px-2.5 py-1.5 text-sm whitespace-nowrap text-muted hover:text-text aria-[current=true]:bg-surface-2 aria-[current=true]:font-bold aria-[current=true]:text-text"
+                className="flex min-h-11 items-center rounded-lg px-2.5 py-1.5 text-sm whitespace-nowrap text-muted hover:text-text aria-[current=true]:bg-surface-2 aria-[current=true]:font-bold aria-[current=true]:text-text"
               >
                 {label}
               </Link>
