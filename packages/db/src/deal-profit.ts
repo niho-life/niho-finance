@@ -33,7 +33,7 @@ import type { DealLink, Prisma } from "./prisma";
 
 const active = { deletedAt: null, customer: { deletedAt: null } };
 const party = { select: { id: true, name: true } } as const;
-const customerSelect = {
+export const customerSelect = {
   select: {
     id: true,
     name: true,

@@ -85,6 +85,18 @@ export interface OrderDocuments {
 }
 export interface Feature {
   orderDocuments?: OrderDocuments;
+  draftInvoice?(
+    this: void,
+    tx: Tx,
+    input: {
+      partnerId: string;
+      title: string;
+      issueDate: CalendarDate;
+      revenueDate: CalendarDate;
+      lines: { date: CalendarDate; name: string; unitPrice: bigint }[];
+    },
+    options: ActorOptions,
+  ): Promise<{ id: string }>;
   claimDeals?: ClaimDeals;
   attendanceDays?(this: void, db: Db, range: AttendanceRange): Promise<AttendanceDays>;
   payAverage?(

@@ -2,14 +2,15 @@
 import { formatHours } from "@niho-finance/ledger";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { DealProfitDetail } from "@niho-finance/db";
 import { formatAmountDisplay as yen, formatDate } from "@/lib/format";
 import { PageHeader } from "@/components/ui/page-header";
 import { referenceOnly, recordSections } from "./record";
 import { Button, buttonClass } from "@/components/ui/button";
-import { Table, TableRow } from "@/components/ui/table";
-import { FormField, Input, Select } from "@/components/ui/form";
+import { Field, Section, Line } from "./lines";
+import { FeeEditor, FeeSection, type Fee } from "./fee";
+import { FormField, Select } from "@/components/ui/form";
 import { CustomerSheet, Remove, Revision } from "../fields";
 import { day } from "../view";
 import { itemAction, planAction, editAction, deleteRecordAction } from "./actions";
@@ -37,38 +38,8 @@ type Props = {
   result: Result;
   today: string;
   documents?: DocumentOptions;
+  fee?: Fee | null;
 };
-const columns = "minmax(0,1fr) 9rem 15rem";
-function Field({
-  name,
-  label,
-  value = "",
-  type = "text",
-  required = false,
-  max,
-}: {
-  name: string;
-  label: string;
-  value?: string;
-  type?: string;
-  required?: boolean;
-  max?: string;
-}) {
-  return (
-    <FormField label={label} htmlFor={name} required={required}>
-      <Input
-        name={name}
-        id={name}
-        type={type}
-        required={required}
-        max={max}
-        defaultValue={value}
-        className="min-h-11"
-        inputMode={type === "text" && name.toLowerCase().includes("amount") ? "numeric" : undefined}
-      />
-    </FormField>
-  );
-}
 function ItemEditor({
   result,
   today,
@@ -233,50 +204,9 @@ function RecordRemove({
     </Remove>
   );
 }
-function Section({
-  title,
-  total,
-  actions,
-  children,
-}: {
-  title: string;
-  total?: bigint | null;
-  actions: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section id={title} className="grid min-w-0 gap-2 scroll-mt-16">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold">
-          {title}
-          {!!total && <span className="ml-3 num">{yen(total)} 円</span>}
-        </h2>
-        <div className="flex flex-wrap gap-2">{actions}</div>
-      </div>
-      <Table label={title + "（円）"}>{children}</Table>
-    </section>
-  );
-}
-function Line({
-  title,
-  value,
-  children,
-}: {
-  title: ReactNode;
-  value: ReactNode;
-  children?: ReactNode;
-}) {
-  return (
-    <TableRow columns={columns} mobileColumns="minmax(0,1fr) minmax(0,42%)">
-      <div className="min-w-0 [overflow-wrap:anywhere]">{title}</div>
-      <div className="min-w-0 num text-right [overflow-wrap:anywhere]">{value}</div>
-      <div className="flex flex-wrap justify-end gap-2 max-md:col-span-2">{children}</div>
-    </TableRow>
-  );
-}
-type SectionName = keyof ReturnType<typeof recordSections> | "受注";
+type SectionName = keyof ReturnType<typeof recordSections> | "受注" | "成果報酬";
 type Choice =
-  keyof typeof documentNames | "order" | "sales" | "cost" | "attachSales" | "attachCost";
+  keyof typeof documentNames | "fee" | "order" | "sales" | "cost" | "attachSales" | "attachCost";
 function Register({ props, section }: { props: Props; section?: SectionName }) {
   const { documents, result, canAttach = true, canAttachCost = canAttach } = props;
   const router = useRouter();
@@ -285,6 +215,11 @@ function Register({ props, section }: { props: Props; section?: SectionName }) {
   if (documents?.invoicing)
     choices.push({ section: "見積書", key: "quote", label: "見積書を作る" });
   choices.push({ section: "受注", key: "order", label: "受注を追加" });
+  choices.push({
+    section: "成果報酬",
+    key: "fee",
+    label: props.fee ? "成果を追加" : "成果報酬の料率を決める",
+  });
   if (documents?.invoicing)
     choices.push({ section: "売上", key: "invoice", label: "請求書を作る" });
   if (canAttach) choices.push({ section: "売上", key: "attachSales", label: "登録済みから選ぶ" });
@@ -318,6 +253,9 @@ function Register({ props, section }: { props: Props; section?: SectionName }) {
         </ActionMenu>
       ) : (
         buttons
+      )}
+      {selected === "fee" && (
+        <FeeEditor dealId={result.deal.id} today={props.today} fee={props.fee} close={close} />
       )}
       {(selected === "sales" || selected === "cost") && (
         <ItemEditor {...props} kind={selected} onClose={close} />
@@ -581,6 +519,14 @@ export function ProfitDetail(props: Props) {
             </p>
           )}
         </Section>
+        {props.fee && (
+          <FeeSection
+            fee={props.fee}
+            today={today}
+            customer={deal.customer.name}
+            documents={documents}
+          />
+        )}
         {sections.納品書.length > 0 && (
           <Records props={props} title="納品書" rows={sections.納品書} />
         )}

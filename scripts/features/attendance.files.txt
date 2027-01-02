@@ -532,6 +532,7 @@ packages/db/prisma/migrations/20270102130000_612_customer_partner/migration.sql
 packages/db/prisma/migrations/20270102140000_614_integration_author/migration.sql
 packages/db/prisma/migrations/20270102150000_604_customer_import/migration.sql
 packages/db/prisma/migrations/20270102160000_604_customer_merge/migration.sql
+packages/db/prisma/migrations/20270102180000_633_success_fee/migration.sql
 packages/db/prisma/migrations/20270102200000_634_order_lines/migration.sql
 packages/db/prisma/migrations/20270102210000_635_advance_invoices/migration.sql
 packages/db/prisma/migrations/migration_lock.toml
