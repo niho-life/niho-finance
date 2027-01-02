@@ -88,9 +88,14 @@ export const effectiveEnd = (row: { endsOn: Date; terminationOn: Date | null }) 
 async function documentAvailable(tx: Tx, id: string, contract = false) {
   const doc = await tx.document.findUnique({
     where: { id },
-    select: { id: true, status: true, source: true },
+    select: { id: true, status: true, source: true, discardedAt: true },
   });
-  if (!doc || doc.status === "voided" || (contract && doc.source === "generated"))
+  if (
+    !doc ||
+    doc.discardedAt ||
+    doc.status === "voided" ||
+    (contract && doc.source === "generated")
+  )
     throw new SettingsError("有効な証憑を選んでください");
 }
 

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 export type NavIconName =
+  | "contracts"
   | "customers"
   | "home"
   | "statements"
@@ -38,6 +39,12 @@ const PATHS: Record<
     <>
       <path d="M7 3h7l5 5v13H7z" />
       <path d="M14 3v5h5" />
+    </>
+  ),
+  contracts: (
+    <>
+      <path d="M7 3h7l5 5v13H7z" />
+      <path d="M14 3v5h5M10 17c1.5-4 2.5-4 2.5-1.5S14.5 17 16 15.5" />
     </>
   ),
   reports: <path d="M4 20V10M10 20V4M16 20v-8M22 20H2" />,

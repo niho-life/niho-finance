@@ -66,6 +66,7 @@ describe("navigation", () => {
       "売上・請求",
       "顧客・案件",
       "経費・支払",
+      "契約書",
       "給与",
       "帳簿",
       "月次・決算",
@@ -283,7 +284,15 @@ describe("使う機能 (10 §4.9)", () => {
   });
   it("leaves out only the sections that are off, in the fixed order", () => {
     const nav = (invoicing: boolean, payroll: boolean) =>
-      labels(itemsInUse(NAV_ITEMS, { invoicing, payroll, attendance: false, customers: true }));
+      labels(
+        itemsInUse(NAV_ITEMS, {
+          invoicing,
+          payroll,
+          attendance: false,
+          customers: true,
+          contracts: true,
+        }),
+      );
     expect(nav(true, true)).toEqual(labels(NAV_ITEMS));
     expect(nav(false, true)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "売上・請求"));
     expect(nav(true, false)).toEqual(labels(NAV_ITEMS).filter((label) => label !== "給与"));

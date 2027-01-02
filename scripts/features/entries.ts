@@ -75,7 +75,15 @@ foundation.push(
   resolve(app, "../instrumentation.ts"),
 );
 
-export const names = ["attendance", "expenses", "invoicing", "payroll", "customers", "workflow"];
+export const names = [
+  "attendance",
+  "expenses",
+  "invoicing",
+  "payroll",
+  "customers",
+  "workflow",
+  "contracts",
+];
 export function selectedFeatures(requested: string[]) {
   if (!requested.length || requested.some((name) => !names.includes(name)))
     throw new Error("Choose: " + names.join(", "));
@@ -132,5 +140,13 @@ export function entries(features: readonly string[]) {
     const owner = routeOwner(relative(app, file), groups);
     return owner && features.includes(owner.name);
   });
-  return [...new Set([...foundation, ...pages])];
+  const uploads = features.includes("contracts")
+    ? entriesFor([
+        "api/documents/prepare",
+        "api/documents/upload",
+        "api/documents/complete",
+        "api/jobs/read-document",
+      ])
+    : [];
+  return [...new Set([...foundation, ...pages, ...uploads])];
 }

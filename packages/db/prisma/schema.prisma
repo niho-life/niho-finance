@@ -364,6 +364,7 @@ model Company {
   booksEnabled                  Boolean            @default(true) @map("books_enabled")
   planningEnabled               Boolean            @default(true) @map("planning_enabled")
   workflowEnabled               Boolean            @default(false) @map("workflow_enabled")
+  contractsEnabled              Boolean            @default(false) @map("contracts_enabled")
   preapprovalEnabled            Boolean            @default(false) @map("preapproval_enabled")
   preapprovalThreshold          BigInt?            @map("preapproval_threshold")
   /// First-month guide (10 §3.1): manually checked steps and when it was shown again
@@ -753,6 +754,7 @@ model Partner {
   bankAccount      PartnerBankAccount?
   payerNames       PartnerPayerName[]
   serviceContracts ServiceContract[]
+  contracts        Contract[]
 
   paymentRequests PaymentRequest[]
 
@@ -785,6 +787,56 @@ model PartnerBankAccount {
   partner Partner @relation(fields: [partnerId], references: [id])
 
   @@map("partner_bank_account")
+}
+
+model Contract {
+  id               String    @id
+  title            String
+  partnerId        String?   @map("partner_id")
+  counterparty     String?
+  kind             String
+  agreedOn         DateTime? @map("agreed_on") @db.Date
+  startsOn         DateTime? @map("starts_on") @db.Date
+  endsOn           DateTime? @map("ends_on") @db.Date
+  renewal          String
+  renewMonths      Int?      @map("renew_months")
+  noticeValue      Int?      @map("notice_value")
+  noticeUnit       String?   @map("notice_unit")
+  amount           BigInt?
+  amountUnit       String?   @map("amount_unit")
+  assigneeId       String?   @map("assignee_id")
+  originalPlace    String?   @map("original_place")
+  note             String?
+  confirmedThrough DateTime? @map("confirmed_through") @db.Date
+  endedOn          DateTime? @map("ended_on") @db.Date
+  revision         Int       @default(0)
+  createdById      String    @map("created_by_id")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById      String?   @map("deleted_by_id")
+
+  partner   Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  assignee  User?              @relation("ContractAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdBy User               @relation("ContractCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  deletedBy User?              @relation("ContractDeleter", fields: [deletedById], references: [id], onDelete: Restrict)
+  documents ContractDocument[]
+
+  @@index([assigneeId, deletedAt])
+  @@index([partnerId])
+  @@map("contract")
+}
+
+model ContractDocument {
+  contractId String   @map("contract_id")
+  documentId String   @map("document_id")
+  position   Int
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@id([contractId, documentId])
+  @@index([documentId])
+  @@map("contract_document")
 }
 
 model ServiceContract {
@@ -1652,6 +1704,7 @@ model Document {
   apiUsages           ExternalApiUsage[]
   serviceContracts    ServiceContract[]    @relation("ServiceContractEvidence")
   contractNotices     ContractNotice[]     @relation("ServiceContractNoticeEvidence")
+  contractDocuments   ContractDocument[]
   contractInstallment ContractInstallment? @relation("ServiceContractPayable")
 
   paymentRequests PaymentRequest[]
@@ -2507,6 +2560,9 @@ model User {
 
   workflowRequests    WorkflowRequest[]
   workflowSteps       WorkflowStep[]
+  assignedContracts   Contract[]           @relation("ContractAssignee")
+  createdContracts    Contract[]           @relation("ContractCreator")
+  deletedContracts    Contract[]           @relation("ContractDeleter")
   preapprovalRequests PreapprovalRequest[] @relation("PreapprovalClaimant")
   preapprovalReviews  PreapprovalRequest[] @relation("PreapprovalApprover")
 
@@ -3600,6 +3656,7 @@ enum NotificationKind {
   workflow_approved
   workflow_returned
   workflow_rejected
+  contract_deadline
   preapproval_requested
   preapproval_approved
   preapproval_returned

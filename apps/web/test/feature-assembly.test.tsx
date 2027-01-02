@@ -37,6 +37,7 @@ vi.mock("@/lib/data", () => ({
     externalApi: true,
     preapproval: true,
     workflow: true,
+    contracts: true,
   }),
 }));
 vi.mock("@/lib/authz", async (importOriginal) => ({
@@ -80,7 +81,14 @@ describe("本体の画面", () => {
   for (const books of [true, false])
     it(books ? "帳簿あり" : "帳簿なし", async () => {
       state.books = books;
-      const features = { books, attendance: true, paidLeave: true, payroll: true, invoicing: true };
+      const features = {
+        books,
+        contracts: true,
+        attendance: true,
+        paidLeave: true,
+        payroll: true,
+        invoicing: true,
+      };
       const progress = {
         booksOff: !books,
         done: {

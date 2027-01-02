@@ -95,6 +95,13 @@ export const COMPANY_FEATURES = defineFeatures([
     initial: false,
   },
   {
+    key: "contracts",
+    column: "contractsEnabled",
+    label: "契約書",
+    contents: "契約の期限とファイルの管理",
+    initial: false,
+  },
+  {
     key: "paidLeave",
     column: "paidLeaveEnabled",
     label: "有給休暇",

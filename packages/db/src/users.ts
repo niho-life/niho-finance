@@ -6,7 +6,8 @@
  * log (entity `user`). Rows are never deleted (無効にする) and an email never changes.
  */
 import { z } from "zod";
-import type { User } from "./prisma";
+import type { User, Prisma } from "./prisma";
+import { todayInJapan, toDbDate } from "./dates";
 import { appendAuditLog, type Db } from "./audit";
 import { isUniqueViolation, SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -143,6 +144,20 @@ export interface UserRecord extends UserOrganization {
   updatedAt: Date;
   acceptedAt: Date | null;
 }
+
+export const eligibleUser = (): Prisma.UserWhereInput => ({
+  isActive: true,
+  role: { not: "viewer" },
+  OR: [
+    { employee: null },
+    {
+      employee: {
+        isActive: true,
+        OR: [{ leftOn: null }, { leftOn: { gte: toDbDate(todayInJapan()) } }],
+      },
+    },
+  ],
+});
 
 /** The name, or the email when there is none (「利用者 <名前（なければメール）>」). */
 export function userDisplayName(user: { name: string | null; email: string }): string {
