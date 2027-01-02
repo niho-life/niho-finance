@@ -73,7 +73,7 @@ export const featureEntrances: Record<CompanyFeatureKey, Entrances> = {
         "/reports/aging",
         "/closing",
       ],
-      "/invoices/settings": ["/sales"],
+      "/invoices/settings": ["/sales", "/invoices/settings"],
       "/invoices/new": ["/sales", "/invoices", "/expenses"],
       "/sales/receipts/new": ["/sales", "/entries"],
     },

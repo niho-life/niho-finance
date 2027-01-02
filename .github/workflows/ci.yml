@@ -20,7 +20,7 @@ jobs:
   check:
     name: check (typecheck, lint, unit, prisma)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:

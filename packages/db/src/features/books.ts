@@ -34,7 +34,7 @@ import { expenseEvidenceProblem } from "../evidence-review";
 import { listExpenseWaits } from "../expense-waits";
 import { formatStatementGap, listStatementCoverage } from "../statement-gaps";
 import { cardInvoiceId } from "../invoice-card-links";
-import { invoiceCardPaymentProblem } from "../invoice-card-payments";
+import { cardActions } from "../card-actions";
 import { invoicePaymentStart } from "@niho-finance/ledger";
 
 import { listManualOpenTrades } from "../manual-trades";
@@ -605,24 +605,14 @@ async function* actions(db: Db, today: CalendarDate, options: ActionOptions) {
       href: `/sales/receipts/${receipt.id}`,
     });
   }
+  items.push(
+    ...(await cardActions(
+      db,
+      lines.filter((line) => cardIds.has(line.id)),
+    )),
+  );
   for (const line of lines) {
-    if (cardInvoiceId(line.raw)) {
-      items.push({
-        key: `deposit:${line.id}`,
-        kind: "deposit",
-        category: "sales",
-        date: fromDbDate(line.txnDate),
-        title: "カードの入金を確認",
-        detail: line.wallet.name,
-        walletId: line.walletId,
-        statementId: line.id,
-        amount: line.amount,
-        status: (await invoiceCardPaymentProblem(db, line)) ?? "入金の記録を確認してください",
-        label: "入金を確認",
-        href: `/sales/invoices/apply?statement=${line.id}&from=actions`,
-      });
-      continue;
-    }
+    if (cardIds.has(line.id)) continue;
     if (matchedDeposits.has(line.id)) continue;
     const outgoing = matchedWithdrawals.get(line.id) ?? [];
     if (outgoing.some((item) => item.restricted)) {

@@ -46,6 +46,14 @@ CONNECTION="$(cloudsql_connection_name)"
 SECRETS="DATABASE_URL=$SECRET_DATABASE_URL:latest,NIHO_FINANCE_SMTP_PASSWORD=$SECRET_SMTP_PASSWORD:latest"
 SECRETS+="$(stripe_key_secrets)"
 MIGRATE_SECRETS="DATABASE_URL=$SECRET_MIGRATE_DATABASE_URL:latest,NIHO_FINANCE_APP_DATABASE_URL=$SECRET_DATABASE_URL:latest"
+if [[ -n "$PAGE_SERVICE" ]]; then
+  [[ -n "${PERSONAL_DATA_KEYSET_VERSION:-}" ]] || die "PERSONAL_DATA_KEYSET_VERSION is required for invoice pages"
+  gcp logging sinks describe _Default --format=json | python3 -I -c 'import json, sys
+sys.exit(0 if any(e["name"] == sys.argv[1] and e.get("filter") == sys.argv[2] and not e.get("disabled")
+                  for e in json.load(sys.stdin).get("exclusions", [])) else 1)' "$PAGE_EXCLUSION" "$PAGE_LOG_FILTER" \
+    || die "run scripts/gcp-bootstrap.sh page before deploying"
+  MIGRATE_SECRETS+=",NIHO_FINANCE_PAGE_DATABASE_URL=$SECRET_PAGE_DATABASE_URL:latest"
+fi
 if [[ -d apps/web/own ]]; then
   MIGRATE_SECRETS+=",OWN_DATABASE_URL=niho-finance-own-database-url:latest"
 fi
@@ -156,8 +164,21 @@ if [[ -n "$API_SERVICE" ]]; then
   log "api: $(service_url "$API_SERVICE")/api/v1"
 fi
 
+if [[ -n "$PAGE_SERVICE" ]]; then
+  log "deploy $PAGE_SERVICE (page) with $IMAGE:$TAG"
+  gcp run deploy "$PAGE_SERVICE" \
+    --region "$GCP_REGION" --image "$IMAGE:$TAG" \
+    --command node --args apps/page/server.mjs --service-account "$PAGE_SA_EMAIL" \
+    --allow-unauthenticated --ingress all --min-instances 0 --max-instances 1 \
+    --concurrency 20 --timeout 60 --cpu 1 --memory 512Mi --cpu-boost \
+    --add-cloudsql-instances "$CONNECTION" \
+    --network "$VPC_NETWORK" --subnet "$VPC_SUBNET" --vpc-egress private-ranges-only \
+    --clear-env-vars --set-secrets "DATABASE_URL=$SECRET_PAGE_DATABASE_URL:latest" \
+    --labels "$COST_LABEL"
+fi
+
 log "ready: web $WEB_URL (IAP), jobs $JOBS_URL (internal)"
-for service in "$WEB_SERVICE" "$JOBS_SERVICE" ${API_SERVICE:+"$API_SERVICE"}; do
+for service in "$WEB_SERVICE" "$JOBS_SERVICE" ${API_SERVICE:+"$API_SERVICE"} ${PAGE_SERVICE:+"$PAGE_SERVICE"}; do
   gcp run services describe "$service" --region "$GCP_REGION" --format=json \
     | python3 -I -c 'import json, sys
 conditions = json.load(sys.stdin).get("status", {}).get("conditions", [])

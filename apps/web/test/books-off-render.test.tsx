@@ -15,7 +15,7 @@ vi.mock("@/lib/data", () => ({
   loadCompanyFeatures: () => state,
   db: () => ({
     receipt: { findUnique: () => ({ delivery: null }) },
-    auditLog: { findFirst: () => null },
+    auditLog: { findFirst: () => null, findMany: () => [] },
   }),
 }));
 vi.mock("@niho-finance/db", async (original) => ({
@@ -30,6 +30,7 @@ vi.mock("@niho-finance/db", async (original) => ({
     },
     recipient: { name: "架空顧客" },
   }),
+  customerMailReturns: () => [],
   documentMailScheduleSummary: () => null,
   listDocumentMailAttachments: () => [],
   listReceiptLinkCandidates: () => [],

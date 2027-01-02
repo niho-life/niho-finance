@@ -289,6 +289,7 @@ enum UserRole {
 
 /// The company (one row). Real identifiers live only in the database, never in the repository.
 model Company {
+  invoicePageEnabled            Boolean            @default(false) @map("invoice_page_enabled")
   invoicePaymentMethods         String[]           @default(["bank_transfer"]) @map("invoice_payment_methods")
   journalExports                JournalExport[]
   id                            String             @id
@@ -312,6 +313,7 @@ model Company {
   /// First month of the fiscal year (決算月 + 1, e.g. 4 for a March close)
   fiscalYearStartMonth          Int                @map("fiscal_year_start_month")
   /// Bank account printed on invoices (v2)
+  customerReplyTo               String?            @map("customer_reply_to")
   bankAccountForInvoice         Json?              @map("bank_account_for_invoice")
   billingClosingDay             Int                @default(31) @map("billing_closing_day")
   billingDueMonths              Int                @default(1) @map("billing_due_months")
@@ -1068,8 +1070,27 @@ model StripeAccountLink {
 
   wallet    Wallet            @relation(fields: [walletId], references: [id])
   cardLinks InvoiceCardLink[]
+  disputes  StripeDispute[]
 
   @@map("stripe_account_link")
+}
+
+model StripeDispute {
+  stripeAccountLinkId String    @map("stripe_account_link_id")
+  disputeId           String    @map("dispute_id")
+  chargeId            String?   @map("charge_id")
+  invoiceId           String?   @map("invoice_id")
+  amount              BigInt
+  status              String
+  dueAt               DateTime? @map("due_at") @db.Timestamptz(6)
+  checkedAt           DateTime  @map("checked_at") @db.Timestamptz(6)
+
+  stripeAccountLink StripeAccountLink @relation(fields: [stripeAccountLinkId], references: [id])
+  invoice           Invoice?          @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@id([stripeAccountLinkId, disputeId])
+  @@index([invoiceId])
+  @@map("stripe_dispute")
 }
 
 /// A single checkout for an issued invoice. Its Stripe metadata uses a UUID rather than the invoice ULID.
@@ -1869,14 +1890,32 @@ enum InvoiceRounding {
   @@map("invoice_rounding")
 }
 
+/// 品目 (18 §24): candidates for document lines. Lines copy the values and never point here.
+model InvoiceItem {
+  id               String   @id
+  name             String
+  code             String?
+  unitPrice        String?  @map("unit_price")
+  pricesIncludeTax Boolean? @map("prices_include_tax")
+  unit             String?
+  taxCategoryCode  String   @map("tax_category_code")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("invoice_item")
+}
+
 /// 見積書・納品書・請求書 (docs/design/18-invoicing.md). Only drafts change their body (DB trigger);
 /// deletion is logical (`void`).
 model Invoice {
+  page                 InvoicePage?
   dealOrderId          String?                   @map("deal_order_id")
   dealOrder            DealOrder?                @relation("OrderDocuments", fields: [dealOrderId], references: [id], onDelete: Restrict)
   paymentMethods       String[]                  @default([]) @map("payment_methods")
   cardLink             InvoiceCardLink?
   dealFeeResults       DealFeeResult[]
+  disputes             StripeDispute[]
   dealOrders           DealOrder[]
   dealLinks            DealLink[]                @relation("DealInvoice")
   purchaseLinks        DealLink[]                @relation("DealPurchase")
@@ -1967,7 +2006,8 @@ model Invoice {
 
   mailAttachments DocumentMailAttachment[]
 
-  mailSchedules DocumentMailSchedule[]
+  mailSchedules          DocumentMailSchedule[]
+  customerMailDeliveries CustomerMailDelivery[]
 
   issueApproval          DocumentIssueApproval?  @relation("InvoiceIssueApproval")
   receiptApprovalSources DocumentIssueApproval[] @relation("ReceiptApprovalInvoice")
@@ -2135,7 +2175,8 @@ model Receipt {
 
   mailAttachments DocumentMailAttachment[]
 
-  mailSchedules DocumentMailSchedule[]
+  mailSchedules          DocumentMailSchedule[]
+  customerMailDeliveries CustomerMailDelivery[]
 
   issueApproval DocumentIssueApproval? @relation("IssuedReceiptApproval")
 
@@ -3903,6 +3944,28 @@ enum DocumentMailScheduleStatus {
   @@map("document_mail_schedule_status")
 }
 
+model CustomerMailDelivery {
+  id         String    @id @db.Uuid
+  invoiceId  String?   @map("invoice_id")
+  receiptId  String?   @map("receipt_id")
+  messageId  String?   @unique @map("message_id")
+  to         String[]
+  cc         String[]
+  sentAt     DateTime? @map("sent_at") @db.Timestamptz(6)
+  failedAt   DateTime? @map("failed_at") @db.Timestamptz(6)
+  failedTo   String[]  @map("failed_to")
+  reasons    String[]
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  receipt Receipt? @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([receiptId])
+  @@index([failedAt])
+  @@map("customer_mail_delivery")
+}
+
 model DocumentMailSchedule {
   id            String                     @id @db.Uuid
   invoiceId     String?                    @map("invoice_id")
@@ -5009,4 +5072,34 @@ model DealHours {
   deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
 
   @@map("deal_hours")
+}
+
+model InvoicePage {
+  invoiceId      String                     @id @map("invoice_id")
+  tokenHash      Bytes                      @unique @map("token_hash")
+  encryptedToken String                     @map("encrypted_token")
+  expiresAt      DateTime                   @map("expires_at") @db.Timestamptz(6)
+  stoppedAt      DateTime?                  @map("stopped_at") @db.Timestamptz(6)
+  firstOpenedAt  DateTime?                  @map("first_opened_at") @db.Timestamptz(6)
+  lastOpenedAt   DateTime?                  @map("last_opened_at") @db.Timestamptz(6)
+  copiedAt       DateTime                   @default(now()) @map("copied_at") @db.Timestamptz(6)
+  content        Json?
+  invoicePdf     Bytes?                     @map("invoice_pdf")
+  receiptPdf     Bytes?                     @map("receipt_pdf")
+  invoicePdfId   String?                    @map("invoice_pdf_id")
+  receiptPdfId   String?                    @map("receipt_pdf_id")
+  invoice        Invoice                    @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  request        InvoicePageReceiptRequest?
+
+  @@map("invoice_page")
+}
+
+model InvoicePageReceiptRequest {
+  invoiceId   String      @id @map("invoice_id")
+  contactName String?     @map("contact_name")
+  requestedAt DateTime    @default(now()) @map("requested_at") @db.Timestamptz(6)
+  state       String      @default("pending")
+  page        InvoicePage @relation(fields: [invoiceId], references: [invoiceId], onDelete: Restrict)
+
+  @@map("invoice_page_receipt_request")
 }

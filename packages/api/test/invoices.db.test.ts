@@ -48,6 +48,33 @@ describe.skipIf(!hasTestDatabase)("API: 請求書類", () => {
     walletId = (await db.wallet.findFirstOrThrow({ where: { name: "架空銀行 普通" } })).id;
   });
   afterAll(() => setExternalApi(db, false));
+  it("品目を登録・検索・変更し、同じ要求は一度だけ反映する", async () => {
+    const path = "/invoice-items";
+    const body = {
+      name: "架空の保守 " + newId(),
+      taxCategoryCode: "sales_10",
+      unitPrice: "100",
+      pricesIncludeTax: false,
+    };
+    const request = { body, once: newId() };
+    const created = await api.call("POST", path, request);
+    expect(created.status).toBe(201);
+    expect((await api.call("POST", path, request)).body).toEqual(created.body);
+    const id = created.body.id;
+    const patch = { body: { isActive: false, unitPrice: "200" }, once: newId() };
+    expect((await api.call("PATCH", path + "/" + id, patch)).status).toBe(200);
+    expect((await api.call("PATCH", path + "/" + id, patch)).status).toBe(200);
+    expect((await api.call("GET", path + "/" + id)).body).toMatchObject({ ...body, ...patch.body });
+    expect(
+      (await api.call("GET", path + "?query=" + encodeURIComponent(body.name))).body.items,
+    ).toHaveLength(1);
+    expect(await db.auditLog.count({ where: { entity: "invoice_item", entityId: id } })).toBe(2);
+    const { key } = await newIntegration(db, "架空の閲覧先", ["invoices:read"]);
+    expect(
+      (await api.call("PATCH", path + "/" + id, { key, body: { isActive: true } })).body.code,
+    ).toBe("insufficient_scope");
+  });
+
   it("下書きの一部を直し、発行と入金で仕訳を一つずつ登録する", async () => {
     const body = draft();
     const request = { body, once: newId() };

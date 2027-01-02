@@ -6,10 +6,84 @@ import {
   INVOICE_METADATA_KEY,
   type PaymentLinkClient,
 } from "../src/stripe/payment-link";
-import { toBalanceTransaction } from "../src/stripe/client";
+import { createStripeBalanceTransactionSource, toBalanceTransaction } from "../src/stripe/client";
 import { convertBalanceTransaction } from "../src/stripe/convert";
 
 const metadataId = "e826f707-dae9-4bbc-be8d-83204529c149";
+
+describe("Stripe balance transaction sources", () => {
+  const charge = "ch_test_pf_02";
+  const refund = "re_test_pf_01";
+  const dispute = "dp_test_km_01";
+  const transaction = (source: unknown, reporting_category = "refund") =>
+    ({ id: "txn_test_pf_01", source, reporting_category }) as Stripe.BalanceTransaction;
+
+  it("keeps only the charge and dispute fields", () => {
+    const privateFields = { reason: "discard", evidence: { name: "discard" }, card: "discard" };
+    expect(
+      toBalanceTransaction(
+        transaction({
+          object: "refund",
+          id: refund,
+          charge: { id: charge, ...privateFields },
+          ...privateFields,
+        }),
+      ),
+    ).toEqual({ ...transaction(refund), chargeId: charge });
+    expect(
+      toBalanceTransaction(
+        transaction(
+          {
+            object: "dispute",
+            id: dispute,
+            charge,
+            status: "needs_response",
+            evidence_details: { due_by: 123, ...privateFields },
+            ...privateFields,
+          },
+          "dispute",
+        ),
+      ),
+    ).toEqual({
+      ...transaction(dispute, "dispute"),
+      chargeId: charge,
+      disputeId: dispute,
+      disputeStatus: "needs_response",
+      disputeDueBy: 123,
+    });
+  });
+
+  it("handles IDs alone and retries without expansion after a permission error", async () => {
+    const page = { data: [transaction(refund), transaction(dispute, "dispute")], has_more: false };
+    const list = vi
+      .spyOn(Stripe.resources.BalanceTransactions.prototype, "list")
+      .mockRejectedValueOnce(
+        new Stripe.errors.StripePermissionError({ type: "invalid_request_error" }),
+      )
+      .mockResolvedValue(page as Awaited<ReturnType<Stripe["balanceTransactions"]["list"]>>);
+    const retrieve = vi
+      .spyOn(Stripe.resources.Refunds.prototype, "retrieve")
+      .mockResolvedValue({ object: "refund", id: refund, charge } as Awaited<
+        ReturnType<Stripe["refunds"]["retrieve"]>
+      >);
+    try {
+      const source = createStripeBalanceTransactionSource({
+        apiKey: "fake-read",
+        requireChargeMetadata: true,
+      });
+      const result = await source.list({ limit: 10 });
+      expect(result.data).toEqual([
+        { ...transaction(refund), chargeId: charge },
+        { ...transaction(dispute, "dispute"), disputeId: dispute },
+      ]);
+      expect(retrieve.mock.calls).toEqual([[refund]]);
+      expect(list).toHaveBeenLastCalledWith({ limit: 10 });
+    } finally {
+      list.mockRestore();
+      retrieve.mockRestore();
+    }
+  });
+});
 const input = {
   invoiceId: "invoice-1",
   attempt: 0,

@@ -230,7 +230,7 @@ CSV の取込結果から、未処理・無視だけの取込を理由任意で�
 
 - Stripe の口座（`Wallet.kind = stripe`）は `StripeAccountLink` を 1 対 1 で持つ: `stripeAccountId`（`acct_` + 英数字。D4 の法人アカウントとその拠点アカウント）、`secretName`（鍵を置いた環境変数の名前。`NIHO_FINANCE_STRIPE_` で始まる大文字の英数字と `_`。ほかの秘密〔`DATABASE_URL` など〕を鍵として Stripe へ送らないため、この接頭辞以外は登録も読み出しもしない）、`syncCursor`、`lastSyncedAt`。アカウント ID は DB にだけ置く。
 - 鍵の解決: `loadRootEnv()` の後に `process.env[secretName]`。ローカルは `.env`（コミットしない）、本番は Cloud Run の `--set-secrets` で Secret Manager の秘密を同名の環境変数に結ぶ（S8）。鍵の値はログ・監査ログ・画面に出さない。
-- 鍵は読み取り専用の制限付きキー（`rk_`。Balance transactions の読み取り。あれば Payouts / Charges の読み取り）。法人アカウント（D4）ができるまではテストモードの `rk_test_` を使う。本番の鍵は本番の環境にだけ置く。
+- 鍵は読み取り専用の制限付きキー（`rk_`。Balance transactions の読み取り。あれば Payouts / Charges / Refunds / Disputes の読み取り。Disputes が無いと、チャージバックの回答の期限は出せない）。法人アカウント（D4）ができるまではテストモードの `rk_test_` を使う。本番の鍵は本番の環境にだけ置く。
 - 請求書のカード決済（[18 §22](18-invoicing.md)）を使う口座だけ、支払いリンクの書き込みだけを許した 2 つ目の鍵の名前（`paymentSecretName`）を持つ。明細を読む鍵には書き込みを足さない。
 - 明細を読む鍵は 1 アカウント 1 つ。`Stripe-Account` ヘッダーで連結アカウントを platform の鍵で読む方法は `createStripeBalanceTransactionSource` の `stripeAccount` で用意するだけで、画面には出さない（Organizations の組織キーは v2）。
 

@@ -142,6 +142,29 @@ describe("payment mail", () => {
   });
 });
 
+it("admits only authenticated delivery reports from the registered forwarder", () => {
+  const report = {
+    recipient: config.forwardAddress,
+    authenticated: true,
+    via: "accounting+caf_=private@example.org",
+    from: "mailer-daemon@example.org",
+    subject: "Delivery Status Notification",
+    contentType: 'multipart/report; boundary="test"; REPORT-TYPE="delivery-status"',
+  };
+  expect(classifyEnvelope(report, config)).toEqual({ kind: "delivery" });
+  expect(classifyEnvelope({ ...report, from: "postmaster@example.com" }, config)).toEqual({
+    kind: "delivery",
+  });
+  for (const override of [
+    { via: "unknown@example.org" },
+    { authenticated: false },
+    { from: "other@example.com" },
+    { recipient: config.manualAddress },
+    { contentType: "multipart/report; report-type=feedback-report" },
+  ])
+    expect(classifyEnvelope({ ...report, ...override }, config).kind).toBeNull();
+});
+
 it("accepts the timestamp service's certificates, which carry no payment words", () => {
   const certificate = {
     recipient: config.forwardAddress,

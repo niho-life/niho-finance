@@ -1,3 +1,4 @@
+import { customerMailReturns } from "../customer-mail-delivery";
 import type { Db } from "../audit";
 
 import { fromDbDate, todayInJapan } from "../dates";
@@ -8,6 +9,25 @@ import type { ActionItem } from "../action-center";
 
 export async function deliveryActions(db: Db) {
   const items: ActionItem[] = [];
+  for (const notice of await customerMailReturns(db)) {
+    const target = notice.target;
+    items.push({
+      key: `customer-mail:${notice.id}`,
+      category: "sales",
+      kind: "problem",
+      salesDocumentType: notice.docType,
+      date: todayInJapan(notice.at),
+      title: notice.title,
+      detail: notice.detail,
+      status: notice.number,
+      tone: "warn",
+      label: "書類を開く",
+      href:
+        "invoiceId" in target
+          ? `/invoices/${target.invoiceId}`
+          : `/sales/receipts/${target.receiptId}`,
+    });
+  }
   const sendFailures = await db.documentMailSchedule.findMany({
     where: {
       status: "failed",

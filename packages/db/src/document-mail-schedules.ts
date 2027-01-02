@@ -252,9 +252,14 @@ export async function closeStalledDocumentMail(db: Db, now: Date, options: Actor
 export async function documentMailScheduleSummary(db: Db, target: DocumentMailTarget) {
   const row = await db.documentMailSchedule.findFirst({
     where: target,
-    select: { id: true, status: true, scheduledAt: true },
+    select: { id: true, status: true, scheduledAt: true, failure: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   if (!row || row.status === "sent" || row.status === "canceled") return null;
-  return { id: row.id, scheduledAt: row.scheduledAt, status: row.status };
+  return {
+    id: row.id,
+    scheduledAt: row.scheduledAt,
+    status: row.status,
+    pageFailure: row.failure === "invoice_page",
+  };
 }

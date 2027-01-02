@@ -1,14 +1,9 @@
 "use server";
 
-import {
-  DOCUMENT_CSV_MAX_BYTES,
-  getPrismaClient,
-  importDocumentCsv,
-  previewDocumentCsv,
-  SettingsError,
-} from "@niho-finance/db";
+import { getPrismaClient, importDocumentCsv, previewDocumentCsv } from "@niho-finance/db";
 import { INVOICE_DOC_TYPES } from "@niho-finance/ledger";
 import { revalidatePath } from "next/cache";
+import { readCsvFile } from "./file";
 import { z } from "zod";
 import { attempt } from "@/lib/action-result";
 import { actor } from "@/lib/actor";
@@ -16,15 +11,7 @@ import { authorizeAction } from "@/lib/authz";
 
 async function csvInput(type: unknown, form: FormData) {
   const docType = z.enum(INVOICE_DOC_TYPES).parse(type);
-  const file = form.get("file");
-  if (!(file instanceof File) || file.size > DOCUMENT_CSV_MAX_BYTES || !/\.csv$/i.test(file.name)) {
-    throw new SettingsError("512 KB 以下の CSV を選んでください");
-  }
-  return {
-    docType,
-    bytes: new Uint8Array(await file.arrayBuffer()),
-    filename: file.name.slice(-200),
-  };
+  return { docType, ...(await readCsvFile(form)) };
 }
 
 export async function previewDocumentCsvAction(type: unknown, form: FormData) {

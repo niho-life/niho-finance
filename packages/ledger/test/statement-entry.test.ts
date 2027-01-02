@@ -189,6 +189,38 @@ it("口座の科目がちょうど一つで入出金の向きが合う型を選�
 
 describe("buildStatementEntry", () => {
   it.each(["tax_inclusive", "tax_exclusive"] as const)(
+    "keeps the original rounding for a full, mixed-rate refund (%s)",
+    (method) => {
+      const entry = buildStatementEntry(
+        payment({
+          amount: -235n,
+          salesRefund: true,
+          lines: [
+            accountLine({
+              accountId: "acc_sales",
+              amount: 115n,
+              taxCategoryCode: "sales_10",
+              refundTaxAmount: 10n,
+            }),
+            accountLine({
+              accountId: "acc_sales",
+              amount: 120n,
+              taxCategoryCode: "sales_8r",
+              refundTaxAmount: 8n,
+            }),
+          ],
+        }),
+        context(method),
+      );
+      expect(totals(entry)).toEqual({ debit: 235n, credit: 235n });
+      expect(
+        entry.lines.filter((line) => line.accountId === "acc_sales").map((line) => line.taxAmount),
+      ).toEqual([10n, 8n]);
+      if (method === "tax_exclusive")
+        expect(rows(entry)).toContainEqual(["debit", "acc_output_tax", 18n, "na", 0n]);
+    },
+  );
+  it.each(["tax_inclusive", "tax_exclusive"] as const)(
     "手数料を差し引く入金で貸借を合わせる %s",
     (method) => {
       const input = payment({

@@ -101,14 +101,10 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
 
     if (env.NIHO_FINANCE_MAIL === "log") {
       logEvent("INFO", "mail.logged", {
-        to,
-        ...(message.cc?.length ? { cc: message.cc } : {}),
-        subject,
+        recipients: to.length,
+        copies: message.cc?.length ?? 0,
         bytes: Buffer.byteLength(message.text, "utf8"),
-        attachments: attachments.map((attachment) => ({
-          filename: attachment.filename,
-          bytes: Buffer.byteLength(attachment.content),
-        })),
+        attachments: attachments.length,
       });
       return { ok: true, transport: "log", messageId: null };
     }
@@ -118,6 +114,8 @@ export async function sendMail(message: MailMessage, settings?: MailEnv): Promis
     smtpStarted = true;
     const messageId = await sendSmtp(config.settings, {
       from: config.from,
+      ...(message.replyTo ? { replyTo: message.replyTo } : {}),
+      ...(message.headers ? { headers: message.headers } : {}),
       to,
       ...(message.cc?.length ? { cc: message.cc } : {}),
       subject,

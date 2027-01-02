@@ -56,7 +56,7 @@ const MAX_ROWS = 500;
 const MAX_DOCUMENTS = 100;
 
 /** As the documents name them, NFKC; the rates of food also without 軽減 and as 税区分 has them. */
-const TAX_CODE: Record<string, string> = {
+export const TAX_CODE: Record<string, string> = {
   ...Object.fromEntries(
     SALES_TAX_CATEGORY_CHOICES.map(({ code, label }) => [label.normalize("NFKC"), code]),
   ),
@@ -76,7 +76,7 @@ export const documentCsvExample = [
   "",
 ].join("\r\n");
 
-export function parseDocumentCsv(bytes: Uint8Array) {
+export function readDocumentCsvTable(bytes: Uint8Array) {
   if (!bytes.length || bytes.length > DOCUMENT_CSV_MAX_BYTES) {
     throw new SettingsError("512 KB 以下の CSV を選んでください");
   }
@@ -89,6 +89,11 @@ export function parseDocumentCsv(bytes: Uint8Array) {
   } catch {
     throw new SettingsError("CSV の引用符が閉じていません");
   }
+  return { table, encoding };
+}
+
+export function parseDocumentCsv(bytes: Uint8Array) {
+  const { table, encoding } = readDocumentCsvTable(bytes);
   const [first, ...body] = table;
   const columns = first?.map((value) => value.trim()) ?? [];
   if (
@@ -118,7 +123,7 @@ export function parseDocumentCsv(bytes: Uint8Array) {
   return { rows, errors, encoding, lineCount: rows.length + errors.length };
 }
 
-function previewToken(bytes: Uint8Array, metadata: unknown) {
+export function previewToken(bytes: Uint8Array, metadata: unknown) {
   return createHash("sha256").update(bytes).update(JSON.stringify(metadata)).digest("hex");
 }
 

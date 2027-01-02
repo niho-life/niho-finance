@@ -67,6 +67,7 @@ const environmentSchema = z.object({
       })
       .optional(),
   ),
+  NIHO_FINANCE_PAGE_URL: optionalText,
   NIHO_FINANCE_EMBED_ORIGINS: optionalText,
   /** The deployed commit (backup manifest, health check). */
   NIHO_FINANCE_GIT_SHA: optionalText,

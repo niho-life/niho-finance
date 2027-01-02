@@ -1,10 +1,14 @@
 import { documentDeal, DocumentDealPanel } from "@/lib/document-deals";
 import { OwnDetail } from "@/lib/own/detail";
 import { BooksLink } from "@/components/app-shell/books-context";
+import { currentUser } from "@/lib/authz";
+import { InvoicePageControls } from "../_components/invoice-page-controls";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { actionReturn, withActionReturn } from "@/lib/action-center-view";
 import {
   canResolveInvoiceMailAttempt,
+  customerReplyTo,
+  customerMailReturns,
   CARD_LINK_ERROR,
   getInvoiceDetail,
   tradeOrigin,
@@ -39,6 +43,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { db, loadCompanyFeatures } from "@/lib/data";
 import { invoicePdfFileNames, toInvoicePdfData } from "@/lib/pdf/invoice";
 import { entryNo, formatDate, formatDateTime, formatYenDisplay } from "@/lib/format";
+import { MailReturn } from "../_components/mail-return";
 import { MailAttachments } from "../_components/mail-attachments";
 import { shouldRemind } from "../_lib/mail-draft";
 import { ScheduleControls } from "../../sales/send/schedule-controls";
@@ -49,6 +54,7 @@ import { InvoiceIssueReview } from "../_components/invoice-issue-review";
 import { InvoiceHistory } from "../_components/invoice-history";
 import {
   InvoiceOperations,
+  MailButton,
   InvoiceIssueButton,
   InvoiceMailOperation,
   InvoiceMarkSentOperation,
@@ -311,6 +317,13 @@ export default async function InvoiceDetailPage({
   const today = todayInJapan();
   const detail = await getInvoiceDetail(prisma, id, { today });
   if (!detail) notFound();
+  const user = detail.invoicePage ? await currentUser() : null;
+  const canManagePage =
+    user &&
+    user.state !== "unregistered" &&
+    !user.payrollOnly &&
+    (user.role === "owner" || user.role === "accountant") &&
+    detail.status !== "draft";
   const supplier = isSupplierDocument(detail.docType);
   const listQuery =
     requestedList ||
@@ -322,7 +335,11 @@ export default async function InvoiceDetailPage({
   const orderRemaining = detail.total - orderPayments.reduce((sum, row) => sum + row.amount, 0n);
   const planOrder =
     books && detail.docType === "purchase_order" && detail.status === "sent" && orderRemaining > 0n;
-  const history = await loadInvoiceHistory(prisma, id);
+  const [history, replyTo, returns] = await Promise.all([
+    loadInvoiceHistory(prisma, id),
+    customerReplyTo(prisma),
+    customerMailReturns(prisma, { invoiceId: id }),
+  ]);
   const { actions } = detail;
   const name = documentName(detail);
   const issued = detail.issuedAt !== null;
@@ -457,6 +474,7 @@ export default async function InvoiceDetailPage({
         ? null
         : {
             ...(remind ? buildInvoiceReminderDraft(detail) : buildInvoiceMailDraft(detail, preset)),
+            replyTo,
             attachmentName: invoicePdfFileNames(detail).utf8FileName,
             attachments: attachmentFiles,
           },
@@ -489,9 +507,13 @@ export default async function InvoiceDetailPage({
 
   const convert = detail.actions.convertTo.includes("invoice");
   const receiptPrimary = Boolean(receiptModel?.canIssue);
+  // They never got the document: send it again, not a reminder.
+  const resend = returns.length ? buildInvoiceMailDraft(detail, preset) : null;
+  // The notice below the header holds the one green button until the document is delivered.
+  const undelivered = returns.some((notice) => !notice.ccOnly);
   const emailPrimary = Boolean(
     operations.mailAttempt ||
-    (operations.mail && (remind || !detail.sentAt) && detail.status !== "paid"),
+    (operations.mail && !undelivered && (remind || !detail.sentAt) && detail.status !== "paid"),
   );
   const payPrimary = Boolean(paymentModel && !emailPrimary && !receiptPrimary);
   const conversion = (type: (typeof detail.actions.convertTo)[number], primary = false) => (
@@ -528,7 +550,7 @@ export default async function InvoiceDetailPage({
   ) : emailPrimary ? (
     <InvoiceMailOperation model={operations} primary />
   ) : payPrimary && paymentModel ? (
-    <RecordPaymentButton model={paymentModel} />
+    <RecordPaymentButton model={paymentModel} primary={!undelivered} />
   ) : receiptPrimary && receiptModel ? (
     <IssueReceiptButton model={receiptModel} />
   ) : convert ? (
@@ -600,6 +622,9 @@ export default async function InvoiceDetailPage({
                 <ScheduleControls id={id} schedule={null} href={scheduleHref} />
               ) : null}
               <InvoiceMarkSentOperation model={operations} />
+              {canManagePage && detail.invoicePage ? (
+                <InvoicePageControls id={id} page={detail.invoicePage} />
+              ) : null}
               {detail.sentAt && !detail.sentTo && !detail.mailAttemptStatus && !scheduled ? (
                 <UndoManualSendingButton id={id} />
               ) : null}
@@ -642,6 +667,24 @@ export default async function InvoiceDetailPage({
           </>
         }
       />
+      {returns.map((notice) => (
+        <MailReturn key={notice.id} notice={notice} id={id}>
+          {operations.mail && resend && !operations.mailAttempt ? (
+            <MailButton
+              model={{ ...operations, remind: false }}
+              mail={{
+                ...operations.mail,
+                ...resend,
+                to: resend.to || notice.to,
+                cc: resend.cc || notice.cc,
+              }}
+              sent
+              primary={!notice.ccOnly}
+              correctAddress
+            />
+          ) : null}
+        </MailReturn>
+      ))}
       {recoverCard ? (
         <p role="alert" className="mb-3 text-sm font-bold text-danger">
           {CARD_LINK_ERROR}
@@ -695,6 +738,23 @@ export default async function InvoiceDetailPage({
                   ? `送付済み ${formatDateTime(detail.sentAt)} · ${detail.sentTo || "記録なし"}`
                   : "未送付"}
           </dd>
+          {detail.invoicePage?.created ? (
+            <>
+              <dt className="mt-2 font-bold text-muted">
+                受取ページ
+                <InfoButton label="受取ページが開かれた日時">
+                  メールの安全確認の仕組みが開いた日時も入ります
+                </InfoButton>
+              </dt>
+              <dd className="break-words">
+                {detail.invoicePage.stopped
+                  ? "停止中"
+                  : detail.invoicePage.lastOpenedAt
+                    ? `最後に開かれた日時 ${formatDateTime(detail.invoicePage.lastOpenedAt)}`
+                    : "未開封"}
+              </dd>
+            </>
+          ) : null}
         </div>
       </dl>
       <Bands books={books} detail={detail} blockedEdit={query.blocked === "edit"} />
@@ -715,7 +775,15 @@ export default async function InvoiceDetailPage({
         </p>
       ) : null}
       {canSchedule && schedule ? (
-        <ScheduleControls id={id} schedule={schedule} href={scheduleHref} />
+        <>
+          <ScheduleControls id={id} schedule={schedule} href={scheduleHref} />
+          {schedule.pageFailure && detail.invoicePage ? (
+            <p role="alert" className="mb-3 break-words text-sm text-danger">
+              受取ページの URL を用意できませんでした。URL
+              を作り直すか、送付内容を確認して送り直してください
+            </p>
+          ) : null}
+        </>
       ) : null}
       {!missingCardLink ? (
         <MailAttachments
@@ -737,6 +805,7 @@ export default async function InvoiceDetailPage({
             invoiceId={detail.id}
             token={reviewToken}
             allowed={actions.canIssue}
+            replyTo={replyTo}
             defaults={buildInvoiceMailDraft(detail, preset)}
             attachments={attachmentFiles}
           >
