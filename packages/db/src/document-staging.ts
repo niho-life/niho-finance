@@ -252,6 +252,7 @@ export async function checkRecordedEvidence(
           expenseClaims: { where: { status: { not: "void" } } },
           paymentRequests: { where: { status: { in: ACTIVE_PAYMENT_REQUESTS } } },
           serviceContracts: true,
+          contractDocuments: { where: { contract: { deletedAt: null } } },
           contractNotices: true,
         },
       },
@@ -273,6 +274,7 @@ export async function checkRecordedEvidence(
     return blocked("口座の明細に紐づいています。先に明細との紐づけを外してください");
   if (document.links.some((link) => link.invoiceId))
     return blocked("請求書に紐づいています。先に請求書との紐づけを外してください");
+  if (used.contractDocuments) return blocked("契約書に使っています。先に契約から外してください");
   if (used.serviceContracts || used.contractNotices)
     return blocked(`契約の証憑に使っています。${VOID_SEPARATELY}`);
   if (entries.length + waits.length > 1)
