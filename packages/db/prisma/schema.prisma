@@ -2419,27 +2419,33 @@ model ScheduledJobSlot {
 }
 
 model User {
-  workHours        WorkHour[]
-  workHourDays     WorkHourDay[]
-  hourRates        HourRate[]
-  dealHours        DealHours[]
-  dealPlanDeleted  DealPlan[]    @relation("DealPlanDeleted")
-  dealPlanCreated  DealPlan[]    @relation("DealPlanCreated")
-  dealItemDeleted  DealItem[]    @relation("DealItemDeleted")
-  dealItemCreated  DealItem[]    @relation("DealItemCreated")
-  dealLinkDeleted  DealLink[]    @relation("DealLinkDeleted")
-  dealLinkCreated  DealLink[]    @relation("DealLinkCreated")
-  dealOrderDeleted DealOrder[]   @relation("DealOrderDeleted")
-  dealOrderCreated DealOrder[]   @relation("DealOrderCreated")
-  id               String        @id
-  email            String        @unique
-  name             String?
-  customerAccess   Boolean       @default(false) @map("customer_access")
-  payrollAccess    Boolean       @default(false) @map("payroll_access")
-  role             UserRole      @default(owner)
-  isActive         Boolean       @default(true) @map("is_active")
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  distinctDeleted           CustomerDistinct[] @relation("CustomerDistinctDeletedBy")
+  customersErased           Customer[]         @relation("CustomerErasedBy")
+  customerDistinctCreatedBy CustomerDistinct[] @relation("CustomerDistinctCreatedBy")
+  mergesUndoneBy            CustomerMerge[]    @relation("CustomerMergeUndoneBy")
+  customerMergeCreatedBy    CustomerMerge[]    @relation("CustomerMergeCreatedBy")
+  workHours                 WorkHour[]
+  workHourDays              WorkHourDay[]
+  hourRates                 HourRate[]
+  dealHours                 DealHours[]
+  dealPlanDeleted           DealPlan[]         @relation("DealPlanDeleted")
+  dealPlanCreated           DealPlan[]         @relation("DealPlanCreated")
+  dealItemDeleted           DealItem[]         @relation("DealItemDeleted")
+  dealItemCreated           DealItem[]         @relation("DealItemCreated")
+  dealLinkDeleted           DealLink[]         @relation("DealLinkDeleted")
+  dealLinkCreated           DealLink[]         @relation("DealLinkCreated")
+  dealOrderDeleted          DealOrder[]        @relation("DealOrderDeleted")
+  dealOrderCreated          DealOrder[]        @relation("DealOrderCreated")
+  id                        String             @id
+  email                     String             @unique
+  name                      String?
+  customerMail              Boolean            @default(true) @map("customer_mail")
+  customerAccess            Boolean            @default(false) @map("customer_access")
+  payrollAccess             Boolean            @default(false) @map("payroll_access")
+  role                      UserRole           @default(owner)
+  isActive                  Boolean            @default(true) @map("is_active")
+  createdAt                 DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
 
@@ -3566,6 +3572,8 @@ enum NotificationKind {
   attendance_correction_approved
   attendance_correction_returned
 
+  customer_tasks_due
+
   @@map("notification_kind")
 }
 
@@ -4323,35 +4331,84 @@ model CustomerImportFill {
   @@map("customer_import_fill")
 }
 
+model CustomerMerge {
+  id          String           @id
+  intoId      String           @map("into_id")
+  into        Customer         @relation("CustomerMergeInto", fields: [intoId], references: [id], onDelete: Restrict)
+  fromId      String           @map("from_id")
+  from        Customer         @relation("CustomerMergeFrom", fields: [fromId], references: [id], onDelete: Restrict)
+  moved       Json
+  fields      Json
+  contactId   String?          @map("contact_id")
+  contact     CustomerContact? @relation("CustomerMergeContact", fields: [contactId], references: [id], onDelete: Restrict)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String           @map("created_by_id")
+  createdBy   User             @relation("CustomerMergeCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  undoneAt    DateTime?        @map("undone_at") @db.Timestamptz(6)
+  undoneById  String?          @map("undone_by_id")
+  undoneBy    User?            @relation("CustomerMergeUndoneBy", fields: [undoneById], references: [id], onDelete: Restrict)
+
+  @@index([intoId, createdAt])
+  @@index([fromId])
+  @@map("customer_merge")
+}
+
+model CustomerDistinct {
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id")
+  deletedBy   User?     @relation("CustomerDistinctDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  firstId     String    @map("first_id")
+  first       Customer  @relation("CustomerDistinctFirst", fields: [firstId], references: [id], onDelete: Restrict)
+  secondId    String    @map("second_id")
+  second      Customer  @relation("CustomerDistinctSecond", fields: [secondId], references: [id], onDelete: Restrict)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String    @map("created_by_id")
+  createdBy   User      @relation("CustomerDistinctCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@id([firstId, secondId])
+  @@map("customer_distinct")
+}
+
 model Customer {
-  id          String            @id
-  kind        CustomerKind
-  name        String
-  nameKana    String?           @map("name_kana")
-  phone       String?
-  mobile      String?
-  email       String?
-  address     String?
-  source      String?
-  memo        String?
-  searchText  String            @map("search_text")
-  assignee    User?             @relation("CustomerAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
-  assigneeId  String?           @map("assignee_id")
+  mergedCustomers Customer[] @relation("CustomerMergedInto")
+  erasedAt        DateTime?  @map("erased_at") @db.Timestamptz(6)
+  mergedIntoId    String?    @map("merged_into_id")
+  mergedInto      Customer?  @relation("CustomerMergedInto", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  erasedById      String?    @map("erased_by_id")
+  erasedBy        User?      @relation("CustomerErasedBy", fields: [erasedById], references: [id], onDelete: Restrict)
+
+  distinctSecond CustomerDistinct[] @relation("CustomerDistinctSecond")
+  distinctFirst  CustomerDistinct[] @relation("CustomerDistinctFirst")
+  mergeFrom      CustomerMerge[]    @relation("CustomerMergeFrom")
+  mergeInto      CustomerMerge[]    @relation("CustomerMergeInto")
+  id             String             @id
+  kind           CustomerKind
+  name           String
+  nameKana       String?            @map("name_kana")
+  phone          String?
+  mobile         String?
+  email          String?
+  address        String?
+  source         String?
+  memo           String?
+  searchText     String             @map("search_text")
+  assignee       User?              @relation("CustomerAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assigneeId     String?            @map("assignee_id")
   /// 受注・粗利 (31 §2): 書類の宛先にする取引先。顧客と 1 対 1
-  partner     Partner?          @relation(fields: [partnerId], references: [id], onDelete: Restrict)
-  partnerId   String?           @unique @map("partner_id")
-  revision    Int               @default(1)
-  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy   User              @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  createdById String            @map("created_by_id")
-  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt   DateTime?         @map("deleted_at") @db.Timestamptz(6)
-  deletedBy   User?             @relation("CustomerDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
-  deletedById String?           @map("deleted_by_id")
-  contacts    CustomerContact[] @relation("CustomerContactCustomer")
-  records     CustomerRecord[]  @relation("CustomerRecordCustomer")
-  tasks       CustomerTask[]    @relation("CustomerTaskCustomer")
-  deals       Deal[]            @relation("DealCustomer")
+  partner        Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  partnerId      String?            @unique @map("partner_id")
+  revision       Int                @default(1)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      User               @relation("CustomerCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  createdById    String             @map("created_by_id")
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  deletedBy      User?              @relation("CustomerDeletedBy", fields: [deletedById], references: [id], onDelete: Restrict)
+  deletedById    String?            @map("deleted_by_id")
+  contacts       CustomerContact[]  @relation("CustomerContactCustomer")
+  records        CustomerRecord[]   @relation("CustomerRecordCustomer")
+  tasks          CustomerTask[]     @relation("CustomerTaskCustomer")
+  deals          Deal[]             @relation("DealCustomer")
 
   fills    CustomerImportFill[]
   importId String?              @map("import_id")
@@ -4359,10 +4416,12 @@ model Customer {
 
   @@index([importId])
   @@index([assigneeId])
+  @@index([mergedIntoId])
   @@map("customer")
 }
 
 model CustomerContact {
+  merges      CustomerMerge[]  @relation("CustomerMergeContact")
   id          String           @id
   customer    Customer         @relation("CustomerContactCustomer", fields: [customerId], references: [id], onDelete: Restrict)
   customerId  String           @map("customer_id")

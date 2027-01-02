@@ -13,6 +13,7 @@ import {
 } from "./customer-schemas";
 import {
   active,
+  visibleCustomer,
   auditCustomer,
   checkAssignee,
   checkRevision,
@@ -26,6 +27,7 @@ import {
   userName,
 } from "./customers";
 import { fromDbDate, toDbDate, todayInJapan } from "./dates";
+import { newestMerge } from "./customer-merge";
 import { changeDealStage } from "./deals";
 import { SettingsError } from "./errors";
 import { newId } from "./ids";
@@ -263,7 +265,7 @@ export async function hasNextCustomerTask(db: Db, customerId: string, dealId: st
       where: {
         ...pending,
         customerId,
-        customer: active,
+        customer: visibleCustomer,
         ...(dealId && { OR: [{ dealId }, { dealId: null }] }),
       },
     })) > 0
@@ -281,7 +283,7 @@ export async function listCustomerTasks(
   assigneeId?: string,
   today: CalendarDate = todayInJapan(),
 ) {
-  const where = { customer: active, ...(assigneeId && { assigneeId }) };
+  const where = { customer: visibleCustomer, ...(assigneeId && { assigneeId }) };
   const [tasks, withoutTasks] = await Promise.all([
     db.customerTask.findMany({
       where: { ...where, ...pending },
@@ -297,7 +299,7 @@ export async function listCustomerTasks(
         ...where,
         ...openDeal,
         tasks: { none: pending },
-        customer: { ...active, tasks: { none: { ...pending, dealId: null } } },
+        customer: { ...visibleCustomer, tasks: { none: { ...pending, dealId: null } } },
       },
       orderBy: [{ expectedOn: "asc" }, { id: "asc" }],
       include: { customer: { select: { name: true } }, assignee: userName, stage: true },
@@ -328,12 +330,12 @@ export async function listCustomerHistory(
   } = {},
 ) {
   const { dealId, cursor, kind } = filters;
-  const where = { customerId, customer: active, ...(dealId && { dealId }) };
-  const older = (field: "occurredAt" | "changedAt" | "doneAt") =>
+  const where = { customerId, customer: visibleCustomer, ...(dealId && { dealId }) };
+  const older = (field: "occurredAt" | "changedAt" | "doneAt" | "createdAt") =>
     cursor
       ? { OR: [{ [field]: { lt: cursor.at } }, { [field]: cursor.at, id: { lt: cursor.id } }] }
       : {};
-  const [records, changes, tasks] = await Promise.all([
+  const [records, changes, tasks, merges, latest] = await Promise.all([
     kind === "change"
       ? []
       : db.customerRecord.findMany({
@@ -354,7 +356,12 @@ export async function listCustomerHistory(
       ? []
       : db.dealStageChange.findMany({
           where: {
-            deal: { ...active, customerId, customer: active, ...(dealId && { id: dealId }) },
+            deal: {
+              ...active,
+              customerId,
+              customer: visibleCustomer,
+              ...(dealId && { id: dealId }),
+            },
             ...older("changedAt"),
           },
           orderBy: [{ changedAt: "desc" }, { id: "desc" }],
@@ -374,8 +381,29 @@ export async function listCustomerHistory(
           take: 51,
           include: { doneBy: userName, deal: { select: { title: true } } },
         }),
+    kind === "record" || dealId
+      ? []
+      : db.customerMerge.findMany({
+          where: { intoId: customerId, undoneAt: null, ...older("createdAt") },
+          orderBy: [...newestMerge],
+          take: 51,
+          include: { from: { select: { name: true } } },
+        }),
+    kind === "record" || dealId
+      ? null
+      : db.customerMerge.findFirst({
+          where: { intoId: customerId, undoneAt: null },
+          orderBy: [...newestMerge],
+          select: { id: true },
+        }),
   ]);
   const rows = [
+    ...merges.map((row) => ({
+      kind: "merge" as const,
+      id: row.id,
+      at: row.createdAt,
+      row: { name: row.from.name, canUndo: row.id === latest?.id },
+    })),
     ...records.map((row) => ({ kind: "record" as const, id: row.id, at: row.occurredAt, row })),
     ...changes.map((row) => ({ kind: "stage" as const, id: row.id, at: row.changedAt, row })),
     ...tasks.map((row) => ({ kind: "task" as const, id: row.id, at: row.doneAt!, row })),

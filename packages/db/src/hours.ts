@@ -145,6 +145,11 @@ export function saveWorkHours(
           day.date + " の工数が変更されました。画面を読み込み直してください",
         );
     }
+    const dealIds = days.flatMap((day) =>
+      day.rows.flatMap((row) => (row.dealId ? [row.dealId] : [])),
+    );
+    if (dealIds.length)
+      await tx.$queryRaw`SELECT c.id FROM customer c JOIN deal d ON d.customer_id=c.id WHERE d.id=ANY(${dealIds}::text[]) ORDER BY c.id FOR SHARE OF c`;
     const [existing, deals, categories] = await Promise.all([
       tx.workHour.findMany({ where: { userId, workDate: { in: workDates } } }),
       hourDeals(tx),
@@ -170,6 +175,8 @@ export function saveWorkHours(
           note = row?.note || null;
         const changedNote = (before ? old?.note : null) !== note;
         if (before === minutes && !changedNote) continue;
+        if (row?.dealId && deals.some((d) => d.id === row.dealId && d.erased))
+          throw new SettingsError("個人情報を消去した案件です");
         if (!before && !allowed.has(key))
           throw new SettingsError(day.date + " に追加できない案件・社内業務です");
         const target = {
@@ -257,7 +264,7 @@ export function saveDealHours(db: Db, dealId: string, input: unknown, options: A
       })
       .parse(input);
     const deal = await tx.deal.findFirst({
-      where: { id: dealId, deletedAt: null, customer: { deletedAt: null } },
+      where: { id: dealId, deletedAt: null, customer: { deletedAt: null, erasedAt: null } },
       select: { dealHours: true },
     });
     if (!deal) throw new SettingsError("案件が見つかりません");

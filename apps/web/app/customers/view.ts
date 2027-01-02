@@ -32,6 +32,9 @@ export function dealMonth(kind: string, month: string | undefined, today: string
 export function dueColor(due: string | undefined, today: string) {
   return due && due < today ? "text-danger" : "text-text";
 }
+/** An item of a "その他" menu: a link and a button look the same. */
+export const MENU_ITEM =
+  "flex min-h-11 items-center justify-start px-0! text-sm font-bold text-text! hover:bg-transparent! hover:text-primary-ink!";
 export function day(date: Date | null) {
   return date?.toISOString().slice(0, 10) ?? "";
 }
