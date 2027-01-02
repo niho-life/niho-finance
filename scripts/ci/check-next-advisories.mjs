@@ -19,8 +19,11 @@ const [current] = versions(installed);
 /** The fix to move to, when `current` is at or after the first affected version and before it. */
 function missingFix({ vulnerable_version_range: range, patched_versions: patched }) {
   const fixes = versions(patched).sort(compare);
+  const major = fixes.filter((fix) => fix[0] === current[0]);
+  // One advisory can be fixed in several lines ("16.4.8, 16.5.4"): ours first, then the next one up.
   const fix =
-    fixes.find(([major]) => major === current[0]) ?? fixes.find(([major]) => major > current[0]);
+    major.find((candidate) => candidate[1] === current[1]) ??
+    (major.length ? major : fixes).find((candidate) => compare(candidate, current) > 0);
   if (!fix || compare(current, fix) >= 0) return undefined;
   const starts = /^\s*</u.test(range) ? [[0, 0, 0]] : versions(range);
   return starts.some((start) => compare(start, current) <= 0) ? fix.join(".") : undefined;
